@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { LoopExistsError } from "./errors.js";
 import { LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import { leaseTokenOf, } from "./lease.js";
 function isLeaseOwnerAlive(ownerId, leaseExpiresAt) {
     const match = ownerId.match(/^(\d+):/);
     if (!match)
@@ -54,7 +55,7 @@ export class VaultSessionStateStore {
         }
         return result;
     }
-    save(entry, options = {}) {
+    save(entry, options) {
         const loopId = entry.loop_id;
         if (typeof loopId !== "string" || !loopId) {
             throw new Error("Session state entry requires loop_id");
@@ -64,20 +65,50 @@ export class VaultSessionStateStore {
             if (existing && options.expectAbsent) {
                 throw new LoopExistsError(loopId, "session");
             }
-            if (existing && options.expectedLeaseOwner) {
+            if (!existing && !options.expectAbsent) {
+                // A deleted/stopped session must not be resurrected by a stale save.
+                throw new SessionLeaseConflictError(loopId);
+            }
+            let nextEntry = entry;
+            if (existing) {
                 const lineage = this.lineage(existing.entry);
-                const owner = typeof lineage.lease_owner === "string"
-                    ? lineage.lease_owner
-                    : "";
-                if (owner && owner !== options.expectedLeaseOwner) {
+                const actual = leaseTokenOf(lineage);
+                if (!actual ||
+                    actual.ownerId !== options.expectedLease.ownerId ||
+                    actual.leaseEpoch !== options.expectedLease.leaseEpoch) {
                     throw new SessionLeaseConflictError(loopId);
                 }
+                // The lease fields have exactly one writer: acquire/renew/release.
+                // A normal session save preserves them and only stamps the epoch.
+                nextEntry = {
+                    ...entry,
+                    loop_lineage: {
+                        ...this.lineage(entry),
+                        lease_owner: actual.ownerId,
+                        lease_expires_at: lineage.lease_expires_at,
+                        lease_epoch: options.expectedLease.leaseEpoch,
+                    },
+                };
+            }
+            else {
+                const lineage = this.lineage(entry);
+                nextEntry = {
+                    ...entry,
+                    loop_lineage: {
+                        ...lineage,
+                        lease_owner: options.expectedLease.ownerId,
+                        lease_epoch: options.expectedLease.leaseEpoch,
+                        lease_expires_at: typeof lineage.lease_expires_at === "number"
+                            ? lineage.lease_expires_at
+                            : 0,
+                    },
+                };
             }
             const doc = {
                 schemaVersion: LOOP_STORE_SCHEMA_VERSION,
                 loopId,
                 updatedAt: new Date().toISOString(),
-                entry,
+                entry: nextEntry,
             };
             this.store.writeSession(loopId, doc);
         };
@@ -97,7 +128,12 @@ export class VaultSessionStateStore {
             const expiresAt = typeof lineage.lease_expires_at === "number"
                 ? lineage.lease_expires_at
                 : 0;
-            if (owner &&
+            // A paused session is not executing work by contract (an in-flight
+            // advance may still be finishing, but a takeover fences that commit).
+            // Another process may claim it without waiting for the lease to expire.
+            const paused = lineage.status === "paused";
+            if (!paused &&
+                owner &&
                 owner !== ownerId &&
                 expiresAt > now &&
                 isLeaseOwnerAlive(owner))
@@ -127,7 +163,7 @@ export class VaultSessionStateStore {
         this.store.withLock(write);
         return claimed;
     }
-    renewLease(loopId, ownerId, leaseMs, now = Date.now()) {
+    renewLease(loopId, token, leaseMs, now = Date.now()) {
         let renewed = false;
         const write = () => {
             const session = this.store.readSession(loopId);
@@ -135,7 +171,10 @@ export class VaultSessionStateStore {
                 return;
             const entry = session.entry;
             const lineage = this.lineage(entry);
-            if (lineage.lease_owner !== ownerId)
+            const actual = leaseTokenOf(lineage);
+            if (!actual ||
+                actual.ownerId !== token.ownerId ||
+                actual.leaseEpoch !== token.leaseEpoch)
                 return;
             const updated = {
                 ...entry,
@@ -156,7 +195,7 @@ export class VaultSessionStateStore {
         this.store.withLock(write);
         return renewed;
     }
-    releaseLease(loopId, ownerId) {
+    releaseLease(loopId, token) {
         let released = false;
         const write = () => {
             const session = this.store.readSession(loopId);
@@ -164,7 +203,10 @@ export class VaultSessionStateStore {
                 return;
             const entry = session.entry;
             const lineage = this.lineage(entry);
-            if (lineage.lease_owner !== ownerId)
+            const actual = leaseTokenOf(lineage);
+            if (!actual ||
+                actual.ownerId !== token.ownerId ||
+                actual.leaseEpoch !== token.leaseEpoch)
                 return;
             const updated = {
                 ...entry,
@@ -208,7 +250,7 @@ export class VaultRoundCommitStore {
         const doc = this.store.readRound(loopId, round);
         return doc?.events.find((entry) => entry.task_id === taskId && entry.task_type === "rollback_directive") ?? null;
     }
-    appendFeedback(loopId, round, envelope) {
+    appendFeedback(loopId, round, envelope, lease) {
         const entry = {
             id: randomUUID(),
             task_id: `loop:${loopId}:r${round}:feedback`,
@@ -224,10 +266,10 @@ export class VaultRoundCommitStore {
         const issue = transactionIdentityIssue(entry, { loopId, round });
         if (issue)
             throw new Error(`Refusing invalid feedback transaction: ${issue}`);
-        this.store.appendEntry(entry);
+        this.store.appendEntry(entry, lease ? { fence: lease } : {});
         return entry;
     }
-    appendRollbackDirective(loopId, round, transactionId, envelope) {
+    appendRollbackDirective(loopId, round, transactionId, envelope, lease) {
         const entry = {
             id: randomUUID(),
             task_id: `loop:${loopId}:r${round}:rollback:${transactionId}`,
@@ -247,7 +289,7 @@ export class VaultRoundCommitStore {
         });
         if (issue)
             throw new Error(`Refusing invalid rollback transaction: ${issue}`);
-        this.store.appendEntry(entry);
+        this.store.appendEntry(entry, lease ? { fence: lease } : {});
         return entry;
     }
 }

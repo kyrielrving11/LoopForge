@@ -8,8 +8,9 @@
  * same window instead of re-scanning the Vault with its own query pair.
  */
 import { type BranchView, type CommittedRoundView, type LegacyRound } from "./committed-round.js";
-import type { LoopStore, VaultEntry } from "./loop-store.js";
-import type { OperatorAcceptance } from "./protocol.js";
+import { type LoopStore, type VaultEntry } from "./loop-store.js";
+import type { EnforcementRejectedEvent, GovernanceEvent, OperatorAcceptance, StopReason } from "./protocol.js";
+import { type GovernanceProjection } from "./governance-events.js";
 /** Stable canonical text for the immutable operator surface. The field order
  *  is fixed by the protocol shape, so every copy serializes identically. */
 export declare function operatorAcceptanceKey(value: OperatorAcceptance): string;
@@ -30,10 +31,34 @@ export interface CommittedHistory {
     /** Rounds whose persisted envelope is an unsupported schema. They are NOT
      *  history; the explicit list makes the loss visible. */
     legacyRounds: LegacyRound[];
+    /** Committed loop-level decisions, ordered by eventSequence. Not rounds. */
+    governanceEvents: GovernanceEvent[];
+    /** Governance documents this runtime cannot read. Reported, never ignored. */
+    governanceUnavailable: Array<{
+        eventId: string;
+        schemaVersion: number;
+    }>;
+    /** The ONE derived terminal cause and rejection streak. */
+    governance: GovernanceProjection;
 }
 export declare function emptyCommittedHistory(loopId?: string): CommittedHistory;
 /** Build the read model from an already-loaded flat entry view. */
 export declare function buildCommittedHistory(entries: ReadonlyArray<VaultEntry>): CommittedHistory;
+/** The rejection decision for a held attempt, including any later attempt on
+ *  the same round (a stale session document must not resubmit it). */
+export declare function governanceRejectionAtOrAfterAttempt(history: CommittedHistory, branchId: string, round: number, attempt: number): EnforcementRejectedEvent | null;
+/** The ONE terminal cause: a committed governance terminal event, otherwise
+ *  the last committed stop round on the active branch. */
+export type TerminalCause = {
+    source: "governance";
+    event: GovernanceEvent;
+    reason: StopReason;
+} | {
+    source: "committed_round";
+    view: CommittedRoundView;
+    reason: StopReason;
+} | null;
+export declare function resolveTerminalCause(history: CommittedHistory): TerminalCause;
 /** The one Vault read used by the runtime's read paths. */
 export declare function loadCommittedHistory(store: LoopStore, loopId: string): CommittedHistory;
 /** The compile window: current-branch evaluation rounds below `currentRound`.

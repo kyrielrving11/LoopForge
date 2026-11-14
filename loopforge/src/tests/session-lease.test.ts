@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { FileLoopStore } from "../loop-store.js";
+import { FileLoopStore, LOOP_STORE_SCHEMA_VERSION } from "../loop-store.js";
 import type { VaultEntry } from "../loop-store.js";
 import { SessionLeaseConflictError, VaultSessionStateStore } from "../storage.js";
 import { LoopExistsError } from "../errors.js";
@@ -34,6 +34,9 @@ describe("cross-process session lease", () => {
       task_type: "session_state",
       loop_id: "cross-process",
       loop_lineage: { status: "running" },
+    }, {
+      expectedLease: { ownerId: "test-seed", leaseEpoch: 0 },
+      expectAbsent: true,
     });
     assert.ok(store.acquireLease(
       "cross-process",
@@ -59,14 +62,21 @@ describe("cross-process session lease", () => {
 
     // A syntactically valid but nonexistent PID is recoverable before TTL.
     const entry = store.load("cross-process")!;
-    store.save({
-      ...entry,
-      loop_lineage: {
-        ...entry.loop_lineage,
-        lease_owner: "99999999:dead",
-        lease_expires_at: Date.now() + 30_000,
+    // Seed a dead-owner document directly: this fixture is a storage state,
+    // not a legitimate fenced write.
+    fileStore.writeSession("cross-process", {
+      schemaVersion: LOOP_STORE_SCHEMA_VERSION,
+      loopId: "cross-process",
+      updatedAt: new Date().toISOString(),
+      entry: {
+        ...entry,
+        loop_lineage: {
+          ...entry.loop_lineage,
+          lease_owner: "99999999:dead",
+          lease_expires_at: Date.now() + 30_000,
+        },
       },
-    }, { expectedLeaseOwner: `${process.pid}:parent` });
+    });
     assert.ok(store.acquireLease(
       "cross-process",
       `${process.pid}:replacement`,
@@ -160,9 +170,9 @@ describe("create() lease fencing (v3.2.1)", () => {
       },
       acquireLease: (loopId, ownerId, leaseMs, now) =>
         inner.acquireLease?.(loopId, ownerId, leaseMs, now),
-      renewLease: (loopId, ownerId, leaseMs, now) =>
-        inner.renewLease?.(loopId, ownerId, leaseMs, now),
-      releaseLease: (loopId, ownerId) => inner.releaseLease?.(loopId, ownerId),
+      renewLease: (loopId, token, leaseMs, now) =>
+        inner.renewLease?.(loopId, token, leaseMs, now),
+      releaseLease: (loopId, token) => inner.releaseLease?.(loopId, token),
     };
 
     const mgr = new SessionManager(store, flaky);

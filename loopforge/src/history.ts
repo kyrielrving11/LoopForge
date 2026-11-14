@@ -17,8 +17,19 @@ import {
   type LegacyRound,
 } from "./committed-round.js";
 import { OperatorAcceptanceConflictError } from "./errors.js";
-import type { LoopStore, VaultEntry } from "./loop-store.js";
-import type { OperatorAcceptance } from "./protocol.js";
+import { StorageCorruptionError, type LoopStore, type VaultEntry } from "./loop-store.js";
+import type {
+  EnforcementRejectedEvent,
+  GovernanceEvent,
+  OperatorAcceptance,
+  StopReason,
+} from "./protocol.js";
+import { rootBranchId } from "./round-transaction.js";
+import {
+  decodeGovernanceEntry,
+  deriveGovernanceProjection,
+  type GovernanceProjection,
+} from "./governance-events.js";
 
 /** Stable canonical text for the immutable operator surface. The field order
  *  is fixed by the protocol shape, so every copy serializes identically. */
@@ -47,6 +58,12 @@ export interface CommittedHistory {
   /** Rounds whose persisted envelope is an unsupported schema. They are NOT
    *  history; the explicit list makes the loss visible. */
   legacyRounds: LegacyRound[];
+  /** Committed loop-level decisions, ordered by eventSequence. Not rounds. */
+  governanceEvents: GovernanceEvent[];
+  /** Governance documents this runtime cannot read. Reported, never ignored. */
+  governanceUnavailable: Array<{ eventId: string; schemaVersion: number }>;
+  /** The ONE derived terminal cause and rejection streak. */
+  governance: GovernanceProjection;
 }
 
 export function emptyCommittedHistory(loopId = ""): CommittedHistory {
@@ -59,6 +76,14 @@ export function emptyCommittedHistory(loopId = ""): CommittedHistory {
     directives: [],
     pendingDirective: null,
     legacyRounds: [],
+    governanceEvents: [],
+    governanceUnavailable: [],
+    governance: {
+      valid: true,
+      invalidReason: null,
+      terminal: null,
+      rejection: { checkId: null, consecutive: 0, lastEventId: null },
+    },
   };
 }
 
@@ -87,6 +112,48 @@ export function buildCommittedHistory(
       throw new OperatorAcceptanceConflictError(loopId);
     }
   }
+  const governanceEvents: GovernanceEvent[] = [];
+  const governanceUnavailable: Array<{ eventId: string; schemaVersion: number }> = [];
+  for (const entry of copy) {
+    const decoded = decodeGovernanceEntry(entry);
+    if (!decoded) continue;
+    if (decoded.status === "invalid") {
+      throw new StorageCorruptionError(
+        "invalid_format",
+        `Loop ${loopId}: ${decoded.detail}`,
+      );
+    }
+    if (decoded.status === "unavailable") {
+      governanceUnavailable.push({
+        eventId: decoded.eventId,
+        schemaVersion: decoded.schemaVersion,
+      });
+      continue;
+    }
+    governanceEvents.push(decoded.event);
+  }
+  governanceEvents.sort((left, right) => left.eventSequence - right.eventSequence);
+  const root = loopId ? rootBranchId(loopId) : "";
+  const activeBranchId = branch.branchId || root;
+  const knownBranchIds = new Set<string>();
+  if (root) knownBranchIds.add(root);
+  if (activeBranchId) knownBranchIds.add(activeBranchId);
+  for (const view of views) {
+    knownBranchIds.add(view.branchId ?? root);
+    if (view.recovery) knownBranchIds.add(view.recovery.transaction_id);
+  }
+  const lastCommitted = branch.rounds.at(-1) ?? null;
+  const committedStopReason: StopReason | null =
+    lastCommitted?.result?.stopReason ?? null;
+  const governance = deriveGovernanceProjection(governanceEvents, {
+    activeBranchId,
+    knownBranchIds,
+    lastCommitted: lastCommitted
+      ? { round: lastCommitted.round, attempt: lastCommitted.attempt }
+      : null,
+    committedStopReason,
+    hasUnavailable: governanceUnavailable.length > 0,
+  });
   return {
     loopId,
     entries: copy,
@@ -96,7 +163,54 @@ export function buildCommittedHistory(
     directives: branch.directives,
     pendingDirective: branch.pendingDirective,
     legacyRounds: legacyTransactionRounds(copy),
+    governanceEvents,
+    governanceUnavailable,
+    governance,
   };
+}
+
+/** The rejection decision for a held attempt, including any later attempt on
+ *  the same round (a stale session document must not resubmit it). */
+export function governanceRejectionAtOrAfterAttempt(
+  history: CommittedHistory,
+  branchId: string,
+  round: number,
+  attempt: number,
+): EnforcementRejectedEvent | null {
+  const matches = history.governanceEvents.filter(
+    (event): event is EnforcementRejectedEvent =>
+      event.kind === "enforcement_rejected" &&
+      event.branchId === branchId &&
+      event.round === round &&
+      event.attempt >= attempt);
+  return matches.length > 0 ? matches[matches.length - 1]! : null;
+}
+
+/** The ONE terminal cause: a committed governance terminal event, otherwise
+ *  the last committed stop round on the active branch. */
+export type TerminalCause =
+  | { source: "governance"; event: GovernanceEvent; reason: StopReason }
+  | { source: "committed_round"; view: CommittedRoundView; reason: StopReason }
+  | null;
+
+export function resolveTerminalCause(history: CommittedHistory): TerminalCause {
+  if (history.governance.terminal) {
+    return {
+      source: "governance",
+      event: history.governanceEvents.find((event) =>
+        event.eventId === history.governance.terminal!.eventId)!,
+      reason: history.governance.terminal.stopReason,
+    };
+  }
+  const stop = [...history.rounds].reverse().find((view) =>
+    view.result?.stopReason !== undefined && view.result?.stopReason !== null);
+  return stop
+    ? {
+        source: "committed_round",
+        view: stop,
+        reason: stop.result!.stopReason as StopReason,
+      }
+    : null;
 }
 
 /** The one Vault read used by the runtime's read paths. */

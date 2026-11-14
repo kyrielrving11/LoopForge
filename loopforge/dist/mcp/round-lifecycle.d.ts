@@ -49,6 +49,9 @@ export interface McpSession {
     operatorAcceptance?: OperatorAcceptance;
     /** Schema-versioned transaction for the prompt currently held by the agent. */
     roundSnapshot?: RoundTransactionSnapshot;
+    /** The owner+epoch this live session may use to mutate the Vault. Absent
+     *  only for custom stores without lease support. */
+    leaseToken?: import("../lease.js").LeaseToken;
 }
 export interface McpSessionSummary {
     sessionId: string;
@@ -284,7 +287,7 @@ export declare class RoundLifecycle {
     /** Persist session state to vault for cross-process recovery.
      *  The filtered vault and replacement entry are written once under the
      *  backend lock, so recovery never observes the old two-write gap. */
-    save(session: McpSession, options?: SessionSaveOptions): void;
+    save(session: McpSession, options?: Partial<SessionSaveOptions>): void;
     /** Reconstruct a McpSession from a vault session_state entry.
      *  Returns null if the entry is not "running" status.
      *  Shared by resume() and autoResumeAll(). */

@@ -24,20 +24,20 @@ class CountingSessionStore extends VaultSessionStateStore {
   renews = 0;
   renewResult: boolean | undefined;
 
-  override save(entry: VaultEntry, options?: SessionSaveOptions): void {
+  override save(entry: VaultEntry, options: SessionSaveOptions): void {
     this.saves += 1;
     super.save(entry, options);
   }
 
   override renewLease(
     loopId: string,
-    ownerId: string,
+    token: import("../lease.js").LeaseToken,
     leaseMs: number,
     now?: number,
   ): boolean {
     this.renews += 1;
     if (this.renewResult === false) return false;
-    return super.renewLease(loopId, ownerId, leaseMs, now);
+    return super.renewLease(loopId, token, leaseMs, now);
   }
 }
 

@@ -9,6 +9,8 @@
  */
 import type { PromptArtifact } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
+import { type LeaseToken } from "./lease.js";
+import { type GovernanceAppendResult, type LoopGovernanceDocument } from "./governance-events.js";
 /** Loose per-loop entry shape shared by session documents, round documents,
  *  and the flat list views (listEntries/queryLoopEntries). The single
  *  durable truth is the typed per-loop documents; entries are what the
@@ -80,13 +82,24 @@ export interface LoopStore {
     listEntries(loopId?: string, opts?: {
         sinceRound?: number;
     }): VaultEntry[];
-    appendEntry(entry: VaultEntry): void;
+    /** A fenced append. The fence is checked inside the SAME store lock as the
+     *  write; a stale owner/epoch must leave no entry behind. */
+    appendEntry(entry: VaultEntry, opts?: {
+        fence?: LeaseToken;
+    }): void;
     /** Append several entries in one call. Part of the public store contract
      *  (implementers may batch atomically); the LoopForge runtime itself
      *  always goes through appendEntry — per-entry error isolation keeps one
      *  bad write from masking the others, so callers of the library should
      *  prefer the single-entry path too. */
-    appendEntries(entries: VaultEntry[]): number;
+    appendEntries(entries: VaultEntry[], opts?: {
+        fence?: LeaseToken;
+    }): number;
+    /** Append one loop-level governance event. Idempotent by eventId; terminal
+     *  events are loop-exclusive. The fence is checked in the same lock. */
+    appendGovernanceEvent(document: LoopGovernanceDocument, opts?: {
+        fence?: LeaseToken;
+    }): GovernanceAppendResult;
     readSession(loopId: string): LoopSessionDocument | null;
     writeSession(loopId: string, document: LoopSessionDocument): void;
     readRound(loopId: string, round: number): LoopRoundDocument | null;
@@ -141,8 +154,23 @@ export declare class FileLoopStore implements LoopStore {
     listEntries(loopId?: string, opts?: {
         sinceRound?: number;
     }): VaultEntry[];
-    appendEntry(entry: VaultEntry): void;
-    appendEntries(entries: VaultEntry[]): number;
+    /** Flat governance entries for the history loader. Unsupported documents
+     *  become explicit unavailable entries rather than disappearing. */
+    private listGovernanceEntries;
+    appendEntry(entry: VaultEntry, opts?: {
+        fence?: LeaseToken;
+    }): void;
+    appendEntries(entries: VaultEntry[], opts?: {
+        fence?: LeaseToken;
+    }): number;
+    /** The one entry-level fence check. Caller already holds the store lock. */
+    private assertEntryFence;
+    appendGovernanceEvent(document: LoopGovernanceDocument, opts?: {
+        fence?: LeaseToken;
+    }): GovernanceAppendResult;
+    /** Decode all committed governance documents. Unsupported schemas make the
+     *  projection incomplete: the writer refuses to append on top of them. */
+    private readGovernanceEvents;
     private writeEntry;
     /** The loop's durable directory. Public so the checkpoint store can place
      *  content-addressed recovery material under the SAME runtime state root. */

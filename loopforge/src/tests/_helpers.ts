@@ -14,6 +14,17 @@ import type {
   VaultEntry,
 } from "../loop-store.js";
 import { LOOP_STORE_SCHEMA_VERSION } from "../loop-store.js";
+import { assertLeaseFence, type LeaseToken } from "../lease.js";
+import {
+  deriveGovernanceEventId,
+  governancePayloadHash,
+  type GovernanceAppendResult,
+  type LoopGovernanceDocument,
+} from "../governance-events.js";
+import {
+  GOVERNANCE_EVENT_SCHEMA_VERSION,
+  type GovernanceEvent,
+} from "../protocol.js";
 import {
   ROUND_TRANSACTION_SCHEMA_VERSION,
   rootBranchId,
@@ -970,6 +981,7 @@ export class MemoryLoopStore implements LoopStore {
   sessions = new Map<string, LoopSessionDocument>();
   rounds = new Map<string, LoopRoundDocument>();
   entries: VaultEntry[] = [];
+  governanceEvents = new Map<string, GovernanceEvent[]>();
 
   withLock<T>(fn: () => T): T { return fn(); }
   listLoopIds(): string[] {
@@ -1021,17 +1033,34 @@ export class MemoryLoopStore implements LoopStore {
       if (index >= 0) result[index] = doc.entry;
       else result.push(doc.entry);
     }
+    const ids = loopId ? [loopId] : this.listLoopIds();
+    for (const id of ids) {
+      for (const event of this.governanceEvents.get(id) ?? []) {
+        result.push({
+          task_id: `loop:${id}:governance:${event.eventId}`,
+          task_type: "governance_event",
+          loop_id: id,
+          timestamp: event.createdAt,
+          governance_event: event,
+          event_sequence: event.eventSequence,
+        });
+      }
+    }
     return result;
   }
   /** Mirror FileLoopStore.writeEntry: the flat log stays available for tests
    *  that inspect appended events, and the typed round/session documents are
    *  updated in parallel so `readRound` and the transaction commit store see
    *  the same fact. */
-  appendEntry(entry: VaultEntry): void {
-    this.entries.push(entry);
+  appendEntry(entry: VaultEntry, opts: { fence?: LeaseToken } = {}): void {
     const loopId = typeof entry.loop_id === "string" && entry.loop_id.length > 0
       ? entry.loop_id
       : String(entry.task_id ?? "").match(/^loop:(.+):(?:session|r\d+(?::|$))/)?.[1];
+    if (opts.fence) {
+      if (!loopId) throw new Error("fenced entry has no loop identity");
+      assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
+    }
+    this.entries.push(entry);
     if (!loopId) return;
     if (entry.task_type === "session_state" ||
         entry.task_id === `loop:${loopId}:session`) {
@@ -1069,9 +1098,50 @@ export class MemoryLoopStore implements LoopStore {
     current.updatedAt = new Date().toISOString();
     this.rounds.set(key, current);
   }
-  appendEntries(entries: VaultEntry[]): number {
-    for (const entry of entries) this.appendEntry(entry);
+  appendEntries(entries: VaultEntry[], opts: { fence?: LeaseToken } = {}): number {
+    for (const entry of entries) this.appendEntry(entry, opts);
     return entries.length;
+  }
+
+  appendGovernanceEvent(
+    document: LoopGovernanceDocument,
+    opts: { fence?: LeaseToken } = {},
+  ): GovernanceAppendResult {
+    const loopId = document.loopId;
+    if (opts.fence) {
+      assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
+    }
+    if (document.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION ||
+        document.event.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION ||
+        document.event.loopId !== loopId ||
+        deriveGovernanceEventId(document.event) !== document.event.eventId ||
+        governancePayloadHash(document.event) !== document.event.payloadHash) {
+      throw new Error("invalid governance event document");
+    }
+    const existing = this.governanceEvents.get(loopId) ?? [];
+    const terminal = existing.find((event) =>
+      event.kind === "enforcement_terminated" || event.kind === "cancelled");
+    if ((document.event.kind === "enforcement_terminated" ||
+         document.event.kind === "cancelled") && terminal) {
+      return { status: "existing", event: terminal };
+    }
+    const sameId = existing.find((event) => event.eventId === document.event.eventId);
+    if (sameId) {
+      return sameId.payloadHash === document.event.payloadHash
+        ? { status: "existing", event: sameId }
+        : { status: "conflict", existing: sameId };
+    }
+    if (document.event.kind === "enforcement_rejected" && terminal) {
+      return { status: "conflict", existing: terminal };
+    }
+    const sequence = existing.reduce(
+      (max, event) => Math.max(max, event.eventSequence), 0) + 1;
+    const persisted: GovernanceEvent = {
+      ...document.event,
+      eventSequence: sequence,
+    };
+    this.governanceEvents.set(loopId, [...existing, persisted]);
+    return { status: "appended", event: persisted };
   }
   readSession(loopId: string): LoopSessionDocument | null {
     return this.sessions.get(loopId) ?? null;

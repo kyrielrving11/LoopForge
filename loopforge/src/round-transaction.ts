@@ -45,7 +45,8 @@ import type { PromptContextMode, PromptContextReason } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import { commandConfigHash, getPolicy } from "./policy.js";
 import { policyMetrics } from "./policy-metrics.js";
-import { VaultRoundCommitStore } from "./storage.js";
+import type { LeaseToken } from "./lease.js";
+import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
 import type { RoundCommitStore } from "./storage.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 
@@ -231,6 +232,9 @@ export interface RoundTransactionInput {
   snapshot: RoundTransactionSnapshot;
   task: string;
   maxRounds: number;
+  /** The owner+epoch allowed to commit. Built-in runtime calls always pass it;
+   *  a custom store without leases may omit it. */
+  lease?: LeaseToken;
   /** v4.0.1: the pre-commit history loaded by the advance path. Absent for
    *  direct callers, which let the round coordinator load it. */
   history?: import("./history.js").CommittedHistory;
@@ -266,6 +270,8 @@ export interface RecoveryTransactionInput {
   loopId: string;
   recovery: RecoveryDirective;
   actualEvidence: MachineObservation[];
+  /** See RoundTransactionInput. */
+  lease?: LeaseToken;
 }
 
 /** v3.8/v3.9.1: The round's observation delta (before → after). Each entry
@@ -1256,10 +1262,14 @@ export class RoundTransactionCoordinator {
     };
 
     try {
-      this.commitStore.appendFeedback(snapshot.loopId, snapshot.round, metadata);
+      this.commitStore.appendFeedback(
+        snapshot.loopId, snapshot.round, metadata, input.lease);
     } catch (error) {
-      policyMetrics.recordVaultWriteError("feedback_persist");
-      logEvent("vault_write_error", { error: "feedback_persist" });
+      if (!(error instanceof SessionLeaseConflictError) &&
+          (error as { code?: unknown }).code !== "lease_conflict") {
+        policyMetrics.recordVaultWriteError("feedback_persist");
+        logEvent("vault_write_error", { error: "feedback_persist" });
+      }
       throw error;
     }
     // v3.7.1: a backtrack decision commits as the CURRENT round, which the
@@ -1367,10 +1377,14 @@ export class RoundTransactionCoordinator {
         snapshot.round,
         recovery.transaction_id,
         envelope,
+        input.lease,
       );
     } catch (error) {
-      policyMetrics.recordVaultWriteError("rollback_persist");
-      logEvent("vault_write_error", { error: "rollback_persist" });
+      if (!(error instanceof SessionLeaseConflictError) &&
+          (error as { code?: unknown }).code !== "lease_conflict") {
+        policyMetrics.recordVaultWriteError("rollback_persist");
+        logEvent("vault_write_error", { error: "rollback_persist" });
+      }
       throw error;
     }
     const persisted = this.readRecoveryCommitted(

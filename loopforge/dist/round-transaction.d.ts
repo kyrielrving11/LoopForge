@@ -9,6 +9,7 @@ import type { LoopStore } from "./loop-store.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { CheckpointRef, CompiledRoundFacts, ContractBinding, EvidencePosture, MachineObservation, OperatorAcceptance, PromptArtifact, RecoveryDirective, RecoveryTarget, SelfEvaluation, SubmissionDiagnostic, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
 import { type RoundProcessResult } from "./round-coordinator.js";
+import type { LeaseToken } from "./lease.js";
 import type { RoundCommitStore } from "./storage.js";
 /** v3.9.7: schema 5 adds the transaction before-image, explicit mid-round
  *  checkpoints and the redo restore marker. v4.0.3: schema 7 requires the
@@ -149,6 +150,9 @@ export interface RoundTransactionInput {
     snapshot: RoundTransactionSnapshot;
     task: string;
     maxRounds: number;
+    /** The owner+epoch allowed to commit. Built-in runtime calls always pass it;
+     *  a custom store without leases may omit it. */
+    lease?: LeaseToken;
     /** v4.0.1: the pre-commit history loaded by the advance path. Absent for
      *  direct callers, which let the round coordinator load it. */
     history?: import("./history.js").CommittedHistory;
@@ -182,6 +186,8 @@ export interface RecoveryTransactionInput {
     loopId: string;
     recovery: RecoveryDirective;
     actualEvidence: MachineObservation[];
+    /** See RoundTransactionInput. */
+    lease?: LeaseToken;
 }
 /** v3.8/v3.9.1: The round's observation delta (before → after). Each entry
  *  carries raw before/after references; Git's `changedFiles` is the only

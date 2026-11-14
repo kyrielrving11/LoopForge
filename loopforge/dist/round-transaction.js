@@ -15,7 +15,7 @@ import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextRea
 import { promptContextPairIssue } from "./context-boundary.js";
 import { commandConfigHash, getPolicy } from "./policy.js";
 import { policyMetrics } from "./policy-metrics.js";
-import { VaultRoundCommitStore } from "./storage.js";
+import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 /** v3.9.7: schema 5 adds the transaction before-image, explicit mid-round
  *  checkpoints and the redo restore marker. v4.0.3: schema 7 requires the
@@ -1027,11 +1027,14 @@ export class RoundTransactionCoordinator {
             result,
         };
         try {
-            this.commitStore.appendFeedback(snapshot.loopId, snapshot.round, metadata);
+            this.commitStore.appendFeedback(snapshot.loopId, snapshot.round, metadata, input.lease);
         }
         catch (error) {
-            policyMetrics.recordVaultWriteError("feedback_persist");
-            logEvent("vault_write_error", { error: "feedback_persist" });
+            if (!(error instanceof SessionLeaseConflictError) &&
+                error.code !== "lease_conflict") {
+                policyMetrics.recordVaultWriteError("feedback_persist");
+                logEvent("vault_write_error", { error: "feedback_persist" });
+            }
             throw error;
         }
         // v3.7.1: a backtrack decision commits as the CURRENT round, which the
@@ -1125,11 +1128,14 @@ export class RoundTransactionCoordinator {
             result,
         };
         try {
-            this.commitStore.appendRollbackDirective(input.loopId, snapshot.round, recovery.transaction_id, envelope);
+            this.commitStore.appendRollbackDirective(input.loopId, snapshot.round, recovery.transaction_id, envelope, input.lease);
         }
         catch (error) {
-            policyMetrics.recordVaultWriteError("rollback_persist");
-            logEvent("vault_write_error", { error: "rollback_persist" });
+            if (!(error instanceof SessionLeaseConflictError) &&
+                error.code !== "lease_conflict") {
+                policyMetrics.recordVaultWriteError("rollback_persist");
+                logEvent("vault_write_error", { error: "rollback_persist" });
+            }
             throw error;
         }
         const persisted = this.readRecoveryCommitted(input.loopId, snapshot.round, recovery.transaction_id);

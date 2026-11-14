@@ -204,7 +204,7 @@ describe("RoundLifecycle — reconstructSession", async () => {
       ),
     };
 
-    lifecycle.save(original);
+    lifecycle.save(original, { expectAbsent: true });
 
     // "New process": fresh lifecycle over the same store
     const restarted = makeLifecycle(store, makeRegistry());
@@ -239,7 +239,7 @@ describe("RoundLifecycle — reconstructSession", async () => {
       roundSnapshot: prepareRoundTransaction("loop-trust", 2, []),
     };
 
-    lifecycle.save(original);
+    lifecycle.save(original, { expectAbsent: true });
 
     const restarted = makeLifecycle(store, makeRegistry());
     const entry = new VaultSessionStateStore(store).load("loop-trust")!;
@@ -319,7 +319,7 @@ describe("RoundLifecycle — reconstructSession", async () => {
 
     // Process A persists a running session — its entry carries lease_owner A
     const ownerA = makeLifecycle(store, makeRegistry(), { ownerId: "owner-A" });
-    ownerA.save(session);
+    ownerA.save(session, { expectAbsent: true });
 
     // Process B tries to persist its running session for the same loop —
     // the cross-process fence must reject the write.
@@ -399,6 +399,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
       consecutiveRejections: 0,
       lastRejectionCheck: "",
     };
+    lifecycle.save(session, { expectAbsent: true });
 
     const result = await lifecycle.resume(session);
     assert.ok(result.prompt, "legacy resume compiles a prompt");

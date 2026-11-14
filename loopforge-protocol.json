@@ -2974,6 +2974,274 @@
         "task"
       ]
     },
+    "GovernanceEventKind": {
+      "type": "string",
+      "enum": [
+        "enforcement_rejected",
+        "enforcement_terminated",
+        "cancelled"
+      ]
+    },
+    "GovernanceEventBase": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "eventSequence": {
+          "type": "number"
+        },
+        "loopId": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/GovernanceEventKind"
+        },
+        "branchId": {
+          "type": "string"
+        },
+        "round": {
+          "type": "number"
+        },
+        "attempt": {
+          "type": "number"
+        },
+        "transactionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "payloadHash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "eventId",
+        "eventSequence",
+        "loopId",
+        "kind",
+        "branchId",
+        "round",
+        "attempt",
+        "createdAt",
+        "payloadHash"
+      ]
+    },
+    "EnforcementRejectedEvent": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/GovernanceEventBase"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "enforcement_rejected"
+              ]
+            },
+            "checkId": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "notice": {
+              "type": "string"
+            },
+            "findingIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "checkId",
+            "reason",
+            "notice",
+            "findingIds"
+          ]
+        }
+      ]
+    },
+    "EnforcementTerminatedEvent": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/GovernanceEventBase"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "enforcement_terminated"
+              ]
+            },
+            "checkId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stopReason": {
+              "$ref": "#/$defs/StopReason"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "findingIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "stopReason",
+            "reason",
+            "findingIds"
+          ]
+        }
+      ]
+    },
+    "CancelledEvent": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/GovernanceEventBase"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "cancelled"
+              ]
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "cancelled"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "sessionId",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "GovernanceEvent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EnforcementRejectedEvent"
+        },
+        {
+          "$ref": "#/$defs/EnforcementTerminatedEvent"
+        },
+        {
+          "$ref": "#/$defs/CancelledEvent"
+        }
+      ]
+    },
+    "TerminalGovernanceView": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "enforcement_terminated"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "cancelled"
+              ]
+            }
+          ]
+        },
+        "stopReason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "checkId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "eventId": {
+          "type": "string"
+        },
+        "eventSequence": {
+          "type": "number"
+        },
+        "round": {
+          "type": "number"
+        },
+        "attempt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "stopReason",
+        "reason",
+        "eventId",
+        "eventSequence",
+        "round",
+        "attempt"
+      ],
+      "description": "The compact terminal cause derived from the event log."
+    },
+    "RejectionGovernanceView": {
+      "type": "object",
+      "properties": {
+        "checkId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "consecutive": {
+          "type": "number"
+        },
+        "lastEventId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "consecutive"
+      ],
+      "description": "The compact rejection streak derived from active-branch events."
+    },
     "VerificationFlag": {
       "type": "object",
       "properties": {

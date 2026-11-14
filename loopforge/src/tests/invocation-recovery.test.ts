@@ -703,10 +703,10 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       },
       acquireLease: (loopId, ownerId, leaseMs, now) =>
         inner.acquireLease?.(loopId, ownerId, leaseMs, now),
-      renewLease: (loopId, ownerId, leaseMs, now) =>
-        inner.renewLease?.(loopId, ownerId, leaseMs, now),
-      releaseLease: (loopId, ownerId) =>
-        inner.releaseLease?.(loopId, ownerId),
+      renewLease: (loopId, token, leaseMs, now) =>
+        inner.renewLease?.(loopId, token, leaseMs, now),
+      releaseLease: (loopId, token) =>
+        inner.releaseLease?.(loopId, token),
     };
     const mgr = new SessionManager(store, flaky);
     try {

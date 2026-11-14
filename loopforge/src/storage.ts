@@ -5,6 +5,11 @@ import { LoopExistsError } from "./errors.js";
 import type { LoopStore, LoopSessionDocument, VaultEntry } from "./loop-store.js";
 import { LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import {
+  assertLeaseFence,
+  leaseTokenOf,
+  type LeaseToken,
+} from "./lease.js";
 
 function isLeaseOwnerAlive(ownerId: string, leaseExpiresAt?: number): boolean {
   const match = ownerId.match(/^(\d+):/);
@@ -32,7 +37,7 @@ function isLeaseOwnerAlive(ownerId: string, leaseExpiresAt?: number): boolean {
 export interface SessionStateStore {
   load(loopId: string): VaultEntry | undefined;
   list(): VaultEntry[];
-  save(entry: VaultEntry, options?: SessionSaveOptions): void;
+  save(entry: VaultEntry, options: SessionSaveOptions): void;
   acquireLease?(
     loopId: string,
     ownerId: string,
@@ -41,16 +46,17 @@ export interface SessionStateStore {
   ): VaultEntry | undefined;
   renewLease?(
     loopId: string,
-    ownerId: string,
+    token: LeaseToken,
     leaseMs: number,
     now?: number,
   ): boolean;
-  releaseLease?(loopId: string, ownerId: string): boolean;
+  releaseLease?(loopId: string, token: LeaseToken): boolean;
 }
 
 export interface SessionSaveOptions {
-  /** Reject a write if another process owns the existing session entry. */
-  expectedLeaseOwner?: string;
+  /** The exact owner+epoch allowed to write. Required for every save; the
+   *  create path uses the initial `{ownerId, leaseEpoch: 0}` token. */
+  expectedLease: LeaseToken;
   /** Reject the write when ANY session document already exists. This is the
    *  atomic "create only" gate: the preflight read is not enough under a
    *  concurrent start. */
@@ -82,12 +88,14 @@ export interface RoundCommitStore {
     loopId: string,
     round: number,
     envelope: RoundTransactionEnvelope,
+    lease?: LeaseToken,
   ): VaultEntry;
   appendRollbackDirective(
     loopId: string,
     round: number,
     transactionId: string,
     envelope: RoundTransactionEnvelope,
+    lease?: LeaseToken,
   ): VaultEntry;
 }
 
@@ -108,7 +116,7 @@ export class VaultSessionStateStore implements SessionStateStore {
     return result;
   }
 
-  save(entry: VaultEntry, options: SessionSaveOptions = {}): void {
+  save(entry: VaultEntry, options: SessionSaveOptions): void {
     const loopId = entry.loop_id;
     if (typeof loopId !== "string" || !loopId) {
       throw new Error("Session state entry requires loop_id");
@@ -118,20 +126,49 @@ export class VaultSessionStateStore implements SessionStateStore {
       if (existing && options.expectAbsent) {
         throw new LoopExistsError(loopId, "session");
       }
-      if (existing && options.expectedLeaseOwner) {
+      if (!existing && !options.expectAbsent) {
+        // A deleted/stopped session must not be resurrected by a stale save.
+        throw new SessionLeaseConflictError(loopId);
+      }
+      let nextEntry = entry;
+      if (existing) {
         const lineage = this.lineage(existing.entry);
-        const owner = typeof lineage.lease_owner === "string"
-          ? lineage.lease_owner
-          : "";
-        if (owner && owner !== options.expectedLeaseOwner) {
+        const actual = leaseTokenOf(lineage);
+        if (!actual ||
+            actual.ownerId !== options.expectedLease.ownerId ||
+            actual.leaseEpoch !== options.expectedLease.leaseEpoch) {
           throw new SessionLeaseConflictError(loopId);
         }
+        // The lease fields have exactly one writer: acquire/renew/release.
+        // A normal session save preserves them and only stamps the epoch.
+        nextEntry = {
+          ...entry,
+          loop_lineage: {
+            ...this.lineage(entry),
+            lease_owner: actual.ownerId,
+            lease_expires_at: lineage.lease_expires_at,
+            lease_epoch: options.expectedLease.leaseEpoch,
+          },
+        };
+      } else {
+        const lineage = this.lineage(entry);
+        nextEntry = {
+          ...entry,
+          loop_lineage: {
+            ...lineage,
+            lease_owner: options.expectedLease.ownerId,
+            lease_epoch: options.expectedLease.leaseEpoch,
+            lease_expires_at: typeof lineage.lease_expires_at === "number"
+              ? lineage.lease_expires_at
+              : 0,
+          },
+        };
       }
       const doc: LoopSessionDocument = {
         schemaVersion: LOOP_STORE_SCHEMA_VERSION,
         loopId,
         updatedAt: new Date().toISOString(),
-        entry,
+        entry: nextEntry,
       };
       this.store.writeSession(loopId, doc);
     };
@@ -156,7 +193,12 @@ export class VaultSessionStateStore implements SessionStateStore {
       const expiresAt = typeof lineage.lease_expires_at === "number"
         ? lineage.lease_expires_at
         : 0;
+      // A paused session is not executing work by contract (an in-flight
+      // advance may still be finishing, but a takeover fences that commit).
+      // Another process may claim it without waiting for the lease to expire.
+      const paused = lineage.status === "paused";
       if (
+        !paused &&
         owner &&
         owner !== ownerId &&
         expiresAt > now &&
@@ -190,7 +232,7 @@ export class VaultSessionStateStore implements SessionStateStore {
 
   renewLease(
     loopId: string,
-    ownerId: string,
+    token: LeaseToken,
     leaseMs: number,
     now = Date.now(),
   ): boolean {
@@ -200,7 +242,10 @@ export class VaultSessionStateStore implements SessionStateStore {
       if (!session) return;
       const entry = session.entry;
       const lineage = this.lineage(entry);
-      if (lineage.lease_owner !== ownerId) return;
+      const actual = leaseTokenOf(lineage);
+      if (!actual ||
+          actual.ownerId !== token.ownerId ||
+          actual.leaseEpoch !== token.leaseEpoch) return;
       const updated: VaultEntry = {
         ...entry,
         loop_lineage: {
@@ -221,14 +266,17 @@ export class VaultSessionStateStore implements SessionStateStore {
     return renewed;
   }
 
-  releaseLease(loopId: string, ownerId: string): boolean {
+  releaseLease(loopId: string, token: LeaseToken): boolean {
     let released = false;
     const write = () => {
       const session = this.store.readSession(loopId);
       if (!session) return;
       const entry = session.entry;
       const lineage = this.lineage(entry);
-      if (lineage.lease_owner !== ownerId) return;
+      const actual = leaseTokenOf(lineage);
+      if (!actual ||
+          actual.ownerId !== token.ownerId ||
+          actual.leaseEpoch !== token.leaseEpoch) return;
       const updated: VaultEntry = {
         ...entry,
         loop_lineage: {
@@ -283,6 +331,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     loopId: string,
     round: number,
     envelope: RoundTransactionEnvelope,
+    lease?: LeaseToken,
   ): VaultEntry {
     const entry: VaultEntry = {
       id: randomUUID(),
@@ -298,7 +347,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     };
     const issue = transactionIdentityIssue(entry, { loopId, round });
     if (issue) throw new Error(`Refusing invalid feedback transaction: ${issue}`);
-    this.store.appendEntry(entry);
+    this.store.appendEntry(entry, lease ? { fence: lease } : {});
     return entry;
   }
 
@@ -307,6 +356,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     round: number,
     transactionId: string,
     envelope: RoundTransactionEnvelope,
+    lease?: LeaseToken,
   ): VaultEntry {
     const entry: VaultEntry = {
       id: randomUUID(),
@@ -326,7 +376,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
       transactionId,
     });
     if (issue) throw new Error(`Refusing invalid rollback transaction: ${issue}`);
-    this.store.appendEntry(entry);
+    this.store.appendEntry(entry, lease ? { fence: lease } : {});
     return entry;
   }
 }

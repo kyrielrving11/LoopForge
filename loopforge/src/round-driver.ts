@@ -67,6 +67,8 @@ export interface CompleteRoundInput {
   loopId: string;
   task: string;
   maxRounds: number;
+  /** The owner+epoch allowed to commit this round. */
+  lease?: import("./lease.js").LeaseToken;
   /** v4.0.1: the pre-commit history the advance path already loaded. */
   history?: CommittedHistory;
   selfEval: SelfEvaluation;
@@ -88,6 +90,8 @@ export interface CompletedRound {
 export interface CompleteRecoveryInput {
   snapshot: RoundTransactionSnapshot;
   loopId: string;
+  /** The owner+epoch allowed to commit this directive. */
+  lease?: import("./lease.js").LeaseToken;
   /** Built after the after-phase evidence has been collected, because the
    *  directive's skipped-file facts depend on it. */
   buildRecovery: (
@@ -422,6 +426,7 @@ export class RoundDriver {
       snapshot: input.snapshot,
       task: input.task,
       maxRounds: input.maxRounds,
+      ...(input.lease ? { lease: input.lease } : {}),
       ...(input.history ? { history: input.history } : {}),
       selfEval: input.selfEval,
       consecutiveRejections: input.consecutiveRejections,
@@ -454,6 +459,7 @@ export class RoundDriver {
       loopId: input.loopId,
       recovery,
       actualEvidence,
+      ...(input.lease ? { lease: input.lease } : {}),
     });
     return { outcome, actualEvidence };
   }

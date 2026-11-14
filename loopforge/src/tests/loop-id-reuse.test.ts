@@ -26,9 +26,13 @@ describe("v4.0.1 — loopId reuse protection", () => {
   it("the store-level expectAbsent gate rejects a second save", () => {
     const store = new MemoryLoopStore();
     const sessions = new VaultSessionStateStore(store);
-    sessions.save(sessionEntry("reuse-atomic"));
+    const seed = {
+      expectedLease: { ownerId: "test-seed", leaseEpoch: 0 },
+      expectAbsent: true,
+    };
+    sessions.save(sessionEntry("reuse-atomic"), seed);
     assert.throws(
-      () => sessions.save(sessionEntry("reuse-atomic"), { expectAbsent: true }),
+      () => sessions.save(sessionEntry("reuse-atomic"), { ...seed, expectAbsent: true }),
       (error: unknown) => error instanceof LoopExistsError,
     );
   });

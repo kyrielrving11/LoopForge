@@ -1438,6 +1438,88 @@ export interface LoopTerminalEvent {
 
 export type LoopTerminalSink = (event: LoopTerminalEvent) => Promise<void> | void;
 
+// ── Governance events (v4.0.9) ──────────────────────────────────────────────
+
+/** Committed, append-only, loop-level decisions made by LoopForge itself.
+ *  They are factual documents, never rounds: they do not advance the round
+ *  cursor, do not enter the branch walker, and carry no EvidencePosture, raw
+ *  observations or Agent report. */
+export const GOVERNANCE_EVENT_SCHEMA_VERSION = 1 as const;
+
+export type GovernanceEventKind =
+  | "enforcement_rejected"
+  | "enforcement_terminated"
+  | "cancelled";
+
+export interface GovernanceEventBase {
+  schemaVersion: typeof GOVERNANCE_EVENT_SCHEMA_VERSION;
+  /** Content-addressed stable id. */
+  eventId: string;
+  /** Append-only sequence, independent of round numbers. */
+  eventSequence: number;
+  loopId: string;
+  kind: GovernanceEventKind;
+  /** Active branch at write time. */
+  branchId: string;
+  round: number;
+  attempt: number;
+  /** The rejected/terminated held transaction, when one exists. Context only,
+   *  never part of the event identity. */
+  transactionId: string | null;
+  /** Informational; ordering always uses eventSequence. */
+  createdAt: string;
+  /** Hash of the decision payload, excluding eventId/sequence/createdAt. */
+  payloadHash: string;
+}
+
+export interface EnforcementRejectedEvent extends GovernanceEventBase {
+  kind: "enforcement_rejected";
+  /** Stable enforcement rule id; one attempt has at most one rejection. */
+  checkId: string;
+  reason: string;
+  notice: string;
+  /** Stable `f-` finding ids only. */
+  findingIds: string[];
+}
+
+export interface EnforcementTerminatedEvent extends GovernanceEventBase {
+  kind: "enforcement_terminated";
+  checkId: string | null;
+  stopReason: StopReason;
+  reason: string;
+  findingIds: string[];
+}
+
+export interface CancelledEvent extends GovernanceEventBase {
+  kind: "cancelled";
+  sessionId: string;
+  reason: "cancelled";
+}
+
+export type GovernanceEvent =
+  | EnforcementRejectedEvent
+  | EnforcementTerminatedEvent
+  | CancelledEvent;
+
+/** The compact terminal cause derived from the event log. */
+export interface TerminalGovernanceView {
+  kind: "enforcement_terminated" | "cancelled";
+  stopReason: StopReason;
+  checkId: string | null;
+  reason: string;
+  eventId: string;
+  eventSequence: number;
+  round: number;
+  attempt: number;
+}
+
+/** The compact rejection streak derived from active-branch events. */
+export interface RejectionGovernanceView {
+  checkId: string | null;
+  consecutive: number;
+  lastEventId: string | null;
+}
+
 // ── Verification Gate (v1.6) ──────────────────────────────────────────────────
 
 /** A single flag raised during self-evaluation verification.

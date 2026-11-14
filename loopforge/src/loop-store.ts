@@ -20,12 +20,21 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { PromptArtifact } from "./protocol.js";
+import type { GovernanceEvent, PromptArtifact } from "./protocol.js";
+import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import { parseRoundTransactionSnapshot } from "./round-transaction.js";
 import { validateLoopId } from "./policy.js";
 import { isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import { assertLeaseFence, type LeaseToken } from "./lease.js";
+import {
+  decodeGovernanceEntry,
+  deriveGovernanceEventId,
+  governancePayloadHash,
+  type GovernanceAppendResult,
+  type LoopGovernanceDocument,
+} from "./governance-events.js";
 
 // ── Store lock timing ──────────────────────────────────────────────────────
 //
@@ -164,13 +173,21 @@ export interface LoopStore {
    *  round documents older than the given round (the session document is
    *  always included) — used by incremental compile hydration. */
   listEntries(loopId?: string, opts?: { sinceRound?: number }): VaultEntry[];
-  appendEntry(entry: VaultEntry): void;
+  /** A fenced append. The fence is checked inside the SAME store lock as the
+   *  write; a stale owner/epoch must leave no entry behind. */
+  appendEntry(entry: VaultEntry, opts?: { fence?: LeaseToken }): void;
   /** Append several entries in one call. Part of the public store contract
    *  (implementers may batch atomically); the LoopForge runtime itself
    *  always goes through appendEntry — per-entry error isolation keeps one
    *  bad write from masking the others, so callers of the library should
    *  prefer the single-entry path too. */
-  appendEntries(entries: VaultEntry[]): number;
+  appendEntries(entries: VaultEntry[], opts?: { fence?: LeaseToken }): number;
+  /** Append one loop-level governance event. Idempotent by eventId; terminal
+   *  events are loop-exclusive. The fence is checked in the same lock. */
+  appendGovernanceEvent(
+    document: LoopGovernanceDocument,
+    opts?: { fence?: LeaseToken },
+  ): GovernanceAppendResult;
   readSession(loopId: string): LoopSessionDocument | null;
   writeSession(loopId: string, document: LoopSessionDocument): void;
   readRound(loopId: string, round: number): LoopRoundDocument | null;
@@ -580,34 +597,222 @@ export class FileLoopStore implements LoopStore {
       const session = this.readSession(id);
       if (session) result.push(session.entry);
       const roundsDir = join(this.loopDir(id), "rounds");
-      if (!existsSync(roundsDir)) continue;
       // Numeric sort — readdirSync order is filesystem-dependent and must
       // not leak into the flat entry view (rounds 1, 10, 2 … would be).
-      for (const file of readdirSync(roundsDir)
-        .filter((name) => /^\d+\.json$/.test(name))
-        .sort((a, b) => Number(a.slice(0, -5)) - Number(b.slice(0, -5)))) {
-        const round = Number(file.slice(0, -5));
-        // v3.0.1: incremental reads skip older round documents entirely —
-        // this is what bounds per-compile I/O in long loops.
-        if (opts?.sinceRound !== undefined && round < opts.sinceRound) continue;
-        const doc = this.readRound(id, round);
-        if (!doc) continue;
-        if (doc.feedback) result.push(doc.feedback);
-        result.push(...doc.events);
+      if (existsSync(roundsDir)) {
+        for (const file of readdirSync(roundsDir)
+          .filter((name) => /^\d+\.json$/.test(name))
+          .sort((a, b) => Number(a.slice(0, -5)) - Number(b.slice(0, -5)))) {
+          const round = Number(file.slice(0, -5));
+          // v3.0.1: incremental reads skip older round documents entirely —
+          // this is what bounds per-compile I/O in long loops.
+          if (opts?.sinceRound !== undefined && round < opts.sinceRound) continue;
+          const doc = this.readRound(id, round);
+          if (!doc) continue;
+          if (doc.feedback) result.push(doc.feedback);
+          result.push(...doc.events);
+        }
       }
+      result.push(...this.listGovernanceEntries(id));
     }
     return result;
   }
 
-  appendEntry(entry: VaultEntry): void {
-    this.withLock(() => this.writeEntry(entry));
+  /** Flat governance entries for the history loader. Unsupported documents
+   *  become explicit unavailable entries rather than disappearing. */
+  private listGovernanceEntries(loopId: string): VaultEntry[] {
+    const dir = join(this.loopDir(loopId), "governance");
+    if (!existsSync(dir)) return [];
+    const entries: VaultEntry[] = [];
+    for (const file of readdirSync(dir)
+      .filter((name) => /^evt-[0-9a-f]{24}\.json$/.test(name))
+      .sort()) {
+      const eventId = file.slice(0, -5);
+      const raw = this.readJson(join(dir, file));
+      if (raw === MISSING_JSON) continue;
+      if (!isRecord(raw) || raw.loopId !== loopId || !isRecord(raw.event)) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file} has an unexpected shape`,
+        );
+      }
+      const schemaVersion = raw.schemaVersion;
+      const decoded = decodeGovernanceEntry({
+        task_id: `loop:${loopId}:governance:${eventId}`,
+        task_type: "governance_event",
+        loop_id: loopId,
+        timestamp: typeof raw.event.createdAt === "string"
+          ? raw.event.createdAt
+          : undefined,
+        governance_event: raw.event,
+      });
+      if (!decoded) continue;
+      if (decoded.status === "invalid") {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file}: ${decoded.detail}`,
+        );
+      }
+      if (decoded.status === "unavailable") {
+        entries.push({
+          task_id: `loop:${loopId}:governance:${eventId}`,
+          task_type: "governance_event",
+          loop_id: loopId,
+          governance_unavailable: {
+            eventId,
+            schemaVersion: typeof schemaVersion === "number" ? schemaVersion : -1,
+          },
+        });
+        continue;
+      }
+      const event = decoded.event;
+      if (event.eventId !== eventId ||
+          event.loopId !== loopId ||
+          deriveGovernanceEventId(event) !== event.eventId ||
+          governancePayloadHash(event) !== event.payloadHash) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file} has an invalid identity`,
+        );
+      }
+      entries.push({
+        task_id: `loop:${loopId}:governance:${eventId}`,
+        task_type: "governance_event",
+        loop_id: loopId,
+        timestamp: event.createdAt,
+        governance_event: event,
+        event_sequence: event.eventSequence,
+      });
+    }
+    return entries.sort((left, right) =>
+      (left.event_sequence as number) - (right.event_sequence as number));
   }
 
-  appendEntries(entries: VaultEntry[]): number {
+  appendEntry(entry: VaultEntry, opts: { fence?: LeaseToken } = {}): void {
+    this.withLock(() => {
+      if (opts.fence) this.assertEntryFence(entry, opts.fence);
+      this.writeEntry(entry);
+    });
+  }
+
+  appendEntries(entries: VaultEntry[], opts: { fence?: LeaseToken } = {}): number {
     return this.withLock(() => {
+      if (opts.fence) {
+        for (const entry of entries) this.assertEntryFence(entry, opts.fence);
+      }
       for (const entry of entries) this.writeEntry(entry);
       return entries.length;
     });
+  }
+
+  /** The one entry-level fence check. Caller already holds the store lock. */
+  private assertEntryFence(entry: VaultEntry, fence: LeaseToken): void {
+    const loopId = loopIdFromEntry(entry);
+    if (!loopId) throw new Error("LoopStore only accepts loop-scoped entries");
+    assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, fence);
+  }
+
+  appendGovernanceEvent(
+    document: LoopGovernanceDocument,
+    opts: { fence?: LeaseToken } = {},
+  ): GovernanceAppendResult {
+    return this.withLock(() => {
+      const loopId = document.loopId;
+      validateLoopId(loopId);
+      if (opts.fence) {
+        assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
+      }
+      if (document.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION ||
+          document.event.loopId !== loopId ||
+          document.event.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance event document identity is invalid`,
+        );
+      }
+      const event = document.event;
+      if (deriveGovernanceEventId(event) !== event.eventId ||
+          governancePayloadHash(event) !== event.payloadHash) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance event id/payload hash is invalid`,
+        );
+      }
+      const existing = this.readGovernanceEvents(loopId);
+      const terminal = existing.find((item) =>
+        item.kind === "enforcement_terminated" || item.kind === "cancelled");
+      if ((event.kind === "enforcement_terminated" || event.kind === "cancelled") &&
+          terminal) {
+        return { status: "existing", event: terminal };
+      }
+      const sameId = existing.find((item) => item.eventId === event.eventId);
+      if (sameId) {
+        return sameId.payloadHash === event.payloadHash
+          ? { status: "existing", event: sameId }
+          : { status: "conflict", existing: sameId };
+      }
+      if (event.kind === "enforcement_rejected" && terminal) {
+        return { status: "conflict", existing: terminal };
+      }
+      const sequence = existing.reduce(
+        (max, item) => Math.max(max, item.eventSequence), 0) + 1;
+      const persisted: GovernanceEvent = { ...event, eventSequence: sequence };
+      const dir = join(this.loopDir(loopId), "governance");
+      this.atomicWrite(join(this.loopDir(loopId), "metadata.json"), {
+        schemaVersion: LOOP_STORE_SCHEMA_VERSION,
+        loopId,
+      });
+      this.atomicWrite(join(dir, `${persisted.eventId}.json`), {
+        schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+        loopId,
+        event: persisted,
+      } satisfies LoopGovernanceDocument);
+      return { status: "appended", event: persisted };
+    });
+  }
+
+  /** Decode all committed governance documents. Unsupported schemas make the
+   *  projection incomplete: the writer refuses to append on top of them. */
+  private readGovernanceEvents(loopId: string): GovernanceEvent[] {
+    const dir = join(this.loopDir(loopId), "governance");
+    if (!existsSync(dir)) return [];
+    const events: GovernanceEvent[] = [];
+    for (const file of readdirSync(dir)
+      .filter((name) => /^evt-[0-9a-f]{24}\.json$/.test(name))
+      .sort()) {
+      const raw = this.readJson(join(dir, file));
+      if (raw === MISSING_JSON) continue;
+      if (!isRecord(raw) || !isRecord(raw.event) || raw.loopId !== loopId) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file} has an unexpected shape`,
+        );
+      }
+      const decoded = decodeGovernanceEntry({
+        task_id: `loop:${loopId}:governance:${file.slice(0, -5)}`,
+        task_type: "governance_event",
+        loop_id: loopId,
+        governance_event: raw.event,
+      });
+      if (!decoded) continue;
+      if (decoded.status !== "ok") {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file} is unavailable or invalid`,
+        );
+      }
+      const event = decoded.event;
+      if (event.eventId !== file.slice(0, -5) ||
+          deriveGovernanceEventId(event) !== event.eventId ||
+          governancePayloadHash(event) !== event.payloadHash) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file} has an invalid identity`,
+        );
+      }
+      events.push(event);
+    }
+    return events.sort((left, right) => left.eventSequence - right.eventSequence);
   }
 
   private writeEntry(entry: VaultEntry): void {

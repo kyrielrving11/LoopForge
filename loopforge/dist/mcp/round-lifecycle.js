@@ -36,6 +36,7 @@ import { heldPromptSnapshot, makeSubmissionHandle, } from "./submission-handle.j
 import { logEvent } from "../observability.js";
 import { policyMetrics } from "../policy-metrics.js";
 import { SessionLeaseConflictError } from "../storage.js";
+import { leaseTokenOf, LeaseFenceError } from "../lease.js";
 import { isRecord, normalizeText } from "../token-utils.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
 import { CompileFailureError, LegacyHistoryError } from "../errors.js";
@@ -352,7 +353,10 @@ export class RoundLifecycle {
     save(session, options = {}) {
         if (!this.sessionStore)
             return;
-        const leaseActive = session.status === "running";
+        const token = session.leaseToken ?? {
+            ownerId: this.ownerId,
+            leaseEpoch: 0,
+        };
         const sessionEntry = {
             task_id: `loop:${session.loopId}:session`,
             task_type: "session_state",
@@ -377,15 +381,28 @@ export class RoundLifecycle {
                 operator_acceptance: session.operatorAcceptance ?? null,
                 // v1.19: durable round transaction state
                 round_snapshot: session.roundSnapshot ?? null,
-                // v1.20: cross-process single-owner lease
-                lease_owner: leaseActive ? this.ownerId : "",
-                lease_expires_at: leaseActive ? Date.now() + this.leaseMs : 0,
+                // v1.20: cross-process single-owner lease. The create path stamps
+                // the initial lease; ordinary saves preserve the store's fields.
+                ...(options.expectAbsent
+                    ? {
+                        lease_owner: token.ownerId,
+                        lease_expires_at: Date.now() + this.leaseMs,
+                        lease_epoch: token.leaseEpoch,
+                    }
+                    : {}),
             },
         };
         this.sessionStore.save(sessionEntry, {
-            expectedLeaseOwner: this.ownerId,
             ...options,
+            expectedLease: token,
         });
+        // A stopped/stalled session must not keep write authority. A PAUSED
+        // session keeps its lease so an in-flight advance can still finish (the
+        // tool contract says pause never tears a commit in half); the lease is
+        // released on close, stop or expiry.
+        if (session.status === "stopped" || session.status === "stalled") {
+            this.sessionStore.releaseLease?.(session.loopId, token);
+        }
     }
     /** Reconstruct a McpSession from a vault session_state entry.
      *  Returns null if the entry is not "running" status.
@@ -466,6 +483,7 @@ export class RoundLifecycle {
             })(),
             ...(operatorAcceptance ? { operatorAcceptance } : {}),
             roundSnapshot,
+            ...(leaseTokenOf(lineage) ? { leaseToken: leaseTokenOf(lineage) } : {}),
         };
     }
     /** Apply a prepared round to the session, persist, and build the result.
@@ -1235,6 +1253,7 @@ export class RoundLifecycle {
             loopId: session.loopId,
             task: session.task,
             maxRounds: session.maxRounds,
+            ...(session.leaseToken ? { lease: session.leaseToken } : {}),
             ...(history ? { history } : {}),
             selfEval,
             consecutiveRejections: session.consecutiveRejections,
@@ -1953,7 +1972,40 @@ export class RoundLifecycle {
         // Capture the before facts from the shared compile window BEFORE the
         // transaction commits (a replay sees the same window: rounds < R).
         const beforeFacts = this.beforeFactsFor(session, history);
-        const tx = await this.executeRoundTransaction(session, selfEval, normalizationDiagnostics, submittedFields, history);
+        let tx;
+        try {
+            tx = await this.executeRoundTransaction(session, selfEval, normalizationDiagnostics, submittedFields, history);
+        }
+        catch (error) {
+            if (error instanceof LeaseFenceError ||
+                error instanceof SessionLeaseConflictError) {
+                // The commit fence is the write authority. A pause/delete race or a
+                // cross-process takeover must return a state result, not leak a raw
+                // storage error after evidence work.
+                const status = session.status;
+                return {
+                    sessionId,
+                    round: session.currentRound,
+                    prompt: null,
+                    sessionStatus: status,
+                    ...(status === "paused"
+                        ? {}
+                        : {
+                            submissionError: {
+                                code: "lease_conflict",
+                                details: {
+                                    reason_code: "lease_conflict",
+                                    detail: "Another process owns this loop; resume it there.",
+                                },
+                            },
+                        }),
+                    stopDetail: status === "paused"
+                        ? "Session is paused; the round was not committed."
+                        : "Another process owns this loop; the round was not committed.",
+                };
+            }
+            throw error;
+        }
         const receiptSnapshot = session.roundSnapshot;
         if (!receiptSnapshot) {
             throw new Error("The committed round transaction disappeared before the receipt was built.");
@@ -2202,6 +2254,7 @@ export class RoundLifecycle {
         const completed = await new RoundDriver(session.engine, this.store, store).completeRecovery({
             snapshot: held,
             loopId: session.loopId,
+            ...(session.leaseToken ? { lease: session.leaseToken } : {}),
             buildRecovery: (actualEvidence) => deriveRecoveryDirective({
                 origin: "agent",
                 reason: recovery.reason,

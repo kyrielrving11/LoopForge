@@ -216,6 +216,12 @@ export function makeEnforcementResult(overrides = {}) {
         ...overrides,
     };
 }
+// ── Governance events (v4.0.9) ──────────────────────────────────────────────
+/** Committed, append-only, loop-level decisions made by LoopForge itself.
+ *  They are factual documents, never rounds: they do not advance the round
+ *  cursor, do not enter the branch walker, and carry no EvidencePosture, raw
+ *  observations or Agent report. */
+export const GOVERNANCE_EVENT_SCHEMA_VERSION = 1;
 export function makeVerificationFlag(overrides = {}) {
     return {
         severity: "warn",

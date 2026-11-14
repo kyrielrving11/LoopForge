@@ -10,10 +10,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "./protocol.js";
 import { parseRoundTransactionSnapshot } from "./round-transaction.js";
 import { validateLoopId } from "./policy.js";
 import { isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import { assertLeaseFence } from "./lease.js";
+import { decodeGovernanceEntry, deriveGovernanceEventId, governancePayloadHash, } from "./governance-events.js";
 // ── Store lock timing ──────────────────────────────────────────────────────
 //
 // Three DIFFERENT staleness rules, not one constant repeated. They are named
@@ -432,37 +435,199 @@ export class FileLoopStore {
             if (session)
                 result.push(session.entry);
             const roundsDir = join(this.loopDir(id), "rounds");
-            if (!existsSync(roundsDir))
-                continue;
             // Numeric sort — readdirSync order is filesystem-dependent and must
             // not leak into the flat entry view (rounds 1, 10, 2 … would be).
-            for (const file of readdirSync(roundsDir)
-                .filter((name) => /^\d+\.json$/.test(name))
-                .sort((a, b) => Number(a.slice(0, -5)) - Number(b.slice(0, -5)))) {
-                const round = Number(file.slice(0, -5));
-                // v3.0.1: incremental reads skip older round documents entirely —
-                // this is what bounds per-compile I/O in long loops.
-                if (opts?.sinceRound !== undefined && round < opts.sinceRound)
-                    continue;
-                const doc = this.readRound(id, round);
-                if (!doc)
-                    continue;
-                if (doc.feedback)
-                    result.push(doc.feedback);
-                result.push(...doc.events);
+            if (existsSync(roundsDir)) {
+                for (const file of readdirSync(roundsDir)
+                    .filter((name) => /^\d+\.json$/.test(name))
+                    .sort((a, b) => Number(a.slice(0, -5)) - Number(b.slice(0, -5)))) {
+                    const round = Number(file.slice(0, -5));
+                    // v3.0.1: incremental reads skip older round documents entirely —
+                    // this is what bounds per-compile I/O in long loops.
+                    if (opts?.sinceRound !== undefined && round < opts.sinceRound)
+                        continue;
+                    const doc = this.readRound(id, round);
+                    if (!doc)
+                        continue;
+                    if (doc.feedback)
+                        result.push(doc.feedback);
+                    result.push(...doc.events);
+                }
             }
+            result.push(...this.listGovernanceEntries(id));
         }
         return result;
     }
-    appendEntry(entry) {
-        this.withLock(() => this.writeEntry(entry));
+    /** Flat governance entries for the history loader. Unsupported documents
+     *  become explicit unavailable entries rather than disappearing. */
+    listGovernanceEntries(loopId) {
+        const dir = join(this.loopDir(loopId), "governance");
+        if (!existsSync(dir))
+            return [];
+        const entries = [];
+        for (const file of readdirSync(dir)
+            .filter((name) => /^evt-[0-9a-f]{24}\.json$/.test(name))
+            .sort()) {
+            const eventId = file.slice(0, -5);
+            const raw = this.readJson(join(dir, file));
+            if (raw === MISSING_JSON)
+                continue;
+            if (!isRecord(raw) || raw.loopId !== loopId || !isRecord(raw.event)) {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance document ${file} has an unexpected shape`);
+            }
+            const schemaVersion = raw.schemaVersion;
+            const decoded = decodeGovernanceEntry({
+                task_id: `loop:${loopId}:governance:${eventId}`,
+                task_type: "governance_event",
+                loop_id: loopId,
+                timestamp: typeof raw.event.createdAt === "string"
+                    ? raw.event.createdAt
+                    : undefined,
+                governance_event: raw.event,
+            });
+            if (!decoded)
+                continue;
+            if (decoded.status === "invalid") {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance document ${file}: ${decoded.detail}`);
+            }
+            if (decoded.status === "unavailable") {
+                entries.push({
+                    task_id: `loop:${loopId}:governance:${eventId}`,
+                    task_type: "governance_event",
+                    loop_id: loopId,
+                    governance_unavailable: {
+                        eventId,
+                        schemaVersion: typeof schemaVersion === "number" ? schemaVersion : -1,
+                    },
+                });
+                continue;
+            }
+            const event = decoded.event;
+            if (event.eventId !== eventId ||
+                event.loopId !== loopId ||
+                deriveGovernanceEventId(event) !== event.eventId ||
+                governancePayloadHash(event) !== event.payloadHash) {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance document ${file} has an invalid identity`);
+            }
+            entries.push({
+                task_id: `loop:${loopId}:governance:${eventId}`,
+                task_type: "governance_event",
+                loop_id: loopId,
+                timestamp: event.createdAt,
+                governance_event: event,
+                event_sequence: event.eventSequence,
+            });
+        }
+        return entries.sort((left, right) => left.event_sequence - right.event_sequence);
     }
-    appendEntries(entries) {
+    appendEntry(entry, opts = {}) {
+        this.withLock(() => {
+            if (opts.fence)
+                this.assertEntryFence(entry, opts.fence);
+            this.writeEntry(entry);
+        });
+    }
+    appendEntries(entries, opts = {}) {
         return this.withLock(() => {
+            if (opts.fence) {
+                for (const entry of entries)
+                    this.assertEntryFence(entry, opts.fence);
+            }
             for (const entry of entries)
                 this.writeEntry(entry);
             return entries.length;
         });
+    }
+    /** The one entry-level fence check. Caller already holds the store lock. */
+    assertEntryFence(entry, fence) {
+        const loopId = loopIdFromEntry(entry);
+        if (!loopId)
+            throw new Error("LoopStore only accepts loop-scoped entries");
+        assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, fence);
+    }
+    appendGovernanceEvent(document, opts = {}) {
+        return this.withLock(() => {
+            const loopId = document.loopId;
+            validateLoopId(loopId);
+            if (opts.fence) {
+                assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
+            }
+            if (document.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION ||
+                document.event.loopId !== loopId ||
+                document.event.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION) {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance event document identity is invalid`);
+            }
+            const event = document.event;
+            if (deriveGovernanceEventId(event) !== event.eventId ||
+                governancePayloadHash(event) !== event.payloadHash) {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance event id/payload hash is invalid`);
+            }
+            const existing = this.readGovernanceEvents(loopId);
+            const terminal = existing.find((item) => item.kind === "enforcement_terminated" || item.kind === "cancelled");
+            if ((event.kind === "enforcement_terminated" || event.kind === "cancelled") &&
+                terminal) {
+                return { status: "existing", event: terminal };
+            }
+            const sameId = existing.find((item) => item.eventId === event.eventId);
+            if (sameId) {
+                return sameId.payloadHash === event.payloadHash
+                    ? { status: "existing", event: sameId }
+                    : { status: "conflict", existing: sameId };
+            }
+            if (event.kind === "enforcement_rejected" && terminal) {
+                return { status: "conflict", existing: terminal };
+            }
+            const sequence = existing.reduce((max, item) => Math.max(max, item.eventSequence), 0) + 1;
+            const persisted = { ...event, eventSequence: sequence };
+            const dir = join(this.loopDir(loopId), "governance");
+            this.atomicWrite(join(this.loopDir(loopId), "metadata.json"), {
+                schemaVersion: LOOP_STORE_SCHEMA_VERSION,
+                loopId,
+            });
+            this.atomicWrite(join(dir, `${persisted.eventId}.json`), {
+                schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+                loopId,
+                event: persisted,
+            });
+            return { status: "appended", event: persisted };
+        });
+    }
+    /** Decode all committed governance documents. Unsupported schemas make the
+     *  projection incomplete: the writer refuses to append on top of them. */
+    readGovernanceEvents(loopId) {
+        const dir = join(this.loopDir(loopId), "governance");
+        if (!existsSync(dir))
+            return [];
+        const events = [];
+        for (const file of readdirSync(dir)
+            .filter((name) => /^evt-[0-9a-f]{24}\.json$/.test(name))
+            .sort()) {
+            const raw = this.readJson(join(dir, file));
+            if (raw === MISSING_JSON)
+                continue;
+            if (!isRecord(raw) || !isRecord(raw.event) || raw.loopId !== loopId) {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance document ${file} has an unexpected shape`);
+            }
+            const decoded = decodeGovernanceEntry({
+                task_id: `loop:${loopId}:governance:${file.slice(0, -5)}`,
+                task_type: "governance_event",
+                loop_id: loopId,
+                governance_event: raw.event,
+            });
+            if (!decoded)
+                continue;
+            if (decoded.status !== "ok") {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance document ${file} is unavailable or invalid`);
+            }
+            const event = decoded.event;
+            if (event.eventId !== file.slice(0, -5) ||
+                deriveGovernanceEventId(event) !== event.eventId ||
+                governancePayloadHash(event) !== event.payloadHash) {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: governance document ${file} has an invalid identity`);
+            }
+            events.push(event);
+        }
+        return events.sort((left, right) => left.eventSequence - right.eventSequence);
     }
     writeEntry(entry) {
         const loopId = loopIdFromEntry(entry);

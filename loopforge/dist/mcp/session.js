@@ -35,6 +35,7 @@ import { logEvent } from "../observability.js";
 import { CompileFailureError, LegacyHistoryError, LoopExistsError, StartFailureError, } from "../errors.js";
 import { policyMetrics, derivePolicyMetrics, mergePolicyMetrics, } from "../policy-metrics.js";
 import { SessionLeaseConflictError, VaultSessionStateStore, } from "../storage.js";
+import { leaseTokenOf } from "../lease.js";
 import { StorageCorruptionError } from "../loop-store.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { MANUAL_STOP_REASON, RoundLifecycle, buildLoopRequest, normalizeInvocationInputs, normalizeStartCriteria, } from "./round-lifecycle.js";
@@ -102,7 +103,9 @@ export class SessionManager {
             clearInterval(this.leaseTimer);
         this.leaseTimer = null;
         for (const session of this.sessions.values()) {
-            this.sessionStore?.releaseLease?.(session.loopId, this.ownerId);
+            if (session.leaseToken) {
+                this.sessionStore?.releaseLease?.(session.loopId, session.leaseToken);
+            }
         }
     }
     // ── SessionRegistry (view for RoundLifecycle) ────────────────────────────
@@ -128,15 +131,19 @@ export class SessionManager {
     }
     claimSessionEntry(loopId) {
         if (this.sessionStore?.acquireLease) {
-            return this.sessionStore.acquireLease(loopId, this.ownerId, this.leaseMs);
+            const entry = this.sessionStore.acquireLease(loopId, this.ownerId, this.leaseMs);
+            if (!entry)
+                return undefined;
+            return { entry, token: leaseTokenOf(entry.loop_lineage) };
         }
-        return this.findSessionEntry(loopId);
+        const entry = this.findSessionEntry(loopId);
+        return entry ? { entry, token: null } : undefined;
     }
-    renewSessionLease(loopId) {
+    renewSessionLease(loopId, token) {
         if (!this.sessionStore?.renewLease)
             return true;
         try {
-            return this.sessionStore.renewLease(loopId, this.ownerId, this.leaseMs);
+            return this.sessionStore.renewLease(loopId, token, this.leaseMs);
         }
         catch {
             return false;
@@ -144,8 +151,13 @@ export class SessionManager {
     }
     renewOwnedLeases() {
         for (const session of this.sessions.values()) {
-            if (session.status === "running")
-                this.renewSessionLease(session.loopId);
+            if (session.status !== "running" || !session.leaseToken)
+                continue;
+            if (!this.renewSessionLease(session.loopId, session.leaseToken)) {
+                // The lease was lost or taken over. Drop write authority now; the
+                // next mutation must fail closed instead of using a stale token.
+                session.leaseToken = undefined;
+            }
         }
     }
     leaseConflictResult(loopId, entry) {
@@ -280,6 +292,7 @@ export class SessionManager {
             lastRejectionCheck: "",
             operatorAcceptance,
             roundSnapshot: prepared.snapshot,
+            leaseToken: { ownerId: this.ownerId, leaseEpoch: 0 },
         };
         // v4.0.3: seed the round-1 trust baseline BEFORE the first prompt is
         // delivered, so the first round already has the absolute entrypoint arm.
@@ -418,6 +431,17 @@ export class SessionManager {
         const session = this.sessions.get(sessionId);
         if (!session)
             return false;
+        if (session.status === "stopped")
+            return false;
+        // A paused/stalled session released its lease. Claim it again before the
+        // terminal write; a takeover must fail the stop instead of overwriting it.
+        if (!session.leaseToken) {
+            const claimed = this.claimSessionEntry(session.loopId);
+            if (!claimed?.token) {
+                throw new SessionLeaseConflictError(session.loopId);
+            }
+            session.leaseToken = claimed.token;
+        }
         session.status = "stopped";
         this.lifecycle.save(session);
         void this.lifecycle.notifyTerminal(session, MANUAL_STOP_REASON);
@@ -469,12 +493,15 @@ export class SessionManager {
         const persistedStatus = persistedLineage.status ?? "running";
         // v3.9.7: stalled is a RESUMABLE recovery state. It is how a committed
         // directive with an unfinished restore survives a restart.
-        const sessionEntry = persistedStatus === "running" || persistedStatus === "stalled"
-            ? this.claimSessionEntry(loopId)
-            : persistedEntry;
-        if (!sessionEntry)
+        const canClaim = persistedStatus === "running" || persistedStatus === "stalled";
+        const claimed = canClaim ? this.claimSessionEntry(loopId) : undefined;
+        if (canClaim && !claimed) {
             return this.leaseConflictResult(loopId, persistedEntry);
+        }
+        const sessionEntry = claimed?.entry ?? persistedEntry;
         const session = this.lifecycle.reconstructSession(sessionEntry);
+        if (session && claimed?.token)
+            session.leaseToken = claimed.token;
         if (!session) {
             // was not "running"/"stalled" — report the SESSION status and, for a
             // stopped loop, the committed loop terminal reason.
@@ -505,6 +532,10 @@ export class SessionManager {
             (live.status === "running" || live.status === "stalled")
             ? live
             : session;
+        // The claim may have incremented the epoch; the live object must carry the
+        // token that the persisted session now accepts.
+        if (claimed?.token)
+            target.leaseToken = claimed.token;
         // Resume is a recovery attempt: set running so the lease is renewed while
         // the (possibly long) restore executes. A failure saves stalled again.
         if (target.status === "stalled")
@@ -527,18 +558,22 @@ export class SessionManager {
         const status = lineage.status ?? "running";
         if (status !== "paused")
             return null;
-        const sessionEntry = this.claimSessionEntry(loopId);
-        if (!sessionEntry)
+        const claimed = this.claimSessionEntry(loopId);
+        if (!claimed)
             return this.leaseConflictResult(loopId, persistedEntry);
-        const session = this.lifecycle.reconstructSession(sessionEntry, true);
+        const session = this.lifecycle.reconstructSession(claimed.entry, true);
         if (!session)
             return null;
+        if (claimed.token)
+            session.leaseToken = claimed.token;
         // v4.0.5: keep the ONE live object when this process already holds it,
         // for the same queue-visibility reason as resume().
         const live = this.sessions.get(session.sessionId);
         const target = live && live.loopId === loopId && live.status !== "stopped"
             ? live
             : session;
+        if (claimed.token)
+            target.leaseToken = claimed.token;
         // Set to running so advance() works.
         target.status = "running";
         if (target !== live)
@@ -577,7 +612,9 @@ export class SessionManager {
             // (invalid JSON/format/sequence) still surfaces to the caller.
             let session = null;
             try {
-                session = this.lifecycle.reconstructSession(claimedEntry, true);
+                session = this.lifecycle.reconstructSession(claimedEntry.entry, true);
+                if (session && claimedEntry.token)
+                    session.leaseToken = claimedEntry.token;
             }
             catch (error) {
                 if (error instanceof LegacyHistoryError) {
@@ -637,7 +674,7 @@ export class SessionManager {
     /** Persist a gate_opened record for a structured preflight. Only
      *  user_required actions are recorded — agent_allowed needs no human
      *  authorization and opens no record. */
-    recordOpenedGate(loopId, round, verdict, canonicalAction) {
+    recordOpenedGate(loopId, round, verdict, canonicalAction, lease) {
         this.loopStore.appendEntry({
             id: randomUUID(),
             task_id: `loop:${loopId}:gate:${verdict.gateId}`,
@@ -653,7 +690,7 @@ export class SessionManager {
                 gate_id: verdict.gateId,
                 action_hash: verdict.actionHash,
             },
-        });
+        }, lease ? { fence: lease } : {});
     }
     gateInvalidResult(session) {
         const handle = makeSubmissionHandle(session);
@@ -719,12 +756,13 @@ export class SessionManager {
             const inside = validateSubmissionHandle(parsed, current);
             if (!inside.ok)
                 return this.checkpointMismatchResult(inside, current);
-            if (!this.renewSessionLease(current.loopId)) {
+            if (!current.leaseToken ||
+                !this.renewSessionLease(current.loopId, current.leaseToken)) {
                 return this.gateLeaseConflictResult(current);
             }
             const verdict = preflightStructuredGate(action);
             if (verdict.kind === "user") {
-                this.recordOpenedGate(current.loopId, current.currentRound, verdict, canonicalizeGateAction(action));
+                this.recordOpenedGate(current.loopId, current.currentRound, verdict, canonicalizeGateAction(action), current.leaseToken);
             }
             return {
                 submissionHandle: inside.handle,
@@ -754,7 +792,7 @@ export class SessionManager {
         const session = this.sessions.get(sessionId);
         let loopId = session?.loopId;
         let currentRound = session?.currentRound ?? 0;
-        let temporaryLease = false;
+        let temporaryLeaseToken = null;
         // A gate is durable independently of the process that opened it. On a
         // cold process, locate the owning session by its persisted session_id and
         // claim a short lease for the decision write; no in-memory reconstruction
@@ -779,8 +817,10 @@ export class SessionManager {
             if (!claimed) {
                 return { ...this.leaseConflictResult(loopId, persistedEntry) };
             }
-            temporaryLease = true;
-            const lineage = isRecord(claimed.loop_lineage) ? claimed.loop_lineage : {};
+            temporaryLeaseToken = claimed.token;
+            const lineage = isRecord(claimed.entry.loop_lineage)
+                ? claimed.entry.loop_lineage
+                : {};
             currentRound = typeof lineage.current_round === "number"
                 ? lineage.current_round
                 : 0;
@@ -883,12 +923,13 @@ export class SessionManager {
                     action_hash: actionHash,
                 },
             };
-            this.loopStore.appendEntry(entry);
+            this.loopStore.appendEntry(entry, temporaryLeaseToken ? { fence: temporaryLeaseToken } : {});
             return { sessionId, loopId, gateId, approved: decision.approved };
         }
         finally {
-            if (temporaryLease)
-                this.sessionStore?.releaseLease?.(loopId, this.ownerId);
+            if (temporaryLeaseToken) {
+                this.sessionStore?.releaseLease?.(loopId, temporaryLeaseToken);
+            }
         }
     }
     // ── v2.12: Typed projection + audit ────────────────────────────────────
@@ -1182,7 +1223,8 @@ export class SessionManager {
             if (!inside.ok)
                 return this.handleMismatchResult(inside, current);
             if (current.status === "running" &&
-                !this.renewSessionLease(current.loopId)) {
+                (!current.leaseToken ||
+                    !this.renewSessionLease(current.loopId, current.leaseToken))) {
                 return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
             }
             try {
@@ -1234,7 +1276,8 @@ export class SessionManager {
             if (!inside.ok)
                 return this.handleMismatchResult(inside, current);
             if (current.status === "running" &&
-                !this.renewSessionLease(current.loopId)) {
+                (!current.leaseToken ||
+                    !this.renewSessionLease(current.loopId, current.leaseToken))) {
                 return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
             }
             try {
@@ -1349,7 +1392,8 @@ export class SessionManager {
                 return this.recoveryDisabledResult(inside.handle, current);
             }
             if (current.status === "running" &&
-                !this.renewSessionLease(current.loopId)) {
+                (!current.leaseToken ||
+                    !this.renewSessionLease(current.loopId, current.leaseToken))) {
                 return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
             }
             try {
@@ -1444,7 +1488,8 @@ export class SessionManager {
                     details: { reason_code: "restore_pending" },
                 };
             }
-            if (!this.renewSessionLease(current.loopId)) {
+            if (!current.leaseToken ||
+                !this.renewSessionLease(current.loopId, current.leaseToken)) {
                 const conflict = this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
                 return {
                     error: "lease_conflict",

@@ -177,6 +177,9 @@ describe("P2 pluggable storage", () => {
       task_type: "session_state",
       loop_id: "adapter",
       loop_lineage: { status: "running" },
+    }, {
+      expectedLease: { ownerId: "test-seed", leaseEpoch: 0 },
+      expectAbsent: true,
     });
     store.appendEntry({
       task_id: "loop:adapter:r1:feedback",
@@ -218,19 +221,23 @@ describe("P3 cross-process leases", () => {
       task_type: "session_state",
       loop_id: "leased",
       loop_lineage: { status: "running" },
+    }, {
+      expectedLease: { ownerId: "test-seed", leaseEpoch: 0 },
+      expectAbsent: true,
     });
 
     assert.equal(store.acquireLease("leased", "owner-a", 100, 1000)
       ?.loop_lineage?.lease_owner, "owner-a");
     assert.equal(store.acquireLease("leased", "owner-b", 100, 1050), undefined);
-    assert.equal(store.renewLease("leased", "owner-b", 100, 1050), false);
+    assert.equal(store.renewLease(
+      "leased", { ownerId: "owner-b", leaseEpoch: 0 }, 100, 1050), false);
     assert.throws(
       () => store.save({
         task_id: "loop:leased:session",
         task_type: "session_state",
         loop_id: "leased",
         loop_lineage: { status: "running", lease_owner: "owner-a" },
-      }, { expectedLeaseOwner: "owner-b" }),
+      }, { expectedLease: { ownerId: "owner-b", leaseEpoch: 0 } }),
       SessionLeaseConflictError,
     );
     assert.equal(store.acquireLease("leased", "owner-b", 100, 1101)

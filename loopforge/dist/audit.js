@@ -19,6 +19,8 @@ import { committedRoundFacts, deriveRoundContractView, } from "./round-contract.
 import { deriveCriterionFacts } from "./round-facts.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import { getPolicy } from "./policy.js";
+import { buildCommittedHistory } from "./history.js";
+import { OperatorAcceptanceConflictError } from "./errors.js";
 /** Build the audit from committed vault entries. Pure, read-only.
  *  @param store Optional LoopStore — when provided, sequence integrity is
  *  checked and provenanceAvailable becomes true. */
@@ -27,6 +29,17 @@ export function buildAudit(loopId, entries, store) {
     // legacy rounds or rollbacks into this audit.
     const loopEntries = entries.filter((entry) => entry.loop_id === loopId ||
         String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
+    // The audit is a verification view over raw entries; a conflicting operator
+    // acceptance copy is reported by the audit's own criteria accounting, not
+    // turned into a hard read failure here.
+    let history = null;
+    try {
+        history = buildCommittedHistory(loopEntries);
+    }
+    catch (error) {
+        if (!(error instanceof OperatorAcceptanceConflictError))
+            throw error;
+    }
     const ordered = auditOrder(loopEntries);
     const views = readOnlyRounds(entries).filter((view) => view.loopId === loopId);
     const rollbacks = readOnlyRollbacks(entries).filter((view) => view.loopId === loopId);
@@ -289,6 +302,23 @@ export function buildAudit(loopId, entries, store) {
         },
         sequenceComplete,
         provenanceAvailable,
+        governance: history
+            ? {
+                valid: history.governance.valid,
+                invalidReason: history.governance.invalidReason,
+                terminal: history.governance.terminal,
+                rejection: history.governance.rejection,
+                events: history.governanceEvents,
+                unavailable: history.governanceUnavailable,
+            }
+            : {
+                valid: false,
+                invalidReason: "conflicting operator acceptance copies",
+                terminal: null,
+                rejection: { checkId: null, consecutive: 0, lastEventId: null },
+                events: [],
+                unavailable: [],
+            },
         legacyRounds: legacyTransactionRounds(loopEntries).map((item) => item.round),
     };
 }

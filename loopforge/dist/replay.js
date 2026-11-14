@@ -338,7 +338,17 @@ export class ReplayBackend {
             });
         }
         timeline.sort((a, b) => a.round - b.round);
-        return { timeline, window };
+        return {
+            timeline,
+            window,
+            governance: {
+                valid: history.governance.valid,
+                invalidReason: history.governance.invalidReason,
+                terminal: history.governance.terminal,
+                rejection: history.governance.rejection,
+                unavailable: history.governanceUnavailable,
+            },
+        };
     }
     /** Backwards-compatible array view. Defaults to the same bounded page. */
     timeline(loopId, opts) {

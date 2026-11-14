@@ -35,6 +35,17 @@ export interface ReplayWindow {
 export interface ReplayPage {
     timeline: Record<string, unknown>[];
     window: ReplayWindow;
+    /** v4.0.9: loop-level decisions that have no round row. */
+    governance: {
+        valid: boolean;
+        invalidReason: string | null;
+        terminal: import("./protocol.js").TerminalGovernanceView | null;
+        rejection: import("./protocol.js").RejectionGovernanceView;
+        unavailable: Array<{
+            eventId: string;
+            schemaVersion: number;
+        }>;
+    };
 }
 export declare class ReplayBackend {
     private readonly store;

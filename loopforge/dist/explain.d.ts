@@ -11,6 +11,7 @@
  */
 import type { EvidencePosture, PromptContextMode, PromptContextReason, RoundOutcome, StopReason, SubmissionReceipt } from "./protocol.js";
 import type { VaultEntry } from "./loop-store.js";
+import { buildCommittedHistory } from "./history.js";
 export interface ExplainObservation {
     providerId: string;
     kind: string;
@@ -212,6 +213,11 @@ export interface ExplainResult {
      *  are NOT decoded into fake round rows; the count makes the loss visible
      *  instead of showing a silently empty timeline. */
     legacyRounds: number;
+    /** v4.0.9: committed loop-level decisions from the same history window. */
+    governance: ReturnType<typeof buildCommittedHistory>["governance"] & {
+        events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
+        unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+    };
 }
 /** Build the explain view. Pure and read-only.
  *

@@ -236,7 +236,7 @@ describe("mergePolicyMetrics", () => {
     assert.equal(metrics.levels.l1, 1);
   });
 
-  it("merges uncommitted decisions into attempts and terminatedRounds", () => {
+  it("does not promote live-only decisions into committed metrics", () => {
     const derived = derivePolicyMetrics("metrics-loop", [
       committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }),
     ]);
@@ -266,10 +266,11 @@ describe("mergePolicyMetrics", () => {
     } as never);
     const live = policyMetrics.snapshot("metrics-loop");
     const merged = mergePolicyMetrics(derived, live);
-    // v2.14: attempts = committed + this process's rejects + terminates
-    // (rejects/terminates never commit, so no double count).
-    assert.equal(merged.roundAttempts, 4);
-    assert.equal(merged.terminatedRounds, 1, "terminatedRounds comes from live, not 0");
+    // v4.0.9: only committed governance decisions count. A live collector
+    // entry without a committed event is Observability, not a fact.
+    assert.equal(merged.roundAttempts, 1);
+    assert.equal(merged.rejectedAttempts, 0);
+    assert.equal(merged.terminatedRounds, 0);
   });
 });
 

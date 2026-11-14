@@ -42,6 +42,8 @@ import type {
 } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
 import { getPolicy } from "./policy.js";
+import { buildCommittedHistory } from "./history.js";
+import { OperatorAcceptanceConflictError } from "./errors.js";
 
 export interface AuditRound {
   round: number;
@@ -168,6 +170,16 @@ export interface AuditResult {
   sequenceComplete: boolean;
   /** False when no LoopStore was provided (sequence/provenance degraded). */
   provenanceAvailable: boolean;
+  /** v4.0.9: committed loop-level decisions, derived from the same history
+   *  window as every other read surface. */
+  governance: {
+    valid: boolean;
+    invalidReason: string | null;
+    terminal: ReturnType<typeof buildCommittedHistory>["governance"]["terminal"];
+    rejection: ReturnType<typeof buildCommittedHistory>["governance"]["rejection"];
+    events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
+    unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+  };
   /** v3.8: rounds whose persisted transaction carries a legacy schema
    *  version. They are NOT part of history (the version break is hard) — this
    *  list makes the loss visible instead of letting the loop look complete. */
@@ -187,6 +199,15 @@ export function buildAudit(
   const loopEntries = entries.filter((entry) =>
     entry.loop_id === loopId ||
     String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
+  // The audit is a verification view over raw entries; a conflicting operator
+  // acceptance copy is reported by the audit's own criteria accounting, not
+  // turned into a hard read failure here.
+  let history: ReturnType<typeof buildCommittedHistory> | null = null;
+  try {
+    history = buildCommittedHistory(loopEntries);
+  } catch (error) {
+    if (!(error instanceof OperatorAcceptanceConflictError)) throw error;
+  }
   const ordered = auditOrder(loopEntries);
   const views = readOnlyRounds(entries).filter((view) => view.loopId === loopId);
   const rollbacks = readOnlyRollbacks(entries).filter((view) => view.loopId === loopId);
@@ -458,6 +479,23 @@ export function buildAudit(
     },
     sequenceComplete,
     provenanceAvailable,
+    governance: history
+      ? {
+          valid: history.governance.valid,
+          invalidReason: history.governance.invalidReason,
+          terminal: history.governance.terminal,
+          rejection: history.governance.rejection,
+          events: history.governanceEvents,
+          unavailable: history.governanceUnavailable,
+        }
+      : {
+          valid: false,
+          invalidReason: "conflicting operator acceptance copies",
+          terminal: null,
+          rejection: { checkId: null, consecutive: 0, lastEventId: null },
+          events: [],
+          unavailable: [],
+        },
     legacyRounds: legacyTransactionRounds(loopEntries).map((item) => item.round),
   };
 }

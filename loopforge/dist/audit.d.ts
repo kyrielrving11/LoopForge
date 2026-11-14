@@ -15,6 +15,7 @@ import type { LoopStore } from "./loop-store.js";
 import type { VaultEntry } from "./loop-store.js";
 import type { ContractItemStatus, EvidencePosture, EvidencePostureStatus, FilesReconciliation, SubmissionDiagnostic } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
+import { buildCommittedHistory } from "./history.js";
 export interface AuditRound {
     round: number;
     /** v4.0.3: Agent claim; never a machine verdict. */
@@ -160,6 +161,16 @@ export interface AuditResult {
     sequenceComplete: boolean;
     /** False when no LoopStore was provided (sequence/provenance degraded). */
     provenanceAvailable: boolean;
+    /** v4.0.9: committed loop-level decisions, derived from the same history
+     *  window as every other read surface. */
+    governance: {
+        valid: boolean;
+        invalidReason: string | null;
+        terminal: ReturnType<typeof buildCommittedHistory>["governance"]["terminal"];
+        rejection: ReturnType<typeof buildCommittedHistory>["governance"]["rejection"];
+        events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
+        unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+    };
     /** v3.8: rounds whose persisted transaction carries a legacy schema
      *  version. They are NOT part of history (the version break is hard) — this
      *  list makes the loss visible instead of letting the loop look complete. */

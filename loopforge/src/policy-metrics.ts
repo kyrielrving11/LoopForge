@@ -8,6 +8,7 @@
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { VaultEntry } from "./loop-store.js";
 import { readOnlyRounds } from "./committed-round.js";
+import { decodeGovernanceEntry } from "./governance-events.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
 import { deriveFilesReconciliation } from "./files-reconciliation.js";
 import { gitRoundFacts } from "./git-facts.js";
@@ -279,14 +280,25 @@ export function derivePolicyMetrics(
   entries: VaultEntry[],
 ): PolicyMetricsSnapshot {
   const metric = empty(loopId);
+  let rejectedAttempts = 0;
+  for (const entry of entries) {
+    const decoded = decodeGovernanceEntry(entry);
+    if (decoded?.status !== "ok" || decoded.event.loopId !== loopId) continue;
+    if (decoded.event.kind === "enforcement_rejected") {
+      rejectedAttempts++;
+      increment(metric.enforcementReasons, decoded.event.checkId);
+    } else if (decoded.event.kind === "enforcement_terminated") {
+      metric.terminatedRounds++;
+      increment(metric.enforcementReasons, decoded.event.checkId ?? decoded.event.stopReason);
+    }
+  }
+  metric.rejectedAttempts = rejectedAttempts;
   for (const round of readOnlyRounds(entries)) {
     if (round.loopId !== loopId) continue;
     const result = round.result;
     if (!result) continue;
-    metric.roundAttempts++;
     metric.committedRounds++;
     if (result.action === "stop") metric.stoppedRounds++;
-    if (result.action === "terminate") metric.terminatedRounds++;
     // v4.0.6: `agentOutcome` is always present on a committed evaluation.
     if (result.agentOutcome === "success") {
       metric.agentClaimedSuccessRounds++;
@@ -349,6 +361,8 @@ export function derivePolicyMetrics(
       }
     }
   }
+  metric.roundAttempts =
+    metric.committedRounds + rejectedAttempts + metric.terminatedRounds;
   return snapshotFrom(metric);
 }
 
@@ -361,11 +375,10 @@ export function mergePolicyMetrics(
 ): PolicyMetricsSnapshot {
   const merged: MutableMetrics = {
     loopId: derived.loopId,
-    roundAttempts:
-      derived.roundAttempts + live.rejectedAttempts + live.terminatedRounds,
+    roundAttempts: derived.roundAttempts,
     committedRounds: derived.committedRounds,
-    rejectedAttempts: live.rejectedAttempts,
-    terminatedRounds: Math.max(derived.terminatedRounds, live.terminatedRounds),
+    rejectedAttempts: derived.rejectedAttempts,
+    terminatedRounds: derived.terminatedRounds,
     stoppedRounds: derived.stoppedRounds,
     replayedTransactions: live.replayedTransactions,
     agentClaimedSuccessRounds: derived.agentClaimedSuccessRounds,

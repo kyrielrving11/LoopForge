@@ -36,6 +36,7 @@ import {
 import { getPolicy } from "./policy.js";
 import type { VaultEntry } from "./loop-store.js";
 import { deriveOpenQuestionId } from "./open-question.js";
+import { buildCommittedHistory } from "./history.js";
 
 export interface ExplainObservation {
   providerId: string;
@@ -255,6 +256,11 @@ export interface ExplainResult {
    *  are NOT decoded into fake round rows; the count makes the loss visible
    *  instead of showing a silently empty timeline. */
   legacyRounds: number;
+  /** v4.0.9: committed loop-level decisions from the same history window. */
+  governance: ReturnType<typeof buildCommittedHistory>["governance"] & {
+    events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
+    unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+  };
 }
 
 /** Build the explain view. Pure and read-only.
@@ -273,6 +279,10 @@ export function buildExplain(
   const all = readOnlyRounds(entries).filter((view) => view.loopId === loopId);
   const rollbacks = readOnlyRollbacks(entries)
     .filter((view) => view.loopId === loopId);
+  const loopEntries = entries.filter((entry) =>
+    entry.loop_id === loopId ||
+    String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
+  const history = buildCommittedHistory(loopEntries);
   const commands = getPolicy().evidence.commands ?? [];
   const active = deriveActiveRoundContract(all, commands);
   const selected = round === undefined
@@ -479,6 +489,11 @@ export function buildExplain(
     loopId,
     rounds,
     legacyRounds,
+    governance: {
+      ...history.governance,
+      events: history.governanceEvents,
+      unavailable: history.governanceUnavailable,
+    },
     activeContract: active
       ? { id: active.id, work_item: active.work_item, itemCount: active.items.length }
       : null,
@@ -532,6 +547,23 @@ export function renderExplain(result: ExplainResult): string {
     lines.push(
       `${result.legacyRounds} 4.0.3 legacy round(s) not decoded; ` +
       "use inspect/raw vault.",
+    );
+  }
+  if (!result.governance.valid) {
+    lines.push(
+      `Governance projection unavailable: ${result.governance.invalidReason ?? "unsupported state"}.`,
+    );
+  }
+  if (result.governance.terminal) {
+    lines.push(
+      `Governance terminal: ${result.governance.terminal.stopReason} ` +
+      `(${result.governance.terminal.kind}, ${result.governance.terminal.eventId}).`,
+    );
+  }
+  if (result.governance.rejection.consecutive > 0) {
+    lines.push(
+      `Rejection streak: ${result.governance.rejection.consecutive} ` +
+      `(${result.governance.rejection.checkId ?? "unknown check"}).`,
     );
   }
   for (const round of result.rounds) {

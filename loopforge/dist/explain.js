@@ -17,6 +17,7 @@ import { formatContextBoundaryLabel } from "./round-guidance.js";
 import { committedRoundFacts, deriveActiveRoundContract, deriveRoundContractView, } from "./round-contract.js";
 import { getPolicy } from "./policy.js";
 import { deriveOpenQuestionId } from "./open-question.js";
+import { buildCommittedHistory } from "./history.js";
 /** v4.0.2: display caps for report facts. Committed originals stay in the
  *  transaction; explain is a bounded read-only view. */
 function clip(text, maxChars) {
@@ -55,6 +56,9 @@ export function buildExplain(loopId, entries, round, legacyRounds = 0) {
     const all = readOnlyRounds(entries).filter((view) => view.loopId === loopId);
     const rollbacks = readOnlyRollbacks(entries)
         .filter((view) => view.loopId === loopId);
+    const loopEntries = entries.filter((entry) => entry.loop_id === loopId ||
+        String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
+    const history = buildCommittedHistory(loopEntries);
     const commands = getPolicy().evidence.commands ?? [];
     const active = deriveActiveRoundContract(all, commands);
     const selected = round === undefined
@@ -254,6 +258,11 @@ export function buildExplain(loopId, entries, round, legacyRounds = 0) {
         loopId,
         rounds,
         legacyRounds,
+        governance: {
+            ...history.governance,
+            events: history.governanceEvents,
+            unavailable: history.governanceUnavailable,
+        },
         activeContract: active
             ? { id: active.id, work_item: active.work_item, itemCount: active.items.length }
             : null,
@@ -303,6 +312,17 @@ export function renderExplain(result) {
     if (result.legacyRounds > 0) {
         lines.push(`${result.legacyRounds} 4.0.3 legacy round(s) not decoded; ` +
             "use inspect/raw vault.");
+    }
+    if (!result.governance.valid) {
+        lines.push(`Governance projection unavailable: ${result.governance.invalidReason ?? "unsupported state"}.`);
+    }
+    if (result.governance.terminal) {
+        lines.push(`Governance terminal: ${result.governance.terminal.stopReason} ` +
+            `(${result.governance.terminal.kind}, ${result.governance.terminal.eventId}).`);
+    }
+    if (result.governance.rejection.consecutive > 0) {
+        lines.push(`Rejection streak: ${result.governance.rejection.consecutive} ` +
+            `(${result.governance.rejection.checkId ?? "unknown check"}).`);
     }
     for (const round of result.rounds) {
         lines.push("", `Round ${round.round} (${round.roundId}, attempt ${round.attempt})`);

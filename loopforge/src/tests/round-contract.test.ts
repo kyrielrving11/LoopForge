@@ -105,7 +105,6 @@ function round(
     transactionId: `tx-${loopId}-${number}`,
     branchId: `loop:${loopId}:branch:root`,
     kind: "evaluation",
-    origin: "evaluation",
     recovery: null,
     beforeCheckpoint: null,
     evidencePosture: null,

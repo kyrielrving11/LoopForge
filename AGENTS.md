@@ -29,12 +29,15 @@ boundary. Do not grow this file with behavior that a test can state instead.
 
 ### 1. One factual source, one cognitive source
 
-Committed typed round documents in the Vault are the only factual source.
-Compiling never writes the Vault; only `RoundTransactionCoordinator` commits a
-round. `CommittedRoundView` is the only history interpretation and
+Committed typed round documents and committed governance event documents in the
+Vault are the only factual source. Compiling never writes the Vault; only
+`RoundTransactionCoordinator` commits a round, and only the governance event
+store appends a reject/terminate/cancel decision. `CommittedRoundView` and the
+governance projection are the only history interpretation and
 `loadCommittedHistory` the only runtime read path; compile, projections, gates,
-audit, explain, replay and metrics share that window. `CanonicalLoopState` is
-compiled from it. Work decomposition never comes from a parallel notion of
+audit, explain, replay and metrics share that window. Governance events never
+advance the round cursor, enter a branch walk, or become round history.
+`CanonicalLoopState` is compiled from committed facts. Work decomposition never comes from a parallel notion of
 progress. Replay, Audit, Metrics and Explain are read-only views: they must not
 write history or derive an independent rule.
 
@@ -81,9 +84,11 @@ re-submits a committed round.
 Recovery is a first-class action, not an evaluation: it fabricates no evaluation
 and bypasses ordinary verification of the abandoned work. A checkpoint is
 recovery material; its authority is the `CheckpointRef` inside the transaction
-snapshot, never a manifest alone. A restore is not round progress and never
-satisfies a redo-time verification check. A rollback directive is never
-overwritten by its redo.
+snapshot, never a manifest alone. LoopForge never chooses a recovery target or
+changes the workspace on its own: only a committed Agent recovery directive
+executes a restore. A restore is not round progress and never satisfies a
+redo-time verification check. A rollback directive is never overwritten by its
+redo.
 
 ### 6. Contract items are acceptance conditions, not a checklist
 

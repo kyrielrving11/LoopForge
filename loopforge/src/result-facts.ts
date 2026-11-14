@@ -35,7 +35,7 @@ export interface ResultFacts {
     blocker: string | null;
   } | null;
   loopforge: {
-    action: "continue" | "stop" | "reject" | "terminate" | "backtrack" | "recovery";
+    action: "continue" | "stop" | "reject" | "terminate" | "recovery";
     loopStopReason: StopReason | null;
     enforcementReason: string | null;
   };
@@ -86,8 +86,7 @@ export function renderResultFacts(
 ): string[] {
   const lines: string[] = ["Agent report"];
   if (!facts.agent) {
-    const rollback = facts.loopforge.action === "backtrack" ||
-      facts.loopforge.action === "recovery";
+    const rollback = facts.loopforge.action === "recovery";
     lines.push(`  none (${rollback ? "rollback directive" : "no evaluation"})`);
   } else {
     lines.push(`  success_claim: ${booleanText(facts.agent.successClaim)}`);

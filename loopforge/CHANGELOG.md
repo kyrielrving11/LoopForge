@@ -1,6 +1,96 @@
 # Changelog
 
-## Unreleased
+## 4.0.9 (2026-11-14)
+
+**The governance-facts, evidence-order and commit-fencing release.** LoopForge's
+own reject/terminate/cancel decisions became committed facts; after-phase Git
+evidence is captured after the commands that may change the workspace; every
+Vault write is fenced by the owning lease. The release also completes the
+Agent-boundary withdrawal: machine-selected backtrack, `USER_RISK` text
+classification and flat-text gates are removed. Only an explicit Agent recovery
+request can restore a workspace.
+
+This is a **breaking schema release with no migration**. Rounds written by
+4.0.8 or earlier are reported as `legacyRounds` and stay read-only; resume and
+compile fail closed on them. A 4.0.8 `loop_policy.json` is rejected as
+`policy_invalid`; there is no default merging.
+
+Schema versions: `GOVERNANCE_EVENT_SCHEMA_VERSION` 1 (new),
+`ROUND_TRANSACTION_SCHEMA_VERSION` 9 → **10** (governance/recovery shapes and
+`EvidencePosture.interRoundDrift`), `POLICY_SCHEMA_VERSION` "10" → **"11"**
+(machine-backtrack keys removed). Unchanged: `PROMPT_ARTIFACT_SCHEMA_VERSION`
+12, `CANONICAL_STATE_SCHEMA_VERSION` 10, `LOOP_STORE_SCHEMA_VERSION` 1,
+`CHECKPOINT_SCHEMA_VERSION` 1, `GIT_OBSERVATION_SCHEMA_VERSION` 2.
+
+### Committed governance events
+
+- `enforcement_rejected`, `enforcement_terminated` and `cancelled` decisions
+  are append-only documents under `.loopforge/loops/<sha256(loopId)>/governance/`.
+  They carry stable `evt-` ids, a semantic `payloadHash`, and a sequence that
+  is independent of round sequences.
+- One loop has at most one terminal cause: a committed stop round's
+  `stopReason` or one terminal governance event, never both. A terminal event
+  wins idempotently over a later cancellation.
+- Rejection streaks are derived from active-branch committed events after the
+  last committed round. `session.json` no longer persists
+  `consecutive_rejections` / `last_rejection_check`; the session counters are a
+  disposable compile cache refreshed from the projection.
+- Duplicate writes return the existing event without allocating a sequence; a
+  conflicting decision for the same attempt is a typed conflict with zero side
+  effects. An invalid projection (`governance.valid=false`) blocks
+  resume/advance/compile and is reported by status/audit/explain/replay/metrics.
+- Event-before-retry ordering is fail closed: if a rejection event exists but
+  its retry snapshot is missing, `resume` enters
+  `stalled / governance_recovery_incomplete` instead of guessing evidence.
+- One read window: `loadCommittedHistory` now exposes
+  `governanceEvents` / `governanceUnavailable` / `governance`, and status,
+  audit, explain, replay, metrics and resume report the same terminal and
+  streak facts. Governance events never advance the round cursor or enter
+  branch/history windows.
+
+### After-phase evidence ordering and drift
+
+- `EvidenceCollector` schedules two phases: `before` awaits the Git boundary
+  first and then commands/custom providers; `after` awaits commands/custom
+  first and then Git. Returned observations keep provider declaration order.
+  An after-phase command that writes tracked files can no longer race the Git
+  boundary.
+- `EvidencePosture.interRoundDrift` records an info-only three-state fact:
+  `observed` (with previous round, changed files, count), `unknown` (missing or
+  unavailable boundary), or `not_applicable` (first round, recovery baseline,
+  rollback, no Git). It never changes success, gates or contract closure.
+- `loopforge doctor` reports whether each enabled command can be launched
+  without executing it. On Windows a resolved `.cmd` / `.bat` shim is reported
+  as `windows_batch_requires_shell`; the runtime keeps `shell:false`. Configure
+  an executable Node can spawn directly, or accept `unavailable` command
+  evidence.
+
+### Commit fencing
+
+- `LeaseToken { ownerId, leaseEpoch }` fences feedback, rollback directives,
+  gate records, governance events, session saves and round commits inside the
+  same store lock as the write. Expiry alone does not invalidate a writer;
+  takeover increments the epoch and permanently invalidates the old token.
+- `RoundLifecycle.save` no longer rebuilds lease fields; the lease APIs are the
+  only writer. A paused or stale session cannot be overwritten by an old
+  owner, and lease conflicts leave zero side effects.
+
+### Agent boundary and gates
+
+- Machine-triggered backtrack is removed: LoopForge no longer infers a "clean"
+  round, selects a target, or runs `git reset --hard`. A second progress stall
+  is a rejection with an escalation notice and a third terminates; a second
+  entrypoint-tamper is a termination. The Agent requests recovery explicitly
+  through the existing recovery action.
+- `USER_RISK` text classification, blocked-round auto gate records and flat
+  `gate_opened` parsing are removed. Only an explicit `GateActionDescriptor`
+  checked through `loopforge_gate_check` opens a gate; gate decisions still
+  bind the canonical action hash. Rejection and guidance copy name the current
+  `submissionHandle` and no removed field.
+- Recovery/docs now state the boundary once: LoopForge never rescues or
+  restores a workspace on its own.
+
+### Prompt and guidance
 
 - Restore compact optional-event triggers from the existing field `when`
   descriptions, with full examples and effects kept in `submission_guidance`.
@@ -11,6 +101,17 @@
   the open-contract continuation/redirect instruction.
 - Test the meaning visible to the Agent at every prompt density, alongside
   fixture size ceilings. Runtime budgets, gates and history rules are unchanged.
+
+### Internal
+
+- Removed dead helpers and parameters left by the machine-backtrack retirement
+  (`checkpointForRoundBoundary`, unused enforcement parameters, stale
+  `origin` / trigger fields) and renamed `committedBacktrackBrief` →
+  `committedRecoveryBrief` / `buildBacktrackResult` → `buildRecoveryResult`.
+- New tests cover governance event identity/idempotency/streaks/terminal
+  uniqueness, cross-process governance recovery, two-phase evidence ordering,
+  inter-round drift, lease fencing across processes, flat-gate removal and the
+  Agent-recovery preserve switch.
 
 ## 4.0.8 (2026-11-13)
 

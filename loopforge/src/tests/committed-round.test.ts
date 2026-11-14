@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   decodeCommittedRound,
   derivationRounds,
-  pendingBacktrackRecord,
+  pendingRecoveryRecord,
   readOnlyRounds,
   roundResultFromCommittedRound,
 } from "../committed-round.js";
@@ -142,13 +142,13 @@ describe("CommittedRoundView", () => {
 
   it("finds a deep-restore backtrack by target + 1", () => {
     const deep = committedBacktrackRound(5, "bt", 2);
-    assert.equal(pendingBacktrackRecord([deep], 3)?.round, 5);
-    assert.equal(pendingBacktrackRecord([deep], 4), null);
+    assert.equal(pendingRecoveryRecord([deep], 3)?.round, 5);
+    assert.equal(pendingRecoveryRecord([deep], 4), null);
     const shallow = committedBacktrackRound(4, "bt", 3, {
       branchId: "tx-rollback-bt-5",
       transactionId: "tx-rollback-bt-4",
     });
-    assert.equal(pendingBacktrackRecord([deep, shallow], 4)?.round, 4);
+    assert.equal(pendingRecoveryRecord([deep, shallow], 4)?.round, 4);
   });
 
   it("aggregates every Git provider when deriving round motion", () => {

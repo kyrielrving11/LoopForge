@@ -98,7 +98,7 @@ export class PolicyMetricsCollector {
             if (result.action === "reject")
                 metric.rejectedAttempts++;
             // Only continue/stop decisions commit a round outcome — terminates never
-            // commit and backtracks are roll-back directives whose redo replaces the
+            // commit and Agent recovery directives are rollbacks whose redo replaces the
             // round document.
             else if (result.action === "continue" || result.action === "stop") {
                 metric.committedRounds++;

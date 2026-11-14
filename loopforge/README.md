@@ -208,19 +208,20 @@ branch's transaction refs, records a rollback directive, then executes and
 verifies the restore itself against the manifest's complete Git boundary and
 recorded HEAD. Only after verification does it issue the redo prompt; a failed
 restore leaves the directive pending and the session resumable. LoopForge does
-not choose the target or interpret the Agent's reason. Machine-triggered
-backtracks use the same restore protocol. Redo uses a child branch and is
-excluded from the active branch history. The directive preserves the abandoned
-approaches, wrong assumptions, machine-observed vs Agent-reported skipped
-files, compact trigger findings and the Recovery Brief; the Brief states the
-real restore marker (or `restore NOT verified`). A same-round redo replaces
+not choose the target, restore the workspace on its own, or interpret the
+Agent's reason: only an explicit Agent recovery request executes a restore.
+Redo uses a child branch and is excluded from the active branch history. The
+directive preserves the abandoned approaches, wrong assumptions,
+machine-observed vs Agent-reported skipped files, and the Recovery Brief; the
+Brief states the real restore marker (or `restore NOT verified`). A same-round redo replaces
 that numeric round's feedback slot, so the abandoned evaluation is not retained
 as a second copy. Explain, replay, audit and the receipt expose the committed
 checkpoints/restore marker and the directive digest.
 
-Committed typed round documents in the Vault are the factual source.
-`CommittedRoundView` is the shared history read model, and `CanonicalLoopState`
-is compiled from committed facts. Prompts, status views, replay, audit, explain,
+Committed typed round documents and committed governance event documents in
+the Vault are the factual source. `CommittedRoundView` and the governance
+projection are the shared history read model, and `CanonicalLoopState` is
+compiled from committed facts. Prompts, status views, replay, audit, explain,
 and the optional state file are read or derived views. The state file is
 regenerable and is not a second source of truth.
 

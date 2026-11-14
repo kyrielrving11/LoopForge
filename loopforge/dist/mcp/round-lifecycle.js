@@ -12,13 +12,12 @@
 import { randomUUID } from "node:crypto";
 import { relative, resolve, sep } from "node:path";
 import { LoopForgeEngine } from "../engine.js";
-import { deriveGate } from "../cognitive-governance.js";
 import { makeLoopObjective, } from "../protocol.js";
 import { captureEntrypointTrust } from "../evidence-provider.js";
 import { deriveRoundObservationDelta, deriveTransactionId, parseRoundTransactionSnapshot, rootBranchId, } from "../round-transaction.js";
 import { deriveActiveRoundContract } from "../round-contract.js";
 import { deriveSubGoals } from "../subgoal-state.js";
-import { declaresBlocked, effectiveOutcome, effectiveSuccess } from "../round-outcome.js";
+import { effectiveOutcome, effectiveSuccess } from "../round-outcome.js";
 import { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "../submission-receipt.js";
 import { rollbackEvidencePosture } from "../evidence-posture.js";
 import { RoundDriver } from "../round-driver.js";
@@ -177,7 +176,7 @@ export function buildLoopRequest(session,
 inputs) {
     // The request carries CURRENT-ROUND context only. Every previous-round
     // fact is read from the Vault's committed rounds by the compiler, so live,
-    // resume, unpause and backtrack compiles cannot disagree about the same
+    // resume, unpause and recovery compiles cannot disagree about the same
     // history. `attempt` is restored only while the held snapshot belongs to
     // the current round; entering the next round resets it to 1.
     const held = session.roundSnapshot?.round === session.currentRound
@@ -694,7 +693,6 @@ export class RoundLifecycle {
             checkpoint_id: directive.target.checkpoint_id,
             restore_verified: session.roundSnapshot?.restore?.directiveTransactionId ===
                 directive.transaction_id,
-            origin: directive.origin,
             reason: directive.reason,
         };
     }
@@ -789,8 +787,8 @@ export class RoundLifecycle {
                 ...(receipt ? { submission_receipt: receipt } : {}),
             };
         }
-        if (pr.action === "backtrack" || pr.action === "recovery") {
-            // Backtrack/directive committed but the redo prompt was not delivered
+        if (pr.action === "recovery") {
+            // Directive committed but the redo prompt was not delivered
             // (crash window). The pending-directive-first path in resume/unpause
             // performs the restore; here we only align the cursor.
             session.currentRound = pr.recovery?.target.redo_round ?? session.currentRound;
@@ -857,13 +855,10 @@ export class RoundLifecycle {
         session.roundSnapshot = undefined;
         session.status = "running";
         const pr = {
-            action: directive.origin === "agent" ? "recovery" : "backtrack",
-            origin: directive.origin,
+            action: "recovery",
             reason: directive.reason,
             recovery: directive,
-            // v4.0.3: replay the directive's compact trigger findings instead of
-            // losing them with the process that produced the backtrack.
-            verificationFlags: [...(directive.trigger_findings ?? [])],
+            verificationFlags: [],
             agentSuccessClaim: false,
             agentOutcome: null,
             gateContradicted: false,
@@ -893,7 +888,7 @@ export class RoundLifecycle {
             };
         }
         const beforeFacts = this.beforeFactsFor(session);
-        return this.buildBacktrackResult(session.sessionId, session, pr, {
+        return this.buildRecoveryResult(session.sessionId, session, pr, {
             snapshot,
             selfEval: {
                 outcome: "failed",
@@ -1235,36 +1230,6 @@ export class RoundLifecycle {
             warnings: prepared.warnings ?? [],
         }, undefined, this.resumeWarnings(session, prepared.warnings), false);
     }
-    /** Record a gate_opened entry when an accepted round reports a high-risk
-     *  blocker (USER_RISK hit). Idempotent per gate. The gate is a record
-     *  layer — it never blocks the round decision flow. */
-    recordGateFromBlocked(session, blocker) {
-        if (!getPolicy().gate.enabled)
-            return;
-        const { id, gate } = deriveGate(blocker);
-        if (gate.kind !== "user")
-            return;
-        const taskId = `loop:${session.loopId}:gate:${id}`;
-        const existing = loadCommittedHistory(this.store, session.loopId)
-            .entries.some((entry) => entry.task_id === taskId);
-        if (existing)
-            return;
-        const entry = {
-            id: randomUUID(),
-            task_id: taskId,
-            task_type: "gate_opened",
-            loop_id: session.loopId,
-            timestamp: new Date().toISOString(),
-            gate_id: id,
-            gate_action: blocker,
-            loop_lineage: {
-                round: session.currentRound,
-                gate_id: id,
-            },
-        };
-        this.store.appendEntry(entry);
-        logEvent("gate_opened", { loopId: session.loopId, gateId: id, round: session.currentRound });
-    }
     /** Undecided user gate descriptions for a loop (recorded but unresolved). */
     listOpenGateDescriptions(loopId) {
         const gatePrefix = `loop:${loopId}:gate:`;
@@ -1598,11 +1563,11 @@ export class RoundLifecycle {
             },
         };
     }
-    /** v2.10: Build a backtrack result. The directive is already committed;
+    /** v2.10: Build a recovery result. The directive is already committed;
      *  LoopForge executes and verifies the restore, then compiles the redo from
      *  the verified baseline. A failed restore leaves the directive pending and
      *  the session stalled — no redo prompt is ever issued unverified. */
-    async buildBacktrackResult(sessionId, session, pr, receiptBase, inputs) {
+    async buildRecoveryResult(sessionId, session, pr, receiptBase, inputs) {
         const directive = pr.recovery;
         if (!directive) {
             session.status = "stalled";
@@ -1612,7 +1577,7 @@ export class RoundLifecycle {
                 round: session.currentRound,
                 prompt: null,
                 stopReason: "stalled",
-                stopDetail: "A backtrack was committed without a rollback directive.",
+                stopDetail: "A recovery directive was committed without a rollback record.",
             };
         }
         const newRound = directive.target.redo_round;
@@ -1621,16 +1586,12 @@ export class RoundLifecycle {
             loopId: session.loopId,
             fromRound: session.currentRound,
             toRound: newRound,
-            origin: directive.origin,
-            triggerRule: directive.trigger_rule ?? "",
             checkpointId: directive.target.checkpoint_id,
             skippedDiscoveries: directive.skipped_discoveries.length,
         });
         session.consecutiveRejections = 0;
         session.lastRejectionCheck = "";
-        const recoveryFlags = pr.verificationFlags.length > 0
-            ? pr.verificationFlags
-            : (directive.trigger_findings ?? []);
+        const recoveryFlags = pr.verificationFlags;
         const outcome = await this.runRestoreAndPrepare(session, directive, {
             verificationFlags: recoveryFlags,
             ...(inputs ? { inputs } : {}),
@@ -1640,7 +1601,7 @@ export class RoundLifecycle {
                 ...outcome.result,
                 agentSuccessClaim: pr.agentSuccessClaim,
                 agentOutcome: pr.agentOutcome,
-                enforcementAction: directive.origin === "agent" ? "recovery" : "backtrack",
+                enforcementAction: "recovery",
                 evidencePosture: pr.evidencePosture,
                 enforcementReason: pr.reason ?? pr.enforcementReason,
             };
@@ -1661,11 +1622,10 @@ export class RoundLifecycle {
             level: prepared.level,
             agentSuccessClaim: pr.agentSuccessClaim,
             agentOutcome: pr.agentOutcome,
-            enforcementAction: directive.origin === "agent" ? "recovery" : "backtrack",
+            enforcementAction: "recovery",
             evidencePosture: pr.evidencePosture,
             enforcementReason: pr.reason ?? pr.enforcementReason,
             recovery: {
-                origin: directive.origin,
                 reason: directive.reason,
                 target_checkpoint_id: directive.target.checkpoint_id,
                 redo_round: newRound,
@@ -1688,12 +1648,11 @@ export class RoundLifecycle {
                     checkpoint_id: directive.target.checkpoint_id,
                     restore_verified: session.roundSnapshot.restore?.directiveTransactionId ===
                         directive.transaction_id,
-                    origin: directive.origin,
                     reason: directive.reason,
                 },
             }),
             submission_receipt: this.buildReceipt(receiptBase, {
-                disposition: "backtracked",
+                disposition: "recovery",
                 nextArtifact,
                 afterSubGoals: null,
                 constraintsActiveAfter: null,
@@ -2127,12 +2086,12 @@ export class RoundLifecycle {
                     code: "evaluation_invalid",
                     details: {
                         detail: "A structured evaluation object is required. Resubmit the same " +
-                            "submissionHandle with success, output_summary, " +
+                            "submissionHandle with outcome, output_summary, " +
                             "constraint_violations, and should_continue.",
                     },
                 },
                 stopDetail: "A structured evaluation object is required. Resubmit the same " +
-                    "submissionHandle with success, output_summary, " +
+                    "submissionHandle with outcome, output_summary, " +
                     "constraint_violations, and should_continue.",
             };
         }
@@ -2203,20 +2162,13 @@ export class RoundLifecycle {
             recoveryDirective: beforeFacts.recoveryDirective,
             replayed: tx.replayed,
         };
-        // v2.12: Record a user gate when an accepted round reports a high-risk
-        // blocker. Record layer only — never blocks the round decision flow.
-        if (tx.pr.action !== "reject" && tx.pr.action !== "terminate" &&
-            declaresBlocked(receiptSelfEval) &&
-            typeof receiptSelfEval.blocker === "string") {
-            this.recordGateFromBlocked(session, receiptSelfEval.blocker);
-        }
         // ── 4. Route disposition ─────────────────────────────────────────────
         if (tx.pr.action === "reject") {
             return this.buildRejectionResult(sessionId, session, tx.pr, tx.verificationFlags, receiptBase, inputs);
         }
         // ── v2.10/v3.9.6: recovery directive (machine or agent) ───────────────
-        if (tx.pr.action === "backtrack" || tx.pr.action === "recovery") {
-            return this.buildBacktrackResult(sessionId, session, tx.pr, receiptBase, inputs);
+        if (tx.pr.action === "recovery") {
+            return this.buildRecoveryResult(sessionId, session, tx.pr, receiptBase, inputs);
         }
         // Accepted rounds advance the before-snapshot baseline. Rejected rounds
         // retain the original baseline so their retry remains zero-commit.
@@ -2425,7 +2377,6 @@ export class RoundLifecycle {
             loopId: session.loopId,
             ...(session.leaseToken ? { lease: session.leaseToken } : {}),
             buildRecovery: (actualEvidence) => deriveRecoveryDirective({
-                origin: "agent",
                 reason: recovery.reason,
                 transactionId: directiveTransactionId,
                 targetRef: ref,
@@ -2438,7 +2389,6 @@ export class RoundLifecycle {
         const directive = completed.outcome.snapshot.recovery;
         if (!directive) {
             return this.restoreFailedResult(session, {
-                origin: "agent",
                 reason: recovery.reason,
                 target,
                 skipped_files: [],
@@ -2474,12 +2424,10 @@ export class RoundLifecycle {
                     redo_round: directive.target.redo_round,
                     checkpoint_id: directive.target.checkpoint_id,
                     restore_verified: true,
-                    origin: directive.origin,
                     reason: directive.reason,
                 },
             }),
             recovery: {
-                origin: directive.origin,
                 reason: directive.reason,
                 target_checkpoint_id: directive.target.checkpoint_id,
                 redo_round: directive.target.redo_round,

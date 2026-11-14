@@ -92,7 +92,6 @@ function populatedMemory(): WorkingMemory {
     recoveries: Array.from({ length: 3 }, (_, index) => ({
       round: 5 - index,
       redoRound: 4 - index,
-      origin: "agent" as const,
       reason: `reason ${index}`,
       abandonedRounds: [4 - index],
       failedRounds: [],
@@ -199,7 +198,6 @@ describe("deriveWorkingMemory — committed branch only", () => {
       ["child two", "root one"],
     );
     assert.equal(memory.recoveries.length, 1);
-    assert.equal(memory.recoveries[0]?.origin, "machine");
   });
 
   it("does not duplicate the pending rollback directive as recovery history", () => {

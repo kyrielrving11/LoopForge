@@ -25,8 +25,8 @@ export interface PromptAssemblyInput {
     budgets?: Partial<PromptBudgets>;
     attempt?: number;
     selfEvaluationBlock: string;
-    /** v3.9.4: the committed-backtrack recovery facts, from the SAME
-     *  `committedBacktrackBrief` the state file renders. Present only while a
+    /** v3.9.4: the committed Agent-recovery facts, from the SAME
+     *  `committedRecoveryBrief` the state file renders. Present only while a
      *  committed rollback directive is the current redo boundary. */
     recoveryBrief?: string[];
     /** v4.0.2/v4.0.4: the compiler-derived context boundary. REQUIRED: the

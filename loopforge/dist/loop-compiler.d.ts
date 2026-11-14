@@ -27,7 +27,7 @@ export interface PreviousRoundFacts {
     result: LoopRoundResult | null;
     verificationFlags: VerificationFlag[];
     freshness: PromptFreshness;
-    /** A committed backtrack directive targets this compile round's redo. */
+    /** A committed Agent recovery directive targets this compile round's redo. */
     recoveryBoundary: boolean;
 }
 export declare function computeGoalTextHash(text: string): string;

@@ -6,8 +6,6 @@ import {
   canonicalizeGateAction,
   gateActionHash,
   deriveStructuredGate,
-  deriveGate,
-  deriveGateId,
   auditOrder,
   preflightStructuredGate,
 } from "../cognitive-governance.js";
@@ -66,21 +64,15 @@ describe("gate classification", () => {
     assert.ok(gate.suggestedResolution);
   });
 
-  it("classifies Chinese high-risk text as a user gate", () => {
-    const result = deriveGate("生产环境数据库迁移");
-    assert.equal(result.gate.kind, "user");
-  });
-
-  it("classifies benign blocker text as an agent gate", () => {
-    const result = deriveGate("依赖版本冲突，需要升级内部库");
-    assert.equal(result.gate.kind, "agent");
-  });
-
-  it("gate id embeds the canonicalized text hash (changed text → new id)", () => {
-    const a = deriveGate("Deploy to production");
-    const b = deriveGate("Deploy to production and notify users");
-    assert.notEqual(a.id, b.id);
-    assert.equal(a.id, deriveGateId("Deploy to production"));
+  it("USER_RISK text classification and flat gate records are gone", async () => {
+    const governance = await import("../cognitive-governance.js");
+    assert.equal("deriveGate" in governance, false,
+      "the flat-text classifier no longer exists");
+    assert.equal("deriveGateId" in governance, false,
+      "the flat-text gate id no longer exists");
+    const user = preflightStructuredGate(descriptor());
+    assert.equal(user.kind, "user",
+      "the same high-risk intent is classified from the structured descriptor");
   });
 
 });

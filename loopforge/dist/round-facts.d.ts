@@ -18,7 +18,7 @@ import type { ContractItemStatus, ContractSupersede, ExecutionReport } from "./p
 import type { ActiveContractView } from "./round-contract.js";
 export interface RoundFacts {
     /** The contract the NEXT round executes under — derived from committed
-     *  rounds only, so a retry / resume / backtrack compile keeps showing it. */
+     *  rounds only, so a retry / resume / recovery compile keeps showing it. */
     activeContract: ActiveContractView | null;
     /** Per-item status of `activeContract`. */
     itemStatuses: ContractItemStatusView;

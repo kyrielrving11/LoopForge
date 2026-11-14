@@ -1,17 +1,15 @@
 /** v2.12/v3.7.1: User/Agent gate classification and governance helpers.
  *
- *  v3.7.1: loopforge_gate_check is a STRUCTURED preflight over
- *  GateActionDescriptor (preflightStructuredGate — the single classifier
- *  behind both the tool and the round-blocking check). The flat-text
- *  classifier (deriveGate / USER_RISK) survives only for blocked-round
- *  auto-records, which stay a record-layer convenience that never blocks.
+ *  v4.0.9: loopforge_gate_check is the ONLY gate classifier, and it is a
+ *  STRUCTURED preflight over GateActionDescriptor (preflightStructuredGate —
+ *  the single classifier behind both the tool and the round-blocking check).
+ *  The v2.12 flat-text classifier and its USER_RISK keyword heuristic are
+ *  gone: a gate exists only because an Agent declared a structured action.
  *  Only decisions are persisted; gate state is always re-derivable from
  *  the canonical action, so the vault never holds a second truth.
  */
 import type { DerivedGate, GateActionDescriptor } from "./protocol.js";
 import type { VaultEntry } from "./loop-store.js";
-/** Stable gate ID from canonicalized gate text (gate- + sha256 slice 12). */
-export declare function deriveGateId(text: string): string;
 /** Canonical serialization — sorted scope/effects make the hash stable
  *  across field-order and whitespace differences. */
 export declare function canonicalizeGateAction(action: GateActionDescriptor): string;
@@ -46,14 +44,6 @@ export declare function deriveStructuredGate(action: GateActionDescriptor): {
  *  canonical action, so any field change produces a new id and expires old
  *  approvals. */
 export declare function preflightStructuredGate(action: GateActionDescriptor): StructuredGateVerdict;
-/** Classify a flat gate text (MCP surface). The id embeds the canonicalized
- *  text hash, so a changed blocker text yields a different gate id and any
- *  previously recorded approval no longer matches. */
-export declare function deriveGate(action: string | GateActionDescriptor, scope?: string[]): {
-    id: string;
-    gate: DerivedGate;
-    actionHash?: string;
-};
 /** Deterministic replay order for audit — backends may return entries in
  *  different physical orders, so insertion order can never decide which
  *  gate decision or verification result wins. */

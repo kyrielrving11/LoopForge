@@ -175,7 +175,6 @@ export interface ExplainRound {
 export interface ExplainRollback {
     round: number;
     transactionId: string;
-    origin: "agent" | "machine";
     redoRound: number;
     targetCheckpointId: string;
     reason: string;
@@ -189,13 +188,6 @@ export interface ExplainRollback {
     wrongAssumptions: string[];
     /** v4.0.3: Agent reports preserved by the rollback. */
     preservedDiscoveries: string[];
-    triggerFindings: Array<{
-        check: string;
-        severity: string;
-        field: string;
-        detail: string;
-        ref?: string;
-    }>;
 }
 export interface ExplainResult {
     loopId: string;

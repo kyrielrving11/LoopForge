@@ -10,7 +10,7 @@ import type { VaultEntry } from "./loop-store.js";
 import type { CheckpointRef, CompiledRoundFacts, ContractBinding, ContractSupersede, EvidencePosture, ExecutionReport, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundContractProposal, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubGoalUpdate, VerificationFlag } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
-export type CommittedAction = "continue" | "stop" | "recovery" | "backtrack";
+export type CommittedAction = "continue" | "stop" | "recovery";
 export interface CommittedRoundView {
     readonly source: "feedback" | "rollback";
     readonly sourceEntry: VaultEntry | Record<string, unknown>;
@@ -23,8 +23,6 @@ export interface CommittedRoundView {
     readonly transactionId?: string;
     readonly branchId?: string;
     readonly kind?: "evaluation" | "rollback";
-    /** v3.9.6: evaluation for ordinary work; agent/machine for a directive. */
-    readonly origin?: "evaluation" | "agent" | "machine";
     /** v3.9.6: rollback directive facts; null for ordinary evaluation rounds. */
     readonly recovery?: RecoveryDirective | null;
     /** v3.9.7: the transaction's automatic before-image, if one was captured. */
@@ -109,14 +107,14 @@ export declare function decodeCommittedRecord(entry: unknown): CommittedRoundVie
  *
  *  The compiler once received these fields from the caller's mutable
  *  `last_round_result`, which existed on the live path and was absent on
- *  resume/unpause/backtrack compiles. This projection lets one committed
+ *  resume/unpause/recovery compiles. This projection lets one committed
  *  fact source feed every consumer. Optional declarations are read from the
  *  decoded view where it exposes them. */
 export declare function roundResultFromCommittedRound(view: CommittedRoundView): LoopRoundResult;
 /** The ONE pending-directive lookup for a redo round. The directive's
  *  `target.redo_round` is the branch fence, so a deep restore and a
  *  same-round redo match the same way. */
-export declare function pendingBacktrackRecord(entries: ReadonlyArray<unknown>, redoRound: number): CommittedRoundView | null;
+export declare function pendingRecoveryRecord(entries: ReadonlyArray<unknown>, redoRound: number): CommittedRoundView | null;
 /** Lineage sub-object of an entry (`loop_lineage`; v3.7: the legacy
  *  top-level `lineage` alias was removed), or {} when absent. */
 export declare function entryLineage(entry: unknown): Record<string, unknown>;
@@ -145,8 +143,6 @@ export declare function branchRounds(entries: ReadonlyArray<unknown>): Committed
 export declare function branchDirectives(entries: ReadonlyArray<unknown>): CommittedRoundView[];
 /** v3.9.6: the pending directive controlling a redo round. */
 export declare function pendingRollbackDirective(entries: ReadonlyArray<unknown>, redoRound?: number): CommittedRoundView | null;
-/** v3.9.6: machine deadlock guard. Agent-origin directives never consume it. */
-export declare function hasCommittedMachineBacktrack(entries: ReadonlyArray<unknown>, currentRound: number): boolean;
 /** v3.9.6: live history window = current branch below the round being
  *  compiled. `currentRound` is the round being prepared/submitted. */
 export declare function derivationRounds(entries: ReadonlyArray<unknown>, currentRound?: number): CommittedRoundView[];

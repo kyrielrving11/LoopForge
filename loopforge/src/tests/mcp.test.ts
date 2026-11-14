@@ -102,7 +102,6 @@ import {
   RoundTransactionCoordinator,
 } from "../round-transaction.js";
 import { SessionLeaseConflictError } from "../storage.js";
-import { deriveGate } from "../cognitive-governance.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Tests
@@ -173,8 +172,8 @@ describe("MCP — loopforge_start", async () => {
 describe("MCP — durable gate resolution", async () => {
   it("resolves a persisted gate after the owning process is recreated", async () => {
     resetPolicy();
-    // v3.7.1: gates are opt-in — the blocked-round auto-record path only
-    // runs when policy.gate.enabled.
+    // v3.7.1: gates are opt-in; v4.0.9: only an explicit structured
+    // GateActionDescriptor opens one.
     setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
     installTestCommandProvider();
     const store = new MemoryLoopStore();
@@ -184,22 +183,21 @@ describe("MCP — durable gate resolution", async () => {
     });
     const sessionId = String(started.sessionId);
     const loopId = String(store.listLoopIds()[0] ?? "");
-    const action = "publish the release to production";
-    const { id: gateId } = deriveGate(action);
-    const advanced = await toolNext(first, {
-      sessionId,
+    const checked = await TOOL_HANDLERS.loopforge_gate_check(first, {
       submissionHandle: started.submissionHandle,
-      output: "The release needs explicit production authorization.",
-      evaluation: {
-        output_summary: "Blocked pending production authorization.",
-        constraint_violations: [],
-        should_continue: false,
-        outcome: "blocked",
-        blocker: action,
+      action: {
+        description: "publish the release to production",
+        scope: ["release"],
+        effects: ["publish"],
+        reversibility: "unknown",
+        authorization: "user_required",
       },
     });
-    assert.equal(advanced.stopReason, "blocked");
-    assert.ok(store.entries.some((entry) => entry.task_type === "gate_opened" && entry.gate_id === gateId));
+    assert.equal(checked.error, undefined);
+    const gateId = String(checked.gateId);
+    assert.ok(store.entries.some((entry) =>
+      entry.task_type === "gate_opened" && entry.gate_id === gateId &&
+      entry.gate_structured === true && entry.gate_kind === "user"));
 
     // Release the first owner's lease, then use a fresh manager as a process
     // restart. The new manager has no in-memory session registry entry.
@@ -217,6 +215,45 @@ describe("MCP — durable gate resolution", async () => {
     assert.equal(decision?.loop_id, loopId);
     assert.equal((decision?.loop_lineage as Record<string, unknown>)?.round, 1);
     restarted.close();
+    resetPolicy();
+  });
+
+  it("an explicit GateActionDescriptor still opens and resolves a gate", async () => {
+    resetPolicy();
+    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
+    installTestCommandProvider();
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    const started = await TOOL_HANDLERS.loopforge_start(mgr, {
+      task: "Ship the release",
+    });
+    const checked = await TOOL_HANDLERS.loopforge_gate_check(mgr, {
+      submissionHandle: started.submissionHandle,
+      action: {
+        description: "Publish the release",
+        scope: ["release"],
+        effects: ["publish"],
+        reversibility: "unknown",
+        authorization: "user_required",
+      },
+    });
+    assert.equal(checked.error, undefined);
+    const gateId = String(checked.gateId);
+    assert.ok(store.entries.some((entry) =>
+      entry.task_type === "gate_opened" && entry.gate_id === gateId &&
+      entry.gate_structured === true && entry.gate_kind === "user"));
+
+    const resolved = await TOOL_HANDLERS.loopforge_gate_resolve(mgr, {
+      sessionId: started.sessionId,
+      gateId,
+      approved: true,
+      note: "operator approved",
+    });
+    assert.equal(resolved.error, undefined);
+    assert.ok(store.entries.some((entry) =>
+      entry.task_type === "gate_decision" && entry.gate_id === gateId &&
+      entry.approved === true));
+    mgr.close();
     resetPolicy();
   });
 });

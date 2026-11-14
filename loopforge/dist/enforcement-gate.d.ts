@@ -19,35 +19,21 @@
 import type { VaultEntry } from "./loop-store.js";
 import type { EnforcementResult, SelfEvaluation, VerificationFlag, VerificationResult } from "./protocol.js";
 import { type RoundProgress } from "./progress.js";
-/** Scan backwards from currentRound to find the most recent clean round.
- *  Collects discovered_constraints from skipped rounds along the way.
- *  Returns null when no clean round is found within maxDepth. */
-export declare function findSafeRestorePoint(currentRound: number, vaultEntries: VaultEntry[], maxDepth: number,
-/** v3.9.7: a candidate must have a materialized restore checkpoint. */
-isEligible?: (round: number) => boolean): {
-    round: number;
-    skippedDiscoveries: string[];
-} | null;
 /** v3.8.1: the ONE Recovery Brief renderer.
  *
  *  v3.9.4: it is the shared fact renderer for the prompt's protected
- *  `recovery` section and the state file's Recent tier. The post-compile
- *  backtrack prompt (and its action advice) is gone: `committedBacktrackBrief`
- *  appends the restore HEAD/file set and the artifact is the delivered prompt.
- *  The facts are supplied by the caller from `decodeBacktrackRecord` on the
- *  committed decision. */
+ *  `recovery` section and the state file's Recent tier. v4.0.9: every
+ *  directive is an Agent recovery, so the initiator/trigger are fixed facts;
+ *  `committedRecoveryBrief` appends the restore HEAD/file set and the
+ *  artifact is the delivered prompt. */
 export declare function recoveryBriefLines(input: {
     /** v3.9.7: the first round of the child branch. The workspace was restored
      *  to the selected checkpoint BEFORE this prompt was compiled. */
     redoRound: number;
     checkpointId?: string;
     restoreVerified?: boolean;
-    triggerRule: string;
-    origin?: "agent" | "machine";
-    /** Agent reason (agent origin) or machine failure reason. */
+    /** The Agent's reason, recorded verbatim (report only). */
     reason?: string;
-    /** v3.9.4: the enforcement gate's own sentence for WHY it rolled back. */
-    failureReason?: string;
     failedRounds: string[] | number[];
     approaches: string[];
     wrongAssumptions: string[];

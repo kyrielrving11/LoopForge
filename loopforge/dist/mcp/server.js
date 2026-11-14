@@ -114,7 +114,7 @@ export const SERVER_INSTRUCTIONS = [
     "saved, derived state that actually changed, and machine verification results. ",
     "A saved report is never a verified fact. ",
     "Claims never verify themselves: only machine observations do. ",
-    "Follow reject, backtrack, or recovery prompts and retry loopforge_next with the ",
+    "Follow reject or recovery prompts and retry loopforge_next with the ",
     "handle returned alongside the current prompt. ",
     "Do not replace these MCP calls with shell or CLI wrappers.",
 ].join("");

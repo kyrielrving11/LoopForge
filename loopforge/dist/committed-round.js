@@ -12,8 +12,7 @@ import { effectiveOutcome, parseRoundContract, } from "./self-eval.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 function committedAction(value) {
-    return value === "continue" || value === "stop" ||
-        value === "recovery" || value === "backtrack"
+    return value === "continue" || value === "stop" || value === "recovery"
         ? value
         : null;
 }
@@ -100,9 +99,6 @@ function viewFromSnapshot(input) {
         transactionId: snapshot.transactionId,
         branchId: snapshot.branchId,
         kind: snapshot.kind,
-        origin: snapshot.kind === "rollback"
-            ? (snapshot.recovery?.origin ?? "machine")
-            : "evaluation",
         recovery: snapshot.recovery ?? null,
         beforeCheckpoint: snapshot.beforeCheckpoint ?? null,
         checkpoints: snapshot.checkpoints ?? [],
@@ -207,7 +203,7 @@ export function decodeRollbackEvent(entry) {
     if (!isRecord(resultValue) || !isProcessResult(resultValue))
         return null;
     const result = resultValue;
-    if (result.action !== "recovery" && result.action !== "backtrack")
+    if (result.action !== "recovery")
         return null;
     return viewFromSnapshot({
         source: "rollback",
@@ -230,7 +226,7 @@ export function decodeCommittedRecord(entry) {
  *
  *  The compiler once received these fields from the caller's mutable
  *  `last_round_result`, which existed on the live path and was absent on
- *  resume/unpause/backtrack compiles. This projection lets one committed
+ *  resume/unpause/recovery compiles. This projection lets one committed
  *  fact source feed every consumer. Optional declarations are read from the
  *  decoded view where it exposes them. */
 export function roundResultFromCommittedRound(view) {
@@ -262,7 +258,7 @@ export function roundResultFromCommittedRound(view) {
 /** The ONE pending-directive lookup for a redo round. The directive's
  *  `target.redo_round` is the branch fence, so a deep restore and a
  *  same-round redo match the same way. */
-export function pendingBacktrackRecord(entries, redoRound) {
+export function pendingRecoveryRecord(entries, redoRound) {
     return pendingRollbackDirective(entries, redoRound);
 }
 /** Lineage sub-object of an entry (`loop_lineage`; v3.7: the legacy
@@ -357,16 +353,6 @@ export function pendingRollbackDirective(entries, redoRound) {
         return null;
     }
     return pending;
-}
-/** v3.9.6: machine deadlock guard. Agent-origin directives never consume it. */
-export function hasCommittedMachineBacktrack(entries, currentRound) {
-    return branchDirectives(entries).some((view) => {
-        const recovery = view.recovery;
-        return view.origin === "machine" &&
-            recovery !== null && recovery !== undefined &&
-            recovery.target.redo_round <= currentRound &&
-            view.round >= currentRound;
-    });
 }
 /** v3.9.6: live history window = current branch below the round being
  *  compiled. `currentRound` is the round being prepared/submitted. */

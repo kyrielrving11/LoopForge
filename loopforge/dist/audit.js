@@ -12,7 +12,7 @@
  *  posture, while `verdict` is the verification view over structure + posture.
  */
 import { eventSequence, StorageCorruptionError } from "./loop-store.js";
-import { auditOrder, deriveGate } from "./cognitive-governance.js";
+import { auditOrder } from "./cognitive-governance.js";
 import { deriveCriterionId, entryRound, isCriterionId, isRecord, } from "./token-utils.js";
 import { legacyTransactionRounds, readOnlyRollbacks, readOnlyRounds, } from "./committed-round.js";
 import { committedRoundFacts, deriveRoundContractView, } from "./round-contract.js";
@@ -21,6 +21,24 @@ import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import { getPolicy } from "./policy.js";
 import { buildCommittedHistory } from "./history.js";
 import { OperatorAcceptanceConflictError } from "./errors.js";
+/** v4.0.9: structured gate records store the canonical JSON of the
+ *  GateActionDescriptor. Audit displays the descriptor's description; the
+ *  recorded `gate_kind` — not this text — drives classification. */
+function displayGateAction(entry, fallback) {
+    const raw = typeof entry.gate_action === "string" ? entry.gate_action : "";
+    if (!raw)
+        return fallback;
+    try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.description === "string" && parsed.description) {
+            return parsed.description;
+        }
+    }
+    catch {
+        // Not canonical JSON: display the recorded text verbatim.
+    }
+    return raw;
+}
 /** Build the audit from committed vault entries. Pure, read-only.
  *  @param store Optional LoopStore — when provided, sequence integrity is
  *  checked and provenanceAvailable becomes true. */
@@ -209,7 +227,12 @@ export function buildAudit(loopId, entries, store) {
         }
         else if (entry.task_type === "gate_opened") {
             openedGates.set(gateId, {
-                description: typeof entry.gate_action === "string" ? entry.gate_action : gateId,
+                description: displayGateAction(entry, gateId),
+                // v4.0.9: the recorded structured kind is the only classification
+                // source. A record without one is not counted as a user gate.
+                kind: entry.gate_kind === "user"
+                    ? "user"
+                    : entry.gate_kind === "agent" ? "agent" : null,
                 round: entryRound(entry),
             });
         }
@@ -219,9 +242,7 @@ export function buildAudit(loopId, entries, store) {
     for (const [gateId, opened] of openedGates) {
         if (decisionsByGate.has(gateId))
             continue;
-        // Re-derive the classification from the recorded action text.
-        const { gate } = deriveGate(opened.description);
-        if (gate.kind === "user") {
+        if (opened.kind === "user") {
             unresolvedUserGates.push(`${gateId} (round ${opened.round}): ${opened.description}`);
         }
     }
@@ -278,7 +299,6 @@ export function buildAudit(loopId, entries, store) {
         rollbacks: rollbacks.map((view) => ({
             round: view.round,
             transactionId: view.transactionId ?? view.roundId,
-            origin: view.origin === "agent" ? "agent" : "machine",
             redoRound: view.recovery?.target.redo_round ?? 0,
             targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
             reason: view.recovery?.reason ?? "",

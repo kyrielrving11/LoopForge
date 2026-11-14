@@ -44,7 +44,6 @@ import {
 } from "./_helpers.js";
 import { derivationRounds } from "../committed-round.js";
 import { deriveRecoveryDirective } from "../recovery.js";
-import { findSafeRestorePoint } from "../enforcement-gate.js";
 import { compileLoop } from "../loop-compiler.js";
 import { makeLoopCompileRequest } from "../protocol.js";
 import { derivePolicyMetrics } from "../policy-metrics.js";
@@ -371,8 +370,7 @@ describe("v4.0.3 — recovery digest provenance", () => {
       files: ["src/b.ts"],
     }),
   ], 3);
-  const directive = (origin: "agent" | "machine") => deriveRecoveryDirective({
-    origin,
+  const directive = () => deriveRecoveryDirective({
     reason: "stall",
     transactionId: "tx-rollback",
     targetRef,
@@ -386,32 +384,20 @@ describe("v4.0.3 — recovery digest provenance", () => {
       constraint_violations: [],
       should_continue: true,
     }),
-    triggerFindings: [makeVerificationFlag({
-      severity: "error",
-      field: "round",
-      check: "stall",
-      detail: "flat",
-    })],
   });
 
   it("splits observed/reported files and never treats a report as a failure", () => {
-    const machine = directive("machine");
-    assert.deepEqual(machine.abandoned_rounds, [1, 2]);
-    assert.deepEqual(machine.failed_rounds, [1, 2],
-      "machine-detected failures include the error round and the trigger");
-    assert.deepEqual(machine.reported_skipped_files, ["src/a.ts", "src/b.ts"]);
-    assert.deepEqual(machine.observed_skipped_files, []);
-    assert.equal(machine.trigger_findings?.length, 1);
-    assert.deepEqual(machine.approaches, ["approach one", "approach two", "trigger"]);
-
-    const agent = directive("agent");
-    assert.deepEqual(agent.failed_rounds, [],
-      "an agent-origin abandonment is not a machine failure");
-    assert.deepEqual(agent.abandoned_rounds, [1, 2]);
+    const built = directive();
+    assert.deepEqual(built.abandoned_rounds, [1, 2]);
+    assert.deepEqual(built.failed_rounds, [1],
+      "only the round with a machine error flag is a failed round");
+    assert.deepEqual(built.reported_skipped_files, ["src/a.ts", "src/b.ts"]);
+    assert.deepEqual(built.observed_skipped_files, []);
+    assert.deepEqual(built.approaches, ["approach one", "approach two", "trigger"]);
   });
 
   it("derives a different transaction id when directive facts differ", () => {
-    const target = directive("machine").target;
+    const target = directive().target;
     const first = deriveTransactionId({
       kind: "rollback",
       branchId: "loop:digest:branch:root",
@@ -565,37 +551,5 @@ describe("v4.0.3 — a restore is not progress", () => {
     const metrics = derivePolicyMetrics(loopId, [entry]);
     assert.equal(metrics.filesChangedRounds, 0);
     assert.equal(metrics.headMoveRounds, 0);
-  });
-});
-
-describe("v4.0.3 — machine-clean restore points", () => {
-  it("never treats an evidence-incomplete round as clean", () => {
-    const loopId = "clean";
-    const incomplete = committedFeedbackRound(1, {
-      loopId,
-      verificationFlags: [],
-    });
-    const complete = committedFeedbackRound(2, {
-      loopId,
-      verificationFlags: [],
-      roundEvidence: [{
-        schemaVersion: 1,
-        providerId: "probe",
-        kind: "custom",
-        phase: "after",
-        startedAt: 0,
-        finishedAt: 0,
-        status: "observed",
-        files: [],
-        data: {},
-      }],
-    });
-    assert.equal(
-      findSafeRestorePoint(2, [incomplete], 1),
-      null,
-      "no after evidence is not a machine-clean restore point",
-    );
-    const found = findSafeRestorePoint(3, [incomplete, complete], 2);
-    assert.equal(found?.round, 2);
   });
 });

@@ -34,6 +34,7 @@ import { CompileFailureError } from "../errors.js";
 import { compileLoop, deriveGoalId } from "../loop-compiler.js";
 import { makeLoopCompileRequest } from "../protocol.js";
 import {
+  ROUND_TRANSACTION_SCHEMA_VERSION,
   deriveTransactionId,
   parseRoundTransactionSnapshot,
   rebindHeldPrompt,
@@ -999,7 +1000,7 @@ describe("v4.0.5 — rebindHeldPrompt keeps the retry identity", () => {
   function heldSnapshot(): RoundTransactionSnapshot {
     const posture = fixtureEvidencePosture(2);
     return {
-      schemaVersion: 9,
+      schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
       branchId,
       transactionId: "tx-old",
       kind: "evaluation",

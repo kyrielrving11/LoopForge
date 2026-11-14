@@ -125,7 +125,11 @@ function committedFeedback(
   };
 }
 
-function gateOpened(gateId: string, description: string): VaultEntry {
+function gateOpened(
+  gateId: string,
+  description: string,
+  kind: "user" | "agent" | null = "user",
+): VaultEntry {
   return {
     id: `loop:audit-loop:gate:${gateId}`,
     task_id: `loop:audit-loop:gate:${gateId}`,
@@ -133,7 +137,16 @@ function gateOpened(gateId: string, description: string): VaultEntry {
     loop_id: "audit-loop",
     timestamp: new Date().toISOString(),
     gate_id: gateId,
-    gate_action: description,
+    gate_action: kind === null
+      ? description
+      : JSON.stringify({
+          description,
+          scope: ["prod"],
+          effects: ["production"],
+          reversibility: "unknown",
+          authorization: "user_required",
+        }),
+    ...(kind === null ? {} : { gate_kind: kind, gate_structured: true }),
     loop_lineage: { round: 2, gate_id: gateId },
   };
 }
@@ -343,11 +356,19 @@ describe("buildAudit", () => {
     assert.ok(audit.unresolvedUserGates[0].includes("gate-def"));
   });
 
-  it("treats benign blockers as agent gates (not unresolved user gates)", () => {
-    const entries = [gateOpened("gate-123", "依赖版本冲突，需要升级内部库")];
+  it("a gate record without a structured kind is not a user gate", () => {
+    const entries = [gateOpened("gate-123", "依赖版本冲突，需要升级内部库", null)];
     const audit = buildAudit("audit-loop", entries);
-    assert.equal(audit.unresolvedUserGates.length, 0);
+    assert.equal(audit.unresolvedUserGates.length, 0,
+      "no text classifier can promote a flat record to a user gate");
     assert.equal(audit.verdict, "passed");
+  });
+
+  it("displays the structured action description, not its canonical JSON", () => {
+    const entries = [gateOpened("gate-abc", "Deploy to production")];
+    const audit = buildAudit("audit-loop", entries);
+    assert.equal(audit.unresolvedUserGates.length, 1);
+    assert.ok(audit.unresolvedUserGates[0].endsWith(": Deploy to production"));
   });
 
   it("reports sequence gaps via the store (recoverable)", () => {

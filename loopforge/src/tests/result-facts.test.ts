@@ -115,7 +115,7 @@ describe("v4.0.4 — result facts stay separate", () => {
   it("a rollback directive has no Agent report", () => {
     const rendered = text(facts({
       agent: null,
-      loopforge: { action: "backtrack", loopStopReason: null, enforcementReason: null },
+      loopforge: { action: "recovery", loopStopReason: null, enforcementReason: null },
     }));
     assert.ok(rendered.includes("none (rollback directive)"));
   });

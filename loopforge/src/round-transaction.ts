@@ -62,7 +62,7 @@ import { transactionIdentityIssue } from "./transaction-identity.js";
  *  `criterion_claims` and `contract_item_claims` are gone. Every earlier
  *  version is reported as legacy by `legacyTransactionRounds`; there is no
  *  compatibility migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 9 as const;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 10 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -90,7 +90,6 @@ export function deriveTransactionId(input: {
     failedRounds?: number[];
     observedSkippedFiles?: string[];
     reportedSkippedFiles?: string[];
-    triggerFindings?: string[];
   };
 }): string {
   const payload = [
@@ -110,7 +109,6 @@ export function deriveTransactionId(input: {
           (input.recovery.failedRounds ?? []).join(","),
           [...(input.recovery.observedSkippedFiles ?? [])].sort().join(","),
           [...(input.recovery.reportedSkippedFiles ?? [])].sort().join(","),
-          [...(input.recovery.triggerFindings ?? [])].sort().join(","),
         ].join("\n")
       : "",
   ].join("\n");
@@ -248,10 +246,10 @@ export interface RoundTransactionInput {
   normalizationDiagnostics?: SubmissionDiagnostic[];
   submittedFields?: string[];
   actualEvidence: MachineObservation[];
-  /** The in-flight transaction's before-image, for machine backtrack target
+  /** The in-flight transaction's before-image, for Agent recovery target
    *  mapping. Never a cognitive input. */
   beforeCheckpoint?: CheckpointRef;
-  /** Reads a checkpoint manifest from the store (machine backtrack only). */
+  /** Reads a checkpoint manifest from the store (Agent recovery only). */
   resolveCheckpointManifest?: (ref: CheckpointRef) => WorkspaceCheckpointManifest | null;
 }
 
@@ -747,7 +745,7 @@ export function isProcessResult(value: unknown): value is RoundProcessResult {
   const outcome = value.agentOutcome;
   const validOutcome = outcome === null || outcome === "success" ||
     outcome === "partial" || outcome === "failed" || outcome === "blocked";
-  return ["continue", "stop", "reject", "terminate", "backtrack", "recovery"].includes(
+  return ["continue", "stop", "reject", "terminate", "recovery"].includes(
     String(value.action),
   ) && validOutcome &&
     typeof value.agentSuccessClaim === "boolean" &&
@@ -814,14 +812,12 @@ function isRecoveryTarget(value: unknown): value is RecoveryTarget {
 
 function isRecoveryDirective(value: unknown): value is RecoveryDirective {
   if (!isRecord(value)) return false;
-  if (value.origin !== "agent" && value.origin !== "machine") return false;
   if (typeof value.reason !== "string" ||
       typeof value.transaction_id !== "string" ||
       value.transaction_id.length === 0) {
     return false;
   }
   if (!isRecoveryTarget(value.target)) return false;
-  if (value.trigger_rule !== undefined && typeof value.trigger_rule !== "string") return false;
   if (!stringArray(value.skipped_files) ||
       !stringArray(value.skipped_discoveries) ||
       !stringArray(value.approaches) ||
@@ -837,9 +833,6 @@ function isRecoveryDirective(value: unknown): value is RecoveryDirective {
         !value.abandoned_rounds.every((item) => Number.isInteger(item)))) {
     return false;
   }
-  if (value.trigger_findings !== undefined &&
-      (!Array.isArray(value.trigger_findings) ||
-        !value.trigger_findings.every(isVerificationFlag))) return false;
   return true;
 }
 
@@ -1149,11 +1142,11 @@ export class RoundTransactionCoordinator {
       );
     }
 
-    // v3.2.1: idempotency replay skips committed backtrack decisions — a
-    // backtrack rolls the round back for a redo; the redo submission carries
+    // v3.2.1: idempotency replay skips committed recovery decisions — a
+    // recovery rolls the round back for a redo; the redo submission carries
     // the same roundId and must be evaluated, not replayed as the old
     // roll-back directive (which would discard the agent's fix forever).
-    const committed = this.readCommitted(snapshot, { skipBacktrack: true });
+    const committed = this.readCommitted(snapshot);
     if (committed) {
       logEvent("round_transaction_replay", {
         loopId: snapshot.loopId,
@@ -1225,7 +1218,7 @@ export class RoundTransactionCoordinator {
         replayed: false,
       });
     }
-    if ((result.action === "recovery" || result.action === "backtrack") && result.recovery) {
+    if (result.action === "recovery" && result.recovery) {
       const recovery = {
         ...result.recovery,
         transaction_id: deriveTransactionId({
@@ -1241,8 +1234,6 @@ export class RoundTransactionCoordinator {
             failedRounds: result.recovery.failed_rounds,
             observedSkippedFiles: result.recovery.observed_skipped_files,
             reportedSkippedFiles: result.recovery.reported_skipped_files,
-            triggerFindings: (result.recovery.trigger_findings ?? [])
-              .map((flag) => flag.check),
           },
         }),
       };
@@ -1295,7 +1286,7 @@ export class RoundTransactionCoordinator {
       }
       throw error;
     }
-    // v3.7.1: a backtrack decision commits as the CURRENT round, which the
+    // v3.7.1: a recovery decision commits as the CURRENT round, which the
     // incremental hydration cache never re-reads before the restore compile
     // (it targets the same round). Drop the cache so the rollback — and its
     // Recovery Brief facts — is visible to the very next compile.
@@ -1342,9 +1333,9 @@ export class RoundTransactionCoordinator {
       transactionId: recovery.transaction_id,
       phase: "committed",
       afterEvidence: input.actualEvidence,
-      // A machine recovery keeps the triggering evaluation as the record of
-      // what was abandoned. An agent recovery has no evaluation at all.
-      evaluation: recovery.origin === "machine" ? snapshot.evaluation : undefined,
+      // A recovery directive has no evaluation; it is an action, never a
+      // success claim.
+      evaluation: undefined,
       result: undefined,
       // The operator surface is immutable and survives the rollback. The
       // directive carries the same byte-identical copy as the abandoned
@@ -1362,17 +1353,12 @@ export class RoundTransactionCoordinator {
       restore: undefined,
       retryContext: undefined,
       recovery,
-      submittedFields: recovery.origin === "machine"
-        ? (snapshot.submittedFields ?? [])
-        : [],
-      normalizationDiagnostics: recovery.origin === "machine"
-        ? (snapshot.normalizationDiagnostics ?? [])
-        : [],
+      submittedFields: [],
+      normalizationDiagnostics: [],
       updatedAt: Date.now(),
     };
     const result: RoundProcessResult = {
-      action: recovery.origin === "machine" ? "backtrack" : "recovery",
-      origin: recovery.origin,
+      action: "recovery",
       reason: recovery.reason,
       recovery,
       verificationFlags: [],
@@ -1423,7 +1409,6 @@ export class RoundTransactionCoordinator {
       loopId: input.loopId,
       round: snapshot.round,
       transactionId: recovery.transaction_id,
-      origin: recovery.origin,
       target: recovery.target,
     });
     return { snapshot: committedSnapshot, result, replayed: false };
@@ -1468,17 +1453,12 @@ export class RoundTransactionCoordinator {
 
   private readCommitted(
     expected: RoundTransactionSnapshot,
-    opts?: { skipBacktrack?: boolean },
   ): RoundTransactionOutcome | null {
     const taskId = `loop:${expected.loopId}:r${expected.round}:feedback`;
     const entries = this.commitStore.find(expected.loopId, expected.round);
     for (const entry of entries) {
       if (entry.task_id !== taskId) continue;
-      const outcome = this.outcomeFromEntry(
-        entry,
-        expected,
-        opts?.skipBacktrack === true,
-      );
+      const outcome = this.outcomeFromEntry(entry, expected);
       if (outcome) return outcome;
     }
     return null;
@@ -1487,7 +1467,6 @@ export class RoundTransactionCoordinator {
   private outcomeFromEntry(
     entry: VaultEntry,
     expected: RoundTransactionSnapshot,
-    skipBacktrack = false,
   ): RoundTransactionOutcome | null {
     const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : null;
     const transaction = lineage && isRecord(lineage.round_transaction)
@@ -1508,15 +1487,6 @@ export class RoundTransactionCoordinator {
     // feedback round with the same roundId. Replaying it would silently discard
     // the redo submission. The transaction id is the branch-scoped identity.
     if (snapshot.transactionId !== expected.transactionId) return null;
-    // v3.2.1: a committed backtrack is a roll-back directive, not a terminal
-    // decision. The restored round reuses the same roundId, so replaying it
-    // would silently discard the agent's redo submission and re-emit the
-    // backtrack prompt forever (the redo's work is never evaluated, and the
-    // the terminate guards never run because evaluation is short-circuited).
-    // Crash recovery still replays backtracks (recover() → reconcileCommittedRound
-    // resets the round counter from the committed decision); only the advance
-    // path skips them so the redo is evaluated normally.
-    if (skipBacktrack && result.action === "backtrack") return null;
     return { snapshot, result, replayed: true };
   }
 }

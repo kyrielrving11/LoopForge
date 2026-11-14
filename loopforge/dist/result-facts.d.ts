@@ -28,7 +28,7 @@ export interface ResultFacts {
         blocker: string | null;
     } | null;
     loopforge: {
-        action: "continue" | "stop" | "reject" | "terminate" | "backtrack" | "recovery";
+        action: "continue" | "stop" | "reject" | "terminate" | "recovery";
         loopStopReason: StopReason | null;
         enforcementReason: string | null;
     };

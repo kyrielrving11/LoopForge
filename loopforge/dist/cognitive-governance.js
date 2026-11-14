@@ -1,27 +1,20 @@
 /** v2.12/v3.7.1: User/Agent gate classification and governance helpers.
  *
- *  v3.7.1: loopforge_gate_check is a STRUCTURED preflight over
- *  GateActionDescriptor (preflightStructuredGate — the single classifier
- *  behind both the tool and the round-blocking check). The flat-text
- *  classifier (deriveGate / USER_RISK) survives only for blocked-round
- *  auto-records, which stay a record-layer convenience that never blocks.
+ *  v4.0.9: loopforge_gate_check is the ONLY gate classifier, and it is a
+ *  STRUCTURED preflight over GateActionDescriptor (preflightStructuredGate —
+ *  the single classifier behind both the tool and the round-blocking check).
+ *  The v2.12 flat-text classifier and its USER_RISK keyword heuristic are
+ *  gone: a gate exists only because an Agent declared a structured action.
  *  Only decisions are persisted; gate state is always re-derivable from
  *  the canonical action, so the vault never holds a second truth.
  */
 import { createHash } from "node:crypto";
-import { computeGoalTextHash } from "./loop-compiler.js";
 import { entryRound } from "./token-utils.js";
 /** Effects that always require human authorization. */
 const USER_EFFECTS = new Set([
     "production", "credentials", "data_migration", "public_api", "publish",
     "payment", "external_communication",
 ]);
-/** High-risk markers, English + Chinese. */
-const USER_RISK = /production|prod\b|credential|secret|permission|publish|release|database migration|schema migration|public api break|rm\s+-rf|reset\s+--hard|send email|payment|生产|上线|凭据|密钥|权限|发布|数据迁移|破坏性/i;
-/** Stable gate ID from canonicalized gate text (gate- + sha256 slice 12). */
-export function deriveGateId(text) {
-    return "gate-" + computeGoalTextHash(text).slice(0, 12);
-}
 /** Canonical serialization — sorted scope/effects make the hash stable
  *  across field-order and whitespace differences. */
 export function canonicalizeGateAction(action) {
@@ -117,29 +110,6 @@ export function preflightStructuredGate(action) {
                 suggestedResolution: "Resolve the technical blocker and submit concrete evidence in the round evaluation.",
             }),
     };
-}
-/** Classify a flat gate text (MCP surface). The id embeds the canonicalized
- *  text hash, so a changed blocker text yields a different gate id and any
- *  previously recorded approval no longer matches. */
-export function deriveGate(action, scope = []) {
-    if (typeof action !== "string")
-        return deriveStructuredGate(action);
-    const normalized = [action, ...scope].join("\n").trim();
-    const id = deriveGateId(normalized);
-    const gate = USER_RISK.test(normalized)
-        ? {
-            kind: "user",
-            question: `Authorize this high-risk action: ${action}`,
-            blockedScope: scope.length ? scope : [action],
-            allowedWork: ["Read-only investigation", "Local dry-run", "Prepare verification and rollback evidence"],
-        }
-        : {
-            kind: "agent",
-            problem: action,
-            requiredEvidence: scope,
-            suggestedResolution: "Resolve the technical blocker and submit concrete evidence in RoundReport.",
-        };
-    return { id, gate };
 }
 /** Deterministic replay order for audit — backends may return entries in
  *  different physical orders, so insertion order can never decide which

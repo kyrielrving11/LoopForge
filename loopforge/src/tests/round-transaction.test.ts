@@ -272,7 +272,7 @@ describe("RoundTransactionCoordinator", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("backtrack commit replay", () => {
-  it("parseRoundTransactionSnapshot accepts backtrack action", () => {
+  it("parseRoundTransactionSnapshot accepts recovery action", () => {
     const base = prepare("bt-loop", 3, []);
     const snapshot: RoundTransactionSnapshot = {
       ...base,
@@ -288,7 +288,7 @@ describe("backtrack commit replay", () => {
         "outcome", "output_summary", "constraint_violations", "should_continue",
       ],
       result: {
-        action: "backtrack",
+        action: "recovery",
         evidencePosture: fixtureRollbackEvidencePosture(1),
         agentSuccessClaim: false,
         agentOutcome: null,
@@ -303,12 +303,12 @@ describe("backtrack commit replay", () => {
       snapshot as unknown as Record<string, unknown>,
     );
     assert.ok(parsed !== null,
-      "parseRoundTransactionSnapshot must accept backtrack result");
-    assert.equal(parsed!.result!.action, "backtrack");
+      "parseRoundTransactionSnapshot must accept a recovery result");
+    assert.equal(parsed!.result!.action, "recovery");
     assert.equal(parsed!.phase, "committed");
   });
 
-  it("recover replays committed backtrack without re-evaluating", () => {
+  it("recover replays a committed recovery directive without re-evaluating", () => {
     const store = new MemoryLoopStore();
     const engine = new LoopForgeEngine(store);
     const coordinator = new RoundTransactionCoordinator(store);
@@ -325,12 +325,10 @@ describe("backtrack commit replay", () => {
         "outcome", "output_summary", "constraint_violations", "should_continue",
       ],
       result: {
-        action: "backtrack",
+        action: "recovery",
         evidencePosture: fixtureRollbackEvidencePosture(1),
         recovery: {
-          origin: "machine",
-          reason: "progress_stall",
-          trigger_rule: "progress_stall",
+          reason: "stalled",
           target: {
             checkpoint_id: "ck-aaaaaaaaaaaaaaaaaaaaaaaa",
             content_hash: "a".repeat(64),
@@ -368,11 +366,10 @@ describe("backtrack commit replay", () => {
     // 2. Recover via new coordinator (simulating crash restart)
     const recovered = coordinator.recover(before);
     assert.ok(recovered !== null,
-      "recover must find the committed backtrack transaction");
+      "recover must find the committed recovery transaction");
     assert.equal(recovered!.replayed, true);
-    assert.equal(recovered!.result.action, "backtrack");
+    assert.equal(recovered!.result.action, "recovery");
     assert.equal(recovered!.result.recovery?.target.redo_round, 3);
-    assert.equal(recovered!.result.recovery?.trigger_rule, "progress_stall");
   });
 
   it("v4.0.3: a committed result without a posture is a HARD break", () => {

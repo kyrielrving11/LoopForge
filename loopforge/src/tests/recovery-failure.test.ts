@@ -118,17 +118,20 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       const content = readFileSync(blob);
       rmSync(blob);
 
-      // Second round-4 submission: machine backtrack. The directive commits,
-      // but the post-commit preflight cannot read the target content.
-      const failed = await mgr.advance(heldHandle, "", flatEvaluation());
-      assert.equal(failed.enforcementAction, "backtrack");
+      // The Agent explicitly requests recovery from the retry attempt. The
+      // directive commits, but the post-commit preflight cannot read the
+      // target content.
+      const failed = await mgr.recover(heldHandle, {
+        target_checkpoint_id: targetRef.checkpointId,
+        reason: "abandon the stalled approach",
+      });
       assert.equal(failed.prompt, null, "no redo prompt is issued without a verified restore");
-      assert.equal(failed.stopReason, "stalled");
-      assert.equal(failed.submissionError?.code, "restore_failed");
+      assert.equal(failed.submissionError?.code, "recovery_unavailable");
       assert.equal(failed.submissionError?.details.reason_code, "blob_missing");
-      assert.equal(mgr.get(sessionId)!.status, "stalled");
-      assert.equal(mgr.get(sessionId)!.roundSnapshot, undefined);
-      assert.equal(mgr.get(sessionId)!.currentRound, 4);
+      assert.equal(readOnlyRollbacks(fileStore.listEntries(loopId)).length, 0,
+        "a failed preflight commits no directive");
+      assert.equal(mgr.get(sessionId)!.status, "running");
+      assert.ok(mgr.get(sessionId)!.roundSnapshot, "the held retry attempt remains");
 
       mgr.close();
       // Simulate repairing the content store outside the process.
@@ -136,17 +139,21 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
 
       mgr = new SessionManager(fileStore, undefined, checkpointStoreFor);
       const resumed = await mgr.resume(loopId);
-      assert.ok(resumed?.prompt, "resume retries the same directive and restores");
-      assert.equal(resumed?.round, 4);
-      assert.equal(resumed?.recovery?.target_checkpoint_id, targetRef.checkpointId);
-      assert.equal(resumed?.recovery?.redo_round, 4);
+      assert.ok(resumed?.prompt, "resume delivers the held retry prompt");
+      const retried = await mgr.recover(resumed!.submissionHandle, {
+        target_checkpoint_id: targetRef.checkpointId,
+        reason: "abandon the stalled approach",
+      });
+      assert.ok(retried.prompt, "the repaired checkpoint restores and redoes");
+      assert.equal(retried.recovery?.target_checkpoint_id, targetRef.checkpointId);
+      assert.equal(retried.recovery?.redo_round, 4);
       assert.equal(
-        mgr.get(resumed!.sessionId)!.status,
+        mgr.get(retried.sessionId)!.status,
         "running",
         "a completed retry returns the session to running",
       );
       assert.equal(readOnlyRollbacks(fileStore.listEntries(loopId)).length, 1,
-        "resume never commits a second directive");
+        "recovery commits exactly one directive");
     } finally {
       mgr.close();
     }

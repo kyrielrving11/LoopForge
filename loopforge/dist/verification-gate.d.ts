@@ -78,7 +78,7 @@ export type VerificationDomain =
  *  intent/sub-goal "plan drift" checks this once named were deleted in
  *  v3.8 — drift is not a machine fact.) */
  | "plan_contract"
-/** Workspace restore after backtrack. Machine-side progress enforcement
+/** Workspace restore after an Agent recovery. Machine-side progress enforcement
  *  (the stall evaluator) lives in the enforcement gate, not here. */
  | "progress_recovery";
 export declare const CHECK_DOMAIN: Readonly<Record<string, VerificationDomain>>;

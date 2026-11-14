@@ -137,7 +137,6 @@ export interface GuidanceOptions {
         redo_round: number;
         checkpoint_id: string;
         restore_verified: boolean;
-        origin?: "agent" | "machine";
         reason?: string;
     } | null;
 }

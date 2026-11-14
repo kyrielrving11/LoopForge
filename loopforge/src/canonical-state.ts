@@ -595,7 +595,7 @@ const STATE_TIER_ORDER: StateTier[] = ["Current", "Recent", "Historical Summary"
 /** Options that vary per render: the retry attempt (single version of the
  *  file across attempts is impossible — the attempt IS part of the derived
  *  view) and the recovery-window Recovery Brief lines (W5, present only
- *  while a committed backtrack decision is the current round's record). */
+ *  while a committed Agent recovery directive is the current round's record). */
 export interface StateFileRenderOptions {
   attempt?: number;
   recoveryBrief?: string[];

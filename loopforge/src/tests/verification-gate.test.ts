@@ -1124,7 +1124,11 @@ describe("verification-gate — v3.7 CHECK_DOMAIN membership", () => {
 describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
   afterEach(() => resetPolicy());
 
-  function openedGate(gateId: string, actionText: string): VaultEntry {
+  function openedGate(
+    gateId: string,
+    actionText: string,
+    kind: "user" | "agent" = "user",
+  ): VaultEntry {
     return {
       id: gateId,
       task_id: `loop:g:gate:${gateId}`,
@@ -1133,6 +1137,8 @@ describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
       timestamp: "2026-09-01T00:00:00.000Z",
       gate_id: gateId,
       gate_action: actionText,
+      gate_kind: kind,
+      gate_structured: true,
       loop_lineage: { round: 1, gate_id: gateId },
     };
   }
@@ -1184,7 +1190,7 @@ describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
     setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
     const result = verifySelfEvaluation(
       se({ gate_ids: [GATE_ID] }), 2, [], null, [cmdSnap("passed")],
-      [openedGate(GATE_ID, agentActionJson)]);
+      [openedGate(GATE_ID, agentActionJson, "agent")]);
     const flag = flagFor(result);
     assert.ok(flag, "an agent gate cannot satisfy a user citation");
     assert.match(flag!.detail, /not_user_gate/);
@@ -1212,16 +1218,27 @@ describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
     assert.equal(flagFor(result), undefined, "approved gate satisfies the citation");
   });
 
-  it("supports legacy flat-text user gates (blocked-round auto-records)", () => {
+  it("a flat-text gate record is not a user gate (flat gate path removed)", () => {
     setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
     const legacyId = "gate-222222222222";
+    const flat: VaultEntry = {
+      id: legacyId,
+      task_id: `loop:g:gate:${legacyId}`,
+      task_type: "gate_opened",
+      loop_id: "test-loop",
+      timestamp: "2026-09-01T00:00:00.000Z",
+      gate_id: legacyId,
+      gate_action: "publish the release to production",
+      loop_lineage: { round: 1, gate_id: legacyId },
+    };
     const result = verifySelfEvaluation(
       se({ gate_ids: [legacyId] }), 2, [], null, [cmdSnap("passed")], [
-        openedGate(legacyId, "publish the release to production"),
+        flat,
         decision(legacyId, true),
       ]);
-    assert.equal(flagFor(result), undefined,
-      "flat USER_RISK-classified records count as user gates");
+    const flag = flagFor(result);
+    assert.ok(flag, "only a structured GateActionDescriptor declares a user gate");
+    assert.match(flag!.detail, /not_user_gate/);
   });
 });
 

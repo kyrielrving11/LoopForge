@@ -23,7 +23,7 @@ import type { RoundCommitStore } from "./storage.js";
  *  `criterion_claims` and `contract_item_claims` are gone. Every earlier
  *  version is reported as legacy by `legacyTransactionRounds`; there is no
  *  compatibility migration. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 9;
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 10;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -46,7 +46,6 @@ export declare function deriveTransactionId(input: {
         failedRounds?: number[];
         observedSkippedFiles?: string[];
         reportedSkippedFiles?: string[];
-        triggerFindings?: string[];
     };
 }): string;
 export type RoundTransactionPhase = "prepared" | "prompted" | "evaluated" | "rejected" | "committed" | "terminated";
@@ -166,10 +165,10 @@ export interface RoundTransactionInput {
     normalizationDiagnostics?: SubmissionDiagnostic[];
     submittedFields?: string[];
     actualEvidence: MachineObservation[];
-    /** The in-flight transaction's before-image, for machine backtrack target
+    /** The in-flight transaction's before-image, for Agent recovery target
      *  mapping. Never a cognitive input. */
     beforeCheckpoint?: CheckpointRef;
-    /** Reads a checkpoint manifest from the store (machine backtrack only). */
+    /** Reads a checkpoint manifest from the store (Agent recovery only). */
     resolveCheckpointManifest?: (ref: CheckpointRef) => WorkspaceCheckpointManifest | null;
 }
 export interface RoundTransactionOutcome {

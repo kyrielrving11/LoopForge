@@ -384,26 +384,7 @@
     "RecoveryDirective": {
       "type": "object",
       "properties": {
-        "origin": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "agent"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "machine"
-              ]
-            }
-          ]
-        },
         "reason": {
-          "type": "string"
-        },
-        "trigger_rule": {
           "type": "string"
         },
         "target": {
@@ -445,12 +426,6 @@
             "type": "number"
           }
         },
-        "trigger_findings": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/VerificationFlag"
-          }
-        },
         "approaches": {
           "type": "array",
           "items": {
@@ -468,7 +443,6 @@
         }
       },
       "required": [
-        "origin",
         "reason",
         "target",
         "skipped_files",
@@ -880,7 +854,7 @@
             {
               "type": "string",
               "enum": [
-                "backtracked"
+                "recovery"
               ]
             },
             {
@@ -954,22 +928,6 @@
             "redo_round": {
               "type": "number"
             },
-            "origin": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "agent"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "machine"
-                  ]
-                }
-              ]
-            },
             "reason": {
               "type": "string"
             },
@@ -980,7 +938,6 @@
           "required": [
             "checkpoint_id",
             "redo_round",
-            "origin",
             "reason",
             "restore_verified"
           ]
@@ -1214,28 +1171,6 @@
                         "type": "number"
                       }
                     },
-                    "trigger_finding_ids": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "origin": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "agent"
-                          ]
-                        },
-                        {
-                          "type": "string",
-                          "enum": [
-                            "machine"
-                          ]
-                        }
-                      ]
-                    },
                     "reason": {
                       "type": "string"
                     }
@@ -1247,8 +1182,7 @@
                     "wrong_assumptions",
                     "observed_skipped_files",
                     "reported_skipped_files",
-                    "abandoned_rounds",
-                    "trigger_finding_ids"
+                    "abandoned_rounds"
                   ]
                 },
                 {
@@ -1637,22 +1571,6 @@
                 },
                 "restore_verified": {
                   "type": "boolean"
-                },
-                "origin": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "agent"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "machine"
-                      ]
-                    }
-                  ]
                 },
                 "reason": {
                   "type": "string"
@@ -2883,12 +2801,6 @@
               "type": "string",
               "enum": [
                 "terminate"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "backtrack"
               ]
             }
           ]

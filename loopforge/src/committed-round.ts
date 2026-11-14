@@ -52,7 +52,7 @@ import {
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 
-export type CommittedAction = "continue" | "stop" | "recovery" | "backtrack";
+export type CommittedAction = "continue" | "stop" | "recovery";
 
 export interface CommittedRoundView {
   readonly source: "feedback" | "rollback";
@@ -66,8 +66,6 @@ export interface CommittedRoundView {
   readonly transactionId?: string;
   readonly branchId?: string;
   readonly kind?: "evaluation" | "rollback";
-  /** v3.9.6: evaluation for ordinary work; agent/machine for a directive. */
-  readonly origin?: "evaluation" | "agent" | "machine";
   /** v3.9.6: rollback directive facts; null for ordinary evaluation rounds. */
   readonly recovery?: RecoveryDirective | null;
   /** v3.9.7: the transaction's automatic before-image, if one was captured. */
@@ -140,8 +138,7 @@ export interface CommittedRoundView {
 }
 
 function committedAction(value: unknown): CommittedAction | null {
-  return value === "continue" || value === "stop" ||
-    value === "recovery" || value === "backtrack"
+  return value === "continue" || value === "stop" || value === "recovery"
     ? value
     : null;
 }
@@ -235,9 +232,6 @@ function viewFromSnapshot(input: {
     transactionId: snapshot.transactionId,
     branchId: snapshot.branchId,
     kind: snapshot.kind,
-    origin: snapshot.kind === "rollback"
-      ? (snapshot.recovery?.origin ?? "machine")
-      : "evaluation",
     recovery: snapshot.recovery ?? null,
     beforeCheckpoint: snapshot.beforeCheckpoint ?? null,
     checkpoints: snapshot.checkpoints ?? [],
@@ -334,7 +328,7 @@ export function decodeRollbackEvent(entry: VaultEntry): CommittedRoundView | nul
     : snapshot.result;
   if (!isRecord(resultValue) || !isProcessResult(resultValue)) return null;
   const result = resultValue as unknown as RoundProcessResult;
-  if (result.action !== "recovery" && result.action !== "backtrack") return null;
+  if (result.action !== "recovery") return null;
   return viewFromSnapshot({
     source: "rollback",
     sourceEntry: entry,
@@ -358,7 +352,7 @@ export function decodeCommittedRecord(entry: unknown): CommittedRoundView | null
  *
  *  The compiler once received these fields from the caller's mutable
  *  `last_round_result`, which existed on the live path and was absent on
- *  resume/unpause/backtrack compiles. This projection lets one committed
+ *  resume/unpause/recovery compiles. This projection lets one committed
  *  fact source feed every consumer. Optional declarations are read from the
  *  decoded view where it exposes them. */
 export function roundResultFromCommittedRound(
@@ -393,7 +387,7 @@ export function roundResultFromCommittedRound(
 /** The ONE pending-directive lookup for a redo round. The directive's
  *  `target.redo_round` is the branch fence, so a deep restore and a
  *  same-round redo match the same way. */
-export function pendingBacktrackRecord(
+export function pendingRecoveryRecord(
   entries: ReadonlyArray<unknown>,
   redoRound: number,
 ): CommittedRoundView | null {
@@ -524,20 +518,6 @@ export function pendingRollbackDirective(
     return null;
   }
   return pending;
-}
-
-/** v3.9.6: machine deadlock guard. Agent-origin directives never consume it. */
-export function hasCommittedMachineBacktrack(
-  entries: ReadonlyArray<unknown>,
-  currentRound: number,
-): boolean {
-  return branchDirectives(entries).some((view) => {
-    const recovery = view.recovery;
-    return view.origin === "machine" &&
-      recovery !== null && recovery !== undefined &&
-      recovery.target.redo_round <= currentRound &&
-      view.round >= currentRound;
-  });
 }
 
 /** v3.9.6: live history window = current branch below the round being

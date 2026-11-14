@@ -133,7 +133,7 @@ function referenceFactsFor(
       ? history.pendingDirective
       : null;
     const preservedDiscoveries = pending?.recovery &&
-      getPolicy().engine.backtrack_preserve_discoveries
+      getPolicy().engine.recovery_preserve_discoveries
       ? pending.recovery.skipped_discoveries
       : [];
     const roundOnePlan = session.currentRound === 1

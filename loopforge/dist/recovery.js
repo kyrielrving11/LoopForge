@@ -7,7 +7,6 @@
  * and never mutates the workspace. Restore execution lives in
  * `workspace-restore.ts`.
  */
-import { deriveFindingId } from "./token-utils.js";
 import { branchRounds, } from "./committed-round.js";
 function invalid(reason, detail) {
     return { ok: false, code: "recovery_invalid", reason, detail };
@@ -88,17 +87,6 @@ export function validateCheckpointManifest(ref, manifest) {
     }
     return { ok: true, manifest };
 }
-/** The before-image that represents the state at the start of `redoRound`.
- *  Used by machine backtrack: the state after round T is the before-image of
- *  round T+1. Returns null when that image was never materialized. */
-export function checkpointForRoundBoundary(input) {
-    const { redoRound } = input;
-    if (input.heldRound === redoRound && input.heldBeforeCheckpoint) {
-        return input.heldBeforeCheckpoint;
-    }
-    const view = branchRounds(input.entries).find((round) => round.round === redoRound && round.kind === "evaluation");
-    return view?.beforeCheckpoint ?? null;
-}
 function observationFingerprints(observation) {
     if (!observation || observation.kind !== "git" || observation.status !== "observed") {
         return null;
@@ -158,8 +146,7 @@ export function deriveRecoveryDirective(input) {
         }
         // v4.0.3: only a MACHINE-detected failure is a failed round. An agent's
         // output_summary is a report, even when the agent chose to abandon.
-        if (input.origin === "machine" &&
-            view.verificationFlags.some((flag) => flag.severity === "error")) {
+        if (view.verificationFlags.some((flag) => flag.severity === "error")) {
             machineFailedRounds.push(view.round);
         }
         if (view.outputSummary?.trim()) {
@@ -185,22 +172,7 @@ export function deriveRecoveryDirective(input) {
             const approach = summary.slice(0, 200);
             if (!approaches.includes(approach))
                 approaches.push(approach);
-            if (input.origin === "machine" &&
-                !machineFailedRounds.includes(input.triggerRound)) {
-                machineFailedRounds.push(input.triggerRound);
-            }
         }
-    }
-    const findings = [];
-    const seenFindings = new Set();
-    for (const flag of input.triggerFindings ?? []) {
-        const id = deriveFindingId(flag);
-        if (seenFindings.has(id))
-            continue;
-        seenFindings.add(id);
-        findings.push({ ...flag, detail: flag.detail.slice(0, 500) });
-        if (findings.length >= 12)
-            break;
     }
     const target = {
         checkpoint_id: input.targetRef.checkpointId,
@@ -215,9 +187,7 @@ export function deriveRecoveryDirective(input) {
     const reported = [...reportedSkippedFiles].sort();
     const skipped = [...new Set([...observed, ...reported])].sort();
     return {
-        origin: input.origin,
         reason: input.reason.slice(0, 500),
-        ...(input.triggerRule ? { trigger_rule: input.triggerRule } : {}),
         target,
         skipped_files: skipped,
         observed_skipped_files: observed,
@@ -227,7 +197,6 @@ export function deriveRecoveryDirective(input) {
         failed_rounds: machineFailedRounds,
         approaches,
         wrong_assumptions: wrongAssumptions,
-        ...(findings.length > 0 ? { trigger_findings: findings } : {}),
         transaction_id: input.transactionId,
     };
 }

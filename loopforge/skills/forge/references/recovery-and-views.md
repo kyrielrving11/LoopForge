@@ -5,12 +5,13 @@ This reference explains concepts and flows. The live prompt,
 applicability, legal shapes, real ids, limits, and usable commands. This file
 is not a second rule set.
 
-## Backtrack and Agent recovery
+## Agent recovery
 
-LoopForge can trigger a machine backtrack when a configured rule requires it.
-The Agent may also deliberately abandon the current branch by submitting a
+The Agent may deliberately abandon the current branch by submitting a
 top-level `recovery` instead of an `evaluation`, using the current
-`submissionHandle`. The live tool schema states the required fields.
+`submissionHandle`. The live tool schema states the required fields. LoopForge
+never selects a target or restores the workspace on its own: only this explicit
+request starts a restore.
 
 Recovery is an action, not an evaluation. It is not a success claim, and the
 target is recovery material rather than proof of progress. LoopForge commits
@@ -20,7 +21,7 @@ leaves the directive pending and the session stalled; `resume` retries the same
 directive. A restore is not round progress and never satisfies a redo-time
 verification check.
 
-When a backtrack occurs, read the protected Recovery Brief and the current
+When a recovery occurs, read the protected Recovery Brief and the current
 prompt. Do not restore the workspace yourself: LoopForge already did, and
 running git reset/stash/checkout would move outside the verified target. The
 redo prompt is already compiled from the verified post-restore baseline; submit

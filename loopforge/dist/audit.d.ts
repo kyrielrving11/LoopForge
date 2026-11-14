@@ -132,7 +132,6 @@ export interface AuditResult {
     rollbacks: Array<{
         round: number;
         transactionId: string;
-        origin: "agent" | "machine";
         redoRound: number;
         targetCheckpointId: string;
         reason: string;

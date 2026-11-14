@@ -14,10 +14,8 @@ import type {
   RecoveryDirective,
   RecoveryTarget,
   SelfEvaluation,
-  VerificationFlag,
   WorkspaceCheckpointManifest,
 } from "./protocol.js";
-import { deriveFindingId } from "./token-utils.js";
 import {
   type CommittedRoundView,
   branchRounds,
@@ -137,26 +135,6 @@ export function validateCheckpointManifest(
   return { ok: true, manifest };
 }
 
-/** The before-image that represents the state at the start of `redoRound`.
- *  Used by machine backtrack: the state after round T is the before-image of
- *  round T+1. Returns null when that image was never materialized. */
-export function checkpointForRoundBoundary(input: {
-  entries: ReadonlyArray<unknown>;
-  /** The in-flight transaction's round and before-image, when available. */
-  heldRound?: number;
-  heldBeforeCheckpoint?: CheckpointRef | null;
-  redoRound: number;
-}): CheckpointRef | null {
-  const { redoRound } = input;
-  if (input.heldRound === redoRound && input.heldBeforeCheckpoint) {
-    return input.heldBeforeCheckpoint;
-  }
-  const view = branchRounds(input.entries).find(
-    (round) => round.round === redoRound && round.kind === "evaluation",
-  );
-  return view?.beforeCheckpoint ?? null;
-}
-
 function observationFingerprints(
   observation: MachineObservation | undefined,
 ): Record<string, string> | null {
@@ -206,9 +184,7 @@ function addBoundaryDiff(
  *  data (never a restore gate); discoveries are preserved only from committed
  *  abandoned rounds, never from a rejected/in-flight trigger attempt. */
 export function deriveRecoveryDirective(input: {
-  origin: "agent" | "machine";
   reason: string;
-  triggerRule?: string;
   transactionId: string;
   targetRef: CheckpointRef;
   targetManifest: WorkspaceCheckpointManifest;
@@ -216,8 +192,6 @@ export function deriveRecoveryDirective(input: {
   currentAfterEvidence: ReadonlyArray<MachineObservation>;
   triggerEvaluation?: SelfEvaluation | null;
   triggerRound?: number;
-  /** v4.0.3: the machine findings that triggered this directive. */
-  triggerFindings?: ReadonlyArray<VerificationFlag>;
 }): RecoveryDirective {
   const observedSkippedFiles = new Set<string>();
   const reportedSkippedFiles = new Set<string>();
@@ -246,8 +220,7 @@ export function deriveRecoveryDirective(input: {
     }
     // v4.0.3: only a MACHINE-detected failure is a failed round. An agent's
     // output_summary is a report, even when the agent chose to abandon.
-    if (input.origin === "machine" &&
-        view.verificationFlags.some((flag) => flag.severity === "error")) {
+    if (view.verificationFlags.some((flag) => flag.severity === "error")) {
       machineFailedRounds.push(view.round);
     }
     if (view.outputSummary?.trim()) {
@@ -277,21 +250,7 @@ export function deriveRecoveryDirective(input: {
     if (summary && input.triggerRound !== undefined) {
       const approach = summary.slice(0, 200);
       if (!approaches.includes(approach)) approaches.push(approach);
-      if (input.origin === "machine" &&
-          !machineFailedRounds.includes(input.triggerRound)) {
-        machineFailedRounds.push(input.triggerRound);
-      }
     }
-  }
-
-  const findings: VerificationFlag[] = [];
-  const seenFindings = new Set<string>();
-  for (const flag of input.triggerFindings ?? []) {
-    const id = deriveFindingId(flag);
-    if (seenFindings.has(id)) continue;
-    seenFindings.add(id);
-    findings.push({ ...flag, detail: flag.detail.slice(0, 500) });
-    if (findings.length >= 12) break;
   }
 
   const target: RecoveryTarget = {
@@ -308,9 +267,7 @@ export function deriveRecoveryDirective(input: {
   const skipped = [...new Set([...observed, ...reported])].sort();
 
   return {
-    origin: input.origin,
     reason: input.reason.slice(0, 500),
-    ...(input.triggerRule ? { trigger_rule: input.triggerRule } : {}),
     target,
     skipped_files: skipped,
     observed_skipped_files: observed,
@@ -320,7 +277,6 @@ export function deriveRecoveryDirective(input: {
     failed_rounds: machineFailedRounds,
     approaches,
     wrong_assumptions: wrongAssumptions,
-    ...(findings.length > 0 ? { trigger_findings: findings } : {}),
     transaction_id: input.transactionId,
   };
 }

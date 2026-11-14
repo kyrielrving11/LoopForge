@@ -31,7 +31,6 @@ import { deriveRoundFacts } from "./round-facts.js";
 import { machineVerifiedCriterionIds, resolveRoundFiles, } from "./evidence-claims.js";
 import { claimedMetCriteria, claimedRemainingCriteria, effectiveSuccess } from "./self-eval.js";
 import { declaresBlocked } from "./round-outcome.js";
-import { deriveGate, preflightStructuredGate } from "./cognitive-governance.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // v2.12: Check-name constants — single source of truth so the enforcement
 // gate and audit can reference checks without string-literal drift.
@@ -330,7 +329,7 @@ function checkRetroactiveClaims(selfEval, vaultEntries, currentRound) {
  *     a WARN. It is a reporting gap, not an acceptance gate: the runtime does
  *     not reject a round because an optional report field was not filled. An
  *     empty files_changed is a legitimate no-change report, not a gap.
- *  2. Claims arm (v3.6): success=true but the runtime observed no machine
+ *  2. Claims arm (v3.6): outcome=success but the runtime observed no machine
  *     evidence for it. The trigger is the runtime-derived providerStatus
  *     (verified / unavailable / absent) — "verified" requires an UNTAMPERED
  *     passed after-command, so an entrypoint-tampered command no longer
@@ -644,7 +643,7 @@ function checkRoundScopeDrift(activeContract, evidenceDeltas) {
     return makeVerificationFlag({
         // v3.9.9: report only. `scope` is the Agent's declared intent, not a
         // permission, so drift is an INFO fact — it never rejects, terminates,
-        // backtracks, stalls, or counts toward a rejection streak.
+        // recoveries, stalls, or count toward a rejection streak.
         severity: "info",
         field: "round_contract",
         check: CHECK_ROUND_SCOPE_DRIFT,
@@ -801,21 +800,10 @@ function checkUserGateUnresolved(selfEval, gateEntries) {
     for (const entry of gateEntries) {
         if (entry.task_type === "gate_opened" && typeof entry.gate_id === "string") {
             opened.add(entry.gate_id);
-            // v3.7.1: structured records declare gate_kind; legacy flat records
-            // (blocked-round auto-records) classify their stored action text.
-            if (entry.gate_kind === "user") {
+            // v4.0.9: a gate is only ever opened from a structured
+            // GateActionDescriptor; the recorded kind is the classifier.
+            if (entry.gate_structured === true && entry.gate_kind === "user") {
                 userKind.add(entry.gate_id);
-            }
-            else if (typeof entry.gate_action === "string") {
-                let kind = null;
-                try {
-                    kind = preflightStructuredGate(JSON.parse(entry.gate_action)).kind;
-                }
-                catch {
-                    kind = deriveGate(entry.gate_action).gate.kind;
-                }
-                if (kind === "user")
-                    userKind.add(entry.gate_id);
             }
         }
         if (entry.task_type === "gate_decision" && entry.approved === true &&

@@ -269,7 +269,6 @@ export function buildExplain(loopId, entries, round, legacyRounds = 0) {
         rollbacks: rollbacks.map((view) => ({
             round: view.round,
             transactionId: view.transactionId ?? view.roundId,
-            origin: view.origin === "agent" ? "agent" : "machine",
             redoRound: view.recovery?.target.redo_round ?? 0,
             targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
             reason: clip(view.recovery?.reason, 500).text,
@@ -282,13 +281,6 @@ export function buildExplain(loopId, entries, round, legacyRounds = 0) {
             approaches: clipList(view.recovery?.approaches, 200).values,
             wrongAssumptions: clipList(view.recovery?.wrong_assumptions, 500).values,
             preservedDiscoveries: clipList(view.recovery?.skipped_discoveries, 500).values,
-            triggerFindings: (view.recovery?.trigger_findings ?? []).map((flag) => ({
-                check: flag.check,
-                severity: flag.severity,
-                field: flag.field,
-                detail: clip(flag.detail, 500).text,
-                ...(flag.ref ? { ref: flag.ref } : {}),
-            })),
         })),
     };
 }
@@ -460,7 +452,7 @@ export function renderExplain(result) {
         }
     }
     for (const rollback of result.rollbacks) {
-        lines.push("", `Rollback R${rollback.round} (${rollback.origin}) → redo R${rollback.redoRound}` +
+        lines.push("", `Rollback R${rollback.round} → redo R${rollback.redoRound}` +
             `, checkpoint ${rollback.targetCheckpointId}`);
         if (rollback.reason) {
             lines.push(`  reason: ${rollback.reason.slice(0, 200)}`);
@@ -473,9 +465,6 @@ export function renderExplain(result) {
         }
         for (const assumption of rollback.wrongAssumptions) {
             lines.push(`  wrong assumption (Agent report): ${assumption.slice(0, 160)}`);
-        }
-        for (const flag of rollback.triggerFindings) {
-            lines.push(`  trigger finding: ${flag.severity} ${flag.check} — ${flag.detail.slice(0, 160)}`);
         }
     }
     return lines.join("\n");

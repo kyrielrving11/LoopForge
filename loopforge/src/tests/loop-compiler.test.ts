@@ -623,7 +623,6 @@ describe("v3.8.1 — recurring flags", () => {
     transactionId: `tx-recurring-${number}`,
     branchId: "loop:recurring:branch:root",
     kind: "evaluation",
-    origin: "evaluation",
     recovery: null,
     beforeCheckpoint: null,
     checkpoints: [],

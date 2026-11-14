@@ -14,7 +14,7 @@
 
 import type { LoopStore } from "./loop-store.js";
 import { eventSequence, StorageCorruptionError } from "./loop-store.js";
-import { auditOrder, deriveGate } from "./cognitive-governance.js";
+import { auditOrder } from "./cognitive-governance.js";
 import type { VaultEntry } from "./loop-store.js";
 import {
   deriveCriterionId,
@@ -145,7 +145,6 @@ export interface AuditResult {
   rollbacks: Array<{
     round: number;
     transactionId: string;
-    origin: "agent" | "machine";
     redoRound: number;
     targetCheckpointId: string;
     reason: string;
@@ -184,6 +183,23 @@ export interface AuditResult {
    *  version. They are NOT part of history (the version break is hard) — this
    *  list makes the loss visible instead of letting the loop look complete. */
   legacyRounds: number[];
+}
+
+/** v4.0.9: structured gate records store the canonical JSON of the
+ *  GateActionDescriptor. Audit displays the descriptor's description; the
+ *  recorded `gate_kind` — not this text — drives classification. */
+function displayGateAction(entry: VaultEntry, fallback: string): string {
+  const raw = typeof entry.gate_action === "string" ? entry.gate_action : "";
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as { description?: unknown };
+    if (typeof parsed.description === "string" && parsed.description) {
+      return parsed.description;
+    }
+  } catch {
+    // Not canonical JSON: display the recorded text verbatim.
+  }
+  return raw;
 }
 
 /** Build the audit from committed vault entries. Pure, read-only.
@@ -364,7 +380,11 @@ export function buildAudit(
 
   // ── Gates: latest decision wins; opened-without-decision stays open ────
   const decisionsByGate = new Map<string, AuditGate>();
-  const openedGates = new Map<string, { description: string; round: number }>();
+  const openedGates = new Map<string, {
+    description: string;
+    kind: "user" | "agent" | null;
+    round: number;
+  }>();
   for (const entry of ordered) {
     const gateId = String(entry.gate_id ?? "");
     if (!gateId) continue;
@@ -380,7 +400,12 @@ export function buildAudit(
       });
     } else if (entry.task_type === "gate_opened") {
       openedGates.set(gateId, {
-        description: typeof entry.gate_action === "string" ? entry.gate_action : gateId,
+        description: displayGateAction(entry, gateId),
+        // v4.0.9: the recorded structured kind is the only classification
+        // source. A record without one is not counted as a user gate.
+        kind: entry.gate_kind === "user"
+          ? "user"
+          : entry.gate_kind === "agent" ? "agent" : null,
         round: entryRound(entry),
       });
     }
@@ -389,9 +414,7 @@ export function buildAudit(
   const unresolvedUserGates: string[] = [];
   for (const [gateId, opened] of openedGates) {
     if (decisionsByGate.has(gateId)) continue;
-    // Re-derive the classification from the recorded action text.
-    const { gate } = deriveGate(opened.description);
-    if (gate.kind === "user") {
+    if (opened.kind === "user") {
       unresolvedUserGates.push(`${gateId} (round ${opened.round}): ${opened.description}`);
     }
   }
@@ -455,7 +478,6 @@ export function buildAudit(
     rollbacks: rollbacks.map((view) => ({
       round: view.round,
       transactionId: view.transactionId ?? view.roundId,
-      origin: view.origin === "agent" ? "agent" as const : "machine" as const,
       redoRound: view.recovery?.target.redo_round ?? 0,
       targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
       reason: view.recovery?.reason ?? "",

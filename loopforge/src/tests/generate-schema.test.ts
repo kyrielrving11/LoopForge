@@ -148,9 +148,9 @@ describe("Generated JSON Schema — top-level", () => {
     // (68 → 69).
     // v4.0.6: CriterionClaim, ContractItemClaim and ContractTransition were
     // removed; ExecutionClaim and ContractSupersede joined (69 → 68).
-    // v4.0.9: the governance event union and its two derived views joined
-    // (68 → 76).
-    assert.equal(names.length, 76, `expected 76, got ${names.length}: ${names.join(", ")}`);
+    // v4.0.9: the governance event union, its two derived views and the
+    // inter-round drift fact joined (68 → 77).
+    assert.equal(names.length, 77, `expected 77, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("ExecutionClaim"));
     assert.ok(names.includes("ContractSupersede"));
     assert.ok(!names.includes("CriterionClaim"));
@@ -180,6 +180,7 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("CancelledEvent"));
     assert.ok(names.includes("TerminalGovernanceView"));
     assert.ok(names.includes("RejectionGovernanceView"));
+    assert.ok(names.includes("InterRoundDrift"));
   });
 
   it("L5: every $ref resolves to a defined $defs entry", () => {

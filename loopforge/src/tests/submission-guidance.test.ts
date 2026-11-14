@@ -131,6 +131,22 @@ describe("v3.9.1 — FIELD_GUIDES and tool schema", () => {
     assert.ok(!("next_action" in properties));
   });
 
+  it("v4.0.9: current guidance copy names no removed outcome token", () => {
+    for (const path of allFieldGuidePaths()) {
+      const guide = fieldGuide(path)!;
+      const copy = [
+        guide.purpose,
+        guide.when,
+        guide.downstream,
+        guide.toolDescription,
+      ].join(" ");
+      for (const removed of ["needs_human_input", "success=true", "success=false"]) {
+        assert.ok(!copy.includes(removed),
+          `${path} guidance must not name the removed token ${removed}`);
+      }
+    }
+  });
+
   it("unknown evaluation keys are allowed to reach the runtime normalizer", () => {
     const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next");
     const evaluation = (next!.inputSchema.properties as Record<string, unknown>)

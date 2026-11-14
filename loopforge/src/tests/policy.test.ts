@@ -97,8 +97,24 @@ describe("Policy — the schema version is a boundary", () => {
   it("loads the shipped loop_policy.json and inherits the keys it omits", () => {
     const policy = loadPolicy("loop_policy.json");
     assert.equal(policy.version, POLICY_SCHEMA_VERSION);
-    assert.equal(policy.engine.backtrack_enabled, true);
+    assert.equal(policy.engine.recovery_preserve_discoveries, true);
     assert.equal(policy.gate.enabled, false);
+  });
+
+  it("v4.0.9: machine backtrack policy keys are absent and rejected as unknown", () => {
+    const policy = loadPolicy("loop_policy.json");
+    const engine = policy.engine as unknown as Record<string, unknown>;
+    assert.equal("backtrack_enabled" in engine, false);
+    assert.equal("backtrack_max_depth" in engine, false);
+    assert.equal("backtrack_preserve_discoveries" in engine, false);
+    assert.equal(engine.recovery_preserve_discoveries, true,
+      "Agent recovery keeps its preserve-discoveries switch");
+    withPolicyFile(
+      { version: POLICY_SCHEMA_VERSION, engine: { backtrack_enabled: true } },
+      (path) => {
+        assert.throws(() => loadPolicy(path), /unknown policy key/);
+      },
+    );
   });
 
   it("v3.9.5: rejects the removed l2_pointer_enabled key as unknown", () => {

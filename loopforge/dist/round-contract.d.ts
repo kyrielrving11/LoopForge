@@ -9,7 +9,7 @@
  *  A submission's `round_contract` is a PROPOSAL for the next round. It
  *  becomes ACTIVE only after the declaring round commits; the active contract
  *  is then derived from committed rounds on every compile path (retry,
- *  resume, backtrack). It closes when every item is machine-verified, or when
+ *  resume, recovery). It closes when every item is machine-verified, or when
  *  the agent reports `outcome: "blocked"`; while it is open a different
  *  proposal is ignored.
  *

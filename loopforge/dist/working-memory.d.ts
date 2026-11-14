@@ -57,7 +57,6 @@ export interface RecoveryDetailCounts {
 export interface RecoveryMemory {
     round: number;
     redoRound: number;
-    origin: "agent" | "machine";
     reason: string;
     abandonedRounds: number[];
     failedRounds: number[];

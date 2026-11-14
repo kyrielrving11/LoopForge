@@ -348,7 +348,7 @@ const RETIRED_FIELDS = {
     success_criteria_remaining: "removed in 3.8 — report criterion claims under execution_report.claims",
     next_action: "removed in 3.8 — the agent plans; LoopForge does not accept a next-action field",
     revised_success_criteria: "removed in 3.9.6 — operator acceptance is immutable; report a conflict in " +
-        "wrong_assumptions or stop with outcome=blocked/needs_human_input",
+        "wrong_assumptions or submit outcome=blocked with a blocker",
     prompt_requests: "removed in 4.0.1 — the next prompt is compiled from committed facts; " +
         "there is no per-round prompt-steering channel",
     success: "removed in 4.0.6 — use `outcome` (success | partial | failed | blocked)",

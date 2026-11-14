@@ -261,7 +261,6 @@ export function deriveWorkingMemory(history, currentRound = Number.POSITIVE_INFI
         return {
             round: view.round,
             redoRound: recovery.target.redo_round,
-            origin: recovery.origin,
             reason: normalizeWorkingMemoryText(recovery.reason),
             abandonedRounds: [...(recovery.abandoned_rounds ?? [])],
             failedRounds: [...recovery.failed_rounds],
@@ -393,19 +392,18 @@ function recoveryDetailOmissions(recovery) {
     });
 }
 function renderRecoveryDecision(recovery) {
-    const rounds = recovery.origin === "agent"
+    const rounds = recovery.abandonedRounds.length > 0
         ? recovery.abandonedRounds
         : recovery.failedRounds;
     const shownRounds = rounds.slice(0, WORKING_MEMORY_FAILED_ROUNDS_DISPLAY);
     const moreRounds = rounds.length - shownRounds.length;
-    const roundsLabel = recovery.origin === "agent" ? "abandoned" : "failed";
     const roundsText = shownRounds.length > 0
-        ? `; ${roundsLabel} R${shownRounds.join(", R")}` +
+        ? `; abandoned R${shownRounds.join(", R")}` +
             (moreRounds > 0 ? ` and ${moreRounds} more` : "")
         : "";
     const lines = [
-        `- R${recovery.round} recovery → redo R${recovery.redoRound} ` +
-            `(${recovery.origin}${roundsText})`,
+        `- R${recovery.round} recovery → redo R${recovery.redoRound}` +
+            `${roundsText}`,
     ];
     const omissions = recoveryDetailOmissions(recovery);
     if (omissions.length > 0) {
@@ -563,7 +561,7 @@ function formatWorkingMemory(memory, profile, surface) {
         const reason = truncateWorkingMemoryText(recovery.reason, WORKING_MEMORY_TEXT_LIMITS.recoveryReason);
         const approaches = recovery.approaches.map((value) => truncateWorkingMemoryText(value, WORKING_MEMORY_TEXT_LIMITS.recoveryApproach));
         const wrongAssumptions = recovery.wrongAssumptions.map((value) => truncateWorkingMemoryText(value, WORKING_MEMORY_TEXT_LIMITS.recoveryAssumption));
-        const rounds = recovery.origin === "agent"
+        const rounds = recovery.abandonedRounds.length > 0
             ? recovery.abandonedRounds : recovery.failedRounds;
         anyTruncated ||= recoveryDetailOmissions(recovery).length > 0 ||
             rounds.length > WORKING_MEMORY_FAILED_ROUNDS_DISPLAY || reason.truncated ||

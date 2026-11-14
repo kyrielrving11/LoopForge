@@ -31,7 +31,7 @@ import { isCriterionId } from "./token-utils.js";
 
 export interface RoundFacts {
   /** The contract the NEXT round executes under — derived from committed
-   *  rounds only, so a retry / resume / backtrack compile keeps showing it. */
+   *  rounds only, so a retry / resume / recovery compile keeps showing it. */
   activeContract: ActiveContractView | null;
   /** Per-item status of `activeContract`. */
   itemStatuses: ContractItemStatusView;

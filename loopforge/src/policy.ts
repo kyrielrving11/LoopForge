@@ -26,23 +26,14 @@ export interface EnginePolicy {
    *  This gives the agent one extra chance to course-correct with human
    *  input rather than being terminated immediately. Default: true. */
   enforcement_escalation_enabled: boolean;
-  /** v3.9.6: allow the Agent to submit a top-level recovery request. This is
-   *  independent of machine recovery (`backtrack_enabled`). Default: true. */
+  /** v3.9.6: allow the Agent to submit a top-level recovery request. Default:
+   *  true. */
   agent_recovery_enabled: boolean;
-  /** v2.10: When true, R4 (progress stall) and R5 (flat terminal) escalate
-   *  to backtrack instead of reject. The agent is rolled back to the last
-   *  clean round with lessons injected. Set to false to restore pre-v2.10
-   *  behavior (escalated reject without backtrack). Default: true. */
-  backtrack_enabled: boolean;
-  /** v2.10: Max rounds to search backwards for a safe restore point.
-   *  If no clean round is found within this depth, backtrack falls through
-   *  to terminate. Default: 3. */
-  backtrack_max_depth: number;
-  /** v2.10/v3.9.7: when true, discoveries from committed skipped rounds are
+  /** v3.9.7: when true, discoveries from committed skipped rounds are
    *  preserved through the committed rollback directive and merged into the
    *  redo's active constraints. Discoveries from the rejected trigger attempt
    *  are never included. Default: true. */
-  backtrack_preserve_discoveries: boolean;
+  recovery_preserve_discoveries: boolean;
   /** v3.8: How many consecutive committed rounds may claim contract items
    *  met without any machine verification progress before the enforcement
    *  gate rejects, then terminates as `incomplete`. The counter is derived
@@ -118,7 +109,7 @@ export interface GatePolicy {
 
 /** v3.8.1: the policy schema version. A policy file that does not declare
  *  exactly this version is REJECTED — see loadPolicy. */
-export const POLICY_SCHEMA_VERSION = "10";
+export const POLICY_SCHEMA_VERSION = "11";
 
 export interface LoopPolicy {
   version: string;
@@ -134,7 +125,7 @@ export interface LoopPolicy {
 
 export const DEFAULT_POLICY: LoopPolicy = {
   version: POLICY_SCHEMA_VERSION,
-  engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true, backtrack_enabled: true, backtrack_max_depth: 3, backtrack_preserve_discoveries: true, unverified_claim_streak_limit: 3 },
+  engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true, recovery_preserve_discoveries: true, unverified_claim_streak_limit: 3 },
   prompt: {
     l0_max_chars: 5000,
     // Fresh L1/L2 contexts receive the complete bounded projection. These

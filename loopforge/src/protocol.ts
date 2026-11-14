@@ -54,7 +54,7 @@ export interface SelfEvaluation {
    *  `partial` and `failed` may continue or stop. */
   outcome: RoundOutcome;
   /** Specific, actionable summary of what was DONE this round.
-   *  Feeds: committed record, state file, audit/replay/explain, backtrack
+   *  Feeds: committed record, state file, audit/replay/explain, recovery
    *  facts, and the BOUNDED fresh-prompt Working Memory. It is always an
    *  Agent report — never machine evidence, never current governance, and
    *  never an independent history. */
@@ -290,11 +290,8 @@ export interface CompiledRoundFacts {
  *  `target.content_hash`. `skipped_files` is a report fact derived from the
  *  target manifest vs. the abandoned boundaries; it is never a restore gate. */
 export interface RecoveryDirective {
-  origin: "agent" | "machine";
-  /** Agent reason or machine failure reason. */
+  /** The Agent's reason, recorded verbatim and never judged. */
   reason: string;
-  /** Machine check id; never set for an agent request. */
-  trigger_rule?: string;
   target: RecoveryTarget;
   skipped_files: string[];
   /** v4.0.3: machine-observed vs Agent-reported abandoned files. */
@@ -304,9 +301,6 @@ export interface RecoveryDirective {
   abandoned_rounds?: number[];
   skipped_discoveries: string[];
   failed_rounds: number[];
-  /** v4.0.3: compact trigger findings replayed into the redo's Verification
-   *  Gate (machine backtrack). Never inferred on an agent directive. */
-  trigger_findings?: VerificationFlag[];
   /** Committed Agent reports from abandoned rounds. */
   approaches: string[];
   wrong_assumptions: string[];
@@ -426,7 +420,7 @@ export interface FilesReconciliation {
 export interface SubmissionReceipt {
   round_id: string;
   attempt: number;
-  disposition: "accepted" | "rejected" | "terminated" | "backtracked" | "stopped";
+  disposition: "accepted" | "rejected" | "terminated" | "recovery" | "stopped";
   /** Which record, if any, the transaction persisted. A rollback directive is
    *  a committed record but NOT the submitted evaluation applied. */
   record: "committed" | "rollback_directive" | "none";
@@ -452,7 +446,6 @@ export interface SubmissionReceipt {
   recovery_checkpoint?: {
     checkpoint_id: string;
     redo_round: number;
-    origin: "agent" | "machine";
     reason: string;
     /** Machine result: the redo snapshot carries a restore marker produced by
      *  the verified restore. The directive remains the committed audit record. */
@@ -487,7 +480,7 @@ export interface SubmissionReceipt {
     constraints_not_retracted: string[];
     /** "observed" only when a next compile (or the next committed round's
      *  stamped active set) exists; "not_observed" for stop/terminate/reject/
-     *  backtrack. Never guess an active set from the agent's report. */
+     *  recovery. Never guess an active set from the agent's report. */
     constraints_activation: "observed" | "not_observed";
     constraints_active_after: string[] | null;
     constraints_not_expanded: string[];
@@ -501,9 +494,6 @@ export interface SubmissionReceipt {
       observed_skipped_files: string[];
       reported_skipped_files: string[];
       abandoned_rounds: number[];
-      /** Stable finding ids that triggered a machine backtrack. */
-      trigger_finding_ids: string[];
-      origin?: "agent" | "machine";
       reason?: string;
     } | null;
   };
@@ -603,7 +593,6 @@ export interface SubmissionGuidance {
     checkpoint_id: string;
     /** True after the executor verified the restored boundary. */
     restore_verified: boolean;
-    origin?: "agent" | "machine";
     reason?: string;
   } | null;
   prompt: {
@@ -1377,7 +1366,7 @@ export type StopReason =
  *  terminate: loop has reached an unrecoverable state; stop immediately with
  *             stopReason "enforcement_terminated". */
 export interface EnforcementResult {
-  action: "accept" | "reject" | "terminate" | "backtrack";
+  action: "accept" | "reject" | "terminate";
   /** Human-readable reason for the enforcement decision. */
   reason: string;
   /** For reject: concrete instructions the agent must follow.

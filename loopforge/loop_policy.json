@@ -1,13 +1,11 @@
 {
-  "version": "10",
+  "version": "11",
   "engine": {
     "stall_lookback_rounds": 3,
     "max_rounds": 200,
     "enforcement_escalation_enabled": true,
     "agent_recovery_enabled": true,
-    "backtrack_enabled": true,
-    "backtrack_max_depth": 3,
-    "backtrack_preserve_discoveries": true,
+    "recovery_preserve_discoveries": true,
     "unverified_claim_streak_limit": 3
   },
   "prompt": {

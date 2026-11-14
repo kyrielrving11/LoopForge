@@ -22,11 +22,9 @@ import type { VaultEntry } from "../loop-store.js";
 import {
   enforceRound,
   buildRejectionPrompt,
-  findSafeRestorePoint,
 } from "../enforcement-gate.js";
 
-import { verifyBacktrackPrompt } from "./_backtrack-asserts.js";
-import { committedBacktrackRound, committedFeedbackRound, testCommandProvider, criterionClaims } from "./_helpers.js";
+import { committedFeedbackRound, testCommandProvider, criterionClaims } from "./_helpers.js";
 import { deriveContractItemIds } from "../token-utils.js";
 import { commandConfigHash } from "../policy.js";
 import { CHECK_CONTRACT_ITEMS_UNVERIFIED } from "../verification-gate.js";
@@ -325,7 +323,7 @@ describe("enforcement-gate — progress stall evaluator (v3.7: R4/R5 merged)", (
     assert.equal(result.action, "accept");
   });
 
-  it("backtracks on second consecutive stall rejection instead of terminating", () => {
+  it("rejects with escalation notice on second consecutive stall instead of backtracking", () => {
     const curr = se({
       outcome: "failed",
       execution_report: makeExecutionReport({
@@ -337,13 +335,10 @@ describe("enforcement-gate — progress stall evaluator (v3.7: R4/R5 merged)", (
       vaultRound(2, []),
       vaultRound(3, []),
     ];
-    // v2.10: consecutiveRejections=1 + escalation + backtrack_enabled → backtrack
-    // instead of v2.7's escalated reject. The agent is rolled back to the
-    // last clean round rather than redoing the same round with guidance.
-    // v3.8.3: the stall's own streak — the check name is the one the counter
-    // belongs to, not an assumption.
+    // v4.0.9: the second own strike is an escalated rejection. LoopForge
+    // never initiates a workspace restore; recovery is the Agent's action.
     const result = enforceRound(curr, trusted(), 4, vault, 1, "progress_stall", { state: "unchanged", providers: ["git"], coverages: [] });
-    assert.equal(result.action, "backtrack");
+    assert.equal(result.action, "reject");
     assert.equal(result.check, "progress_stall");
   });
 
@@ -463,6 +458,21 @@ describe("buildRejectionPrompt", () => {
     assert.ok(!prompt.includes("Fix bugs in auth module"));
     assert.ok(prompt.includes("Test fix."));
   });
+
+  it("rejection copy names the current submissionHandle and no removed field", () => {
+    const enforceResult = makeEnforcementResult({
+      action: "reject",
+      reason: "Test reason.",
+      fix_instructions: "Test fix.",
+    });
+    const prompt = buildRejectionPrompt(3, "Task", enforceResult);
+    assert.ok(prompt.includes("submissionHandle"),
+      "the retry instruction names the current handle");
+    for (const removed of ["roundId", "needs_human_input", "success=true", "success=false"]) {
+      assert.ok(!prompt.includes(removed),
+        `rejection copy must not name the removed token ${removed}`);
+    }
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -473,205 +483,6 @@ describe("buildRejectionPrompt", () => {
 // v2.10: Backtrack — safe restore point
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("findSafeRestorePoint", () => {
-  /** Build a clean vault entry for a round. */
-  // v3.3.1: fixtures now use the REAL committed-round shape — a :feedback
-  // task_id carrying the decision in lineage.round_transaction (v3.2.1:
-  // restore points judge only committed feedback entries; rejections never
-  // commit, so a committed round's decision is action "continue" and its
-  // dirtiness shows in the committed verification flags).
-  /** v4.0.3: a clean restore point also needs a COMPLETE observable boundary;
-   *  this fixture supplies one after-phase observation. */
-  const completeBoundary = (): unknown[] => [{
-    schemaVersion: 1,
-    providerId: "probe",
-    kind: "custom",
-    phase: "after",
-    startedAt: 0,
-    finishedAt: 0,
-    status: "observed",
-    files: [],
-    data: {},
-  }];
-
-  function cleanRound(rnd: number): VaultEntry {
-    return committedFeedbackRound(rnd, {
-      loopId: "test",
-      roundEvidence: completeBoundary(),
-    });
-  }
-
-  function dirtyRound(
-    rnd: number,
-    severity: "warn" | "error" = "error",
-    discoveries: string[] = [],
-  ): VaultEntry {
-    return committedFeedbackRound(rnd, {
-      loopId: "test",
-      roundEvidence: completeBoundary(),
-      discoveredConstraints: discoveries,
-      verificationFlags: [{
-        check: "test_flag",
-        field: "round",
-        detail: "error",
-        severity,
-      }],
-    });
-  }
-
-  it("returns the most recent clean round (current - 1)", () => {
-    const vault = [
-      cleanRound(1),
-      cleanRound(2),
-      cleanRound(3),
-      cleanRound(4),
-    ];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.ok(result);
-    assert.equal(result!.round, 4);
-    assert.deepEqual(result!.skippedDiscoveries, []);
-  });
-
-  it("skips a dirty round and returns the next clean one", () => {
-    const vault = [
-      cleanRound(1),
-      cleanRound(2),
-      cleanRound(3),       // clean
-      dirtyRound(4),       // dirty — should be skipped
-    ];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.ok(result);
-    assert.equal(result!.round, 3, "should skip round 4 and restore to round 3");
-  });
-
-  it("collects discoveries from skipped rounds", () => {
-    const vault = [
-      cleanRound(1),
-      cleanRound(2),
-      cleanRound(3),       // clean — restore target
-      dirtyRound(4, "error", ["discovery from r4"]),
-    ];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.ok(result);
-    assert.equal(result!.round, 3);
-    assert.ok(result!.skippedDiscoveries.includes("discovery from r4"));
-  });
-
-  it("skips multiple dirty rounds to find a clean one", () => {
-    // v3.2.1: rejected rounds never commit a feedback entry in the real
-    // vault, so a rejected round is represented by its absence, not by an
-    // entry. Use two error-flagged dirty rounds instead.
-    const vault = [
-      cleanRound(1),
-      cleanRound(2),       // clean — restore target
-      dirtyRound(3),       // dirty
-      dirtyRound(4),       // dirty
-    ];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.ok(result);
-    assert.equal(result!.round, 2, "should skip rounds 4 and 3 to reach round 2");
-  });
-
-  it("returns null when maxDepth is exceeded", () => {
-    const vault = [
-      dirtyRound(1),
-      dirtyRound(2),
-      dirtyRound(3),
-      dirtyRound(4),
-    ];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.equal(result, null);
-  });
-
-  it("returns null when no entries exist before currentRound", () => {
-    const result = findSafeRestorePoint(1, [], 3);
-    assert.equal(result, null);
-  });
-
-  it("skips rounds with error-level verification flags", () => {
-    const vault = [
-      cleanRound(1),
-      cleanRound(2),       // clean
-      dirtyRound(3),
-    ];
-    const result = findSafeRestorePoint(4, vault, 3);
-    assert.ok(result);
-    assert.equal(result!.round, 2);
-  });
-
-  // ═════════════════════════════════════════════════════════════════════════
-  // v3.2.1 regression: real vault shape — every round carries a compile-time
-  // lineage entry (engine.ts hardcodes `success: true` on it, no
-  // round_transaction) BEFORE the committed feedback entry. Before the fix,
-  // findSafeRestorePoint hit the lineage entry first, so every round looked
-  // clean and the restore point was always currentRound-1 — dirty rounds
-  // were never skipped and skippedDiscoveries (depth > 1) never collected.
-  // ═════════════════════════════════════════════════════════════════════════
-  function lineageRound(rnd: number): VaultEntry {
-    return {
-      task_id: `loop:test:r${rnd}`,
-      task_type: "loop_lineage",
-      timestamp: new Date().toISOString(),
-      task: "test task",
-      output_summary: "",
-      constraint_violations: [],
-      loop_id: "test",
-      // engine.ts persists `success: true` on lineage entries — the shape
-      // that previously masked dirty feedback rounds.
-      loop_lineage: { round: rnd, task: `Round ${rnd}`, outcome: "success" },
-    };
-  }
-
-  it("ignores compile-time lineage entries when picking a restore point", () => {
-    const vault = [
-      lineageRound(1),
-      cleanRound(1),
-      lineageRound(2),
-      cleanRound(2),
-      lineageRound(3),
-      cleanRound(3),
-      lineageRound(4),   // claims success:true — must NOT mask the dirty round
-      dirtyRound(4),     // dirty feedback — should be skipped
-    ];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.ok(result);
-    assert.equal(
-      result!.round, 3,
-      "dirty round 4 must be skipped even with a lineage entry claiming success",
-    );
-  });
-
-  it("collects discoveries from skipped rounds in the real vault shape", () => {
-    const vault = [
-      lineageRound(1),
-      cleanRound(1),
-      lineageRound(2),
-      cleanRound(2),
-      lineageRound(3),
-      cleanRound(3),     // clean restore target
-      lineageRound(4),
-      dirtyRound(4, "error", ["discovery from r4"]),
-    ];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.ok(result);
-    assert.equal(result!.round, 3);
-    assert.ok(
-      result!.skippedDiscoveries.includes("discovery from r4"),
-      "discoveries from skipped rounds must be collected from feedback entries",
-    );
-  });
-
-  it("accepts rounds with warn-level flags as clean", () => {
-    const entryWithWarn = {
-      ...cleanRound(3),
-      verification_flags: [{ check: "test_warn", detail: "just a warning", severity: "warn" }],
-    };
-    const vault = [cleanRound(1), cleanRound(2), entryWithWarn, cleanRound(4)];
-    const result = findSafeRestorePoint(5, vault, 3);
-    assert.ok(result);
-    assert.equal(result!.round, 4); // r4 is clean and closer
-  });
-});
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -699,109 +510,6 @@ describe("enforcement-gate — v2.12 effective success", () => {
 // round must not be repeated forever — the second escalation terminates.
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("enforcement-gate — progress stall: backtrack deadlock guard", () => {
-  it("terminates instead of backtracking when a backtrack already committed for this round", () => {
-    const curr = se({
-      outcome: "failed",
-      execution_report: makeExecutionReport({
-        files_changed: ["src/foo.ts"],
-      }),
-    });
-    const vault = [
-      vaultRound(1, []),
-      vaultRound(2, []),
-      vaultRound(3, []),
-      // The previous stall cycle already committed a backtrack for round 4 —
-      // the loop is re-walking rolled-back territory with the same stall.
-      committedBacktrackRound(4),
-    ];
-    const result = enforceRound(curr, trusted(), 4, vault, 1, "progress_stall", { state: "unchanged", providers: ["git"], coverages: [] });
-    assert.equal(result.action, "terminate");
-    assert.equal(result.check, "progress_stall");
-  });
-
-  it("still backtracks on a fresh stall window with no committed backtrack", () => {
-    const curr = se({
-      outcome: "failed",
-      execution_report: makeExecutionReport({
-        files_changed: ["src/foo.ts"],
-      }),
-    });
-    // A backtrack committed at round 2 is BELOW the current window — the
-    // agent recovered, progressed, and then stalled again at rounds 3-5.
-    const branch = "tx-rollback-test-loop-2";
-    const vault = [
-      vaultRound(1, []),
-      vaultRound(2, []),
-      committedBacktrackRound(2),
-      vaultRound(3, [], branch),
-      vaultRound(4, [], branch),
-      vaultRound(5, [], branch),
-    ];
-    const result = enforceRound(curr, trusted(), 6, vault, 1, "progress_stall", { state: "unchanged", providers: ["git"], coverages: [] });
-    assert.equal(result.action, "backtrack");
-    assert.equal(result.check, "progress_stall");
-  });
-
-  it("excuses a stalled window when the submitted round itself moved Git", () => {
-    // v3.9: the redo's own work is in flight and cannot be in the committed
-    // window — without this the abandoned window judges every redo forever.
-    const curr = se({
-      outcome: "failed",
-      execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"] }),
-    });
-    const vault = [vaultRound(1, []), vaultRound(2, []), vaultRound(3, [])];
-    const result = enforceRound(curr, trusted(), 4, vault, 0, "", {
-      state: "changed",
-      providers: ["git"],
-      coverages: [],
-    });
-    assert.equal(result.action, "accept");
-  });
-
-  it("keeps the verdict only when the submitted round is proven unchanged", () => {
-    const curr = se({
-      outcome: "failed",
-      execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"] }),
-    });
-    const vault = [vaultRound(1, []), vaultRound(2, []), vaultRound(3, [])];
-    const unchanged = enforceRound(curr, trusted(), 4, vault, 0, "", {
-      state: "unchanged",
-      providers: ["git"],
-      coverages: [],
-    });
-    assert.equal(unchanged.action, "reject");
-    assert.equal(unchanged.check, "progress_stall");
-
-    // Unknown never stalls: an unobservable submitted round gains no verdict.
-    const unknown = enforceRound(curr, trusted(), 4, vault, 0, "", {
-      state: "unknown",
-      providers: ["git"],
-      coverages: [],
-    });
-    assert.equal(unknown.action, "accept");
-  });
-
-  it("still terminates a stalled redo that a rollback already moved", () => {
-    // The deadlock guard must survive the in-flight excuse: a round that
-    // moved nothing after its own rollback is not a recovery checkpoint.
-    const curr = se({
-      outcome: "failed",
-      execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"] }),
-    });
-    const vault = [
-      vaultRound(1, []), vaultRound(2, []), vaultRound(3, []),
-      committedBacktrackRound(4),
-    ];
-    const result = enforceRound(curr, trusted(), 4, vault, 1, "progress_stall", {
-      state: "unchanged",
-      providers: ["git"],
-      coverages: [],
-    });
-    assert.equal(result.action, "terminate");
-    assert.equal(result.check, "progress_stall");
-  });
-});
 
 // R-EVID (v2.14): evidence contradictions — required command failure,
 // hidden test failures, and self-contradictory outcome claims.
@@ -1274,15 +982,9 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
     vaultRound(3, []),
   ];
 
-  /** Vault with a backtrack committed for the CURRENT round (deadlock). */
-  const deadlockVault = (round: number): VaultEntry[] => [
-    ...stallVault(),
-    committedBacktrackRound(round),
-  ];
-
   const withPolicy = (
     mutate: (p: LoopPolicy) => void,
-    run: () => "accept" | "reject" | "terminate" | "backtrack",
+    run: () => "accept" | "reject" | "terminate",
   ): string => {
     const p = structuredClone(getPolicy());
     mutate(p);
@@ -1303,7 +1005,7 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
      *  same-issue streak shape the coordinator maintains. */
     lastCheck?: string;
     policy?: (p: LoopPolicy) => void;
-    expected: "accept" | "reject" | "terminate" | "backtrack";
+    expected: "accept" | "reject" | "terminate";
     check?: string;
   };
 
@@ -1330,16 +1032,8 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
     // v3.8.3: the row owns its ladder. A frozen round baseline means asking
     // again cannot fix a rewritten entrypoint, so the second occurrence rolls
     // the work back instead of terminating the loop.
-    { name: "entrypoint tampered second strike backtracks",
+    { name: "entrypoint tampered second strike terminates",
       flags: [flag("error", "verification_entrypoint_modified")], strikes: 1,
-      expected: "backtrack", check: "verification_entrypoint_modified" },
-    { name: "entrypoint tampered second strike terminates when backtrack disabled",
-      flags: [flag("error", "verification_entrypoint_modified")], strikes: 1,
-      policy: (p) => { p.engine.backtrack_enabled = false; },
-      expected: "terminate", check: "verification_entrypoint_modified" },
-    { name: "entrypoint tampered terminates when a backtrack already committed for this round",
-      flags: [flag("error", "verification_entrypoint_modified")], strikes: 1,
-      vault: deadlockVault(4), round: 4,
       expected: "terminate", check: "verification_entrypoint_modified" },
 
     // ── contract closure family (internal ladders) ───────────────────────────
@@ -1378,25 +1072,17 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
     { name: "flat window first strike rejects",
       selfEval: se({ execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"]}) }),
       vault: stallVault(), round: 4, expected: "reject", check: "progress_stall" },
-    { name: "flat window second strike backtracks (escalation + backtrack)",
+    { name: "flat window second strike rejects with escalation notice",
       selfEval: se({ execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"]}) }),
-      vault: stallVault(), round: 4, strikes: 1, expected: "backtrack", check: "progress_stall" },
+      vault: stallVault(), round: 4, strikes: 1, expected: "reject", check: "progress_stall" },
     { name: "flat window third strike terminates",
       selfEval: se({ execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"]}) }),
       vault: stallVault(), round: 4, strikes: 2, expected: "terminate", check: "progress_stall" },
-    { name: "stall deadlock guard terminates instead of re-backtracking",
-      selfEval: se({ execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"]}) }),
-      vault: deadlockVault(4), round: 4, strikes: 1, expected: "terminate", check: "progress_stall" },
     { name: "flat window terminates on second strike when escalation disabled",
       selfEval: se({ execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"]}) }),
       vault: stallVault(), round: 4, strikes: 1,
       policy: (p) => { p.engine.enforcement_escalation_enabled = false; },
       expected: "terminate", check: "progress_stall" },
-    { name: "flat window rejects with notice on second strike when backtrack disabled",
-      selfEval: se({ execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"]}) }),
-      vault: stallVault(), round: 4, strikes: 1,
-      policy: (p) => { p.engine.backtrack_enabled = false; },
-      expected: "reject", check: "progress_stall" },
 
     // ── user_gate_unresolved (uniform ladder, own-streak from L4) ───────────
     { name: "user gate first strike rejects",
@@ -1424,7 +1110,7 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
       // rows now escalate on their OWN streak (lastRejectionCheck basis).
       const lastCheck = c.lastCheck ??
         (c.strikes ? c.check ?? c.flags?.[0]?.check ?? "" : "");
-      const run = (): "accept" | "reject" | "terminate" | "backtrack" => {
+      const run = (): "accept" | "reject" | "terminate" => {
         const flags = c.flags ?? [];
         const verdict = flags.some((f) => f.severity === "error")
           ? "contradicted"

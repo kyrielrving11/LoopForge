@@ -579,9 +579,7 @@ export function committedBacktrackRound(
   const transactionId = opts.transactionId ?? `tx-rollback-${loopId}-${round}`;
   const redoRound = target + 1;
   const recovery = {
-    origin: "machine" as const,
     reason: "test_restore",
-    trigger_rule: "test_restore",
     target: {
       checkpoint_id: `ck-${createHash("sha256").update(`${loopId}:${redoRound}`).digest("hex").slice(0, 24)}`,
       content_hash: createHash("sha256").update(`${loopId}:${redoRound}:content`).digest("hex"),
@@ -630,7 +628,6 @@ export function committedBacktrackRound(
         },
         result: {
           action: "recovery",
-          origin: "machine",
           reason: recovery.reason,
           recovery,
           verificationFlags: [],
@@ -648,7 +645,7 @@ export function committedBacktrackRound(
  *  the read model now has one source, so fixtures stamp the envelope too. */
 export function withTransaction(
   entry: Record<string, unknown>,
-  action: "continue" | "stop" | "backtrack" = "continue",
+  action: "continue" | "stop" = "continue",
   evidence: {
     beforeEvidence?: unknown[];
     afterEvidence?: unknown[];

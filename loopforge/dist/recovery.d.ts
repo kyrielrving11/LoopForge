@@ -7,7 +7,7 @@
  * and never mutates the workspace. Restore execution lives in
  * `workspace-restore.ts`.
  */
-import type { CheckpointRef, MachineObservation, RecoveryDirective, SelfEvaluation, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, MachineObservation, RecoveryDirective, SelfEvaluation, WorkspaceCheckpointManifest } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 export interface CheckpointTargetResult {
@@ -37,24 +37,12 @@ export declare function validateCheckpointManifest(ref: CheckpointRef, manifest:
     ok: true;
     manifest: WorkspaceCheckpointManifest;
 } | CheckpointTargetFailure;
-/** The before-image that represents the state at the start of `redoRound`.
- *  Used by machine backtrack: the state after round T is the before-image of
- *  round T+1. Returns null when that image was never materialized. */
-export declare function checkpointForRoundBoundary(input: {
-    entries: ReadonlyArray<unknown>;
-    /** The in-flight transaction's round and before-image, when available. */
-    heldRound?: number;
-    heldBeforeCheckpoint?: CheckpointRef | null;
-    redoRound: number;
-}): CheckpointRef | null;
 /** Derive the committed directive. Pure: the caller has validated the target
  *  and collected the abandoned/current evidence. `skipped_files` is report
  *  data (never a restore gate); discoveries are preserved only from committed
  *  abandoned rounds, never from a rejected/in-flight trigger attempt. */
 export declare function deriveRecoveryDirective(input: {
-    origin: "agent" | "machine";
     reason: string;
-    triggerRule?: string;
     transactionId: string;
     targetRef: CheckpointRef;
     targetManifest: WorkspaceCheckpointManifest;
@@ -62,7 +50,5 @@ export declare function deriveRecoveryDirective(input: {
     currentAfterEvidence: ReadonlyArray<MachineObservation>;
     triggerEvaluation?: SelfEvaluation | null;
     triggerRound?: number;
-    /** v4.0.3: the machine findings that triggered this directive. */
-    triggerFindings?: ReadonlyArray<VerificationFlag>;
 }): RecoveryDirective;
 //# sourceMappingURL=recovery.d.ts.map

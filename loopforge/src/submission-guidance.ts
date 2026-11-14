@@ -460,7 +460,7 @@ const RETIRED_FIELDS: Readonly<Record<string, string>> = {
     "removed in 3.8 — the agent plans; LoopForge does not accept a next-action field",
   revised_success_criteria:
     "removed in 3.9.6 — operator acceptance is immutable; report a conflict in " +
-    "wrong_assumptions or stop with outcome=blocked/needs_human_input",
+    "wrong_assumptions or submit outcome=blocked with a blocker",
   prompt_requests:
     "removed in 4.0.1 — the next prompt is compiled from committed facts; " +
     "there is no per-round prompt-steering channel",
@@ -867,7 +867,6 @@ export interface GuidanceOptions {
     redo_round: number;
     checkpoint_id: string;
     restore_verified: boolean;
-    origin?: "agent" | "machine";
     reason?: string;
   } | null;
 }

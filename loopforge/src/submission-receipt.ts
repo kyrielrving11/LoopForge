@@ -39,7 +39,6 @@ import { deriveFilesReconciliation } from "./files-reconciliation.js";
 import { getPolicy } from "./policy.js";
 import {
   deriveConstraintId,
-  deriveFindingId,
   normalizeText,
 } from "./token-utils.js";
 
@@ -108,7 +107,7 @@ function baseReportHandling(
   if (input.disposition === "rejected" || input.disposition === "terminated") {
     return { handling: "not_applied" };
   }
-  if (input.disposition === "backtracked") {
+  if (input.disposition === "recovery") {
     return path === "wrong_assumptions"
       ? { handling: "saved", detail: "kept in the recovery brief" }
       : { handling: "not_applied" };
@@ -186,10 +185,10 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
   const record: SubmissionReceipt["record"] =
     disposition === "accepted" || disposition === "stopped"
       ? "committed"
-      : disposition === "backtracked"
+      : disposition === "recovery"
         ? "rollback_directive"
         : "none";
-  // The redo's checkpoint is the machine restore result. A warn (e.g. the
+  // The redo's checkpoint is the verified restore result. A warn (e.g. the
   // claimed files overlap the skipped set) is guidance, not a failed restore.
   // Present whenever a pre-existing directive governed this submission. A
   // rollback directive's own receipt passes no directive (`recover()`); a redo
@@ -199,7 +198,6 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
     ? {
         checkpoint_id: input.recoveryDirective.target.checkpoint_id,
         redo_round: input.recoveryDirective.target.redo_round,
-        origin: input.recoveryDirective.origin,
         reason: input.recoveryDirective.reason,
         restore_verified: input.recoveryRestoreVerified ??
           (input.snapshot.restore?.directiveTransactionId ===
@@ -292,7 +290,7 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
         round: input.snapshot.round,
       }
     : null;
-  const rollback = (pr.action === "backtrack" || pr.action === "recovery")
+  const rollback = pr.action === "recovery"
     ? {
         redo_round: pr.recovery?.target.redo_round ??
           Math.max(1, input.snapshot.round),
@@ -303,9 +301,6 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
           pr.recovery?.skipped_files ?? [])],
         reported_skipped_files: [...(pr.recovery?.reported_skipped_files ?? [])],
         abandoned_rounds: [...(pr.recovery?.abandoned_rounds ?? [])],
-        trigger_finding_ids: (pr.recovery?.trigger_findings ?? [])
-          .map((flag) => deriveFindingId(flag)),
-        ...(pr.recovery?.origin ? { origin: pr.recovery.origin } : {}),
         ...(pr.recovery?.reason ? { reason: pr.recovery.reason } : {}),
       }
     : null;
@@ -445,7 +440,6 @@ export function deriveCommittedSubmissionView(
   };
   const pr: RoundProcessResult = view.result ?? {
     action: view.action,
-    origin: view.kind === "rollback" ? (view.origin ?? "machine") : "evaluation",
     ...(view.recovery ? { reason: view.recovery.reason, recovery: view.recovery } : {}),
     verificationFlags: view.verificationFlags,
     agentSuccessClaim: view.agentSuccessClaim,
@@ -457,7 +451,7 @@ export function deriveCommittedSubmissionView(
   } as RoundProcessResult;
   const disposition: SubmissionReceipt["disposition"] =
     view.kind === "rollback"
-      ? "backtracked"
+      ? "recovery"
       : view.action === "stop"
         ? "stopped"
         : "accepted";
@@ -510,7 +504,7 @@ export function deriveCommittedSubmissionView(
       contractAfter,
       subGoalsBefore,
       subGoalsAfter,
-      // A stopped/backtracked round has no next compile to attribute an
+      // A stopped/recovery round has no next compile to attribute an
       // active set to. A continue round uses the next round's stamped set.
       constraintsActiveAfter: disposition === "accepted"
         ? next?.activeConstraints ?? null

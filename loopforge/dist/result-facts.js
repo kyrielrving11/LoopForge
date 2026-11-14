@@ -46,8 +46,7 @@ function blockerText(blocker) {
 export function renderResultFacts(facts, density) {
     const lines = ["Agent report"];
     if (!facts.agent) {
-        const rollback = facts.loopforge.action === "backtrack" ||
-            facts.loopforge.action === "recovery";
+        const rollback = facts.loopforge.action === "recovery";
         lines.push(`  none (${rollback ? "rollback directive" : "no evaluation"})`);
     }
     else {

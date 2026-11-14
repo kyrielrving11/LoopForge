@@ -159,9 +159,9 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (manifestProps.schemaVersion as SchemaNode).const,
       CHECKPOINT_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 9);
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 10);
     assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 10);
-    assert.equal(POLICY_SCHEMA_VERSION, "10");
+    assert.equal(POLICY_SCHEMA_VERSION, "11");
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 1);
   });
 

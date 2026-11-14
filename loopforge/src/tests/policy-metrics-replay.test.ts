@@ -275,9 +275,9 @@ describe("mergePolicyMetrics", () => {
 });
 
 describe("live collector — commit semantics (v3.3.1)", () => {
-  it("does not count terminate or backtrack decisions as committed rounds", () => {
+  it("does not count terminate or recovery decisions as committed rounds", () => {
     // Regression: recordRound's else branch counted EVERY non-reject action
-    // (terminate, backtrack) as a committed round, so the live snapshot that
+    // (terminate, recovery) as a committed round, so the live snapshot that
     // backs getPolicyMetrics before the first vault-derived value inflated
     // acceptanceRate for loops that terminated pre-commit.
     resetPolicyMetrics();
@@ -286,13 +286,13 @@ describe("live collector — commit semantics (v3.3.1)", () => {
       newConsecutiveRejections: 1, shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound("metrics-live-bucket", decision("terminate"));
-    policyMetrics.recordRound("metrics-live-bucket", decision("backtrack"));
+    policyMetrics.recordRound("metrics-live-bucket", decision("recovery"));
     policyMetrics.recordRound("metrics-live-bucket", decision("continue"));
     policyMetrics.recordRound("metrics-live-bucket", decision("stop"));
     const live = policyMetrics.snapshot("metrics-live-bucket");
     assert.equal(live.roundAttempts, 4);
     assert.equal(live.committedRounds, 2,
-      "only continue/stop decisions commit — terminate/backtrack must not inflate it");
+      "only continue/stop decisions commit — terminate/recovery must not inflate it");
     assert.equal(live.terminatedRounds, 1);
     assert.equal(live.rejectedAttempts, 0);
   });

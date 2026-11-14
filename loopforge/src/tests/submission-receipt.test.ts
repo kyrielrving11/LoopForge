@@ -265,12 +265,11 @@ describe("v3.9.1 — submission receipt", () => {
     assert.ok(receipt.prompt, "a rejection carries the retry prompt's effect facts");
   });
 
-  it("reports only actually preserved facts on a backtrack", () => {
+  it("reports only actually preserved facts on a recovery directive", () => {
     const backtrack = result({
-      action: "backtrack",
+      action: "recovery",
       recovery: {
-        origin: "machine",
-        reason: "test backtrack",
+        reason: "test recovery",
         target: {
           checkpoint_id: "ck-aaaaaaaaaaaaaaaaaaaaaaaa",
           content_hash: "a".repeat(64),
@@ -295,7 +294,7 @@ describe("v3.9.1 — submission receipt", () => {
         phase: "committed",
         result: backtrack,
       },
-      disposition: "backtracked",
+      disposition: "recovery",
       submittedFields: [
         "success", "output_summary", "constraint_violations", "should_continue",
         "discovered_constraints", "wrong_assumptions",
@@ -424,7 +423,6 @@ describe("v3.9.1 — submission receipt", () => {
 
   it("reports the redo recovery checkpoint and its machine verification", () => {
     const directive: RecoveryDirective = {
-      origin: "agent",
       reason: "try another approach",
       target: {
         checkpoint_id: "ck-bbbbbbbbbbbbbbbbbbbbbbbb",
@@ -456,7 +454,6 @@ describe("v3.9.1 — submission receipt", () => {
     assert.deepEqual(verified.recovery_checkpoint, {
       checkpoint_id: "ck-bbbbbbbbbbbbbbbbbbbbbbbb",
       redo_round: 2,
-      origin: "agent",
       reason: "try another approach",
       restore_verified: true,
     });
@@ -478,8 +475,8 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(deriveSubmissionReceipt(input()).recovery_checkpoint, undefined,
       "an ordinary receipt carries no checkpoint");
     const rollbackDirectiveReceipt = deriveSubmissionReceipt(input({
-      pr: result({ action: "backtrack" }),
-      disposition: "backtracked",
+      pr: result({ action: "recovery" }),
+      disposition: "recovery",
     }));
     assert.equal(rollbackDirectiveReceipt.recovery_checkpoint, undefined,
       "a rollback directive's own receipt has no checkpoint");
@@ -487,7 +484,7 @@ describe("v3.9.1 — submission receipt", () => {
     const redoBacktrack = deriveSubmissionReceipt(input({
       recoveryDirective: directive,
       pr: result({
-        action: "backtrack",
+        action: "recovery",
         verificationFlags: [{
           severity: "error",
           field: "recovery",
@@ -495,7 +492,7 @@ describe("v3.9.1 — submission receipt", () => {
           detail: "the workspace was never restored",
         }],
       }),
-      disposition: "backtracked",
+      disposition: "recovery",
     }));
     assert.equal(redoBacktrack.recovery_checkpoint?.restore_verified, false,
       "a redo that itself rolls back still reports the checkpoint it failed");
@@ -526,7 +523,6 @@ describe("v3.9.1 — submission receipt", () => {
     assert.deepEqual(receipt.recovery_checkpoint, {
       checkpoint_id: directive!.recovery!.target.checkpoint_id,
       redo_round: 2,
-      origin: "machine",
       reason: "test_restore",
       restore_verified: true,
     });

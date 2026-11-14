@@ -58,7 +58,7 @@ Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明�
 
 ### 带有验证边界的恢复
 
-当 Agent 判断当前方向应当放弃时，可以请求恢复到可用的工作区检查点。LoopForge 记录 rollback directive，还原文件和 Git 状态，并在发出 redo prompt 前验证完整的恢复边界。机器规则触发的 backtrack 使用同一恢复协议。
+当 Agent 判断当前方向应当放弃时，可以请求恢复到可用的工作区检查点。LoopForge 记录 rollback directive，还原文件和 Git 状态，并在发出 redo prompt 前验证完整的恢复边界。LoopForge 不会自行选择目标或还原工作区：只有 Agent 显式发起的 recovery 才会执行 restore。
 
 恢复不会伪造成功评估，也不会把还原当成进展。Redo 会在已验证的工作区状态上继续，并携带恢复教训；被放弃的路径仍与当前工作明确区分。
 

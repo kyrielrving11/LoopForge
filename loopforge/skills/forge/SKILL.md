@@ -110,9 +110,9 @@ invent an id.
 
 Use the evidence/contract reference before proposing or redirecting a contract,
 and the recovery reference before requesting recovery or interpreting a
-backtrack. Recovery is an action, not an evaluation; LoopForge restores and
-verifies the target before issuing the redo prompt. Never restore the workspace
-yourself after backtrack.
+recovery. Recovery is an action, not an evaluation; LoopForge restores and
+verifies the target before issuing the redo prompt. Only your explicit recovery
+request can trigger a restore. Never restore the workspace yourself.
 
 ## Interpret results
 
@@ -133,4 +133,4 @@ Read these only when the current slice needs the detail. The live prompt,
 - [`references/evidence-and-contracts.md`](references/evidence-and-contracts.md):
   contract concepts, item closure, evidence commands, ids, judgment boundaries.
 - [`references/recovery-and-views.md`](references/recovery-and-views.md):
-  recovery/backtrack, checkpoints, prompt density, views, gates, delegation.
+  recovery, checkpoints, prompt density, views, gates, delegation.

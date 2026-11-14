@@ -27,7 +27,7 @@ import {
 } from "./canonical-state.js";
 import type { MachineStatus } from "./canonical-state.js";
 import {
-  pendingBacktrackRecord,
+  pendingRecoveryRecord,
   roundResultFromCommittedRound,
   type CommittedRoundView,
 } from "./committed-round.js";
@@ -97,7 +97,7 @@ export interface PreviousRoundFacts {
   result: LoopRoundResult | null;
   verificationFlags: VerificationFlag[];
   freshness: PromptFreshness;
-  /** A committed backtrack directive targets this compile round's redo. */
+  /** A committed Agent recovery directive targets this compile round's redo. */
   recoveryBoundary: boolean;
 }
 
@@ -529,7 +529,7 @@ function resolvePreviousRoundFacts(
 ): PreviousRoundFacts {
   const view = windowRounds.find((round) => round.round === request.round - 1) ?? null;
   const recoveryBoundary =
-    pendingBacktrackRecord(entries, request.round) !== null;
+    pendingRecoveryRecord(entries, request.round) !== null;
   const inFlight = (request.attempt ?? 1) > 1 || recoveryBoundary;
   return {
     view,
@@ -608,36 +608,29 @@ export function buildSelfEvalBlock(ctx: SelfEvalPromptContext): string {
 }
 
 /** v3.7.1: Derived Recovery Brief for the state-file Recent tier. Present
- *  ONLY while a committed backtrack decision is the current round's record
+ *  ONLY while a committed Agent recovery directive is the current round's record
  *  (the recovery window); the redo commit replaces that record, so the
  *  brief exits the projection by construction. Sources are the committed
  *  rollback decision's own fields — no new persistence, no rejected
  *  payloads. */
-function committedBacktrackBrief(
+function committedRecoveryBrief(
   loopId: string,
   round: number,
   context: Record<string, unknown> | null,
   restoreVerified: boolean,
 ): string[] | undefined {
-  // The SAME pending-backtrack lookup the recovery boundary uses: a deep
+  // The SAME pending-recovery lookup the recovery boundary uses: a deep
   // restore commits at the failed round while its redo targets
-  // `backtrackTarget + 1`, so an exact-round match loses both the boundary
+  // `recoveryTarget + 1`, so an exact-round match loses both the boundary
   // and this brief.
-  const view = pendingBacktrackRecord(contextEntries(context), round);
+  const view = pendingRecoveryRecord(contextEntries(context), round);
   const record = view?.recovery;
   if (!record) return undefined;
   const lines = recoveryBriefLines({
     redoRound: record.target.redo_round,
     checkpointId: record.target.checkpoint_id,
     restoreVerified,
-    triggerRule: record.origin === "machine"
-      ? (record.trigger_rule ?? "machine_recovery")
-      : "agent_recovery",
-    origin: record.origin,
     reason: record.reason,
-    ...(record.origin === "machine" && record.reason.trim()
-      ? { failureReason: record.reason }
-      : {}),
     failedRounds: record.failed_rounds,
     approaches: record.approaches,
     wrongAssumptions: record.wrong_assumptions,
@@ -705,9 +698,9 @@ export function compileLoop(
   const objective = evolveObjective(request, context, operatorAcceptance);
   const goalId = deriveGoalId(request.loop_id, objective.objective);
   const decision = levelDecision(request, prior, previous, goalId);
-  const pendingDirective = pendingBacktrackRecord(entries, request.round);
+  const pendingDirective = pendingRecoveryRecord(entries, request.round);
   const preservedDiscoveries = pendingDirective?.recovery &&
-    getPolicy().engine.backtrack_preserve_discoveries
+    getPolicy().engine.recovery_preserve_discoveries
     ? pendingDirective.recovery.skipped_discoveries
     : [];
   const preservedRound = pendingDirective?.round;
@@ -743,7 +736,7 @@ export function compileLoop(
   // v3.4/v3.8/v3.8.1: the ACTIVE Round Contract and its per-item statuses for
   // this compile — ONE `deriveRoundFacts` call, the same bundle the projection
   // consumes. Derived from committed rounds, so rejection retries, resume,
-  // unpause and backtrack compiles keep showing the same contract, and a
+  // unpause and recovery compiles keep showing the same contract, and a
   // verified or blocked contract stops being shown. A verified item stays
   // proven after its contract closes because the bundle reads the whole
   // history, not the active contract. The compile path has no in-flight
@@ -862,7 +855,7 @@ export function compileLoop(
   // The recovery brief is a current-round fact, computed once and shared by
   // the state file, the prompt and the evaluation block. It never becomes
   // prompt control state.
-  const recoveryBrief = committedBacktrackBrief(
+  const recoveryBrief = committedRecoveryBrief(
     request.loop_id,
     request.round,
     context,
@@ -896,7 +889,7 @@ export function compileLoop(
   const markdown = renderCanonicalStateMarkdown(state, {
     // v3.7.1: retry attempts are marked in the derived view (attempt is
     // request context, not a committed fact). The Recovery Brief renders in
-    // the Recent tier only while a committed backtrack decision is this
+    // the Recent tier only while a committed Agent recovery directive is this
     // round's record; the redo commit removes it by construction.
     attempt: request.attempt,
     recoveryBrief,
@@ -938,7 +931,7 @@ export function compileLoop(
       gateEnabled: policy.gate.enabled === true,
       criteria: criterionStatuses,
     }),
-    // v3.9.4: the SAME committed-backtrack facts the state file renders. The
+    // v3.9.4: the SAME committed Agent-recovery facts the state file renders. The
     // recovery section is part of the artifact, so the delivered prompt is
     // exactly `artifact.renderedPrompt` (no post-compile prepend).
     recoveryBrief,

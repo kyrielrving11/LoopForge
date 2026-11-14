@@ -19,11 +19,10 @@
  */
 import { emptyCommittedHistory, historyWindow, loadCommittedHistory, } from "./history.js";
 import { CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE, verifySelfEvaluation, } from "./verification-gate.js";
-import { checkpointForRoundBoundary, deriveRecoveryDirective, validateCheckpointManifest, } from "./recovery.js";
 import { deriveInterRoundDrift, driftedEntrypoints } from "./evidence-provider.js";
 import { declaresBlocked, effectiveOutcome, effectiveSuccess, } from "./round-outcome.js";
 import { deriveRoundProgress, } from "./progress.js";
-import { enforceRound, buildRejectionPrompt, findSafeRestorePoint, } from "./enforcement-gate.js";
+import { enforceRound, buildRejectionPrompt, } from "./enforcement-gate.js";
 import { logEvent } from "./observability.js";
 import { getPolicy } from "./policy.js";
 import { deriveRoundFacts } from "./round-facts.js";
@@ -164,7 +163,7 @@ export class RoundCoordinator {
             gitConfigured: (getPolicy().evidence.providers ?? []).includes("git"),
         });
         // ── 2. Verification gate ────────────────────────────────────────────
-        // v3.9.7: the old post-backtrack restore checks/R9 are gone. LoopForge
+        // v3.9.7: the old restore-relative checks/R9 are gone. LoopForge
         // verifies the restore before issuing the redo prompt; a redo submission
         // is ordinary work, so its after boundary must never be compared to the
         // restore target.
@@ -298,117 +297,6 @@ export class RoundCoordinator {
                 agentSuccessClaim,
                 gateContradicted,
                 newConsecutiveRejections: 0,
-                shouldPushSuccessTrajectory: false,
-            });
-        }
-        // ── v2.10 / v3.9.7: Backtrack ─────────────────────────────────────────
-        if (enforceResult.action === "backtrack") {
-            const maxDepth = getPolicy().engine.backtrack_max_depth;
-            // The state after round T is the before-image of round T+1. A candidate
-            // is eligible only when that image was materialized and its manifest is
-            // readable; there is no verification-only fallback.
-            const resolveRef = (restoreRound) => {
-                const redoRound = restoreRound + 1;
-                const ref = checkpointForRoundBoundary({
-                    entries: vaultEntries,
-                    heldRound: currentRound,
-                    heldBeforeCheckpoint: input.beforeCheckpoint,
-                    redoRound,
-                });
-                if (!ref)
-                    return null;
-                if (input.resolveCheckpointManifest) {
-                    const manifest = input.resolveCheckpointManifest(ref);
-                    // Machine target selection must prove the ref and manifest are
-                    // self-consistent BEFORE committing an immutable directive. Blob
-                    // and HEAD checks still run in the post-commit preflight.
-                    if (!manifest || !validateCheckpointManifest(ref, manifest).ok) {
-                        return null;
-                    }
-                }
-                return ref;
-            };
-            const restorePoint = findSafeRestorePoint(currentRound, vaultEntries, maxDepth, (restoreRound) => resolveRef(restoreRound) !== null);
-            if (!restorePoint) {
-                // No clean round with a materialized restore point within maxDepth.
-                logEvent("session_end", {
-                    loopId,
-                    stopReason: "enforcement_terminated",
-                    round: currentRound,
-                });
-                return evaluationResult({
-                    action: "terminate",
-                    stopReason: "enforcement_terminated",
-                    verificationFlags,
-                    enforcementAction: "terminate",
-                    enforcementReason: `${enforceResult.reason} (backtrack failed: no materialized restore point within ${maxDepth} rounds)`,
-                    rejectionCheck: enforceResult.check,
-                    agentSuccessClaim,
-                    gateContradicted,
-                    newConsecutiveRejections: 0,
-                    shouldPushSuccessTrajectory: false,
-                });
-            }
-            const targetRef = resolveRef(restorePoint.round);
-            const targetManifest = targetRef && input.resolveCheckpointManifest
-                ? input.resolveCheckpointManifest(targetRef)
-                : null;
-            if (!targetRef || !targetManifest) {
-                logEvent("session_end", {
-                    loopId,
-                    stopReason: "enforcement_terminated",
-                    round: currentRound,
-                });
-                return evaluationResult({
-                    action: "terminate",
-                    stopReason: "enforcement_terminated",
-                    verificationFlags,
-                    enforcementAction: "terminate",
-                    enforcementReason: `${enforceResult.reason} (backtrack failed: restore point manifest unavailable)`,
-                    rejectionCheck: enforceResult.check,
-                    agentSuccessClaim,
-                    gateContradicted,
-                    newConsecutiveRejections: 0,
-                    shouldPushSuccessTrajectory: false,
-                });
-            }
-            const abandonedRounds = committedRounds
-                .filter((view) => view.round >= targetRef.redoRound);
-            const recovery = deriveRecoveryDirective({
-                origin: "machine",
-                reason: enforceResult.reason,
-                ...(enforceResult.check ? { triggerRule: enforceResult.check } : {}),
-                // The transaction layer fills the directive transaction id, which
-                // depends on the prompt hash/branch identity.
-                transactionId: "",
-                targetRef,
-                targetManifest,
-                abandonedRounds,
-                currentAfterEvidence: input.afterEvidence ?? [],
-                triggerEvaluation: selfEval,
-                triggerRound: currentRound,
-                triggerFindings: verificationFlags,
-            });
-            logEvent("enforcement_backtrack", {
-                loopId,
-                round: currentRound,
-                reason: enforceResult.reason.slice(0, 120),
-                check: enforceResult.check ?? "",
-                backtrackTarget: targetRef.redoRound,
-                skippedDiscoveries: recovery.skipped_discoveries.length,
-            });
-            return rollbackResult({
-                action: "backtrack",
-                origin: "machine",
-                reason: enforceResult.reason,
-                recovery,
-                verificationFlags,
-                enforcementAction: "backtrack",
-                enforcementReason: enforceResult.reason,
-                rejectionCheck: enforceResult.check,
-                agentSuccessClaim,
-                gateContradicted,
-                newConsecutiveRejections: 0, // reset — fresh start
                 shouldPushSuccessTrajectory: false,
             });
         }

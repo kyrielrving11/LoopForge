@@ -42,17 +42,17 @@ export interface RoundProcessInput {
     lastRejectionCheck?: string;
     /** v1.18: Evidence snapshots from configured providers. */
     evidenceDeltas?: ObservationDelta[];
-    /** Full round-start observations for post-backtrack restore validation. */
+    /** Full round-start observations for evidence/drift facts. */
     beforeEvidence?: MachineObservation[];
     /** Present when this round is a verified recovery redo. */
     restore?: RoundTransactionSnapshot["restore"];
-    /** The current in-flight transaction's automatic before-image (machine
-     *  backtrack target mapping only; never a cognitive input). */
+    /** The current in-flight transaction's automatic before-image (Agent
+     *  checkpoint selection only; never a cognitive input). */
     beforeCheckpoint?: CheckpointRef;
     /** This submission's after observations, used to derive abandoned-file
      *  report facts. */
     afterEvidence?: MachineObservation[];
-    /** Reads the target checkpoint manifest for machine backtrack target
+    /** Reads the target checkpoint manifest for Agent recovery target
      *  eligibility and skipped-file derivation. Provided by the transaction
      *  layer's checkpoint store. */
     resolveCheckpointManifest?: (ref: CheckpointRef) => WorkspaceCheckpointManifest | null;
@@ -70,11 +70,8 @@ export interface RoundProcessInput {
 /** Result of processing a round through the coordinator. */
 export interface RoundProcessResult {
     /** What the caller should do next. */
-    action: "continue" | "stop" | "reject" | "terminate" | "backtrack" | "recovery";
-    /** v3.9.6: who produced the disposition. Evaluations are ordinary work;
-     *  machine/agent recoveries are rollback directives. */
-    origin?: "evaluation" | "machine" | "agent";
-    /** v3.9.6: machine failure reason or agent recovery reason. */
+    action: "continue" | "stop" | "reject" | "terminate" | "recovery";
+    /** v3.9.6: the Agent's recovery reason (recovery directives only). */
     reason?: string;
     /** v3.9.6: committed rollback directive facts. */
     recovery?: import("./protocol.js").RecoveryDirective;
@@ -85,7 +82,7 @@ export interface RoundProcessResult {
     /** Verification flags from this round (for injection into next prompt). */
     verificationFlags: VerificationFlag[];
     /** Enforcement action for observability. */
-    enforcementAction?: "accept" | "reject" | "terminate" | "backtrack" | "recovery";
+    enforcementAction?: "accept" | "reject" | "terminate" | "recovery";
     /** Enforcement reason (set when rejected or terminated). */
     enforcementReason?: string;
     /** v4.0.3/v4.0.6: the Agent's success claim — a derived projection of

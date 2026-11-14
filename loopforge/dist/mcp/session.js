@@ -14,7 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { LoopForgeEngine } from "../engine.js";
-import { canonicalizeGateAction, deriveGate, preflightStructuredGate, } from "../cognitive-governance.js";
+import { canonicalizeGateAction, preflightStructuredGate, } from "../cognitive-governance.js";
 import { makeGateDecision, makeLoopObjective } from "../protocol.js";
 import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { GovernanceWriteError } from "../errors.js";
@@ -936,41 +936,34 @@ export class SessionManager {
             const gateRound = typeof openedLineage.round === "number"
                 ? openedLineage.round
                 : currentRound;
-            // v3.7.1: structured records re-derive their id through the structured
-            // classifier over the stored canonical action; flat records (blocked-
-            // round auto-records) keep the flat classifier. Either way the id
-            // embeds the action — a changed action no longer matches and the old
-            // approval expires.
-            let matchedId;
-            let userKind;
-            let userScope = [];
-            let actionHash = typeof openedLineage.action_hash === "string"
+            // v4.0.9: only a structured user gate is resolvable. The id is
+            // re-derived from the stored canonical action, so a changed action no
+            // longer matches and the old approval expires.
+            if (opened.gate_structured !== true || opened.gate_kind !== "user") {
+                return {
+                    error: "state_unavailable",
+                    errorMessage: `gate ${gateId} is not a structured user gate — only an ` +
+                        "explicit GateActionDescriptor recorded by loopforge_gate_check can be resolved",
+                };
+            }
+            let descriptor;
+            try {
+                descriptor = JSON.parse(actionText);
+            }
+            catch {
+                return {
+                    error: "state_unavailable",
+                    errorMessage: `gate ${gateId} has a corrupted structured action — ` +
+                        "re-run loopforge_gate_check",
+                };
+            }
+            const verdict = preflightStructuredGate(descriptor);
+            const matchedId = verdict.gateId;
+            const userKind = verdict.kind === "user";
+            const userScope = verdict.blockedScope ?? [];
+            const actionHash = typeof openedLineage.action_hash === "string"
                 ? openedLineage.action_hash
-                : undefined;
-            if (opened.gate_structured === true) {
-                let descriptor;
-                try {
-                    descriptor = JSON.parse(actionText);
-                }
-                catch {
-                    return {
-                        error: "state_unavailable",
-                        errorMessage: `gate ${gateId} has a corrupted structured action — ` +
-                            "re-run loopforge_gate_check",
-                    };
-                }
-                const verdict = preflightStructuredGate(descriptor);
-                matchedId = verdict.gateId;
-                userKind = verdict.kind === "user";
-                userScope = verdict.blockedScope ?? [];
-                actionHash = actionHash ?? verdict.actionHash;
-            }
-            else {
-                const derived = deriveGate(actionText);
-                matchedId = derived.id;
-                userKind = derived.gate.kind === "user";
-                userScope = derived.gate.blockedScope ?? [];
-            }
+                : verdict.actionHash;
             if (matchedId !== gateId) {
                 return {
                     error: "invalid_argument",
@@ -1774,7 +1767,6 @@ export class SessionManager {
             roundId: view.roundId,
             transactionId: view.transactionId ?? view.roundId,
             branchId: view.branchId ?? null,
-            origin: view.origin === "agent" ? "agent" : "machine",
             redoRound: view.recovery?.target.redo_round ?? 0,
             targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
             reason: view.recovery?.reason ?? "",
@@ -1783,7 +1775,6 @@ export class SessionManager {
             reportedSkippedFiles: [...(view.recovery?.reported_skipped_files ?? [])],
             skippedFiles: [...(view.recovery?.skipped_files ?? [])],
             abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
-            triggerFindings: [...(view.recovery?.trigger_findings ?? [])],
             preservedDiscoveries: [...(view.recovery?.skipped_discoveries ?? [])],
             // v4.0.2: the committed abandoned-path facts, same display caps as
             // Working Memory / replay.

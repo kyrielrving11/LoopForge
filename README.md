@@ -112,8 +112,9 @@ rollback or recovery restores a checkpoint.
 When the agent decides its current direction should be abandoned, it can request
 recovery to an available workspace checkpoint. LoopForge records the rollback
 directive, restores the files and Git state, and verifies the complete restore
-boundary before issuing the redo prompt. Machine-triggered backtracks use the
-same restore protocol.
+boundary before issuing the redo prompt. LoopForge never selects a target or
+restores the workspace on its own: only an explicit Agent recovery request
+executes a restore.
 
 Recovery does not fabricate a successful evaluation or treat a restore as
 progress. The redo continues with the recovery lessons and verified workspace

@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  checkpointForRoundBoundary,
   deriveRecoveryDirective,
   findCheckpointRef,
   validateCheckpointManifest,
@@ -159,33 +158,9 @@ describe("v3.9.7 — checkpoint selection predicates", () => {
     );
   });
 
-  it("maps a round boundary to the before-image of its redo round", () => {
-    const heldRef = ref({ round: 3, transactionId: "tx-3" });
-    assert.equal(
-      checkpointForRoundBoundary({
-        entries: [],
-        heldRound: 3,
-        heldBeforeCheckpoint: heldRef,
-        redoRound: 3,
-      })?.checkpointId,
-      heldRef.checkpointId,
-    );
-    assert.equal(
-      checkpointForRoundBoundary({
-        entries: [],
-        heldRound: 4,
-        heldBeforeCheckpoint: ref({ round: 4, transactionId: "tx-4" }),
-        redoRound: 3,
-      }),
-      null,
-      "a committed boundary with no committed view is not materialized",
-    );
-  });
-
   it("derives skipped files from the target manifest vs. the current boundary", () => {
     const targetRef = ref({ round: 2 });
     const directive = deriveRecoveryDirective({
-      origin: "agent",
       reason: "try another approach",
       transactionId: "tx-rollback",
       targetRef,
@@ -236,7 +211,7 @@ describe("v3.9.7 — FileWorkspaceCheckpointStore + restore executor", () => {
     }
   });
 
-  it("captures dirty content, preflights it, and restores it exactly", async () => {
+  it("agent recovery still restores a selected checkpoint and verifies its full boundary", async () => {
     writeFileSync(join(dir, "a.ts"), "export const a = 2;\n");
     const store = new FileWorkspaceCheckpointStore(
       join(dir, ".loopforge", "loops", "test"),
@@ -410,8 +385,6 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         "the abandoned round's file was removed by the restore");
       assert.deepEqual(readOnlyRounds(readEntries()).map((view) => view.round), [1]);
       const directive = readOnlyRollbacks(readEntries())[0]!;
-      assert.equal(directive.origin, "agent");
-      assert.equal(pendingRollbackDirective(readEntries())?.origin, "agent");
       assert.equal(
         mgr.get(sessionId)!.roundSnapshot?.branchId,
         directive.transactionId,

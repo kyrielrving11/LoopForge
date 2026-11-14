@@ -169,7 +169,7 @@ export interface AdvanceResult {
     /** v1.13: Enforcement action for this round. accept/reject/terminate.
      *  When "reject", the prompt contains a rejection notice and the agent
      *  must redo the same round. Round counter does NOT increment. */
-    enforcementAction?: "accept" | "reject" | "terminate" | "backtrack" | "recovery";
+    enforcementAction?: "accept" | "reject" | "terminate" | "recovery";
     /** v4.0.3: the ONE evidence posture of the round this result is about.
      *  Accepted rounds carry the persisted posture; a rejection carries its
      *  transient copy. Never a verdict about the agent's work quality. */
@@ -181,7 +181,6 @@ export interface AdvanceResult {
      *  that produced the redo prompt. The Agent does not restore the workspace;
      *  LoopForge already did. */
     recovery?: {
-        origin: "agent" | "machine";
         reason: string;
         target_checkpoint_id: string;
         redo_round: number;
@@ -280,7 +279,6 @@ export declare class RoundLifecycle {
             redo_round: number;
             checkpoint_id: string;
             restore_verified: boolean;
-            origin?: "agent" | "machine";
             reason?: string;
         } | null;
     }): SubmissionGuidance;
@@ -413,10 +411,6 @@ export declare class RoundLifecycle {
      *  or compile the next prompt from the committed window. v4.0.5: the same
      *  invocation inputs and cold-handoff recompile apply here. */
     unpause(session: McpSession, inputs?: ResumeInputs): Promise<AdvanceResult>;
-    /** Record a gate_opened entry when an accepted round reports a high-risk
-     *  blocker (USER_RISK hit). Idempotent per gate. The gate is a record
-     *  layer — it never blocks the round decision flow. */
-    private recordGateFromBlocked;
     /** Undecided user gate descriptions for a loop (recorded but unresolved). */
     listOpenGateDescriptions(loopId: string): string[];
     /** The boundary supplies the typed evaluation. Free-text parsing is
@@ -438,11 +432,11 @@ export declare class RoundLifecycle {
     /** Failed restore: the directive remains pending, no prompt exists, and the
      *  session is resumable. */
     private restoreFailedResult;
-    /** v2.10: Build a backtrack result. The directive is already committed;
+    /** v2.10: Build a recovery result. The directive is already committed;
      *  LoopForge executes and verifies the restore, then compiles the redo from
      *  the verified baseline. A failed restore leaves the directive pending and
      *  the session stalled — no redo prompt is ever issued unverified. */
-    private buildBacktrackResult;
+    private buildRecoveryResult;
     /** v4.0.4: the ONE terminal stop-detail formatter. Live stop, termination,
      *  crash-recovered stop and resume-of-stopped read the same three fact
      *  blocks; a committed fact is described identically on every path. */

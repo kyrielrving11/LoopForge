@@ -623,7 +623,7 @@ const ADVANCE_OUTPUT_SCHEMA = {
             additionalProperties: true,
             description: "v3.9.7: explicit machine fact when the automatic before-image could not be captured.",
         },
-        enforcementAction: { enum: ["accept", "reject", "terminate", "backtrack", "recovery"] },
+        enforcementAction: { enum: ["accept", "reject", "terminate", "recovery"] },
         enforcementReason: { type: ["string", "null"] },
         recovery: {
             type: ["object", "null"],

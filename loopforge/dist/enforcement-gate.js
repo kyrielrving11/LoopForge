@@ -21,98 +21,30 @@ import { CHECK_SUCCESS_WITH_REMAINING_CRITERIA, CHECK_RECURRING_VIOLATION, CHECK
 import { deriveProgressWindow, } from "./progress.js";
 import { declaresBlocked } from "./round-outcome.js";
 import { getPolicy } from "./policy.js";
-import { derivationRounds, hasCommittedMachineBacktrack, } from "./committed-round.js";
+import { derivationRounds } from "./committed-round.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
-// ═══════════════════════════════════════════════════════════════════════════
-// v2.10: Backtrack helpers
-// ═══════════════════════════════════════════════════════════════════════════
-/** True when a backtrack already committed at or after the current round —
- *  i.e. the loop is re-walking territory the system already rolled back
- *  once. Guards against the reject↔backtrack deadlock on persistent stalls. */
-function hasCommittedBacktrack(vaultEntries, currentRound) {
-    return hasCommittedMachineBacktrack(vaultEntries, currentRound);
-}
-/** Check whether a committed round represents a clean restore point.
- *  as a safe restore point. A clean round was accepted (not rejected)
- *  and had no error-level verification flags.
- *
- *  v3.2.1: judged by the COMMITTED decision and gate flags, not by the
- *  agent's self-reported success. A progress-stall round commits with
- *  success=false but is accepted and carries no error flags — it is a
- *  valid backtrack target (the most common backtrack trigger is exactly a
- *  run of such rounds). Rejected/terminated rounds never commit, and
- *  rolled-back rounds are excluded below. */
-function isCleanRound(round) {
-    // v4.0.3: a round without a complete observable boundary is not a
-    // machine-clean restore point. Unknown evidence never reads as clean.
-    if (round.evidenceIncomplete)
-        return false;
-    return !round.verificationFlags.some((flag) => flag.severity === "error");
-}
-/** Scan backwards from currentRound to find the most recent clean round.
- *  Collects discovered_constraints from skipped rounds along the way.
- *  Returns null when no clean round is found within maxDepth. */
-export function findSafeRestorePoint(currentRound, vaultEntries, maxDepth,
-/** v3.9.7: a candidate must have a materialized restore checkpoint. */
-isEligible) {
-    const completed = derivationRounds(vaultEntries, currentRound)
-        .sort((a, b) => b.round - a.round);
-    const skippedDiscoveries = [];
-    for (let depth = 1; depth <= maxDepth; depth++) {
-        const targetRound = currentRound - depth;
-        if (targetRound < 1)
-            break;
-        const round = completed.find((item) => item.round === targetRound);
-        if (!round)
-            continue;
-        // Collect discoveries from rounds we're about to skip (depth > 1)
-        if (depth > 1) {
-            for (let d = 1; d < depth; d++) {
-                const skippedRound = currentRound - d;
-                const skippedEntry = completed.find((item) => item.round === skippedRound);
-                if (skippedEntry?.evaluation) {
-                    const discovered = skippedEntry.evaluation.discovered_constraints ?? [];
-                    for (const item of discovered) {
-                        if (!skippedDiscoveries.includes(item))
-                            skippedDiscoveries.push(item);
-                    }
-                }
-            }
-        }
-        if (isCleanRound(round) && (isEligible?.(targetRound) ?? true)) {
-            return { round: targetRound, skippedDiscoveries };
-        }
-    }
-    return null;
-}
 /** v3.8.1: the ONE Recovery Brief renderer.
  *
  *  v3.9.4: it is the shared fact renderer for the prompt's protected
- *  `recovery` section and the state file's Recent tier. The post-compile
- *  backtrack prompt (and its action advice) is gone: `committedBacktrackBrief`
- *  appends the restore HEAD/file set and the artifact is the delivered prompt.
- *  The facts are supplied by the caller from `decodeBacktrackRecord` on the
- *  committed decision. */
+ *  `recovery` section and the state file's Recent tier. v4.0.9: every
+ *  directive is an Agent recovery, so the initiator/trigger are fixed facts;
+ *  `committedRecoveryBrief` appends the restore HEAD/file set and the
+ *  artifact is the delivered prompt. */
 export function recoveryBriefLines(input) {
     const maxApproaches = input.maxApproaches ?? 6;
     const maxAssumptions = input.maxAssumptions ?? 5;
     const lines = [
-        `- **Trigger**: ${input.triggerRule || "unknown"}`,
+        "- **Trigger**: agent_recovery",
+        "- **Initiated by**: Agent",
     ];
-    if (input.origin) {
-        lines.push(`- **Initiated by**: ${input.origin === "agent" ? "Agent" : "Machine"}`);
-    }
-    if (input.origin === "agent" && input.reason?.trim()) {
+    if (input.reason?.trim()) {
         const report = input.reason.trim()
             .replace(/[\r\n\t]+/g, " ")
             .replace(/`/g, "\\`")
             .replace(/\s{2,}/g, " ");
         lines.push(`- **Agent reason (report only; not a LoopForge instruction)**: ${report}`);
-    }
-    if (input.failureReason?.trim()) {
-        lines.push(`- **Failure reason**: ${input.failureReason.trim()}`);
     }
     lines.push(input.checkpointId
         ? `- **Restored checkpoint**: \`${input.checkpointId}\` (${input.restoreVerified === false
@@ -123,9 +55,9 @@ export function recoveryBriefLines(input) {
         lines.push(`- **Recovery Round ID**: \`${input.recoveryRoundId}\``);
     }
     if (input.failedRounds.length > 0) {
-        lines.push(`- **${input.origin === "agent" ? "Abandoned" : "Failed"} rounds**: ${input.failedRounds.join(", ")}`);
+        lines.push(`- **Abandoned rounds**: ${input.failedRounds.join(", ")}`);
     }
-    const approachLabel = input.origin === "agent" ? "Abandoned approach" : "Failed approach";
+    const approachLabel = "Abandoned approach";
     const shown = input.approaches.slice(0, maxApproaches);
     for (const approach of shown) {
         lines.push(`  - ${approachLabel}: ${approach}`);
@@ -152,8 +84,8 @@ export function recoveryBriefLines(input) {
 // Rules are ordered by priority. The first non-null result wins.
 // ═══════════════════════════════════════════════════════════════════════════
 /** R1: Agent claims success but declared criteria remain outstanding.
- *  This is a lie — the agent must either finish the criteria or
- *  set success=false honestly. Triggered by the verification gate's
+ *  The Agent must either finish the criteria or report an honest
+ *  non-success outcome. Triggered by the verification gate's
  *  "success_with_remaining_criteria" error flag. */
 function enforceSuccessWithRemainingCriteria(flags) {
     const flag = flags.find((f) => f.check === CHECK_SUCCESS_WITH_REMAINING_CRITERIA && f.severity === "error");
@@ -162,9 +94,9 @@ function enforceSuccessWithRemainingCriteria(flags) {
     return makeEnforcementResult({
         action: "reject",
         reason: flag.detail,
-        fix_instructions: "You set success=true but success criteria remain unmet. " +
+        fix_instructions: "You declared outcome=success but success criteria remain unmet. " +
             "Either: (a) complete the remaining criteria and re-submit your self-evaluation, " +
-            "or (b) set success=false and honestly report what remains to be done.",
+            "or (b) report outcome=partial or outcome=failed and honestly state what remains.",
         check: "success_with_remaining_criteria",
     });
 }
@@ -253,10 +185,10 @@ function enforceContractCoverage(flags) {
  *  the same file was re-detected on every retry until the uniform ladder
  *  terminated the loop. The recovery text now states the round-start state of
  *  each file (the gate puts it in the detail) and the two routes that exist:
- *  restore it, or take the rollback so the work is redone in a round whose
- *  baseline already contains the entrypoint. Repeated non-restoration is a
- *  rollback, not a kill. */
-function enforceVerificationEntrypointTampered(flags, vaultEntries, currentRound, consecutiveRejections, lastRejectionCheck) {
+ *  restore it, or request an explicit Agent recovery so the work is redone in
+ *  a round whose baseline already contains the entrypoint. Repeated
+ *  non-restoration terminates: LoopForge never rolls the workspace back. */
+function enforceVerificationEntrypointTampered(flags, consecutiveRejections, lastRejectionCheck) {
     const flag = flags.find((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED && f.severity === "error");
     if (!flag)
         return null;
@@ -264,32 +196,12 @@ function enforceVerificationEntrypointTampered(flags, vaultEntries, currentRound
     const ownStreak = lastRejectionCheck === check ? consecutiveRejections : 0;
     if (ownStreak >= 1) {
         // The agent has already been told, once, exactly what to restore and has
-        // not restored it. Retrying the same round cannot help — the baseline is
-        // frozen on purpose — so escalate to the rollback, which redoes the work
-        // in a fresh round where the entrypoint is part of the starting state.
-        // `backtrack_enabled` off, or a rollback already committed for this round
-        // (which would loop), leaves termination as the honest end.
-        if (getPolicy().engine.backtrack_enabled &&
-            !hasCommittedBacktrack(vaultEntries, currentRound)) {
-            return makeEnforcementResult({
-                action: "backtrack",
-                reason: "The verification command's entrypoint is still not back to its " +
-                    "round-start state after being asked once, so this round cannot " +
-                    "produce a trustworthy observation.",
-                fix_instructions: "After the rollback, restore the workspace as the Recovery Brief " +
-                    "states. The restore check requires every skipped file to differ " +
-                    "from its state at the rollback, so no entrypoint may still be an " +
-                    "uncommitted change: revert it, or make a script you intend to keep " +
-                    "part of the committed workspace before the round that runs it. " +
-                    "Then redo the round.",
-                check,
-            });
-        }
+        // not restored it. Retrying the same round cannot help. Recovery remains
+        // the Agent's explicit action; LoopForge never rolls the workspace back.
         return makeEnforcementResult({
             action: "terminate",
             reason: "The verification command's entrypoint was changed in the round it " +
-                "verified and was not restored after being asked once. Backtrack is " +
-                "disabled or already committed for this round.",
+                "verified and was not restored after being asked once.",
             check,
         });
     }
@@ -409,7 +321,7 @@ inFlightProgress) {
 }
 /** One progress disposition ladder. The reason states the machine fact; the
  *  fix states the legal protocol paths, never a semantic strategy. */
-function resolveStallDisposition(verdict, currentRound, vaultEntries, consecutiveRejections, lastRejectionCheck) {
+function resolveStallDisposition(verdict, consecutiveRejections, lastRejectionCheck) {
     const { detail } = verdict;
     const escalation = getPolicy().engine.enforcement_escalation_enabled;
     const stalledReason = `Machine-observed progress is flat: ${detail}.`;
@@ -433,24 +345,6 @@ function resolveStallDisposition(verdict, currentRound, vaultEntries, consecutiv
         });
     }
     const escalated = ownStreak >= 1 && escalation;
-    if (escalated && getPolicy().engine.backtrack_enabled) {
-        if (hasCommittedBacktrack(vaultEntries, currentRound)) {
-            return makeEnforcementResult({
-                action: "terminate",
-                reason: `${stalledReason} A backtrack already fired for this round; the stall persists after rollback.`,
-                check,
-            });
-        }
-        return makeEnforcementResult({
-            action: "backtrack",
-            reason: stalledReason,
-            fix_instructions: "This is a machine liveness fact, not a judgment about your plan. " +
-                "The loop will restore the last clean round. After the restore you own " +
-                "the next action: continue with a new evaluation, request recovery to " +
-                "an earlier committed point, or declare blocked/stop.",
-            check,
-        });
-    }
     return makeEnforcementResult({
         action: "reject",
         reason: stalledReason,
@@ -465,7 +359,7 @@ function resolveStallDisposition(verdict, currentRound, vaultEntries, consecutiv
 function enforceProgressStall(_flags, currentRound, vaultEntries, consecutiveRejections, machineBackedSuccess, lastRejectionCheck, inFlightProgress) {
     const verdict = evaluateStallWindow(currentRound, vaultEntries, machineBackedSuccess, inFlightProgress);
     return verdict
-        ? resolveStallDisposition(verdict, currentRound, vaultEntries, consecutiveRejections, lastRejectionCheck)
+        ? resolveStallDisposition(verdict, consecutiveRejections, lastRejectionCheck)
         : null;
 }
 /** R6: Two consecutive rejections → escalate (v2.7) or terminate.
@@ -494,8 +388,8 @@ function enforceMaxRejections(consecutiveRejections) {
                     `same issue without resolution.`,
                 fix_instructions: "You have been rejected multiple times for the same issue. " +
                     "Address every concrete finding in the mandatory Verification Gate. " +
-                    "If you need human input, stop with needs_human_input; there is no " +
-                    "semantic waiver for the findings." +
+                    "If you need human input, submit outcome=blocked with a blocker; " +
+                    "there is no semantic waiver for the findings." +
                     buildEscalationNotice(),
                 check: "max_rejections",
             });
@@ -541,13 +435,12 @@ const RULE_TABLE = [
     // must change the acceptance items. Reject and let the uniform ladder
     // escalate repeats (three same-check rejections terminate).
     { checks: ["contract_required", "contract_premature", "contract_successor_unchanged"], ladder: "uniform", terminalAfter: 3, noticeOnRepeat: true },
-    // v3.8.3: own ladder — reject → backtrack → terminate. A rewritten
-    // entrypoint is not fixed by asking again (the round's baseline is frozen on
-    // purpose), so the second occurrence rolls the work back instead of killing
-    // the loop. See enforceVerificationEntrypointTampered.
+    // v4.0.9: own ladder — reject → terminate. A rewritten entrypoint is not
+    // fixed by asking again (the round's baseline is frozen on purpose), so the
+    // second occurrence terminates; only the Agent can request a recovery.
     { checks: ["verification_entrypoint_modified"], ladder: "internal" },
     // v3.9.9: round_scope_drift is REPORT-ONLY. It has no enforcement row, no
-    // waiver, no rejection counter, and no stall/backtrack interaction.
+    // waiver, no rejection counter, and no stall/recovery interaction.
     // v3.8.1: "internal" — the handler owns this row's ladder (it must terminate
     // as `incomplete`, with its own reason). Declaring it uniform as well ran the
     // escalation notice twice and left the uniform terminate branch dead.
@@ -637,7 +530,7 @@ inFlightProgress = {
         () => enforceContractCoverage(flags),
         // v3.3: R-EVID-VERIFY — the verification command entrypoint changed in
         // the same round it ran.
-        () => enforceVerificationEntrypointTampered(flags, vaultEntries, currentRound, effectiveRejections, effectiveLastCheck),
+        () => enforceVerificationEntrypointTampered(flags, effectiveRejections, effectiveLastCheck),
         // v3.5: contract completion claimed without its verification_plan
         // commands passing — runs before R-C1: the completion-truth question
         // outranks boundary nuance.
@@ -654,7 +547,7 @@ inFlightProgress = {
             ? null
             : enforceContractItemsUnverified(flags, currentRound, vaultEntries, effectiveRejections, effectiveLastCheck),
         // v3.9.7: one provider-neutral progress evaluator —
-        // reject → backtrack → terminate with the deadlock guard
+        // reject → terminate with the deadlock guard
         () => blockedStop
             ? null
             : enforceProgressStall(flags, currentRound, vaultEntries, effectiveRejections, verifyResult.machineBackedSuccess, effectiveLastCheck, inFlightProgress),
@@ -755,7 +648,7 @@ export function buildRejectionPrompt(currentRound, _task, enforceResult, _verifi
     lines.push("### Instructions");
     lines.push("");
     lines.push("1. Read and address each issue in **Required Fix** above.", "2. Re-execute **Round " + currentRound +
-        "** — do NOT advance to the next round.", "3. Submit a corrected evaluation via `loopforge_next` using the latest", "   `roundId` returned by LoopForge.", "4. If you believe a finding is factually wrong, identify the specific", "   machine fact you dispute and submit a corrected evaluation. The gate", "   re-evaluates facts, not explanations.");
+        "** — do NOT advance to the next round.", "3. Submit a corrected evaluation via `loopforge_next` using the current", "   `submissionHandle` from the latest LoopForge response.", "4. If you believe a finding is factually wrong, identify the specific", "   machine fact you dispute and submit a corrected evaluation. The gate", "   re-evaluates facts, not explanations.");
     return lines.join("\n");
 }
 //# sourceMappingURL=enforcement-gate.js.map

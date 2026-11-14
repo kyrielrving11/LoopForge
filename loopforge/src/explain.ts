@@ -221,7 +221,6 @@ function observationView(observation: MachineObservation): ExplainObservation {
 export interface ExplainRollback {
   round: number;
   transactionId: string;
-  origin: "agent" | "machine";
   redoRound: number;
   targetCheckpointId: string;
   reason: string;
@@ -235,13 +234,6 @@ export interface ExplainRollback {
   wrongAssumptions: string[];
   /** v4.0.3: Agent reports preserved by the rollback. */
   preservedDiscoveries: string[];
-  triggerFindings: Array<{
-    check: string;
-    severity: string;
-    field: string;
-    detail: string;
-    ref?: string;
-  }>;
 }
 
 export interface ExplainResult {
@@ -500,7 +492,6 @@ export function buildExplain(
     rollbacks: rollbacks.map((view) => ({
       round: view.round,
       transactionId: view.transactionId ?? view.roundId,
-      origin: view.origin === "agent" ? "agent" as const : "machine" as const,
       redoRound: view.recovery?.target.redo_round ?? 0,
       targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
       reason: clip(view.recovery?.reason, 500).text,
@@ -513,13 +504,6 @@ export function buildExplain(
       approaches: clipList(view.recovery?.approaches, 200).values,
       wrongAssumptions: clipList(view.recovery?.wrong_assumptions, 500).values,
       preservedDiscoveries: clipList(view.recovery?.skipped_discoveries, 500).values,
-      triggerFindings: (view.recovery?.trigger_findings ?? []).map((flag) => ({
-        check: flag.check,
-        severity: flag.severity,
-        field: flag.field,
-        detail: clip(flag.detail, 500).text,
-        ...(flag.ref ? { ref: flag.ref } : {}),
-      })),
     })),
   };
 }
@@ -604,7 +588,7 @@ export function renderExplain(result: ExplainResult): string {
           },
           loopforge: {
             action: round.action as
-              | "continue" | "stop" | "reject" | "terminate" | "backtrack" | "recovery",
+              | "continue" | "stop" | "reject" | "terminate" | "recovery",
             loopStopReason: round.loopStopReason,
             enforcementReason: round.enforcementReason,
           },
@@ -731,7 +715,7 @@ export function renderExplain(result: ExplainResult): string {
   for (const rollback of result.rollbacks) {
     lines.push(
       "",
-      `Rollback R${rollback.round} (${rollback.origin}) → redo R${rollback.redoRound}` +
+      `Rollback R${rollback.round} → redo R${rollback.redoRound}` +
       `, checkpoint ${rollback.targetCheckpointId}`,
     );
     if (rollback.reason) {
@@ -745,9 +729,6 @@ export function renderExplain(result: ExplainResult): string {
     }
     for (const assumption of rollback.wrongAssumptions) {
       lines.push(`  wrong assumption (Agent report): ${assumption.slice(0, 160)}`);
-    }
-    for (const flag of rollback.triggerFindings) {
-      lines.push(`  trigger finding: ${flag.severity} ${flag.check} — ${flag.detail.slice(0, 160)}`);
     }
   }
   return lines.join("\n");

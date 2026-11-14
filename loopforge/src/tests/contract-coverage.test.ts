@@ -109,7 +109,9 @@ describe("v4.0.6 — contract coverage", () => {
   it("a closed contract without a successor is rejected after evidence", async () => {
     const { started, handle } = await start("coverage-closed-missing");
     const r2 = await mgr.advance(handle, "", continuing(contract()));
-    const entriesBefore = store.listEntries("coverage-closed-missing").length;
+    const roundEntries = () => store.listEntries("coverage-closed-missing")
+      .filter((entry) => entry.task_type !== "governance_event").length;
+    const entriesBefore = roundEntries();
     const itemId = itemIdOf(contract());
 
     const closed = await mgr.advance(r2.submissionHandle!, "", {
@@ -127,8 +129,8 @@ describe("v4.0.6 — contract coverage", () => {
     assert.match(String(closed.enforcementReason), /no successor/);
     assert.equal(mgr.get(started.sessionId)?.currentRound, 2,
       "the rejected attempt does not advance the round");
-    assert.equal(store.listEntries("coverage-closed-missing").length,
-      entriesBefore, "a rejection writes no Vault entry");
+    assert.equal(roundEntries(), entriesBefore,
+      "a rejection writes no round entry; only its governance event is new");
   });
 
   it("a successor repeating the closed acceptance items is rejected", async () => {

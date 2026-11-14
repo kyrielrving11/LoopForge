@@ -811,9 +811,15 @@ describe("MCP — session persistence (save / resume)", async () => {
     const resumed = await mgr2.resume("resume-cancelled");
     assert.ok(resumed !== null);
     assert.equal(resumed!.sessionStatus, "stopped");
-    assert.equal(resumed!.stopReason, undefined,
-      "there is no committed terminal reason to invent");
-    assert.match(String(resumed!.stopDetail), /no committed terminal reason/);
+    assert.equal(resumed!.stopReason, "cancelled",
+      "the manual stop is a committed governance fact");
+    assert.match(String(resumed!.stopDetail), /governance decision|stopped/i);
+    assert.ok(
+      store.listEntries("resume-cancelled").some((entry) =>
+        entry.task_type === "governance_event" &&
+        (entry.governance_event as { kind?: string } | undefined)?.kind === "cancelled"),
+      "the cancellation is committed to the Vault",
+    );
   });
 
   it("v4.0.4: a held session with an unsupported snapshot fails closed as legacy", async () => {
@@ -1101,14 +1107,14 @@ describe("MCP — status / list / stop / replay", async () => {
     const status = await TOOL_HANDLERS.loopforge_status(mgr, { sessionId });
     assert.ok("error" in status);
 
-    // v4.0.4: the read-only stopped summary reports the persisted session
-    // status, but manual cancel is NOT a committed terminal reason.
+    // v4.0.9: the manual cancel is a committed governance event, so the
+    // read-only stopped summary reports the same terminal cause after restart.
     const summary = await TOOL_HANDLERS.loopforge_status(mgr, {
       loopId: String(result.loopId),
     });
     assert.equal(summary.status, "stopped");
-    assert.equal(summary.loopStopReason, null);
-    assert.match(String(summary.stopDetail), /no committed terminal reason/);
+    assert.equal(summary.loopStopReason, "cancelled");
+    assert.match(String(summary.stopDetail), /governance decision|stopped/i);
   });
 
   it("v4.0.4: the terminal event separates the round cursor from committed rounds", async () => {

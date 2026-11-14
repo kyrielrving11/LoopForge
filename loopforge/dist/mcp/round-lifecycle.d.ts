@@ -204,7 +204,9 @@ export interface AdvanceResult {
         code: "evaluation_invalid" | "contract_invalid" | "invalid_argument" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit" | "restore_failed" | "restore_pending"
         /** v4.0.4: another live process owns the session lease; this is a
          *  session error, not a loop terminal reason. */
-         | "lease_conflict";
+         | "lease_conflict"
+        /** v4.0.9: the committed governance projection cannot be read safely. */
+         | "projection_incomplete" | "governance_write_failed" | "governance_attempt_already_decided" | "loop_already_terminal";
         details: Record<string, unknown>;
     };
     /** v3.9.4: a prompt-projection code defect. This is NOT a submission
@@ -258,6 +260,16 @@ export declare class RoundLifecycle {
     /** v3.9.7: the one RoundDriver construction site. Every prepare must carry
      *  the per-loop checkpoint store, or no round can produce a before-image. */
     private driver;
+    /** The ONE runtime governance writer. The event store owns idempotency and
+     *  terminal exclusivity; this method only supplies the session fence. */
+    private appendGovernance;
+    private governanceFindingIds;
+    /** Refresh the in-memory compile cache from the committed projection. The
+     *  session document never persists these counters; history is the source. */
+    private syncGovernanceCache;
+    /** Read-only governance gate for resume/unpause. An unsupported document or
+     *  a self-contradictory event log must never be resumed silently. */
+    private governanceGuard;
     /** v3.9.1: the submission-guidance projection for a session's held round.
      *  One history read and one compile window, no writes.
      *  Findings from a rejected/retried attempt are supplied by the caller. */
@@ -295,18 +307,6 @@ export declare class RoundLifecycle {
     /** Apply a prepared round to the session, persist, and build the result.
      *  Shared by reconcileCommittedRound, resume, and unpause — the three
      *  compile-then-persist tails were previously copy-pasted. */
-    /** Apply a processed round's counters to the session.
-     *
-     *  v3.8.1: per-rule rejection tracking — same-check rejections accumulate,
-     *  and a DIFFERENT rejection reason resets the counter to 1, so an agent
-     *  that fixes what it was told to fix is not punished by an unrelated
-     *  earlier rejection. This rule ran as two byte-identical copies (the live
-     *  advance path and the crash replay); one rule, one implementation, so the
-     *  two paths cannot drift.
-     *
-     *  `newConsecutiveRejections` comes from the enforcement gate and already
-     *  counts the round; it is only honoured when the check is unchanged. */
-    private applyRoundCounters;
     /** v3.8.3: capture the trusted entrypoint baseline for the round about to be
      *  prepared.
      *

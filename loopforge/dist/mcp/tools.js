@@ -8,7 +8,7 @@
 import { InvocationInputError, MANUAL_STOP_REASON, StartCriteriaError, } from "./round-lifecycle.js";
 import { PROMPT_CONTEXT_REASONS } from "../protocol.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
-import { LegacyHistoryError, LoopExistsError, OperatorAcceptanceConflictError, StartFailureError, } from "../errors.js";
+import { GovernanceWriteError, LegacyHistoryError, LoopExistsError, OperatorAcceptanceConflictError, StartFailureError, } from "../errors.js";
 import { validateCoreSelfEvaluation } from "../self-eval.js";
 import { isRecord } from "../token-utils.js";
 import { getPolicy, validateLoopId } from "../policy.js";
@@ -1408,11 +1408,33 @@ export const TOOL_HANDLERS = {
         const roundCursor = session.currentRound;
         const roundsCompleted = roundCursor;
         const machineBackedSuccessTrajectory = mgr.getMachineBackedSuccessTrajectory(loopId);
-        mgr.delete(sessionId);
-        // v4.0.4: make the stop response self-describing. `cancelled` is the
-        // terminal reason the terminal sink just received; it is NOT persisted as
-        // a committed round fact, so resume/status still report "no committed
-        // terminal reason" after a restart. `success` remains tool-call success.
+        try {
+            mgr.delete(sessionId);
+        }
+        catch (error) {
+            if (error instanceof GovernanceWriteError) {
+                return {
+                    error: error.code,
+                    errorMessage: error.message,
+                    sessionId,
+                    loopId,
+                    details: { reason_code: error.code },
+                };
+            }
+            if (error instanceof SessionLeaseConflictError) {
+                return {
+                    error: "lease_conflict",
+                    errorMessage: error.message,
+                    sessionId,
+                    loopId,
+                    details: { reason_code: "lease_conflict" },
+                };
+            }
+            throw error;
+        }
+        // v4.0.9: the terminal reason is now a committed governance fact. Read it
+        // back so the stop response and a later resume report the same cause.
+        const summary = mgr.getStoppedLoopSummary(loopId);
         return {
             ok: true,
             success: true,
@@ -1421,7 +1443,7 @@ export const TOOL_HANDLERS = {
             roundsCompleted,
             roundCursor,
             sessionStatus: "stopped",
-            loopStopReason: MANUAL_STOP_REASON,
+            loopStopReason: summary?.stopReason ?? MANUAL_STOP_REASON,
             machineBackedSuccessRounds: machineBackedSuccessTrajectory.length,
             machineBackedSuccessTrajectory,
         };

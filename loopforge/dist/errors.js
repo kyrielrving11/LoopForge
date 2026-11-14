@@ -54,6 +54,17 @@ export class LegacyHistoryError extends Error {
         this.name = "LegacyHistoryError";
     }
 }
+/** A governance decision could not be written, or the attempt/loop already
+ *  has a different durable decision. The tool boundary maps `code` without
+ *  reinterpreting prose. */
+export class GovernanceWriteError extends Error {
+    code;
+    constructor(code, message) {
+        super(message);
+        this.name = "GovernanceWriteError";
+        this.code = code;
+    }
+}
 /** Different transactions carry different copies of the immutable operator
  *  acceptance. The history is inconsistent; never choose a copy silently. */
 export class OperatorAcceptanceConflictError extends Error {

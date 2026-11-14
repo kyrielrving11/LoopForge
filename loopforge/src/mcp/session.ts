@@ -29,7 +29,8 @@ import type {
   SubmissionHandle,
   SubmissionReceipt,
 } from "../protocol.js";
-import { loadCommittedHistory } from "../history.js";
+import { loadCommittedHistory, resolveTerminalCause } from "../history.js";
+import { GovernanceWriteError } from "../errors.js";
 import { buildAudit } from "../audit.js";
 import { buildExplain } from "../explain.js";
 import { CHECK_CONTRACT_ITEMS_UNVERIFIED } from "../verification-gate.js";
@@ -43,7 +44,10 @@ import { FileLoopStore } from "../loop-store.js";
 import type { LoopStore, VaultEntry } from "../loop-store.js";
 import {
   MAX_MID_CHECKPOINTS_PER_TRANSACTION,
+  rootBranchId,
 } from "../round-transaction.js";
+import { buildCancelledEvent } from "../governance-events.js";
+import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { findCheckpointRef } from "../recovery.js";
 import {
   buildCheckpointRef,
@@ -351,6 +355,9 @@ export class SessionManager implements SessionRegistry {
     if (this.hasCommittedRounds(loopId)) {
       throw new LoopExistsError(loopId, "rounds");
     }
+    if (loadCommittedHistory(this.loopStore, loopId).governance.terminal) {
+      throw new LoopExistsError(loopId, "stopped");
+    }
 
     // v3.9.4: normalize initial criteria before any runtime object is created.
     // A structural defect throws StartCriteriaError (mapped to
@@ -576,15 +583,50 @@ export class SessionManager implements SessionRegistry {
       }
       session.leaseToken = claimed.token;
     }
+    const history = loadCommittedHistory(this.loopStore, session.loopId);
+    if (!history.governance.valid) {
+      throw new GovernanceWriteError(
+        "governance_write_failed",
+        `Cannot stop: governance projection is incomplete (${history.governance.invalidReason ?? "unsupported state"}).`,
+      );
+    }
+    const existing = resolveTerminalCause(history);
+    let stopReason: import("../protocol.js").StopReason = MANUAL_STOP_REASON;
+    if (!existing) {
+      const snapshot = session.roundSnapshot;
+      const written = this.loopStore.appendGovernanceEvent({
+        schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+        loopId: session.loopId,
+        event: buildCancelledEvent({
+          loopId: session.loopId,
+          branchId: snapshot?.branchId ?? rootBranchId(session.loopId),
+          round: snapshot?.round ?? session.currentRound,
+          attempt: snapshot?.attempt ?? 1,
+          transactionId: snapshot?.transactionId ?? null,
+          sessionId: session.sessionId,
+        }),
+      }, session.leaseToken ? { fence: session.leaseToken } : {});
+      const terminal = written.status === "conflict"
+        ? written.existing
+        : written.event;
+      if (written.status !== "appended" && terminal) {
+        // Another terminal decision won the race; report its cause.
+        stopReason = terminal.kind === "enforcement_terminated"
+          ? terminal.stopReason
+          : MANUAL_STOP_REASON;
+      }
+    } else {
+      stopReason = existing.reason;
+    }
     session.status = "stopped";
     this.lifecycle.save(session);
-    void this.lifecycle.notifyTerminal(session, MANUAL_STOP_REASON);
+    void this.lifecycle.notifyTerminal(session, stopReason);
     this.sessions.delete(sessionId);
     this.sessionQueues.delete(sessionId);
     logEvent("session_end", {
       sessionId,
       loopId: session.loopId,
-      stopReason: MANUAL_STOP_REASON,
+      stopReason,
       roundsCompleted: session.currentRound,
     });
     return true;
@@ -625,6 +667,15 @@ export class SessionManager implements SessionRegistry {
   ): Promise<AdvanceResult | null> {
     // v4.0.5: validate invocation input before any state is read or saved.
     const normalizedInputs = normalizeInvocationInputs(inputs);
+    // A committed terminal event is a fact even when the session save that
+    // followed it failed. Report it before touching the lease.
+    const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
+    if (terminalHistory.governance.terminal) {
+      return this.lifecycle.stoppedLoopResult(
+        loopId,
+        terminalHistory.governance.terminal.round,
+      );
+    }
     const persistedEntry = this.findSessionEntry(loopId);
     if (!persistedEntry) return null;
     const persistedLineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
@@ -695,11 +746,18 @@ export class SessionManager implements SessionRegistry {
     inputs?: ResumeInputs,
   ): Promise<AdvanceResult | null> {
     const normalizedInputs = normalizeInvocationInputs(inputs);
+    const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
+    if (terminalHistory.governance.terminal) {
+      return this.lifecycle.stoppedLoopResult(
+        loopId,
+        terminalHistory.governance.terminal.round,
+      );
+    }
     const persistedEntry = this.findSessionEntry(loopId);
     if (!persistedEntry) return null;
 
     const lineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
-    const status = (lineage.status as string) ?? "running";
+    const status = (lineage.status as string) ?? "paused";
     if (status !== "paused") return null;
     const claimed = this.claimSessionEntry(loopId);
     if (!claimed) return this.leaseConflictResult(loopId, persistedEntry);
@@ -1129,13 +1187,16 @@ export class SessionManager implements SessionRegistry {
    *  history; the committed view supplies every field. */
   getStoppedLoopSummary(loopId: string): AdvanceResult | null {
     validateLoopId(loopId);
+    const history = loadCommittedHistory(this.loopStore, loopId);
+    const cause = resolveTerminalCause(history);
     const entry = this.findSessionEntry(loopId);
-    if (!entry) return null;
-    const lineage = (entry.loop_lineage ?? {}) as Record<string, unknown>;
-    if (lineage.status !== "stopped") return null;
+    const lineage = (entry?.loop_lineage ?? {}) as Record<string, unknown>;
+    if (!cause && (!entry || lineage.status !== "stopped")) return null;
     const currentRound = typeof lineage.current_round === "number"
       ? lineage.current_round
-      : 1;
+      : cause?.source === "governance"
+        ? cause.event.round
+        : 1;
     return this.lifecycle.stoppedLoopResult(loopId, currentRound);
   }
 
@@ -1451,6 +1512,20 @@ export class SessionManager implements SessionRegistry {
         if (error instanceof SessionLeaseConflictError) {
           return this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId));
         }
+        if (error instanceof GovernanceWriteError) {
+          const handle = makeSubmissionHandle(current);
+          return {
+            sessionId: current.sessionId,
+            round: current.currentRound,
+            ...(handle ? { submissionHandle: handle } : {}),
+            prompt: null,
+            stopDetail: error.message,
+            submissionError: {
+              code: error.code,
+              details: { reason_code: error.code, detail: error.message },
+            },
+          };
+        }
         throw error;
       }
     });
@@ -1634,6 +1709,20 @@ export class SessionManager implements SessionRegistry {
       } catch (error) {
         if (error instanceof SessionLeaseConflictError) {
           return this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId));
+        }
+        if (error instanceof GovernanceWriteError) {
+          const handle = makeSubmissionHandle(current);
+          return {
+            sessionId: current.sessionId,
+            round: current.currentRound,
+            ...(handle ? { submissionHandle: handle } : {}),
+            prompt: null,
+            stopDetail: error.message,
+            submissionError: {
+              code: error.code,
+              details: { reason_code: error.code, detail: error.message },
+            },
+          };
         }
         throw error;
       }

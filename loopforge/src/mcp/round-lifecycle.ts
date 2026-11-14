@@ -83,8 +83,10 @@ import { getPolicy } from "../policy.js";
 import { checkRoundSequence } from "../loop-store.js";
 import { branchRounds } from "../committed-round.js";
 import {
+  governanceRejectionAtOrAfterAttempt,
   historyWindow,
   loadCommittedHistory,
+  resolveTerminalCause,
   type CommittedHistory,
 } from "../history.js";
 import { deriveSubmissionGuidance } from "../submission-guidance.js";
@@ -109,7 +111,7 @@ import { deriveFindingId } from "../token-utils.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { isRecord, normalizeText } from "../token-utils.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
-import { CompileFailureError, LegacyHistoryError } from "../errors.js";
+import { CompileFailureError, GovernanceWriteError, LegacyHistoryError } from "../errors.js";
 import { renderResultFacts, type ResultFacts } from "../result-facts.js";
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -429,7 +431,12 @@ export interface AdvanceResult {
       | "restore_pending"
       /** v4.0.4: another live process owns the session lease; this is a
        *  session error, not a loop terminal reason. */
-      | "lease_conflict";
+      | "lease_conflict"
+      /** v4.0.9: the committed governance projection cannot be read safely. */
+      | "projection_incomplete"
+      | "governance_write_failed"
+      | "governance_attempt_already_decided"
+      | "loop_already_terminal";
     details: Record<string, unknown>;
   };
   /** v3.9.4: a prompt-projection code defect. This is NOT a submission
@@ -571,6 +578,61 @@ export class RoundLifecycle {
       this.store,
       this.checkpointStoreFor?.(loopId),
     );
+  }
+
+  /** The ONE runtime governance writer. The event store owns idempotency and
+   *  terminal exclusivity; this method only supplies the session fence. */
+  private appendGovernance(
+    session: McpSession,
+    event: import("../protocol.js").GovernanceEvent,
+  ): GovernanceAppendResult {
+    return this.store.appendGovernanceEvent({
+      schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+      loopId: session.loopId,
+      event,
+    }, session.leaseToken ? { fence: session.leaseToken } : {});
+  }
+
+  private governanceFindingIds(flags: ReadonlyArray<VerificationFlag>): string[] {
+    return flags.map((flag) => deriveFindingId({
+      check: flag.check,
+      field: flag.field,
+      ...(flag.ref !== undefined ? { ref: flag.ref } : {}),
+    }));
+  }
+
+  /** Refresh the in-memory compile cache from the committed projection. The
+   *  session document never persists these counters; history is the source. */
+  private syncGovernanceCache(
+    session: McpSession,
+    history: ReturnType<typeof loadCommittedHistory>,
+  ): void {
+    session.consecutiveRejections = history.governance.rejection.consecutive;
+    session.lastRejectionCheck = history.governance.rejection.checkId ?? "";
+  }
+
+  /** Read-only governance gate for resume/unpause. An unsupported document or
+   *  a self-contradictory event log must never be resumed silently. */
+  private governanceGuard(session: McpSession): AdvanceResult | null {
+    const history = loadCommittedHistory(this.store, session.loopId);
+    this.syncGovernanceCache(session, history);
+    if (history.governance.valid) return null;
+    return {
+      sessionId: session.sessionId,
+      round: session.currentRound,
+      prompt: null,
+      sessionStatus: "stalled",
+      stopDetail:
+        "The governance projection is incomplete; resume is blocked. " +
+        (history.governance.invalidReason ?? "unsupported governance state."),
+      submissionError: {
+        code: "projection_incomplete",
+        details: {
+          reason_code: "governance_projection_incomplete",
+          detail: history.governance.invalidReason ?? "unsupported governance state",
+        },
+      },
+    };
   }
 
   /** v3.9.1: the submission-guidance projection for a session's held round.
@@ -756,9 +818,8 @@ export class RoundLifecycle {
           max_rounds: session.maxRounds,
           status: session.status,
           created_at: session.createdAt,
-          // v1.13: Enforcement gate state
-          consecutive_rejections: session.consecutiveRejections,
-          last_rejection_check: session.lastRejectionCheck,
+          // v4.0.9: the enforcement streak is derived from committed
+          // governance events; it is never persisted on the session document.
           // v3.8.3: the in-flight entrypoint trust baseline. Read back
           // leniently (parseFingerprintMap) so a corrupt or absent value
           // degrades to "no absolute arm" instead of costing the round.
@@ -861,19 +922,11 @@ export class RoundLifecycle {
       currentRound, maxRounds,
       status: status as McpSession["status"],
       createdAt: (lineage.created_at as number) ?? Date.now(),
-      // v3.9.9: a retired check's persisted counter is not a current problem.
-      ...(() => {
-        const check = typeof lineage.last_rejection_check === "string"
-          ? lineage.last_rejection_check
-          : "";
-        if (check === "round_scope_drift") {
-          return { consecutiveRejections: 0, lastRejectionCheck: "" };
-        }
-        return {
-          consecutiveRejections: (lineage.consecutive_rejections as number) ?? 0,
-          lastRejectionCheck: check,
-        };
-      })(),
+      // v4.0.9: the rejection streak is a projection of committed governance
+      // events. The session only holds a transient compile cache; it starts
+      // empty and is refreshed from history before any prompt is compiled.
+      consecutiveRejections: 0,
+      lastRejectionCheck: "",
       // v4.0.3: an absent baseline stays absent. `{}` must not masquerade as
       // a trusted baseline (there is nothing to compare, and re-capturing it
       // from a modified workspace would launder the change).
@@ -890,38 +943,6 @@ export class RoundLifecycle {
   /** Apply a prepared round to the session, persist, and build the result.
    *  Shared by reconcileCommittedRound, resume, and unpause — the three
    *  compile-then-persist tails were previously copy-pasted. */
-  /** Apply a processed round's counters to the session.
-   *
-   *  v3.8.1: per-rule rejection tracking — same-check rejections accumulate,
-   *  and a DIFFERENT rejection reason resets the counter to 1, so an agent
-   *  that fixes what it was told to fix is not punished by an unrelated
-   *  earlier rejection. This rule ran as two byte-identical copies (the live
-   *  advance path and the crash replay); one rule, one implementation, so the
-   *  two paths cannot drift.
-   *
-   *  `newConsecutiveRejections` comes from the enforcement gate and already
-   *  counts the round; it is only honoured when the check is unchanged. */
-  private applyRoundCounters(session: McpSession, pr: RoundProcessResult): void {
-    // v3.9.9: scope drift is no longer an enforcement row. A session restored
-    // from an older runtime may still carry that check's rejection streak;
-    // draining it here keeps the deleted check from reaching the
-    // max_rejections catch-all as unresolved persistence.
-    if (session.lastRejectionCheck === "round_scope_drift") {
-      session.lastRejectionCheck = "";
-      session.consecutiveRejections = 0;
-    }
-    if (pr.action === "reject" && pr.rejectionCheck) {
-      session.consecutiveRejections =
-        pr.rejectionCheck === session.lastRejectionCheck
-          ? pr.newConsecutiveRejections
-          : 1;
-      session.lastRejectionCheck = pr.rejectionCheck;
-    } else {
-      session.consecutiveRejections = pr.newConsecutiveRejections;
-      if (pr.action !== "reject") session.lastRejectionCheck = "";
-    }
-  }
-
   /** v3.8.3: capture the trusted entrypoint baseline for the round about to be
    *  prepared.
    *
@@ -1184,7 +1205,10 @@ export class RoundLifecycle {
 
     const pr = recovered.result;
     session.roundSnapshot = recovered.snapshot;
-    this.applyRoundCounters(session, pr);
+    this.syncGovernanceCache(
+      session,
+      loadCommittedHistory(this.store, session.loopId),
+    );
 
     if (pr.action === "stop" || pr.action === "terminate") {
       // v3.8.3: a replayed termination carries the gate's own reason for the
@@ -1666,6 +1690,32 @@ export class RoundLifecycle {
     session: McpSession,
     inputs?: ResumeInputs,
   ): Promise<AdvanceResult> {
+    const governance = this.governanceGuard(session);
+    if (governance) return governance;
+    const resumeHistory = loadCommittedHistory(this.store, session.loopId);
+    const held = session.roundSnapshot;
+    const activeBranch = resumeHistory.branch.branchId || rootBranchId(session.loopId);
+    const decided = held
+      ? governanceRejectionAtOrAfterAttempt(
+          resumeHistory, held.branchId, held.round, held.attempt)
+      : governanceRejectionAtOrAfterAttempt(
+          resumeHistory, activeBranch, session.currentRound, 1);
+    if (decided && held?.retryContext?.rejectedAttempt !== decided.attempt) {
+      return this.stalledAfterCommit(
+        session.sessionId,
+        session,
+        false,
+        `Attempt ${decided.round}.${decided.attempt} has a committed rejection (${decided.checkId}), ` +
+        "but its retry snapshot is missing. Resume is blocked (governance_recovery_incomplete).",
+        {
+          code: "projection_incomplete",
+          details: {
+            reason_code: "governance_recovery_incomplete",
+            event_id: decided.eventId,
+          },
+        },
+      );
+    }
     const pendingRecovery = await this.completePendingRecovery(session, inputs);
     if (pendingRecovery) return pendingRecovery;
 
@@ -1720,6 +1770,32 @@ export class RoundLifecycle {
     session: McpSession,
     inputs?: ResumeInputs,
   ): Promise<AdvanceResult> {
+    const governance = this.governanceGuard(session);
+    if (governance) return governance;
+    const resumeHistory = loadCommittedHistory(this.store, session.loopId);
+    const held = session.roundSnapshot;
+    const activeBranch = resumeHistory.branch.branchId || rootBranchId(session.loopId);
+    const decided = held
+      ? governanceRejectionAtOrAfterAttempt(
+          resumeHistory, held.branchId, held.round, held.attempt)
+      : governanceRejectionAtOrAfterAttempt(
+          resumeHistory, activeBranch, session.currentRound, 1);
+    if (decided && held?.retryContext?.rejectedAttempt !== decided.attempt) {
+      return this.stalledAfterCommit(
+        session.sessionId,
+        session,
+        false,
+        `Attempt ${decided.round}.${decided.attempt} has a committed rejection (${decided.checkId}), ` +
+        "but its retry snapshot is missing. Resume is blocked (governance_recovery_incomplete).",
+        {
+          code: "projection_incomplete",
+          details: {
+            reason_code: "governance_recovery_incomplete",
+            event_id: decided.eventId,
+          },
+        },
+      );
+    }
     const pendingRecovery = await this.completePendingRecovery(session, inputs);
     if (pendingRecovery) return pendingRecovery;
 
@@ -1859,8 +1935,77 @@ export class RoundLifecycle {
     const actualEvidence = completed.actualEvidence;
     session.roundSnapshot = outcome.snapshot;
     const pr = outcome.result;
+    const findingIds = this.governanceFindingIds(pr.verificationFlags);
 
-    this.applyRoundCounters(session, pr);
+    if (pr.action === "reject") {
+      const checkId = (pr.rejectionCheck ?? "").trim();
+      if (!checkId) {
+        throw new GovernanceWriteError(
+          "governance_write_failed",
+          "An enforcement rejection must name its check before it can be committed.",
+        );
+      }
+      const written = this.appendGovernance(session, buildEnforcementRejectedEvent({
+        loopId: session.loopId,
+        branchId: outcome.snapshot.branchId,
+        round: outcome.snapshot.round,
+        attempt: outcome.snapshot.attempt,
+        transactionId: outcome.snapshot.transactionId,
+        checkId,
+        reason: pr.enforcementReason ?? "enforcement rejection",
+        notice: pr.rejectionPrompt ?? "",
+        findingIds,
+      }));
+      if (written.status === "conflict") {
+        throw new GovernanceWriteError(
+          "governance_attempt_already_decided",
+          `Attempt ${outcome.snapshot.round}.${outcome.snapshot.attempt} already has a different rejection decision.`,
+        );
+      }
+      const event = written.event;
+      if (event.kind === "enforcement_rejected") {
+        session.consecutiveRejections =
+          event.checkId === session.lastRejectionCheck
+            ? session.consecutiveRejections + 1
+            : 1;
+        session.lastRejectionCheck = event.checkId;
+      }
+    } else if (pr.action === "terminate") {
+      const written = this.appendGovernance(session, buildEnforcementTerminatedEvent({
+        loopId: session.loopId,
+        branchId: outcome.snapshot.branchId,
+        round: outcome.snapshot.round,
+        attempt: outcome.snapshot.attempt,
+        transactionId: outcome.snapshot.transactionId,
+        checkId: pr.rejectionCheck ?? null,
+        stopReason: pr.stopReason ?? "enforcement_terminated",
+        reason: pr.enforcementReason ?? "enforcement termination",
+        findingIds,
+      }));
+      const terminal = written.status === "conflict"
+        ? written.existing
+        : written.event;
+      if (!terminal) {
+        throw new GovernanceWriteError(
+          "loop_already_terminal",
+          "The loop already has a terminal decision that cannot be read.",
+        );
+      }
+      if (terminal.kind === "enforcement_terminated") {
+        pr.stopReason = terminal.stopReason;
+        pr.enforcementReason = terminal.reason;
+      } else if (terminal.kind === "cancelled") {
+        pr.stopReason = "cancelled";
+        pr.enforcementReason = terminal.reason;
+      }
+      session.consecutiveRejections = 0;
+      session.lastRejectionCheck = "";
+    } else {
+      // A committed round resets the same-check rejection streak. History is
+      // still the authority; this only refreshes the in-memory compile cache.
+      session.consecutiveRejections = 0;
+      session.lastRejectionCheck = "";
+    }
 
     return {
       pr,
@@ -2319,18 +2464,32 @@ export class RoundLifecycle {
    *  the session status and says so instead of inventing a reason. */
   stoppedLoopResult(loopId: string, currentRound: number): AdvanceResult {
     const history = loadCommittedHistory(this.store, loopId);
+    const cause = resolveTerminalCause(history);
+    if (cause?.source === "governance") {
+      const legacy = history.legacyRounds.length > 0
+        ? `\n\nLegacy rounds are read-only: ${history.legacyRounds.map((round) => round.round).join(", ")}.`
+        : "";
+      return {
+        sessionId: "",
+        round: currentRound,
+        prompt: null,
+        stopReason: cause.reason,
+        sessionStatus: "stopped",
+        stopDetail:
+          `Loop is stopped by committed governance decision (${cause.event.kind}).\n` +
+          `- cause: ${cause.reason}\n` +
+          `- event: ${cause.event.eventId} (sequence ${cause.event.eventSequence})\n` +
+          `- round: ${cause.event.round}.${cause.event.attempt}` +
+          legacy,
+      };
+    }
     if (history.legacyRounds.length > 0) {
       throw new LegacyHistoryError(
         loopId,
         history.legacyRounds.map((round) => round.round),
       );
     }
-    const terminal = [...history.rounds].reverse().find(
-      (view) => view.result?.stopReason !== undefined &&
-        view.result?.stopReason !== null,
-    );
-    const reason = terminal?.result?.stopReason;
-    if (!terminal || !reason) {
+    if (cause?.source !== "committed_round") {
       return {
         sessionId: "",
         round: currentRound,
@@ -2341,6 +2500,8 @@ export class RoundLifecycle {
           "loop (it may have been cancelled before a stop round committed).",
       };
     }
+    const terminal = cause.view;
+    const reason = cause.reason;
     return {
       sessionId: "",
       round: currentRound,
@@ -2699,6 +2860,25 @@ export class RoundLifecycle {
     // v4.0.1: this is the ONE pre-commit history read of the advance path; the
     // before facts and the evaluation coordinator share it.
     const history = loadCommittedHistory(this.store, session.loopId);
+    this.syncGovernanceCache(session, history);
+    if (!history.governance.valid) {
+      return {
+        sessionId,
+        round: session.currentRound,
+        prompt: null,
+        sessionStatus: "stalled",
+        stopDetail:
+          "The governance projection is incomplete; advancing is blocked. " +
+          (history.governance.invalidReason ?? "unsupported governance state."),
+        submissionError: {
+          code: "projection_incomplete",
+          details: {
+            reason_code: "governance_projection_incomplete",
+            detail: history.governance.invalidReason ?? "unsupported governance state",
+          },
+        },
+      };
+    }
     const pending = history.pendingDirective;
     if (pending?.recovery &&
         (session.roundSnapshot?.restore?.directiveTransactionId !==
@@ -2717,6 +2897,36 @@ export class RoundLifecycle {
             redo_round: pending.recovery.target.redo_round,
             detail:
               "A pending restore must be completed by loopforge_resume before work can be submitted.",
+          },
+        },
+      };
+    }
+    // A committed rejection is a decision, not a hint. If the held attempt
+    // already has one and the session has not moved to its retry, resubmitting
+    // the old handle must be refused. A crash between the event and the retry
+    // snapshot lands in resume's governance_recovery_incomplete state.
+    const held = session.roundSnapshot;
+    const activeBranch = history.branch.branchId || rootBranchId(session.loopId);
+    const decided = held
+      ? governanceRejectionAtOrAfterAttempt(
+          history, held.branchId, held.round, held.attempt)
+      : governanceRejectionAtOrAfterAttempt(
+          history, activeBranch, session.currentRound, 1);
+    if (decided && held?.retryContext?.rejectedAttempt !== decided.attempt) {
+      const handle = makeSubmissionHandle(session);
+      return {
+        sessionId,
+        round: session.currentRound,
+        ...(handle ? { submissionHandle: handle } : {}),
+        prompt: null,
+        stopDetail:
+          `Attempt ${decided.round}.${decided.attempt} already has a committed rejection (${decided.checkId}). ` +
+          "Call loopforge_resume to recover the retry state.",
+        submissionError: {
+          code: "governance_attempt_already_decided",
+          details: {
+            reason_code: "governance_attempt_already_decided",
+            event_id: decided.eventId,
           },
         },
       };

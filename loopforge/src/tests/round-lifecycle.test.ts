@@ -157,8 +157,10 @@ describe("RoundLifecycle — reconstructSession", async () => {
     assert.equal(session.loopId, "loop-a");
     assert.equal(session.currentRound, 3);
     assert.equal(session.status, "running");
-    assert.equal(session.consecutiveRejections, 1);
-    assert.equal(session.lastRejectionCheck, "R4");
+    // v4.0.9: the persisted counters are no longer authoritative; the
+    // projection is refreshed from committed governance events on resume.
+    assert.equal(session.consecutiveRejections, 0);
+    assert.equal(session.lastRejectionCheck, "");
     // Evidence baseline comes from the persisted snapshot
     assert.deepEqual(session.roundSnapshot?.beforeEvidence, snapshot.beforeEvidence);
     assert.equal(session.roundSnapshot?.roundId, snapshot.roundId);

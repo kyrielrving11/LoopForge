@@ -20,7 +20,7 @@
 import { emptyCommittedHistory, historyWindow, loadCommittedHistory, } from "./history.js";
 import { CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE, verifySelfEvaluation, } from "./verification-gate.js";
 import { checkpointForRoundBoundary, deriveRecoveryDirective, validateCheckpointManifest, } from "./recovery.js";
-import { driftedEntrypoints } from "./evidence-provider.js";
+import { deriveInterRoundDrift, driftedEntrypoints } from "./evidence-provider.js";
 import { declaresBlocked, effectiveOutcome, effectiveSuccess, } from "./round-outcome.js";
 import { deriveRoundProgress, } from "./progress.js";
 import { enforceRound, buildRejectionPrompt, findSafeRestorePoint, } from "./enforcement-gate.js";
@@ -152,9 +152,17 @@ export class RoundCoordinator {
         // v3.9.6: the previous evaluation is the last committed branch round,
         // never a session copy.
         const committedRounds = historyWindow(history, currentRound);
-        const previousCommitted = committedRounds.length > 0
-            ? committedRounds[committedRounds.length - 1].evaluation
+        const previousCommittedView = committedRounds.length > 0
+            ? committedRounds[committedRounds.length - 1]
             : null;
+        const previousCommitted = previousCommittedView?.evaluation ?? null;
+        const interRoundDrift = deriveInterRoundDrift({
+            previousRound: previousCommittedView?.round ?? null,
+            previousAfter: previousCommittedView?.afterEvidence ?? null,
+            currentBefore: input.beforeEvidence ?? null,
+            restore: input.restore !== undefined,
+            gitConfigured: (getPolicy().evidence.providers ?? []).includes("git"),
+        });
         // ── 2. Verification gate ────────────────────────────────────────────
         // v3.9.7: the old post-backtrack restore checks/R9 are gone. LoopForge
         // verifies the restore before issuing the redo prompt; a redo submission
@@ -217,6 +225,7 @@ export class RoundCoordinator {
             contractStatuses: activeContractStatuses,
             verificationConfigured,
             filesReconciliation,
+            interRoundDrift,
         });
         const evaluationResult = (result) => ({
             ...result,

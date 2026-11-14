@@ -81,6 +81,7 @@ export function fixtureEvidencePosture(
     commands: [],
     contract: null,
     findings: [],
+    interRoundDrift: { status: "not_applicable", reason: "first_round" },
     omitted: { providers: 0, commands: 0, contractItems: 0, findings: 0 },
     ...overrides,
   };
@@ -88,7 +89,10 @@ export function fixtureEvidencePosture(
 
 /** The rollback posture: no evaluation, no evidence, no claims. */
 export function fixtureRollbackEvidencePosture(round: number): EvidencePosture {
-  return fixtureEvidencePosture(round, { kind: "rollback" });
+  return fixtureEvidencePosture(round, {
+    kind: "rollback",
+    interRoundDrift: { status: "not_applicable", reason: "rollback" },
+  });
 }
 
 /** v4.0.6 fixture: a continuing round with an after-capable command must

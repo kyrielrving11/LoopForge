@@ -22,6 +22,7 @@ import { type CommittedHistory } from "./history.js";
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { CheckpointRef, ContractSupersede, EvidencePosture, RoundOutcome, SelfEvaluation, StopReason, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { ContractItemStatusView } from "./contract-items.js";
 /** Input to a single round processing step. */
 export interface RoundProcessInput {
@@ -43,6 +44,8 @@ export interface RoundProcessInput {
     evidenceDeltas?: ObservationDelta[];
     /** Full round-start observations for post-backtrack restore validation. */
     beforeEvidence?: MachineObservation[];
+    /** Present when this round is a verified recovery redo. */
+    restore?: RoundTransactionSnapshot["restore"];
     /** The current in-flight transaction's automatic before-image (machine
      *  backtrack target mapping only; never a cognitive input). */
     beforeCheckpoint?: CheckpointRef;

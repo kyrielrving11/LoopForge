@@ -139,8 +139,11 @@ export declare class EvidenceCollector {
     static fromProviderNames(providerNames: string[]): EvidenceCollector;
     /** Build built-ins and explicitly configured command providers. */
     static fromPolicy(): EvidenceCollector;
-    /** Capture all providers concurrently with per-provider timeout isolation. */
+    /** Capture all providers with a phase barrier: before = Git boundary first,
+     *  then commands/custom; after = commands/custom first, then Git. The
+     *  returned array still follows provider declaration order. */
     collectAsync(options?: EvidenceCollectOptions): Promise<MachineObservation[]>;
+    private captureProvider;
 }
 /** v3.8.3: The round-start state of every enabled after-capable command's
  *  entrypoint files — the TRUSTED baseline the tamper check compares against.
@@ -175,6 +178,19 @@ export interface EntrypointDrift {
  *  entrypoint is invisible to it, and a baseline re-derived from the current
  *  tree would launder the change. This comparison does not read git at all. */
 export declare function driftedEntrypoints(trust: Record<string, string> | undefined, workspace?: string): EntrypointDrift[];
+/** v4.0.9: the info-only inter-round workspace drift fact.
+ *
+ *  It compares the previous committed round's after Git boundary with this
+ *  round's before Git boundary. It never feeds a gate, contract closure or
+ *  success; an unobservable side stays `unknown`, never an empty change set. */
+export declare const INTER_ROUND_DRIFT_CAP = 50;
+export declare function deriveInterRoundDrift(input: {
+    previousRound: number | null;
+    previousAfter: ReadonlyArray<MachineObservation> | null | undefined;
+    currentBefore: ReadonlyArray<MachineObservation> | null | undefined;
+    restore: boolean;
+    gitConfigured: boolean;
+}): import("./protocol.js").InterRoundDrift;
 /** The workspace files a command's execution depends on, resolved
  *  statically: the script it names on its own command line, plus package.json
  *  when a package manager is what runs it. Exported for the pure-function

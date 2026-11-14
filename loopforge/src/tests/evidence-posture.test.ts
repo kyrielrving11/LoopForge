@@ -184,6 +184,7 @@ function input(overrides: Partial<EvidencePostureInput> = {}): EvidencePostureIn
     contractStatuses: EMPTY_STATUSES,
     verificationConfigured: false,
     filesReconciliation: null,
+    interRoundDrift: { status: "not_applicable", reason: "first_round" },
     ...overrides,
   };
 }

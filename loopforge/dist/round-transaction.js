@@ -419,6 +419,34 @@ export function isEvidencePosture(value) {
             (finding.ref !== undefined && typeof finding.ref !== "string"))
             return false;
     }
+    const drift = value.interRoundDrift;
+    if (!isRecord(drift))
+        return false;
+    if (drift.status === "observed") {
+        if (!isNonNegativeInteger(drift.changedFileCount) ||
+            !stringArray(drift.changedFiles) ||
+            drift.changedFiles.length > 50 ||
+            (drift.previousRound !== null &&
+                !isNonNegativeInteger(drift.previousRound)))
+            return false;
+    }
+    else if (drift.status === "unknown") {
+        if (!["previous_after_missing", "current_before_missing", "boundary_unknown"]
+            .includes(String(drift.reason)))
+            return false;
+    }
+    else if (drift.status === "not_applicable") {
+        if (!["first_round", "recovery_baseline", "rollback", "git_not_observed"]
+            .includes(String(drift.reason)))
+            return false;
+    }
+    else {
+        return false;
+    }
+    if (value.kind === "rollback" &&
+        (drift.status !== "not_applicable" || drift.reason !== "rollback")) {
+        return false;
+    }
     const omitted = value.omitted;
     if (!isRecord(omitted) ||
         !isNonNegativeInteger(omitted.providers) ||
@@ -938,6 +966,7 @@ export class RoundTransactionCoordinator {
             lastRejectionCheck: input.lastRejectionCheck,
             evidenceDeltas: roundDeltas,
             beforeEvidence: snapshot.beforeEvidence,
+            ...(snapshot.restore ? { restore: snapshot.restore } : {}),
             entrypointTrust: input.entrypointTrust,
             // v3.9.4: the SAME manifest the receipt reads.
             submittedFields: input.submittedFields ?? snapshot.submittedFields,

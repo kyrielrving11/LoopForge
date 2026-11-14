@@ -292,69 +292,79 @@ export class EvidenceCollector {
         }
         return new EvidenceCollector(providers);
     }
-    /** Capture all providers concurrently with per-provider timeout isolation. */
+    /** Capture all providers with a phase barrier: before = Git boundary first,
+     *  then commands/custom; after = commands/custom first, then Git. The
+     *  returned array still follows provider declaration order. */
     async collectAsync(options = {}) {
         const timeoutMs = options.timeoutMs ?? getPolicy().evidence.timeout_ms;
         const phase = options.phase ?? "after";
-        const captures = this.providers.map(async (provider) => {
-            const startedAt = Date.now();
-            const controller = new AbortController();
-            let timer;
-            let timedOut = false;
-            try {
-                const capture = Promise.resolve(provider.capture({
-                    signal: controller.signal,
-                    timeoutMs,
-                    ...(options.loopId !== undefined ? { loopId: options.loopId } : {}),
-                    phase,
-                    ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
-                    ...(options.materializer
-                        ? { materializer: options.materializer }
-                        : {}),
-                    ...(options.boundarySink
-                        ? { boundarySink: options.boundarySink }
-                        : {}),
-                    ...(options.maxPaths !== undefined
-                        ? { maxPaths: options.maxPaths }
-                        : {}),
-                }));
-                const observation = timeoutMs > 0
-                    ? await Promise.race([
-                        capture,
-                        new Promise((resolveRace) => {
-                            timer = setTimeout(() => {
-                                timedOut = true;
-                                controller.abort(new Error(`Evidence provider timed out after ${timeoutMs}ms`));
-                                resolveRace(null);
-                            }, timeoutMs);
-                        }),
-                    ])
-                    : await capture;
-                if (timedOut) {
-                    policyMetrics.recordEvidence(provider.name, "timeout", Date.now() - startedAt, options.loopId);
-                    logEvent("evidence_provider_timeout", { provider: provider.name, timeoutMs });
-                    return syntheticObservation(provider.name, provider.kind, phase, startedAt, "timeout", `provider exceeded ${timeoutMs}ms`);
-                }
-                if (!observation) {
-                    policyMetrics.recordEvidence(provider.name, "unavailable", Date.now() - startedAt, options.loopId);
-                    const unavailable = syntheticObservation(provider.name, provider.kind, phase, startedAt, "unavailable", "provider reported no observation");
-                    return unavailable;
-                }
-                const normalized = observation;
-                policyMetrics.recordEvidence(provider.name, normalized.status === "timeout" ? "timeout" : "available", Date.now() - startedAt, options.loopId, normalized.status);
-                return normalized;
+        const indices = this.providers.map((_, index) => index);
+        const git = indices.filter((index) => this.providers[index].kind === "git");
+        const other = indices.filter((index) => this.providers[index].kind !== "git");
+        const groups = phase === "before" ? [git, other] : [other, git];
+        const results = new Array(this.providers.length);
+        for (const group of groups) {
+            await Promise.all(group.map(async (index) => {
+                results[index] = await this.captureProvider(this.providers[index], options, phase, timeoutMs);
+            }));
+        }
+        return results.map((observation, index) => observation ?? syntheticObservation(this.providers[index].name, this.providers[index].kind, phase, Date.now(), "unavailable", "provider reported no observation"));
+    }
+    async captureProvider(provider, options, phase, timeoutMs) {
+        const startedAt = Date.now();
+        const controller = new AbortController();
+        let timer;
+        let timedOut = false;
+        try {
+            const capture = Promise.resolve(provider.capture({
+                signal: controller.signal,
+                timeoutMs,
+                ...(options.loopId !== undefined ? { loopId: options.loopId } : {}),
+                phase,
+                ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+                ...(options.materializer
+                    ? { materializer: options.materializer }
+                    : {}),
+                ...(options.boundarySink
+                    ? { boundarySink: options.boundarySink }
+                    : {}),
+                ...(options.maxPaths !== undefined
+                    ? { maxPaths: options.maxPaths }
+                    : {}),
+            }));
+            const observation = timeoutMs > 0
+                ? await Promise.race([
+                    capture,
+                    new Promise((resolveRace) => {
+                        timer = setTimeout(() => {
+                            timedOut = true;
+                            controller.abort(new Error(`Evidence provider timed out after ${timeoutMs}ms`));
+                            resolveRace(null);
+                        }, timeoutMs);
+                    }),
+                ])
+                : await capture;
+            if (timedOut) {
+                policyMetrics.recordEvidence(provider.name, "timeout", Date.now() - startedAt, options.loopId);
+                logEvent("evidence_provider_timeout", { provider: provider.name, timeoutMs });
+                return syntheticObservation(provider.name, provider.kind, phase, startedAt, "timeout", `provider exceeded ${timeoutMs}ms`);
             }
-            catch (error) {
-                policyMetrics.recordEvidence(provider.name, "failure", Date.now() - startedAt, options.loopId);
-                logEvent("evidence_provider_error", { provider: provider.name, error: String(error) });
-                return syntheticObservation(provider.name, provider.kind, phase, startedAt, "error", String(error));
+            if (!observation) {
+                policyMetrics.recordEvidence(provider.name, "unavailable", Date.now() - startedAt, options.loopId);
+                return syntheticObservation(provider.name, provider.kind, phase, startedAt, "unavailable", "provider reported no observation");
             }
-            finally {
-                if (timer)
-                    clearTimeout(timer);
-            }
-        });
-        return await Promise.all(captures);
+            policyMetrics.recordEvidence(provider.name, observation.status === "timeout" ? "timeout" : "available", Date.now() - startedAt, options.loopId, observation.status);
+            return observation;
+        }
+        catch (error) {
+            policyMetrics.recordEvidence(provider.name, "failure", Date.now() - startedAt, options.loopId);
+            logEvent("evidence_provider_error", { provider: provider.name, error: String(error) });
+            return syntheticObservation(provider.name, provider.kind, phase, startedAt, "error", String(error));
+        }
+        finally {
+            if (timer)
+                clearTimeout(timer);
+        }
     }
 }
 function commandCwd(configured) {
@@ -486,6 +496,71 @@ export function driftedEntrypoints(trust, workspace = process.cwd()) {
         }
     }
     return drifted.sort((a, b) => a.file.localeCompare(b.file));
+}
+/** v4.0.9: the info-only inter-round workspace drift fact.
+ *
+ *  It compares the previous committed round's after Git boundary with this
+ *  round's before Git boundary. It never feeds a gate, contract closure or
+ *  success; an unobservable side stays `unknown`, never an empty change set. */
+export const INTER_ROUND_DRIFT_CAP = 50;
+function gitFingerprints(observations) {
+    if (!observations)
+        return null;
+    const byProvider = new Map();
+    for (const observation of observations) {
+        if (observation.kind !== "git")
+            continue;
+        if (observation.status !== "observed")
+            return null;
+        const fingerprints = observation.data.fingerprints;
+        if (!isRecord(fingerprints))
+            return null;
+        const values = {};
+        for (const [path, fingerprint] of Object.entries(fingerprints)) {
+            if (typeof fingerprint !== "string")
+                return null;
+            values[path] = fingerprint;
+        }
+        byProvider.set(observation.providerId, values);
+    }
+    return byProvider.size > 0 ? byProvider : null;
+}
+export function deriveInterRoundDrift(input) {
+    if (input.restore) {
+        return { status: "not_applicable", reason: "recovery_baseline" };
+    }
+    if (input.previousRound === null) {
+        return { status: "not_applicable", reason: "first_round" };
+    }
+    const previous = gitFingerprints(input.previousAfter);
+    const current = gitFingerprints(input.currentBefore);
+    if (previous === null && current === null) {
+        return input.gitConfigured
+            ? { status: "unknown", reason: "previous_after_missing" }
+            : { status: "not_applicable", reason: "git_not_observed" };
+    }
+    if (previous === null)
+        return { status: "unknown", reason: "previous_after_missing" };
+    if (current === null)
+        return { status: "unknown", reason: "current_before_missing" };
+    const changed = new Set();
+    for (const providerId of new Set([...previous.keys(), ...current.keys()])) {
+        const before = previous.get(providerId);
+        const after = current.get(providerId);
+        if (!before || !after)
+            return { status: "unknown", reason: "boundary_unknown" };
+        for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
+            if (before[path] !== after[path])
+                changed.add(path);
+        }
+    }
+    const changedFiles = [...changed].sort();
+    return {
+        status: "observed",
+        previousRound: input.previousRound,
+        changedFiles: changedFiles.slice(0, INTER_ROUND_DRIFT_CAP),
+        changedFileCount: changedFiles.length,
+    };
 }
 /** The workspace files a command's execution depends on, resolved
  *  statically: the script it names on its own command line, plus package.json

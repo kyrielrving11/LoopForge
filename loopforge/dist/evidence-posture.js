@@ -84,6 +84,7 @@ export function rollbackEvidencePosture(round) {
         commands: [],
         contract: null,
         findings: [],
+        interRoundDrift: { status: "not_applicable", reason: "rollback" },
         omitted: {
             providers: 0,
             commands: 0,
@@ -270,6 +271,7 @@ export function deriveEvidencePosture(input) {
         commands: cappedCommands.items,
         contract: contract.contract,
         findings: cappedFindings.items,
+        interRoundDrift: input.interRoundDrift,
         omitted: {
             providers: cappedProviders.omitted,
             commands: cappedCommands.omitted,

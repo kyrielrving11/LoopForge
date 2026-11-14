@@ -3802,6 +3802,9 @@
             ]
           }
         },
+        "interRoundDrift": {
+          "$ref": "#/$defs/InterRoundDrift"
+        },
         "omitted": {
           "type": "object",
           "properties": {
@@ -3836,9 +3839,125 @@
         "providers",
         "commands",
         "findings",
+        "interRoundDrift",
         "omitted"
       ],
       "description": "v4.0.3: a compact, capped projection of one round's machine evidence.\r\n\r\nIt deliberately carries no stdout/stderr, no file fingerprints and no full\r\ncommand output: full observations stay in the committed transaction and are\r\nread through `explain`/`replay`. Array caps are code constants (never\r\npolicy); `omitted` records how many entries the cap hid, while `status` is\r\ncomputed from the COMPLETE data before any cap is applied."
+    },
+    "InterRoundDrift": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "observed"
+              ]
+            },
+            "previousRound": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "changedFiles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "changedFileCount": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "status",
+            "changedFiles",
+            "changedFileCount"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "unknown"
+              ]
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "previous_after_missing"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "current_before_missing"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "boundary_unknown"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_applicable"
+              ]
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "first_round"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "recovery_baseline"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "rollback"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "git_not_observed"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "reason"
+          ]
+        }
+      ]
     },
     "ProgressState": {
       "type": "string",

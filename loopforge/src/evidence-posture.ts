@@ -30,6 +30,7 @@
 import type {
   EvidencePosture,
   FilesReconciliation,
+  InterRoundDrift,
   MachineObservation,
   ObservationStatus,
   SelfEvaluation,
@@ -106,6 +107,7 @@ export function rollbackEvidencePosture(round: number): EvidencePosture {
     commands: [],
     contract: null,
     findings: [],
+    interRoundDrift: { status: "not_applicable", reason: "rollback" },
     omitted: {
       providers: 0,
       commands: 0,
@@ -134,6 +136,8 @@ export interface EvidencePostureInput {
     FilesReconciliation,
     "status" | "reported" | "observed"
   > | null;
+  /** v4.0.9: the previous after-boundary vs this round's before-boundary. */
+  interRoundDrift: InterRoundDrift;
 }
 
 function providerEntries(
@@ -349,6 +353,7 @@ export function deriveEvidencePosture(
     commands: cappedCommands.items,
     contract: contract.contract,
     findings: cappedFindings.items,
+    interRoundDrift: input.interRoundDrift,
     omitted: {
       providers: cappedProviders.omitted,
       commands: cappedCommands.omitted,

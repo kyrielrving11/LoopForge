@@ -2,7 +2,7 @@
 /** Unified LoopForge command line. */
 
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -17,6 +17,7 @@ import type { LoopPolicy } from "./policy.js";
 import { deriveEvidenceCapability, isProviderRegistered } from "./evidence-provider.js";
 import { buildExplain, renderExplain } from "./explain.js";
 import { buildCommittedHistory } from "./history.js";
+import { resolveCommandLaunch } from "./command-launch.js";
 import { McpServer } from "./mcp/server.js";
 import { VERSION } from "./version.js";
 
@@ -232,17 +233,28 @@ function doctor(json: boolean): number {
       if (!(Number.isFinite(command.max_output_chars) && command.max_output_chars > 0)) {
         throw new Error("max_output_chars must be a positive number");
       }
-      // Static executable resolution: consult PATH/PATHEXT without executing
-      // anything. A bare name that resolves nowhere is a configuration bug the
-      // agent would otherwise discover only when the command runs.
-      if (!command.executable.includes("/") && !command.executable.includes("\\")) {
-        const pathEntries = (process.env.PATH ?? "").split(delimiter);
-        const extensions = process.platform === "win32"
-          ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";")
-          : [""];
-        const resolved = pathEntries.some((dir) =>
-          extensions.some((ext) => existsSync(join(dir, `${command.executable}${ext}`))));
-        if (!resolved) throw new Error(`executable "${command.executable}" is not on PATH`);
+      // Static launch resolution, never execution. On Windows a package
+      // manager resolves to a .cmd shim that shell:false cannot launch; report
+      // it here instead of letting the round discover an error observation.
+      const launch = resolveCommandLaunch(command.executable, {
+        cwd: process.cwd(),
+        env: process.env,
+        platform: process.platform,
+      });
+      if (!launch.launchable) {
+        if (launch.reason === "not_found") {
+          throw new Error(`executable "${command.executable}" is not on PATH`);
+        }
+        if (launch.reason === "windows_batch_requires_shell") {
+          throw new Error(
+            `executable "${command.executable}" resolves to ${launch.resolvedPath}, ` +
+            "a Windows batch shim that shell:false cannot launch; configure a " +
+            "directly spawnable executable (for example node plus a script)",
+          );
+        }
+        throw new Error(
+          `executable "${command.executable}" resolves to ${launch.resolvedPath} but is not executable`,
+        );
       }
       if (command.cwd) {
         const cwd = ensureInsideWorkspace(command.cwd);

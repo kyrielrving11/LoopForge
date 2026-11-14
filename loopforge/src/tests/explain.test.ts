@@ -325,6 +325,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
             pendingCount: 0,
           },
           findings: [],
+          interRoundDrift: { status: "not_applicable", reason: "first_round" },
           omitted: { providers: 0, commands: 0, contractItems: 0, findings: 0 },
         },
       }),

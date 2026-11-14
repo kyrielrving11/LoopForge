@@ -48,7 +48,8 @@ import {
   deriveRecoveryDirective,
   validateCheckpointManifest,
 } from "./recovery.js";
-import { driftedEntrypoints } from "./evidence-provider.js";
+import { deriveInterRoundDrift, driftedEntrypoints } from "./evidence-provider.js";
+import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import {
   declaresBlocked,
   effectiveOutcome,
@@ -95,6 +96,8 @@ export interface RoundProcessInput {
   evidenceDeltas?: ObservationDelta[];
   /** Full round-start observations for post-backtrack restore validation. */
   beforeEvidence?: MachineObservation[];
+  /** Present when this round is a verified recovery redo. */
+  restore?: RoundTransactionSnapshot["restore"];
   /** The current in-flight transaction's automatic before-image (machine
    *  backtrack target mapping only; never a cognitive input). */
   beforeCheckpoint?: CheckpointRef;
@@ -307,9 +310,17 @@ export class RoundCoordinator {
     // v3.9.6: the previous evaluation is the last committed branch round,
     // never a session copy.
     const committedRounds = historyWindow(history, currentRound);
-    const previousCommitted = committedRounds.length > 0
-      ? committedRounds[committedRounds.length - 1]!.evaluation
+    const previousCommittedView = committedRounds.length > 0
+      ? committedRounds[committedRounds.length - 1]!
       : null;
+    const previousCommitted = previousCommittedView?.evaluation ?? null;
+    const interRoundDrift = deriveInterRoundDrift({
+      previousRound: previousCommittedView?.round ?? null,
+      previousAfter: previousCommittedView?.afterEvidence ?? null,
+      currentBefore: input.beforeEvidence ?? null,
+      restore: input.restore !== undefined,
+      gitConfigured: (getPolicy().evidence.providers ?? []).includes("git"),
+    });
     // ── 2. Verification gate ────────────────────────────────────────────
     // v3.9.7: the old post-backtrack restore checks/R9 are gone. LoopForge
     // verifies the restore before issuing the redo prompt; a redo submission
@@ -388,6 +399,7 @@ export class RoundCoordinator {
       contractStatuses: activeContractStatuses,
       verificationConfigured,
       filesReconciliation,
+      interRoundDrift,
     });
     const evaluationResult = (
       result: Omit<RoundProcessResult, "evidencePosture" | "agentOutcome">,

@@ -1468,6 +1468,9 @@ export interface EvidencePosture {
         severity: "info" | "warn" | "error";
         ref?: string;
     }>;
+    /** v4.0.9: info-only inter-round workspace drift. It never feeds a gate,
+     *  contract closure or success. */
+    interRoundDrift: InterRoundDrift;
     /** Entries hidden by the code caps. `status`/counts are computed from the
      *  complete data, never from this capped projection. */
     omitted: {
@@ -1477,6 +1480,19 @@ export interface EvidencePosture {
         findings: number;
     };
 }
+/** v4.0.9: three-state inter-round workspace drift fact. */
+export type InterRoundDrift = {
+    status: "observed";
+    previousRound: number | null;
+    changedFiles: string[];
+    changedFileCount: number;
+} | {
+    status: "unknown";
+    reason: "previous_after_missing" | "current_before_missing" | "boundary_unknown";
+} | {
+    status: "not_applicable";
+    reason: "first_round" | "recovery_baseline" | "rollback" | "git_not_observed";
+};
 /** v3.8: Machine observation status. A configured provider always produces an
  *  observation — the failure modes are recorded, not filtered away.
  *

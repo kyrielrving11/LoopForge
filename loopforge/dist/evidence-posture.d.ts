@@ -26,7 +26,7 @@
  *  `unknown` never degrades to `verified` or to an empty result. `status` is
  *  computed from the COMPLETE data, before any display cap is applied.
  */
-import type { EvidencePosture, FilesReconciliation, MachineObservation, SelfEvaluation, VerificationFlag } from "./protocol.js";
+import type { EvidencePosture, FilesReconciliation, InterRoundDrift, MachineObservation, SelfEvaluation, VerificationFlag } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { ActiveContractView } from "./round-contract.js";
 import type { ContractItemStatusView } from "./contract-items.js";
@@ -61,6 +61,8 @@ export interface EvidencePostureInput {
     /** Policy fact at commit time: at least one enabled, after-capable command. */
     verificationConfigured: boolean;
     filesReconciliation: Pick<FilesReconciliation, "status" | "reported" | "observed"> | null;
+    /** v4.0.9: the previous after-boundary vs this round's before-boundary. */
+    interRoundDrift: InterRoundDrift;
 }
 /** Derive the ONE evidence posture of a round.
  *

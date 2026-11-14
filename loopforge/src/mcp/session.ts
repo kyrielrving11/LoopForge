@@ -29,7 +29,11 @@ import type {
   SubmissionHandle,
   SubmissionReceipt,
 } from "../protocol.js";
-import { loadCommittedHistory, resolveTerminalCause } from "../history.js";
+import {
+  governanceRejectionAtOrAfterAttempt,
+  loadCommittedHistory,
+  resolveTerminalCause,
+} from "../history.js";
 import { GovernanceWriteError } from "../errors.js";
 import { buildAudit } from "../audit.js";
 import { buildExplain } from "../explain.js";
@@ -264,6 +268,28 @@ export class SessionManager implements SessionRegistry {
         session.leaseToken = undefined;
       }
     }
+  }
+
+  private governanceInvalidResult(
+    loopId: string,
+    history: ReturnType<typeof loadCommittedHistory>,
+  ): AdvanceResult {
+    const round = history.rounds.at(-1)?.round ?? 1;
+    const detail = history.governance.invalidReason ?? "unsupported governance state";
+    return {
+      sessionId: "",
+      round,
+      prompt: null,
+      sessionStatus: "stalled",
+      stopDetail: `The governance projection is incomplete: ${detail}.`,
+      submissionError: {
+        code: "projection_incomplete",
+        details: {
+          reason_code: "governance_projection_incomplete",
+          detail,
+        },
+      },
+    };
   }
 
   private leaseConflictResult(
@@ -501,7 +527,19 @@ export class SessionManager implements SessionRegistry {
   /** v4.0.0: the current held handle, derived on demand. A read-only
    *  projection; never persisted. */
   getSubmissionHandle(sessionId: string): SubmissionHandle | null {
-    return makeSubmissionHandle(this.sessions.get(sessionId));
+    const session = this.sessions.get(sessionId);
+    const handle = makeSubmissionHandle(session);
+    if (!session || !handle) return handle;
+    const held = session.roundSnapshot;
+    if (!held) return handle;
+    const history = loadCommittedHistory(this.loopStore, session.loopId);
+    if (!history.governance.valid) return null;
+    const decided = governanceRejectionAtOrAfterAttempt(
+      history, held.branchId, held.round, held.attempt);
+    if (decided && held.retryContext?.rejectedAttempt !== decided.attempt) {
+      return null;
+    }
+    return handle;
   }
 
   /** v3.9.1: the most recent committed round's receipt for a loop, rebuilt
@@ -676,6 +714,9 @@ export class SessionManager implements SessionRegistry {
         terminalHistory.governance.terminal.round,
       );
     }
+    if (!terminalHistory.governance.valid) {
+      return this.governanceInvalidResult(loopId, terminalHistory);
+    }
     const persistedEntry = this.findSessionEntry(loopId);
     if (!persistedEntry) return null;
     const persistedLineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
@@ -752,6 +793,9 @@ export class SessionManager implements SessionRegistry {
         loopId,
         terminalHistory.governance.terminal.round,
       );
+    }
+    if (!terminalHistory.governance.valid) {
+      return this.governanceInvalidResult(loopId, terminalHistory);
     }
     const persistedEntry = this.findSessionEntry(loopId);
     if (!persistedEntry) return null;

@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { LoopForgeEngine } from "../engine.js";
 import { canonicalizeGateAction, deriveGate, preflightStructuredGate, } from "../cognitive-governance.js";
 import { makeGateDecision, makeLoopObjective } from "../protocol.js";
-import { loadCommittedHistory, resolveTerminalCause } from "../history.js";
+import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { GovernanceWriteError } from "../errors.js";
 import { buildAudit } from "../audit.js";
 import { buildExplain } from "../explain.js";
@@ -162,6 +162,24 @@ export class SessionManager {
                 session.leaseToken = undefined;
             }
         }
+    }
+    governanceInvalidResult(loopId, history) {
+        const round = history.rounds.at(-1)?.round ?? 1;
+        const detail = history.governance.invalidReason ?? "unsupported governance state";
+        return {
+            sessionId: "",
+            round,
+            prompt: null,
+            sessionStatus: "stalled",
+            stopDetail: `The governance projection is incomplete: ${detail}.`,
+            submissionError: {
+                code: "projection_incomplete",
+                details: {
+                    reason_code: "governance_projection_incomplete",
+                    detail,
+                },
+            },
+        };
     }
     leaseConflictResult(loopId, entry) {
         const lineage = (entry?.loop_lineage ?? {});
@@ -367,7 +385,21 @@ export class SessionManager {
     /** v4.0.0: the current held handle, derived on demand. A read-only
      *  projection; never persisted. */
     getSubmissionHandle(sessionId) {
-        return makeSubmissionHandle(this.sessions.get(sessionId));
+        const session = this.sessions.get(sessionId);
+        const handle = makeSubmissionHandle(session);
+        if (!session || !handle)
+            return handle;
+        const held = session.roundSnapshot;
+        if (!held)
+            return handle;
+        const history = loadCommittedHistory(this.loopStore, session.loopId);
+        if (!history.governance.valid)
+            return null;
+        const decided = governanceRejectionAtOrAfterAttempt(history, held.branchId, held.round, held.attempt);
+        if (decided && held.retryContext?.rejectedAttempt !== decided.attempt) {
+            return null;
+        }
+        return handle;
     }
     /** v3.9.1: the most recent committed round's receipt for a loop, rebuilt
      *  from committed history. Rejected/terminated attempts are not history;
@@ -531,6 +563,9 @@ export class SessionManager {
         if (terminalHistory.governance.terminal) {
             return this.lifecycle.stoppedLoopResult(loopId, terminalHistory.governance.terminal.round);
         }
+        if (!terminalHistory.governance.valid) {
+            return this.governanceInvalidResult(loopId, terminalHistory);
+        }
         const persistedEntry = this.findSessionEntry(loopId);
         if (!persistedEntry)
             return null;
@@ -599,6 +634,9 @@ export class SessionManager {
         const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
         if (terminalHistory.governance.terminal) {
             return this.lifecycle.stoppedLoopResult(loopId, terminalHistory.governance.terminal.round);
+        }
+        if (!terminalHistory.governance.valid) {
+            return this.governanceInvalidResult(loopId, terminalHistory);
         }
         const persistedEntry = this.findSessionEntry(loopId);
         if (!persistedEntry)

@@ -52,6 +52,7 @@ export declare class SessionManager implements SessionRegistry {
     private claimSessionEntry;
     private renewSessionLease;
     private renewOwnedLeases;
+    private governanceInvalidResult;
     private leaseConflictResult;
     private withSessionQueue;
     create(input: StartInput): Promise<AdvanceResult>;

@@ -165,6 +165,20 @@ describe("MCP schema ↔ protocol schema sync", () => {
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 1);
   });
 
+  it("v4.0.9: machine backtrack is absent from the protocol schema", () => {
+    const text = readFileSync(
+      resolve(process.cwd(), "..", "loopforge-protocol.json"),
+      "utf-8",
+    );
+    assert.ok(!text.includes('"backtrack"'),
+      "no runtime action or type may carry a machine backtrack");
+    assert.ok(!text.includes('"backtracked"'),
+      "the disposition is recovery, not backtracked");
+    const defs = schema.$defs as SchemaNode;
+    assert.ok(defs.GovernanceEventKind, "governance events are published");
+    assert.ok(defs.InterRoundDrift, "the three-state drift fact is published");
+  });
+
   it("requires the context boundary and keeps the Working Memory projection optional", () => {
     const defs = schema.$defs as SchemaNode;
     const artifact = defs.PromptArtifact as SchemaNode;

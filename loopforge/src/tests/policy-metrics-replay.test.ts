@@ -15,6 +15,7 @@ import {
   committedBacktrackRound,
   fixtureBeforeCheckpointError,
   fixtureEvidencePosture,
+  historyOf,
 } from "./_helpers.js";
 
 function committedFeedback(
@@ -36,7 +37,6 @@ function committedFeedback(
     agentSuccessClaim: false,
     agentOutcome: "failed",
     gateContradicted: false,
-    newConsecutiveRejections: 0,
     shouldPushSuccessTrajectory: false,
     ...result,
     evidencePosture: result.evidencePosture ?? fixtureEvidencePosture(round),
@@ -107,7 +107,7 @@ describe("derivePolicyMetrics", () => {
       committedFeedback(2, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [{ severity: "warn", check: "evidence_integrity" }] }, "l1"),
       committedFeedback(3, { action: "stop", stopReason: "completed", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }, "l1"),
     ];
-    const metrics = derivePolicyMetrics("metrics-loop", entries);
+    const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.committedRounds, 3);
     assert.equal(metrics.agentClaimedSuccessRounds, 2);
     assert.equal(metrics.stoppedRounds, 1);
@@ -147,7 +147,7 @@ describe("derivePolicyMetrics", () => {
         }],
       }),
     ];
-    const metrics = derivePolicyMetrics("metrics-loop", entries);
+    const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.attemptedFieldUsage.discovered_constraints, 1);
     assert.equal(metrics.attemptedFieldUsage["execution_report.files_changed"], 1);
     assert.equal(metrics.attemptedFieldUsage.worker_results, 1);
@@ -183,7 +183,7 @@ describe("derivePolicyMetrics", () => {
         detail: "expected a boolean; normalized to false",
       }]),
     ];
-    const metrics = derivePolicyMetrics("metrics-loop", entries);
+    const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.attemptedFieldUsage.subtask_boundary, 1);
     assert.equal(metrics.retainedFieldUsage.subtask_boundary, undefined);
     assert.equal(metrics.fieldAccountingRounds, 1);
@@ -196,7 +196,7 @@ describe("derivePolicyMetrics", () => {
       committedFeedback(1, { action: "continue", verificationFlags: [] }),
       { ...committedFeedback(1, { action: "continue", verificationFlags: [] }), task_id: "loop:other-loop:r1:feedback", loop_id: "other-loop" },
     ];
-    const metrics = derivePolicyMetrics("metrics-loop", entries);
+    const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.committedRounds, 1);
   });
 });
@@ -205,15 +205,14 @@ describe("mergePolicyMetrics", () => {
   afterEach(() => resetPolicyMetrics());
 
   it("keeps vault-derived round counts and overlays live-only fields", () => {
-    const derived = derivePolicyMetrics("metrics-loop", [
+    const derived = derivePolicyMetrics("metrics-loop", historyOf([
       committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }),
-    ]);
+    ]));
     policyMetrics.recordRound("metrics-loop", {
       action: "continue",
       verificationFlags: [],
       agentSuccessClaim: true, agentOutcome: "success",
       gateContradicted: false,
-      newConsecutiveRejections: 0,
       shouldPushSuccessTrajectory: true,
     } as never);
     const live = policyMetrics.snapshot("metrics-loop");
@@ -228,24 +227,23 @@ describe("mergePolicyMetrics", () => {
   it("excludes rolled-back rounds from committed statistics", () => {
     const entries = [
       committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }, "l1"),
-      committedBacktrackRound(2, "metrics-loop", 1),
+      committedBacktrackRound(2, "metrics-loop", 1, { task: "Metrics task" }),
     ];
-    const metrics = derivePolicyMetrics("metrics-loop", entries);
+    const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.committedRounds, 1);
     assert.equal(metrics.agentClaimedSuccessRounds, 1);
     assert.equal(metrics.levels.l1, 1);
   });
 
   it("does not promote live-only decisions into committed metrics", () => {
-    const derived = derivePolicyMetrics("metrics-loop", [
+    const derived = derivePolicyMetrics("metrics-loop", historyOf([
       committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }),
-    ]);
+    ]));
     policyMetrics.recordRound("metrics-loop", {
       action: "reject",
       verificationFlags: [],
       agentSuccessClaim: false, agentOutcome: "failed",
       gateContradicted: false,
-      newConsecutiveRejections: 1,
       shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound("metrics-loop", {
@@ -253,7 +251,6 @@ describe("mergePolicyMetrics", () => {
       verificationFlags: [],
       agentSuccessClaim: false, agentOutcome: "failed",
       gateContradicted: false,
-      newConsecutiveRejections: 2,
       shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound("metrics-loop", {
@@ -261,7 +258,6 @@ describe("mergePolicyMetrics", () => {
       verificationFlags: [],
       agentSuccessClaim: false, agentOutcome: "failed",
       gateContradicted: false,
-      newConsecutiveRejections: 3,
       shouldPushSuccessTrajectory: false,
     } as never);
     const live = policyMetrics.snapshot("metrics-loop");
@@ -283,7 +279,7 @@ describe("live collector — commit semantics (v3.3.1)", () => {
     resetPolicyMetrics();
     const decision = (action: string): never => ({
       action, verificationFlags: [], agentSuccessClaim: false, agentOutcome: "failed", gateContradicted: false,
-      newConsecutiveRejections: 1, shouldPushSuccessTrajectory: false,
+      shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound("metrics-live-bucket", decision("terminate"));
     policyMetrics.recordRound("metrics-live-bucket", decision("recovery"));
@@ -356,7 +352,7 @@ describe("v3.9.2 — files reconciliation metrics", () => {
         [git("after", ["a.ts"], { "a.ts": "m:1" })],
       ),
     ];
-    const metrics = derivePolicyMetrics("metrics-loop", entries);
+    const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.filesChangedRounds, 1);
     assert.equal(metrics.filesChangedTotal, 1);
     assert.equal(metrics.filesReconciliation.match, 1);

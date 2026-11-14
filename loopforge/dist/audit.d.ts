@@ -12,10 +12,9 @@
  *  posture, while `verdict` is the verification view over structure + posture.
  */
 import type { LoopStore } from "./loop-store.js";
-import type { VaultEntry } from "./loop-store.js";
 import type { ContractItemStatus, EvidencePosture, EvidencePostureStatus, FilesReconciliation, SubmissionDiagnostic } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
-import { buildCommittedHistory } from "./history.js";
+import type { CommittedHistory } from "./history.js";
 export interface AuditRound {
     round: number;
     /** v4.0.3: Agent claim; never a machine verdict. */
@@ -165,18 +164,20 @@ export interface AuditResult {
     governance: {
         valid: boolean;
         invalidReason: string | null;
-        terminal: ReturnType<typeof buildCommittedHistory>["governance"]["terminal"];
-        rejection: ReturnType<typeof buildCommittedHistory>["governance"]["rejection"];
-        events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
-        unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+        terminal: CommittedHistory["governance"]["terminal"];
+        rejection: CommittedHistory["governance"]["rejection"];
+        events: CommittedHistory["governanceEvents"];
+        unavailable: CommittedHistory["governanceUnavailable"];
     };
     /** v3.8: rounds whose persisted transaction carries a legacy schema
      *  version. They are NOT part of history (the version break is hard) — this
      *  list makes the loss visible instead of letting the loop look complete. */
     legacyRounds: number[];
 }
-/** Build the audit from committed vault entries. Pure, read-only.
+/** Build the audit from the ONE committed-history window. Pure, read-only.
+ *  The caller supplies the same `CommittedHistory` compile reads; audit never
+ *  decodes a second copy.
  *  @param store Optional LoopStore — when provided, sequence integrity is
  *  checked and provenanceAvailable becomes true. */
-export declare function buildAudit(loopId: string, entries: VaultEntry[], store?: LoopStore): AuditResult;
+export declare function buildAudit(loopId: string, history: CommittedHistory, store?: LoopStore): AuditResult;
 //# sourceMappingURL=audit.d.ts.map

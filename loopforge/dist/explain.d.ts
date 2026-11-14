@@ -10,8 +10,7 @@
  * read surfaces the prompt intentionally points at.
  */
 import type { EvidencePosture, PromptContextMode, PromptContextReason, RoundOutcome, StopReason, SubmissionReceipt } from "./protocol.js";
-import type { VaultEntry } from "./loop-store.js";
-import { buildCommittedHistory } from "./history.js";
+import type { CommittedHistory } from "./history.js";
 export interface ExplainObservation {
     providerId: string;
     kind: string;
@@ -206,17 +205,15 @@ export interface ExplainResult {
      *  instead of showing a silently empty timeline. */
     legacyRounds: number;
     /** v4.0.9: committed loop-level decisions from the same history window. */
-    governance: ReturnType<typeof buildCommittedHistory>["governance"] & {
-        events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
-        unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+    governance: CommittedHistory["governance"] & {
+        events: CommittedHistory["governanceEvents"];
+        unavailable: CommittedHistory["governanceUnavailable"];
     };
 }
-/** Build the explain view. Pure and read-only.
- *
- *  `legacyRounds` is the loader's explicit legacy count
- *  (`loadCommittedHistory(...).legacyRounds.length`); it is passed through so
- *  Explain never re-scans for it and never migrates it. */
-export declare function buildExplain(loopId: string, entries: VaultEntry[], round?: number, legacyRounds?: number): ExplainResult;
+/** Build the explain view from the ONE committed-history window. Pure and
+ *  read-only. Legacy rounds and governance facts come from the same loader, so
+ *  Explain never re-scans or migrates them. */
+export declare function buildExplain(loopId: string, history: CommittedHistory, round?: number): ExplainResult;
 /** Human-readable rendering of the explain view (CLI default).
  *
  *  v4.0.4: every round renders the three fact blocks (Agent report,

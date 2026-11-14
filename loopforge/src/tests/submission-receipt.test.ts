@@ -70,7 +70,6 @@ function result(overrides: Partial<RoundProcessResult> = {}): RoundProcessResult
         pendingCount: 0,
       },
     }),
-    newConsecutiveRejections: 0,
     shouldPushSuccessTrajectory: true,
     ...overrides,
   } as RoundProcessResult;

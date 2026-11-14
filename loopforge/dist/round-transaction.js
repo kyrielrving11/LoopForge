@@ -1128,7 +1128,6 @@ export class RoundTransactionCoordinator {
             agentOutcome: null,
             gateContradicted: false,
             evidencePosture: rollbackEvidencePosture(snapshot.round),
-            newConsecutiveRejections: 0,
             shouldPushSuccessTrajectory: false,
         };
         if (!committedSnapshot.operatorAcceptance) {

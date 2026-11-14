@@ -9,7 +9,6 @@
  * with truncation metadata, so replay/explain are the complete-observation
  * read surfaces the prompt intentionally points at.
  */
-import { readOnlyRollbacks, readOnlyRounds, } from "./committed-round.js";
 import { gitRoundFacts } from "./git-facts.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import { renderResultFacts } from "./result-facts.js";
@@ -17,7 +16,6 @@ import { formatContextBoundaryLabel } from "./round-guidance.js";
 import { committedRoundFacts, deriveActiveRoundContract, deriveRoundContractView, } from "./round-contract.js";
 import { getPolicy } from "./policy.js";
 import { deriveOpenQuestionId } from "./open-question.js";
-import { buildCommittedHistory } from "./history.js";
 /** v4.0.2: display caps for report facts. Committed originals stay in the
  *  transaction; explain is a bounded read-only view. */
 function clip(text, maxChars) {
@@ -45,20 +43,12 @@ function observationView(observation) {
         data: { ...observation.data },
     };
 }
-/** Build the explain view. Pure and read-only.
- *
- *  `legacyRounds` is the loader's explicit legacy count
- *  (`loadCommittedHistory(...).legacyRounds.length`); it is passed through so
- *  Explain never re-scans for it and never migrates it. */
-export function buildExplain(loopId, entries, round, legacyRounds = 0) {
-    // v4.0.3: the public function must not mix another loop's records even when
-    // a caller passes a multi-loop entry list.
-    const all = readOnlyRounds(entries).filter((view) => view.loopId === loopId);
-    const rollbacks = readOnlyRollbacks(entries)
-        .filter((view) => view.loopId === loopId);
-    const loopEntries = entries.filter((entry) => entry.loop_id === loopId ||
-        String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
-    const history = buildCommittedHistory(loopEntries);
+/** Build the explain view from the ONE committed-history window. Pure and
+ *  read-only. Legacy rounds and governance facts come from the same loader, so
+ *  Explain never re-scans or migrates them. */
+export function buildExplain(loopId, history, round) {
+    const all = history.rounds;
+    const rollbacks = history.directives;
     const commands = getPolicy().evidence.commands ?? [];
     const active = deriveActiveRoundContract(all, commands);
     const selected = round === undefined
@@ -257,7 +247,7 @@ export function buildExplain(loopId, entries, round, legacyRounds = 0) {
     return {
         loopId,
         rounds,
-        legacyRounds,
+        legacyRounds: history.legacyRounds.length,
         governance: {
             ...history.governance,
             events: history.governanceEvents,

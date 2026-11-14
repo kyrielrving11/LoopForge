@@ -5,6 +5,7 @@ import { buildExplain, renderExplain } from "../explain.js";
 import {
   committedBacktrackRound,
   committedFeedbackRound,
+  historyOf,
   installTestCommandProvider,
   promptArtifact,
 } from "./_helpers.js";
@@ -67,7 +68,7 @@ describe("v3.8 — explain view", () => {
   });
 
   it("reports each committed round with its report, observations, and flags", () => {
-    const result = buildExplain("explain-loop", [
+    const result = buildExplain("explain-loop", historyOf([
       entry(1, {
         beforeEvidence: [gitObservation([])],
         roundEvidence: [gitObservation(["src/a.ts"])],
@@ -75,7 +76,7 @@ describe("v3.8 — explain view", () => {
           check: "evidence_integrity", field: "files_changed", severity: "warn", detail: "mismatch",
         }],
       }),
-    ]);
+    ]));
     assert.equal(result.rounds.length, 1);
     const round = result.rounds[0];
     assert.equal(round.round, 1);
@@ -92,11 +93,11 @@ describe("v3.8 — explain view", () => {
   });
 
   it("v4.0.6: exposes the committed objective refinement as an Agent report", () => {
-    const result = buildExplain("explain-loop", [
+    const result = buildExplain("explain-loop", historyOf([
       entry(1, {
         objectiveRefinement: "Deliver the portal with migration tooling",
       }),
-    ]);
+    ]));
     assert.equal(result.rounds[0]?.report?.objective_refinement,
       "Deliver the portal with migration tooling");
     assert.ok(renderExplain(result).includes(
@@ -105,12 +106,12 @@ describe("v3.8 — explain view", () => {
   });
 
   it("marks a round without after-phase observations as evidence-incomplete", () => {
-    const result = buildExplain("explain-loop", [entry(1)]);
+    const result = buildExplain("explain-loop", historyOf([entry(1)]));
     assert.equal(result.rounds[0].evidenceIncomplete, true);
   });
 
   it("filters to a single round when asked", () => {
-    const result = buildExplain("explain-loop", [entry(1), entry(2)], 2);
+    const result = buildExplain("explain-loop", historyOf([entry(1), entry(2)]), 2);
     assert.deepEqual(result.rounds.map((round) => round.round), [2]);
   });
 
@@ -121,10 +122,10 @@ describe("v3.8 — explain view", () => {
       scope: ["src/a"],
       items: [{ description: "works", criterion_refs: [], verify_with: ["verify"] }],
     };
-    const result = buildExplain("explain-loop", [
+    const result = buildExplain("explain-loop", historyOf([
       entry(1, { contract }),
       entry(2, { contractItemClaims: [{ item_id: "rci-00000000", outcome: "met" }] }),
-    ]);
+    ]));
     const first = result.rounds[0];
     assert.ok(first.report, "the agent's own report is quoted back");
     assert.equal(first.contract, null,
@@ -140,13 +141,13 @@ describe("v3.8 — explain view", () => {
     installTestCommandProvider();
     const contract = contractFixture();
     const itemId = deriveContractItemIds(contract.items)[0];
-    const result = buildExplain("explain-loop", [
+    const result = buildExplain("explain-loop", historyOf([
       entry(1, { contract }),
       entry(2, {
         contractItemClaims: [{ item_id: itemId, outcome: "met" }],
         roundEvidence: [commandObservation()],
       }),
-    ]);
+    ]));
     const closing = result.rounds[1];
     assert.equal(closing.contract?.id, deriveContractId("explain-loop", contract));
     assert.equal(closing.contract?.declared_at_round, 1);
@@ -156,21 +157,21 @@ describe("v3.8 — explain view", () => {
 
   it("v3.8: a round that closes the contract by blocking reports a blocked closure", () => {
     installTestCommandProvider();
-    const result = buildExplain("explain-loop", [
+    const result = buildExplain("explain-loop", historyOf([
       entry(1, { contract: contractFixture() }),
       entry(2, { outcome: "blocked" }),
-    ]);
+    ]));
     assert.equal(result.rounds[1].contract?.closure, "blocked");
     assert.equal(result.rounds[1].contract?.declared_at_round, 1);
   });
 
   it("v4.0.2: reports a committed evaluation even without an execution_report", () => {
-    const result = buildExplain("explain-loop", [
+    const result = buildExplain("explain-loop", historyOf([
       entry(1, {
         noExecutionReport: true,
         outputSummary: "no execution report but a real summary",
       }),
-    ]);
+    ]));
     const round = result.rounds[0];
     assert.ok(round.report);
     assert.equal(round.report?.output_summary, "no execution report but a real summary");
@@ -178,7 +179,7 @@ describe("v3.8 — explain view", () => {
   });
 
   it("v4.0.2: exposes context, assumptions, questions and blocker", () => {
-    const result = buildExplain("explain-loop", [
+    const result = buildExplain("explain-loop", historyOf([
       entry(1, {
         promptArtifact: promptArtifact({
           roundId: "loop:explain-loop:round:1",
@@ -192,7 +193,7 @@ describe("v3.8 — explain view", () => {
         openQuestions: ["still open?"],
         blocker: "needs credentials",
       }),
-    ]);
+    ]));
     const round = result.rounds[0];
     assert.deepEqual(round.context, {
       mode: "fresh_invocation",
@@ -214,14 +215,14 @@ describe("v3.8 — explain view", () => {
       .recovery as Record<string, unknown>;
     recovery.approaches = ["tried the parser rewrite"];
     recovery.wrong_assumptions = ["the old parser was reusable"];
-    const result = buildExplain("explain-loop", [directive]);
+    const result = buildExplain("explain-loop", historyOf([directive]));
     assert.deepEqual(result.rollbacks[0]?.failedRounds, [2]);
     assert.deepEqual(result.rollbacks[0]?.approaches, ["tried the parser rewrite"]);
     assert.deepEqual(result.rollbacks[0]?.wrongAssumptions, ["the old parser was reusable"]);
   });
 
   it("renders a human-readable timeline without inventing facts", () => {
-    const text = renderExplain(buildExplain("explain-loop", [entry(1)]));
+    const text = renderExplain(buildExplain("explain-loop", historyOf([entry(1)])));
     assert.match(text, /Loop explain-loop/);
     assert.match(text, /Round 1/);
     assert.match(text, /INCOMPLETE/);
@@ -229,11 +230,11 @@ describe("v3.8 — explain view", () => {
 
   it("is pure — explaining twice yields the same view", () => {
     const entries = [entry(1)];
-    assert.deepEqual(buildExplain("explain-loop", entries), buildExplain("explain-loop", entries));
+    assert.deepEqual(buildExplain("explain-loop", historyOf(entries)), buildExplain("explain-loop", historyOf(entries)));
   });
 
   it("does not expose prompt text", () => {
-    const result = buildExplain("explain-loop", [entry(1)]);
+    const result = buildExplain("explain-loop", historyOf([entry(1)]));
     assert.ok(!JSON.stringify(result).includes("renderedPrompt"));
   });
 
@@ -256,7 +257,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
   ) => committedFeedbackRound(round, { loopId, ...opts });
 
   it("renders Agent report, LoopForge decision and Machine evidence once", () => {
-    const result = buildExplain(loopId, [
+    const result = buildExplain(loopId, historyOf([
       entryFor(1, {
         outcome: "failed",
         shouldContinue: false,
@@ -264,7 +265,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
         outputSummary: "tried and failed",
         blocker: "missing credentials",
       }),
-    ]);
+    ]));
     const round = result.rounds[0]!;
     assert.equal(round.loopStopReason, "failed");
     assert.equal(round.agentOutcome, "failed");
@@ -296,7 +297,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
       items: [{ description: "works", criterion_refs: [], verify_with: ["verify"] }],
     };
     const itemId = deriveContractItemIds(contract.items)[0]!;
-    const withPosture = buildExplain(loopId, [
+    const withPosture = buildExplain(loopId, historyOf([
       entryFor(1, { contract }),
       entryFor(2, {
         contractItemClaims: [{ item_id: itemId, outcome: "met" }],
@@ -329,7 +330,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
           omitted: { providers: 0, commands: 0, contractItems: 0, findings: 0 },
         },
       }),
-    ]);
+    ]));
     const text = renderExplain(withPosture);
     assert.ok(text.includes("Contract at commit (snapshot):"));
     assert.ok(text.includes("Contract status now (derived):"));
@@ -337,20 +338,27 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
   });
 
   it("reports legacy rounds instead of silently showing an empty timeline", () => {
-    const result = buildExplain(loopId, [], undefined, 2);
+    const legacy = [1, 2].map((round) => {
+      const record = entryFor(round);
+      const lineage = record.loop_lineage as Record<string, unknown>;
+      const transaction = lineage.round_transaction as Record<string, unknown>;
+      (transaction.snapshot as Record<string, unknown>).schemaVersion = 5;
+      return record;
+    });
+    const result = buildExplain(loopId, historyOf(legacy));
     assert.equal(result.legacyRounds, 2);
     assert.match(renderExplain(result), /2 4\.0\.3 legacy round\(s\) not decoded/);
   });
 
   it("Explain and its embedded receipt agree about the same committed facts", () => {
-    const result = buildExplain(loopId, [
+    const result = buildExplain(loopId, historyOf([
       entryFor(1, {
         outcome: "blocked",
         shouldContinue: false,
         stopReason: "blocked",
         blocker: "needs a decision",
       }),
-    ]);
+    ]));
     const round = result.rounds[0]!;
     assert.equal(round.submission.loop_stop_reason, round.loopStopReason);
     assert.equal(round.submission.agent_outcome, round.agentOutcome);

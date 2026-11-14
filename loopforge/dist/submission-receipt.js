@@ -359,7 +359,6 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         agentOutcome: view.agentOutcome,
         gateContradicted: false,
         evidencePosture: fallbackPosture,
-        newConsecutiveRejections: 0,
         shouldPushSuccessTrajectory: false,
     };
     const disposition = view.kind === "rollback"

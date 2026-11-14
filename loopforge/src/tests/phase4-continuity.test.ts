@@ -39,6 +39,7 @@ import {
   committedFeedbackRound,
   criterionClaims,
   fixtureEvidencePosture,
+  historyOf,
   installTestCommandProvider,
   advanceWithHeld,
 } from "./_helpers.js";
@@ -548,7 +549,7 @@ describe("v4.0.3 — a restore is not progress", () => {
       deriveRoundObservationDelta(before as never, after as never)[0]!.changedFiles,
       [],
     );
-    const metrics = derivePolicyMetrics(loopId, [entry]);
+    const metrics = derivePolicyMetrics(loopId, historyOf([entry]));
     assert.equal(metrics.filesChangedRounds, 0);
     assert.equal(metrics.headMoveRounds, 0);
   });

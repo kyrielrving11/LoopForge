@@ -146,8 +146,6 @@ export interface RoundProcessResult {
    *  with the accepted transaction. Rejected/terminated attempts carry a
    *  transient posture that never enters the Vault. */
   evidencePosture: EvidencePosture;
-  /** Updated consecutiveRejections count — caller must persist. */
-  newConsecutiveRejections: number;
   /** Which enforcement check fired (set when action is "reject" or "terminate").
    *  Used by callers to track per-rule rejection counters. */
   rejectionCheck?: string;
@@ -455,7 +453,6 @@ export class RoundCoordinator {
         rejectionCheck: enforceResult.check,
         agentSuccessClaim,
         gateContradicted,
-        newConsecutiveRejections: newRejections,
         shouldPushSuccessTrajectory: false,
       });
     }
@@ -480,7 +477,6 @@ export class RoundCoordinator {
         rejectionCheck: enforceResult.check,
         agentSuccessClaim,
         gateContradicted,
-        newConsecutiveRejections: 0,
         shouldPushSuccessTrajectory: false,
       });
     }
@@ -543,7 +539,6 @@ export class RoundCoordinator {
           : verificationFlags,
         agentSuccessClaim,
         gateContradicted,
-        newConsecutiveRejections: 0,
         shouldPushSuccessTrajectory: shouldPushSuccess(
           selfEval,
           gateContradicted,
@@ -565,7 +560,6 @@ export class RoundCoordinator {
         verificationFlags,
         agentSuccessClaim,
         gateContradicted,
-        newConsecutiveRejections: 0,
         shouldPushSuccessTrajectory: shouldPushSuccess(
           selfEval,
           gateContradicted,
@@ -583,7 +577,6 @@ export class RoundCoordinator {
       enforcementAction: "accept",
       agentSuccessClaim,
       gateContradicted,
-      newConsecutiveRejections: 0,
       shouldPushSuccessTrajectory: shouldPushSuccess(
         selfEval,
         gateContradicted,

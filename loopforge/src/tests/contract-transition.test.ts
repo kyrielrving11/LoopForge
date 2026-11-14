@@ -31,7 +31,7 @@ import { finalizeStopReason } from "../round-coordinator.js";
 import { buildExplain } from "../explain.js";
 import type { ExplainResult } from "../explain.js";
 import type { AuditResult } from "../audit.js";
-import { committedFeedbackRound } from "./_helpers.js";
+import { committedFeedbackRound, historyOf } from "./_helpers.js";
 
 const COMMANDS: ReadonlyArray<CommandEvidencePolicy> = [{
   name: "verify",
@@ -312,7 +312,7 @@ describe("supersedes — superseded closure", () => {
       shouldContinue: false,
     });
 
-    const explain = buildExplain("ct", [declaring, blocked]);
+    const explain = buildExplain("ct", historyOf([declaring, blocked]));
     const explained = explain.rounds.find((round) => round.round === 2);
     assert.equal(explained?.contract?.closure, "blocked");
   });

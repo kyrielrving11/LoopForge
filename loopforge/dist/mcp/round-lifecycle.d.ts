@@ -31,8 +31,8 @@ export interface McpSession {
     status: "running" | "stopped" | "stalled" | "paused";
     createdAt: number;
     consecutiveRejections: number;
-    /** Which enforcement check triggered the last rejection.
-     *  Only same-check rejections accumulate toward the max. */
+    /** Which enforcement check the cached streak names. Same cache rules as
+     *  `consecutiveRejections`; only same-check rejections accumulate. */
     lastRejectionCheck: string;
     /** v3.8.3: the trusted round-start fingerprint of every enabled command's
      *  entrypoint files, captured when the CURRENT in-flight round was prepared.

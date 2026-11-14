@@ -23,11 +23,6 @@ import {
   isRecord,
 } from "./token-utils.js";
 import {
-  legacyTransactionRounds,
-  readOnlyRollbacks,
-  readOnlyRounds,
-} from "./committed-round.js";
-import {
   committedRoundFacts,
   deriveRoundContractView,
 } from "./round-contract.js";
@@ -42,8 +37,7 @@ import type {
 } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
 import { getPolicy } from "./policy.js";
-import { buildCommittedHistory } from "./history.js";
-import { OperatorAcceptanceConflictError } from "./errors.js";
+import type { CommittedHistory } from "./history.js";
 
 export interface AuditRound {
   round: number;
@@ -174,10 +168,10 @@ export interface AuditResult {
   governance: {
     valid: boolean;
     invalidReason: string | null;
-    terminal: ReturnType<typeof buildCommittedHistory>["governance"]["terminal"];
-    rejection: ReturnType<typeof buildCommittedHistory>["governance"]["rejection"];
-    events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
-    unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+    terminal: CommittedHistory["governance"]["terminal"];
+    rejection: CommittedHistory["governance"]["rejection"];
+    events: CommittedHistory["governanceEvents"];
+    unavailable: CommittedHistory["governanceUnavailable"];
   };
   /** v3.8: rounds whose persisted transaction carries a legacy schema
    *  version. They are NOT part of history (the version break is hard) — this
@@ -202,31 +196,25 @@ function displayGateAction(entry: VaultEntry, fallback: string): string {
   return raw;
 }
 
-/** Build the audit from committed vault entries. Pure, read-only.
+/** Build the audit from the ONE committed-history window. Pure, read-only.
+ *  The caller supplies the same `CommittedHistory` compile reads; audit never
+ *  decodes a second copy.
  *  @param store Optional LoopStore — when provided, sequence integrity is
  *  checked and provenanceAvailable becomes true. */
 export function buildAudit(
   loopId: string,
-  entries: VaultEntry[],
+  history: CommittedHistory,
   store?: LoopStore,
 ): AuditResult {
-  // v4.0.3: a multi-loop entry list must not leak another loop's gates,
-  // legacy rounds or rollbacks into this audit.
-  const loopEntries = entries.filter((entry) =>
+  // A multi-loop entry list must not leak another loop's gates into this
+  // audit. A loop-scoped loader supplies an already-scoped window; this
+  // filter keeps direct callers isolated too.
+  const loopEntries = history.entries.filter((entry) =>
     entry.loop_id === loopId ||
     String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
-  // The audit is a verification view over raw entries; a conflicting operator
-  // acceptance copy is reported by the audit's own criteria accounting, not
-  // turned into a hard read failure here.
-  let history: ReturnType<typeof buildCommittedHistory> | null = null;
-  try {
-    history = buildCommittedHistory(loopEntries);
-  } catch (error) {
-    if (!(error instanceof OperatorAcceptanceConflictError)) throw error;
-  }
   const ordered = auditOrder(loopEntries);
-  const views = readOnlyRounds(entries).filter((view) => view.loopId === loopId);
-  const rollbacks = readOnlyRollbacks(entries).filter((view) => view.loopId === loopId);
+  const views = history.rounds;
+  const rollbacks = history.directives;
   const commands = getPolicy().evidence.commands ?? [];
   // The executed contract per round, through the ONE derivation explain and
   // the live coordinator also call.
@@ -501,23 +489,14 @@ export function buildAudit(
     },
     sequenceComplete,
     provenanceAvailable,
-    governance: history
-      ? {
-          valid: history.governance.valid,
-          invalidReason: history.governance.invalidReason,
-          terminal: history.governance.terminal,
-          rejection: history.governance.rejection,
-          events: history.governanceEvents,
-          unavailable: history.governanceUnavailable,
-        }
-      : {
-          valid: false,
-          invalidReason: "conflicting operator acceptance copies",
-          terminal: null,
-          rejection: { checkId: null, consecutive: 0, lastEventId: null },
-          events: [],
-          unavailable: [],
-        },
-    legacyRounds: legacyTransactionRounds(loopEntries).map((item) => item.round),
+    governance: {
+      valid: history.governance.valid,
+      invalidReason: history.governance.invalidReason,
+      terminal: history.governance.terminal,
+      rejection: history.governance.rejection,
+      events: history.governanceEvents,
+      unavailable: history.governanceUnavailable,
+    },
+    legacyRounds: history.legacyRounds.map((item) => item.round),
   };
 }

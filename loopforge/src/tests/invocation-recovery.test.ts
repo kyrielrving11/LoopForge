@@ -27,6 +27,7 @@ import {
   committedFeedbackRound,
   criterionClaims,
   fixtureEvidencePosture,
+  historyOf,
   installTestCommandProvider,
   promptArtifact, withDefaultContract } from "./_helpers.js";
 import { registerEvidenceProvider } from "../evidence-provider.js";
@@ -894,7 +895,7 @@ describe("v4.0.5 — read views and decoder", () => {
         (page.timeline[0] as Record<string, unknown>).current_user_instruction,
         "Committed host instruction",
       );
-      const explanation = buildExplain(loopId, [entry]);
+      const explanation = buildExplain(loopId, historyOf([entry]));
       assert.deepEqual(
         explanation.rounds[0].context,
         {

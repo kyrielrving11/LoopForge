@@ -14,6 +14,7 @@ import type {
   VaultEntry,
 } from "../loop-store.js";
 import { LOOP_STORE_SCHEMA_VERSION } from "../loop-store.js";
+import { buildCommittedHistory, type CommittedHistory } from "../history.js";
 import { assertLeaseFence, type LeaseToken } from "../lease.js";
 import {
   deriveGovernanceEventId,
@@ -61,6 +62,13 @@ import { POLICY_SCHEMA_VERSION } from "../policy.js";
 /** The compiler's default objective criterion when the task declares none. */
 export const DEFAULT_SUCCESS_CRITERION =
   "Task goal achieved with verifiable evidence";
+
+/** v4.0.9: adapt a raw fixture list to the ONE committed-history window the
+ *  audit, explain and metrics read surfaces now require. Tests that construct
+ *  vault entries use this instead of a second decode path. */
+export function historyOf(entries: VaultEntry[]): CommittedHistory {
+  return buildCommittedHistory(entries);
+}
 
 /** v4.0.3: a structurally valid committed posture for fixtures that only need
  *  the envelope to decode. Tests that assert posture semantics build their
@@ -574,7 +582,7 @@ export function committedBacktrackRound(
   loopId = "test-loop",
   /** Restore point; defaults to the depth-1 target `round - 1`. */
   target = round - 1,
-  opts: { branchId?: string; transactionId?: string } = {},
+  opts: { branchId?: string; transactionId?: string; task?: string } = {},
 ): VaultEntry {
   const transactionId = opts.transactionId ?? `tx-rollback-${loopId}-${round}`;
   const redoRound = target + 1;
@@ -618,7 +626,7 @@ export function committedBacktrackRound(
           beforeEvidence: [],
           afterEvidence: [],
           operatorAcceptance: {
-            task: "Test task",
+            task: opts.task ?? "Test task",
             success_criteria: [],
             hard_constraints: [],
           },
@@ -709,7 +717,6 @@ export function withTransaction(
     agentOutcome: outcome,
     gateContradicted: false,
     evidencePosture: fixtureEvidencePosture(round),
-    newConsecutiveRejections: 0,
     shouldPushSuccessTrajectory: false,
   };
   const snapshot = {
@@ -875,7 +882,6 @@ export function mergedLineageRound(
     agentOutcome: fixtureOutcome,
     gateContradicted: false,
     evidencePosture: fixtureEvidencePosture(round),
-    newConsecutiveRejections: 0,
     shouldPushSuccessTrajectory: false,
   };
   const snapshot = {

@@ -446,7 +446,6 @@ export function deriveCommittedSubmissionView(
     agentOutcome: view.agentOutcome,
     gateContradicted: false,
     evidencePosture: fallbackPosture,
-    newConsecutiveRejections: 0,
     shouldPushSuccessTrajectory: false,
   } as RoundProcessResult;
   const disposition: SubmissionReceipt["disposition"] =

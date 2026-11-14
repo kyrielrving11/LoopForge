@@ -4,8 +4,6 @@
  *  Evidence posture counts come from the persisted posture, never from a
  *  read-time re-derivation. Git file/head facts use the shared union selector.
  */
-import { readOnlyRounds } from "./committed-round.js";
-import { decodeGovernanceEntry } from "./governance-events.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
 import { deriveFilesReconciliation } from "./files-reconciliation.js";
 import { gitRoundFacts } from "./git-facts.js";
@@ -208,24 +206,23 @@ function snapshotFrom(source) {
 /** v2.12: Derive a metrics snapshot from durable vault entries. Committed
  *  round decisions, verification flags and prompt levels are replayed into the
  *  same counters the live collector maintains. */
-export function derivePolicyMetrics(loopId, entries) {
+export function derivePolicyMetrics(loopId, history) {
     const metric = empty(loopId);
     let rejectedAttempts = 0;
-    for (const entry of entries) {
-        const decoded = decodeGovernanceEntry(entry);
-        if (decoded?.status !== "ok" || decoded.event.loopId !== loopId)
+    for (const event of history.governanceEvents) {
+        if (event.loopId !== loopId)
             continue;
-        if (decoded.event.kind === "enforcement_rejected") {
+        if (event.kind === "enforcement_rejected") {
             rejectedAttempts++;
-            increment(metric.enforcementReasons, decoded.event.checkId);
+            increment(metric.enforcementReasons, event.checkId);
         }
-        else if (decoded.event.kind === "enforcement_terminated") {
+        else if (event.kind === "enforcement_terminated") {
             metric.terminatedRounds++;
-            increment(metric.enforcementReasons, decoded.event.checkId ?? decoded.event.stopReason);
+            increment(metric.enforcementReasons, event.checkId ?? event.stopReason);
         }
     }
     metric.rejectedAttempts = rejectedAttempts;
-    for (const round of readOnlyRounds(entries)) {
+    for (const round of history.rounds) {
         if (round.loopId !== loopId)
             continue;
         const result = round.result;

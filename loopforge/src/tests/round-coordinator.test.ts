@@ -112,7 +112,6 @@ describe("RoundCoordinator — happy path", () => {
     assert.equal(result.action, "continue");
     assert.equal(result.evidencePosture.status, "verified");
     assert.ok(result.shouldPushSuccessTrajectory);
-    assert.equal(result.newConsecutiveRejections, 0);
   });
 
   it("returns continue for round 1 with no previous evaluation", () => {
@@ -293,22 +292,7 @@ describe("RoundCoordinator — rejection", () => {
     assert.equal(result.action, "reject");
     assert.ok(result.rejectionPrompt);
     assert.ok(result.rejectionPrompt.includes("REJECTED"));
-    assert.equal(result.newConsecutiveRejections, 1);
     assert.equal(result.shouldPushSuccessTrajectory, false);
-  });
-
-  it("increments rejection count on reject", () => {
-    const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "success",
-        execution_report: makeExecutionReport({
-          claims: criterionClaims([], ["unfinished criteria"]),
-        }),
-      }),
-      consecutiveRejections: 1,
-    }));
-    assert.equal(result.action, "reject");
-    assert.equal(result.newConsecutiveRejections, 2);
   });
 });
 

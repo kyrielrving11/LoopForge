@@ -870,7 +870,6 @@ export class RoundLifecycle {
             agentOutcome: null,
             gateContradicted: false,
             evidencePosture: rollbackEvidencePosture(directive.target.redo_round),
-            newConsecutiveRejections: 0,
             shouldPushSuccessTrajectory: false,
         };
         // The receipt base is the committed directive's own snapshot, not a

@@ -157,10 +157,12 @@ export interface McpSession {
   maxRounds: number;
   status: "running" | "stopped" | "stalled" | "paused";
   createdAt: number;
-  // v1.13: Enforcement gate state
+  // v4.0.9: compile cache ONLY — derived from committed governance events by
+  // `syncGovernanceCache` before every compile. Never persisted in the session
+  // document and never the authority for a streak or terminal decision.
   consecutiveRejections: number;
-  /** Which enforcement check triggered the last rejection.
-   *  Only same-check rejections accumulate toward the max. */
+  /** Which enforcement check the cached streak names. Same cache rules as
+   *  `consecutiveRejections`; only same-check rejections accumulate. */
   lastRejectionCheck: string;
   /** v3.8.3: the trusted round-start fingerprint of every enabled command's
    *  entrypoint files, captured when the CURRENT in-flight round was prepared.
@@ -1352,7 +1354,6 @@ export class RoundLifecycle {
       agentOutcome: null,
       gateContradicted: false,
       evidencePosture: rollbackEvidencePosture(directive.target.redo_round),
-      newConsecutiveRejections: 0,
       shouldPushSuccessTrajectory: false,
     };
     // The receipt base is the committed directive's own snapshot, not a

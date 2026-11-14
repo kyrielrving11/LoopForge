@@ -855,7 +855,7 @@ export interface GuidanceSessionView {
 
 export interface GuidanceOptions {
   /** The history window the caller already uses: `derivationRounds` for a live
-   *  prepare, `readOnlyRounds` for a read-only view. Never derive a second one. */
+   *  prepare, `history.rounds` for a read-only view. Never derive a second one. */
   rounds: ReadonlyArray<CommittedRoundView>;
   /** The operator objective's success criteria, resolved by the caller from
    *  the held acceptance or committed objective. Absent = unobservable; no

@@ -5,7 +5,7 @@
  *  read-time re-derivation. Git file/head facts use the shared union selector.
  */
 import type { RoundProcessResult } from "./round-coordinator.js";
-import type { VaultEntry } from "./loop-store.js";
+import type { CommittedHistory } from "./history.js";
 import type { EvidencePostureStatus, FilesReconciliation, ObservationStatus } from "./protocol.js";
 export interface PolicyMetricsSnapshot {
     loopId?: string;
@@ -76,7 +76,7 @@ export declare class PolicyMetricsCollector {
 /** v2.12: Derive a metrics snapshot from durable vault entries. Committed
  *  round decisions, verification flags and prompt levels are replayed into the
  *  same counters the live collector maintains. */
-export declare function derivePolicyMetrics(loopId: string, entries: VaultEntry[]): PolicyMetricsSnapshot;
+export declare function derivePolicyMetrics(loopId: string, history: CommittedHistory): PolicyMetricsSnapshot;
 /** v2.12: Fold live in-process observations over a vault-derived snapshot
  *  without double-counting committed rounds. Only non-durable fields are
  *  overlaid: evidence captures, vault write errors, replays, rejections. */

@@ -1255,12 +1255,7 @@ export class SessionManager implements SessionRegistry {
     // v4.0.4: the SAME loader reports the legacy count Explain prints; Explain
     // never re-scans for it and never decodes a legacy round into a fake row.
     const history = loadCommittedHistory(this.loopStore, loopId);
-    return buildExplain(
-      loopId,
-      history.entries,
-      round,
-      history.legacyRounds.length,
-    ) as unknown as Record<string, unknown>;
+    return buildExplain(loopId, history, round) as unknown as Record<string, unknown>;
   }
 
   /** Read-only end-of-loop audit (verification view). Never writes. */
@@ -1278,7 +1273,7 @@ export class SessionManager implements SessionRegistry {
         history.legacyRounds.length === 0) {
       return null;
     }
-    const audit = buildAudit(loopId, history.entries, this.loopStore);
+    const audit = buildAudit(loopId, history, this.loopStore);
     return { ...audit };
   }
 
@@ -1300,8 +1295,8 @@ export class SessionManager implements SessionRegistry {
     // Derived metrics judge committed decisions through the same history
     // loader as every other read path. Live-only counters are folded in
     // afterwards; they never become the source of round facts.
-    const entries = loadCommittedHistory(this.loopStore, loopId).entries;
-    const derived = derivePolicyMetrics(loopId, entries);
+    const history = loadCommittedHistory(this.loopStore, loopId);
+    const derived = derivePolicyMetrics(loopId, history);
     const live = policyMetrics.snapshot(loopId);
     if (derived.committedRounds === 0) return live;
     return mergePolicyMetrics(derived, live);

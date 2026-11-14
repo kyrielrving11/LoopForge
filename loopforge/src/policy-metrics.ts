@@ -6,9 +6,7 @@
  */
 
 import type { RoundProcessResult } from "./round-coordinator.js";
-import type { VaultEntry } from "./loop-store.js";
-import { readOnlyRounds } from "./committed-round.js";
-import { decodeGovernanceEntry } from "./governance-events.js";
+import type { CommittedHistory } from "./history.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
 import { deriveFilesReconciliation } from "./files-reconciliation.js";
 import { gitRoundFacts } from "./git-facts.js";
@@ -277,23 +275,22 @@ function snapshotFrom(source: MutableMetrics): PolicyMetricsSnapshot {
  *  same counters the live collector maintains. */
 export function derivePolicyMetrics(
   loopId: string,
-  entries: VaultEntry[],
+  history: CommittedHistory,
 ): PolicyMetricsSnapshot {
   const metric = empty(loopId);
   let rejectedAttempts = 0;
-  for (const entry of entries) {
-    const decoded = decodeGovernanceEntry(entry);
-    if (decoded?.status !== "ok" || decoded.event.loopId !== loopId) continue;
-    if (decoded.event.kind === "enforcement_rejected") {
+  for (const event of history.governanceEvents) {
+    if (event.loopId !== loopId) continue;
+    if (event.kind === "enforcement_rejected") {
       rejectedAttempts++;
-      increment(metric.enforcementReasons, decoded.event.checkId);
-    } else if (decoded.event.kind === "enforcement_terminated") {
+      increment(metric.enforcementReasons, event.checkId);
+    } else if (event.kind === "enforcement_terminated") {
       metric.terminatedRounds++;
-      increment(metric.enforcementReasons, decoded.event.checkId ?? decoded.event.stopReason);
+      increment(metric.enforcementReasons, event.checkId ?? event.stopReason);
     }
   }
   metric.rejectedAttempts = rejectedAttempts;
-  for (const round of readOnlyRounds(entries)) {
+  for (const round of history.rounds) {
     if (round.loopId !== loopId) continue;
     const result = round.result;
     if (!result) continue;

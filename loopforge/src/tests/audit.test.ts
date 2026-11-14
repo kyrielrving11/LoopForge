@@ -3,6 +3,7 @@ import {
   committedBacktrackRound,
   criterionClaims,
   fixtureEvidencePosture,
+  historyOf,
   installTestCommandProvider, itemClaims } from "./_helpers.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
 
@@ -175,7 +176,7 @@ function gateDecision(gateId: string, approved: boolean, at: string): VaultEntry
 
 describe("buildAudit", () => {
   it("returns passed for an empty loop with no store", () => {
-    const audit = buildAudit("audit-loop", []);
+    const audit = buildAudit("audit-loop", historyOf([]));
     assert.equal(audit.verdict, "passed");
     assert.equal(audit.provenanceAvailable, false);
     assert.equal(audit.sequenceComplete, true);
@@ -188,7 +189,7 @@ describe("buildAudit", () => {
         { severity: "error", field: "success", check: "required_command_failed", detail: "npm test failed" },
       ]),
     ];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.rounds.length, 2);
     assert.equal(audit.rounds[0].agentOutcome, "success");
     assert.equal(audit.rounds[1].agentOutcome, "failed");
@@ -212,7 +213,7 @@ describe("buildAudit", () => {
         objective_refinement: "Deliver the portal with migration tooling",
       }, [], "stop"),
     ];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.rounds[0].blocker,
       "needs the operator to choose the target database");
     assert.equal(audit.rounds[0].objectiveRefinement,
@@ -233,7 +234,7 @@ describe("buildAudit", () => {
         },
       }, [], "continue", [], ["tests pass"]),
     ];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.criteria.declared, 1);
     // No command snapshot observed → claims stay claimed → not evidenced.
     assert.equal(audit.criteria.evidenced, 0);
@@ -256,7 +257,7 @@ describe("buildAudit", () => {
         },
       }, [], "continue", [commandObservation("passed")]),
     ];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
 
     assert.equal(audit.rounds[0].contract, null,
       "the declaring round's proposal is for the NEXT round — it executed under nothing");
@@ -279,7 +280,7 @@ describe("buildAudit", () => {
   it("v3.8: an unbacked claim leaves the contract open and the audit incomplete", () => {
     installTestCommandProvider();
     const itemId = deriveContractItemIds(CONTRACT.items)[0];
-    const audit = buildAudit("audit-loop", [
+    const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
         outcome: "failed", output_summary: "declared", constraint_violations: [], should_continue: true,
         round_contract: CONTRACT,
@@ -291,7 +292,7 @@ describe("buildAudit", () => {
           claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
         },
       }),
-    ]);
+    ]));
     assert.equal(audit.rounds[1].contract?.items[0].status, "insufficient");
     assert.equal(audit.contracts.contracts[0].closure, "open");
     assert.equal(audit.contracts.open, 1);
@@ -303,7 +304,7 @@ describe("buildAudit", () => {
   it("v3.8: a contradicted item flips the verdict even without an error flag", () => {
     installTestCommandProvider();
     const itemId = deriveContractItemIds(CONTRACT.items)[0];
-    const audit = buildAudit("audit-loop", [
+    const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
         outcome: "failed", output_summary: "declared", constraint_violations: [], should_continue: true,
         round_contract: CONTRACT,
@@ -315,7 +316,7 @@ describe("buildAudit", () => {
           claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
         },
       }, [], "continue", [commandObservation("failed")]),
-    ]);
+    ]));
     assert.equal(audit.contracts.contradictedItems, 1);
     assert.equal(audit.verdict, "contradicted",
       "the machine denied the claim — that is a contradiction, not a gap");
@@ -332,10 +333,10 @@ describe("buildAudit", () => {
         claims: criterionClaims([text]),
       },
     });
-    const audit = buildAudit("audit-loop", [
+    const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, claim("tests pass"), [], "continue", [], ["tests pass"]),
       committedFeedback(2, claim("tests pass"), [], "continue", [], ["tests pass"]),
-    ]);
+    ]));
     assert.equal(audit.criteria.declared, 1,
       "the same criterion claimed twice is ONE declared criterion");
     assert.equal(audit.criteria.evidenced, 0);
@@ -349,7 +350,7 @@ describe("buildAudit", () => {
       gateDecision("gate-abc", false, "2026-08-02T00:00:00.000Z"),
       gateOpened("gate-def", "Production database migration"),
     ];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.gates.length, 1);
     assert.equal(audit.gates[0].approved, false); // latest wins
     assert.equal(audit.unresolvedUserGates.length, 1);
@@ -358,7 +359,7 @@ describe("buildAudit", () => {
 
   it("a gate record without a structured kind is not a user gate", () => {
     const entries = [gateOpened("gate-123", "依赖版本冲突，需要升级内部库", null)];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.unresolvedUserGates.length, 0,
       "no text classifier can promote a flat record to a user gate");
     assert.equal(audit.verdict, "passed");
@@ -366,7 +367,7 @@ describe("buildAudit", () => {
 
   it("displays the structured action description, not its canonical JSON", () => {
     const entries = [gateOpened("gate-abc", "Deploy to production")];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.unresolvedUserGates.length, 1);
     assert.ok(audit.unresolvedUserGates[0].endsWith(": Deploy to production"));
   });
@@ -382,7 +383,7 @@ describe("buildAudit", () => {
       const hash = createHash("sha256").update("audit-loop").digest("hex");
       rmSync(join(dir, "loops", hash, "rounds", "2.json"));
       const entries = store.listEntries();
-      const audit = buildAudit("audit-loop", entries, store);
+      const audit = buildAudit("audit-loop", historyOf(entries), store);
       assert.equal(audit.sequenceComplete, false);
       assert.equal(audit.provenanceAvailable, true);
     } finally {
@@ -396,7 +397,7 @@ describe("buildAudit", () => {
       gateOpened("gate-abc", "Deploy to production"),
     ];
     const before = JSON.stringify(entries);
-    buildAudit("audit-loop", entries);
+    buildAudit("audit-loop", historyOf(entries));
     assert.equal(JSON.stringify(entries), before);
   });
 
@@ -413,9 +414,9 @@ describe("buildAudit", () => {
         { outcome: "success", output_summary: "stalled work", constraint_violations: [], should_continue: true },
         [{ severity: "error", check: "success_with_remaining_criteria", field: "success", detail: "stalled" }],
       ),
-      committedBacktrackRound(2, "audit-loop", 1),
+      committedBacktrackRound(2, "audit-loop", 1, { task: "Audit task" }),
     ];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     // v2.14: rolled-back rounds are not part of the final history — their
     // error flags must not flip the verdict either.
     assert.equal(audit.rounds.length, 1);
@@ -437,7 +438,7 @@ describe("buildAudit", () => {
       ]),
       committedFeedback(1, clean),
     ];
-    const audit = buildAudit("audit-loop", entries);
+    const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.rounds.length, 1, "the window keeps one record per logical round");
     assert.equal(audit.rounds.filter((round) => round.round === 1).length, 1);
     assert.equal(audit.rounds[0].checks.length, 0,

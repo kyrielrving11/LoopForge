@@ -31,6 +31,7 @@ import {
   MemoryLoopStore,
   committedFeedbackRound,
   fixtureEvidencePosture,
+  historyOf,
 } from "./_helpers.js";
 
 function checkpoint(
@@ -265,7 +266,7 @@ describe("v4.0.3 — explain surfaces", () => {
         machineBackedSuccess: true,
       }),
     });
-    const result = buildExplain(loopId, [entry]);
+    const result = buildExplain(loopId, historyOf([entry]));
     const round = result.rounds[0]!;
     assert.equal(round.agentSuccessClaim, true);
     assert.equal(round.evidencePosture?.machineBackedSuccess, true);
@@ -338,7 +339,7 @@ describe("v4.0.3 — audit surfaces", () => {
       }),
       verifiedEntry,
     ];
-    const audit = buildAudit(loopId, entries);
+    const audit = buildAudit(loopId, historyOf(entries));
     assert.equal(audit.criteria.declared, 1, "declared comes from the objective");
     assert.equal(audit.criteria.evidenced, 1);
     assert.equal(audit.criteria.missing, 0);
@@ -361,7 +362,7 @@ describe("v4.0.3 — audit surfaces", () => {
         }),
       }),
     ];
-    const audit = buildAudit(loopId, entries);
+    const audit = buildAudit(loopId, historyOf(entries));
     assert.equal(audit.evidenceVerdict, "insufficient");
     assert.equal(audit.verdict, "incomplete");
     assert.equal(audit.criteria.declared, 1);
@@ -382,7 +383,7 @@ describe("v4.0.3 — audit surfaces", () => {
         loop_lineage: { round: 1 },
       } as VaultEntry,
     ];
-    const audit = buildAudit(loopId, entries);
+    const audit = buildAudit(loopId, historyOf(entries));
     assert.equal(audit.rounds.length, 1);
     assert.equal(audit.gates.length, 0);
     assert.deepEqual(audit.unresolvedUserGates, []);
@@ -410,7 +411,7 @@ describe("v4.0.3 — metrics separate claims from machine facts", () => {
         }),
       }),
     ];
-    const metrics = derivePolicyMetrics(loopId, entries);
+    const metrics = derivePolicyMetrics(loopId, historyOf(entries));
     assert.equal(metrics.agentClaimedSuccessRounds, 1);
     assert.equal(metrics.machineBackedSuccessRounds, 1);
     assert.equal(metrics.evidenceStatusCounts.verified, 1);
@@ -430,9 +431,38 @@ describe("v4.0.3 — metrics separate claims from machine facts", () => {
         gitObservation("git-aux", "bbb", ["b.ts"], { "b.ts": "m:1" }, "after"),
       ],
     });
-    const metrics = derivePolicyMetrics(loopId, [entry]);
+    const metrics = derivePolicyMetrics(loopId, historyOf([entry]));
     assert.equal(metrics.filesChangedRounds, 1);
     assert.equal(metrics.filesChangedTotal, 2);
     assert.equal(metrics.headMoveRounds, 1);
+  });
+});
+
+describe("v4.0.9 — one committed-history window", () => {
+  it("audit/explain/metrics read the same CommittedHistory window as compile", () => {
+    const loopId = "shared-window";
+    const history = historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        outcome: "success",
+        shouldContinue: false,
+        stopReason: "completed",
+      }),
+    ]);
+    const audit = buildAudit(loopId, history);
+    const explain = buildExplain(loopId, history);
+    const metrics = derivePolicyMetrics(loopId, history);
+    assert.deepEqual(audit.rounds.map((round) => round.round), [1]);
+    assert.deepEqual(explain.rounds.map((round) => round.round), [1]);
+    assert.equal(metrics.committedRounds, 1);
+    assert.equal(audit.governance.valid, true);
+    assert.deepEqual(audit.governance, {
+      valid: explain.governance.valid,
+      invalidReason: explain.governance.invalidReason,
+      terminal: explain.governance.terminal,
+      rejection: explain.governance.rejection,
+      events: explain.governance.events,
+      unavailable: explain.governance.unavailable,
+    });
   });
 });

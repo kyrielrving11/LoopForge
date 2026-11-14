@@ -10,10 +10,6 @@
  * read surfaces the prompt intentionally points at.
  */
 
-import {
-  readOnlyRollbacks,
-  readOnlyRounds,
-} from "./committed-round.js";
 import { gitRoundFacts } from "./git-facts.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import type {
@@ -34,9 +30,8 @@ import {
   deriveRoundContractView,
 } from "./round-contract.js";
 import { getPolicy } from "./policy.js";
-import type { VaultEntry } from "./loop-store.js";
 import { deriveOpenQuestionId } from "./open-question.js";
-import { buildCommittedHistory } from "./history.js";
+import type { CommittedHistory } from "./history.js";
 
 export interface ExplainObservation {
   providerId: string;
@@ -249,32 +244,22 @@ export interface ExplainResult {
    *  instead of showing a silently empty timeline. */
   legacyRounds: number;
   /** v4.0.9: committed loop-level decisions from the same history window. */
-  governance: ReturnType<typeof buildCommittedHistory>["governance"] & {
-    events: ReturnType<typeof buildCommittedHistory>["governanceEvents"];
-    unavailable: ReturnType<typeof buildCommittedHistory>["governanceUnavailable"];
+  governance: CommittedHistory["governance"] & {
+    events: CommittedHistory["governanceEvents"];
+    unavailable: CommittedHistory["governanceUnavailable"];
   };
 }
 
-/** Build the explain view. Pure and read-only.
- *
- *  `legacyRounds` is the loader's explicit legacy count
- *  (`loadCommittedHistory(...).legacyRounds.length`); it is passed through so
- *  Explain never re-scans for it and never migrates it. */
+/** Build the explain view from the ONE committed-history window. Pure and
+ *  read-only. Legacy rounds and governance facts come from the same loader, so
+ *  Explain never re-scans or migrates them. */
 export function buildExplain(
   loopId: string,
-  entries: VaultEntry[],
+  history: CommittedHistory,
   round?: number,
-  legacyRounds = 0,
 ): ExplainResult {
-  // v4.0.3: the public function must not mix another loop's records even when
-  // a caller passes a multi-loop entry list.
-  const all = readOnlyRounds(entries).filter((view) => view.loopId === loopId);
-  const rollbacks = readOnlyRollbacks(entries)
-    .filter((view) => view.loopId === loopId);
-  const loopEntries = entries.filter((entry) =>
-    entry.loop_id === loopId ||
-    String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
-  const history = buildCommittedHistory(loopEntries);
+  const all = history.rounds;
+  const rollbacks = history.directives;
   const commands = getPolicy().evidence.commands ?? [];
   const active = deriveActiveRoundContract(all, commands);
   const selected = round === undefined
@@ -480,7 +465,7 @@ export function buildExplain(
   return {
     loopId,
     rounds,
-    legacyRounds,
+    legacyRounds: history.legacyRounds.length,
     governance: {
       ...history.governance,
       events: history.governanceEvents,

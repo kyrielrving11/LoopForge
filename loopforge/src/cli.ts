@@ -11,12 +11,12 @@ import {
   inspectInstalledSkill,
   type InitClient,
 } from "./init.js";
-import { FileLoopStore, queryLoopEntries } from "./loop-store.js";
+import { FileLoopStore } from "./loop-store.js";
 import { getPolicy, validateLoopId, writeDefaultPolicy, DEFAULT_POLICY, POLICY_INVALID_CODE } from "./policy.js";
 import type { LoopPolicy } from "./policy.js";
 import { deriveEvidenceCapability, isProviderRegistered } from "./evidence-provider.js";
 import { buildExplain, renderExplain } from "./explain.js";
-import { buildCommittedHistory } from "./history.js";
+import { loadCommittedHistory } from "./history.js";
 import { resolveCommandLaunch } from "./command-launch.js";
 import { McpServer } from "./mcp/server.js";
 import { VERSION } from "./version.js";
@@ -323,11 +323,10 @@ function explain(args: string[]): number {
     return 1;
   }
   const store = new FileLoopStore(getPolicy().backend.root_dir);
-  const entries = queryLoopEntries(store, loopId, { prefix: `loop:${loopId}:` })
-    .concat(queryLoopEntries(store, loopId, { prefix: `loop:${loopId}:`, feedbackOnly: true }));
-  // v4.0.4: report legacy rounds instead of showing a silently empty timeline.
-  const legacyRounds = buildCommittedHistory(entries).legacyRounds.length;
-  const result = buildExplain(loopId, entries, round, legacyRounds);
+  // v4.0.9: the CLI reads the SAME committed-history window as every other
+  // surface; legacy rounds and governance facts arrive with it.
+  const history = loadCommittedHistory(store, loopId);
+  const result = buildExplain(loopId, history, round);
   print(has(args, "--json") ? result : renderExplain(result), has(args, "--json"));
   return 0;
 }

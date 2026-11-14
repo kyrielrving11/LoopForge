@@ -273,7 +273,6 @@ export class RoundCoordinator {
                 rejectionCheck: enforceResult.check,
                 agentSuccessClaim,
                 gateContradicted,
-                newConsecutiveRejections: newRejections,
                 shouldPushSuccessTrajectory: false,
             });
         }
@@ -296,7 +295,6 @@ export class RoundCoordinator {
                 rejectionCheck: enforceResult.check,
                 agentSuccessClaim,
                 gateContradicted,
-                newConsecutiveRejections: 0,
                 shouldPushSuccessTrajectory: false,
             });
         }
@@ -354,7 +352,6 @@ export class RoundCoordinator {
                     : verificationFlags,
                 agentSuccessClaim,
                 gateContradicted,
-                newConsecutiveRejections: 0,
                 shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, verifyResult.machineBackedSuccess, activeContractStatuses),
             });
         }
@@ -369,7 +366,6 @@ export class RoundCoordinator {
                 verificationFlags,
                 agentSuccessClaim,
                 gateContradicted,
-                newConsecutiveRejections: 0,
                 shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, verifyResult.machineBackedSuccess, activeContractStatuses),
             });
         }
@@ -380,7 +376,6 @@ export class RoundCoordinator {
             enforcementAction: "accept",
             agentSuccessClaim,
             gateContradicted,
-            newConsecutiveRejections: 0,
             shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, verifyResult.machineBackedSuccess, activeContractStatuses),
         });
     }

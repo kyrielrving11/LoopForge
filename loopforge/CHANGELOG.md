@@ -104,6 +104,14 @@ Schema versions: `GOVERNANCE_EVENT_SCHEMA_VERSION` 1 (new),
 
 ### Internal
 
+- Audit, explain and policy metrics now take the caller's `CommittedHistory`
+  instead of re-decoding raw entries; `buildAudit` / `buildExplain` /
+  `derivePolicyMetrics` and the CLI explain path share the ONE read window.
+  The audit's former "conflicting operator acceptance" fallback is gone: a
+  conflicting history fails at the loader like every other read path.
+- Removed the dead `RoundProcessResult.newConsecutiveRejections` field. The
+  session rejection counters remain only as a compile cache refreshed from the
+  governance projection before advance/resume/unpause.
 - Removed dead helpers and parameters left by the machine-backtrack retirement
   (`checkpointForRoundBoundary`, unused enforcement parameters, stale
   `origin` / trigger fields) and renamed `committedBacktrackBrief` →

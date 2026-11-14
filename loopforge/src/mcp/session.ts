@@ -861,10 +861,16 @@ export class SessionManager implements SessionRegistry {
       } catch (error) {
         if (error instanceof LegacyHistoryError) {
           // A bulk startup scan must not rewrite history it cannot decode.
+          if (claimedEntry.token) {
+            this.sessionStore.releaseLease?.(lid, claimedEntry.token);
+          }
           logEvent("session_skip_legacy", { loopId: lid, error: error.message });
           continue;
         }
         if (error instanceof StorageCorruptionError && error.recoverable) {
+          if (claimedEntry.token) {
+            this.sessionStore.releaseLease?.(lid, claimedEntry.token);
+          }
           logEvent("session_skip_gap", { loopId: lid, error: error.message });
           continue;
         }
@@ -874,6 +880,10 @@ export class SessionManager implements SessionRegistry {
         this.sessions.set(session.sessionId, session);
         activeLoopIds.add(lid);
         count++;
+      } else if (claimedEntry.token) {
+        // v4.0.9: a documented-but-not-runnable loop (legacy, incomplete or
+        // terminal governance) must not hold the lease it just claimed.
+        this.sessionStore.releaseLease?.(lid, claimedEntry.token);
       }
     }
 

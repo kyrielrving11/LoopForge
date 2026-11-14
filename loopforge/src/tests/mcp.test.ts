@@ -18,6 +18,8 @@ import { deriveCriterionId } from "../token-utils.js";
 import { queryLoopEntries } from "../loop-store.js";
 import type { LoopSessionDocument } from "../loop-store.js";
 import type { LoopTerminalEvent } from "../protocol.js";
+import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
+import { buildCancelledEvent } from "../governance-events.js";
 
 import { deriveSubGoalId } from "../subgoal-state.js";
 import { deriveContractItemIds } from "../token-utils.js";
@@ -254,6 +256,84 @@ describe("MCP — durable gate resolution", async () => {
       entry.task_type === "gate_decision" && entry.gate_id === gateId &&
       entry.approved === true));
     mgr.close();
+    resetPolicy();
+  });
+});
+
+describe("v4.0.9 — a committed terminal event is authoritative over a running session", async () => {
+  async function terminalCrashWindow(): Promise<{
+    store: MemoryLoopStore;
+    mgr: SessionManager;
+    sessionId: string;
+    loopId: string;
+    handle: unknown;
+  }> {
+    resetPolicy();
+    installTestCommandProvider();
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    const started = await TOOL_HANDLERS.loopforge_start(mgr, {
+      task: "Terminal crash window",
+    });
+    const sessionId = String(started.sessionId);
+    const session = mgr.get(sessionId)!;
+    const loopId = session.loopId;
+    const snapshot = session.roundSnapshot;
+    const written = store.appendGovernanceEvent({
+      schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+      loopId,
+      event: buildCancelledEvent({
+        loopId,
+        branchId: snapshot?.branchId ?? `loop:${loopId}:branch:root`,
+        round: snapshot?.round ?? session.currentRound,
+        attempt: snapshot?.attempt ?? 1,
+        transactionId: snapshot?.transactionId ?? null,
+        sessionId,
+      }),
+    }, session.leaseToken ? { fence: session.leaseToken } : {});
+    assert.equal(written.status, "appended");
+    return {
+      store,
+      mgr,
+      sessionId,
+      loopId,
+      handle: started.submissionHandle,
+    };
+  }
+
+  it("a submission after the terminal event commits no round", async () => {
+    const { store, mgr, sessionId, handle } = await terminalCrashWindow();
+    const roundsBefore = store.rounds.size;
+    const entriesBefore = store.entries.length;
+
+    const result = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: handle,
+      evaluation: evalParam({ outcome: "partial", shouldContinue: true }),
+    });
+    assert.equal(result.prompt ?? null, null, JSON.stringify(result));
+    assert.equal(result.stopReason, "cancelled",
+      "the committed terminal event supplies the reason");
+    assert.equal(store.rounds.size, roundsBefore, "no round document is written");
+    assert.equal(store.entries.length, entriesBefore, "no feedback entry is written");
+    mgr.close();
+    resetPolicy();
+  });
+
+  it("autoResumeAll does not revive the terminal loop", async () => {
+    const { store, mgr, loopId, sessionId } = await terminalCrashWindow();
+    // Release the lease; the session document still says "running", exactly
+    // like a crash between the event write and the stopped session save.
+    mgr.close();
+
+    const restarted = new SessionManager(store);
+    assert.equal(restarted.autoResumeAll(), 0,
+      "a runnable session must not be reconstructed over a terminal event");
+    assert.equal(restarted.get(sessionId), undefined);
+    const resumed = await restarted.resume(loopId);
+    assert.equal(resumed?.stopReason, "cancelled",
+      "resume reports the committed terminal cause");
+    restarted.close();
     resetPolicy();
   });
 });

@@ -887,6 +887,13 @@ export class RoundLifecycle {
       throw new LegacyHistoryError(loopId, [currentRound]);
     }
     const history = loadCommittedHistory(this.store, loopId);
+    // v4.0.9 crash matrix: a session document that still says "running" must
+    // not revive a loop whose committed governance projection is incomplete
+    // or already terminal. `resume` reports both states from committed facts;
+    // autoResumeAll skips the loop instead of registering it as runnable.
+    if (!history.governance.valid || history.governance.terminal) {
+      return null;
+    }
     // Legacy rounds are NOT history. Recompiling over them would overwrite
     // data this runtime cannot read; refuse and leave the loop read-only.
     if (history.legacyRounds.length > 0) {
@@ -2819,6 +2826,15 @@ export class RoundLifecycle {
     // before facts and the evaluation coordinator share it.
     const history = loadCommittedHistory(this.store, session.loopId);
     this.syncGovernanceCache(session, history);
+    // v4.0.9 crash matrix: a terminal event is authoritative even when the
+    // session save that followed it never ran. A submission must never
+    // commit another round after it; report the committed terminal cause.
+    if (history.governance.valid && history.governance.terminal) {
+      return {
+        ...this.stoppedLoopResult(session.loopId, session.currentRound),
+        sessionId,
+      };
+    }
     if (!history.governance.valid) {
       return {
         sessionId,

@@ -15,6 +15,7 @@ import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
 import type { LoopStore, VaultEntry } from "../loop-store.js";
 import type { SessionSaveOptions, SessionStateStore } from "../storage.js";
+import { type OperationHooks } from "../operation.js";
 export interface McpSession {
     /** v4.0.4: a LIVE key inside this process. It is persisted and rebuilt by
      *  `loopforge_resume`/`autoResumeAll`, but it is not the durable identity:
@@ -52,6 +53,28 @@ export interface McpSession {
     /** The owner+epoch this live session may use to mutate the Vault. Absent
      *  only for custom stores without lease support. */
     leaseToken?: import("../lease.js").LeaseToken;
+    /** v4.1.0: process-local control fact. Set synchronously by the control
+     *  lane; never persisted and never read as history. */
+    pendingControl?: "pause" | "stop" | "lease_lost";
+    /** v4.1.0: once-guard for terminal sink notifications. A stop race must not
+     *  notify the same terminal decision twice. */
+    terminalNotified?: boolean;
+}
+/** v4.1.0: one in-flight mutation's control surface. The scheduling state
+ *  lives in SessionManager; the lifecycle only reads and guards with it. */
+export interface OperationContext extends OperationHooks {
+    readonly operationId: string;
+    /** The persisted session status when this operation started. Saves pass it
+     *  to the durable control fence. */
+    readonly expectedStatus?: McpSession["status"];
+    /** The session-aware arm of `guard`: registry identity, status and lease. */
+    guardSession(session: McpSession): void;
+    /** Marks executeRestore's destructive region: the control lane may request
+     *  a stop, but must let the bounded restore finish first. */
+    beginCriticalSection(): void;
+    endCriticalSection(): void;
+    /** The control intent that superseded this generation, if any. */
+    controlIntent(): "pause" | "stop" | "lease_lost" | null;
 }
 export interface McpSessionSummary {
     sessionId: string;
@@ -230,6 +253,10 @@ export interface SessionRegistry {
     get(sessionId: string): McpSession | undefined;
     values(): Iterable<McpSession>;
     upsert(session: McpSession): void;
+    /** v4.1.0: finish a manual stop that was deferred until a destructive
+     *  restore settled. The owner (SessionManager) owns lease claims, the
+     *  cancelled governance event and registry removal. */
+    finalizeDeferredStop(session: McpSession): boolean;
 }
 export interface RoundLifecycleDeps {
     store: LoopStore;
@@ -246,7 +273,10 @@ export interface RoundLifecycleDeps {
 }
 export declare function buildLoopRequest(session: McpSession,
 /** v4.0.5: the host's explicit invocation input for THIS compile. */
-inputs?: InvocationInputs): LoopCompileRequest;
+inputs?: InvocationInputs,
+/** v4.1.0: compile for a round the session has not published yet. The
+ *  caller publishes the cursor and snapshot atomically after the compile. */
+roundOverride?: number): LoopCompileRequest;
 export declare class RoundLifecycle {
     private readonly store;
     private readonly sessionStore;
@@ -255,6 +285,8 @@ export declare class RoundLifecycle {
     private readonly ownerId;
     private readonly leaseMs;
     private readonly checkpointStoreFor;
+    /** v4.1.0: terminal notifications still in flight, flushed by shutdown. */
+    private readonly pendingTerminalNotifications;
     constructor(deps: RoundLifecycleDeps);
     /** v3.9.7: the one RoundDriver construction site. Every prepare must carry
      *  the per-loop checkpoint store, or no round can produce a before-image. */
@@ -299,6 +331,10 @@ export declare class RoundLifecycle {
      *  The filtered vault and replacement entry are written once under the
      *  backend lock, so recovery never observes the old two-write gap. */
     save(session: McpSession, options?: Partial<SessionSaveOptions>): void;
+    /** v4.1.0: a mutation save carries the operation's durable control fence.
+     *  Callers that have no operation (startup/offline repair) keep the plain
+     *  save contract. */
+    private saveWithOperation;
     /** Reconstruct a McpSession from a vault session_state entry.
      *  Returns null if the entry is not "running" status.
      *  Shared by resume() and autoResumeAll(). */
@@ -379,7 +415,7 @@ export declare class RoundLifecycle {
      *  recompiles the held prompt for a new invocation instruction: no
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
-    recompileHeldWithInstruction(session: McpSession, instruction: string): Promise<AdvanceResult>;
+    recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext): Promise<AdvanceResult>;
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     private recompileHeldPrompt;
@@ -406,12 +442,12 @@ export declare class RoundLifecycle {
      *  result unpause returns instead of persisting a null prompt.
      *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
      *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
-    resume(session: McpSession, inputs?: ResumeInputs): Promise<AdvanceResult>;
+    resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext): Promise<AdvanceResult>;
     /** Unpause tail: the session has been reconstructed and registered with
      *  status "running". Reconcile a committed round, restore the held prompt,
      *  or compile the next prompt from the committed window. v4.0.5: the same
      *  invocation inputs and cold-handoff recompile apply here. */
-    unpause(session: McpSession, inputs?: ResumeInputs): Promise<AdvanceResult>;
+    unpause(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext): Promise<AdvanceResult>;
     /** Undecided user gate descriptions for a loop (recorded but unresolved). */
     listOpenGateDescriptions(loopId: string): string[];
     /** The boundary supplies the typed evaluation. Free-text parsing is
@@ -438,6 +474,11 @@ export declare class RoundLifecycle {
      *  the verified baseline. A failed restore leaves the directive pending and
      *  the session stalled — no redo prompt is ever issued unverified. */
     private buildRecoveryResult;
+    /** v4.1.0: the result of a mutation superseded by the control lane. Nothing
+     *  was committed by this operation; the session state is the authority. */
+    private interruptedResult;
+    /** v4.1.0: workspace-mutating phases run under the process-wide mutex. */
+    private runWorkspace;
     /** v4.0.4: the ONE terminal stop-detail formatter. Live stop, termination,
      *  crash-recovered stop and resume-of-stopped read the same three fact
      *  blocks; a committed fact is described identically on every path. */
@@ -476,7 +517,7 @@ export declare class RoundLifecycle {
      *  method only validates it against committed facts, records the rollback
      *  directive and compiles the redo. It never runs ordinary verification or
      *  enforcement on the abandoned work. */
-    recover(sessionId: string, recovery: RecoveryRequest, inputs?: InvocationInputs): Promise<AdvanceResult>;
+    recover(sessionId: string, recovery: RecoveryRequest, inputs?: InvocationInputs, operation?: OperationContext): Promise<AdvanceResult>;
     /** Execute the committed directive's restore and return the redo prompt. */
     private restoreAndPrepareRedo;
     /** Core cycle entry used by SessionManager.advance after the queue + lease
@@ -487,7 +528,13 @@ export declare class RoundLifecycle {
      *  owns the round state machine and does not re-check anchors. */
     advance(sessionId: string, output: string, preExtractedEval?: SelfEvaluation, normalizationDiagnostics?: SubmissionDiagnostic[], submittedFields?: string[],
     /** v4.0.5: invocation input for the prompt compiled after this submission. */
-    inputs?: InvocationInputs): Promise<AdvanceResult>;
+    inputs?: InvocationInputs, operation?: OperationContext): Promise<AdvanceResult>;
+    /** v4.1.0: terminal sinks run at most once per live session. A stop race
+     *  (manual stop vs enforcement termination) must not deliver two terminal
+     *  events for one loop. */
+    notifyTerminalOnce(session: McpSession, stopReason: string): Promise<void>;
+    /** Shutdown drain: wait for terminal notifications already handed to sinks. */
+    flushTerminalNotifications(): Promise<void>;
     /** Write back loop knowledge to long-term memory.
      *  Uses shared base builder from policy.ts. Called when a loop terminates. */
     notifyTerminal(session: McpSession, stopReason: string): Promise<void>;

@@ -94,9 +94,14 @@ import type {
   StartInput,
   AdvanceResult,
   InvocationInputs,
+  OperationContext,
   ResumeInputs,
   SessionRegistry,
 } from "./round-lifecycle.js";
+import {
+  AsyncMutex,
+  OperationInterruptedError,
+} from "../operation.js";
 import {
   activeContractOf,
   validateSubmission,
@@ -117,12 +122,59 @@ export type {
   AdvanceResult,
 } from "./round-lifecycle.js";
 
+/** v4.1.0: process-local scheduling state. None of this is persisted; losing
+ *  it never changes committed history. */
+type LoopOperationKind =
+  | "start"
+  | "advance"
+  | "recover"
+  | "checkpoint"
+  | "resume"
+  | "gate";
+
+interface LoopOperation {
+  operationId: string;
+  loopId: string;
+  kind: LoopOperationKind;
+  /** The control generation captured when this operation started executing. */
+  generation: number;
+  controller: AbortController;
+  /** True inside executeRestore's destructive region. The control lane may
+   *  request a stop but must not tear a half-restored workspace apart. */
+  critical: boolean;
+}
+
+/** Thrown when the server is shutting down and a request tries to register
+ *  new work. The connection is closing, so this is never persisted. */
+export class SessionClosedError extends Error {
+  readonly code = "session_closed";
+  constructor() {
+    super("The LoopForge server is shutting down.");
+    this.name = "SessionClosedError";
+  }
+}
+
+const SESSION_STATUSES = new Set(["running", "stopped", "stalled", "paused"]);
+
 // ── SessionManager ─────────────────────────────────────────────────────────
 
 export class SessionManager implements SessionRegistry {
   private sessions = new Map<string, McpSession>();
-  /** Serializes state transitions for each session. */
-  private sessionQueues = new Map<string, Promise<void>>();
+  /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
+   *  sessionId, so sessionId is not a safe serialization key. */
+  private loopQueues = new Map<string, Promise<void>>();
+  /** Control generation per loop. Only the synchronous control lane and lease
+   *  loss bump it; ordinary queued mutations never invalidate each other. */
+  private generations = new Map<string, number>();
+  /** Currently executing operations per loop. */
+  private activeOperations = new Map<string, Set<LoopOperation>>();
+  /** The control intent that invalidated the current generation (pause/stop/
+   *  lease_lost). Read by a critical restore after its destructive region. */
+  private controlIntents = new Map<string, "pause" | "stop" | "lease_lost">();
+  /** One workspace (`process.cwd()`): evidence, checkpoint capture and restore
+   *  are serialized across every loop. */
+  private readonly workspaceMutex = new AsyncMutex();
+  private closing = false;
   private readonly loopStore: LoopStore;
   private sessionStore: SessionStateStore | undefined;
   private readonly ownerId = `${process.pid}:${randomUUID()}`;
@@ -195,7 +247,7 @@ export class SessionManager implements SessionRegistry {
     return () => this.terminalSinks.delete(sink);
   }
 
-  /** Release owned sessions and stop lease maintenance. */
+  /** Release owned sessions and stop lease maintenance. Idempotent. */
   close(): void {
     if (this.leaseTimer) clearInterval(this.leaseTimer);
     this.leaseTimer = null;
@@ -203,6 +255,49 @@ export class SessionManager implements SessionRegistry {
       if (session.leaseToken) {
         this.sessionStore?.releaseLease?.(session.loopId, session.leaseToken);
       }
+    }
+  }
+
+  /** v4.1.0: bounded server shutdown. New work is refused, in-flight
+   *  operations are aborted, every loop queue settles, and pending terminal
+   *  notifications are flushed. `close()` remains the lease-releasing step.
+   */
+  async shutdown(options: { timeoutMs?: number } = {}): Promise<void> {
+    this.closing = true;
+    for (const operations of this.activeOperations.values()) {
+      for (const operation of operations) {
+        operation.controller.abort(new OperationInterruptedError(
+          "closing",
+          "The LoopForge server is shutting down.",
+        ));
+      }
+    }
+    const timeoutMs = Math.max(1, options.timeoutMs ?? 5_000);
+    const tails = [...this.loopQueues.values()];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled(tails),
+        new Promise<void>((resolveTimeout) => {
+          timer = setTimeout(resolveTimeout, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    await this.lifecycle.flushTerminalNotifications();
+  }
+
+  /** Wait until the loop's in-flight operations have settled. A stop that was
+   *  deferred by a critical restore uses this before reporting terminal facts;
+   *  the wait is bounded so a misbehaving provider cannot hang the control
+   *  lane. */
+  async waitForControl(loopId: string, timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + Math.max(1, timeoutMs);
+    while ((this.activeOperations.get(loopId)?.size ?? 0) > 0 &&
+        Date.now() < deadline && !this.closing) {
+      await new Promise<void>((resolveWait) => setTimeout(resolveWait, 10));
     }
   }
 
@@ -272,9 +367,12 @@ export class SessionManager implements SessionRegistry {
     for (const session of this.sessions.values()) {
       if (session.status !== "running" || !session.leaseToken) continue;
       if (!this.renewSessionLease(session.loopId, session.leaseToken)) {
-        // The lease was lost or taken over. Drop write authority now; the
-        // next mutation must fail closed instead of using a stale token.
+        // The lease was lost or taken over. Drop write authority now AND
+        // invalidate every in-flight operation for the loop: clearing only
+        // the token would let an operation that already passed its guard
+        // commit with a stale token after the evidence await.
         session.leaseToken = undefined;
+        this.invalidateLoop(session.loopId, "lease_lost");
       }
     }
   }
@@ -323,25 +421,158 @@ export class SessionManager implements SessionRegistry {
     };
   }
 
-  private async withSessionQueue<T>(
-    sessionId: string,
-    work: () => Promise<T>,
+  // ── Per-loop mutation scheduler ──────────────────────────────────────────
+
+  /** The persisted status is the durable control fence's expected value. It
+   *  is read once when an operation starts, inside its queue. */
+  private persistedStatus(loopId: string): McpSession["status"] | undefined {
+    const lineage = this.findSessionEntry(loopId)?.loop_lineage;
+    const status = isRecord(lineage) ? lineage.status : undefined;
+    return typeof status === "string" &&
+        SESSION_STATUSES.has(status)
+      ? status as McpSession["status"]
+      : undefined;
+  }
+
+  private activeOpsFor(loopId: string): Set<LoopOperation> {
+    let operations = this.activeOperations.get(loopId);
+    if (!operations) {
+      operations = new Set();
+      this.activeOperations.set(loopId, operations);
+    }
+    return operations;
+  }
+
+  /** Synchronous control fence. Bumps the loop's control generation, records
+   *  the intent, and aborts every operation that is not inside a destructive
+   *  workspace region. No await: a control decision cannot interleave with a
+   *  synchronous commit. */
+  private invalidateLoop(
+    loopId: string,
+    intent: "pause" | "stop" | "lease_lost",
+  ): void {
+    this.generations.set(loopId, (this.generations.get(loopId) ?? 0) + 1);
+    this.controlIntents.set(loopId, intent);
+    for (const operation of this.activeOperations.get(loopId) ?? []) {
+      if (operation.critical) continue;
+      operation.controller.abort(new OperationInterruptedError(
+        "superseded",
+        `The operation was superseded by ${intent}.`,
+      ));
+    }
+    for (const session of this.sessions.values()) {
+      if (session.loopId === loopId) session.pendingControl = intent;
+    }
+  }
+
+  /** The synchronous guard every write path runs. Cheap: registry identity,
+   *  status, generation, lease presence and shutdown. Governance history is
+   *  checked at the request's pre-write read; a control decision after that
+   *  read always bumps the generation before it can write a terminal event. */
+  private assertOperationCurrent(
+    operation: LoopOperation,
+    session?: McpSession,
+  ): void {
+    if (this.closing) {
+      throw new OperationInterruptedError("closing", "The LoopForge server is shutting down.");
+    }
+    if (operation.controller.signal.aborted) {
+      throw new OperationInterruptedError("aborted", "The operation was aborted.");
+    }
+    if ((this.generations.get(operation.loopId) ?? 0) !== operation.generation) {
+      throw new OperationInterruptedError(
+        "superseded",
+        "The operation was superseded by a pause, stop, lease loss or shutdown.",
+      );
+    }
+    if (!session) return;
+    if (this.sessions.get(session.sessionId) !== session) {
+      throw new OperationInterruptedError(
+        "registry",
+        "The session is no longer the live session for this request.",
+      );
+    }
+    if (session.status !== "running" && session.status !== "stalled") {
+      throw new OperationInterruptedError(
+        "status",
+        `The session is ${session.status}.`,
+      );
+    }
+    if (this.sessionStore?.renewLease && !session.leaseToken) {
+      throw new OperationInterruptedError(
+        "lease",
+        "The session lease was lost; the operation cannot write.",
+      );
+    }
+  }
+
+  /** Run one mutation under its loop's FIFO. The queue is keyed by loopId so
+   *  a restart that changes sessionId still serializes the same durable loop.
+   *  Control paths never delete a queue entry; each operation removes only its
+   *  own tail. */
+  private async runLoopMutation<T>(
+    loopId: string,
+    kind: LoopOperationKind,
+    work: (operation: OperationContext) => Promise<T>,
   ): Promise<T> {
-    const previous = this.sessionQueues.get(sessionId) ?? Promise.resolve();
+    if (this.closing) throw new SessionClosedError();
+    const previous = this.loopQueues.get(loopId) ?? Promise.resolve();
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
     });
     const tail = previous.then(() => gate);
-    this.sessionQueues.set(sessionId, tail);
+    this.loopQueues.set(loopId, tail);
 
     await previous;
+    const operation: LoopOperation = {
+      operationId: randomUUID(),
+      loopId,
+      kind,
+      generation: this.generations.get(loopId) ?? 0,
+      controller: new AbortController(),
+      critical: false,
+    };
+    const active = this.activeOpsFor(loopId);
+    active.add(operation);
+    const persistedStatus = this.persistedStatus(loopId);
+    const context: OperationContext = {
+      operationId: operation.operationId,
+      signal: operation.controller.signal,
+      // The durable fence is written for ordinary running mutations. A
+      // resume/unpause starts from stalled/paused and legitimately writes
+      // `running` itself, so those operations rely on the synchronous guard
+      // plus the lease (which still fence a cross-process takeover).
+      expectedStatus: persistedStatus === "running" ? "running" : undefined,
+      guard: () => this.assertOperationCurrent(operation),
+      guardSession: (session: McpSession) =>
+        this.assertOperationCurrent(operation, session),
+      withWorkspace: async <R>(fn: () => Promise<R>): Promise<R> =>
+        this.workspaceMutex.run(async () => {
+          if (operation.controller.signal.aborted) {
+            throw new OperationInterruptedError(
+              "aborted",
+              "The operation was aborted while waiting for the workspace.",
+            );
+          }
+          return fn();
+        }),
+      beginCriticalSection: () => {
+        operation.critical = true;
+      },
+      endCriticalSection: () => {
+        operation.critical = false;
+      },
+      controlIntent: () => this.controlIntents.get(loopId) ?? null,
+    };
     try {
-      return await work();
+      return await work(context);
     } finally {
+      active.delete(operation);
+      if (active.size === 0) this.activeOperations.delete(loopId);
       release();
-      if (this.sessionQueues.get(sessionId) === tail) {
-        this.sessionQueues.delete(sessionId);
+      if (this.loopQueues.get(loopId) === tail) {
+        this.loopQueues.delete(loopId);
       }
     }
   }
@@ -349,8 +580,18 @@ export class SessionManager implements SessionRegistry {
   // ── Lifecycle entry points ───────────────────────────────────────────────
 
   async create(input: StartInput): Promise<AdvanceResult> {
-    const sessionId = randomUUID();
     const loopId = input.loopId ?? randomUUID();
+    return this.runLoopMutation(loopId, "start", (operation) =>
+      this.createLocked(input, loopId, operation));
+  }
+
+  private async createLocked(
+    input: StartInput,
+    loopId: string,
+    operation: OperationContext,
+  ): Promise<AdvanceResult> {
+    operation.guard();
+    const sessionId = randomUUID();
 
     // v2.14: same-process duplicate guard. Cross-process duplicates are
     // fenced by the lease (SessionLeaseConflictError on save); within one
@@ -444,7 +685,7 @@ export class SessionManager implements SessionRegistry {
         request,
         loopId,
         1,
-        { operatorAcceptance },
+        { operatorAcceptance, operation },
       );
     } catch (error) {
       if (error instanceof CompileFailureError) {
@@ -465,6 +706,9 @@ export class SessionManager implements SessionRegistry {
       roundSnapshot: prepared.snapshot,
       leaseToken: { ownerId: this.ownerId, leaseEpoch: 0 },
     };
+    // A stop/lease loss/shutdown while prepare was awaited must not register
+    // a session or write its document.
+    operation.guard();
     // v4.0.3: seed the round-1 trust baseline BEFORE the first prompt is
     // delivered, so the first round already has the absolute entrypoint arm.
     this.lifecycle.seedEntrypointTrust(session);
@@ -620,10 +864,48 @@ export class SessionManager implements SessionRegistry {
     };
   }
 
+  /** v4.1.0: manual stop is a synchronous control decision.
+   *
+   *  - The control generation is bumped first, so no in-flight operation that
+   *    has not passed its commit guard can write.
+   *  - During a committed directive's destructive restore the stop is
+   *    deferred: the restore is allowed to finish (a half-restored workspace
+   *    cannot be retried by a stopped loop), then a success applies the stop.
+   *    A failed restore instead leaves the loop stalled and resumable.
+   *  - The loop queue entry is never deleted by a control path.
+   */
   delete(sessionId: string): boolean {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
     if (session.status === "stopped") return false;
+    this.invalidateLoop(session.loopId, "stop");
+    const critical = [...(this.activeOperations.get(session.loopId) ?? [])]
+      .some((operation) => operation.critical);
+    if (critical) {
+      session.pendingControl = "stop";
+      logEvent("session_stop_deferred", {
+        sessionId,
+        loopId: session.loopId,
+        round: session.currentRound,
+      });
+      return true;
+    }
+    return this.applyStop(session);
+  }
+
+  /** Finish a stop whose critical restore has settled. Called by
+   *  RoundLifecycle after the destructive region. Returns false when another
+   *  terminal decision (or a failed restore) owns the loop. */
+  finalizeDeferredStop(session: McpSession): boolean {
+    if (this.sessions.get(session.sessionId) !== session) return false;
+    if (session.status === "stopped") return true;
+    return this.applyStop(session);
+  }
+
+  /** The ONE manual-cancel terminal writer. Everything after the synchronous
+   *  intent bump is the durable stop decision. */
+  private applyStop(session: McpSession): boolean {
+    const sessionId = session.sessionId;
     // A paused/stalled session released its lease. Claim it again before the
     // terminal write; a takeover must fail the stop instead of overwriting it.
     if (!session.leaseToken) {
@@ -668,11 +950,24 @@ export class SessionManager implements SessionRegistry {
     } else {
       stopReason = existing.reason;
     }
+    const expected = this.persistedStatus(session.loopId);
     session.status = "stopped";
-    this.lifecycle.save(session);
-    void this.lifecycle.notifyTerminal(session, stopReason);
+    try {
+      this.lifecycle.save(session, {
+        ...(expected ? { expectedStatus: expected } : {}),
+      });
+    } catch (error) {
+      // The terminal event is committed; the session save lagging behind is
+      // exactly the crash window status/resume already treat as stopped.
+      logEvent("session_save_failed", {
+        loopId: session.loopId,
+        round: session.currentRound,
+        error: String(error),
+      });
+    }
+    void this.lifecycle.notifyTerminalOnce(session, stopReason);
     this.sessions.delete(sessionId);
-    this.sessionQueues.delete(sessionId);
+    this.controlIntents.delete(session.loopId);
     logEvent("session_end", {
       sessionId,
       loopId: session.loopId,
@@ -684,15 +979,40 @@ export class SessionManager implements SessionRegistry {
 
   /** v1.18: Pause a running session. The session state is persisted to
    *  vault so it survives process restarts. Returns the session status.
-   *  Paused sessions cannot be advanced — they must be resumed first. */
+   *  Paused sessions cannot be advanced — they must be resumed first.
+   *
+   *  v4.1.0: the intent bump is synchronous and precedes the write. An
+   *  in-flight operation sees the new generation at its next guard and cannot
+   *  commit feedback/checkpoint/round after the pause. */
   pause(sessionId: string): { sessionId: string; round: number; status: string } {
     const session = this.sessions.get(sessionId);
     if (!session) return { sessionId, round: 0, status: "not_found" };
     if (session.status !== "running") {
       return { sessionId, round: session.currentRound, status: session.status };
     }
+    this.invalidateLoop(session.loopId, "pause");
+    const expected = this.persistedStatus(session.loopId) ?? "running";
     session.status = "paused";
-    this.lifecycle.save(session);
+    try {
+      this.lifecycle.save(session, { expectedStatus: expected });
+    } catch (error) {
+      // The intent stands even when the save failed: an in-flight commit is
+      // already fenced. Persist the honest stalled state on a best-effort
+      // basis and report the failure.
+      session.status = "stalled";
+      try {
+        this.lifecycle.save(session);
+      } catch {
+        // The store is still unavailable; the in-memory guard remains.
+      }
+      logEvent("session_pause_failed", {
+        sessionId,
+        loopId: session.loopId,
+        error: String(error),
+      });
+      return { sessionId, round: session.currentRound, status: "stalled" };
+    }
+    this.controlIntents.delete(session.loopId);
     logEvent("session_paused", {
       sessionId,
       loopId: session.loopId,
@@ -717,78 +1037,86 @@ export class SessionManager implements SessionRegistry {
   ): Promise<AdvanceResult | null> {
     // v4.0.5: validate invocation input before any state is read or saved.
     const normalizedInputs = normalizeInvocationInputs(inputs);
-    // A committed terminal event is a fact even when the session save that
-    // followed it failed. Report it before touching the lease.
-    const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
-    if (terminalHistory.governance.terminal) {
-      return this.lifecycle.stoppedLoopResult(
-        loopId,
-        terminalHistory.governance.terminal.round,
-      );
-    }
-    if (!terminalHistory.governance.valid) {
-      return this.governanceInvalidResult(loopId, terminalHistory);
-    }
-    const persistedEntry = this.findSessionEntry(loopId);
-    if (!persistedEntry) return null;
-    const persistedLineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
-    const persistedStatus = (persistedLineage.status as string) ?? "running";
-    // v3.9.7: stalled is a RESUMABLE recovery state. It is how a committed
-    // directive with an unfinished restore survives a restart.
-    const canClaim = persistedStatus === "running" || persistedStatus === "stalled";
-    const claimed = canClaim ? this.claimSessionEntry(loopId) : undefined;
-    if (canClaim && !claimed) {
-      return this.leaseConflictResult(loopId, persistedEntry);
-    }
-    const sessionEntry = claimed?.entry ?? persistedEntry;
-
-    const session = this.lifecycle.reconstructSession(sessionEntry);
-    if (session && claimed?.token) session.leaseToken = claimed.token;
-    if (!session) {
-      // was not "running"/"stalled" — report the SESSION status and, for a
-      // stopped loop, the committed loop terminal reason.
-      const lineage = (sessionEntry.loop_lineage ?? {}) as Record<string, unknown>;
-      const currentRound = (lineage.current_round as number) ?? 1;
-      const status = (lineage.status as string) ?? "stopped";
-      if (status !== "stopped") {
-        return {
-          sessionId: "",
-          round: currentRound,
-          prompt: null,
-          sessionStatus: status as "paused" | "stalled",
-          stopDetail: `Loop is not running (session status: ${status}).`,
-        };
+    return this.runLoopMutation(loopId, "resume", async (operation) => {
+      operation.guard();
+      // A committed terminal event is a fact even when the session save that
+      // followed it failed. Report it before touching the lease.
+      const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
+      if (terminalHistory.governance.terminal) {
+        return this.lifecycle.stoppedLoopResult(
+          loopId,
+          terminalHistory.governance.terminal.round,
+        );
       }
-      // v4.0.4: resume of a stopped loop reports the committed `StopReason`
-      // (completed/failed/blocked/max_rounds/...) and the SAME three fact
-      // blocks as a live stop. Never a fake "stopped", never a legacy guess.
-      return this.lifecycle.stoppedLoopResult(loopId, currentRound);
-    }
+      if (!terminalHistory.governance.valid) {
+        return this.governanceInvalidResult(loopId, terminalHistory);
+      }
+      const persistedEntry = this.findSessionEntry(loopId);
+      if (!persistedEntry) return null;
+      const persistedLineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
+      const persistedStatus = (persistedLineage.status as string) ?? "running";
+      // v3.9.7: stalled is a RESUMABLE recovery state. It is how a committed
+      // directive with an unfinished restore survives a restart.
+      const canClaim = persistedStatus === "running" || persistedStatus === "stalled";
+      const claimed = canClaim ? this.claimSessionEntry(loopId) : undefined;
+      if (canClaim && !claimed) {
+        return this.leaseConflictResult(loopId, persistedEntry);
+      }
+      const sessionEntry = claimed?.entry ?? persistedEntry;
 
-    // v4.0.5: the queue only serializes work if it runs against the ONE live
-    // object. If this process still holds a running/stalled session for the
-    // same identity, prefer it over a document reconstructed from a possibly
-    // pre-commit save; replacing it here would let an in-flight advance and
-    // this resume operate on two different snapshots.
-    const live = this.sessions.get(session.sessionId);
-    const target = live && live.loopId === loopId &&
-        (live.status === "running" || live.status === "stalled")
-      ? live
-      : session;
-    // The claim may have incremented the epoch; the live object must carry the
-    // token that the persisted session now accepts.
-    if (claimed?.token) target.leaseToken = claimed.token;
-    // Resume is a recovery attempt: set running so the lease is renewed while
-    // the (possibly long) restore executes. A failure saves stalled again.
-    if (target.status === "stalled") target.status = "running";
-    if (target !== live) this.sessions.set(target.sessionId, target);
+      const session = this.lifecycle.reconstructSession(sessionEntry);
+      if (session && claimed?.token) session.leaseToken = claimed.token;
+      if (!session) {
+        // was not "running"/"stalled" — report the SESSION status and, for a
+        // stopped loop, the committed loop terminal reason.
+        const lineage = (sessionEntry.loop_lineage ?? {}) as Record<string, unknown>;
+        const currentRound = (lineage.current_round as number) ?? 1;
+        const status = (lineage.status as string) ?? "stopped";
+        if (status !== "stopped") {
+          return {
+            sessionId: "",
+            round: currentRound,
+            prompt: null,
+            sessionStatus: status as "paused" | "stalled",
+            stopDetail: `Loop is not running (session status: ${status}).`,
+          };
+        }
+        // v4.0.4: resume of a stopped loop reports the committed `StopReason`
+        // (completed/failed/blocked/max_rounds/...) and the SAME three fact
+        // blocks as a live stop. Never a fake "stopped", never a legacy guess.
+        return this.lifecycle.stoppedLoopResult(loopId, currentRound);
+      }
+      operation.guard();
 
-    // Serialize with any in-process advance holding this session's queue, so
-    // a recompile cannot race an in-flight held-handle submission.
-    return this.withSessionQueue(
-      target.sessionId,
-      () => this.lifecycle.resume(target, normalizedInputs),
-    );
+      // v4.0.5: the queue only serializes work if it runs against the ONE live
+      // object. If this process still holds a running/stalled session for the
+      // same identity, prefer it over a document reconstructed from a possibly
+      // pre-commit save; replacing it here would let an in-flight advance and
+      // this resume operate on two different snapshots.
+      const live = this.sessions.get(session.sessionId);
+      const target = live && live.loopId === loopId &&
+          (live.status === "running" || live.status === "stalled")
+        ? live
+        : session;
+      // The claim may have incremented the epoch; the live object must carry
+      // the token that the persisted session now accepts.
+      if (claimed?.token) target.leaseToken = claimed.token;
+      // Resume is a recovery attempt: set running so the lease is renewed while
+      // the (possibly long) restore executes. A failure saves stalled again.
+      if (target.status === "stalled") target.status = "running";
+      target.pendingControl = undefined;
+      if (target !== live) this.sessions.set(target.sessionId, target);
+      this.controlIntents.delete(loopId);
+
+      try {
+        return await this.lifecycle.resume(target, normalizedInputs, operation);
+      } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          return this.sessionStateResult(target);
+        }
+        throw error;
+      }
+    });
   }
 
   /** v1.18: Resume a paused session. Reconstructs from vault state and
@@ -799,44 +1127,54 @@ export class SessionManager implements SessionRegistry {
     inputs?: ResumeInputs,
   ): Promise<AdvanceResult | null> {
     const normalizedInputs = normalizeInvocationInputs(inputs);
-    const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
-    if (terminalHistory.governance.terminal) {
-      return this.lifecycle.stoppedLoopResult(
-        loopId,
-        terminalHistory.governance.terminal.round,
-      );
-    }
-    if (!terminalHistory.governance.valid) {
-      return this.governanceInvalidResult(loopId, terminalHistory);
-    }
-    const persistedEntry = this.findSessionEntry(loopId);
-    if (!persistedEntry) return null;
+    return this.runLoopMutation(loopId, "resume", async (operation) => {
+      operation.guard();
+      const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
+      if (terminalHistory.governance.terminal) {
+        return this.lifecycle.stoppedLoopResult(
+          loopId,
+          terminalHistory.governance.terminal.round,
+        );
+      }
+      if (!terminalHistory.governance.valid) {
+        return this.governanceInvalidResult(loopId, terminalHistory);
+      }
+      const persistedEntry = this.findSessionEntry(loopId);
+      if (!persistedEntry) return null;
 
-    const lineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
-    const status = (lineage.status as string) ?? "paused";
-    if (status !== "paused") return null;
-    const claimed = this.claimSessionEntry(loopId);
-    if (!claimed) return this.leaseConflictResult(loopId, persistedEntry);
+      const lineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
+      const status = (lineage.status as string) ?? "paused";
+      if (status !== "paused") return null;
+      const claimed = this.claimSessionEntry(loopId);
+      if (!claimed) return this.leaseConflictResult(loopId, persistedEntry);
 
-    const session = this.lifecycle.reconstructSession(claimed.entry, true);
-    if (!session) return null;
-    if (claimed.token) session.leaseToken = claimed.token;
+      const session = this.lifecycle.reconstructSession(claimed.entry, true);
+      if (!session) return null;
+      if (claimed.token) session.leaseToken = claimed.token;
+      operation.guard();
 
-    // v4.0.5: keep the ONE live object when this process already holds it,
-    // for the same queue-visibility reason as resume().
-    const live = this.sessions.get(session.sessionId);
-    const target = live && live.loopId === loopId && live.status !== "stopped"
-      ? live
-      : session;
-    if (claimed.token) target.leaseToken = claimed.token;
-    // Set to running so advance() works.
-    target.status = "running";
-    if (target !== live) this.sessions.set(target.sessionId, target);
+      // v4.0.5: keep the ONE live object when this process already holds it,
+      // for the same queue-visibility reason as resume().
+      const live = this.sessions.get(session.sessionId);
+      const target = live && live.loopId === loopId && live.status !== "stopped"
+        ? live
+        : session;
+      if (claimed.token) target.leaseToken = claimed.token;
+      // Set to running so advance() works.
+      target.status = "running";
+      target.pendingControl = undefined;
+      if (target !== live) this.sessions.set(target.sessionId, target);
+      this.controlIntents.delete(loopId);
 
-    return this.withSessionQueue(
-      target.sessionId,
-      () => this.lifecycle.unpause(target, normalizedInputs),
-    );
+      try {
+        return await this.lifecycle.unpause(target, normalizedInputs, operation);
+      } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          return this.sessionStateResult(target);
+        }
+        throw error;
+      }
+    });
   }
 
   /** Auto-resume all "running" sessions from vault on server startup.
@@ -1035,7 +1373,7 @@ export class SessionManager implements SessionRegistry {
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.checkpointMismatchResult(check, session);
 
-    return this.withSessionQueue(session.sessionId, async () => {
+    return this.runLoopMutation(session.loopId, "gate", async (operation) => {
       const current = this.sessions.get(session.sessionId);
       if (!current) return { ...this.sessionNotFoundResult(session.sessionId) };
       if (current.status !== "running") {
@@ -1047,8 +1385,19 @@ export class SessionManager implements SessionRegistry {
       // call was waiting behind another session mutation.
       const inside = validateSubmissionHandle(parsed, current);
       if (!inside.ok) return this.checkpointMismatchResult(inside, current);
+      try {
+        operation.guardSession(current);
+      } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          return error.reason === "lease"
+            ? this.gateLeaseConflictResult(current)
+            : this.gateInvalidResult(current);
+        }
+        throw error;
+      }
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
+        this.invalidateLoop(current.loopId, "lease_lost");
         return this.gateLeaseConflictResult(current);
       }
 
@@ -1087,14 +1436,59 @@ export class SessionManager implements SessionRegistry {
   /** Record a user decision for a recorded gate. The gateId embeds the
    *  canonicalized action hash — if the action changed, the match fails and
    *  the old approval expires automatically. */
-  resolveGate(
+  async resolveGate(
     sessionId: string,
     gateId: string,
     approved: boolean,
     note?: string,
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown>> {
+    // The durable loop identity is resolved before the queue (a read-only
+    // lookup); all claims and writes re-run inside it.
+    let loopId = this.sessions.get(sessionId)?.loopId;
+    if (!loopId) {
+      const persistedEntry = this.sessionStore?.list().find((entry) => {
+        if (entry.task_type !== "session_state") return false;
+        const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : {};
+        return lineage.session_id === sessionId;
+      });
+      loopId = persistedEntry?.loop_id;
+    }
+    if (!loopId) {
+      return {
+        error: "session_not_found",
+        errorMessage: `session not found: ${sessionId}`,
+        sessionId,
+      };
+    }
+    try {
+      return await this.runLoopMutation(loopId, "gate", (operation) =>
+        this.resolveGateLocked(sessionId, gateId, approved, note, loopId!, operation));
+    } catch (error) {
+      if (error instanceof OperationInterruptedError) {
+        return {
+          error: error.reason === "lease" ? "lease_conflict" : "state_unavailable",
+          errorMessage: error.reason === "lease"
+            ? "Another process owns this loop; the gate decision was not recorded."
+            : "The session was paused or stopped; the gate decision was not recorded.",
+          sessionId,
+          details: {
+            reason_code: error.reason === "lease" ? "lease_conflict" : "operation_interrupted",
+          },
+        };
+      }
+      throw error;
+    }
+  }
+
+  private async resolveGateLocked(
+    sessionId: string,
+    gateId: string,
+    approved: boolean,
+    note: string | undefined,
+    loopId: string,
+    operation: OperationContext,
+  ): Promise<Record<string, unknown>> {
     const session = this.sessions.get(sessionId);
-    let loopId = session?.loopId;
     let currentRound = session?.currentRound ?? 0;
     let temporaryLeaseToken: LeaseToken | null = null;
 
@@ -1109,8 +1503,7 @@ export class SessionManager implements SessionRegistry {
         const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : {};
         return lineage.session_id === sessionId;
       });
-      loopId = persistedEntry?.loop_id;
-      if (!loopId) {
+      if (persistedEntry?.loop_id !== loopId) {
         return {
           error: "session_not_found",
           errorMessage: `session not found: ${sessionId}`,
@@ -1130,13 +1523,6 @@ export class SessionManager implements SessionRegistry {
         : 0;
     }
 
-    if (!loopId) {
-      return {
-        error: "session_not_found",
-        errorMessage: `session not found: ${sessionId}`,
-        sessionId,
-      };
-    }
     try {
       const gatePrefix = `loop:${loopId}:gate:`;
       const opened = loadCommittedHistory(this.loopStore, loopId).entries
@@ -1221,6 +1607,9 @@ export class SessionManager implements SessionRegistry {
           action_hash: actionHash,
         },
       };
+      // A control decision that superseded this request must not write a gate
+      // decision after it (gate_resolve shares the loop's FIFO).
+      operation.guard();
       // An in-memory session already owns a lease; a cold process holds the
       // short-lived token it claimed above. Never write a decision without one.
       const fence = session
@@ -1597,7 +1986,7 @@ export class SessionManager implements SessionRegistry {
       };
     }
 
-    return this.withSessionQueue(session.sessionId, async () => {
+    return this.runLoopMutation(session.loopId, "advance", async (operation) => {
       const current = this.sessions.get(session.sessionId);
       if (!current) return this.sessionNotFoundResult(session.sessionId);
       if (current.status !== "running" && current.status !== "stalled") {
@@ -1614,12 +2003,14 @@ export class SessionManager implements SessionRegistry {
       if (governance) return governance;
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
+        this.invalidateLoop(current.loopId, "lease_lost");
         return this.leaseConflictResult(
           current.loopId,
           this.findSessionEntry(current.loopId),
         );
       }
       try {
+        operation.guardSession(current);
         return await this.lifecycle.advance(
           current.sessionId,
           output,
@@ -1627,9 +2018,22 @@ export class SessionManager implements SessionRegistry {
           boundary.diagnostics,
           boundary.submittedFields,
           normalizedInputs,
+          operation,
         );
       } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          if (error.reason === "lease") {
+            return this.leaseConflictResult(
+              current.loopId,
+              this.findSessionEntry(current.loopId),
+            );
+          }
+          return this.sessionStateResult(current);
+        }
         if (this.isLeaseConflict(error)) {
+          if ((current.status as McpSession["status"]) === "paused" || (current.status as McpSession["status"]) === "stopped") {
+            return this.sessionStateResult(current);
+          }
           return this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId));
         }
         if (error instanceof GovernanceWriteError) {
@@ -1675,7 +2079,7 @@ export class SessionManager implements SessionRegistry {
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.handleMismatchResult(check, session);
 
-    return this.withSessionQueue(session.sessionId, async () => {
+    return this.runLoopMutation(session.loopId, "advance", async (operation) => {
       const current = this.sessions.get(session.sessionId);
       if (!current) return this.sessionNotFoundResult(session.sessionId);
       if (current.status !== "running" && current.status !== "stalled") {
@@ -1689,18 +2093,33 @@ export class SessionManager implements SessionRegistry {
       if (governance) return governance;
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
+        this.invalidateLoop(current.loopId, "lease_lost");
         return this.leaseConflictResult(
           current.loopId,
           this.findSessionEntry(current.loopId),
         );
       }
       try {
+        operation.guardSession(current);
         return await this.lifecycle.recompileHeldWithInstruction(
           current,
           normalizedInputs!.currentUserInstruction!,
+          operation,
         );
       } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          if (error.reason === "lease") {
+            return this.leaseConflictResult(
+              current.loopId,
+              this.findSessionEntry(current.loopId),
+            );
+          }
+          return this.sessionStateResult(current);
+        }
         if (this.isLeaseConflict(error)) {
+          if ((current.status as McpSession["status"]) === "paused" || (current.status as McpSession["status"]) === "stopped") {
+            return this.sessionStateResult(current);
+          }
           return this.leaseConflictResult(
             error.loopId,
             this.findSessionEntry(error.loopId),
@@ -1796,7 +2215,7 @@ export class SessionManager implements SessionRegistry {
       reason,
     };
 
-    return this.withSessionQueue(session.sessionId, async () => {
+    return this.runLoopMutation(session.loopId, "recover", async (operation) => {
       const current = this.sessions.get(session.sessionId);
       if (!current) return this.sessionNotFoundResult(session.sessionId);
       if (current.status !== "running" && current.status !== "stalled") {
@@ -1813,19 +2232,34 @@ export class SessionManager implements SessionRegistry {
       }
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
+        this.invalidateLoop(current.loopId, "lease_lost");
         return this.leaseConflictResult(
           current.loopId,
           this.findSessionEntry(current.loopId),
         );
       }
       try {
+        operation.guardSession(current);
         return await this.lifecycle.recover(
           current.sessionId,
           validatedRecovery,
           normalizedInputs,
+          operation,
         );
       } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          if (error.reason === "lease") {
+            return this.leaseConflictResult(
+              current.loopId,
+              this.findSessionEntry(current.loopId),
+            );
+          }
+          return this.sessionStateResult(current);
+        }
         if (this.isLeaseConflict(error)) {
+          if ((current.status as McpSession["status"]) === "paused" || (current.status as McpSession["status"]) === "stopped") {
+            return this.sessionStateResult(current);
+          }
           return this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId));
         }
         if (error instanceof GovernanceWriteError) {
@@ -1899,7 +2333,7 @@ export class SessionManager implements SessionRegistry {
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.checkpointMismatchResult(check, session);
 
-    return this.withSessionQueue(session.sessionId, async () => {
+    return this.runLoopMutation(session.loopId, "checkpoint", async (operation) => {
       const current = this.sessions.get(session.sessionId);
       if (!current) {
         return {
@@ -1936,6 +2370,7 @@ export class SessionManager implements SessionRegistry {
       }
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
+        this.invalidateLoop(current.loopId, "lease_lost");
         const conflict = this.leaseConflictResult(
           current.loopId,
           this.findSessionEntry(current.loopId),
@@ -1978,14 +2413,32 @@ export class SessionManager implements SessionRegistry {
       };
       let manifest;
       try {
-        manifest = await store.capture({
+        // Workspace-wide serialization: two loops share one cwd, so a
+        // checkpoint capture must not interleave with another loop's evidence
+        // or restore.
+        manifest = await operation.withWorkspace(() => store.capture({
           round: held.round,
           role: "mid",
           cwd: process.cwd(),
           exclude,
           timeoutMs: Math.max(60_000, getPolicy().evidence.timeout_ms),
-        });
+        }));
       } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          return {
+            error: error.reason === "lease" ? "lease_conflict" : "checkpoint_invalid",
+            errorMessage: error.reason === "lease"
+              ? "Another process owns this loop; the checkpoint was not captured."
+              : `Session is ${current.status}; the checkpoint was not captured.`,
+            sessionId: current.sessionId,
+            submissionHandle: inside.handle,
+            details: {
+              reason_code: error.reason === "lease"
+                ? "lease_conflict"
+                : "session_interrupted",
+            },
+          };
+        }
         if (error instanceof CheckpointError) {
           return {
             error: error.code,
@@ -2020,6 +2473,32 @@ export class SessionManager implements SessionRegistry {
           details: { reason_code: "identity_changed" },
         };
       }
+      // A pause/stop during the capture must not attach the savepoint. The
+      // captured manifest is an orphan file (harmless); it is never visible
+      // through the held transaction.
+      try {
+        operation.guardSession(current);
+      } catch (error) {
+        if (error instanceof OperationInterruptedError) {
+          if (error.reason === "lease") {
+            return {
+              error: "lease_conflict",
+              errorMessage: "Another process owns this loop; the checkpoint was not attached.",
+              sessionId: current.sessionId,
+              submissionHandle: after.handle,
+              details: { reason_code: "lease_conflict" },
+            };
+          }
+          return {
+            error: "checkpoint_invalid",
+            errorMessage: `Session is ${current.status}; the checkpoint was not attached.`,
+            sessionId: current.sessionId,
+            submissionHandle: after.handle,
+            details: { reason_code: "session_interrupted" },
+          };
+        }
+        throw error;
+      }
 
       const ref = buildCheckpointRef(manifest, {
         transactionId: held.transactionId,
@@ -2044,7 +2523,11 @@ export class SessionManager implements SessionRegistry {
       if (!duplicate) {
         held.checkpoints = [...previous, ref];
         try {
-          this.lifecycle.save(current);
+          this.lifecycle.save(current, {
+            ...(operation.expectedStatus
+              ? { expectedStatus: operation.expectedStatus }
+              : {}),
+          });
         } catch (error) {
           held.checkpoints = previous;
           return {

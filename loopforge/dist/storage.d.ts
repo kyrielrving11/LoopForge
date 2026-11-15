@@ -9,6 +9,7 @@ export interface SessionStateStore {
     renewLease?(loopId: string, token: LeaseToken, leaseMs: number, now?: number): boolean;
     releaseLease?(loopId: string, token: LeaseToken): boolean;
 }
+export type PersistedSessionStatus = "running" | "stopped" | "stalled" | "paused";
 export interface SessionSaveOptions {
     /** The exact owner+epoch allowed to write. Required for every save; the
      *  create path uses the initial `{ownerId, leaseEpoch: 0}` token. */
@@ -17,6 +18,13 @@ export interface SessionSaveOptions {
      *  atomic "create only" gate: the preflight read is not enough under a
      *  concurrent start. */
     expectAbsent?: boolean;
+    /** v4.1.0: durable control fence. A mutation save is only allowed while the
+     *  PERSISTED session still carries this status. A pause/stop writes the new
+     *  status first; a late save that still assumes `running` then fails closed
+     *  instead of overwriting the control decision. In-process operations are
+     *  already guarded synchronously; this is the cross-process/defense-in-depth
+     *  arm and adds no persisted scheduling field. */
+    expectedStatus?: PersistedSessionStatus;
 }
 export declare class SessionLeaseConflictError extends Error {
     readonly loopId: string;
@@ -51,6 +59,11 @@ export declare class VaultRoundCommitStore implements RoundCommitStore {
     find(loopId: string, round: number): VaultEntry[];
     findRollback(loopId: string, round: number, transactionId: string): VaultEntry | null;
     appendFeedback(loopId: string, round: number, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
+    /** v4.1.0: the commit store's durable status arm. Feedback and rollback
+     *  directives are round writes; a persisted paused/stopped/stalled session
+     *  must refuse them even if the in-process guard was bypassed. The status
+     *  read and the append share one store lock. */
+    private appendRunning;
     appendRollbackDirective(loopId: string, round: number, transactionId: string, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
 }
 //# sourceMappingURL=storage.d.ts.map

@@ -299,6 +299,11 @@ export class EvidenceCollector {
     async collectAsync(options = {}) {
         const timeoutMs = options.timeoutMs ?? getPolicy().evidence.timeout_ms;
         const phase = options.phase ?? "after";
+        if (options.signal?.aborted) {
+            // Cancelled before any provider starts: report the gap explicitly and
+            // let the caller's guard refuse the write. No provider side effects.
+            return this.providers.map((provider) => syntheticObservation(provider.name, provider.kind, phase, Date.now(), "aborted", "the operation was cancelled before evidence collection"));
+        }
         const indices = this.providers.map((_, index) => index);
         const git = indices.filter((index) => this.providers[index].kind === "git");
         const other = indices.filter((index) => this.providers[index].kind !== "git");
@@ -324,6 +329,16 @@ export class EvidenceCollector {
     async captureProvider(provider, options, phase, timeoutMs) {
         const startedAt = Date.now();
         const controller = new AbortController();
+        const external = options.signal;
+        const onExternalAbort = () => {
+            controller.abort(external?.reason);
+        };
+        if (external) {
+            if (external.aborted)
+                controller.abort(external.reason);
+            else
+                external.addEventListener("abort", onExternalAbort, { once: true });
+        }
         let timer;
         let timedOut = false;
         try {
@@ -375,6 +390,7 @@ export class EvidenceCollector {
         finally {
             if (timer)
                 clearTimeout(timer);
+            external?.removeEventListener("abort", onExternalAbort);
         }
     }
 }

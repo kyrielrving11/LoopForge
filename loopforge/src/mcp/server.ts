@@ -185,9 +185,66 @@ function okResponse(
   return id === undefined ? "" : JSON.stringify({ jsonrpc: "2.0", id, result });
 }
 
+/** v4.1.0: every request is handled independently. JSON-RPC ids attribute
+ *  responses; the per-loop queue and the synchronous control lane provide the
+ *  ordering that matters. A global request promise chain would make one slow
+ *  evidence command block status/pause/stop. */
+type DispatchClass = "read-only" | "control" | "mutation";
+
+const READ_ONLY_TOOLS = new Set(["loopforge_status", "loopforge_replay"]);
+const CONTROL_TOOLS = new Set(["loopforge_pause", "loopforge_stop"]);
+
+function dispatchClass(toolName: string | undefined): DispatchClass {
+  if (toolName && READ_ONLY_TOOLS.has(toolName)) return "read-only";
+  if (toolName && CONTROL_TOOLS.has(toolName)) return "control";
+  return "mutation";
+}
+
+/** v4.1.0: a single writer for stdout with backpressure and EPIPE tolerance.
+ *  Concurrent handlers may complete out of order; the writer keeps whole
+ *  lines intact and shutdown drains it. */
+class ResponseWriter {
+  private tail: Promise<void> = Promise.resolve();
+  private failed = false;
+
+  write(line: string): void {
+    if (!line || this.failed) return;
+    this.tail = this.tail.then(() => new Promise<void>((resolveWrite) => {
+      if (this.failed) {
+        resolveWrite();
+        return;
+      }
+      try {
+        process.stdout.write(`${line}\n`, (error) => {
+          if (error) this.fail(error);
+          resolveWrite();
+        });
+      } catch (error) {
+        this.fail(error);
+        resolveWrite();
+      }
+    }));
+  }
+
+  /** A closed client pipe must not crash the server. Later responses are
+   *  dropped; the process can finish its in-flight work and exit cleanly. */
+  fail(error: unknown): void {
+    if (this.failed) return;
+    this.failed = true;
+    process.stderr.write(`[loopforge-mcp] stdout closed: ${String(error)}\n`);
+  }
+
+  async drain(): Promise<void> {
+    await this.tail.catch(() => {});
+  }
+}
+
 export class McpServer {
   private readonly mgr: SessionManager;
-  private requestQueue: Promise<void> = Promise.resolve();
+  private readonly writer = new ResponseWriter();
+  private interface: ReturnType<typeof createInterface> | undefined;
+  private closing = false;
+  private shutdownPromise: Promise<void> | undefined;
 
   constructor(store?: LoopStore) {
     this.mgr = new SessionManager(store);
@@ -198,43 +255,66 @@ export class McpServer {
     if (resumed > 0) {
       process.stderr.write(`[loopforge-mcp] auto-resumed ${resumed} session(s)\n`);
     }
+    // stdout errors (EPIPE in particular) must never surface as an unhandled
+    // stream error.
+    process.stdout.on("error", (error) => this.writer.fail(error));
     const rl = createInterface({ input: process.stdin });
+    this.interface = rl;
     rl.on("line", (line: string) => {
-      this.requestQueue = this.requestQueue
-        .then(() => this.handleLine(line))
-        .catch((error) => {
-          process.stderr.write(`[loopforge-mcp] request error: ${String(error)}\n`);
-        });
+      void this.handleLine(line).catch((error) => {
+        process.stderr.write(`[loopforge-mcp] request error: ${String(error)}\n`);
+      });
     });
-    rl.once("close", () => this.mgr.close());
+    rl.once("close", () => { void this.shutdown(); });
     process.stderr.write(`[loopforge-mcp] v${SERVER_INFO.version} started\n`);
+  }
+
+  /** v4.1.0: closing = stop intake → abort/drain loop queues → flush terminal
+   *  notifications → drain the writer → release leases. Idempotent. */
+  async shutdown(options: { timeoutMs?: number } = {}): Promise<void> {
+    if (this.shutdownPromise) return this.shutdownPromise;
+    this.closing = true;
+    this.shutdownPromise = (async () => {
+      try {
+        this.interface?.close();
+      } catch {
+        // Already closed.
+      }
+      await this.mgr.shutdown(options);
+      await this.writer.drain();
+      this.mgr.close();
+    })();
+    return this.shutdownPromise;
+  }
+
+  private emitResponse(response: string): void {
+    this.trace("response", response);
+    this.writer.write(response);
   }
 
   private async handleLine(line: string): Promise<void> {
     this.trace("request", line);
+    if (this.closing) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
     } catch {
-      process.stdout.write(errorResponse(undefined, -32700, "Parse error") + "\n");
+      this.emitResponse(errorResponse(undefined, -32700, "Parse error"));
       return;
     }
     if (!isJsonRpcRequest(parsed)) {
-      process.stdout.write(errorResponse(undefined, -32600, "Invalid Request") + "\n");
+      this.emitResponse(errorResponse(undefined, -32600, "Invalid Request"));
       return;
     }
     if (parsed.id === undefined) return;
     try {
       const result = await this.dispatch(parsed);
-      const response = okResponse(parsed.id, result);
-      this.trace("response", response);
-      process.stdout.write(response + "\n");
+      this.emitResponse(okResponse(parsed.id, result));
     } catch (error) {
+      if (this.closing) return;
       const message = error instanceof Error ? error.message : String(error);
       const code = error instanceof JsonRpcError ? error.code : -32603;
-      const response = errorResponse(parsed.id, code, message);
-      this.trace("response", response);
-      process.stdout.write(response + "\n");
+      this.emitResponse(errorResponse(parsed.id, code, message));
     }
   }
 
@@ -293,6 +373,11 @@ export class McpServer {
         "LoopForge tools do not support MCP Tasks; let the Agent drive the loop",
       );
     }
+    // The lane is a transport property: read-only tools never queue, control
+    // tools bump the loop generation synchronously, and mutations use the
+    // per-loop FIFO. Their handlers own the scheduling; this call documents
+    // the classification at the boundary.
+    dispatchClass(params.name);
     return this.executeTool(
       params.name,
       (params.arguments as Record<string, unknown> | undefined) ?? {},

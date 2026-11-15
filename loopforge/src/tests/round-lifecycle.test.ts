@@ -44,6 +44,7 @@ function makeRegistry(): SessionRegistry & {
     get: (id: string) => map.get(id),
     values: () => map.values(),
     upsert: (s: McpSession) => { map.set(s.sessionId, s); },
+    finalizeDeferredStop: () => false,
   };
 }
 
@@ -508,7 +509,7 @@ describe("RoundLifecycle — advance", async () => {
     assert.equal(mgr.get(sid)!.status, "paused");
   });
 
-  it("resume after the pause race compiles the next round, not skip it", async () => {
+  it("a pause during after-evidence leaves no feedback and re-delivers the held round", async () => {
     resetPolicy();
     installTestCommandProvider();
     const store = new MemoryLoopStore();
@@ -516,8 +517,9 @@ describe("RoundLifecycle — advance", async () => {
     const start = await mgr.create({ task: "Pause race resume", loopId: "pause-race" });
     const sid = String(start.sessionId);
 
-    // pause() persists the incremented round counter before the commit
-    // fence returns "paused" without compiling.
+    // v4.1.0: the commit store checks the PERSISTED session status under its
+    // lock. pause() writes `paused` before the in-flight after-evidence await
+    // settles, so the round cannot commit at all.
     const registry = makeRegistry();
     registry.upsert(mgr.get(sid)!);
     const racing = makeLifecycle(store, registry);
@@ -528,21 +530,59 @@ describe("RoundLifecycle — advance", async () => {
     const result = await advancing;
     assert.equal(result.sessionStatus, "paused");
     assert.equal(result.stopReason, undefined);
-    assert.equal(mgr.get(sid)!.currentRound, 2, "round counter incremented before the fence");
+    assert.equal(mgr.get(sid)!.currentRound, 1,
+      "the cursor is not published before the next prompt exists");
+    assert.equal(store.readRound("pause-race", 1), null,
+      "a pause before the commit leaves no feedback document");
 
-    // "Process restart": unpause must compile round 2 — previously the
-    // replay incremented the already-incremented counter and silently
-    // skipped round 2 (jumping straight to round 3).
+    // The uncommitted held attempt is still the round-1 prompt. Resume must
+    // return it, not invent a next round.
     mgr.close();
     const mgr2 = new SessionManager(store);
     const resumed = await mgr2.unpause("pause-race");
+    assert.ok(resumed);
+    assert.equal(resumed.round, 1);
+    assert.ok(resumed.prompt, "the held round-1 prompt is re-delivered");
+    mgr2.close();
+  });
+
+  it("unpause after a committed round and a pause compiles the next round, not skip it", async () => {
+    resetPolicy();
+    installTestCommandProvider();
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    const start = await mgr.create({ task: "Pause after commit", loopId: "pause-after-commit" });
+    const sid = String(start.sessionId);
+    const session = mgr.get(sid)!;
+
+    // The round commits while the session document still says cursor 1 and
+    // holds the prompted attempt (the crash/mid-flight save shape).
+    await new RoundDriver(session.engine, store).complete({
+      snapshot: session.roundSnapshot!,
+      loopId: session.loopId,
+      task: session.task,
+      maxRounds: session.maxRounds,
+      selfEval: evalFor({ outcome: "partial" }),
+      consecutiveRejections: 0,
+      lease: session.leaseToken!,
+    });
+    mgr.pause(sid);
+    assert.equal(mgr.get(sid)!.currentRound, 1,
+      "pause does not publish a cursor before a next prompt exists");
+
+    // "Process restart": reconcile sees committed R1 with cursor 1 and must
+    // compile exactly round 2 — never increment into round 3.
+    mgr.close();
+    const mgr2 = new SessionManager(store);
+    const resumed = await mgr2.unpause("pause-after-commit");
     assert.ok(resumed);
     assert.equal(resumed.round, 2, "resume must compile the next round, not skip it");
     assert.ok(resumed.prompt);
     // v4.0.6: a RUNNING round is partial (success must stop), so it never
     // enters the machine-backed success trajectory. The reconcile must not
     // invent one for the paused round.
-    assert.deepEqual(mgr2.getMachineBackedSuccessTrajectory("pause-race"), [],
+    assert.deepEqual(mgr2.getMachineBackedSuccessTrajectory("pause-after-commit"), [],
       "unpause must not duplicate or invent a success trajectory entry");
+    mgr2.close();
   });
 });

@@ -209,7 +209,7 @@ describe("MCP — durable gate resolution", async () => {
     // restart. The new manager has no in-memory session registry entry.
     first.close();
     const restarted = new SessionManager(store);
-    const resolved = restarted.resolveGate(sessionId, gateId, true, "approved");
+    const resolved = await restarted.resolveGate(sessionId, gateId, true, "approved");
     assert.deepEqual(resolved, {
       sessionId,
       loopId,

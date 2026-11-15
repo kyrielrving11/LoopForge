@@ -61,6 +61,11 @@ export interface EvidenceCollectOptions {
     boundarySink?: (boundary: BoundaryCapture) => void;
     /** v3.9.8: boundary path cap for a checkpoint-bearing capture. */
     maxPaths?: number;
+    /** v4.1.0: the operation's cancellation signal. Merged with the per-provider
+     *  timeout controller: either abort cancels the capture. An aborted
+     *  collection is NEVER a committed observation — the caller's guard rejects
+     *  the round before the transaction runs. */
+    signal?: AbortSignal;
 }
 export type EvidenceProviderFactory = () => EvidenceProvider;
 /** Register a provider factory used by policy-driven collectors. */

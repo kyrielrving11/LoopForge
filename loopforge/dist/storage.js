@@ -78,6 +78,13 @@ export class VaultSessionStateStore {
                     actual.leaseEpoch !== options.expectedLease.leaseEpoch) {
                     throw new SessionLeaseConflictError(loopId);
                 }
+                // The persisted status is the control lane's durable record. Check it
+                // inside the same lock as the write so a pause/stop cannot be
+                // overwritten by a save that was prepared before it.
+                if (options.expectedStatus !== undefined &&
+                    lineage.status !== options.expectedStatus) {
+                    throw new SessionLeaseConflictError(loopId);
+                }
                 // The lease fields have exactly one writer: acquire/renew/release.
                 // A normal session save preserves them and only stamps the epoch.
                 nextEntry = {
@@ -268,8 +275,25 @@ export class VaultRoundCommitStore {
         const issue = transactionIdentityIssue(entry, { loopId, round });
         if (issue)
             throw new Error(`Refusing invalid feedback transaction: ${issue}`);
-        this.store.appendEntry(entry, { fence: lease });
+        this.appendRunning(loopId, entry, lease);
         return entry;
+    }
+    /** v4.1.0: the commit store's durable status arm. Feedback and rollback
+     *  directives are round writes; a persisted paused/stopped/stalled session
+     *  must refuse them even if the in-process guard was bypassed. The status
+     *  read and the append share one store lock. */
+    appendRunning(loopId, entry, lease) {
+        this.store.withLock(() => {
+            const lineage = this.store.readSession(loopId)?.entry.loop_lineage;
+            const status = lineage && typeof lineage === "object" &&
+                !Array.isArray(lineage)
+                ? lineage.status
+                : undefined;
+            if (status !== undefined && status !== "running") {
+                throw new SessionLeaseConflictError(loopId);
+            }
+            this.store.appendEntry(entry, { fence: lease });
+        });
     }
     appendRollbackDirective(loopId, round, transactionId, envelope, lease) {
         if (!lease)
@@ -293,7 +317,7 @@ export class VaultRoundCommitStore {
         });
         if (issue)
             throw new Error(`Refusing invalid rollback transaction: ${issue}`);
-        this.store.appendEntry(entry, { fence: lease });
+        this.appendRunning(loopId, entry, lease);
         return entry;
     }
 }

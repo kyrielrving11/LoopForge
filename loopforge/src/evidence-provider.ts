@@ -109,6 +109,11 @@ export interface EvidenceCollectOptions {
   boundarySink?: (boundary: BoundaryCapture) => void;
   /** v3.9.8: boundary path cap for a checkpoint-bearing capture. */
   maxPaths?: number;
+  /** v4.1.0: the operation's cancellation signal. Merged with the per-provider
+   *  timeout controller: either abort cancels the capture. An aborted
+   *  collection is NEVER a committed observation — the caller's guard rejects
+   *  the round before the transaction runs. */
+  signal?: AbortSignal;
 }
 
 export type EvidenceProviderFactory = () => EvidenceProvider;
@@ -452,6 +457,14 @@ export class EvidenceCollector {
   async collectAsync(options: EvidenceCollectOptions = {}): Promise<MachineObservation[]> {
     const timeoutMs = options.timeoutMs ?? getPolicy().evidence.timeout_ms;
     const phase = options.phase ?? "after";
+    if (options.signal?.aborted) {
+      // Cancelled before any provider starts: report the gap explicitly and
+      // let the caller's guard refuse the write. No provider side effects.
+      return this.providers.map((provider) => syntheticObservation(
+        provider.name, provider.kind, phase, Date.now(), "aborted",
+        "the operation was cancelled before evidence collection",
+      ));
+    }
     const indices = this.providers.map((_, index) => index);
     const git = indices.filter((index) => this.providers[index]!.kind === "git");
     const other = indices.filter((index) => this.providers[index]!.kind !== "git");
@@ -496,6 +509,14 @@ export class EvidenceCollector {
   ): Promise<MachineObservation> {
     const startedAt = Date.now();
     const controller = new AbortController();
+    const external = options.signal;
+    const onExternalAbort = (): void => {
+      controller.abort(external?.reason);
+    };
+    if (external) {
+      if (external.aborted) controller.abort(external.reason);
+      else external.addEventListener("abort", onExternalAbort, { once: true });
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
     try {
@@ -559,6 +580,7 @@ export class EvidenceCollector {
         );
     } finally {
       if (timer) clearTimeout(timer);
+      external?.removeEventListener("abort", onExternalAbort);
     }
   }
 }

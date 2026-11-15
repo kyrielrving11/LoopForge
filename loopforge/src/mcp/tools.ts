@@ -6,6 +6,7 @@
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
 
+import { SessionClosedError } from "./session.js";
 import type { SessionManager, StartInput } from "./session.js";
 import {
   InvocationInputError,
@@ -13,6 +14,7 @@ import {
   StartCriteriaError,
   type AdvanceResult,
 } from "./round-lifecycle.js";
+import { OperationInterruptedError } from "../operation.js";
 import { PROMPT_CONTEXT_REASONS } from "../protocol.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
 import {
@@ -1084,6 +1086,19 @@ function projectionErrorResult(error: unknown): Record<string, unknown> | null {
   return null;
 }
 
+/** v4.1.0: a control decision (pause/stop/lease loss/shutdown) superseded the
+ *  request. It is a state condition, not a payload defect. */
+function interruptedResult(error: unknown): Record<string, unknown> | null {
+  if (error instanceof OperationInterruptedError || error instanceof SessionClosedError) {
+    return {
+      error: "state_unavailable",
+      errorMessage: error.message,
+      details: { reason_code: "operation_interrupted" },
+    };
+  }
+  return null;
+}
+
 /** Stable state-integrity errors. They are never retryable with the same
  *  payload: the loop data or the operator surface must be repaired first. */
 function stateErrorResult(error: unknown): Record<string, unknown> | null {
@@ -1191,6 +1206,8 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
           errorMessage: error.message,
         };
       }
+      const interrupted = interruptedResult(error);
+      if (interrupted) return interrupted;
       const projectionFailure = projectionErrorResult(error);
       if (projectionFailure) return projectionFailure;
       const stateFailure = stateErrorResult(error);
@@ -1277,6 +1294,8 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       if (error instanceof InvocationInputError) {
         return { error: "invalid_argument", errorMessage: error.message };
       }
+      const interrupted = interruptedResult(error);
+      if (interrupted) return interrupted;
       const projectionFailure = projectionErrorResult(error);
       if (projectionFailure) return projectionFailure;
       const stateFailure = stateErrorResult(error);
@@ -1543,9 +1562,27 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       throw error;
     }
 
+    // v4.1.0: a stop requested while a destructive restore is running is
+    // deferred until the restore settles (success applies the stop; failure
+    // leaves the loop stalled and resumable). Wait for that bounded window
+    // before reporting terminal facts.
+    if (mgr.get(sessionId)) {
+      await mgr.waitForControl(loopId);
+    }
     // v4.0.9: the terminal reason is now a committed governance fact. Read it
     // back so the stop response and a later resume report the same cause.
     const summary = mgr.getStoppedLoopSummary(loopId);
+    if (!summary) {
+      return {
+        error: "restore_pending",
+        errorMessage:
+          "The stop is waiting on a pending workspace restore. The loop stays " +
+          "stalled and resumable; call loopforge_resume to retry the restore.",
+        sessionId,
+        loopId,
+        details: { reason_code: "restore_pending" },
+      };
+    }
     return {
       ok: true,
       success: true,
@@ -1690,6 +1727,8 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       if (error instanceof InvocationInputError) {
         return { error: "invalid_argument", errorMessage: error.message };
       }
+      const interrupted = interruptedResult(error);
+      if (interrupted) return interrupted;
       if (error instanceof SessionLeaseConflictError) {
         return {
           error: "lease_conflict",
@@ -1754,7 +1793,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   async loopforge_gate_resolve(mgr, input): Promise<Record<string, unknown>> {
     // v3.7.1: hidden when disabled — direct calls get a stable error.
     if (!getPolicy().gate.enabled) return { error: "gate_disabled" };
-    return mgr.resolveGate(
+    return await mgr.resolveGate(
       String(input.sessionId ?? ""),
       String(input.gateId ?? ""),
       input.approved === true,

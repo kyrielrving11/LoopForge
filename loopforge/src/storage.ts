@@ -53,6 +53,8 @@ export interface SessionStateStore {
   releaseLease?(loopId: string, token: LeaseToken): boolean;
 }
 
+export type PersistedSessionStatus = "running" | "stopped" | "stalled" | "paused";
+
 export interface SessionSaveOptions {
   /** The exact owner+epoch allowed to write. Required for every save; the
    *  create path uses the initial `{ownerId, leaseEpoch: 0}` token. */
@@ -61,6 +63,13 @@ export interface SessionSaveOptions {
    *  atomic "create only" gate: the preflight read is not enough under a
    *  concurrent start. */
   expectAbsent?: boolean;
+  /** v4.1.0: durable control fence. A mutation save is only allowed while the
+   *  PERSISTED session still carries this status. A pause/stop writes the new
+   *  status first; a late save that still assumes `running` then fails closed
+   *  instead of overwriting the control decision. In-process operations are
+   *  already guarded synchronously; this is the cross-process/defense-in-depth
+   *  arm and adds no persisted scheduling field. */
+  expectedStatus?: PersistedSessionStatus;
 }
 
 export class SessionLeaseConflictError extends Error {
@@ -137,6 +146,13 @@ export class VaultSessionStateStore implements SessionStateStore {
         if (!actual ||
             actual.ownerId !== options.expectedLease.ownerId ||
             actual.leaseEpoch !== options.expectedLease.leaseEpoch) {
+          throw new SessionLeaseConflictError(loopId);
+        }
+        // The persisted status is the control lane's durable record. Check it
+        // inside the same lock as the write so a pause/stop cannot be
+        // overwritten by a save that was prepared before it.
+        if (options.expectedStatus !== undefined &&
+            lineage.status !== options.expectedStatus) {
           throw new SessionLeaseConflictError(loopId);
         }
         // The lease fields have exactly one writer: acquire/renew/release.
@@ -348,8 +364,30 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     };
     const issue = transactionIdentityIssue(entry, { loopId, round });
     if (issue) throw new Error(`Refusing invalid feedback transaction: ${issue}`);
-    this.store.appendEntry(entry, { fence: lease });
+    this.appendRunning(loopId, entry, lease);
     return entry;
+  }
+
+  /** v4.1.0: the commit store's durable status arm. Feedback and rollback
+   *  directives are round writes; a persisted paused/stopped/stalled session
+   *  must refuse them even if the in-process guard was bypassed. The status
+   *  read and the append share one store lock. */
+  private appendRunning(
+    loopId: string,
+    entry: VaultEntry,
+    lease: LeaseToken,
+  ): void {
+    this.store.withLock(() => {
+      const lineage = this.store.readSession(loopId)?.entry.loop_lineage;
+      const status = lineage && typeof lineage === "object" &&
+          !Array.isArray(lineage)
+        ? (lineage as Record<string, unknown>).status
+        : undefined;
+      if (status !== undefined && status !== "running") {
+        throw new SessionLeaseConflictError(loopId);
+      }
+      this.store.appendEntry(entry, { fence: lease });
+    });
   }
 
   appendRollbackDirective(
@@ -378,7 +416,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
       transactionId,
     });
     if (issue) throw new Error(`Refusing invalid rollback transaction: ${issue}`);
-    this.store.appendEntry(entry, { fence: lease });
+    this.appendRunning(loopId, entry, lease);
     return entry;
   }
 }

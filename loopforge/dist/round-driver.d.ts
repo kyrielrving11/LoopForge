@@ -11,6 +11,7 @@ import type { MachineObservation } from "./protocol.js";
 import type { BoundaryCapture } from "./git-boundary.js";
 import type { LoopCompileRequest, LoopCompileResponse, OperatorAcceptance, PromptArtifact, SelfEvaluation, SubmissionDiagnostic } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
+import type { OperationHooks } from "./operation.js";
 import type { RoundTransactionOutcome, RoundTransactionSnapshot } from "./round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "./workspace-checkpoint.js";
 /** A pre-collected before baseline, used by the post-restore redo path. The
@@ -50,6 +51,13 @@ export interface CompleteRoundInput {
     /** v3.9.1: normalization diagnostics and the submitted-field manifest. */
     normalizationDiagnostics?: SubmissionDiagnostic[];
     submittedFields?: string[];
+    /** v4.1.0: the in-flight operation that owns the workspace mutex and the
+     *  cancellation signal. After evidence settles the driver calls
+     *  `preCommitGuard` (synchronous) immediately before `transaction.process`. */
+    operation?: OperationHooks;
+    /** v4.1.0: revalidates control + lease at the commit point, after the
+     *  after-phase await. Must not perform I/O. */
+    preCommitGuard?: () => void;
 }
 export interface CompletedRound {
     outcome: RoundTransactionOutcome;
@@ -63,6 +71,9 @@ export interface CompleteRecoveryInput {
     /** Built after the after-phase evidence has been collected, because the
      *  directive's skipped-file facts depend on it. */
     buildRecovery: (actualEvidence: MachineObservation[]) => import("./protocol.js").RecoveryDirective;
+    /** v4.1.0: same contract as CompleteRoundInput. */
+    operation?: OperationHooks;
+    preCommitGuard?: () => void;
 }
 export declare class RoundDriver {
     private readonly engine;
@@ -76,6 +87,8 @@ export declare class RoundDriver {
         baseline?: PreparedBaseline;
         /** Set on the redo transaction after a verified restore. */
         restore?: RoundTransactionSnapshot["restore"];
+        /** v4.1.0: cancellation + workspace mutex for the evidence phase. */
+        operation?: OperationHooks;
     }): Promise<PreparedRound>;
     private compile;
     /** Compile a fresh prompt for a zero-commit enforcement retry. The logical
@@ -86,6 +99,7 @@ export declare class RoundDriver {
      * context and keeps `rejection_escalation`. */
     prepareRetry(request: LoopCompileRequest, rejected: RoundTransactionSnapshot, rejectionNotice: string, consecutiveRejections: number, opts?: {
         invocationRecovery?: boolean;
+        operation?: OperationHooks;
     }): Promise<PreparedRound>;
     /** v4.0.5: recompile the HELD retry prompt for the SAME logical round and
      * attempt. This is not a new attempt, a recovery or a round advance: it
@@ -96,7 +110,7 @@ export declare class RoundDriver {
      * already `invocation_recovery`, the flag is re-applied even when this call
      * carries only a new instruction, so a cold-context prompt can never fall
      * back to `same_round_retry`. */
-    recompileHeld(request: LoopCompileRequest, held: RoundTransactionSnapshot): Promise<PreparedRound>;
+    recompileHeld(request: LoopCompileRequest, held: RoundTransactionSnapshot, operation?: OperationHooks): Promise<PreparedRound>;
     private finishPrepare;
     /** The ONE coordinator construction for a write. The engine is not a write
      *  dependency. */
@@ -107,6 +121,10 @@ export declare class RoundDriver {
      *  never runs verification/enforcement on the abandoned work. */
     completeRecovery(input: CompleteRecoveryInput): Promise<CompletedRound>;
     recover(snapshot: RoundTransactionSnapshot): RoundTransactionOutcome | null;
+    /** v4.1.0: workspace-mutating/observing phases run under the process-wide
+     *  mutex. The mutex is never passed to a provider: providers only receive
+     *  the merged cancellation signal. */
+    private withWorkspace;
     private collectEvidence;
 }
 //# sourceMappingURL=round-driver.d.ts.map

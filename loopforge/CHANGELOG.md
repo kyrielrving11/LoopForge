@@ -1,5 +1,45 @@
 # Changelog
 
+## 4.1.0 (unreleased)
+
+**The concurrency, single-read and content-addressed-boundary release.**
+Requests no longer share one global promise chain: status/replay answer while
+an evidence command is still running, pause/stop fence an in-flight attempt
+synchronously, and the one workspace is never observed or mutated by two loops
+at once. History is read once per request, and workspace boundaries become
+content-addressed objects.
+
+This is a **breaking schema release with no migration** (see the schema section
+when the release is cut). Old rounds, observations and checkpoints are reported
+as legacy/unavailable; nothing is silently rewritten.
+
+### MCP concurrency and control
+
+- Every stdin request is dispatched independently. The old process-wide
+  `requestQueue` is gone; JSON-RPC ids attribute out-of-order responses. A slow
+  `loopforge_next` no longer blocks `loopforge_status`, `loopforge_replay`,
+  `loopforge_pause` or `loopforge_stop`.
+- Mutations serialize per durable `loopId` (not the process-local sessionId).
+  Two concurrent starts for one loopId have exactly one winner; a restart that
+  changes the sessionId still serializes the same loop.
+- `pause`/`stop` are synchronous control decisions: they bump a per-loop
+  generation and abort the in-flight operation BEFORE any write. A cancelled
+  attempt commits no feedback, checkpoint or round. The durable session-status
+  arm inside the store lock is the cross-process backstop.
+- The workspace is process-wide (`process.cwd()`). Before/after evidence,
+  checkpoint capture, restore preflight and the destructive restore region are
+  serialized by one workspace mutex; compile, read-only views and control stay
+  parallel.
+- A stop requested during `executeRestore`'s destructive region is deferred
+  until the bounded restore completes. Success applies the stop; failure leaves
+  the loop stalled and resumable, with no terminal decision. The destructive
+  region itself is never aborted, because file-by-file restore is not atomic.
+- `next` publishes the round cursor and the held snapshot together after the
+  next prompt compiles, so status never observes a mixed tuple.
+- Shutdown stops intake, aborts in-flight operations, drains their queues,
+  flushes terminal notifications and the response writer, then releases leases.
+  A closed stdout pipe (EPIPE) is tolerated instead of crashing the process.
+
 ## 4.0.9 (2026-11-14)
 
 **The governance-facts, evidence-order and commit-fencing release.** LoopForge's

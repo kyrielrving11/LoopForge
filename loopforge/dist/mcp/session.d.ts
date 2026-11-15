@@ -22,10 +22,29 @@ import type { PolicyMetricsSnapshot } from "../policy-metrics.js";
 import type { SessionStateStore } from "../storage.js";
 import type { McpSession, McpSessionSummary, StartInput, AdvanceResult, InvocationInputs, ResumeInputs, SessionRegistry } from "./round-lifecycle.js";
 export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, } from "./round-lifecycle.js";
+/** Thrown when the server is shutting down and a request tries to register
+ *  new work. The connection is closing, so this is never persisted. */
+export declare class SessionClosedError extends Error {
+    readonly code = "session_closed";
+    constructor();
+}
 export declare class SessionManager implements SessionRegistry {
     private sessions;
-    /** Serializes state transitions for each session. */
-    private sessionQueues;
+    /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
+     *  sessionId, so sessionId is not a safe serialization key. */
+    private loopQueues;
+    /** Control generation per loop. Only the synchronous control lane and lease
+     *  loss bump it; ordinary queued mutations never invalidate each other. */
+    private generations;
+    /** Currently executing operations per loop. */
+    private activeOperations;
+    /** The control intent that invalidated the current generation (pause/stop/
+     *  lease_lost). Read by a critical restore after its destructive region. */
+    private controlIntents;
+    /** One workspace (`process.cwd()`): evidence, checkpoint capture and restore
+     *  are serialized across every loop. */
+    private readonly workspaceMutex;
+    private closing;
     private readonly loopStore;
     private sessionStore;
     private readonly ownerId;
@@ -39,8 +58,20 @@ export declare class SessionManager implements SessionRegistry {
     /** Stable process-local owner token used for cross-process session leases. */
     getOwnerId(): string;
     addTerminalSink(sink: LoopTerminalSink): () => void;
-    /** Release owned sessions and stop lease maintenance. */
+    /** Release owned sessions and stop lease maintenance. Idempotent. */
     close(): void;
+    /** v4.1.0: bounded server shutdown. New work is refused, in-flight
+     *  operations are aborted, every loop queue settles, and pending terminal
+     *  notifications are flushed. `close()` remains the lease-releasing step.
+     */
+    shutdown(options?: {
+        timeoutMs?: number;
+    }): Promise<void>;
+    /** Wait until the loop's in-flight operations have settled. A stop that was
+     *  deferred by a critical restore uses this before reporting terminal facts;
+     *  the wait is bounded so a misbehaving provider cannot hang the control
+     *  lane. */
+    waitForControl(loopId: string, timeoutMs?: number): Promise<void>;
     values(): Iterable<McpSession>;
     /** Register (or replace) a session in the in-memory registry. */
     upsert(session: McpSession): void;
@@ -55,8 +86,27 @@ export declare class SessionManager implements SessionRegistry {
     private renewOwnedLeases;
     private governanceInvalidResult;
     private leaseConflictResult;
-    private withSessionQueue;
+    /** The persisted status is the durable control fence's expected value. It
+     *  is read once when an operation starts, inside its queue. */
+    private persistedStatus;
+    private activeOpsFor;
+    /** Synchronous control fence. Bumps the loop's control generation, records
+     *  the intent, and aborts every operation that is not inside a destructive
+     *  workspace region. No await: a control decision cannot interleave with a
+     *  synchronous commit. */
+    private invalidateLoop;
+    /** The synchronous guard every write path runs. Cheap: registry identity,
+     *  status, generation, lease presence and shutdown. Governance history is
+     *  checked at the request's pre-write read; a control decision after that
+     *  read always bumps the generation before it can write a terminal event. */
+    private assertOperationCurrent;
+    /** Run one mutation under its loop's FIFO. The queue is keyed by loopId so
+     *  a restart that changes sessionId still serializes the same durable loop.
+     *  Control paths never delete a queue entry; each operation removes only its
+     *  own tail. */
+    private runLoopMutation;
     create(input: StartInput): Promise<AdvanceResult>;
+    private createLocked;
     /** v3.9.1: current-fact submission guidance for the session's held round.
      *  Read-only projection; null when the session is unknown. */
     getSubmissionGuidance(sessionId: string): SubmissionGuidance | null;
@@ -78,10 +128,31 @@ export declare class SessionManager implements SessionRegistry {
      *  persisted-only loop has no live session: call `resume` to rebuild it. */
     getByLoopId(loopId: string): McpSession | undefined;
     getLeaseStatus(loopId: string): Record<string, unknown> | null;
+    /** v4.1.0: manual stop is a synchronous control decision.
+     *
+     *  - The control generation is bumped first, so no in-flight operation that
+     *    has not passed its commit guard can write.
+     *  - During a committed directive's destructive restore the stop is
+     *    deferred: the restore is allowed to finish (a half-restored workspace
+     *    cannot be retried by a stopped loop), then a success applies the stop.
+     *    A failed restore instead leaves the loop stalled and resumable.
+     *  - The loop queue entry is never deleted by a control path.
+     */
     delete(sessionId: string): boolean;
+    /** Finish a stop whose critical restore has settled. Called by
+     *  RoundLifecycle after the destructive region. Returns false when another
+     *  terminal decision (or a failed restore) owns the loop. */
+    finalizeDeferredStop(session: McpSession): boolean;
+    /** The ONE manual-cancel terminal writer. Everything after the synchronous
+     *  intent bump is the durable stop decision. */
+    private applyStop;
     /** v1.18: Pause a running session. The session state is persisted to
      *  vault so it survives process restarts. Returns the session status.
-     *  Paused sessions cannot be advanced — they must be resumed first. */
+     *  Paused sessions cannot be advanced — they must be resumed first.
+     *
+     *  v4.1.0: the intent bump is synchronous and precedes the write. An
+     *  in-flight operation sees the new generation at its next guard and cannot
+     *  commit feedback/checkpoint/round after the pause. */
     pause(sessionId: string): {
         sessionId: string;
         round: number;
@@ -122,7 +193,8 @@ export declare class SessionManager implements SessionRegistry {
     /** Record a user decision for a recorded gate. The gateId embeds the
      *  canonicalized action hash — if the action changed, the match fails and
      *  the old approval expires automatically. */
-    resolveGate(sessionId: string, gateId: string, approved: boolean, note?: string): Record<string, unknown>;
+    resolveGate(sessionId: string, gateId: string, approved: boolean, note?: string): Promise<Record<string, unknown>>;
+    private resolveGateLocked;
     /** The compile context for this round.
      *
      *  v3.8.1: delegates to the SHARED implementation in round-lifecycle.ts —

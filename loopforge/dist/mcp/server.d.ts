@@ -12,9 +12,18 @@ export declare function applyToolEnvelope(output: Record<string, unknown>): Reco
 export declare const SERVER_INSTRUCTIONS: string;
 export declare class McpServer {
     private readonly mgr;
-    private requestQueue;
+    private readonly writer;
+    private interface;
+    private closing;
+    private shutdownPromise;
     constructor(store?: LoopStore);
     start(): void;
+    /** v4.1.0: closing = stop intake → abort/drain loop queues → flush terminal
+     *  notifications → drain the writer → release leases. Idempotent. */
+    shutdown(options?: {
+        timeoutMs?: number;
+    }): Promise<void>;
+    private emitResponse;
     private handleLine;
     private trace;
     private dispatch;

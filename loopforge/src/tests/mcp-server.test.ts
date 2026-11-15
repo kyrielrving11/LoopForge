@@ -1,7 +1,7 @@
 /** Process-level tests for the JSON-RPC stdio boundary. */
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -10,6 +10,50 @@ import {
   CONTEXT_MODE_DESCRIPTION,
   HOST_INVOCATION_CONTRACT,
 } from "../round-guidance.js";
+import { POLICY_SCHEMA_VERSION } from "../policy.js";
+
+/** A workspace policy with one slow after-capable command. The subprocess
+ *  server loads loop_policy.json from its cwd. */
+function writeSlowCommandPolicy(dir: string, delayMs = 1500): void {
+  writeFileSync(join(dir, "loop_policy.json"), JSON.stringify({
+    version: POLICY_SCHEMA_VERSION,
+    evidence: {
+      providers: ["git"],
+      timeout_ms: 30_000,
+      commands: [{
+        name: "slow-verify",
+        enabled: true,
+        executable: process.execPath,
+        args: ["-e", `setTimeout(() => console.log("slow verification ok"), ${delayMs})`],
+        phase: "after",
+        required: false,
+        timeout_ms: 20_000,
+        max_output_chars: 2_000,
+        success_exit_codes: [0],
+      }],
+    },
+  }, null, 2));
+}
+
+function toolPayload(response: Record<string, unknown>): Record<string, unknown> {
+  const result = response.result as Record<string, unknown>;
+  const content = result.content as Array<{ text: string }>;
+  const text = content[content.length - 1]!.text;
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+function firstToolPayload(response: Record<string, unknown>): Record<string, unknown> {
+  const result = response.result as Record<string, unknown>;
+  const content = result.content as Array<{ text: string }>;
+  return JSON.parse(content[0]!.text) as Record<string, unknown>;
+}
+
+const STOP_EVALUATION = {
+  outcome: "failed",
+  output_summary: "no more work",
+  constraint_violations: [],
+  should_continue: false,
+};
 
 interface RpcResponse {
   id?: string | number | null;
@@ -341,6 +385,244 @@ describe("MCP stdio input boundary", () => {
       );
     } finally {
       await rpc.close();
+    }
+  });
+});
+
+describe("MCP concurrency — read-only and control lanes", () => {
+  async function slowLoop(
+    rpc: ReturnType<typeof spawnRpcServer>,
+  ): Promise<{
+    sessionId: string;
+    loopId: string;
+    submissionHandle: Record<string, unknown>;
+  }> {
+    await rpc.request("initialize");
+    const started = await rpc.request("tools/call", {
+      name: "loopforge_start",
+      arguments: { task: "slow evidence concurrency" },
+    });
+    const meta = toolPayload(started);
+    return {
+      sessionId: String(meta.sessionId),
+      loopId: String(meta.loopId),
+      submissionHandle: meta.submissionHandle as Record<string, unknown>,
+    };
+  }
+
+  it("answers status while a slow next is still collecting after evidence", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "loopforge-concurrent-status-"));
+    writeSlowCommandPolicy(workspace, 1500);
+    const rpc = spawnRpcServer(workspace);
+    try {
+      const loop = await slowLoop(rpc);
+      const startedAt = Date.now();
+      const next = rpc.request("tools/call", {
+        name: "loopforge_next",
+        arguments: {
+          submissionHandle: loop.submissionHandle,
+          evaluation: STOP_EVALUATION,
+        },
+      });
+      const status = rpc.request("tools/call", {
+        name: "loopforge_status",
+        arguments: { sessionId: loop.sessionId },
+      });
+      const winner = await Promise.race([
+        status.then(() => "status" as const),
+        next.then(() => "next" as const),
+      ]);
+      assert.equal(winner, "status",
+        "a read-only request must not queue behind a long evidence command");
+      assert.ok(Date.now() - startedAt < 1000,
+        "status answers before the slow after-command settles");
+      const statusPayload = toolPayload(await status);
+      assert.equal(statusPayload.status, "running");
+      const nextPayload = toolPayload(await next);
+      assert.equal(nextPayload.stopReason, "failed",
+        "the slow next still completes after status answered");
+    } finally {
+      await rpc.close();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("pause returns before a slow next and no feedback or round is committed", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "loopforge-concurrent-pause-"));
+    writeSlowCommandPolicy(workspace, 1500);
+    const rpc = spawnRpcServer(workspace);
+    try {
+      const loop = await slowLoop(rpc);
+      const next = rpc.request("tools/call", {
+        name: "loopforge_next",
+        arguments: {
+          submissionHandle: loop.submissionHandle,
+          evaluation: STOP_EVALUATION,
+        },
+      });
+      await new Promise((resolveWait) => setTimeout(resolveWait, 80));
+      const pausedAt = Date.now();
+      const pause = await rpc.request("tools/call", {
+        name: "loopforge_pause",
+        arguments: { sessionId: loop.sessionId },
+      });
+      const pausePayload = firstToolPayload(pause);
+      assert.equal(pausePayload.status, "paused");
+      assert.ok(Date.now() - pausedAt < 1000,
+        "pause does not wait for the evidence timeout");
+
+      const nextPayload = toolPayload(await next);
+      assert.equal(nextPayload.prompt, null);
+      assert.equal(nextPayload.sessionStatus, "paused");
+
+      const status = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_status",
+        arguments: { sessionId: loop.sessionId },
+      }));
+      assert.equal(status.status, "paused");
+      assert.equal(status.round, 1, "the paused round is still round 1");
+      assert.equal(status.last_submission ?? null, null,
+        "the cancelled attempt committed no feedback");
+
+      const replay = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_replay",
+        arguments: { loopId: loop.loopId },
+      }));
+      assert.equal((replay.error as Record<string, unknown>).code,
+        "state_unavailable",
+        "no committed round exists after the pause");
+    } finally {
+      await rpc.close();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("stop returns before a slow next and commits no round", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "loopforge-concurrent-stop-"));
+    writeSlowCommandPolicy(workspace, 1500);
+    const rpc = spawnRpcServer(workspace);
+    try {
+      const loop = await slowLoop(rpc);
+      const next = rpc.request("tools/call", {
+        name: "loopforge_next",
+        arguments: {
+          submissionHandle: loop.submissionHandle,
+          evaluation: STOP_EVALUATION,
+        },
+      });
+      await new Promise((resolveWait) => setTimeout(resolveWait, 80));
+      const stoppedAt = Date.now();
+      const stop = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_stop",
+        arguments: { sessionId: loop.sessionId },
+      }));
+      assert.equal(stop.sessionStatus, "stopped");
+      assert.equal(stop.loopStopReason, "cancelled");
+      assert.ok(Date.now() - stoppedAt < 1000,
+        "stop does not wait for the evidence timeout");
+
+      const nextPayload = toolPayload(await next);
+      assert.equal(nextPayload.prompt, null);
+      assert.equal(nextPayload.sessionStatus, "stopped");
+
+      const replay = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_replay",
+        arguments: { loopId: loop.loopId },
+      }));
+      assert.equal((replay.error as Record<string, unknown>).code,
+        "state_unavailable",
+        "a stopped in-flight attempt committed no round");
+    } finally {
+      await rpc.close();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("shuts down promptly when stdin closes during a slow next", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "loopforge-shutdown-"));
+    writeSlowCommandPolicy(workspace, 3000);
+    const child = spawn(process.execPath, [resolve("dist/cli.js"), "mcp"], {
+      cwd: workspace,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    try {
+      const rpc = {
+        request(method: string, params: Record<string, unknown> = {}) {
+          const id = Math.floor(Math.random() * 1e9);
+          return new Promise<Record<string, unknown>>((resolveResponse, reject) => {
+            let buffer = "";
+            const onData = (chunk: string): void => {
+              buffer += chunk;
+              const lines = buffer.split(/\r?\n/);
+              buffer = lines.pop() ?? "";
+              for (const line of lines) {
+                if (!line) continue;
+                const response = JSON.parse(line) as Record<string, unknown>;
+                if (response.id !== id) continue;
+                child.stdout.off("data", onData);
+                resolveResponse(response);
+              }
+            };
+            child.stdout.setEncoding("utf8");
+            child.stdout.on("data", onData);
+            setTimeout(() => {
+              child.stdout.off("data", onData);
+              reject(new Error(`RPC timeout: ${method}`));
+            }, 5000).unref();
+            child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+          });
+        },
+      };
+      const started = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_start",
+        arguments: { task: "shutdown during evidence" },
+      }));
+      const next = rpc.request("tools/call", {
+        name: "loopforge_next",
+        arguments: {
+          submissionHandle: started.submissionHandle,
+          evaluation: STOP_EVALUATION,
+        },
+      });
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+      const closingAt = Date.now();
+      child.stdin.end();
+      next.catch(() => {});
+      const code = await new Promise<number | null>((resolveExit) => {
+        child.once("exit", resolveExit);
+        setTimeout(() => child.kill(), 5000).unref();
+      });
+      assert.equal(code, 0, "shutdown is a clean exit");
+      assert.ok(Date.now() - closingAt < 4000,
+        "shutdown aborts in-flight evidence instead of waiting for its timeout");
+    } finally {
+      child.kill();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("survives EPIPE when the client closes the response pipe", async () => {
+    const rpc = spawnRpcServer();
+    const { child } = rpc;
+    try {
+      await rpc.request("initialize");
+      child.stdout.destroy();
+      child.stdin.write(`${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 9999,
+        method: "tools/call",
+        params: { name: "loopforge_status", arguments: { view: "all" } },
+      })}\n`);
+      await new Promise((resolveWait) => setTimeout(resolveWait, 400));
+      assert.equal(child.exitCode, null,
+        "a closed stdout pipe must not crash the server");
+    } finally {
+      child.kill();
+      child.stdin.end();
+      await new Promise<void>((resolveExit) => {
+        if (child.exitCode !== null) { resolveExit(); return; }
+        child.once("exit", () => resolveExit());
+      });
     }
   });
 });

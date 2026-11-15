@@ -20,6 +20,7 @@ export class RoundDriver {
         this.store = store ?? engine.getStore();
     }
     async prepare(request, loopId, round, opts = {}) {
+        opts.operation?.guard();
         let boundary;
         let response;
         let evidenceBaseline;
@@ -29,6 +30,7 @@ export class RoundDriver {
             response = this.compile(opts.restore ? { ...request, restore_verified: true } : request, loopId, opts.operatorAcceptance);
             evidenceBaseline = opts.baseline.observations;
             boundary = opts.baseline.boundary;
+            opts.operation?.guard();
         }
         else {
             // v3.0.1: compile (CPU-bound) and before-evidence collection (external
@@ -36,18 +38,23 @@ export class RoundDriver {
             // latency tail behind the old compile-first, evidence-second order.
             // v3.9.7: the Git provider materializes the checkpoint before-image in
             // the SAME boundary pass; no second hash.
+            // v4.1.0: the evidence phase is serialized workspace-wide; compile
+            // stays outside the mutex and remains parallel.
             const [compiled, evidence] = await Promise.all([
                 Promise.resolve().then(() => this.compile(request, loopId, opts.operatorAcceptance)),
-                this.collectEvidence(loopId, "before", this.checkpointStore
+                this.withWorkspace(opts.operation, () => this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
                     ? {
                         materializer: this.checkpointStore,
                         boundarySink: (captured) => { boundary = captured; },
                         maxPaths: CHECKPOINT_MAX_PATHS,
                     }
-                    : undefined),
+                    : undefined)),
             ]);
             response = compiled;
             evidenceBaseline = evidence;
+            // A pause/stop/shutdown during evidence must not install a snapshot or
+            // write a manifest. The driver's caller also guards before persisting.
+            opts.operation?.guard();
         }
         return this.finishPrepare(response, loopId, round, evidenceBaseline, opts, boundary);
     }
@@ -66,6 +73,7 @@ export class RoundDriver {
      * below the escalation threshold — an escalated retry is already clean
      * context and keeps `rejection_escalation`. */
     async prepareRetry(request, rejected, rejectionNotice, consecutiveRejections, opts = {}) {
+        opts.operation?.guard();
         const retryRequest = {
             ...request,
             round: rejected.round,
@@ -119,7 +127,8 @@ export class RoundDriver {
      * already `invocation_recovery`, the flag is re-applied even when this call
      * carries only a new instruction, so a cold-context prompt can never fall
      * back to `same_round_retry`. */
-    async recompileHeld(request, held) {
+    async recompileHeld(request, held, operation) {
+        operation?.guard();
         if (held.phase !== "prompted" || !held.promptArtifact) {
             throw new CompileFailureError("no held prompt exists to recompile");
         }
@@ -239,7 +248,11 @@ export class RoundDriver {
         return new RoundTransactionCoordinator(this.store);
     }
     async complete(input) {
-        const actualEvidence = await this.collectEvidence(input.loopId, "after");
+        const actualEvidence = await this.withWorkspace(input.operation, () => this.collectEvidence(input.loopId, "after", input.operation));
+        // The commit point is synchronous. Revalidate control + lease HERE, after
+        // the evidence await and immediately before the transaction runs.
+        input.preCommitGuard?.();
+        input.operation?.guard();
         const transaction = this.coordinator();
         const outcome = transaction.process({
             snapshot: input.snapshot,
@@ -269,7 +282,9 @@ export class RoundDriver {
      *  rollback directive. The Agent has already decided to abandon; this path
      *  never runs verification/enforcement on the abandoned work. */
     async completeRecovery(input) {
-        const actualEvidence = await this.collectEvidence(input.loopId, "after");
+        const actualEvidence = await this.withWorkspace(input.operation, () => this.collectEvidence(input.loopId, "after", input.operation));
+        input.preCommitGuard?.();
+        input.operation?.guard();
         const recovery = input.buildRecovery(actualEvidence);
         const outcome = this.coordinator().commitRecovery({
             snapshot: input.snapshot,
@@ -283,10 +298,17 @@ export class RoundDriver {
     recover(snapshot) {
         return this.coordinator().recover(snapshot);
     }
-    collectEvidence(loopId, phase, opts) {
+    /** v4.1.0: workspace-mutating/observing phases run under the process-wide
+     *  mutex. The mutex is never passed to a provider: providers only receive
+     *  the merged cancellation signal. */
+    withWorkspace(operation, fn) {
+        return operation ? operation.withWorkspace(fn) : fn();
+    }
+    collectEvidence(loopId, phase, operation, opts) {
         return EvidenceCollector.fromPolicy().collectAsync({
             loopId,
             phase,
+            ...(operation ? { signal: operation.signal } : {}),
             ...(opts?.materializer ? { materializer: opts.materializer } : {}),
             ...(opts?.boundarySink ? { boundarySink: opts.boundarySink } : {}),
             ...(opts?.maxPaths !== undefined ? { maxPaths: opts.maxPaths } : {}),

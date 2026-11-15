@@ -75,6 +75,10 @@ export interface EvidenceCollectOptions {
     /** v4.1.0: content-addressed boundary store; see
      *  EvidenceCaptureContext.boundaryStore. */
     boundaryStore?: BoundaryObjectStore;
+    /** Internal restore verification override. The public before/after contract
+     *  keeps its normal ordering; a restore baseline may need commands/custom
+     *  providers to settle before the final Git boundary. */
+    gitOrder?: "first" | "last";
 }
 export type EvidenceProviderFactory = () => EvidenceProvider;
 /** Register a provider factory used by policy-driven collectors. */

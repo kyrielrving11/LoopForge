@@ -182,6 +182,10 @@ export interface LoopRoundDocument {
 
 export interface LoopStore {
   withLock<T>(fn: () => T): T;
+  /** Run a callback under the store lock only while the current lease fence
+   *  still matches. Used for writes that publish referenced objects before a
+   *  document but must leave no stale-owner side effects. */
+  withLease<T>(loopId: string, token: LeaseToken, fn: () => T): T;
   listLoopIds(): string[];
   /** v4.1.0: immutable, content-addressed workspace boundary objects. The
    *  reference shape persists in round/session documents; the object itself is
@@ -445,6 +449,13 @@ export class FileLoopStore implements LoopStore {
         if (owner.token === token) rmSync(lockPath, { recursive: true });
       } catch { /* never delete an unowned lock */ }
     }
+  }
+
+  withLease<T>(loopId: string, token: LeaseToken, fn: () => T): T {
+    return this.withLock(() => {
+      assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, token);
+      return fn();
+    });
   }
 
   listLoopIds(): string[] {

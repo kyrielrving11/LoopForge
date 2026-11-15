@@ -103,8 +103,8 @@ import {
   type HistoryContext,
 } from "../history-context.js";
 import {
-  AsyncMutex,
   OperationInterruptedError,
+  WorkspaceMutex,
 } from "../operation.js";
 import {
   activeContractFrom,
@@ -146,6 +146,9 @@ interface LoopOperation {
   /** True inside executeRestore's destructive region. The control lane may
    *  request a stop but must not tear a half-restored workspace apart. */
   critical: boolean;
+  /** Resolves only after the operation has left its workspace region. */
+  settled: Promise<void>;
+  settle: () => void;
 }
 
 /** Thrown when the server is shutting down and a request tries to register
@@ -177,7 +180,7 @@ export class SessionManager implements SessionRegistry {
   private controlIntents = new Map<string, "pause" | "stop" | "lease_lost">();
   /** One workspace (`process.cwd()`): evidence, checkpoint capture and restore
    *  are serialized across every loop. */
-  private readonly workspaceMutex = new AsyncMutex();
+  private readonly workspaceMutex: WorkspaceMutex;
   private closing = false;
   private readonly loopStore: LoopStore;
   private sessionStore: SessionStateStore | undefined;
@@ -197,9 +200,22 @@ export class SessionManager implements SessionRegistry {
     checkpointStoreFor?: (loopId: string) => FileWorkspaceCheckpointStore | undefined,
   ) {
     this.loopStore = store ?? new FileLoopStore(getPolicy().backend.root_dir);
+    const fileStore = this.loopStore instanceof FileLoopStore ? this.loopStore : undefined;
+    let workspaceLockPath: string | undefined;
+    if (fileStore) {
+      try {
+        workspaceLockPath = resolveStateDirectory(
+          process.cwd(),
+          getPolicy().backend.root_dir,
+        ) + `${sep}workspace.lock`;
+      } catch {
+        // The normal lifecycle will report an invalid state directory. Keep
+        // construction usable for read-only diagnostics and unit fixtures.
+      }
+    }
+    this.workspaceMutex = new WorkspaceMutex(workspaceLockPath);
     this.sessionStore = sessionStore ?? new VaultSessionStateStore(this.loopStore);
     const stores = new Map<string, FileWorkspaceCheckpointStore>();
-    const fileStore = this.loopStore instanceof FileLoopStore ? this.loopStore : undefined;
     this.checkpointStoreFor = checkpointStoreFor ?? (
       fileStore
         ? (loopId: string): FileWorkspaceCheckpointStore => {
@@ -253,6 +269,13 @@ export class SessionManager implements SessionRegistry {
 
   /** Release owned sessions and stop lease maintenance. Idempotent. */
   close(): void {
+    if ([...this.activeOperations.values()].some((operations) =>
+      [...operations].some((operation) => operation.critical))) {
+      // A destructive restore still owns the workspace and its lease. The
+      // normal server shutdown waits for it; a direct close must not release
+      // the lease underneath it.
+      return;
+    }
     if (this.leaseTimer) clearInterval(this.leaseTimer);
     this.leaseTimer = null;
     for (const session of this.sessions.values()) {
@@ -270,6 +293,7 @@ export class SessionManager implements SessionRegistry {
     this.closing = true;
     for (const operations of this.activeOperations.values()) {
       for (const operation of operations) {
+        if (operation.critical) continue;
         operation.controller.abort(new OperationInterruptedError(
           "closing",
           "The LoopForge server is shutting down.",
@@ -278,6 +302,10 @@ export class SessionManager implements SessionRegistry {
     }
     const timeoutMs = Math.max(1, options.timeoutMs ?? 5_000);
     const tails = [...this.loopQueues.values()];
+    const critical = [...this.activeOperations.values()]
+      .flatMap((operations) => [...operations])
+      .filter((operation) => operation.critical)
+      .map((operation) => operation.settled);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -290,6 +318,10 @@ export class SessionManager implements SessionRegistry {
     } finally {
       if (timer) clearTimeout(timer);
     }
+    // A critical restore is deliberately non-abortable. Its lease must remain
+    // held until the destructive workspace operation has fully settled, even
+    // when the ordinary shutdown budget elapsed first.
+    if (critical.length > 0) await Promise.allSettled(critical);
     await this.lifecycle.flushTerminalNotifications();
   }
 
@@ -519,6 +551,17 @@ export class SessionManager implements SessionRegistry {
     this.loopQueues.set(loopId, tail);
 
     await previous;
+    if (this.closing) {
+      release();
+      if (this.loopQueues.get(loopId) === tail) {
+        this.loopQueues.delete(loopId);
+      }
+      throw new SessionClosedError();
+    }
+    let settleOperation!: () => void;
+    const settled = new Promise<void>((resolveSettled) => {
+      settleOperation = resolveSettled;
+    });
     const operation: LoopOperation = {
       operationId: randomUUID(),
       loopId,
@@ -526,6 +569,8 @@ export class SessionManager implements SessionRegistry {
       generation: this.generations.get(loopId) ?? 0,
       controller: new AbortController(),
       critical: false,
+      settled,
+      settle: settleOperation,
     };
     const active = this.activeOpsFor(loopId);
     active.add(operation);
@@ -550,7 +595,7 @@ export class SessionManager implements SessionRegistry {
             );
           }
           return fn();
-        }),
+        }, operation.controller.signal),
       beginCriticalSection: () => {
         operation.critical = true;
       },
@@ -560,6 +605,7 @@ export class SessionManager implements SessionRegistry {
       controlIntent: () => this.controlIntents.get(loopId) ?? null,
     };
     try {
+      this.assertOperationCurrent(operation);
       return await work(context);
     } finally {
       active.delete(operation);
@@ -568,6 +614,7 @@ export class SessionManager implements SessionRegistry {
       if (this.loopQueues.get(loopId) === tail) {
         this.loopQueues.delete(loopId);
       }
+      operation.settle();
     }
   }
 
@@ -715,9 +762,14 @@ export class SessionManager implements SessionRegistry {
     // A stop/lease loss/shutdown while prepare was awaited must not register
     // a session or write its document.
     operation.guard();
-    // v4.0.3: seed the round-1 trust baseline BEFORE the first prompt is
-    // delivered, so the first round already has the absolute entrypoint arm.
-    this.lifecycle.seedEntrypointTrust(session);
+    // The driver captured this baseline in the same workspace critical
+    // section as before evidence. Keep the fallback for direct test/runtime
+    // callers that construct a prepared round without that projection.
+    if (prepared.entrypointTrust) {
+      session.entrypointTrust = prepared.entrypointTrust;
+    } else {
+      this.lifecycle.seedEntrypointTrust(session);
+    }
     this.sessions.set(sessionId, session);
     policyMetrics.recordStrategy(loopId, initialLevel);
 
@@ -2430,6 +2482,7 @@ export class SessionManager implements SessionRegistry {
       // heartbeat. A checkpoint must never capture or save for a stale handle.
       const inside = validateSubmissionHandle(parsed, current);
       if (!inside.ok) return this.checkpointMismatchResult(inside, current);
+      operation.guardSession(current);
       const context = loadHistoryContext(this.loopStore, current.loopId);
       const pending = this.restorePendingResult(current, context.history);
       if (pending) {
@@ -2495,6 +2548,7 @@ export class SessionManager implements SessionRegistry {
           role: "mid",
           cwd: process.cwd(),
           exclude,
+          signal: operation.signal,
           timeoutMs: Math.max(60_000, getPolicy().evidence.timeout_ms),
         }));
       } catch (error) {

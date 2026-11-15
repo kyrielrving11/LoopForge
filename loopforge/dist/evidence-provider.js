@@ -313,7 +313,13 @@ export class EvidenceCollector {
         const indices = this.providers.map((_, index) => index);
         const git = indices.filter((index) => this.providers[index].kind === "git");
         const other = indices.filter((index) => this.providers[index].kind !== "git");
-        const groups = phase === "before" ? [git, other] : [other, git];
+        const groups = options.gitOrder === "first"
+            ? [git, other]
+            : options.gitOrder === "last"
+                ? [other, git]
+                : phase === "before"
+                    ? [git, other]
+                    : [other, git];
         const results = new Array(this.providers.length);
         for (const group of groups) {
             await Promise.all(group.map(async (index) => {

@@ -76,6 +76,10 @@ export interface LoopRoundDocument {
 }
 export interface LoopStore {
     withLock<T>(fn: () => T): T;
+    /** Run a callback under the store lock only while the current lease fence
+     *  still matches. Used for writes that publish referenced objects before a
+     *  document but must leave no stale-owner side effects. */
+    withLease<T>(loopId: string, token: LeaseToken, fn: () => T): T;
     listLoopIds(): string[];
     /** v4.1.0: immutable, content-addressed workspace boundary objects. The
      *  reference shape persists in round/session documents; the object itself is
@@ -161,6 +165,7 @@ export declare class FileLoopStore implements LoopStore {
     readBoundary(loopId: string, hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject;
     private boundaryStore;
     withLock<T>(fn: () => T): T;
+    withLease<T>(loopId: string, token: LeaseToken, fn: () => T): T;
     listLoopIds(): string[];
     readSession(loopId: string): LoopSessionDocument | null;
     writeSession(loopId: string, document: LoopSessionDocument): void;

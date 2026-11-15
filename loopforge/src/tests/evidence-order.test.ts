@@ -186,4 +186,5 @@ describe("evidence phase ordering", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.deepEqual(log, ["late:after"]);
   });
+
 });

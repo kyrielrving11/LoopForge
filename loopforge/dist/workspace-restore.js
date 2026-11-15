@@ -574,8 +574,13 @@ export async function executeRestore(input) {
     const baseline = await EvidenceCollector.fromPolicy().collectAsync({
         phase: "before",
         cwd: input.workspace,
+        ...(input.loopId !== undefined ? { loopId: input.loopId } : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
+        ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
         materializer: input.store,
         boundarySink: (boundary) => { baselineBoundary = boundary; },
+        ...(input.boundaryStore ? { boundaryStore: input.boundaryStore } : {}),
+        gitOrder: "last",
     });
     const gitObservation = baseline.find((observation) => observation.kind === "git");
     let verificationBoundary;

@@ -144,14 +144,47 @@ export function boundaryFingerprintMap(object) {
 }
 const boundaryCache = new Map();
 let boundaryCacheBytes = 0;
-function cacheGet(hash) {
-    return boundaryCache.get(hash)?.object;
+function cacheKey(path, hash) {
+    return `${path}\u0000${hash}`;
 }
-function cachePut(hash, object) {
-    if (boundaryCache.has(hash))
+function immutableBoundary(object) {
+    const fingerprints = object.fingerprints.map((pair) => Object.freeze([pair[0], pair[1]]));
+    return Object.freeze({
+        ...object,
+        fingerprints: Object.freeze(fingerprints),
+    });
+}
+/** Cache entries are an optimization, never an integrity authority. Reading
+ *  the file bytes on a hit detects external replacement without reparsing the
+ *  JSON or trusting a stale process-local object. */
+function cacheGet(path, hash) {
+    const entry = boundaryCache.get(cacheKey(path, hash));
+    if (!entry)
+        return undefined;
+    let raw;
+    try {
+        raw = readFileSync(path, "utf8");
+    }
+    catch (error) {
+        const code = error.code;
+        throw new BoundaryUnavailableError(hash, code === "ENOENT" ? "object is missing" : String(error));
+    }
+    if (raw !== entry.canonical) {
+        throw new BoundaryCorruptionError(hash, "object content changed after it was cached");
+    }
+    return entry.object;
+}
+function cachePut(path, hash, object) {
+    const key = cacheKey(path, hash);
+    if (boundaryCache.has(key))
         return;
-    const bytes = Buffer.byteLength(canonicalBoundaryJson(object), "utf8");
-    boundaryCache.set(hash, { object, bytes });
+    const canonical = canonicalBoundaryJson(object);
+    const bytes = Buffer.byteLength(canonical, "utf8");
+    boundaryCache.set(key, {
+        object: immutableBoundary(object),
+        canonical,
+        bytes,
+    });
     boundaryCacheBytes += bytes;
     while (boundaryCache.size > BOUNDARY_CACHE_MAX_OBJECTS ||
         boundaryCacheBytes > BOUNDARY_CACHE_MAX_BYTES) {
@@ -200,7 +233,7 @@ export class FileWorkspaceBoundaryStore {
             throw new BoundaryTooLargeError(hash, bytes);
         }
         const path = this.boundaryPath(hash);
-        if (cacheGet(hash) && existsSync(path))
+        if (existsSync(path) && cacheGet(path, hash))
             return hash;
         if (existsSync(path)) {
             // Verify what is already there instead of trusting the file name. A
@@ -233,21 +266,15 @@ export class FileWorkspaceBoundaryStore {
             this.read(hash);
             return hash;
         }
-        cachePut(hash, normalized);
+        cachePut(path, hash, normalized);
         return hash;
     }
     read(hash) {
         if (!BOUNDARY_HASH_RE.test(hash)) {
             throw new BoundaryCorruptionError(hash, "invalid boundary hash");
         }
-        const cached = cacheGet(hash);
+        const cached = cacheGet(this.boundaryPath(hash), hash);
         if (cached) {
-            // A cache hit still proves the object is present. External deletion
-            // (or a premature GC) must fail closed instead of being masked by the
-            // process cache.
-            if (!existsSync(this.boundaryPath(hash))) {
-                throw new BoundaryUnavailableError(hash, "object is missing");
-            }
             return cached;
         }
         const path = this.boundaryPath(hash);
@@ -273,8 +300,8 @@ export class FileWorkspaceBoundaryStore {
         if (workspaceBoundaryHash(object) !== hash) {
             throw new BoundaryCorruptionError(hash, "object content does not match its hash");
         }
-        cachePut(hash, object);
-        return object;
+        cachePut(path, hash, object);
+        return cacheGet(path, hash);
     }
 }
 // ── Lazy persisted-observation data ────────────────────────────────────────

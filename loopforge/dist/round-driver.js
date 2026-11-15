@@ -6,8 +6,9 @@
  * in their adapters.
  */
 import { boundaryStoreFor } from "./loop-store.js";
-import { EvidenceCollector } from "./evidence-provider.js";
+import { captureEntrypointTrust, EvidenceCollector, } from "./evidence-provider.js";
 import { writeStateFile } from "./policy.js";
+import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
 import { prepareRejectedAttempt, prepareRoundTransaction, rebindHeldPrompt, RoundTransactionCoordinator, } from "./round-transaction.js";
 import { buildCheckpointRef, CHECKPOINT_MAX_PATHS, } from "./workspace-checkpoint.js";
@@ -25,12 +26,17 @@ export class RoundDriver {
         let boundary;
         let response;
         let evidenceBaseline;
+        let entrypointTrust;
         if (opts.baseline) {
             // v4.0.3: the redo compile carries the verified-restore fact so the
             // Recovery Brief never hard-codes `restore verified`.
             response = this.compile(opts.restore ? { ...request, restore_verified: true } : request, loopId, opts.operatorAcceptance, opts.history);
             evidenceBaseline = opts.baseline.observations;
             boundary = opts.baseline.boundary;
+            entrypointTrust = opts.baseline.entrypointTrust;
+            if (!entrypointTrust) {
+                entrypointTrust = await this.withWorkspace(opts.operation, async () => captureEntrypointTrust(getPolicy()));
+            }
             opts.operation?.guard();
         }
         else {
@@ -41,23 +47,30 @@ export class RoundDriver {
             // the SAME boundary pass; no second hash.
             // v4.1.0: the evidence phase is serialized workspace-wide; compile
             // stays outside the mutex and remains parallel.
-            const [compiled, evidence] = await Promise.all([
+            const [compiled, workspaceFacts] = await Promise.all([
                 Promise.resolve().then(() => this.compile(request, loopId, opts.operatorAcceptance, opts.history)),
-                this.withWorkspace(opts.operation, () => this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
-                    ? {
-                        materializer: this.checkpointStore,
-                        boundarySink: (captured) => { boundary = captured; },
-                        maxPaths: CHECKPOINT_MAX_PATHS,
-                    }
-                    : undefined)),
+                this.withWorkspace(opts.operation, async () => {
+                    const evidence = await this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
+                        ? {
+                            materializer: this.checkpointStore,
+                            boundarySink: (captured) => { boundary = captured; },
+                            maxPaths: CHECKPOINT_MAX_PATHS,
+                        }
+                        : undefined);
+                    return {
+                        evidence,
+                        entrypointTrust: captureEntrypointTrust(getPolicy()),
+                    };
+                }),
             ]);
             response = compiled;
-            evidenceBaseline = evidence;
+            evidenceBaseline = workspaceFacts.evidence;
+            entrypointTrust = workspaceFacts.entrypointTrust;
             // A pause/stop/shutdown during evidence must not install a snapshot or
             // write a manifest. The driver's caller also guards before persisting.
             opts.operation?.guard();
         }
-        return this.finishPrepare(response, loopId, round, evidenceBaseline, opts, boundary);
+        return this.finishPrepare(response, loopId, round, evidenceBaseline, opts, boundary, entrypointTrust);
     }
     compile(request, loopId, operatorAcceptance, history) {
         const response = this.engine.invokeLoopCompile(request, {
@@ -170,7 +183,7 @@ export class RoundDriver {
             compileResponse: response,
         };
     }
-    finishPrepare(response, loopId, round, evidenceBaseline, opts = {}, boundary) {
+    finishPrepare(response, loopId, round, evidenceBaseline, opts = {}, boundary, entrypointTrust) {
         const artifact = response.prompt_artifact;
         const observedGitBefore = evidenceBaseline.some((observation) => observation.kind === "git" && observation.status === "observed");
         let beforeCheckpointError;
@@ -240,6 +253,7 @@ export class RoundDriver {
             artifact,
             level: artifact?.level ?? "l2",
             evidenceBaseline,
+            ...(entrypointTrust ? { entrypointTrust } : {}),
             snapshot,
             stateFileContent: response.state_file_content,
             warnings: response.warnings,

@@ -290,6 +290,12 @@ export class FileLoopStore {
             catch { /* never delete an unowned lock */ }
         }
     }
+    withLease(loopId, token, fn) {
+        return this.withLock(() => {
+            assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, token);
+            return fn();
+        });
+    }
     listLoopIds() {
         const loops = join(this.root, "loops");
         if (!existsSync(loops))

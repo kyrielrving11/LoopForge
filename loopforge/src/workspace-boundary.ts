@@ -183,20 +183,62 @@ export function boundaryFingerprintMap(
 
 interface CacheEntry {
   object: WorkspaceBoundaryObject;
+  canonical: string;
   bytes: number;
 }
 
 const boundaryCache = new Map<string, CacheEntry>();
 let boundaryCacheBytes = 0;
 
-function cacheGet(hash: string): WorkspaceBoundaryObject | undefined {
-  return boundaryCache.get(hash)?.object;
+function cacheKey(path: string, hash: string): string {
+  return `${path}\u0000${hash}`;
 }
 
-function cachePut(hash: string, object: WorkspaceBoundaryObject): void {
-  if (boundaryCache.has(hash)) return;
-  const bytes = Buffer.byteLength(canonicalBoundaryJson(object), "utf8");
-  boundaryCache.set(hash, { object, bytes });
+function immutableBoundary(object: WorkspaceBoundaryObject): WorkspaceBoundaryObject {
+  const fingerprints = object.fingerprints.map((pair) =>
+    Object.freeze([pair[0], pair[1]] as [string, string]),
+  );
+  return Object.freeze({
+    ...object,
+    fingerprints: Object.freeze(fingerprints),
+  }) as WorkspaceBoundaryObject;
+}
+
+/** Cache entries are an optimization, never an integrity authority. Reading
+ *  the file bytes on a hit detects external replacement without reparsing the
+ *  JSON or trusting a stale process-local object. */
+function cacheGet(path: string, hash: string): WorkspaceBoundaryObject | undefined {
+  const entry = boundaryCache.get(cacheKey(path, hash));
+  if (!entry) return undefined;
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    throw new BoundaryUnavailableError(
+      hash,
+      code === "ENOENT" ? "object is missing" : String(error),
+    );
+  }
+  if (raw !== entry.canonical) {
+    throw new BoundaryCorruptionError(
+      hash,
+      "object content changed after it was cached",
+    );
+  }
+  return entry.object;
+}
+
+function cachePut(path: string, hash: string, object: WorkspaceBoundaryObject): void {
+  const key = cacheKey(path, hash);
+  if (boundaryCache.has(key)) return;
+  const canonical = canonicalBoundaryJson(object);
+  const bytes = Buffer.byteLength(canonical, "utf8");
+  boundaryCache.set(key, {
+    object: immutableBoundary(object),
+    canonical,
+    bytes,
+  });
   boundaryCacheBytes += bytes;
   while (
     boundaryCache.size > BOUNDARY_CACHE_MAX_OBJECTS ||
@@ -250,7 +292,7 @@ export class FileWorkspaceBoundaryStore implements BoundaryObjectStore {
       throw new BoundaryTooLargeError(hash, bytes);
     }
     const path = this.boundaryPath(hash);
-    if (cacheGet(hash) && existsSync(path)) return hash;
+    if (existsSync(path) && cacheGet(path, hash)) return hash;
     if (existsSync(path)) {
       // Verify what is already there instead of trusting the file name. A
       // mismatched file is corruption, never overwritten silently.
@@ -276,7 +318,7 @@ export class FileWorkspaceBoundaryStore implements BoundaryObjectStore {
       this.read(hash);
       return hash;
     }
-    cachePut(hash, normalized);
+    cachePut(path, hash, normalized);
     return hash;
   }
 
@@ -284,14 +326,8 @@ export class FileWorkspaceBoundaryStore implements BoundaryObjectStore {
     if (!BOUNDARY_HASH_RE.test(hash)) {
       throw new BoundaryCorruptionError(hash, "invalid boundary hash");
     }
-    const cached = cacheGet(hash);
+    const cached = cacheGet(this.boundaryPath(hash), hash);
     if (cached) {
-      // A cache hit still proves the object is present. External deletion
-      // (or a premature GC) must fail closed instead of being masked by the
-      // process cache.
-      if (!existsSync(this.boundaryPath(hash))) {
-        throw new BoundaryUnavailableError(hash, "object is missing");
-      }
       return cached;
     }
     const path = this.boundaryPath(hash);
@@ -318,8 +354,8 @@ export class FileWorkspaceBoundaryStore implements BoundaryObjectStore {
     if (workspaceBoundaryHash(object) !== hash) {
       throw new BoundaryCorruptionError(hash, "object content does not match its hash");
     }
-    cachePut(hash, object);
-    return object;
+    cachePut(path, hash, object);
+    return cacheGet(path, hash)!;
   }
 }
 

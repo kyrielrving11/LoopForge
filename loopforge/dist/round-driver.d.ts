@@ -20,12 +20,16 @@ import { FileWorkspaceCheckpointStore } from "./workspace-checkpoint.js";
 export interface PreparedBaseline {
     observations: MachineObservation[];
     boundary?: BoundaryCapture;
+    /** Captured in the same workspace critical section as the baseline. */
+    entrypointTrust?: Record<string, string>;
 }
 export interface PreparedRound {
     prompt: string;
     artifact?: PromptArtifact;
     level: "l0" | "l1" | "l2";
     evidenceBaseline: MachineObservation[];
+    /** Round-start command entrypoint trust captured with before evidence. */
+    entrypointTrust?: Record<string, string>;
     snapshot: RoundTransactionSnapshot;
     stateFileContent?: string;
     warnings?: string[];

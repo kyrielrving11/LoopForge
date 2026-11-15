@@ -26,10 +26,16 @@ export interface OperationHooks {
      *  checkpoint capture, restore) across every loop in this process. */
     withWorkspace<T>(fn: () => Promise<T>): Promise<T>;
 }
-/** A tiny FIFO async mutex. The runtime has exactly ONE workspace
- *  (`process.cwd()`), so evidence collection, checkpoint capture and restore
- *  must not interleave between loops even though their round state is
- *  independent. Acquisition order is always loop queue → workspace mutex. */
+/** A FIFO mutex with an optional filesystem lease. The local queue protects
+ *  one process; the lease closes the same workspace boundary across MCP
+ *  processes without becoming a source of loop history or progress. */
+export declare class WorkspaceMutex {
+    private readonly lockPath?;
+    private readonly local;
+    constructor(lockPath?: string | undefined);
+    run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+}
+/** A tiny FIFO async mutex retained for non-filesystem test/runtime stores. */
 export declare class AsyncMutex {
     private tail;
     run<T>(fn: () => Promise<T>): Promise<T>;

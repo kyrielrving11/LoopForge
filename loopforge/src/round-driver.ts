@@ -8,13 +8,17 @@
 
 import { boundaryStoreFor, type LoopStore } from "./loop-store.js";
 import { LoopForgeEngine } from "./engine.js";
-import { EvidenceCollector } from "./evidence-provider.js";
+import {
+  captureEntrypointTrust,
+  EvidenceCollector,
+} from "./evidence-provider.js";
 import type { MachineObservation } from "./protocol.js";
 import type {
   WorkspaceCheckpointManifest,
 } from "./protocol.js";
 import type { BoundaryCapture } from "./git-boundary.js";
 import { writeStateFile } from "./policy.js";
+import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
 import type {
   LoopCompileRequest,
@@ -48,6 +52,8 @@ import {
 export interface PreparedBaseline {
   observations: MachineObservation[];
   boundary?: BoundaryCapture;
+  /** Captured in the same workspace critical section as the baseline. */
+  entrypointTrust?: Record<string, string>;
 }
 
 export interface PreparedRound {
@@ -55,6 +61,8 @@ export interface PreparedRound {
   artifact?: PromptArtifact;
   level: "l0" | "l1" | "l2";
   evidenceBaseline: MachineObservation[];
+  /** Round-start command entrypoint trust captured with before evidence. */
+  entrypointTrust?: Record<string, string>;
   snapshot: RoundTransactionSnapshot;
   stateFileContent?: string;
   warnings?: string[];
@@ -143,6 +151,7 @@ export class RoundDriver {
     let boundary: BoundaryCapture | undefined;
     let response: LoopCompileResponse;
     let evidenceBaseline: MachineObservation[];
+    let entrypointTrust: Record<string, string> | undefined;
     if (opts.baseline) {
       // v4.0.3: the redo compile carries the verified-restore fact so the
       // Recovery Brief never hard-codes `restore verified`.
@@ -154,6 +163,12 @@ export class RoundDriver {
       );
       evidenceBaseline = opts.baseline.observations;
       boundary = opts.baseline.boundary;
+      entrypointTrust = opts.baseline.entrypointTrust;
+      if (!entrypointTrust) {
+        entrypointTrust = await this.withWorkspace(opts.operation, async () =>
+          captureEntrypointTrust(getPolicy()),
+        );
+      }
       opts.operation?.guard();
     } else {
       // v3.0.1: compile (CPU-bound) and before-evidence collection (external
@@ -163,20 +178,31 @@ export class RoundDriver {
       // the SAME boundary pass; no second hash.
       // v4.1.0: the evidence phase is serialized workspace-wide; compile
       // stays outside the mutex and remains parallel.
-      const [compiled, evidence] = await Promise.all([
+      const [compiled, workspaceFacts] = await Promise.all([
         Promise.resolve().then(() =>
           this.compile(request, loopId, opts.operatorAcceptance, opts.history)),
-        this.withWorkspace(opts.operation, () =>
-          this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
-            ? {
-                materializer: this.checkpointStore,
-                boundarySink: (captured) => { boundary = captured; },
-                maxPaths: CHECKPOINT_MAX_PATHS,
-              }
-            : undefined)),
+        this.withWorkspace(opts.operation, async () => {
+          const evidence = await this.collectEvidence(
+            loopId,
+            "before",
+            opts.operation,
+            this.checkpointStore
+              ? {
+                  materializer: this.checkpointStore,
+                  boundarySink: (captured) => { boundary = captured; },
+                  maxPaths: CHECKPOINT_MAX_PATHS,
+                }
+              : undefined,
+          );
+          return {
+            evidence,
+            entrypointTrust: captureEntrypointTrust(getPolicy()),
+          };
+        }),
       ]);
       response = compiled;
-      evidenceBaseline = evidence;
+      evidenceBaseline = workspaceFacts.evidence;
+      entrypointTrust = workspaceFacts.entrypointTrust;
       // A pause/stop/shutdown during evidence must not install a snapshot or
       // write a manifest. The driver's caller also guards before persisting.
       opts.operation?.guard();
@@ -188,6 +214,7 @@ export class RoundDriver {
       evidenceBaseline,
       opts,
       boundary,
+      entrypointTrust,
     );
   }
 
@@ -368,6 +395,7 @@ export class RoundDriver {
       restore?: RoundTransactionSnapshot["restore"];
     } = {},
     boundary?: BoundaryCapture,
+    entrypointTrust?: Record<string, string>,
   ): PreparedRound {
     const artifact: PromptArtifact | undefined = response.prompt_artifact;
     const observedGitBefore = evidenceBaseline.some(
@@ -445,6 +473,7 @@ export class RoundDriver {
       artifact,
       level: artifact?.level ?? "l2",
       evidenceBaseline,
+      ...(entrypointTrust ? { entrypointTrust } : {}),
       snapshot,
       stateFileContent: response.state_file_content,
       warnings: response.warnings,

@@ -126,6 +126,10 @@ export interface EvidenceCollectOptions {
   /** v4.1.0: content-addressed boundary store; see
    *  EvidenceCaptureContext.boundaryStore. */
   boundaryStore?: BoundaryObjectStore;
+  /** Internal restore verification override. The public before/after contract
+   *  keeps its normal ordering; a restore baseline may need commands/custom
+   *  providers to settle before the final Git boundary. */
+  gitOrder?: "first" | "last";
 }
 
 export type EvidenceProviderFactory = () => EvidenceProvider;
@@ -486,7 +490,13 @@ export class EvidenceCollector {
     const indices = this.providers.map((_, index) => index);
     const git = indices.filter((index) => this.providers[index]!.kind === "git");
     const other = indices.filter((index) => this.providers[index]!.kind !== "git");
-    const groups = phase === "before" ? [git, other] : [other, git];
+    const groups = options.gitOrder === "first"
+      ? [git, other]
+      : options.gitOrder === "last"
+        ? [other, git]
+        : phase === "before"
+          ? [git, other]
+          : [other, git];
     const results: Array<MachineObservation | undefined> = new Array(this.providers.length);
     for (const group of groups) {
       await Promise.all(group.map(async (index) => {

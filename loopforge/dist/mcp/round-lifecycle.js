@@ -26,7 +26,7 @@ import { executeRestore, preflightRestore, RestoreFailure, } from "../workspace-
 import { resolveStateDirectory } from "../policy.js";
 import { finalizeStopReason } from "../round-coordinator.js";
 import { getPolicy } from "../policy.js";
-import { boundaryResolverFor, checkRoundSequence } from "../loop-store.js";
+import { boundaryResolverFor, boundaryStoreFor, checkRoundSequence, } from "../loop-store.js";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { governanceRejectionAtOrAfterAttempt, historyWindow, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
@@ -643,8 +643,14 @@ export class RoundLifecycle {
         const previousSnapshot = session.roundSnapshot;
         const previousTrust = session.entrypointTrust;
         session.roundSnapshot = prepared.snapshot;
-        if (seedTrust)
-            this.seedEntrypointTrust(session);
+        if (seedTrust) {
+            if (prepared.entrypointTrust) {
+                session.entrypointTrust = prepared.entrypointTrust;
+            }
+            else {
+                this.seedEntrypointTrust(session);
+            }
+        }
         try {
             this.saveWithOperation(session, operation);
         }
@@ -909,6 +915,9 @@ export class RoundLifecycle {
             prompt: prepared.prompt,
             level: prepared.level,
             baseline: prepared.evidenceBaseline,
+            ...(prepared.entrypointTrust
+                ? { entrypointTrust: prepared.entrypointTrust }
+                : {}),
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
         }, pr.agentSuccessClaim, undefined, true, operation, context);
@@ -1647,16 +1656,24 @@ export class RoundLifecycle {
                 // region and is applied immediately after it.
                 operation?.beginCriticalSection();
                 try {
-                    return await executeRestore({
+                    const result = await executeRestore({
                         manifest: validated.manifest,
                         boundary,
                         workspace: context.workspace,
                         store,
                         directiveTransactionId: directive.transaction_id,
+                        loopId: session.loopId,
+                        boundaryStore: boundaryStoreFor(this.store, session.loopId),
                         stateDir: context.stateDir,
                         exclude: context.exclude,
+                        ...(operation ? { signal: operation.signal } : {}),
                         ...(operation ? { timeoutMs } : {}),
                     });
+                    // The redo's command trust baseline must describe the same restored
+                    // workspace that executeRestore just verified, before the workspace
+                    // mutex is released to another loop.
+                    result.entrypointTrust = captureEntrypointTrust(getPolicy(), context.workspace);
+                    return result;
                 }
                 finally {
                     operation?.endCriticalSection();
@@ -1726,6 +1743,9 @@ export class RoundLifecycle {
                     observations: restore.baseline,
                     ...(restore.baselineBoundary
                         ? { boundary: restore.baselineBoundary }
+                        : {}),
+                    ...(restore.entrypointTrust
+                        ? { entrypointTrust: restore.entrypointTrust }
                         : {}),
                 },
                 restore: {
@@ -1822,7 +1842,7 @@ export class RoundLifecycle {
         const { restore, prepared } = outcome;
         operation?.guardSession(session);
         session.roundSnapshot = prepared.snapshot;
-        this.seedEntrypointTrust(session);
+        session.entrypointTrust = prepared.entrypointTrust ?? session.entrypointTrust;
         this.saveWithOperation(session, operation);
         const nextArtifact = prepared.artifact ??
             prepared.compileResponse?.prompt_artifact ?? null;
@@ -2141,7 +2161,7 @@ export class RoundLifecycle {
         session.roundSnapshot = prepared.snapshot;
         // v3.8.3: the round that just committed is history; the trust baseline
         // moves to the round being prepared now.
-        this.seedEntrypointTrust(session);
+        session.entrypointTrust = prepared.entrypointTrust ?? session.entrypointTrust;
         policyMetrics.recordStrategy(session.loopId, nextLevel);
         try {
             this.saveWithOperation(session, operation);
@@ -2726,6 +2746,9 @@ export class RoundLifecycle {
             prompt: prepared.prompt,
             level: prepared.level,
             baseline: prepared.evidenceBaseline,
+            ...(prepared.entrypointTrust
+                ? { entrypointTrust: prepared.entrypointTrust }
+                : {}),
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
         }, false, undefined, true, operation, context);

@@ -457,6 +457,32 @@ describe("v4.1.0 — immutable boundary objects", () => {
     }
   });
 
+  it("does not let a live cache hide tampering or mutable callers", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lf-boundary-live-cache-"));
+    try {
+      const store = new FileWorkspaceBoundaryStore(dir);
+      const boundary = boundaryFixture({ "a.ts": `33188:${"a".repeat(64)}` });
+      const hash = store.put(boundary);
+      const first = store.read(hash);
+      assert.throws(() => {
+        first.fingerprints[0]![1] = `33188:${"b".repeat(64)}`;
+      }, TypeError);
+
+      writeFileSync(store.boundaryPath(hash), JSON.stringify({
+        ...boundary,
+        fingerprints: [["a.ts", `33188:${"b".repeat(64)}`]],
+      }), "utf8");
+      assert.throws(
+        () => store.read(hash),
+        (error: unknown) => error instanceof BoundaryCorruptionError,
+        "a live cache hit must verify the backing object",
+      );
+    } finally {
+      clearWorkspaceBoundaryCache();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reports old observation and manifest schemas as legacy, never migrates", () => {
     const entry = committedFeedbackRound(1, {
       loopId: "legacy-boundary",

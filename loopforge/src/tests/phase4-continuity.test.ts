@@ -453,6 +453,48 @@ describe("v4.0.3 — entrypoint trust window", () => {
     mgr.close();
   });
 
+  it("reconciles a committed next round with the baseline captured during prepare", async () => {
+    resetPolicy();
+    installTestCommandProvider();
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    const loopId = "trust-reconcile";
+    try {
+      const started = await mgr.create({ task: "Trust reconcile", loopId });
+      const session = mgr.get(started.sessionId)!;
+      const initialTrust = { ...(session.entrypointTrust ?? {}) };
+      const compile = session.engine.invokeLoopCompile;
+      session.engine.invokeLoopCompile = () => {
+        throw new CompileFailureError("simulate a crash after commit");
+      };
+      const stalled = await advanceWithHeld(
+        mgr,
+        started.sessionId,
+        "",
+        continuingEvaluation(),
+        started.submissionHandle,
+      );
+      session.engine.invokeLoopCompile = compile;
+      assert.equal(stalled.stopReason, "stalled");
+
+      const lifecycle = (mgr as unknown as {
+        lifecycle: { seedEntrypointTrust(session: McpSession): void };
+      }).lifecycle;
+      lifecycle.seedEntrypointTrust = () => {
+        throw new Error("reconciliation must use the prepared baseline");
+      };
+      const resumed = await mgr.resume(loopId);
+      assert.ok(resumed?.prompt);
+      assert.deepEqual(
+        mgr.getByLoopId(loopId)?.entrypointTrust,
+        initialTrust,
+        "the prepared baseline is preserved during reconciliation",
+      );
+    } finally {
+      mgr.close();
+    }
+  });
+
   it("does not re-seed a missing baseline on resume and warns instead", async () => {
     resetPolicy();
     installTestCommandProvider();

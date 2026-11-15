@@ -13,6 +13,7 @@
 import type { MachineObservation, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import type { BoundaryCapture } from "./git-boundary.js";
 import type { FileWorkspaceCheckpointStore } from "./workspace-checkpoint.js";
+import type { BoundaryObjectStore } from "./workspace-boundary.js";
 export declare class RestoreFailure extends Error {
     readonly reasonCode: string;
     readonly details?: Record<string, unknown> | undefined;
@@ -44,6 +45,9 @@ export interface RestoreResult {
     /** The boundary captured by the same pass, when a Git provider was active.
      *  Used to build the redo's own before checkpoint. */
     baselineBoundary?: BoundaryCapture;
+    /** The command entrypoint baseline captured while the restore workspace
+     *  mutex is still held. */
+    entrypointTrust?: Record<string, string>;
 }
 /** Read-only restore preflight. Throws RestoreFailure with a stable reason. */
 export declare function preflightRestore(input: {
@@ -69,6 +73,8 @@ export declare function executeRestore(input: {
     exclude?: (path: string) => boolean;
     signal?: AbortSignal;
     timeoutMs?: number;
+    loopId?: string;
+    boundaryStore?: BoundaryObjectStore;
     preflight?: RestorePreflight;
 }): Promise<RestoreResult>;
 //# sourceMappingURL=workspace-restore.d.ts.map

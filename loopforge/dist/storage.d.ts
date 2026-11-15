@@ -67,7 +67,8 @@ export declare class VaultRoundCommitStore implements RoundCommitStore {
      *  directives are round writes; a persisted paused/stopped/stalled session
      *  must refuse them even if the in-process guard was bypassed. The status
      *  read and the append share one store lock. */
-    private appendRunning;
+    private appendRunningLocked;
+    private assertRunningStatus;
     appendRollbackDirective(loopId: string, round: number, transactionId: string, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
 }
 //# sourceMappingURL=storage.d.ts.map

@@ -1074,6 +1074,13 @@ export class MemoryLoopStore implements LoopStore {
 
   withLock<T>(fn: () => T): T { return fn(); }
 
+  withLease<T>(loopId: string, token: LeaseToken, fn: () => T): T {
+    if (this.sessions.has(loopId)) {
+      assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, token);
+    }
+    return fn();
+  }
+
   putBoundary(
     loopId: string,
     object: WorkspaceBoundaryObject,

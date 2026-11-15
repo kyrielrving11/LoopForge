@@ -50,6 +50,7 @@ import {
   boundaryFingerprintMap,
   workspaceBoundaryHash,
 } from "./workspace-boundary.js";
+import type { BoundaryObjectStore } from "./workspace-boundary.js";
 import { EvidenceCollector } from "./evidence-provider.js";
 
 export class RestoreFailure extends Error {
@@ -90,6 +91,9 @@ export interface RestoreResult {
   /** The boundary captured by the same pass, when a Git provider was active.
    *  Used to build the redo's own before checkpoint. */
   baselineBoundary?: BoundaryCapture;
+  /** The command entrypoint baseline captured while the restore workspace
+   *  mutex is still held. */
+  entrypointTrust?: Record<string, string>;
 }
 
 interface RestoreContext {
@@ -679,6 +683,8 @@ export async function executeRestore(input: {
   exclude?: (path: string) => boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
+  loopId?: string;
+  boundaryStore?: BoundaryObjectStore;
   preflight?: RestorePreflight;
 }): Promise<RestoreResult> {
   const context: RestoreContext = {
@@ -771,8 +777,13 @@ export async function executeRestore(input: {
   const baseline = await EvidenceCollector.fromPolicy().collectAsync({
     phase: "before",
     cwd: input.workspace,
+    ...(input.loopId !== undefined ? { loopId: input.loopId } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
     materializer: input.store,
     boundarySink: (boundary) => { baselineBoundary = boundary; },
+    ...(input.boundaryStore ? { boundaryStore: input.boundaryStore } : {}),
+    gitOrder: "last",
   });
   const gitObservation = baseline.find(
     (observation) => observation.kind === "git",

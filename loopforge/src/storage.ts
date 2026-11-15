@@ -352,23 +352,34 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     lease: LeaseToken,
   ): VaultEntry {
     if (!lease) throw new SessionLeaseConflictError(loopId);
-    const durable = this.encodeBoundaries(loopId, envelope);
-    const entry: VaultEntry = {
-      id: randomUUID(),
-      task_id: `loop:${loopId}:r${round}:feedback`,
-      task_type: "feedback",
-      loop_id: loopId,
-      timestamp: new Date().toISOString(),
-      loop_lineage: {
-        round,
-        round_id: durable.round_id,
-        round_transaction: durable,
-      },
-    };
-    const issue = transactionIdentityIssue(entry, { loopId, round });
-    if (issue) throw new Error(`Refusing invalid feedback transaction: ${issue}`);
-    this.appendRunning(loopId, entry, lease);
-    return entry;
+    return this.store.withLease(loopId, lease, () => {
+      this.assertRunningStatus(loopId);
+      const candidate: VaultEntry = {
+        task_id: `loop:${loopId}:r${round}:feedback`,
+        task_type: "feedback",
+        loop_id: loopId,
+        loop_lineage: {
+          round,
+          round_id: envelope.round_id,
+          round_transaction: envelope,
+        },
+      };
+      const issue = transactionIdentityIssue(candidate, { loopId, round });
+      if (issue) throw new Error(`Refusing invalid feedback transaction: ${issue}`);
+      const durable = this.encodeBoundaries(loopId, envelope);
+      const entry: VaultEntry = {
+        ...candidate,
+        id: randomUUID(),
+        timestamp: new Date().toISOString(),
+        loop_lineage: {
+          round,
+          round_id: durable.round_id,
+          round_transaction: durable,
+        },
+      };
+      this.appendRunningLocked(loopId, entry, lease);
+      return entry;
+    });
   }
 
   /** v4.1.0: put every observed Git boundary BEFORE the document that names
@@ -392,22 +403,24 @@ export class VaultRoundCommitStore implements RoundCommitStore {
    *  directives are round writes; a persisted paused/stopped/stalled session
    *  must refuse them even if the in-process guard was bypassed. The status
    *  read and the append share one store lock. */
-  private appendRunning(
+  private appendRunningLocked(
     loopId: string,
     entry: VaultEntry,
     lease: LeaseToken,
   ): void {
-    this.store.withLock(() => {
-      const lineage = this.store.readSession(loopId)?.entry.loop_lineage;
-      const status = lineage && typeof lineage === "object" &&
-          !Array.isArray(lineage)
-        ? (lineage as Record<string, unknown>).status
-        : undefined;
-      if (status !== undefined && status !== "running") {
-        throw new SessionLeaseConflictError(loopId);
-      }
-      this.store.appendEntry(entry, { fence: lease });
-    });
+    this.assertRunningStatus(loopId);
+    this.store.appendEntry(entry, { fence: lease });
+  }
+
+  private assertRunningStatus(loopId: string): void {
+    const lineage = this.store.readSession(loopId)?.entry.loop_lineage;
+    const status = lineage && typeof lineage === "object" &&
+        !Array.isArray(lineage)
+      ? (lineage as Record<string, unknown>).status
+      : undefined;
+    if (status !== undefined && status !== "running") {
+      throw new SessionLeaseConflictError(loopId);
+    }
   }
 
   appendRollbackDirective(
@@ -418,26 +431,37 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     lease: LeaseToken,
   ): VaultEntry {
     if (!lease) throw new SessionLeaseConflictError(loopId);
-    const durable = this.encodeBoundaries(loopId, envelope);
-    const entry: VaultEntry = {
-      id: randomUUID(),
-      task_id: `loop:${loopId}:r${round}:rollback:${transactionId}`,
-      task_type: "rollback_directive",
-      loop_id: loopId,
-      timestamp: new Date().toISOString(),
-      loop_lineage: {
+    return this.store.withLease(loopId, lease, () => {
+      this.assertRunningStatus(loopId);
+      const candidate: VaultEntry = {
+        task_id: `loop:${loopId}:r${round}:rollback:${transactionId}`,
+        task_type: "rollback_directive",
+        loop_id: loopId,
+        loop_lineage: {
+          round,
+          round_id: envelope.round_id,
+          round_transaction: envelope,
+        },
+      };
+      const issue = transactionIdentityIssue(candidate, {
+        loopId,
         round,
-        round_id: durable.round_id,
-        round_transaction: durable,
-      },
-    };
-    const issue = transactionIdentityIssue(entry, {
-      loopId,
-      round,
-      transactionId,
+        transactionId,
+      });
+      if (issue) throw new Error(`Refusing invalid rollback transaction: ${issue}`);
+      const durable = this.encodeBoundaries(loopId, envelope);
+      const entry: VaultEntry = {
+        ...candidate,
+        id: randomUUID(),
+        timestamp: new Date().toISOString(),
+        loop_lineage: {
+          round,
+          round_id: durable.round_id,
+          round_transaction: durable,
+        },
+      };
+      this.appendRunningLocked(loopId, entry, lease);
+      return entry;
     });
-    if (issue) throw new Error(`Refusing invalid rollback transaction: ${issue}`);
-    this.appendRunning(loopId, entry, lease);
-    return entry;
   }
 }

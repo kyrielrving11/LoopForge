@@ -19,6 +19,7 @@
 import type { VaultEntry } from "./loop-store.js";
 import type { EnforcementResult, SelfEvaluation, VerificationFlag, VerificationResult } from "./protocol.js";
 import { type RoundProgress } from "./progress.js";
+import { type CommittedRoundView } from "./committed-round.js";
 /** v3.8.1: the ONE Recovery Brief renderer.
  *
  *  v3.9.4: it is the shared fact renderer for the prompt's protected
@@ -50,7 +51,9 @@ export declare function enforceRound(selfEval: SelfEvaluation, verifyResult: Ver
  *  inheriting an unrelated history. */
 lastRejectionCheck?: string,
 /** v3.9.7: the submitted round's provider-neutral progress. */
-inFlightProgress?: RoundProgress): EnforcementResult;
+inFlightProgress?: RoundProgress,
+/** v4.1.0: the caller's already-decoded branch window. */
+committedRounds?: ReadonlyArray<CommittedRoundView>): EnforcementResult;
 /** Build the protected retry notice for the agent.
  *
  *  v3.9.7: this is a protocol fact, not a second task narrative. It carries

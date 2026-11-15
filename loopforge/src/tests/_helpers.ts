@@ -1176,3 +1176,29 @@ export class MemoryLoopStore implements LoopStore {
       .sort((a, b) => a.round - b.round);
   }
 }
+
+/** v4.1.0: counts the ONE full-history read (`listEntries`) per request.
+ *  Tests pin the read budget rather than infer it from timing. */
+export class CountingLoopStore extends MemoryLoopStore {
+  listEntriesCalls: Array<{ loopId?: string; opts?: { sinceRound?: number } }> = [];
+
+  override listEntries(
+    loopId?: string,
+    opts?: { sinceRound?: number },
+  ): VaultEntry[] {
+    this.listEntriesCalls.push({
+      ...(loopId !== undefined ? { loopId } : {}),
+      ...(opts !== undefined ? { opts } : {}),
+    });
+    return super.listEntries(loopId, opts);
+  }
+
+  resetListEntries(): void {
+    this.listEntriesCalls = [];
+  }
+
+  countListEntries(loopId?: string): number {
+    return this.listEntriesCalls.filter((call) =>
+      loopId === undefined || call.loopId === loopId).length;
+  }
+}

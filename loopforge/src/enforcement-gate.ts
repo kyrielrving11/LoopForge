@@ -32,7 +32,10 @@ import {
 } from "./progress.js";
 import { declaresBlocked } from "./round-outcome.js";
 import { getPolicy } from "./policy.js";
-import { derivationRounds } from "./committed-round.js";
+import {
+  derivationRounds,
+  type CommittedRoundView,
+} from "./committed-round.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
@@ -317,6 +320,8 @@ function enforceContractItemsUnverified(
   vaultEntries: VaultEntry[],
   consecutiveRejections: number,
   lastRejectionCheck: string,
+  /** v4.1.0: already-decoded branch rounds. */
+  committedRounds?: ReadonlyArray<CommittedRoundView>,
 ): EnforcementResult | null {
   const limit = getPolicy().engine.unverified_claim_streak_limit;
   if (!Number.isFinite(limit) || limit <= 0) return null;
@@ -324,7 +329,7 @@ function enforceContractItemsUnverified(
   if (!current) return null;
 
   let streak = 1;
-  const window = derivationRounds(vaultEntries, currentRound);
+  const window = committedRounds ?? derivationRounds(vaultEntries, currentRound);
   for (let round = currentRound - 1; round >= 1; round--) {
     const committed = window.find((view) => view.round === round);
     const carried = committed?.verificationFlags.some(
@@ -385,6 +390,8 @@ function evaluateStallWindow(
   machineBackedSuccess: boolean,
   /** The submitted round's own provider-neutral progress. */
   inFlightProgress: RoundProgress,
+  /** v4.1.0: already-decoded branch rounds. */
+  committedRounds?: ReadonlyArray<CommittedRoundView>,
 ): StallWindowVerdict | null {
   if (machineBackedSuccess) return null;
   if (inFlightProgress.state === "changed") return null;
@@ -395,7 +402,7 @@ function evaluateStallWindow(
   const window = Math.max(1, getPolicy().engine.stall_lookback_rounds);
   if (currentRound < window) return null;
   const progress = deriveProgressWindow(
-    derivationRounds(vaultEntries, currentRound),
+    committedRounds ?? derivationRounds(vaultEntries, currentRound),
     currentRound,
     window,
   );
@@ -468,12 +475,14 @@ function enforceProgressStall(
   machineBackedSuccess: boolean,
   lastRejectionCheck: string,
   inFlightProgress: RoundProgress,
+  committedRounds?: ReadonlyArray<CommittedRoundView>,
 ): EnforcementResult | null {
   const verdict = evaluateStallWindow(
     currentRound,
     vaultEntries,
     machineBackedSuccess,
     inFlightProgress,
+    committedRounds,
   );
   return verdict
     ? resolveStallDisposition(verdict, consecutiveRejections, lastRejectionCheck)
@@ -673,6 +682,8 @@ export function enforceRound(
     providers: [],
     coverages: [],
   },
+  /** v4.1.0: the caller's already-decoded branch window. */
+  committedRounds?: ReadonlyArray<CommittedRoundView>,
 ): EnforcementResult {
   const { flags } = verifyResult;
   // v3.9.9: `round_scope_drift` is a retired enforcement check. A session
@@ -718,14 +729,16 @@ export function enforceRound(
     () => blockedStop
       ? null
       : enforceContractItemsUnverified(
-          flags, currentRound, vaultEntries, effectiveRejections, effectiveLastCheck),
+          flags, currentRound, vaultEntries, effectiveRejections, effectiveLastCheck,
+          committedRounds),
     // v3.9.7: one provider-neutral progress evaluator —
     // reject → terminate with the deadlock guard
     () => blockedStop
       ? null
       : enforceProgressStall(
           flags, currentRound, vaultEntries, effectiveRejections,
-          verifyResult.machineBackedSuccess, effectiveLastCheck, inFlightProgress),
+          verifyResult.machineBackedSuccess, effectiveLastCheck, inFlightProgress,
+          committedRounds),
     // R6: rejection-counter catch-all (evaluated only when no row above
     // fired — a clean-looking round carrying a high persisted counter)
     // v3.7.1: cited gate without an approved human decision

@@ -21,7 +21,7 @@ import { CHECK_SUCCESS_WITH_REMAINING_CRITERIA, CHECK_RECURRING_VIOLATION, CHECK
 import { deriveProgressWindow, } from "./progress.js";
 import { declaresBlocked } from "./round-outcome.js";
 import { getPolicy } from "./policy.js";
-import { derivationRounds } from "./committed-round.js";
+import { derivationRounds, } from "./committed-round.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
@@ -237,7 +237,9 @@ function enforceVerificationEntrypointTampered(flags, consecutiveRejections, las
  *  The streak is derived from COMMITTED round flags, so it survives restart
  *  and cannot be moved by an agent self-report. Machine progress does not
  *  excuse it: churning code without verifying is exactly what this row catches. */
-function enforceContractItemsUnverified(flags, currentRound, vaultEntries, consecutiveRejections, lastRejectionCheck) {
+function enforceContractItemsUnverified(flags, currentRound, vaultEntries, consecutiveRejections, lastRejectionCheck,
+/** v4.1.0: already-decoded branch rounds. */
+committedRounds) {
     const limit = getPolicy().engine.unverified_claim_streak_limit;
     if (!Number.isFinite(limit) || limit <= 0)
         return null;
@@ -245,7 +247,7 @@ function enforceContractItemsUnverified(flags, currentRound, vaultEntries, conse
     if (!current)
         return null;
     let streak = 1;
-    const window = derivationRounds(vaultEntries, currentRound);
+    const window = committedRounds ?? derivationRounds(vaultEntries, currentRound);
     for (let round = currentRound - 1; round >= 1; round--) {
         const committed = window.find((view) => view.round === round);
         const carried = committed?.verificationFlags.some((flag) => flag.check === CHECK_CONTRACT_ITEMS_UNVERIFIED);
@@ -293,7 +295,9 @@ function evaluateStallWindow(currentRound, vaultEntries,
  *  A verified round is finishing work; a progress window cannot outvote it. */
 machineBackedSuccess,
 /** The submitted round's own provider-neutral progress. */
-inFlightProgress) {
+inFlightProgress,
+/** v4.1.0: already-decoded branch rounds. */
+committedRounds) {
     if (machineBackedSuccess)
         return null;
     if (inFlightProgress.state === "changed")
@@ -305,7 +309,7 @@ inFlightProgress) {
     const window = Math.max(1, getPolicy().engine.stall_lookback_rounds);
     if (currentRound < window)
         return null;
-    const progress = deriveProgressWindow(derivationRounds(vaultEntries, currentRound), currentRound, window);
+    const progress = deriveProgressWindow(committedRounds ?? derivationRounds(vaultEntries, currentRound), currentRound, window);
     if (progress.state !== "unchanged")
         return null;
     // The verdict is about the Git workspace coverage ONLY. A custom provider's
@@ -356,8 +360,8 @@ function resolveStallDisposition(verdict, consecutiveRejections, lastRejectionCh
         check,
     });
 }
-function enforceProgressStall(_flags, currentRound, vaultEntries, consecutiveRejections, machineBackedSuccess, lastRejectionCheck, inFlightProgress) {
-    const verdict = evaluateStallWindow(currentRound, vaultEntries, machineBackedSuccess, inFlightProgress);
+function enforceProgressStall(_flags, currentRound, vaultEntries, consecutiveRejections, machineBackedSuccess, lastRejectionCheck, inFlightProgress, committedRounds) {
+    const verdict = evaluateStallWindow(currentRound, vaultEntries, machineBackedSuccess, inFlightProgress, committedRounds);
     return verdict
         ? resolveStallDisposition(verdict, consecutiveRejections, lastRejectionCheck)
         : null;
@@ -504,7 +508,9 @@ inFlightProgress = {
     state: "unknown",
     providers: [],
     coverages: [],
-}) {
+},
+/** v4.1.0: the caller's already-decoded branch window. */
+committedRounds) {
     const { flags } = verifyResult;
     // v3.9.9: `round_scope_drift` is a retired enforcement check. A session
     // restored from an older runtime may still name it; it is not a current
@@ -545,12 +551,12 @@ inFlightProgress = {
         // verification (fires only after the configured streak)
         () => blockedStop
             ? null
-            : enforceContractItemsUnverified(flags, currentRound, vaultEntries, effectiveRejections, effectiveLastCheck),
+            : enforceContractItemsUnverified(flags, currentRound, vaultEntries, effectiveRejections, effectiveLastCheck, committedRounds),
         // v3.9.7: one provider-neutral progress evaluator —
         // reject → terminate with the deadlock guard
         () => blockedStop
             ? null
-            : enforceProgressStall(flags, currentRound, vaultEntries, effectiveRejections, verifyResult.machineBackedSuccess, effectiveLastCheck, inFlightProgress),
+            : enforceProgressStall(flags, currentRound, vaultEntries, effectiveRejections, verifyResult.machineBackedSuccess, effectiveLastCheck, inFlightProgress, committedRounds),
         // R6: rejection-counter catch-all (evaluated only when no row above
         // fired — a clean-looking round carrying a high persisted counter)
         // v3.7.1: cited gate without an approved human decision

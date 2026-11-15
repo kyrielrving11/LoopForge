@@ -377,6 +377,8 @@ function checkRetroactiveClaims(
   selfEval: SelfEvaluation,
   vaultEntries: VaultEntry[],
   currentRound: number,
+  /** v4.1.0: already-decoded branch rounds, shared with the caller's gate. */
+  committedRounds?: ReadonlyArray<CommittedRoundView>,
 ): VerificationFlag | VerificationFlag[] | null {
   const claims = selfEval.retroactiveClaims;
   if (!claims || claims.length === 0) return null;
@@ -394,7 +396,8 @@ function checkRetroactiveClaims(
       continue;
     }
     if (!loopId) continue; // no vault context → cannot verify (fail-open)
-    const observed = resolveRoundFiles(vaultEntries, loopId, claim.round);
+    const observed = resolveRoundFiles(
+      vaultEntries, loopId, claim.round, committedRounds);
     if (observed === null) {
       flags.push(makeVerificationFlag({
         severity: "warn",
@@ -1025,6 +1028,9 @@ export function verifySelfEvaluation(
    *  function, so there is still exactly one rule. */
   facts?: RoundFacts,
   maxRounds: number = Number.POSITIVE_INFINITY,
+  /** v4.1.0: the caller's already-decoded branch window. When absent, this
+   *  gate decodes once (library/test callers). */
+  decodedRounds?: ReadonlyArray<CommittedRoundView>,
 ): VerificationResult {
   const flags: VerificationFlag[] = [];
   const filesReportedForGate =
@@ -1035,7 +1041,7 @@ export function verifySelfEvaluation(
   // round_contract is a PROPOSAL for the next round and never participates
   // (the eval under verification is not yet committed, so it structurally
   // cannot influence the derivation).
-  const committedRounds = derivationRounds(vaultEntries, currentRound);
+  const committedRounds = decodedRounds ?? derivationRounds(vaultEntries, currentRound);
   const olderViolations: string[] = [];
   for (const view of committedRounds) {
     for (const v of view.constraintViolations ?? []) olderViolations.push(v);
@@ -1084,7 +1090,8 @@ export function verifySelfEvaluation(
     // v2.12/v4.0.3: per-claim machine verification
     () => checkUnverifiedCriteriaClaims(selfEval, machineVerified),
     // v2.12: retroactive claims against prior rounds
-    () => checkRetroactiveClaims(selfEval, vaultEntries, currentRound),
+    () => checkRetroactiveClaims(
+      selfEval, vaultEntries, currentRound, committedRounds),
     () => checkDuplicateConstraintDiscovery(selfEval, prevSelfEval, olderViolations),
     () => checkRecurringViolation(selfEval, prevSelfEval, committedRounds, currentRound),
     () => checkRetractFreshConstraint(selfEval, prevSelfEval, currentRound),

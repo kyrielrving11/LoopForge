@@ -36,11 +36,12 @@ export class LoopForgeEngine {
     invokeLoopCompile(request, options = {}) {
         try {
             let context = null;
-            let history;
-            if (request.loop_id) {
+            let history = options.history;
+            if (request.loop_id && !history) {
                 history = loadCommittedHistory(this.resolveStore(), request.loop_id);
-                context = { results: history.entries };
             }
+            if (history)
+                context = { results: history.entries };
             return compileLoop(request, context, options, history);
         }
         catch (exc) {

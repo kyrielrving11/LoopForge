@@ -99,11 +99,15 @@ import type {
   SessionRegistry,
 } from "./round-lifecycle.js";
 import {
+  loadHistoryContext,
+  type HistoryContext,
+} from "../history-context.js";
+import {
   AsyncMutex,
   OperationInterruptedError,
 } from "../operation.js";
 import {
-  activeContractOf,
+  activeContractFrom,
   validateSubmission,
 } from "./submission-boundary.js";
 import {
@@ -316,16 +320,6 @@ export class SessionManager implements SessionRegistry {
 
   private findSessionEntry(loopId: string): VaultEntry | undefined {
     return this.sessionStore?.load(loopId);
-  }
-
-  /** Whether the loop already has durable round history. A lineage-only round
-   *  document from a failed start is NOT history and must remain retryable;
-   *  only a committed feedback envelope counts. */
-  private hasCommittedRounds(loopId: string): boolean {
-    const history = loadCommittedHistory(this.loopStore, loopId);
-    return history.rounds.length > 0 ||
-      history.directives.length > 0 ||
-      history.legacyRounds.length > 0;
   }
 
   private claimSessionEntry(
@@ -628,10 +622,15 @@ export class SessionManager implements SessionRegistry {
         persistedStatus === "stopped" ? "stopped" : "session",
       );
     }
-    if (this.hasCommittedRounds(loopId)) {
+    // ONE request-phase snapshot covers the round/legacy/terminal existence
+    // checks, the round-1 compile and the final guidance projection.
+    const context = loadHistoryContext(this.loopStore, loopId);
+    if (context.history.rounds.length > 0 ||
+        context.history.directives.length > 0 ||
+        context.history.legacyRounds.length > 0) {
       throw new LoopExistsError(loopId, "rounds");
     }
-    if (loadCommittedHistory(this.loopStore, loopId).governance.terminal) {
+    if (context.history.governance.terminal) {
       throw new LoopExistsError(loopId, "stopped");
     }
 
@@ -685,7 +684,7 @@ export class SessionManager implements SessionRegistry {
         request,
         loopId,
         1,
-        { operatorAcceptance, operation },
+        { operatorAcceptance, operation, history: context.history },
       );
     } catch (error) {
       if (error instanceof CompileFailureError) {
@@ -766,29 +765,37 @@ export class SessionManager implements SessionRegistry {
       agentSuccessClaim: false,
       agentOutcome: null,
       warnings: [...startCriteria.warnings, ...(prepared.warnings ?? [])],
-      submission_guidance: this.lifecycle.guidanceFor(session),
+      submission_guidance: this.lifecycle.guidanceFor(session, {}, context),
     };
   }
 
   /** v3.9.1: current-fact submission guidance for the session's held round.
    *  Read-only projection; null when the session is unknown. */
-  getSubmissionGuidance(sessionId: string): SubmissionGuidance | null {
+  getSubmissionGuidance(
+    sessionId: string,
+    context?: HistoryContext,
+  ): SubmissionGuidance | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
-    const history = loadCommittedHistory(this.loopStore, session.loopId);
+    const history = context?.history ??
+      loadCommittedHistory(this.loopStore, session.loopId);
     if (!history.governance.valid || history.governance.terminal) return null;
-    return this.lifecycle.guidanceFor(session);
+    return this.lifecycle.guidanceFor(session, {}, context);
   }
 
   /** v4.0.0: the current held handle, derived on demand. A read-only
    *  projection; never persisted. */
-  getSubmissionHandle(sessionId: string): SubmissionHandle | null {
+  getSubmissionHandle(
+    sessionId: string,
+    context?: HistoryContext,
+  ): SubmissionHandle | null {
     const session = this.sessions.get(sessionId);
     const handle = makeSubmissionHandle(session);
     if (!session || !handle) return handle;
     const held = session.roundSnapshot;
     if (!held) return handle;
-    const history = loadCommittedHistory(this.loopStore, session.loopId);
+    const history = context?.history ??
+      loadCommittedHistory(this.loopStore, session.loopId);
     if (!history.governance.valid || history.governance.terminal) return null;
     const decided = governanceRejectionAtOrAfterAttempt(
       history, held.branchId, held.round, held.attempt);
@@ -802,9 +809,13 @@ export class SessionManager implements SessionRegistry {
    *  from committed history. Rejected/terminated attempts are not history;
    *  their receipt exists only on their own response. This intentionally takes
    *  the durable loopId: it never reads live-session state. */
-  getLastSubmissionReceiptByLoopId(loopId: string): SubmissionReceipt | null {
+  getLastSubmissionReceiptByLoopId(
+    loopId: string,
+    context?: HistoryContext,
+  ): SubmissionReceipt | null {
     if (!loopId) return null;
-    const history = loadCommittedHistory(this.loopStore, loopId);
+    const history = context?.history ??
+      loadCommittedHistory(this.loopStore, loopId);
     const views = history.rounds;
     const rollbacks = history.directives;
     const latestRound = views[views.length - 1];
@@ -821,12 +832,21 @@ export class SessionManager implements SessionRegistry {
   /** v4.0.3: the machine-backed success trajectory is a projection of
    *  committed branch rounds, not a session counter. Unbacked claims never
    *  enter it. */
-  getMachineBackedSuccessTrajectory(loopId: string): boolean[] {
-    return loadCommittedHistory(this.loopStore, loopId).rounds
+  getMachineBackedSuccessTrajectory(
+    loopId: string,
+    context?: HistoryContext,
+  ): boolean[] {
+    return (context?.history ?? loadCommittedHistory(this.loopStore, loopId)).rounds
       .filter((view) =>
         view.result?.shouldPushSuccessTrajectory === true &&
         view.result?.evidencePosture?.machineBackedSuccess === true)
       .map((view) => view.agentSuccessClaim);
+  }
+
+  /** v4.1.0: ONE request-phase history snapshot for a read-only projection
+   *  composed from several views (status, replay, stop). */
+  historyContext(loopId: string): HistoryContext {
+    return loadHistoryContext(this.loopStore, loopId);
   }
 
   get(sessionId: string): McpSession | undefined {
@@ -874,7 +894,7 @@ export class SessionManager implements SessionRegistry {
    *    A failed restore instead leaves the loop stalled and resumable.
    *  - The loop queue entry is never deleted by a control path.
    */
-  delete(sessionId: string): boolean {
+  delete(sessionId: string, context?: HistoryContext): boolean {
     const session = this.sessions.get(sessionId);
     if (!session) return false;
     if (session.status === "stopped") return false;
@@ -890,7 +910,7 @@ export class SessionManager implements SessionRegistry {
       });
       return true;
     }
-    return this.applyStop(session);
+    return this.applyStop(session, context?.history);
   }
 
   /** Finish a stop whose critical restore has settled. Called by
@@ -904,7 +924,10 @@ export class SessionManager implements SessionRegistry {
 
   /** The ONE manual-cancel terminal writer. Everything after the synchronous
    *  intent bump is the durable stop decision. */
-  private applyStop(session: McpSession): boolean {
+  private applyStop(
+    session: McpSession,
+    history?: import("../history.js").CommittedHistory,
+  ): boolean {
     const sessionId = session.sessionId;
     // A paused/stalled session released its lease. Claim it again before the
     // terminal write; a takeover must fail the stop instead of overwriting it.
@@ -915,14 +938,15 @@ export class SessionManager implements SessionRegistry {
       }
       session.leaseToken = claimed.token;
     }
-    const history = loadCommittedHistory(this.loopStore, session.loopId);
-    if (!history.governance.valid) {
+    const committed = history ??
+      loadCommittedHistory(this.loopStore, session.loopId);
+    if (!committed.governance.valid) {
       throw new GovernanceWriteError(
         "governance_write_failed",
-        `Cannot stop: governance projection is incomplete (${history.governance.invalidReason ?? "unsupported state"}).`,
+        `Cannot stop: governance projection is incomplete (${committed.governance.invalidReason ?? "unsupported state"}).`,
       );
     }
-    const existing = resolveTerminalCause(history);
+    const existing = resolveTerminalCause(committed);
     let stopReason: import("../protocol.js").StopReason = MANUAL_STOP_REASON;
     if (!existing) {
       const snapshot = session.roundSnapshot;
@@ -1039,13 +1063,17 @@ export class SessionManager implements SessionRegistry {
     const normalizedInputs = normalizeInvocationInputs(inputs);
     return this.runLoopMutation(loopId, "resume", async (operation) => {
       operation.guard();
+      // ONE request-phase snapshot for the terminal check, reconstruction and
+      // the whole resume pipeline.
+      const context = loadHistoryContext(this.loopStore, loopId);
       // A committed terminal event is a fact even when the session save that
       // followed it failed. Report it before touching the lease.
-      const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
+      const terminalHistory = context.history;
       if (terminalHistory.governance.terminal) {
         return this.lifecycle.stoppedLoopResult(
           loopId,
           terminalHistory.governance.terminal.round,
+          context,
         );
       }
       if (!terminalHistory.governance.valid) {
@@ -1064,7 +1092,8 @@ export class SessionManager implements SessionRegistry {
       }
       const sessionEntry = claimed?.entry ?? persistedEntry;
 
-      const session = this.lifecycle.reconstructSession(sessionEntry);
+      const session = this.lifecycle.reconstructSession(
+        sessionEntry, false, context);
       if (session && claimed?.token) session.leaseToken = claimed.token;
       if (!session) {
         // was not "running"/"stalled" — report the SESSION status and, for a
@@ -1084,7 +1113,7 @@ export class SessionManager implements SessionRegistry {
         // v4.0.4: resume of a stopped loop reports the committed `StopReason`
         // (completed/failed/blocked/max_rounds/...) and the SAME three fact
         // blocks as a live stop. Never a fake "stopped", never a legacy guess.
-        return this.lifecycle.stoppedLoopResult(loopId, currentRound);
+        return this.lifecycle.stoppedLoopResult(loopId, currentRound, context);
       }
       operation.guard();
 
@@ -1109,7 +1138,8 @@ export class SessionManager implements SessionRegistry {
       this.controlIntents.delete(loopId);
 
       try {
-        return await this.lifecycle.resume(target, normalizedInputs, operation);
+        return await this.lifecycle.resume(
+          target, normalizedInputs, operation, context);
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           return this.sessionStateResult(target);
@@ -1129,11 +1159,13 @@ export class SessionManager implements SessionRegistry {
     const normalizedInputs = normalizeInvocationInputs(inputs);
     return this.runLoopMutation(loopId, "resume", async (operation) => {
       operation.guard();
-      const terminalHistory = loadCommittedHistory(this.loopStore, loopId);
+      const context = loadHistoryContext(this.loopStore, loopId);
+      const terminalHistory = context.history;
       if (terminalHistory.governance.terminal) {
         return this.lifecycle.stoppedLoopResult(
           loopId,
           terminalHistory.governance.terminal.round,
+          context,
         );
       }
       if (!terminalHistory.governance.valid) {
@@ -1148,7 +1180,8 @@ export class SessionManager implements SessionRegistry {
       const claimed = this.claimSessionEntry(loopId);
       if (!claimed) return this.leaseConflictResult(loopId, persistedEntry);
 
-      const session = this.lifecycle.reconstructSession(claimed.entry, true);
+      const session = this.lifecycle.reconstructSession(
+        claimed.entry, true, context);
       if (!session) return null;
       if (claimed.token) session.leaseToken = claimed.token;
       operation.guard();
@@ -1167,7 +1200,8 @@ export class SessionManager implements SessionRegistry {
       this.controlIntents.delete(loopId);
 
       try {
-        return await this.lifecycle.unpause(target, normalizedInputs, operation);
+        return await this.lifecycle.unpause(
+          target, normalizedInputs, operation, context);
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           return this.sessionStateResult(target);
@@ -1655,9 +1689,13 @@ export class SessionManager implements SessionRegistry {
    *  through `loopforge_resume`, so "no live session" is never mistaken for
    *  "already stopped". It never claims a lease, saves a session or writes
    *  history; the committed view supplies every field. */
-  getStoppedLoopSummary(loopId: string): AdvanceResult | null {
+  getStoppedLoopSummary(
+    loopId: string,
+    context?: HistoryContext,
+  ): AdvanceResult | null {
     validateLoopId(loopId);
-    const history = loadCommittedHistory(this.loopStore, loopId);
+    const resolved = context ?? loadHistoryContext(this.loopStore, loopId);
+    const history = resolved.history;
     if (!history.governance.valid) return this.governanceInvalidResult(loopId, history);
     const cause = resolveTerminalCause(history);
     const entry = this.findSessionEntry(loopId);
@@ -1668,7 +1706,7 @@ export class SessionManager implements SessionRegistry {
       : cause?.source === "governance"
         ? cause.event.round
         : 1;
-    return this.lifecycle.stoppedLoopResult(loopId, currentRound);
+    return this.lifecycle.stoppedLoopResult(loopId, currentRound, resolved);
   }
 
   /** v3.8: Read-only per-round "why" view over committed facts. Never
@@ -1705,23 +1743,31 @@ export class SessionManager implements SessionRegistry {
    *  derived from the committed :feedback evals (the SAME adapter + walker
    *  the verification gate uses; display-only, zero persistence). Null when
    *  nothing is active (whole-task round). */
-  getActiveContract(sessionId: string): ActiveContractView | null {
+  getActiveContract(
+    sessionId: string,
+    context?: HistoryContext,
+  ): ActiveContractView | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
-    const history = loadCommittedHistory(this.loopStore, session.loopId);
+    const history = context?.history ??
+      loadCommittedHistory(this.loopStore, session.loopId);
     if (!history.governance.valid || history.governance.terminal) return null;
     // One derivation, shared with the submission boundary.
-    return activeContractOf(this.loopStore, session);
+    return activeContractFrom(history, session);
   }
 
   /** v2.12: Policy metrics that survive restarts — vault-derived round
    *  statistics (A4 port) folded with this process's live observations.
    *  Non-durable fields (evidence, vault errors) come from live only. */
-  getPolicyMetrics(loopId: string): PolicyMetricsSnapshot {
+  getPolicyMetrics(
+    loopId: string,
+    context?: HistoryContext,
+  ): PolicyMetricsSnapshot {
     // Derived metrics judge committed decisions through the same history
     // loader as every other read path. Live-only counters are folded in
     // afterwards; they never become the source of round facts.
-    const history = loadCommittedHistory(this.loopStore, loopId);
+    const history = context?.history ??
+      loadCommittedHistory(this.loopStore, loopId);
     const derived = derivePolicyMetrics(loopId, history);
     const live = policyMetrics.snapshot(loopId);
     return mergePolicyMetrics(derived, live);
@@ -1730,9 +1776,11 @@ export class SessionManager implements SessionRegistry {
   getProjectedSessionStatus(
     loopId: string,
     fallback: McpSession["status"],
+    context?: HistoryContext,
   ): McpSession["status"] {
     try {
-      const history = loadCommittedHistory(this.loopStore, loopId);
+      const history = context?.history ??
+        loadCommittedHistory(this.loopStore, loopId);
       if (!history.governance.valid) return "stalled";
       if (history.governance.terminal) return "stopped";
       return fallback;
@@ -1743,8 +1791,12 @@ export class SessionManager implements SessionRegistry {
     }
   }
 
-  private governanceMutationGuard(session: McpSession): AdvanceResult | null {
-    const history = loadCommittedHistory(this.loopStore, session.loopId);
+  private governanceMutationGuard(
+    session: McpSession,
+    context?: HistoryContext,
+  ): AdvanceResult | null {
+    const history = context?.history ??
+      loadCommittedHistory(this.loopStore, session.loopId);
     if (!history.governance.valid) {
       return {
         ...this.governanceInvalidResult(session.loopId, history),
@@ -1754,7 +1806,8 @@ export class SessionManager implements SessionRegistry {
     }
     if (history.governance.terminal) {
       return {
-        ...this.lifecycle.stoppedLoopResult(session.loopId, session.currentRound),
+        ...this.lifecycle.stoppedLoopResult(
+          session.loopId, session.currentRound, context),
         sessionId: session.sessionId,
       };
     }
@@ -1779,8 +1832,12 @@ export class SessionManager implements SessionRegistry {
    *  returned null and the code took its hardcoded `?? 1` branch; and
    *  `strategy_stability` was a literal `true`. What remains is counted
    *  directly from committed round flags. */
-  getHealth(loopId: string): Record<string, unknown> | null {
-    const history = loadCommittedHistory(this.loopStore, loopId);
+  getHealth(
+    loopId: string,
+    context?: HistoryContext,
+  ): Record<string, unknown> | null {
+    const resolved = context ?? loadHistoryContext(this.loopStore, loopId);
+    const history = resolved.history;
     // No stored session or round at all → unknown loop. A started-but-
     // uncommitted loop has a session entry, so it still gets a zeroed view.
     if (history.entries.length === 0) return null;
@@ -1813,7 +1870,7 @@ export class SessionManager implements SessionRegistry {
       // is derived in the gate — re-deriving it here would be a second
       // implementation of the same rule, which is what this release removes.
       unverified_streak_limit: getPolicy().engine.unverified_claim_streak_limit,
-      policy_metrics: this.getPolicyMetrics(loopId),
+      policy_metrics: this.getPolicyMetrics(loopId, resolved),
     };
   }
 
@@ -1874,9 +1931,13 @@ export class SessionManager implements SessionRegistry {
   private handleMismatchResult(
     check: SubmissionHandleFailure,
     session: McpSession,
+    context?: HistoryContext,
   ): AdvanceResult {
     if (check.reason !== "no_held_prompt") {
-      const held = this.lifecycle.heldPromptResult(session, staleHandleWarning());
+      // A pre-queue stale handle has no context and therefore performs ZERO
+      // history reads; the response still carries the held prompt + handle.
+      const held = this.lifecycle.heldPromptResult(
+        session, staleHandleWarning(), context);
       if (held) return held;
     }
     return {
@@ -1916,8 +1977,11 @@ export class SessionManager implements SessionRegistry {
   /** v3.9.7: a pending rollback directive whose restore is not yet verified.
    *  Read-only; used before the queue/lease so a stale handle cannot mask the
    *  "call resume" recovery UX. */
-  private restorePendingResult(session: McpSession): AdvanceResult | null {
-    const pending = loadCommittedHistory(this.loopStore, session.loopId)
+  private restorePendingResult(
+    session: McpSession,
+    history?: import("../history.js").CommittedHistory,
+  ): AdvanceResult | null {
+    const pending = (history ?? loadCommittedHistory(this.loopStore, session.loopId))
       .pendingDirective;
     if (!pending?.recovery) return null;
     if (session.roundSnapshot?.restore?.directiveTransactionId ===
@@ -1965,26 +2029,10 @@ export class SessionManager implements SessionRegistry {
     if (session.status !== "running" && session.status !== "stalled") {
       return this.sessionStateResult(session);
     }
-    const pending = this.restorePendingResult(session);
-    if (pending) return pending;
+    // The pre-queue check is identity only: shape, live session and the exact
+    // held attempt. A stale handle short-circuits with ZERO history reads.
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.handleMismatchResult(check, session);
-
-    // Identity is established for the attempt named by the handle. Only now
-    // does the payload boundary judge the submission against that attempt's
-    // reference space.
-    const boundary = validateSubmission(this.loopStore, session, submission);
-    if (!boundary.ok) {
-      const current = makeSubmissionHandle(session);
-      return {
-        sessionId: session.sessionId,
-        round: session.currentRound,
-        ...(current ? { submissionHandle: current } : {}),
-        prompt: null,
-        stopDetail: boundary.stopDetail,
-        submissionError: boundary.submissionError,
-      };
-    }
 
     return this.runLoopMutation(session.loopId, "advance", async (operation) => {
       const current = this.sessions.get(session.sessionId);
@@ -1992,14 +2040,34 @@ export class SessionManager implements SessionRegistry {
       if (current.status !== "running" && current.status !== "stalled") {
         return this.sessionStateResult(current);
       }
-      const pendingInside = this.restorePendingResult(current);
-      if (pendingInside) return pendingInside;
       // The authoritative re-check. It runs AFTER the queue is acquired but
       // BEFORE the lease heartbeat, so a concurrent commit cannot make this
       // call renew a lease for a handle it is about to reject.
       const inside = validateSubmissionHandle(parsed, current);
       if (!inside.ok) return this.handleMismatchResult(inside, current);
-      const governance = this.governanceMutationGuard(current);
+      // ONE request-phase history snapshot for pending check, governance and
+      // the payload boundary. The lifecycle adds exactly one post-write
+      // refresh after the commit.
+      const context = loadHistoryContext(this.loopStore, current.loopId);
+      const pendingInside = this.restorePendingResult(current, context.history);
+      if (pendingInside) return pendingInside;
+      // Identity is established for the attempt named by the handle. Only now
+      // does the payload boundary judge the submission against that attempt's
+      // reference space.
+      const boundary = validateSubmission(
+        this.loopStore, current, submission, context.history);
+      if (!boundary.ok) {
+        const currentHandle = makeSubmissionHandle(current);
+        return {
+          sessionId: current.sessionId,
+          round: current.currentRound,
+          ...(currentHandle ? { submissionHandle: currentHandle } : {}),
+          prompt: null,
+          stopDetail: boundary.stopDetail,
+          submissionError: boundary.submissionError,
+        };
+      }
+      const governance = this.governanceMutationGuard(current, context);
       if (governance) return governance;
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
@@ -2019,6 +2087,7 @@ export class SessionManager implements SessionRegistry {
           boundary.submittedFields,
           normalizedInputs,
           operation,
+          context,
         );
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
@@ -2074,8 +2143,6 @@ export class SessionManager implements SessionRegistry {
     if (session.status !== "running" && session.status !== "stalled") {
       return this.sessionStateResult(session);
     }
-    const pending = this.restorePendingResult(session);
-    if (pending) return pending;
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.handleMismatchResult(check, session);
 
@@ -2085,11 +2152,12 @@ export class SessionManager implements SessionRegistry {
       if (current.status !== "running" && current.status !== "stalled") {
         return this.sessionStateResult(current);
       }
-      const pendingInside = this.restorePendingResult(current);
-      if (pendingInside) return pendingInside;
       const inside = validateSubmissionHandle(parsed, current);
       if (!inside.ok) return this.handleMismatchResult(inside, current);
-      const governance = this.governanceMutationGuard(current);
+      const context = loadHistoryContext(this.loopStore, current.loopId);
+      const pendingInside = this.restorePendingResult(current, context.history);
+      if (pendingInside) return pendingInside;
+      const governance = this.governanceMutationGuard(current, context);
       if (governance) return governance;
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
@@ -2105,6 +2173,7 @@ export class SessionManager implements SessionRegistry {
           current,
           normalizedInputs!.currentUserInstruction!,
           operation,
+          context,
         );
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
@@ -2146,8 +2215,6 @@ export class SessionManager implements SessionRegistry {
     if (session.status !== "running" && session.status !== "stalled") {
       return this.sessionStateResult(session);
     }
-    const pending = this.restorePendingResult(session);
-    if (pending) return pending;
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.handleMismatchResult(check, session);
     if (!getPolicy().engine.agent_recovery_enabled) {
@@ -2179,37 +2246,6 @@ export class SessionManager implements SessionRegistry {
     }
     const targetCheckpointId = recovery.target_checkpoint_id;
     const reason = recovery.reason;
-
-    // Read-only visibility check against the exact held snapshot. An invalid
-    // target must not cause a lease renewal or a directive.
-    const history = loadCommittedHistory(this.loopStore, session.loopId);
-    const entries = history.entries;
-    // A pending directive outranks target validation; the lifecycle retries
-    // the same restore and never commits a second directive.
-    if (!history.pendingDirective) {
-      const resolved = findCheckpointRef({
-        entries,
-        held: check.snapshot,
-        checkpointId: targetCheckpointId,
-      });
-      if (!resolved.ok) {
-        return {
-          sessionId: session.sessionId,
-          round: session.currentRound,
-          submissionHandle: check.handle,
-          prompt: null,
-          submissionError: {
-            code: resolved.code,
-            details: {
-              target_checkpoint_id: targetCheckpointId,
-              reason_code: resolved.reason,
-              detail: resolved.detail,
-              current_round: session.currentRound,
-            },
-          },
-        };
-      }
-    }
     const validatedRecovery = {
       target_checkpoint_id: targetCheckpointId,
       reason,
@@ -2221,11 +2257,40 @@ export class SessionManager implements SessionRegistry {
       if (current.status !== "running" && current.status !== "stalled") {
         return this.sessionStateResult(current);
       }
-      const pendingInside = this.restorePendingResult(current);
-      if (pendingInside) return pendingInside;
       const inside = validateSubmissionHandle(parsed, current);
       if (!inside.ok) return this.handleMismatchResult(inside, current);
-      const governance = this.governanceMutationGuard(current);
+      const context = loadHistoryContext(this.loopStore, current.loopId);
+      const pendingInside = this.restorePendingResult(current, context.history);
+      if (pendingInside) return pendingInside;
+      // Read-only visibility check against the exact held snapshot. An invalid
+      // target must not cause a lease renewal or a directive.
+      // A pending directive outranks target validation; the lifecycle retries
+      // the same restore and never commits a second directive.
+      if (!context.history.pendingDirective) {
+        const resolved = findCheckpointRef({
+          entries: context.history.entries,
+          held: inside.snapshot,
+          checkpointId: targetCheckpointId,
+        });
+        if (!resolved.ok) {
+          return {
+            sessionId: current.sessionId,
+            round: current.currentRound,
+            submissionHandle: inside.handle,
+            prompt: null,
+            submissionError: {
+              code: resolved.code,
+              details: {
+                target_checkpoint_id: targetCheckpointId,
+                reason_code: resolved.reason,
+                detail: resolved.detail,
+                current_round: current.currentRound,
+              },
+            },
+          };
+        }
+      }
+      const governance = this.governanceMutationGuard(current, context);
       if (governance) return governance;
       if (!getPolicy().engine.agent_recovery_enabled) {
         return this.recoveryDisabledResult(inside.handle, current);
@@ -2245,6 +2310,7 @@ export class SessionManager implements SessionRegistry {
           validatedRecovery,
           normalizedInputs,
           operation,
+          context,
         );
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
@@ -2357,7 +2423,8 @@ export class SessionManager implements SessionRegistry {
       // heartbeat. A checkpoint must never capture or save for a stale handle.
       const inside = validateSubmissionHandle(parsed, current);
       if (!inside.ok) return this.checkpointMismatchResult(inside, current);
-      const pending = this.restorePendingResult(current);
+      const context = loadHistoryContext(this.loopStore, current.loopId);
+      const pending = this.restorePendingResult(current, context.history);
       if (pending) {
         return {
           error: "restore_pending",
@@ -2556,11 +2623,14 @@ export class SessionManager implements SessionRegistry {
   }
 
   /** Replay timeline for a session — creates ReplayBackend from the stored backend. */
-  replayTimeline(sessionId: string): Record<string, unknown>[] | null {
+  replayTimeline(
+    sessionId: string,
+    context?: HistoryContext,
+  ): Record<string, unknown>[] | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
 
-    return this.replayByLoop(session.loopId);
+    return this.replayByLoop(session.loopId, context);
   }
 
   /** v3.3.1: Replay a loop straight from the vault — no in-memory session
@@ -2569,31 +2639,47 @@ export class SessionManager implements SessionRegistry {
    *  revoke it: the session registry was an artificial prerequisite that
    *  made every vault loop unreplayable after restart.
    *  Returns null when the loop has no committed rounds. */
-  replayByLoop(loopId: string): Record<string, unknown>[] | null {
+  replayByLoop(
+    loopId: string,
+    context?: HistoryContext,
+  ): Record<string, unknown>[] | null {
     validateLoopId(loopId);
     const replay = new ReplayBackend(this.loopStore);
-    const timeline = replay.timeline(loopId);
+    const timeline = replay.timeline(loopId, undefined, context?.history);
     return timeline.length > 0 ? timeline : null;
   }
 
   /** v4.0.2: a bounded replay page with its window metadata. `null` only when
    *  the session does not exist; an empty loop returns an empty page. */
-  replayPage(sessionId: string, opts?: ReplayWindowOptions): ReplayPage | null {
+  replayPage(
+    sessionId: string,
+    opts?: ReplayWindowOptions,
+    context?: HistoryContext,
+  ): ReplayPage | null {
     const session = this.sessions.get(sessionId);
     if (!session) return null;
-    return this.replayPageByLoop(session.loopId, opts);
+    return this.replayPageByLoop(session.loopId, opts, context);
   }
 
-  replayPageByLoop(loopId: string, opts?: ReplayWindowOptions): ReplayPage {
+  replayPageByLoop(
+    loopId: string,
+    opts?: ReplayWindowOptions,
+    context?: HistoryContext,
+  ): ReplayPage {
     validateLoopId(loopId);
-    return new ReplayBackend(this.loopStore).page(loopId, opts);
+    return new ReplayBackend(this.loopStore).page(
+      loopId, opts, context?.history);
   }
 
   /** v3.9.6: committed rollback directives for the replay view. They are
    *  events, not normal rounds; the timeline stays a normal-round projection. */
-  replayRollbacks(loopId: string): Record<string, unknown>[] {
+  replayRollbacks(
+    loopId: string,
+    context?: HistoryContext,
+  ): Record<string, unknown>[] {
     validateLoopId(loopId);
-    return loadCommittedHistory(this.loopStore, loopId).directives.map((view) => ({
+    return (context?.history ??
+      loadCommittedHistory(this.loopStore, loopId)).directives.map((view) => ({
       round: view.round,
       roundId: view.roundId,
       transactionId: view.transactionId ?? view.roundId,
@@ -2619,12 +2705,16 @@ export class SessionManager implements SessionRegistry {
 
   /** v3.9.1: unsupported envelope versions for a loop, reported explicitly
    *  rather than silently dropped from replay/audit. */
-  replayLegacyRounds(loopId: string): Array<{
+  replayLegacyRounds(
+    loopId: string,
+    context?: HistoryContext,
+  ): Array<{
     round: number;
     schemaVersion: number;
     envelope: string;
   }> {
     validateLoopId(loopId);
-    return new ReplayBackend(this.loopStore).legacyRounds(loopId);
+    return new ReplayBackend(this.loopStore).legacyRounds(
+      loopId, context?.history);
   }
 }

@@ -35,7 +35,7 @@ export declare function computeGoalTextHash(text: string): string;
  *  committed objective_refinement, else Operator Acceptance). There is no
  *  caller-supplied goal_id override. */
 export declare function deriveGoalId(loopId: string, task: string): string;
-export declare function getPreviousRound(loopId: string, round: number, context: Record<string, unknown> | null): PreviousRound | null;
+export declare function getPreviousRound(loopId: string, round: number, context: Record<string, unknown> | null, history?: CommittedHistory): PreviousRound | null;
 /** v4.0.6: THE working objective.
  *
  *  - The immutable operator surface is the committed `OperatorAcceptance`.
@@ -49,7 +49,7 @@ export declare function getPreviousRound(loopId: string, round: number, context:
  *
  *  Read-only callers that only need criteria/hard constraints read those
  *  fields; they must not treat `objective` as the operator acceptance text. */
-export declare function latestObjective(loopId: string, context: Record<string, unknown> | null): LoopObjective | null;
+export declare function latestObjective(loopId: string, context: Record<string, unknown> | null, decodedHistory?: CommittedHistory): LoopObjective | null;
 /** v3.8.1: THE recurring-fact derivation — one walk over the committed
  *  history, grouping repeated machine facts by what they are ABOUT.
  *
@@ -81,7 +81,10 @@ export declare function deriveCriterionStatuses(loopId: string, context: Record<
  *  references it — a claim alone can never reach `verified` — and the fact
  *  is derived over the WHOLE committed history, so it survives its contract
  *  closing (see `deriveCriterionFacts`). */
-criterionFacts?: ReadonlyArray<CriterionMachineFact>): CriterionStatus[];
+criterionFacts?: ReadonlyArray<CriterionMachineFact>,
+/** v4.1.0: an already-decoded history, so the compile's one decode is
+ *  shared with this derivation. */
+decodedHistory?: CommittedHistory): CriterionStatus[];
 /** v3.8: Rank item statuses so the strongest machine fact wins when several
  *  items reference the same criterion. */
 /** Match two criterion references. If either is a criterion id
@@ -90,7 +93,7 @@ criterionFacts?: ReadonlyArray<CriterionMachineFact>): CriterionStatus[];
  *  gone, so a paraphrase is a different criterion). */
 export declare function criteriaMatch(a: string, b: string): boolean;
 export { deriveConstraintId, deriveCriterionId, isCriterionId, } from "./token-utils.js";
-export declare function decideLevel(request: LoopCompileRequest, context: Record<string, unknown> | null, workingObjective?: string | null): "l0" | "l1" | "l2";
+export declare function decideLevel(request: LoopCompileRequest, context: Record<string, unknown> | null, workingObjective?: string | null, decodedHistory?: CommittedHistory, pendingDirective?: CommittedRoundView | null): "l0" | "l1" | "l2";
 /** The prompt's evaluation block. All content (examples, contract/sub-goal
  *  guidance, flag-specific hints) comes from the one FIELD_GUIDES table in
  *  submission-guidance.ts; this function owns no second copy. */

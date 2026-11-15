@@ -40,6 +40,28 @@ as legacy/unavailable; nothing is silently rewritten.
   flushes terminal notifications and the response writer, then releases leases.
   A closed stdout pipe (EPIPE) is tolerated instead of crashing the process.
 
+### One history snapshot per request
+
+- `HistoryContext` is the request's single decoded committed-history snapshot
+  (`listEntries` once). It is derived, never persisted, and its phase brand
+  keeps a pre-write snapshot away from receipt/retry/next consumers. A mutation
+  that commits refreshes it exactly once.
+- Budgets: a successful `next` (and a rejected attempt) performs exactly two
+  full reads — the request snapshot plus one post-write refresh. `resume`,
+  `unpause`, instruction recompile, checkpoint, `status`, `replay` and a stopped
+  summary perform one. `view=all` reads at most once per loop. A stale handle
+  performs ZERO history reads: it is refused by the exact handle comparison
+  before any store access.
+- The payload boundary (`validateSubmission`) now runs inside the loop queue
+  against the request snapshot; only handle shape, live session and the exact
+  held attempt are checked before queueing.
+- Compile, guidance and receipt no longer decode the Vault again per helper:
+  the compiler's objective/level/criterion/recovery derivations, the
+  verification and enforcement gates and retroactive-claim lookups share the
+  same decoded window.
+- File-change metrics read the persisted `EvidencePosture.workspace`
+  `changedPathCount` instead of replaying every historical observation delta.
+
 ## 4.0.9 (2026-11-14)
 
 **The governance-facts, evidence-order and commit-fencing release.** LoopForge's

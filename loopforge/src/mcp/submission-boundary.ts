@@ -30,6 +30,7 @@ import type {
 import type { ActiveContractView } from "../round-contract.js";
 import { deriveActiveRoundContract } from "../round-contract.js";
 import { deriveContractRequirement } from "../contract-requirement.js";
+import type { CommittedHistory } from "../history.js";
 import { historyWindow, loadCommittedHistory } from "../history.js";
 import {
   boundedEmergedSubtasks,
@@ -88,11 +89,10 @@ interface SubmissionReferenceFacts {
 }
 
 function referenceFactsFor(
-  store: LoopStore,
+  history: CommittedHistory,
   session: CompileContextSession,
 ): SubmissionReferenceFacts {
   try {
-    const history = loadCommittedHistory(store, session.loopId);
     const entries = history.entries;
     const windowRounds = historyWindow(history, session.currentRound);
     const subGoals = deriveSubGoals({
@@ -114,6 +114,7 @@ function referenceFactsFor(
       : latestObjective(
           session.loopId,
           { results: entries },
+          history,
         );
     const criteriaTexts: ReadonlyArray<string> | null =
       objective?.success_criteria ?? null;
@@ -195,13 +196,23 @@ export function knownSubGoalsFor(
 
 /** The ACTIVE Round Contract governing a session's next round — ONE
  *  derivation, shared by the session's public view and the boundary. */
+export function activeContractFrom(
+  history: CommittedHistory,
+  session: { loopId: string; currentRound: number },
+): ActiveContractView | null {
+  return deriveActiveRoundContract(
+    historyWindow(history, session.currentRound),
+  );
+}
+
+/** Compatibility wrapper for callers without a request context: ONE read. */
 export function activeContractOf(
   store: LoopStore,
   session: { loopId: string; currentRound: number },
 ): ActiveContractView | null {
-  const history = loadCommittedHistory(store, session.loopId);
-  return deriveActiveRoundContract(
-    historyWindow(history, session.currentRound),
+  return activeContractFrom(
+    loadCommittedHistory(store, session.loopId),
+    session,
   );
 }
 
@@ -271,6 +282,9 @@ export function validateSubmission(
   store: LoopStore,
   session: CompileContextSession | undefined,
   submission: unknown,
+  /** v4.1.0: the request's ONE history snapshot. When absent, this boundary
+   *  loads exactly once (library/test callers). */
+  history?: CommittedHistory,
 ): SubmissionBoundary {
   if (!isRecord(submission)) {
     return {
@@ -331,7 +345,12 @@ export function validateSubmission(
       },
     };
   }
-  const facts = session ? referenceFactsFor(store, session) : null;
+  const referenceHistory = session
+    ? history ?? loadCommittedHistory(store, session.loopId)
+    : undefined;
+  const facts = session && referenceHistory
+    ? referenceFactsFor(referenceHistory, session)
+    : null;
   const known = session ? knownSubGoalsFor(session, emerged, facts?.subGoals ?? null) : null;
   const updates = parseSubGoalUpdates(submission.subgoal_updates);
   if (updates.length > 0 && known) {
@@ -381,10 +400,10 @@ export function validateSubmission(
     };
   }
   const contractErrors = contractShapeErrors(
-    store,
     session,
     submission,
     facts?.criteria ?? null,
+    referenceHistory,
   );
   if (contractErrors.length > 0) {
     return {
@@ -460,12 +479,12 @@ function resolveSubmissionRetractions(
 }
 
 function contractShapeErrors(
-  store: LoopStore,
   session: CompileContextSession | undefined,
   submission: Record<string, unknown>,
   criteria: ReadonlyArray<{ id: string; text: string }> | null,
+  history: CommittedHistory | undefined,
 ): ContractValidationError[] {
-  const active = session ? activeContractOf(store, session) : null;
+  const active = session && history ? activeContractFrom(history, session) : null;
   const shapeErrors = validateContractShape(submission, {
     activeItemIds: session
       ? new Set((active?.items ?? []).map((item) => item.id))

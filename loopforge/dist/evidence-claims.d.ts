@@ -11,6 +11,7 @@
  *  be re-derived deterministically for audit and handoff purposes.
  */
 import type { VaultEntry } from "./loop-store.js";
+import { type CommittedRoundView } from "./committed-round.js";
 import type { ActiveContractView } from "./round-contract.js";
 import type { ContractItemStatusView } from "./contract-items.js";
 import type { CriterionMachineFact } from "./round-facts.js";
@@ -49,5 +50,7 @@ export declare function deriveClaimView(selfEval: SelfEvaluation, machineVerifie
 export declare function rederiveClaimViewWithFlags(selfEval: SelfEvaluation, machineVerifiedIds: ReadonlySet<string>, flags: VerificationFlag[]): ClaimView;
 /** Files actually changed in a committed round — the shared Git union delta.
  *  Returns null when the round has no observable Git boundary. */
-export declare function resolveRoundFiles(vaultEntries: VaultEntry[], loopId: string, round: number): string[] | null;
+export declare function resolveRoundFiles(vaultEntries: VaultEntry[], loopId: string, round: number,
+/** v4.1.0: an already-decoded branch view; avoids a second decode pass. */
+rounds?: ReadonlyArray<CommittedRoundView>): string[] | null;
 //# sourceMappingURL=evidence-claims.d.ts.map

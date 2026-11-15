@@ -202,8 +202,13 @@ export class ReplayBackend {
 
   /** v4.0.2: the paged timeline. The returned `window` tells the Agent
    *  whether more committed rounds exist before/after this page. */
-  page(loopId: string, opts?: ReplayWindowOptions): ReplayPage {
-    const history = loadCommittedHistory(this.store, loopId);
+  page(
+    loopId: string,
+    opts?: ReplayWindowOptions,
+    /** v4.1.0: the request's ONE history snapshot, when the caller has one. */
+    loaded?: import("./history.js").CommittedHistory,
+  ): ReplayPage {
+    const history = loaded ?? loadCommittedHistory(this.store, loopId);
     const rounds = history.rounds.filter((view) => view.kind === "evaluation");
     const { from, to, window } = resolveWindow(rounds, history.legacyRounds, opts);
     const timeline: Record<string, unknown>[] = [];
@@ -431,12 +436,19 @@ export class ReplayBackend {
   }
 
   /** Backwards-compatible array view. Defaults to the same bounded page. */
-  timeline(loopId: string, opts?: ReplayWindowOptions): Record<string, unknown>[] {
-    return this.page(loopId, opts).timeline;
+  timeline(
+    loopId: string,
+    opts?: ReplayWindowOptions,
+    loaded?: import("./history.js").CommittedHistory,
+  ): Record<string, unknown>[] {
+    return this.page(loopId, opts, loaded).timeline;
   }
 
   /** v3.9.1: explicit legacy-envelope report for the tool envelope. */
-  legacyRounds(loopId: string): LegacyRound[] {
-    return loadCommittedHistory(this.store, loopId).legacyRounds;
+  legacyRounds(
+    loopId: string,
+    loaded?: import("./history.js").CommittedHistory,
+  ): LegacyRound[] {
+    return (loaded ?? loadCommittedHistory(this.store, loopId)).legacyRounds;
   }
 }

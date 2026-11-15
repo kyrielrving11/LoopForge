@@ -340,14 +340,22 @@ describe("v3.9.2 — files reconciliation metrics", () => {
   };
 
   it("counts reconciliation statuses from the shared delta", () => {
+    // v4.1.0: file counts come from the PERSISTED posture. The fixture must
+    // therefore carry the same observed count the coordinator would persist.
+    const observedPosture = (round: number, changedPathCount: number) =>
+      fixtureEvidencePosture(round, {
+        workspace: { status: "observed", changedPathCount },
+      });
     const entries = [
       committedFeedback(
-        1, result, "l1", fields, evaluation(["a.ts"]), [],
+        1, { ...result, evidencePosture: observedPosture(1, 1) },
+        "l1", fields, evaluation(["a.ts"]), [],
         [git("before", [], {})],
         [git("after", ["a.ts"], { "a.ts": "m:1" })],
       ),
       committedFeedback(
-        2, result, "l1", fields, evaluation(["a.ts", "ghost.ts"]), [],
+        2, { ...result, evidencePosture: observedPosture(2, 0) },
+        "l1", fields, evaluation(["a.ts", "ghost.ts"]), [],
         [git("before", ["a.ts"], { "a.ts": "m:1" })],
         [git("after", ["a.ts"], { "a.ts": "m:1" })],
       ),

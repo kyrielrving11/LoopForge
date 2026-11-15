@@ -13,6 +13,7 @@ import { LoopForgeEngine } from "../engine.js";
 import type { CheckpointRef, EvidencePosture, LoopCompileRequest, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionGuidance, SubmissionHandle, SubmissionReceipt, VerificationFlag, LoopTerminalSink, StopReason } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
+import { type HistoryContext } from "../history-context.js";
 import type { LoopStore, VaultEntry } from "../loop-store.js";
 import type { SessionSaveOptions, SessionStateStore } from "../storage.js";
 import { type OperationHooks } from "../operation.js";
@@ -314,7 +315,9 @@ export declare class RoundLifecycle {
             restore_verified: boolean;
             reason?: string;
         } | null;
-    }): SubmissionGuidance;
+    },
+    /** v4.1.0: the request's history snapshot; one read per request. */
+    context?: HistoryContext): SubmissionGuidance;
     /** The operator criteria the held prompt's reference space was built from.
      *  The held acceptance wins; committed objective lineage is the fallback for
      *  a session whose snapshot predates the acceptance field. Null when neither
@@ -338,7 +341,9 @@ export declare class RoundLifecycle {
     /** Reconstruct a McpSession from a vault session_state entry.
      *  Returns null if the entry is not "running" status.
      *  Shared by resume() and autoResumeAll(). */
-    reconstructSession(entry: VaultEntry, allowPaused?: boolean): McpSession | null;
+    reconstructSession(entry: VaultEntry, allowPaused?: boolean,
+    /** v4.1.0: the resume request's ONE history snapshot. */
+    context?: HistoryContext): McpSession | null;
     /** Apply a prepared round to the session, persist, and build the result.
      *  Shared by reconcileCommittedRound, resume, and unpause — the three
      *  compile-then-persist tails were previously copy-pasted. */
@@ -388,7 +393,10 @@ export declare class RoundLifecycle {
      *  prompt), so a committed/terminated/retrying snapshot can never masquerade
      *  as held. The warning is appended without mutating the artifact. Public so
      *  SessionManager can use it on its pre-queue stale-handle path. */
-    heldPromptResult(session: McpSession, warning?: string): AdvanceResult | null;
+    heldPromptResult(session: McpSession, warning?: string,
+    /** v4.1.0: when absent (the pre-queue stale-handle path), the redelivery
+     *  carries the prompt/handle only — no history read, no receipt/guidance. */
+    context?: HistoryContext): AdvanceResult | null;
     /** Reconcile the crash window where feedback committed but session_state
      *  still points at the old prompt. Returns null when no commit is pending.
      *  v3.7: async — the continue-after-crash branch compiles through
@@ -415,7 +423,7 @@ export declare class RoundLifecycle {
      *  recompiles the held prompt for a new invocation instruction: no
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
-    recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext): Promise<AdvanceResult>;
+    recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     private recompileHeldPrompt;
@@ -442,12 +450,12 @@ export declare class RoundLifecycle {
      *  result unpause returns instead of persisting a null prompt.
      *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
      *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
-    resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext): Promise<AdvanceResult>;
+    resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** Unpause tail: the session has been reconstructed and registered with
      *  status "running". Reconcile a committed round, restore the held prompt,
      *  or compile the next prompt from the committed window. v4.0.5: the same
      *  invocation inputs and cold-handoff recompile apply here. */
-    unpause(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext): Promise<AdvanceResult>;
+    unpause(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** Undecided user gate descriptions for a loop (recorded but unresolved). */
     listOpenGateDescriptions(loopId: string): string[];
     /** The boundary supplies the typed evaluation. Free-text parsing is
@@ -488,7 +496,7 @@ export declare class RoundLifecycle {
      *  loop: it reports the committed `StopReason` and renders the same three
      *  fact blocks as a live stop. A loop with no committed stop round reports
      *  the session status and says so instead of inventing a reason. */
-    stoppedLoopResult(loopId: string, currentRound: number): AdvanceResult;
+    stoppedLoopResult(loopId: string, currentRound: number, context?: HistoryContext): AdvanceResult;
     /** Build a termination result: persist stopped status, notify sinks.
      *  MUTATES: session.status, session.currentPrompt
      *
@@ -517,7 +525,7 @@ export declare class RoundLifecycle {
      *  method only validates it against committed facts, records the rollback
      *  directive and compiles the redo. It never runs ordinary verification or
      *  enforcement on the abandoned work. */
-    recover(sessionId: string, recovery: RecoveryRequest, inputs?: InvocationInputs, operation?: OperationContext): Promise<AdvanceResult>;
+    recover(sessionId: string, recovery: RecoveryRequest, inputs?: InvocationInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** Execute the committed directive's restore and return the redo prompt. */
     private restoreAndPrepareRedo;
     /** Core cycle entry used by SessionManager.advance after the queue + lease
@@ -528,7 +536,7 @@ export declare class RoundLifecycle {
      *  owns the round state machine and does not re-check anchors. */
     advance(sessionId: string, output: string, preExtractedEval?: SelfEvaluation, normalizationDiagnostics?: SubmissionDiagnostic[], submittedFields?: string[],
     /** v4.0.5: invocation input for the prompt compiled after this submission. */
-    inputs?: InvocationInputs, operation?: OperationContext): Promise<AdvanceResult>;
+    inputs?: InvocationInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** v4.1.0: terminal sinks run at most once per live session. A stop race
      *  (manual stop vs enforcement termination) must not deliver two terminal
      *  events for one loop. */

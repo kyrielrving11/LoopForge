@@ -22,6 +22,7 @@ import type { VaultEntry } from "./loop-store.js";
 import type { GitDeltaState, ObservationDelta } from "./evidence-provider.js";
 import type { EntrypointDrift } from "./evidence-provider.js";
 import type { SelfEvaluation, VerificationResult } from "./protocol.js";
+import { type CommittedRoundView } from "./committed-round.js";
 import { type ActiveContractView } from "./round-contract.js";
 import { type RoundFacts } from "./round-facts.js";
 export declare const CHECK_SUCCESS_WITH_REMAINING_CRITERIA = "success_with_remaining_criteria";
@@ -134,5 +135,8 @@ filesReported?: boolean,
  *  the active contract / item statuses a second time. The fallback exists
  *  for direct library callers and unit tests; it calls the same derivation
  *  function, so there is still exactly one rule. */
-facts?: RoundFacts, maxRounds?: number): VerificationResult;
+facts?: RoundFacts, maxRounds?: number,
+/** v4.1.0: the caller's already-decoded branch window. When absent, this
+ *  gate decodes once (library/test callers). */
+decodedRounds?: ReadonlyArray<CommittedRoundView>): VerificationResult;
 //# sourceMappingURL=verification-gate.d.ts.map

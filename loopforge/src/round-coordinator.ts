@@ -354,6 +354,8 @@ export class RoundCoordinator {
       // gate's private contract/item/claim derivation.
       roundFacts,
       maxRounds,
+      // v4.1.0: share the commit window's decoded branch rounds.
+      historyWindow(history, currentRound),
     );
     const verificationFlags = verifyResult.flags;
     const gateContradicted = verifyResult.verdict === "contradicted";
@@ -430,6 +432,7 @@ export class RoundCoordinator {
       // the committed window uses. Unknown/not_applicable never gains the
       // stall excuse, and no other provider's fact can change this verdict.
       deriveRoundProgress(evidenceDeltas ?? []),
+      historyWindow(history, currentRound),
     );
 
     if (enforceResult.action === "reject") {

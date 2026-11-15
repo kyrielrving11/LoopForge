@@ -134,6 +134,9 @@ export class RoundDriver {
       restore?: RoundTransactionSnapshot["restore"];
       /** v4.1.0: cancellation + workspace mutex for the evidence phase. */
       operation?: OperationHooks;
+      /** v4.1.0: the request's committed-history snapshot; avoids a second
+       *  full Vault read inside the compiler. */
+      history?: CommittedHistory;
     } = {},
   ): Promise<PreparedRound> {
     opts.operation?.guard();
@@ -147,6 +150,7 @@ export class RoundDriver {
         opts.restore ? { ...request, restore_verified: true } : request,
         loopId,
         opts.operatorAcceptance,
+        opts.history,
       );
       evidenceBaseline = opts.baseline.observations;
       boundary = opts.baseline.boundary;
@@ -161,7 +165,7 @@ export class RoundDriver {
       // stays outside the mutex and remains parallel.
       const [compiled, evidence] = await Promise.all([
         Promise.resolve().then(() =>
-          this.compile(request, loopId, opts.operatorAcceptance)),
+          this.compile(request, loopId, opts.operatorAcceptance, opts.history)),
         this.withWorkspace(opts.operation, () =>
           this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
             ? {
@@ -191,10 +195,14 @@ export class RoundDriver {
     request: LoopCompileRequest,
     loopId: string,
     operatorAcceptance?: OperatorAcceptance,
+    history?: CommittedHistory,
   ): LoopCompileResponse {
     const response = this.engine.invokeLoopCompile(
       request,
-      operatorAcceptance ? { operatorAcceptance } : {},
+      {
+        ...(operatorAcceptance ? { operatorAcceptance } : {}),
+        ...(history ? { history } : {}),
+      },
     );
     if (!response.prompt) {
       throw new CompileFailureError(
@@ -216,7 +224,11 @@ export class RoundDriver {
     rejected: RoundTransactionSnapshot,
     rejectionNotice: string,
     consecutiveRejections: number,
-    opts: { invocationRecovery?: boolean; operation?: OperationHooks } = {},
+    opts: {
+      invocationRecovery?: boolean;
+      operation?: OperationHooks;
+      history?: CommittedHistory;
+    } = {},
   ): Promise<PreparedRound> {
     opts.operation?.guard();
     const retryRequest = {
@@ -238,6 +250,7 @@ export class RoundDriver {
       retryRequest,
       rejected.loopId,
       rejected.operatorAcceptance,
+      opts.history,
     );
     if (!response.prompt_artifact) {
       throw new CompileFailureError("the retry compiler produced no prompt artifact");
@@ -288,6 +301,7 @@ export class RoundDriver {
     request: LoopCompileRequest,
     held: RoundTransactionSnapshot,
     operation?: OperationHooks,
+    history?: CommittedHistory,
   ): Promise<PreparedRound> {
     operation?.guard();
     if (held.phase !== "prompted" || !held.promptArtifact) {
@@ -311,6 +325,7 @@ export class RoundDriver {
       compileRequest,
       held.loopId,
       held.operatorAcceptance,
+      history,
     );
     if (!response.prompt_artifact) {
       throw new CompileFailureError("the recompile produced no prompt artifact");

@@ -55,15 +55,22 @@ export class LoopForgeEngine {
 
   invokeLoopCompile(
     request: LoopCompileRequest,
-    options: { operatorAcceptance?: OperatorAcceptance } = {},
+    options: {
+      operatorAcceptance?: OperatorAcceptance;
+      /** v4.1.0: the request's ONE committed-history snapshot. Library and
+       *  CLI callers may omit it; the engine then performs its own single
+       *  read. An MCP mutation always supplies it so the round pipeline does
+       *  not re-scan the Vault between validation, commit and compile. */
+      history?: CommittedHistory;
+    } = {},
   ): LoopCompileResponse {
     try {
       let context: Record<string, unknown> | null = null;
-      let history: CommittedHistory | undefined;
-      if (request.loop_id) {
+      let history: CommittedHistory | undefined = options.history;
+      if (request.loop_id && !history) {
         history = loadCommittedHistory(this.resolveStore(), request.loop_id);
-        context = { results: history.entries };
       }
+      if (history) context = { results: history.entries };
       return compileLoop(request, context, options, history);
     } catch (exc) {
       // Projection-coverage and operator-acceptance integrity defects are

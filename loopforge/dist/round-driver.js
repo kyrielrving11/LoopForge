@@ -27,7 +27,7 @@ export class RoundDriver {
         if (opts.baseline) {
             // v4.0.3: the redo compile carries the verified-restore fact so the
             // Recovery Brief never hard-codes `restore verified`.
-            response = this.compile(opts.restore ? { ...request, restore_verified: true } : request, loopId, opts.operatorAcceptance);
+            response = this.compile(opts.restore ? { ...request, restore_verified: true } : request, loopId, opts.operatorAcceptance, opts.history);
             evidenceBaseline = opts.baseline.observations;
             boundary = opts.baseline.boundary;
             opts.operation?.guard();
@@ -41,7 +41,7 @@ export class RoundDriver {
             // v4.1.0: the evidence phase is serialized workspace-wide; compile
             // stays outside the mutex and remains parallel.
             const [compiled, evidence] = await Promise.all([
-                Promise.resolve().then(() => this.compile(request, loopId, opts.operatorAcceptance)),
+                Promise.resolve().then(() => this.compile(request, loopId, opts.operatorAcceptance, opts.history)),
                 this.withWorkspace(opts.operation, () => this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
                     ? {
                         materializer: this.checkpointStore,
@@ -58,8 +58,11 @@ export class RoundDriver {
         }
         return this.finishPrepare(response, loopId, round, evidenceBaseline, opts, boundary);
     }
-    compile(request, loopId, operatorAcceptance) {
-        const response = this.engine.invokeLoopCompile(request, operatorAcceptance ? { operatorAcceptance } : {});
+    compile(request, loopId, operatorAcceptance, history) {
+        const response = this.engine.invokeLoopCompile(request, {
+            ...(operatorAcceptance ? { operatorAcceptance } : {}),
+            ...(history ? { history } : {}),
+        });
         if (!response.prompt) {
             throw new CompileFailureError(response.error || "the compiler produced no prompt");
         }
@@ -89,7 +92,7 @@ export class RoundDriver {
             // the Recovery Brief can still state it was machine-verified.
             ...(rejected.restore ? { restore_verified: true } : {}),
         };
-        const response = this.compile(retryRequest, rejected.loopId, rejected.operatorAcceptance);
+        const response = this.compile(retryRequest, rejected.loopId, rejected.operatorAcceptance, opts.history);
         if (!response.prompt_artifact) {
             throw new CompileFailureError("the retry compiler produced no prompt artifact");
         }
@@ -127,7 +130,7 @@ export class RoundDriver {
      * already `invocation_recovery`, the flag is re-applied even when this call
      * carries only a new instruction, so a cold-context prompt can never fall
      * back to `same_round_retry`. */
-    async recompileHeld(request, held, operation) {
+    async recompileHeld(request, held, operation, history) {
         operation?.guard();
         if (held.phase !== "prompted" || !held.promptArtifact) {
             throw new CompileFailureError("no held prompt exists to recompile");
@@ -144,7 +147,7 @@ export class RoundDriver {
                 : {}),
             ...(held.restore ? { restore_verified: true } : {}),
         };
-        const response = this.compile(compileRequest, held.loopId, held.operatorAcceptance);
+        const response = this.compile(compileRequest, held.loopId, held.operatorAcceptance, history);
         if (!response.prompt_artifact) {
             throw new CompileFailureError("the recompile produced no prompt artifact");
         }

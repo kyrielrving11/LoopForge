@@ -132,8 +132,10 @@ export class ReplayBackend {
     // ── Timeline ──────────────────────────────────────────────────────────
     /** v4.0.2: the paged timeline. The returned `window` tells the Agent
      *  whether more committed rounds exist before/after this page. */
-    page(loopId, opts) {
-        const history = loadCommittedHistory(this.store, loopId);
+    page(loopId, opts,
+    /** v4.1.0: the request's ONE history snapshot, when the caller has one. */
+    loaded) {
+        const history = loaded ?? loadCommittedHistory(this.store, loopId);
         const rounds = history.rounds.filter((view) => view.kind === "evaluation");
         const { from, to, window } = resolveWindow(rounds, history.legacyRounds, opts);
         const timeline = [];
@@ -351,12 +353,12 @@ export class ReplayBackend {
         };
     }
     /** Backwards-compatible array view. Defaults to the same bounded page. */
-    timeline(loopId, opts) {
-        return this.page(loopId, opts).timeline;
+    timeline(loopId, opts, loaded) {
+        return this.page(loopId, opts, loaded).timeline;
     }
     /** v3.9.1: explicit legacy-envelope report for the tool envelope. */
-    legacyRounds(loopId) {
-        return loadCommittedHistory(this.store, loopId).legacyRounds;
+    legacyRounds(loopId, loaded) {
+        return (loaded ?? loadCommittedHistory(this.store, loopId)).legacyRounds;
     }
 }
 //# sourceMappingURL=replay.js.map

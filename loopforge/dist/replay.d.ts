@@ -57,10 +57,12 @@ export declare class ReplayBackend {
     }): CommittedRoundView[];
     /** v4.0.2: the paged timeline. The returned `window` tells the Agent
      *  whether more committed rounds exist before/after this page. */
-    page(loopId: string, opts?: ReplayWindowOptions): ReplayPage;
+    page(loopId: string, opts?: ReplayWindowOptions,
+    /** v4.1.0: the request's ONE history snapshot, when the caller has one. */
+    loaded?: import("./history.js").CommittedHistory): ReplayPage;
     /** Backwards-compatible array view. Defaults to the same bounded page. */
-    timeline(loopId: string, opts?: ReplayWindowOptions): Record<string, unknown>[];
+    timeline(loopId: string, opts?: ReplayWindowOptions, loaded?: import("./history.js").CommittedHistory): Record<string, unknown>[];
     /** v3.9.1: explicit legacy-envelope report for the tool envelope. */
-    legacyRounds(loopId: string): LegacyRound[];
+    legacyRounds(loopId: string, loaded?: import("./history.js").CommittedHistory): LegacyRound[];
 }
 //# sourceMappingURL=replay.d.ts.map

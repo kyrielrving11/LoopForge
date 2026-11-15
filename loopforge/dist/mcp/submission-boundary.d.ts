@@ -24,6 +24,7 @@
 import type { LoopStore } from "../loop-store.js";
 import type { OperatorAcceptance, SubGoal } from "../protocol.js";
 import type { ActiveContractView } from "../round-contract.js";
+import type { CommittedHistory } from "../history.js";
 import { normalizeSelfEvaluation } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
 import type { AdvanceResult } from "./round-lifecycle.js";
@@ -49,6 +50,11 @@ export interface CompileContextSession {
 export declare function knownSubGoalsFor(session: CompileContextSession, emerged: string[], knownSubGoals: ReadonlyArray<SubGoal> | null): SubGoal[] | null;
 /** The ACTIVE Round Contract governing a session's next round — ONE
  *  derivation, shared by the session's public view and the boundary. */
+export declare function activeContractFrom(history: CommittedHistory, session: {
+    loopId: string;
+    currentRound: number;
+}): ActiveContractView | null;
+/** Compatibility wrapper for callers without a request context: ONE read. */
 export declare function activeContractOf(store: LoopStore, session: {
     loopId: string;
     currentRound: number;
@@ -80,5 +86,8 @@ export type SubmissionBoundary = {
  *  shape checks still strict — when it cannot be observed. An unobserved
  *  session is different from a session with no active contract: the latter is
  *  an observed EMPTY space and an item claim in it is false. */
-export declare function validateSubmission(store: LoopStore, session: CompileContextSession | undefined, submission: unknown): SubmissionBoundary;
+export declare function validateSubmission(store: LoopStore, session: CompileContextSession | undefined, submission: unknown,
+/** v4.1.0: the request's ONE history snapshot. When absent, this boundary
+ *  loads exactly once (library/test callers). */
+history?: CommittedHistory): SubmissionBoundary;
 //# sourceMappingURL=submission-boundary.d.ts.map

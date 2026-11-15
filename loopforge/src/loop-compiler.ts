@@ -130,9 +130,13 @@ export function getPreviousRound(
   loopId: string,
   round: number,
   context: Record<string, unknown> | null,
+  history?: CommittedHistory,
 ): PreviousRound | null {
-  const history = buildCommittedHistory(contextEntries(context));
-  return previousRoundFromWindow(historyWindow(history, Number.POSITIVE_INFINITY), round);
+  const decoded = history ?? buildCommittedHistory(contextEntries(context));
+  return previousRoundFromWindow(
+    historyWindow(decoded, Number.POSITIVE_INFINITY),
+    round,
+  );
 }
 
 function previousRoundFromWindow(
@@ -163,8 +167,9 @@ function previousRoundFromWindow(
 export function latestObjective(
   loopId: string,
   context: Record<string, unknown> | null,
+  decodedHistory?: CommittedHistory,
 ): LoopObjective | null {
-  const history = buildCommittedHistory(contextEntries(context));
+  const history = decodedHistory ?? buildCommittedHistory(contextEntries(context));
   const acceptanceView = history.rounds.find((view) => view.operatorAcceptance) ??
     history.views.find((view) => view.operatorAcceptance);
   if (!acceptanceView?.operatorAcceptance) return null;
@@ -189,12 +194,13 @@ function evolveObjective(
   request: LoopCompileRequest,
   context: Record<string, unknown> | null,
   operatorAcceptance: OperatorAcceptance | null,
+  decodedHistory?: CommittedHistory,
 ): LoopObjective {
   // v3.9.7: committed acceptance is authoritative once it exists. A transient
   // request may bootstrap the objective for round 1 or a library caller with
   // no committed objective; it may not rewrite operator acceptance after a
   // committed objective exists.
-  const committed = latestObjective(request.loop_id, context);
+  const committed = latestObjective(request.loop_id, context, decodedHistory);
   const allowRequestObjective = request.loop_objective !== null &&
     (request.round === 1 || committed === null);
   // v4.0.6: the accepted objective's TEXT is the working objective
@@ -408,8 +414,11 @@ export function deriveCriterionStatuses(
    *  is derived over the WHOLE committed history, so it survives its contract
    *  closing (see `deriveCriterionFacts`). */
   criterionFacts: ReadonlyArray<CriterionMachineFact> = [],
+  /** v4.1.0: an already-decoded history, so the compile's one decode is
+   *  shared with this derivation. */
+  decodedHistory?: CommittedHistory,
 ): CriterionStatus[] {
-  const history = buildCommittedHistory(contextEntries(context));
+  const history = decodedHistory ?? buildCommittedHistory(contextEntries(context));
   return deriveCriterionStatusesFromViews({
     rounds: historyWindow(history, currentRound),
     currentRound,
@@ -526,10 +535,12 @@ function resolvePreviousRoundFacts(
   request: LoopCompileRequest,
   entries: ReadonlyArray<Entry>,
   windowRounds: ReadonlyArray<CommittedRoundView>,
+  /** An already-resolved pending-directive fact; undefined means "decode". */
+  hasPendingRecovery?: boolean,
 ): PreviousRoundFacts {
   const view = windowRounds.find((round) => round.round === request.round - 1) ?? null;
-  const recoveryBoundary =
-    pendingRecoveryRecord(entries, request.round) !== null;
+  const recoveryBoundary = hasPendingRecovery ??
+    (pendingRecoveryRecord(entries, request.round) !== null);
   const inFlight = (request.attempt ?? 1) > 1 || recoveryBoundary;
   return {
     view,
@@ -585,17 +596,25 @@ export function decideLevel(
   request: LoopCompileRequest,
   context: Record<string, unknown> | null,
   workingObjective?: string | null,
+  decodedHistory?: CommittedHistory,
+  pendingDirective?: CommittedRoundView | null,
 ): "l0" | "l1" | "l2" {
   const entries = contextEntries(context);
-  const history = buildCommittedHistory(entries);
+  const history = decodedHistory ?? buildCommittedHistory(entries);
   const window = historyWindow(history, request.round);
   const prior = previousRoundFromWindow(window, request.round - 1);
   const objective = workingObjective ??
-    latestObjective(request.loop_id, context)?.objective ?? request.task;
+    latestObjective(request.loop_id, context, decodedHistory)?.objective ??
+    request.task;
   return levelDecision(
     request,
     prior,
-    resolvePreviousRoundFacts(request, entries, window),
+    resolvePreviousRoundFacts(
+      request,
+      entries,
+      window,
+      pendingDirective === undefined ? undefined : pendingDirective !== null,
+    ),
     deriveGoalId(request.loop_id, objective),
   ).level;
 }
@@ -618,12 +637,15 @@ function committedRecoveryBrief(
   round: number,
   context: Record<string, unknown> | null,
   restoreVerified: boolean,
+  resolvedPending?: CommittedRoundView | null,
 ): string[] | undefined {
   // The SAME pending-recovery lookup the recovery boundary uses: a deep
   // restore commits at the failed round while its redo targets
   // `recoveryTarget + 1`, so an exact-round match loses both the boundary
   // and this brief.
-  const view = pendingRecoveryRecord(contextEntries(context), round);
+  const view = resolvedPending !== undefined
+    ? resolvedPending
+    : pendingRecoveryRecord(contextEntries(context), round);
   const record = view?.recovery;
   if (!record) return undefined;
   const lines = recoveryBriefLines({
@@ -691,14 +713,20 @@ export function compileLoop(
   }
   const windowRounds = historyWindow(history, request.round);
   const prior = previousRoundFromWindow(windowRounds, request.round - 1);
-  const previous = resolvePreviousRoundFacts(request, entries, windowRounds);
+  // The SAME pending-recovery lookup the recovery boundary uses, resolved
+  // from the single decoded history (no second branch walk).
+  const pendingDirective = history.pendingDirective?.recovery?.target.redo_round ===
+      request.round
+    ? history.pendingDirective
+    : null;
+  const previous = resolvePreviousRoundFacts(
+    request, entries, windowRounds, pendingDirective !== null);
   // v4.0.6: the working objective is computed BEFORE the level decision —
   // a committed objective_refinement changes goal identity, and that change
   // must be able to select L2.
-  const objective = evolveObjective(request, context, operatorAcceptance);
+  const objective = evolveObjective(request, context, operatorAcceptance, history);
   const goalId = deriveGoalId(request.loop_id, objective.objective);
   const decision = levelDecision(request, prior, previous, goalId);
-  const pendingDirective = pendingRecoveryRecord(entries, request.round);
   const preservedDiscoveries = pendingDirective?.recovery &&
     getPolicy().engine.recovery_preserve_discoveries
     ? pendingDirective.recovery.skipped_discoveries
@@ -768,6 +796,7 @@ export function compileLoop(
     request.round,
     previous.result,
     roundFacts.criterionFacts,
+    history,
   );
   // v3.8.1: the ONE recurring-fact derivation, over the shared window. The
   // prompt renders its recent tail; the state file renders the recurring set.
@@ -860,6 +889,7 @@ export function compileLoop(
     request.round,
     context,
     request.restore_verified === true,
+    pendingDirective,
   );
   const state = createCanonicalLoopState(request, response, statePath, {
     machineStatus,

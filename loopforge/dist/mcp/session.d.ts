@@ -21,6 +21,7 @@ import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
 import type { PolicyMetricsSnapshot } from "../policy-metrics.js";
 import type { SessionStateStore } from "../storage.js";
 import type { McpSession, McpSessionSummary, StartInput, AdvanceResult, InvocationInputs, ResumeInputs, SessionRegistry } from "./round-lifecycle.js";
+import { type HistoryContext } from "../history-context.js";
 export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, } from "./round-lifecycle.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
@@ -76,10 +77,6 @@ export declare class SessionManager implements SessionRegistry {
     /** Register (or replace) a session in the in-memory registry. */
     upsert(session: McpSession): void;
     private findSessionEntry;
-    /** Whether the loop already has durable round history. A lineage-only round
-     *  document from a failed start is NOT history and must remain retryable;
-     *  only a committed feedback envelope counts. */
-    private hasCommittedRounds;
     private claimSessionEntry;
     private requireSessionLease;
     private renewSessionLease;
@@ -109,19 +106,22 @@ export declare class SessionManager implements SessionRegistry {
     private createLocked;
     /** v3.9.1: current-fact submission guidance for the session's held round.
      *  Read-only projection; null when the session is unknown. */
-    getSubmissionGuidance(sessionId: string): SubmissionGuidance | null;
+    getSubmissionGuidance(sessionId: string, context?: HistoryContext): SubmissionGuidance | null;
     /** v4.0.0: the current held handle, derived on demand. A read-only
      *  projection; never persisted. */
-    getSubmissionHandle(sessionId: string): SubmissionHandle | null;
+    getSubmissionHandle(sessionId: string, context?: HistoryContext): SubmissionHandle | null;
     /** v3.9.1: the most recent committed round's receipt for a loop, rebuilt
      *  from committed history. Rejected/terminated attempts are not history;
      *  their receipt exists only on their own response. This intentionally takes
      *  the durable loopId: it never reads live-session state. */
-    getLastSubmissionReceiptByLoopId(loopId: string): SubmissionReceipt | null;
+    getLastSubmissionReceiptByLoopId(loopId: string, context?: HistoryContext): SubmissionReceipt | null;
     /** v4.0.3: the machine-backed success trajectory is a projection of
      *  committed branch rounds, not a session counter. Unbacked claims never
      *  enter it. */
-    getMachineBackedSuccessTrajectory(loopId: string): boolean[];
+    getMachineBackedSuccessTrajectory(loopId: string, context?: HistoryContext): boolean[];
+    /** v4.1.0: ONE request-phase history snapshot for a read-only projection
+     *  composed from several views (status, replay, stop). */
+    historyContext(loopId: string): HistoryContext;
     get(sessionId: string): McpSession | undefined;
     /** Resolve a live session by its durable loop identity. `create` rejects a
      *  second live session for the same loop, so the scan is unambiguous. A
@@ -138,7 +138,7 @@ export declare class SessionManager implements SessionRegistry {
      *    A failed restore instead leaves the loop stalled and resumable.
      *  - The loop queue entry is never deleted by a control path.
      */
-    delete(sessionId: string): boolean;
+    delete(sessionId: string, context?: HistoryContext): boolean;
     /** Finish a stop whose critical restore has settled. Called by
      *  RoundLifecycle after the destructive region. Returns false when another
      *  terminal decision (or a failed restore) owns the loop. */
@@ -208,7 +208,7 @@ export declare class SessionManager implements SessionRegistry {
      *  through `loopforge_resume`, so "no live session" is never mistaken for
      *  "already stopped". It never claims a lease, saves a session or writes
      *  history; the committed view supplies every field. */
-    getStoppedLoopSummary(loopId: string): AdvanceResult | null;
+    getStoppedLoopSummary(loopId: string, context?: HistoryContext): AdvanceResult | null;
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */
     getExplain(loopId: string, round?: number): Record<string, unknown>;
@@ -218,12 +218,12 @@ export declare class SessionManager implements SessionRegistry {
      *  derived from the committed :feedback evals (the SAME adapter + walker
      *  the verification gate uses; display-only, zero persistence). Null when
      *  nothing is active (whole-task round). */
-    getActiveContract(sessionId: string): ActiveContractView | null;
+    getActiveContract(sessionId: string, context?: HistoryContext): ActiveContractView | null;
     /** v2.12: Policy metrics that survive restarts — vault-derived round
      *  statistics (A4 port) folded with this process's live observations.
      *  Non-durable fields (evidence, vault errors) come from live only. */
-    getPolicyMetrics(loopId: string): PolicyMetricsSnapshot;
-    getProjectedSessionStatus(loopId: string, fallback: McpSession["status"]): McpSession["status"];
+    getPolicyMetrics(loopId: string, context?: HistoryContext): PolicyMetricsSnapshot;
+    getProjectedSessionStatus(loopId: string, fallback: McpSession["status"], context?: HistoryContext): McpSession["status"];
     private governanceMutationGuard;
     private isLeaseConflict;
     /** Get machine facts about a loop (in-memory or vault).
@@ -236,7 +236,7 @@ export declare class SessionManager implements SessionRegistry {
      *  returned null and the code took its hardcoded `?? 1` branch; and
      *  `strategy_stability` was a literal `true`. What remains is counted
      *  directly from committed round flags. */
-    getHealth(loopId: string): Record<string, unknown> | null;
+    getHealth(loopId: string, context?: HistoryContext): Record<string, unknown> | null;
     /** v4.0.0: the stable result for a missing/malformed handle. */
     private handleRequiredResult;
     private sessionNotFoundResult;
@@ -275,24 +275,24 @@ export declare class SessionManager implements SessionRegistry {
      *  happen only after both. A checkpoint never changes the handle. */
     checkpoint(handle: unknown): Promise<Record<string, unknown>>;
     /** Replay timeline for a session — creates ReplayBackend from the stored backend. */
-    replayTimeline(sessionId: string): Record<string, unknown>[] | null;
+    replayTimeline(sessionId: string, context?: HistoryContext): Record<string, unknown>[] | null;
     /** v3.3.1: Replay a loop straight from the vault — no in-memory session
      *  needed. Time travel over committed rounds is a property of the store
      *  (ReplayBackend reads round documents), so a process restart must not
      *  revoke it: the session registry was an artificial prerequisite that
      *  made every vault loop unreplayable after restart.
      *  Returns null when the loop has no committed rounds. */
-    replayByLoop(loopId: string): Record<string, unknown>[] | null;
+    replayByLoop(loopId: string, context?: HistoryContext): Record<string, unknown>[] | null;
     /** v4.0.2: a bounded replay page with its window metadata. `null` only when
      *  the session does not exist; an empty loop returns an empty page. */
-    replayPage(sessionId: string, opts?: ReplayWindowOptions): ReplayPage | null;
-    replayPageByLoop(loopId: string, opts?: ReplayWindowOptions): ReplayPage;
+    replayPage(sessionId: string, opts?: ReplayWindowOptions, context?: HistoryContext): ReplayPage | null;
+    replayPageByLoop(loopId: string, opts?: ReplayWindowOptions, context?: HistoryContext): ReplayPage;
     /** v3.9.6: committed rollback directives for the replay view. They are
      *  events, not normal rounds; the timeline stays a normal-round projection. */
-    replayRollbacks(loopId: string): Record<string, unknown>[];
+    replayRollbacks(loopId: string, context?: HistoryContext): Record<string, unknown>[];
     /** v3.9.1: unsupported envelope versions for a loop, reported explicitly
      *  rather than silently dropped from replay/audit. */
-    replayLegacyRounds(loopId: string): Array<{
+    replayLegacyRounds(loopId: string, context?: HistoryContext): Array<{
         round: number;
         schemaVersion: number;
         envelope: string;

@@ -86,8 +86,10 @@ export function rederiveClaimViewWithFlags(selfEval, machineVerifiedIds, flags) 
 }
 /** Files actually changed in a committed round — the shared Git union delta.
  *  Returns null when the round has no observable Git boundary. */
-export function resolveRoundFiles(vaultEntries, loopId, round) {
-    const committed = readOnlyRounds(vaultEntries)
+export function resolveRoundFiles(vaultEntries, loopId, round,
+/** v4.1.0: an already-decoded branch view; avoids a second decode pass. */
+rounds) {
+    const committed = (rounds ?? readOnlyRounds(vaultEntries))
         .find((view) => view.loopId === loopId && view.round === round);
     if (!committed)
         return null;

@@ -29,6 +29,7 @@ import { getPolicy } from "../policy.js";
 import { checkRoundSequence } from "../loop-store.js";
 import { branchRounds } from "../committed-round.js";
 import { governanceRejectionAtOrAfterAttempt, historyWindow, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
+import { loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
 import { deriveSubmissionGuidance } from "../submission-guidance.js";
 import { latestObjective } from "../loop-compiler.js";
 import { heldPromptSnapshot, makeSubmissionHandle, } from "./submission-handle.js";
@@ -278,14 +279,15 @@ export class RoundLifecycle {
     }
     /** Read-only governance gate for resume/unpause. An unsupported document or
      *  a self-contradictory event log must never be resumed silently. */
-    governanceGuard(session) {
-        const history = loadCommittedHistory(this.store, session.loopId);
+    governanceGuard(session, context) {
+        const history = context?.history ??
+            loadCommittedHistory(this.store, session.loopId);
         this.syncGovernanceCache(session, history);
         // v4.1.0: a committed terminal decision is authoritative even when the
         // resume request was already queued behind the operation that wrote it.
         if (history.governance.valid && history.governance.terminal) {
             return {
-                ...this.stoppedLoopResult(session.loopId, history.governance.terminal.round),
+                ...this.stoppedLoopResult(session.loopId, history.governance.terminal.round, context),
                 sessionId: session.sessionId,
             };
         }
@@ -310,9 +312,12 @@ export class RoundLifecycle {
     /** v3.9.1: the submission-guidance projection for a session's held round.
      *  One history read and one compile window, no writes.
      *  Findings from a rejected/retried attempt are supplied by the caller. */
-    guidanceFor(session, extras = {}) {
-        const history = loadCommittedHistory(this.store, session.loopId);
-        const criteria = this.objectiveCriteriaFor(session, history.entries);
+    guidanceFor(session, extras = {},
+    /** v4.1.0: the request's history snapshot; one read per request. */
+    context) {
+        const history = context?.history ??
+            loadCommittedHistory(this.store, session.loopId);
+        const criteria = this.objectiveCriteriaFor(session, history);
         const { verificationFlags: explicitFlags, ...restExtras } = extras;
         // v4.0.3: a held retry projects its findings even after resume/stall.
         const verificationFlags = explicitFlags ??
@@ -326,18 +331,18 @@ export class RoundLifecycle {
             // more specific projection, expose it so status/resume agree.
             recovery: extras.recovery !== undefined
                 ? extras.recovery
-                : this.pendingRecoveryGuidance(session),
+                : this.pendingRecoveryGuidance(session, context),
         });
     }
     /** The operator criteria the held prompt's reference space was built from.
      *  The held acceptance wins; committed objective lineage is the fallback for
      *  a session whose snapshot predates the acceptance field. Null when neither
      *  is observable — callers fail open. */
-    objectiveCriteriaFor(session, entries) {
+    objectiveCriteriaFor(session, history) {
         const acceptance = session.operatorAcceptance ?? session.roundSnapshot?.operatorAcceptance;
         if (acceptance)
             return acceptance.success_criteria;
-        return latestObjective(session.loopId, { results: entries })?.success_criteria ?? null;
+        return latestObjective(session.loopId, { results: history.entries }, history)?.success_criteria ?? null;
     }
     /** v3.9.1: the before facts of the round being submitted, from the SAME
      *  history window the compile uses. Works on a replay too: rounds below the
@@ -363,8 +368,11 @@ export class RoundLifecycle {
     }
     /** v3.9.1: derive this submission's receipt from the transaction and the
      *  shared read model. Never writes and never invents an applied effect. */
-    buildReceipt(base, opts) {
-        const history = loadCommittedHistory(this.store, base.snapshot.loopId);
+    buildReceipt(base, opts,
+    /** v4.1.0: the ONE post-write snapshot that includes this commit. */
+    context) {
+        const history = context?.history ??
+            loadCommittedHistory(this.store, base.snapshot.loopId);
         const committed = opts.disposition === "accepted" || opts.disposition === "stopped";
         const rounds = historyWindow(history, committed ? base.snapshot.round + 1 : base.snapshot.round);
         const commands = getPolicy().evidence.commands ?? [];
@@ -485,7 +493,9 @@ export class RoundLifecycle {
     /** Reconstruct a McpSession from a vault session_state entry.
      *  Returns null if the entry is not "running" status.
      *  Shared by resume() and autoResumeAll(). */
-    reconstructSession(entry, allowPaused = false) {
+    reconstructSession(entry, allowPaused = false,
+    /** v4.1.0: the resume request's ONE history snapshot. */
+    context) {
         const lineage = (entry.loop_lineage ?? {});
         const status = lineage.status ?? "running";
         // v3.9.7: a persisted `stalled` recovery state MUST be resumable. It is
@@ -513,7 +523,8 @@ export class RoundLifecycle {
         if (rawSnapshot !== undefined && rawSnapshot !== null && !parsedSnapshot) {
             throw new LegacyHistoryError(loopId, [currentRound]);
         }
-        const history = loadCommittedHistory(this.store, loopId);
+        const history = context?.history ??
+            loadCommittedHistory(this.store, loopId);
         // v4.0.9 crash matrix: a session document that still says "running" must
         // not revive a loop whose committed governance projection is incomplete
         // or already terminal. `resume` reports both states from committed facts;
@@ -616,7 +627,9 @@ export class RoundLifecycle {
      *  possibly modified workspace. */
     seedTrust = true,
     /** v4.1.0: control guard around the install + save. */
-    operation) {
+    operation,
+    /** v4.1.0: the request's history snapshot for the guidance projection. */
+    context) {
         operation?.guardSession(session);
         // v4.0.5: the shared compile → save → result tail is ATOMIC. If the save
         // fails, the in-memory session must not keep the new snapshot/trust: a
@@ -678,7 +691,7 @@ export class RoundLifecycle {
             warnings: warningsOverride ??
                 session.roundSnapshot?.promptArtifact?.warnings ??
                 prepared.warnings ?? [],
-            submission_guidance: this.guidanceFor(session),
+            submission_guidance: this.guidanceFor(session, {}, context),
         };
     }
     /** v4.0.2: the context boundary carried by a prompt-bearing result. It is
@@ -724,8 +737,9 @@ export class RoundLifecycle {
     /** v3.9.7: guidance facts for a redo whose restore is already verified.
      *  They are derived from the still-pending committed directive, so a
      *  restart returns the same surface as the original recovery response. */
-    pendingRecoveryGuidance(session) {
-        const pending = loadCommittedHistory(this.store, session.loopId).pendingDirective;
+    pendingRecoveryGuidance(session, context) {
+        const pending = (context?.history ??
+            loadCommittedHistory(this.store, session.loopId)).pendingDirective;
         const directive = pending?.recovery;
         if (!directive)
             return null;
@@ -744,7 +758,10 @@ export class RoundLifecycle {
      *  prompt), so a committed/terminated/retrying snapshot can never masquerade
      *  as held. The warning is appended without mutating the artifact. Public so
      *  SessionManager can use it on its pre-queue stale-handle path. */
-    heldPromptResult(session, warning) {
+    heldPromptResult(session, warning,
+    /** v4.1.0: when absent (the pre-queue stale-handle path), the redelivery
+     *  carries the prompt/handle only — no history read, no receipt/guidance. */
+    context) {
         const snapshot = heldPromptSnapshot(session);
         const artifact = snapshot?.promptArtifact;
         if (!snapshot || !artifact)
@@ -757,14 +774,14 @@ export class RoundLifecycle {
             warnings.push(warning);
         // v4.0.3: a held-prompt redelivery carries the most recent committed
         // receipt, so the response it missed is recoverable from history.
-        const history = loadCommittedHistory(this.store, session.loopId);
-        const latestRound = history.rounds[history.rounds.length - 1];
-        const pending = history.pendingDirective;
-        const latestRecord = pending &&
+        const history = context?.history;
+        const latestRound = history?.rounds[history.rounds.length - 1];
+        const pending = history?.pendingDirective;
+        const latestRecord = history && pending &&
             (!latestRound || pending.round >= latestRound.round)
             ? pending
             : latestRound;
-        const receipt = latestRecord
+        const receipt = history && latestRecord
             ? deriveCommittedSubmissionView(latestRecord, history.rounds, history.directives)
             : undefined;
         return {
@@ -777,9 +794,13 @@ export class RoundLifecycle {
             level: artifact.level,
             agentSuccessClaim: undefined,
             warnings,
-            submission_guidance: this.guidanceFor(session, {
-                recovery: this.pendingRecoveryGuidance(session),
-            }),
+            ...(context
+                ? {
+                    submission_guidance: this.guidanceFor(session, {
+                        recovery: this.pendingRecoveryGuidance(session, context),
+                    }, context),
+                }
+                : {}),
             ...(receipt ? { submission_receipt: receipt } : {}),
         };
     }
@@ -787,7 +808,7 @@ export class RoundLifecycle {
      *  still points at the old prompt. Returns null when no commit is pending.
      *  v3.7: async — the continue-after-crash branch compiles through
      *  RoundDriver.prepare (the sync prepareSync fallback was removed). */
-    async reconcileCommittedRound(session, inputs, operation) {
+    async reconcileCommittedRound(session, inputs, operation, context) {
         if (!session.roundSnapshot)
             return null;
         const recovered = this.driver(session.engine, session.loopId).recover(session.roundSnapshot);
@@ -795,7 +816,7 @@ export class RoundLifecycle {
             return null;
         const pr = recovered.result;
         session.roundSnapshot = recovered.snapshot;
-        this.syncGovernanceCache(session, loadCommittedHistory(this.store, session.loopId));
+        this.syncGovernanceCache(session, context?.history ?? loadCommittedHistory(this.store, session.loopId));
         if (pr.action === "stop" || pr.action === "terminate") {
             // v3.8.3: a replayed termination carries the gate's own reason for the
             // same reason the live path does (see buildTerminationResult) — the
@@ -810,7 +831,8 @@ export class RoundLifecycle {
             // v4.0.4: the crash-recovery stop renders the SAME three fact blocks as
             // the live path. A committed stop also carries the equivalent receipt;
             // a termination never fabricates one.
-            const history = loadCommittedHistory(this.store, session.loopId);
+            const history = context?.history ??
+                loadCommittedHistory(this.store, session.loopId);
             const committedView = pr.action === "stop"
                 ? history.rounds.find((view) => view.round === recovered.snapshot.round) ?? null
                 : null;
@@ -858,7 +880,11 @@ export class RoundLifecycle {
         const request = buildLoopRequest(session, inputs, nextRound);
         let prepared;
         try {
-            prepared = await this.driver(session.engine, session.loopId).prepare(request, session.loopId, nextRound, { ...this.prepareOptions(session), operation });
+            prepared = await this.driver(session.engine, session.loopId).prepare(request, session.loopId, nextRound, {
+                ...this.prepareOptions(session),
+                operation,
+                ...(context ? { history: context.history } : {}),
+            });
         }
         catch (error) {
             if (error instanceof OperationInterruptedError)
@@ -881,14 +907,15 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, pr.agentSuccessClaim, undefined, true, operation);
+        }, pr.agentSuccessClaim, undefined, true, operation, context);
     }
     /** v3.9.7: a committed directive with no verified redo snapshot must be
      *  completed BEFORE any ordinary compile/held-prompt path. The restore and
      *  redo prepare are idempotent; a verified held redo prompt is returned
      *  without re-checking the workspace (the Agent may already have worked). */
-    async completePendingRecovery(session, inputs, operation) {
-        const pending = loadCommittedHistory(this.store, session.loopId).pendingDirective;
+    async completePendingRecovery(session, inputs, operation, context) {
+        const pending = (context?.history ??
+            loadCommittedHistory(this.store, session.loopId)).pendingDirective;
         if (!pending?.recovery)
             return null;
         const directive = pending.recovery;
@@ -899,7 +926,7 @@ export class RoundLifecycle {
             // v4.0.5: the verified redo prompt goes through the SAME held-prompt
             // entry as every other resume/unpause path, so a new instruction is
             // never silently dropped on this branch.
-            return this.heldPromptWithInputs(session, inputs, operation);
+            return this.heldPromptWithInputs(session, inputs, operation, context);
         }
         operation?.guardSession(session);
         session.currentRound = directive.target.redo_round;
@@ -954,7 +981,7 @@ export class RoundLifecycle {
             beforeSubGoals: beforeFacts.subGoals,
             recoveryDirective: directive,
             replayed: true,
-        }, inputs, operation);
+        }, inputs, operation, context);
     }
     /** v4.0.5: the zero-side-effect refusal for a cold handoff whose held retry
      *  facts are missing or inconsistent. Nothing is saved, compiled or
@@ -989,24 +1016,24 @@ export class RoundLifecycle {
      *  instruction it re-delivers the stored prompt and handle unchanged; with a
      *  new instruction it recompiles the SAME round/attempt and preserves the
      *  held context boundary (including an existing invocation recovery). */
-    async heldPromptWithInputs(session, inputs, operation) {
+    async heldPromptWithInputs(session, inputs, operation, context) {
         const held = heldPromptSnapshot(session);
         if (!held?.promptArtifact)
             return null;
         const instruction = inputs?.currentUserInstruction;
         if (instruction === undefined ||
             instruction === held.promptArtifact.currentUserInstruction) {
-            return this.heldPromptResult(session);
+            return this.heldPromptResult(session, undefined, context);
         }
         return this.recompileHeldPrompt(session, held, {
             currentUserInstruction: instruction,
-        }, operation);
+        }, operation, context);
     }
     /** v4.0.5: the public `loopforge_next` instruction-recompile entry. It only
      *  recompiles the held prompt for a new invocation instruction: no
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
-    async recompileHeldWithInstruction(session, instruction, operation) {
+    async recompileHeldWithInstruction(session, instruction, operation, context) {
         operation?.guardSession(session);
         const held = heldPromptSnapshot(session);
         if (!held?.promptArtifact) {
@@ -1026,7 +1053,7 @@ export class RoundLifecycle {
         if (instruction === held.promptArtifact.currentUserInstruction) {
             // Idempotent: the exact same instruction returns the same prompt and
             // handle without compiling again.
-            return this.heldPromptResult(session) ?? {
+            return this.heldPromptResult(session, undefined, context) ?? {
                 sessionId: session.sessionId,
                 round: session.currentRound,
                 prompt: null,
@@ -1034,18 +1061,18 @@ export class RoundLifecycle {
         }
         return this.recompileHeldPrompt(session, held, {
             currentUserInstruction: instruction,
-        }, operation);
+        }, operation, context);
     }
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
-    async recompileHeldPrompt(session, held, inputs, operation) {
+    async recompileHeldPrompt(session, held, inputs, operation, context) {
         const request = buildLoopRequest(session, inputs);
         if (inputs.invocationRecovery)
             request.invocation_recovery = true;
         let prepared;
         try {
             prepared = await this.driver(session.engine, session.loopId)
-                .recompileHeld(request, held, operation);
+                .recompileHeld(request, held, operation, context?.history);
         }
         catch (error) {
             if (error instanceof OperationInterruptedError)
@@ -1062,7 +1089,7 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation);
+        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation, context);
     }
     /** v4.0.5: compile the retry prompt for a rejected attempt that has no held
      *  prompt (its retry compile failed before). This is the one path that
@@ -1078,6 +1105,7 @@ export class RoundLifecycle {
             prepared = await this.driver(session.engine, session.loopId).prepareRetry(request, rejected, retryContext.rejectionNotice, session.consecutiveRejections, {
                 ...(opts.invocationRecovery ? { invocationRecovery: true } : {}),
                 ...(opts.operation ? { operation: opts.operation } : {}),
+                ...(opts.context ? { history: opts.context.history } : {}),
             });
         }
         catch (error) {
@@ -1095,13 +1123,13 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, undefined, this.resumeWarnings(session, prepared.warnings), false, opts.operation);
+        }, undefined, this.resumeWarnings(session, prepared.warnings), false, opts.operation, opts.context);
     }
     /** v4.0.5: recompile the SAME retry attempt when the host declared the
      *  original invocation lost, or when a submitted retry prompt never existed
      *  (rejected snapshot). Returns null when this session has no retry material
      *  or when the held prompt is already a clean context (idempotent no-op). */
-    async recompileRetryAttempt(session, inputs, operation) {
+    async recompileRetryAttempt(session, inputs, operation, context) {
         const invocationLost = inputs.invocationLost === true;
         if (!invocationLost && inputs.currentUserInstruction === undefined) {
             return null;
@@ -1121,6 +1149,7 @@ export class RoundLifecycle {
                     : {}),
                 invocationRecovery: invocationLost && session.consecutiveRejections < 2,
                 operation,
+                context,
             });
         }
         // Only an in-context retry has an invocation to recover. A held clean
@@ -1152,23 +1181,30 @@ export class RoundLifecycle {
         return this.recompileHeldPrompt(session, held, {
             ...(instruction !== undefined ? { currentUserInstruction: instruction } : {}),
             invocationRecovery: true,
-        }, operation);
+        }, operation, context);
     }
     /** A rejected round still owns its original before-image. Recover its next
      *  attempt through the same retry preparation used by a live rejection;
      *  ordinary prepare would recapture evidence and reset snapshot.attempt.
      *  v4.0.5: the instruction travels with the compile and is inherited from
      *  the rejected prompt within the same logical round. */
-    prepareMissingPrompt(session, inputs, operation) {
+    prepareMissingPrompt(session, inputs, operation, context) {
         const driver = this.driver(session.engine, session.loopId);
         const rejected = session.roundSnapshot;
         if (rejected?.phase === "rejected" && rejected.retryContext) {
             const instruction = inputs?.currentUserInstruction ??
                 rejected.promptArtifact?.currentUserInstruction;
             const request = buildLoopRequest(session, instruction !== undefined ? { currentUserInstruction: instruction } : undefined);
-            return driver.prepareRetry(request, rejected, rejected.retryContext.rejectionNotice, session.consecutiveRejections, operation ? { operation } : {});
+            return driver.prepareRetry(request, rejected, rejected.retryContext.rejectionNotice, session.consecutiveRejections, {
+                ...(operation ? { operation } : {}),
+                ...(context ? { history: context.history } : {}),
+            });
         }
-        return driver.prepare(buildLoopRequest(session, inputs), session.loopId, session.currentRound, { ...this.prepareOptions(session), operation });
+        return driver.prepare(buildLoopRequest(session, inputs), session.loopId, session.currentRound, {
+            ...this.prepareOptions(session),
+            operation,
+            ...(context ? { history: context.history } : {}),
+        });
     }
     /** Resume tail: the session has been reconstructed and registered. Reconcile
      *  a committed-but-undelivered round, restore the held prompt, or recover a
@@ -1178,12 +1214,13 @@ export class RoundLifecycle {
      *  result unpause returns instead of persisting a null prompt.
      *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
      *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
-    async resume(session, inputs, operation) {
+    async resume(session, inputs, operation, context) {
         operation?.guardSession(session);
-        const governance = this.governanceGuard(session);
+        const governance = this.governanceGuard(session, context);
         if (governance)
             return governance;
-        const resumeHistory = loadCommittedHistory(this.store, session.loopId);
+        const resumeHistory = context?.history ??
+            loadCommittedHistory(this.store, session.loopId);
         const held = session.roundSnapshot;
         const activeBranch = resumeHistory.branch.branchId || rootBranchId(session.loopId);
         const decided = held
@@ -1199,22 +1236,22 @@ export class RoundLifecycle {
                 },
             }, operation);
         }
-        const pendingRecovery = await this.completePendingRecovery(session, inputs, operation);
+        const pendingRecovery = await this.completePendingRecovery(session, inputs, operation, context);
         if (pendingRecovery)
             return pendingRecovery;
-        const reconciled = await this.reconcileCommittedRound(session, inputs, operation);
+        const reconciled = await this.reconcileCommittedRound(session, inputs, operation, context);
         if (reconciled)
             return reconciled;
-        const retryRecovery = await this.recompileRetryAttempt(session, inputs ?? {}, operation);
+        const retryRecovery = await this.recompileRetryAttempt(session, inputs ?? {}, operation, context);
         if (retryRecovery)
             return retryRecovery;
-        const restored = await this.heldPromptWithInputs(session, inputs, operation);
+        const restored = await this.heldPromptWithInputs(session, inputs, operation, context);
         if (restored)
             return restored;
         // Missing held prompt: compile (async) once, then persist it.
         let prepared;
         try {
-            prepared = await this.prepareMissingPrompt(session, inputs, operation);
+            prepared = await this.prepareMissingPrompt(session, inputs, operation, context);
         }
         catch (error) {
             if (error instanceof OperationInterruptedError)
@@ -1233,18 +1270,19 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, false, this.resumeWarnings(session, prepared.warnings), false, operation);
+        }, false, this.resumeWarnings(session, prepared.warnings), false, operation, context);
     }
     /** Unpause tail: the session has been reconstructed and registered with
      *  status "running". Reconcile a committed round, restore the held prompt,
      *  or compile the next prompt from the committed window. v4.0.5: the same
      *  invocation inputs and cold-handoff recompile apply here. */
-    async unpause(session, inputs, operation) {
+    async unpause(session, inputs, operation, context) {
         operation?.guardSession(session);
-        const governance = this.governanceGuard(session);
+        const governance = this.governanceGuard(session, context);
         if (governance)
             return governance;
-        const resumeHistory = loadCommittedHistory(this.store, session.loopId);
+        const resumeHistory = context?.history ??
+            loadCommittedHistory(this.store, session.loopId);
         const held = session.roundSnapshot;
         const activeBranch = resumeHistory.branch.branchId || rootBranchId(session.loopId);
         const decided = held
@@ -1260,23 +1298,23 @@ export class RoundLifecycle {
                 },
             }, operation);
         }
-        const pendingRecovery = await this.completePendingRecovery(session, inputs, operation);
+        const pendingRecovery = await this.completePendingRecovery(session, inputs, operation, context);
         if (pendingRecovery)
             return pendingRecovery;
-        const reconciled = await this.reconcileCommittedRound(session, inputs, operation);
+        const reconciled = await this.reconcileCommittedRound(session, inputs, operation, context);
         if (reconciled)
             return reconciled;
-        const retryRecovery = await this.recompileRetryAttempt(session, inputs ?? {}, operation);
+        const retryRecovery = await this.recompileRetryAttempt(session, inputs ?? {}, operation, context);
         if (retryRecovery)
             return retryRecovery;
-        const restored = await this.heldPromptWithInputs(session, inputs, operation);
+        const restored = await this.heldPromptWithInputs(session, inputs, operation, context);
         if (restored) {
             this.saveWithOperation(session, operation);
             return restored;
         }
         let prepared;
         try {
-            prepared = await this.prepareMissingPrompt(session, inputs, operation);
+            prepared = await this.prepareMissingPrompt(session, inputs, operation, context);
         }
         catch (error) {
             if (error instanceof OperationInterruptedError)
@@ -1295,7 +1333,7 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation);
+        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation, context);
     }
     /** Undecided user gate descriptions for a loop (recorded but unresolved). */
     listOpenGateDescriptions(loopId) {
@@ -1426,7 +1464,10 @@ export class RoundLifecycle {
     }
     /** Build a rejection result: compile a retry prompt, persist, return.
      *  MUTATES: session.roundSnapshot, session.currentPrompt, session.currentLevel */
-    async buildRejectionResult(sessionId, session, pr, verificationFlags, receiptBase, inputs, operation) {
+    async buildRejectionResult(sessionId, session, pr, verificationFlags, receiptBase, inputs, operation,
+    /** v4.1.0: the refreshed post-write snapshot (includes this commit and
+     *  the rejection governance event). */
+    context) {
         const rejectedSnapshot = session.roundSnapshot;
         if (!rejectedSnapshot) {
             throw new Error("A rejected attempt must keep its held transaction snapshot.");
@@ -1464,7 +1505,10 @@ export class RoundLifecycle {
         retryRequest.rejection_notice = pr.rejectionPrompt ?? "";
         let preparedRetry;
         try {
-            preparedRetry = await this.driver(session.engine, session.loopId).prepareRetry(retryRequest, session.roundSnapshot, pr.rejectionPrompt ?? "", session.consecutiveRejections, operation ? { operation } : {});
+            preparedRetry = await this.driver(session.engine, session.loopId).prepareRetry(retryRequest, session.roundSnapshot, pr.rejectionPrompt ?? "", session.consecutiveRejections, {
+                ...(operation ? { operation } : {}),
+                ...(context ? { history: context.history } : {}),
+            });
         }
         catch (error) {
             if (error instanceof OperationInterruptedError)
@@ -1497,14 +1541,14 @@ export class RoundLifecycle {
             enforcementReason: pr.enforcementReason,
             submission_guidance: this.guidanceFor(session, {
                 verificationFlags: pr.verificationFlags,
-            }),
+            }, context),
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "rejected",
                 nextArtifact: retryArtifact,
                 afterSubGoals: null,
                 constraintsActiveAfter: null,
                 contractAfterId: receiptBase.beforeContractId,
-            }),
+            }, context),
         };
     }
     /** v3.9.7: the workspace/state-dir facts shared by restore preflight and
@@ -1670,6 +1714,7 @@ export class RoundLifecycle {
                     verifiedAt: restore.verifiedAt,
                 },
                 operation,
+                ...(extra.history ? { history: extra.history } : {}),
             });
         }
         catch (error) {
@@ -1713,7 +1758,7 @@ export class RoundLifecycle {
      *  LoopForge executes and verifies the restore, then compiles the redo from
      *  the verified baseline. A failed restore leaves the directive pending and
      *  the session stalled — no redo prompt is ever issued unverified. */
-    async buildRecoveryResult(sessionId, session, pr, receiptBase, inputs, operation) {
+    async buildRecoveryResult(sessionId, session, pr, receiptBase, inputs, operation, context) {
         const directive = pr.recovery;
         if (!directive) {
             session.status = "stalled";
@@ -1742,6 +1787,7 @@ export class RoundLifecycle {
             verificationFlags: recoveryFlags,
             ...(inputs ? { inputs } : {}),
             operation,
+            ...(context ? { history: context.history } : {}),
         });
         if (!outcome.ok) {
             return {
@@ -1798,7 +1844,7 @@ export class RoundLifecycle {
                         directive.transaction_id,
                     reason: directive.reason,
                 },
-            }),
+            }, context),
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "recovery",
                 nextArtifact,
@@ -1807,7 +1853,7 @@ export class RoundLifecycle {
                 contractAfterId: receiptBase.beforeContractId,
                 // The SAME verified-restore fact the top-level recovery reports.
                 restoreVerified: true,
-            }),
+            }, context),
         };
     }
     /** v4.1.0: the result of a mutation superseded by the control lane. Nothing
@@ -1864,8 +1910,8 @@ export class RoundLifecycle {
      *  loop: it reports the committed `StopReason` and renders the same three
      *  fact blocks as a live stop. A loop with no committed stop round reports
      *  the session status and says so instead of inventing a reason. */
-    stoppedLoopResult(loopId, currentRound) {
-        const history = loadCommittedHistory(this.store, loopId);
+    stoppedLoopResult(loopId, currentRound, context) {
+        const history = context?.history ?? loadCommittedHistory(this.store, loopId);
         const cause = resolveTerminalCause(history);
         if (cause?.source === "governance") {
             const legacy = history.legacyRounds.length > 0
@@ -1922,7 +1968,7 @@ export class RoundLifecycle {
      *  away. Pass it through, falling back only when the gate named nothing. */
     buildTerminationResult(sessionId, session, pr,
     /** v3.8.3: see buildStopResult. */
-    guardedReason, receiptBase, operation) {
+    guardedReason, receiptBase, operation, context) {
         const reason = guardedReason ?? pr.stopReason ?? "enforcement_terminated";
         operation?.guardSession(session);
         session.status = "stopped";
@@ -1959,7 +2005,7 @@ export class RoundLifecycle {
                 afterSubGoals: null,
                 constraintsActiveAfter: null,
                 contractAfterId: receiptBase.beforeContractId,
-            }),
+            }, context),
         };
     }
     /** Build a stop result: persist stopped/stalled status, notify sinks.
@@ -1967,7 +2013,7 @@ export class RoundLifecycle {
     buildStopResult(sessionId, session, pr,
     /** v3.8.3: the reason AFTER the completion-truth guard (advanceUnlocked).
      *  Absent on the replay paths, which then read `pr.stopReason` directly. */
-    guardedReason, receiptBase, operation) {
+    guardedReason, receiptBase, operation, context) {
         const reason = guardedReason ?? pr.stopReason ?? "stalled";
         operation?.guardSession(session);
         session.status = reason === "stalled" ? "stalled" : "stopped";
@@ -1995,14 +2041,14 @@ export class RoundLifecycle {
                 disposition: "stopped",
                 nextArtifact: null,
                 constraintsActiveAfter: null,
-            }),
+            }, context),
         };
     }
     /** Compile the next round's prompt and advance the session.
      *  Includes the commit fence (pause/delete race guard) and context provider.
      *  MUTATES: session.currentRound, session.currentPrompt, session.currentLevel,
      *           session.evidenceBaseline, session.roundSnapshot */
-    async advanceToNextRound(sessionId, session, selfEval, pr, actualEvidence, receiptBase, inputs, operation) {
+    async advanceToNextRound(sessionId, session, selfEval, pr, actualEvidence, receiptBase, inputs, operation, context) {
         const agentSuccessClaim = pr.agentSuccessClaim;
         // M4 (v3.7.x): replay guard. The counter may already point past the
         // committed round when this continue is a REPLAY — after a crash or an
@@ -2029,7 +2075,11 @@ export class RoundLifecycle {
         const request = buildLoopRequest(session, inputs, nextRound);
         let prepared;
         try {
-            prepared = await this.driver(session.engine, session.loopId).prepare(request, session.loopId, nextRound, { ...this.prepareOptions(session), operation });
+            prepared = await this.driver(session.engine, session.loopId).prepare(request, session.loopId, nextRound, {
+                ...this.prepareOptions(session),
+                operation,
+                ...(context ? { history: context.history } : {}),
+            });
         }
         catch (error) {
             if (error instanceof OperationInterruptedError)
@@ -2101,14 +2151,14 @@ export class RoundLifecycle {
             agentSuccessClaim,
             agentOutcome: pr.agentOutcome,
             warnings: prepared.warnings ?? [],
-            submission_guidance: this.guidanceFor(session),
+            submission_guidance: this.guidanceFor(session, {}, context),
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "accepted",
                 nextArtifact,
                 afterSubGoals: compiled?.sub_goals ?? null,
                 constraintsActiveAfter: compiled?.constraints_active ?? null,
                 constraintsRetiredAfter: compiled?.constraints_retired ?? null,
-            }),
+            }, context),
         };
     }
     /** M4: mark a session stalled after its round committed but the next
@@ -2138,7 +2188,9 @@ export class RoundLifecycle {
             ...(projectionError ? { projectionError } : {}),
         };
     }
-    async advanceUnlocked(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields, inputs, operation) {
+    async advanceUnlocked(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields, inputs, operation,
+    /** v4.1.0: the request's ONE pre-write history snapshot. */
+    context) {
         // ── 1. Validate session ──────────────────────────────────────────────
         // The handle identity (including the exact transaction attempt) was
         // already validated by SessionManager before its queue and lease
@@ -2174,14 +2226,15 @@ export class RoundLifecycle {
         // be evaluated against it. Resume completes the restore first.
         // v4.0.1: this is the ONE pre-commit history read of the advance path; the
         // before facts and the evaluation coordinator share it.
-        const history = loadCommittedHistory(this.store, session.loopId);
+        const history = context?.history ??
+            loadCommittedHistory(this.store, session.loopId);
         this.syncGovernanceCache(session, history);
         // v4.0.9 crash matrix: a terminal event is authoritative even when the
         // session save that followed it never ran. A submission must never
         // commit another round after it; report the committed terminal cause.
         if (history.governance.valid && history.governance.terminal) {
             return {
-                ...this.stoppedLoopResult(session.loopId, session.currentRound),
+                ...this.stoppedLoopResult(session.loopId, session.currentRound, context),
                 sessionId,
             };
         }
@@ -2348,12 +2401,15 @@ export class RoundLifecycle {
         // every further write is a separate step, so the control lane may have
         // superseded this operation while the evidence await was running.
         operation?.guardSession(session);
+        // EXACTLY ONE post-write refresh feeds the receipt, guidance, retry/next
+        // compile and terminal projection.
+        const postContext = refreshHistoryContext(this.store, context ?? loadHistoryContext(this.store, session.loopId));
         if (tx.pr.action === "reject") {
-            return this.buildRejectionResult(sessionId, session, tx.pr, tx.verificationFlags, receiptBase, inputs, operation);
+            return this.buildRejectionResult(sessionId, session, tx.pr, tx.verificationFlags, receiptBase, inputs, operation, postContext);
         }
         // ── v2.10/v3.9.6: recovery directive (machine or agent) ───────────────
         if (tx.pr.action === "recovery") {
-            return this.buildRecoveryResult(sessionId, session, tx.pr, receiptBase, inputs, operation);
+            return this.buildRecoveryResult(sessionId, session, tx.pr, receiptBase, inputs, operation, postContext);
         }
         // Accepted rounds advance the before-snapshot baseline. Rejected rounds
         // retain the original baseline so their retry remains zero-commit.
@@ -2373,19 +2429,19 @@ export class RoundLifecycle {
             });
         }
         if (tx.pr.action === "terminate") {
-            return this.buildTerminationResult(sessionId, session, tx.pr, finalized.reason, receiptBase, operation);
+            return this.buildTerminationResult(sessionId, session, tx.pr, finalized.reason, receiptBase, operation, postContext);
         }
         if (tx.pr.action === "stop") {
-            return this.buildStopResult(sessionId, session, tx.pr, finalized.reason, receiptBase, operation);
+            return this.buildStopResult(sessionId, session, tx.pr, finalized.reason, receiptBase, operation, postContext);
         }
         // ── 5. Continue — compile next round ─────────────────────────────────
-        return this.advanceToNextRound(sessionId, session, selfEval, tx.pr, tx.actualEvidence, receiptBase, inputs, operation);
+        return this.advanceToNextRound(sessionId, session, selfEval, tx.pr, tx.actualEvidence, receiptBase, inputs, operation, postContext);
     }
     /** v3.9.6: Agent-initiated recovery. The Agent selects the target; this
      *  method only validates it against committed facts, records the rollback
      *  directive and compiles the redo. It never runs ordinary verification or
      *  enforcement on the abandoned work. */
-    async recover(sessionId, recovery, inputs, operation) {
+    async recover(sessionId, recovery, inputs, operation, context) {
         const session = this.registry.get(sessionId);
         if (!session) {
             return {
@@ -2423,7 +2479,7 @@ export class RoundLifecycle {
         const held = session.roundSnapshot;
         // Pending directive first: one directive is the record, so a repeated
         // request never reads a new target and never commits a second directive.
-        const pending = await this.completePendingRecovery(session, inputs, operation);
+        const pending = await this.completePendingRecovery(session, inputs, operation, context);
         if (pending)
             return pending;
         if (held?.kind !== "evaluation" || held.round !== session.currentRound) {
@@ -2440,7 +2496,9 @@ export class RoundLifecycle {
                 },
             };
         }
-        const entries = loadCommittedHistory(this.store, session.loopId).entries;
+        const requestHistory = context?.history ??
+            loadCommittedHistory(this.store, session.loopId);
+        const entries = requestHistory.entries;
         const found = findCheckpointRef({
             entries,
             held,
@@ -2602,13 +2660,17 @@ export class RoundLifecycle {
                 transaction_id: directiveTransactionId,
             }, "directive_unavailable", "the committed rollback directive could not be read back", operation);
         }
-        return this.restoreAndPrepareRedo(session, directive, inputs, operation);
+        // The directive is committed: exactly ONE post-write refresh feeds the
+        // redo compile and the recovery receipt.
+        const postContext = refreshHistoryContext(this.store, context ?? loadHistoryContext(this.store, session.loopId));
+        return this.restoreAndPrepareRedo(session, directive, inputs, operation, postContext);
     }
     /** Execute the committed directive's restore and return the redo prompt. */
-    async restoreAndPrepareRedo(session, directive, inputs, operation) {
+    async restoreAndPrepareRedo(session, directive, inputs, operation, context) {
         const outcome = await this.runRestoreAndPrepare(session, directive, {
             ...(inputs ? { inputs } : {}),
             operation,
+            ...(context ? { history: context.history } : {}),
         });
         if (!outcome.ok)
             return outcome.result;
@@ -2620,7 +2682,7 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, false, undefined, true, operation);
+        }, false, undefined, true, operation, context);
         return {
             ...result,
             submission_guidance: this.guidanceFor(session, {
@@ -2631,7 +2693,7 @@ export class RoundLifecycle {
                     restore_verified: true,
                     reason: directive.reason,
                 },
-            }),
+            }, context),
             recovery: {
                 reason: directive.reason,
                 target_checkpoint_id: directive.target.checkpoint_id,
@@ -2656,9 +2718,9 @@ export class RoundLifecycle {
      *  owns the round state machine and does not re-check anchors. */
     async advance(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields,
     /** v4.0.5: invocation input for the prompt compiled after this submission. */
-    inputs, operation) {
+    inputs, operation, context) {
         try {
-            return await this.advanceUnlocked(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields, inputs, operation);
+            return await this.advanceUnlocked(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields, inputs, operation, context);
         }
         catch (error) {
             if (error instanceof OperationInterruptedError) {

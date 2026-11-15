@@ -264,11 +264,16 @@ export function derivePolicyMetrics(loopId, history) {
         if (round.promptArtifact?.level) {
             increment(metric.levels, round.promptArtifact.level);
         }
-        const git = gitRoundFacts(round.observationDelta);
-        if (git.changedFiles !== null && git.changedFiles.length > 0) {
+        // v4.1.0: file counts come from the PERSISTED EvidencePosture, which the
+        // coordinator derived once at commit time. A status/metrics read no longer
+        // replays every historical observation delta (Phase 3 turns that delta
+        // into lazily resolved boundary refs).
+        if (posture?.workspace.status === "observed" &&
+            posture.workspace.changedPathCount > 0) {
             metric.filesChangedRounds++;
-            metric.filesChangedTotal += git.changedFiles.length;
+            metric.filesChangedTotal += posture.workspace.changedPathCount;
         }
+        const git = gitRoundFacts(round.observationDelta);
         if (git.headBefore !== null && git.headAfter !== null &&
             git.headBefore !== git.headAfter) {
             metric.headMoveRounds++;

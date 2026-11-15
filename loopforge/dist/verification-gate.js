@@ -278,7 +278,9 @@ function checkUnverifiedCriteriaClaims(selfEval, machineVerifiedIds) {
  *  paths are checked against the referenced round's committed git evidence
  *  (P0 provenance layer). Unverifiable claims warn — they never upgrade
  *  criteria status. */
-function checkRetroactiveClaims(selfEval, vaultEntries, currentRound) {
+function checkRetroactiveClaims(selfEval, vaultEntries, currentRound,
+/** v4.1.0: already-decoded branch rounds, shared with the caller's gate. */
+committedRounds) {
     const claims = selfEval.retroactiveClaims;
     if (!claims || claims.length === 0)
         return null;
@@ -297,7 +299,7 @@ function checkRetroactiveClaims(selfEval, vaultEntries, currentRound) {
         }
         if (!loopId)
             continue; // no vault context → cannot verify (fail-open)
-        const observed = resolveRoundFiles(vaultEntries, loopId, claim.round);
+        const observed = resolveRoundFiles(vaultEntries, loopId, claim.round, committedRounds);
         if (observed === null) {
             flags.push(makeVerificationFlag({
                 severity: "warn",
@@ -850,7 +852,10 @@ filesReported,
  *  the active contract / item statuses a second time. The fallback exists
  *  for direct library callers and unit tests; it calls the same derivation
  *  function, so there is still exactly one rule. */
-facts, maxRounds = Number.POSITIVE_INFINITY) {
+facts, maxRounds = Number.POSITIVE_INFINITY,
+/** v4.1.0: the caller's already-decoded branch window. When absent, this
+ *  gate decodes once (library/test callers). */
+decodedRounds) {
     const flags = [];
     const filesReportedForGate = filesReported ?? (selfEval.execution_report != null);
     // v3.4: The ACTIVE contract this round executed under — derived from the
@@ -858,7 +863,7 @@ facts, maxRounds = Number.POSITIVE_INFINITY) {
     // round_contract is a PROPOSAL for the next round and never participates
     // (the eval under verification is not yet committed, so it structurally
     // cannot influence the derivation).
-    const committedRounds = derivationRounds(vaultEntries, currentRound);
+    const committedRounds = decodedRounds ?? derivationRounds(vaultEntries, currentRound);
     const olderViolations = [];
     for (const view of committedRounds) {
         for (const v of view.constraintViolations ?? [])
@@ -906,7 +911,7 @@ facts, maxRounds = Number.POSITIVE_INFINITY) {
         // v2.12/v4.0.3: per-claim machine verification
         () => checkUnverifiedCriteriaClaims(selfEval, machineVerified),
         // v2.12: retroactive claims against prior rounds
-        () => checkRetroactiveClaims(selfEval, vaultEntries, currentRound),
+        () => checkRetroactiveClaims(selfEval, vaultEntries, currentRound, committedRounds),
         () => checkDuplicateConstraintDiscovery(selfEval, prevSelfEval, olderViolations),
         () => checkRecurringViolation(selfEval, prevSelfEval, committedRounds, currentRound),
         () => checkRetractFreshConstraint(selfEval, prevSelfEval, currentRound),

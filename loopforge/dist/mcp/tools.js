@@ -1355,10 +1355,12 @@ export const TOOL_HANDLERS = {
         // may be stale when the loopId fallback resolved the session; using it here
         // silently nulled the handle/contract/guidance and forced a full resume.
         const liveSessionId = session.sessionId;
-        const policyMetricsView = mgr.getPolicyMetrics(session.loopId);
+        // v4.1.0: ONE request-phase snapshot for every projection in this view.
+        const context = mgr.historyContext(session.loopId);
+        const policyMetricsView = mgr.getPolicyMetrics(session.loopId, context);
         // v4.0.3: a live held prompt has no result yet; the last committed
         // receipt is the correct current machine posture then.
-        const lastReceipt = mgr.getLastSubmissionReceiptByLoopId(session.loopId);
+        const lastReceipt = mgr.getLastSubmissionReceiptByLoopId(session.loopId, context);
         const posture = session.roundSnapshot?.result?.evidencePosture ??
             lastReceipt?.verification.evidence_posture ??
             null;
@@ -1366,7 +1368,7 @@ export const TOOL_HANDLERS = {
             sessionId: liveSessionId,
             loopId: session.loopId,
             round: session.currentRound,
-            submissionHandle: mgr.getSubmissionHandle(liveSessionId),
+            submissionHandle: mgr.getSubmissionHandle(liveSessionId, context),
             checkpoints: session.roundSnapshot
                 ? [
                     ...(session.roundSnapshot.beforeCheckpoint
@@ -1377,7 +1379,7 @@ export const TOOL_HANDLERS = {
                 : [],
             beforeCheckpointError: session.roundSnapshot?.beforeCheckpointError ?? null,
             maxRounds: session.maxRounds,
-            status: mgr.getProjectedSessionStatus(session.loopId, session.status),
+            status: mgr.getProjectedSessionStatus(session.loopId, session.status, context),
             evidencePosture: posture,
             // v4.0.4: no committed/held posture is null (unknown), not false.
             machineBackedSuccess: posture?.machineBackedSuccess ?? null,
@@ -1385,17 +1387,17 @@ export const TOOL_HANDLERS = {
                 lastReceipt?.agent_success_claim ?? null,
             agentOutcome: session.roundSnapshot?.result?.agentOutcome ??
                 lastReceipt?.agent_outcome ?? null,
-            machineBackedSuccessTrajectory: mgr.getMachineBackedSuccessTrajectory(session.loopId),
+            machineBackedSuccessTrajectory: mgr.getMachineBackedSuccessTrajectory(session.loopId, context),
             lease: mgr.getLeaseStatus(session.loopId),
             // v3.5: derived ACTIVE Round Contract (display-only — the compile and
             // verification gates derive the same value from the same committed
             // evals via the shared round-contract walker).
-            activeContract: mgr.getActiveContract(liveSessionId),
+            activeContract: mgr.getActiveContract(liveSessionId, context),
             // v3.9.1: current-fact submission guidance for the held round. Same
             // derivation as start/next/resume; read-only and never persisted.
-            submission_guidance: mgr.getSubmissionGuidance(liveSessionId),
+            submission_guidance: mgr.getSubmissionGuidance(liveSessionId, context),
             last_submission: lastReceipt,
-            last_rollback: mgr.replayRollbacks(session.loopId).at(-1) ?? null,
+            last_rollback: mgr.replayRollbacks(session.loopId, context).at(-1) ?? null,
             // v3.8: the ONE capability fact — the static half the compile hashes
             // (what verification is possible) plus the live half rendered from the
             // last baseline. `available` is provider-registry state: reported here
@@ -1427,9 +1429,12 @@ export const TOOL_HANDLERS = {
         const loopId = session.loopId;
         const roundCursor = session.currentRound;
         const roundsCompleted = roundCursor;
-        const machineBackedSuccessTrajectory = mgr.getMachineBackedSuccessTrajectory(loopId);
+        // Pre-control snapshot for the trajectory; the stop itself is the
+        // durable control decision.
+        const preContext = mgr.historyContext(loopId);
+        const machineBackedSuccessTrajectory = mgr.getMachineBackedSuccessTrajectory(loopId, preContext);
         try {
-            mgr.delete(sessionId);
+            mgr.delete(sessionId, preContext);
         }
         catch (error) {
             if (error instanceof GovernanceWriteError) {
@@ -1461,7 +1466,8 @@ export const TOOL_HANDLERS = {
         }
         // v4.0.9: the terminal reason is now a committed governance fact. Read it
         // back so the stop response and a later resume report the same cause.
-        const summary = mgr.getStoppedLoopSummary(loopId);
+        // v4.1.0: this is the ONE post-control refresh for this request.
+        const summary = mgr.getStoppedLoopSummary(loopId, mgr.historyContext(loopId));
         if (!summary) {
             return {
                 error: "restore_pending",
@@ -1534,7 +1540,8 @@ export const TOOL_HANDLERS = {
         if (sessionId) {
             const session = mgr.get(sessionId);
             if (session) {
-                const page = pageFor(() => mgr.replayPage(sessionId, windowOptions));
+                const context = mgr.historyContext(session.loopId);
+                const page = pageFor(() => mgr.replayPage(sessionId, windowOptions, context));
                 if ("error" in page)
                     return page;
                 return {
@@ -1542,8 +1549,8 @@ export const TOOL_HANDLERS = {
                     loopId: session.loopId,
                     timeline: page.timeline,
                     window: page.window,
-                    rollbacks: mgr.replayRollbacks(session.loopId),
-                    legacyRounds: mgr.replayLegacyRounds(session.loopId),
+                    rollbacks: mgr.replayRollbacks(session.loopId, context),
+                    legacyRounds: mgr.replayLegacyRounds(session.loopId, context),
                 };
             }
             // v3.3.1: session not in memory (restart). Fall through to the vault
@@ -1558,8 +1565,10 @@ export const TOOL_HANDLERS = {
             }
         }
         // Vault-direct replay — the timeline lives in the committed round
-        // documents, not in the session registry.
-        const page = pageFor(() => mgr.replayPageByLoop(loopId, windowOptions));
+        // documents, not in the session registry. ONE snapshot feeds page,
+        // rollbacks and the legacy report.
+        const context = mgr.historyContext(loopId);
+        const page = pageFor(() => mgr.replayPageByLoop(loopId, windowOptions, context));
         if ("error" in page)
             return page;
         if (page.window.totalRounds === 0 && page.timeline.length === 0) {
@@ -1574,8 +1583,8 @@ export const TOOL_HANDLERS = {
             loopId,
             timeline: page.timeline,
             window: page.window,
-            rollbacks: mgr.replayRollbacks(loopId),
-            legacyRounds: mgr.replayLegacyRounds(loopId),
+            rollbacks: mgr.replayRollbacks(loopId, context),
+            legacyRounds: mgr.replayLegacyRounds(loopId, context),
         };
     },
     async loopforge_resume(mgr, input) {

@@ -198,7 +198,9 @@ export class RoundCoordinator {
             : undefined,
         // v4.0.3: the one derivation, computed above. Passing it removes the
         // gate's private contract/item/claim derivation.
-        roundFacts, maxRounds);
+        roundFacts, maxRounds,
+        // v4.1.0: share the commit window's decoded branch rounds.
+        historyWindow(history, currentRound));
         const verificationFlags = verifyResult.flags;
         const gateContradicted = verifyResult.verdict === "contradicted";
         const { activeContract, itemStatuses: activeContractStatuses } = roundFacts;
@@ -253,7 +255,7 @@ export class RoundCoordinator {
         // v3.9.9: what THIS round moved, under the SAME Git workspace selector
         // the committed window uses. Unknown/not_applicable never gains the
         // stall excuse, and no other provider's fact can change this verdict.
-        deriveRoundProgress(evidenceDeltas ?? []));
+        deriveRoundProgress(evidenceDeltas ?? []), historyWindow(history, currentRound));
         if (enforceResult.action === "reject") {
             const newRejections = consecutiveRejections + 1;
             const rejectionPrompt = buildRejectionPrompt(currentRound, task, enforceResult, verificationFlags);

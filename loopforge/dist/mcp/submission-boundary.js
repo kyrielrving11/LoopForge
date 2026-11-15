@@ -31,9 +31,8 @@ import { canonicalContractItemText, deriveCriterionId, isRecord, uniqueNormalize
 import { latestObjective } from "../loop-compiler.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "../constraint-lifecycle.js";
 import { getPolicy } from "../policy.js";
-function referenceFactsFor(store, session) {
+function referenceFactsFor(history, session) {
     try {
-        const history = loadCommittedHistory(store, session.loopId);
         const entries = history.entries;
         const windowRounds = historyWindow(history, session.currentRound);
         const subGoals = deriveSubGoals({
@@ -52,7 +51,7 @@ function referenceFactsFor(store, session) {
                 created_at_round: 1,
                 loop_id: session.loopId,
             }
-            : latestObjective(session.loopId, { results: entries });
+            : latestObjective(session.loopId, { results: entries }, history);
         const criteriaTexts = objective?.success_criteria ?? null;
         const criteria = criteriaTexts === null
             ? null
@@ -124,9 +123,12 @@ export function knownSubGoalsFor(session, emerged, knownSubGoals) {
 }
 /** The ACTIVE Round Contract governing a session's next round — ONE
  *  derivation, shared by the session's public view and the boundary. */
-export function activeContractOf(store, session) {
-    const history = loadCommittedHistory(store, session.loopId);
+export function activeContractFrom(history, session) {
     return deriveActiveRoundContract(historyWindow(history, session.currentRound));
+}
+/** Compatibility wrapper for callers without a request context: ONE read. */
+export function activeContractOf(store, session) {
+    return activeContractFrom(loadCommittedHistory(store, session.loopId), session);
 }
 /** Map a strict boundary error onto the same diagnostic vocabulary, without
  *  persisting it. Strict failures are returned only for that attempt. */
@@ -167,7 +169,10 @@ function contractRefusalDetail(errors) {
  *  shape checks still strict — when it cannot be observed. An unobserved
  *  session is different from a session with no active contract: the latter is
  *  an observed EMPTY space and an item claim in it is false. */
-export function validateSubmission(store, session, submission) {
+export function validateSubmission(store, session, submission,
+/** v4.1.0: the request's ONE history snapshot. When absent, this boundary
+ *  loads exactly once (library/test callers). */
+history) {
     if (!isRecord(submission)) {
         return {
             ok: false,
@@ -222,7 +227,12 @@ export function validateSubmission(store, session, submission) {
             },
         };
     }
-    const facts = session ? referenceFactsFor(store, session) : null;
+    const referenceHistory = session
+        ? history ?? loadCommittedHistory(store, session.loopId)
+        : undefined;
+    const facts = session && referenceHistory
+        ? referenceFactsFor(referenceHistory, session)
+        : null;
     const known = session ? knownSubGoalsFor(session, emerged, facts?.subGoals ?? null) : null;
     const updates = parseSubGoalUpdates(submission.subgoal_updates);
     if (updates.length > 0 && known) {
@@ -267,7 +277,7 @@ export function validateSubmission(store, session, submission) {
             },
         };
     }
-    const contractErrors = contractShapeErrors(store, session, submission, facts?.criteria ?? null);
+    const contractErrors = contractShapeErrors(session, submission, facts?.criteria ?? null, referenceHistory);
     if (contractErrors.length > 0) {
         return {
             ok: false,
@@ -329,8 +339,8 @@ function resolveSubmissionRetractions(facts, submission) {
         })),
     };
 }
-function contractShapeErrors(store, session, submission, criteria) {
-    const active = session ? activeContractOf(store, session) : null;
+function contractShapeErrors(session, submission, criteria, history) {
+    const active = session && history ? activeContractFrom(history, session) : null;
     const shapeErrors = validateContractShape(submission, {
         activeItemIds: session
             ? new Set((active?.items ?? []).map((item) => item.id))

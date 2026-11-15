@@ -12,7 +12,7 @@
  */
 
 import type { VaultEntry } from "./loop-store.js";
-import { readOnlyRounds } from "./committed-round.js";
+import { readOnlyRounds, type CommittedRoundView } from "./committed-round.js";
 import type { ActiveContractView } from "./round-contract.js";
 import type { ContractItemStatusView } from "./contract-items.js";
 import type { CriterionMachineFact } from "./round-facts.js";
@@ -131,8 +131,10 @@ export function resolveRoundFiles(
   vaultEntries: VaultEntry[],
   loopId: string,
   round: number,
+  /** v4.1.0: an already-decoded branch view; avoids a second decode pass. */
+  rounds?: ReadonlyArray<CommittedRoundView>,
 ): string[] | null {
-  const committed = readOnlyRounds(vaultEntries)
+  const committed = (rounds ?? readOnlyRounds(vaultEntries))
     .find((view) => view.loopId === loopId && view.round === round);
   if (!committed) return null;
   const git = gitRoundFacts(committed.observationDelta);

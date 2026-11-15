@@ -422,6 +422,11 @@ describe("v4.0.3 — metrics separate claims from machine facts", () => {
     const loopId = "metrics-git";
     const entry = committedFeedbackRound(1, {
       loopId,
+      // v4.1.0: the persisted posture is the metrics source; the fixture
+      // carries the observed count the coordinator would persist.
+      evidencePosture: fixtureEvidencePosture(1, {
+        workspace: { status: "observed", changedPathCount: 2 },
+      }),
       beforeEvidence: [
         gitObservation("git", "aaa", [], {}, "before"),
         gitObservation("git-aux", "aaa", [], {}, "before"),

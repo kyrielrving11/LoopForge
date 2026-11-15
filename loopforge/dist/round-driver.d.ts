@@ -89,6 +89,9 @@ export declare class RoundDriver {
         restore?: RoundTransactionSnapshot["restore"];
         /** v4.1.0: cancellation + workspace mutex for the evidence phase. */
         operation?: OperationHooks;
+        /** v4.1.0: the request's committed-history snapshot; avoids a second
+         *  full Vault read inside the compiler. */
+        history?: CommittedHistory;
     }): Promise<PreparedRound>;
     private compile;
     /** Compile a fresh prompt for a zero-commit enforcement retry. The logical
@@ -100,6 +103,7 @@ export declare class RoundDriver {
     prepareRetry(request: LoopCompileRequest, rejected: RoundTransactionSnapshot, rejectionNotice: string, consecutiveRejections: number, opts?: {
         invocationRecovery?: boolean;
         operation?: OperationHooks;
+        history?: CommittedHistory;
     }): Promise<PreparedRound>;
     /** v4.0.5: recompile the HELD retry prompt for the SAME logical round and
      * attempt. This is not a new attempt, a recovery or a round advance: it
@@ -110,7 +114,7 @@ export declare class RoundDriver {
      * already `invocation_recovery`, the flag is re-applied even when this call
      * carries only a new instruction, so a cold-context prompt can never fall
      * back to `same_round_retry`. */
-    recompileHeld(request: LoopCompileRequest, held: RoundTransactionSnapshot, operation?: OperationHooks): Promise<PreparedRound>;
+    recompileHeld(request: LoopCompileRequest, held: RoundTransactionSnapshot, operation?: OperationHooks, history?: CommittedHistory): Promise<PreparedRound>;
     private finishPrepare;
     /** The ONE coordinator construction for a write. The engine is not a write
      *  dependency. */

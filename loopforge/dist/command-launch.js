@@ -1,12 +1,10 @@
-/** Static, execution-free command launch diagnosis for `loopforge doctor`.
+/** Shell-free command launch resolution shared by runtime and `loopforge doctor`.
  *
- *  The runtime spawns evidence commands with `shell: false`. On Windows a
- *  bare `npm` resolves to `npm.cmd`, which `spawn` cannot launch without a
- *  shell (ENOENT/EINVAL). Doctor reports that fact up front; it never executes
- *  the command and never changes the runtime launch path.
+ *  Windows npm/npx batch shims resolve to their Node CLI entry points. Other
+ *  batch shims remain unsupported because executing them requires a shell.
  */
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { delimiter, extname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 function isBatchShim(path, platform) {
     if (platform !== "win32")
         return false;
@@ -24,6 +22,41 @@ function canExecute(path, platform) {
         return false;
     }
 }
+function resolveBatchShim(path) {
+    const shim = path.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+    const cliName = shim === "npm.cmd" ? "npm-cli.js"
+        : shim === "npx.cmd" ? "npx-cli.js"
+            : null;
+    if (!cliName) {
+        return {
+            resolvedPath: path,
+            launchable: false,
+            reason: "windows_batch_requires_shell",
+        };
+    }
+    let directory = dirname(path);
+    for (let depth = 0; depth < 4; depth++) {
+        const cli = resolve(directory, "node_modules", "npm", "bin", cliName);
+        if (existsSync(cli) && statSync(cli).isFile()) {
+            return {
+                resolvedPath: path,
+                launchable: true,
+                reason: null,
+                runtimeExecutable: process.execPath,
+                runtimeArgsPrefix: [cli],
+            };
+        }
+        const parent = dirname(directory);
+        if (parent === directory)
+            break;
+        directory = parent;
+    }
+    return {
+        resolvedPath: path,
+        launchable: false,
+        reason: "windows_batch_requires_shell",
+    };
+}
 /** Resolve an executable exactly as the operator would understand it, without
  *  running it. Relative paths resolve from `cwd`; bare names use PATH and, on
  *  Windows, PATHEXT. */
@@ -39,11 +72,7 @@ export function resolveCommandLaunch(executable, input) {
             return { resolvedPath: null, launchable: false, reason: "not_found" };
         }
         if (isBatchShim(resolvedPath, input.platform)) {
-            return {
-                resolvedPath,
-                launchable: false,
-                reason: "windows_batch_requires_shell",
-            };
+            return resolveBatchShim(resolvedPath);
         }
         if (!canExecute(resolvedPath, input.platform)) {
             return { resolvedPath, launchable: false, reason: "not_executable" };
@@ -66,11 +95,7 @@ export function resolveCommandLaunch(executable, input) {
             if (!existsSync(resolvedPath) || !statSync(resolvedPath).isFile())
                 continue;
             if (isBatchShim(resolvedPath, input.platform)) {
-                return {
-                    resolvedPath,
-                    launchable: false,
-                    reason: "windows_batch_requires_shell",
-                };
+                return resolveBatchShim(resolvedPath);
             }
             if (!canExecute(resolvedPath, input.platform)) {
                 return { resolvedPath, launchable: false, reason: "not_executable" };

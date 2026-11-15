@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { buildAudit } from "../audit.js";
+import { buildCancelledEvent } from "../governance-events.js";
 import { FileLoopStore } from "../loop-store.js";
 import type { VaultEntry } from "../loop-store.js";
 import { deriveContractItemIds } from "../token-utils.js";
@@ -180,6 +181,40 @@ describe("buildAudit", () => {
     assert.equal(audit.verdict, "passed");
     assert.equal(audit.provenanceAvailable, false);
     assert.equal(audit.sequenceComplete, true);
+  });
+
+  it("v4.0.9: governance-only history is never a passing audit", () => {
+    const cancelled = buildCancelledEvent({
+      loopId: "audit-loop",
+      branchId: "loop:audit-loop:branch:root",
+      round: 1,
+      attempt: 1,
+      transactionId: null,
+      sessionId: "audit-session",
+    });
+    const terminal: VaultEntry = {
+      task_id: `loop:audit-loop:governance:${cancelled.eventId}`,
+      task_type: "governance_event",
+      loop_id: "audit-loop",
+      governance_event: cancelled,
+    };
+    assert.equal(
+      buildAudit("audit-loop", historyOf([terminal])).verdict,
+      "incomplete",
+      "a cancelled loop with no committed round is not a pass",
+    );
+
+    const unavailable: VaultEntry = {
+      task_id: "loop:audit-loop:governance:unavailable:evt-x.json",
+      task_type: "governance_event",
+      loop_id: "audit-loop",
+      governance_unavailable: { eventId: "evt-x", schemaVersion: 99 },
+    };
+    assert.equal(
+      buildAudit("audit-loop", historyOf([unavailable])).verdict,
+      "incomplete",
+      "an unreadable governance document is not a pass",
+    );
   });
 
   it("aggregates rounds with outcomes and checks from committed snapshots", () => {

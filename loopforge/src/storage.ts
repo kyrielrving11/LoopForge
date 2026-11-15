@@ -88,14 +88,14 @@ export interface RoundCommitStore {
     loopId: string,
     round: number,
     envelope: RoundTransactionEnvelope,
-    lease?: LeaseToken,
+    lease: LeaseToken,
   ): VaultEntry;
   appendRollbackDirective(
     loopId: string,
     round: number,
     transactionId: string,
     envelope: RoundTransactionEnvelope,
-    lease?: LeaseToken,
+    lease: LeaseToken,
   ): VaultEntry;
 }
 
@@ -331,8 +331,9 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     loopId: string,
     round: number,
     envelope: RoundTransactionEnvelope,
-    lease?: LeaseToken,
+    lease: LeaseToken,
   ): VaultEntry {
+    if (!lease) throw new SessionLeaseConflictError(loopId);
     const entry: VaultEntry = {
       id: randomUUID(),
       task_id: `loop:${loopId}:r${round}:feedback`,
@@ -347,7 +348,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     };
     const issue = transactionIdentityIssue(entry, { loopId, round });
     if (issue) throw new Error(`Refusing invalid feedback transaction: ${issue}`);
-    this.store.appendEntry(entry, lease ? { fence: lease } : {});
+    this.store.appendEntry(entry, { fence: lease });
     return entry;
   }
 
@@ -356,8 +357,9 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     round: number,
     transactionId: string,
     envelope: RoundTransactionEnvelope,
-    lease?: LeaseToken,
+    lease: LeaseToken,
   ): VaultEntry {
+    if (!lease) throw new SessionLeaseConflictError(loopId);
     const entry: VaultEntry = {
       id: randomUUID(),
       task_id: `loop:${loopId}:r${round}:rollback:${transactionId}`,
@@ -376,7 +378,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
       transactionId,
     });
     if (issue) throw new Error(`Refusing invalid rollback transaction: ${issue}`);
-    this.store.appendEntry(entry, lease ? { fence: lease } : {});
+    this.store.appendEntry(entry, { fence: lease });
     return entry;
   }
 }

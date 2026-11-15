@@ -19,6 +19,9 @@ import type {
 
 export interface PolicyMetricsSnapshot {
   loopId?: string;
+  /** The durable history window was incomplete and durable counters are partial. */
+  projectionIncomplete: boolean;
+  projectionError: string | null;
   roundAttempts: number;
   committedRounds: number;
   rejectedAttempts: number;
@@ -98,6 +101,8 @@ function zeroObservationCounts(): Record<ObservationStatus, number> {
 function empty(loopId?: string): MutableMetrics {
   return {
     loopId,
+    projectionIncomplete: false,
+    projectionError: null,
     roundAttempts: 0,
     committedRounds: 0,
     rejectedAttempts: 0,
@@ -182,8 +187,9 @@ export class PolicyMetricsCollector {
       for (const flag of result.verificationFlags) {
         increment(metric.verificationFlags, flag.check);
       }
-      if (result.enforcementReason) {
-        increment(metric.enforcementReasons, result.enforcementReason);
+      if (result.action === "reject" || result.action === "terminate") {
+        const reason = result.rejectionCheck ?? result.enforcementReason;
+        if (reason) increment(metric.enforcementReasons, reason);
       }
     }
   }
@@ -278,8 +284,10 @@ export function derivePolicyMetrics(
   history: CommittedHistory,
 ): PolicyMetricsSnapshot {
   const metric = empty(loopId);
+  metric.projectionIncomplete = !history.governance.valid;
+  metric.projectionError = history.governance.invalidReason;
   let rejectedAttempts = 0;
-  for (const event of history.governanceEvents) {
+  for (const event of history.governance.valid ? history.governanceEvents : []) {
     if (event.loopId !== loopId) continue;
     if (event.kind === "enforcement_rejected") {
       rejectedAttempts++;
@@ -313,8 +321,9 @@ export function derivePolicyMetrics(
     for (const flag of round.verificationFlags) {
       increment(metric.verificationFlags, flag.check);
     }
-    if (typeof result.enforcementReason === "string" && result.enforcementReason.length > 0) {
-      increment(metric.enforcementReasons, result.enforcementReason);
+    if ((result.action === "reject" || result.action === "terminate") &&
+        typeof result.rejectionCheck === "string" && result.rejectionCheck.length > 0) {
+      increment(metric.enforcementReasons, result.rejectionCheck);
     }
     if (round.promptArtifact?.level) {
       increment(metric.levels, round.promptArtifact.level);
@@ -372,6 +381,8 @@ export function mergePolicyMetrics(
 ): PolicyMetricsSnapshot {
   const merged: MutableMetrics = {
     loopId: derived.loopId,
+    projectionIncomplete: derived.projectionIncomplete,
+    projectionError: derived.projectionError,
     roundAttempts: derived.roundAttempts,
     committedRounds: derived.committedRounds,
     rejectedAttempts: derived.rejectedAttempts,

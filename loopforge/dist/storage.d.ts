@@ -31,8 +31,8 @@ export interface RoundTransactionEnvelope {
 export interface RoundCommitStore {
     find(loopId: string, round: number): VaultEntry[];
     findRollback(loopId: string, round: number, transactionId: string): VaultEntry | null;
-    appendFeedback(loopId: string, round: number, envelope: RoundTransactionEnvelope, lease?: LeaseToken): VaultEntry;
-    appendRollbackDirective(loopId: string, round: number, transactionId: string, envelope: RoundTransactionEnvelope, lease?: LeaseToken): VaultEntry;
+    appendFeedback(loopId: string, round: number, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
+    appendRollbackDirective(loopId: string, round: number, transactionId: string, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
 }
 export declare class VaultSessionStateStore implements SessionStateStore {
     private readonly store;
@@ -50,7 +50,7 @@ export declare class VaultRoundCommitStore implements RoundCommitStore {
     constructor(store: LoopStore);
     find(loopId: string, round: number): VaultEntry[];
     findRollback(loopId: string, round: number, transactionId: string): VaultEntry | null;
-    appendFeedback(loopId: string, round: number, envelope: RoundTransactionEnvelope, lease?: LeaseToken): VaultEntry;
-    appendRollbackDirective(loopId: string, round: number, transactionId: string, envelope: RoundTransactionEnvelope, lease?: LeaseToken): VaultEntry;
+    appendFeedback(loopId: string, round: number, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
+    appendRollbackDirective(loopId: string, round: number, transactionId: string, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
 }
 //# sourceMappingURL=storage.d.ts.map

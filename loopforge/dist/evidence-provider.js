@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync, } from "node:fs";
 import { spawn } from "node:child_process";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { resolveCommandLaunch } from "./command-launch.js";
 import { GIT_OBSERVATION_SCHEMA_VERSION } from "./protocol.js";
 import { GIT_WORKSPACE_COVERAGE, gitMotionSignal, observedGitHead, } from "./git-motion.js";
 import { containInWorkspace } from "./workspace.js";
@@ -307,6 +308,16 @@ export class EvidenceCollector {
             await Promise.all(group.map(async (index) => {
                 results[index] = await this.captureProvider(this.providers[index], options, phase, timeoutMs);
             }));
+            if (phase === "after" && group === other &&
+                results.some((observation) => observation?.status === "timeout" || observation?.status === "aborted")) {
+                for (const index of git) {
+                    const provider = this.providers[index];
+                    const reason = "after evidence did not settle; Git boundary was skipped";
+                    results[index] = syntheticObservation(provider.name, provider.kind, phase, Date.now(), "aborted", reason);
+                    policyMetrics.recordEvidence(provider.name, "unavailable", 0, options.loopId, "aborted");
+                }
+                break;
+            }
         }
         return results.map((observation, index) => observation ?? syntheticObservation(this.providers[index].name, this.providers[index].kind, phase, Date.now(), "unavailable", "provider reported no observation"));
     }
@@ -367,12 +378,12 @@ export class EvidenceCollector {
         }
     }
 }
-function commandCwd(configured) {
+function commandCwd(configured, workspace) {
     // v3.3.1: delegated to the shared containment check (workspace.ts) — the
     // command execution boundary must use the same double check as every
     // other workspace path, not a private copy. The cwd must additionally be
     // an existing directory (commands spawn inside it).
-    const actual = containInWorkspace(process.cwd(), configured ?? ".");
+    const actual = containInWorkspace(workspace, configured ?? ".");
     if (!statSync(actual).isDirectory()) {
         throw new Error("command cwd resolves outside the workspace");
     }
@@ -458,7 +469,7 @@ export function captureEntrypointTrust(policy, workspace = process.cwd()) {
             continue;
         if (!command.executable)
             continue;
-        const cwd = command.cwd ?? workspace;
+        const cwd = command.cwd ? resolve(workspace, command.cwd) : workspace;
         for (const candidate of entrypointCandidates(command.executable, command.args ?? [])) {
             try {
                 const actual = containInWorkspace(workspace, resolve(cwd, candidate));
@@ -567,16 +578,16 @@ export function deriveInterRoundDrift(input) {
  *  when a package manager is what runs it. Exported for the pure-function
  *  test — spawning a real package manager is not portable (a bare `npm`
  *  cannot be spawned without a shell, and the runtime uses `shell: false`). */
-export function resolveEntrypointFiles(executable, args, cwd) {
+export function resolveEntrypointFiles(executable, args, cwd, workspace = process.cwd()) {
     // v3.3.1: entrypoint containment uses the shared workspace check.
-    const workspace = process.cwd();
+    const workspaceRoot = resolve(workspace);
     const found = [];
     for (const candidate of entrypointCandidates(executable, args)) {
         try {
-            const actual = containInWorkspace(workspace, resolve(cwd, candidate));
+            const actual = containInWorkspace(workspaceRoot, resolve(cwd, candidate));
             if (statSync(actual).isDirectory())
                 continue;
-            const rel = relative(realpathSync(workspace), actual).split(sep).join("/");
+            const rel = relative(realpathSync(workspaceRoot), actual).split(sep).join("/");
             if (!found.includes(rel))
                 found.push(rel);
         }
@@ -635,13 +646,29 @@ export class CommandEvidenceProvider {
             return Promise.resolve(this.observation(phase, "error", null, null, "", "", false, 0, [], "command executable is empty"));
         }
         try {
-            cwd = commandCwd(this.config.cwd);
+            cwd = commandCwd(this.config.cwd, context?.cwd ?? process.cwd());
         }
         catch (error) {
             return Promise.resolve(this.observation(phase, "error", null, null, "", "", false, Date.now() - startedAt, [], String(error)));
         }
         // v3.3: Workspace entrypoint files for tamper detection at the gate.
-        const entrypointFiles = resolveEntrypointFiles(this.config.executable, this.config.args, cwd);
+        const entrypointFiles = resolveEntrypointFiles(this.config.executable, this.config.args, cwd, context?.cwd ?? process.cwd());
+        let executable = this.config.executable;
+        let args = this.config.args;
+        if (process.platform === "win32") {
+            const launch = resolveCommandLaunch(this.config.executable, {
+                cwd,
+                env: process.env,
+                platform: process.platform,
+            });
+            if (!launch.launchable) {
+                const status = launch.reason === "not_found" ? "unavailable" : "error";
+                return Promise.resolve(this.observation(phase, status, null, null, "", "", false, Date.now() - startedAt, entrypointFiles, launch.reason === "not_found" ? "ENOENT" :
+                    launch.reason ?? "command is not launchable"));
+            }
+            executable = launch.runtimeExecutable ?? launch.resolvedPath ?? executable;
+            args = [...(launch.runtimeArgsPrefix ?? []), ...this.config.args];
+        }
         return new Promise((resolveCapture) => {
             // v3.8: the FULL streams are hashed; the retained excerpt is capped.
             const stdoutHash = createHash("sha256");
@@ -666,7 +693,7 @@ export class CommandEvidenceProvider {
                 retained += accepted.length;
                 return current + accepted;
             };
-            const child = spawn(this.config.executable, this.config.args, {
+            const child = spawn(executable, args, {
                 cwd,
                 shell: false,
                 windowsHide: true,

@@ -36,6 +36,11 @@ import {
   type LoopGovernanceDocument,
 } from "./governance-events.js";
 
+const GOVERNANCE_EVENT_FILE = /^evt-[0-9a-f]{24}\.json$/;
+/** `atomicWrite` stages `<document>.tmp.<8hex>` beside its target. A crash
+ *  between write and rename leaves that file behind; it is never a decision. */
+const GOVERNANCE_ATOMIC_TEMP = /^evt-[0-9a-f]{24}\.json\.tmp\.[0-9a-f]{8}$/;
+
 // ── Store lock timing ──────────────────────────────────────────────────────
 //
 // Three DIFFERENT staleness rules, not one constant repeated. They are named
@@ -186,7 +191,7 @@ export interface LoopStore {
    *  events are loop-exclusive. The fence is checked in the same lock. */
   appendGovernanceEvent(
     document: LoopGovernanceDocument,
-    opts?: { fence?: LeaseToken },
+    opts: { fence: LeaseToken },
   ): GovernanceAppendResult;
   readSession(loopId: string): LoopSessionDocument | null;
   writeSession(loopId: string, document: LoopSessionDocument): void;
@@ -624,19 +629,45 @@ export class FileLoopStore implements LoopStore {
     const dir = join(this.loopDir(loopId), "governance");
     if (!existsSync(dir)) return [];
     const entries: VaultEntry[] = [];
-    for (const file of readdirSync(dir)
-      .filter((name) => /^evt-[0-9a-f]{24}\.json$/.test(name))
-      .sort()) {
+    for (const file of readdirSync(dir).sort()) {
+      if (GOVERNANCE_ATOMIC_TEMP.test(file)) continue;
+      if (!GOVERNANCE_EVENT_FILE.test(file)) {
+        entries.push({
+          task_id: `loop:${loopId}:governance:unavailable:${file}`,
+          task_type: "governance_event",
+          loop_id: loopId,
+          governance_unavailable: { eventId: file, schemaVersion: -1 },
+        });
+        continue;
+      }
       const eventId = file.slice(0, -5);
       const raw = this.readJson(join(dir, file));
       if (raw === MISSING_JSON) continue;
-      if (!isRecord(raw) || raw.loopId !== loopId || !isRecord(raw.event)) {
+      if (!isRecord(raw) || raw.loopId !== loopId) {
         throw new StorageCorruptionError(
           "invalid_format",
           `Loop ${loopId}: governance document ${file} has an unexpected shape`,
         );
       }
       const schemaVersion = raw.schemaVersion;
+      if (schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION) {
+        entries.push({
+          task_id: `loop:${loopId}:governance:${eventId}`,
+          task_type: "governance_event",
+          loop_id: loopId,
+          governance_unavailable: {
+            eventId,
+            schemaVersion: typeof schemaVersion === "number" ? schemaVersion : -1,
+          },
+        });
+        continue;
+      }
+      if (!isRecord(raw.event)) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file} has an unexpected shape`,
+        );
+      }
       const decoded = decodeGovernanceEntry({
         task_id: `loop:${loopId}:governance:${eventId}`,
         task_type: "governance_event",
@@ -690,38 +721,44 @@ export class FileLoopStore implements LoopStore {
 
   appendEntry(entry: VaultEntry, opts: { fence?: LeaseToken } = {}): void {
     this.withLock(() => {
-      if (opts.fence) this.assertEntryFence(entry, opts.fence);
+      this.assertEntryFenceIfOwned(entry, opts.fence);
       this.writeEntry(entry);
     });
   }
 
   appendEntries(entries: VaultEntry[], opts: { fence?: LeaseToken } = {}): number {
     return this.withLock(() => {
-      if (opts.fence) {
-        for (const entry of entries) this.assertEntryFence(entry, opts.fence);
-      }
+      for (const entry of entries) this.assertEntryFenceIfOwned(entry, opts.fence);
       for (const entry of entries) this.writeEntry(entry);
       return entries.length;
     });
   }
 
-  /** The one entry-level fence check. Caller already holds the store lock. */
-  private assertEntryFence(entry: VaultEntry, fence: LeaseToken): void {
+  /** Active loops require every flat append to carry the current fence. The
+   *  initial session and offline history seeding have no lease to compare. */
+  private assertEntryFenceIfOwned(
+    entry: VaultEntry,
+    fence: LeaseToken | undefined,
+  ): void {
     const loopId = loopIdFromEntry(entry);
-    if (!loopId) throw new Error("LoopStore only accepts loop-scoped entries");
-    assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, fence);
+    if (!loopId) {
+      if (fence) throw new Error("fenced entry has no loop identity");
+      return;
+    }
+    const session = this.readSession(loopId);
+    if (fence || session) {
+      assertLeaseFence(loopId, session?.entry.loop_lineage, fence);
+    }
   }
 
   appendGovernanceEvent(
     document: LoopGovernanceDocument,
-    opts: { fence?: LeaseToken } = {},
+    opts: { fence: LeaseToken },
   ): GovernanceAppendResult {
     return this.withLock(() => {
       const loopId = document.loopId;
       validateLoopId(loopId);
-      if (opts.fence) {
-        assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
-      }
+      assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts?.fence);
       if (document.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION ||
           document.event.loopId !== loopId ||
           document.event.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION) {
@@ -777,15 +814,28 @@ export class FileLoopStore implements LoopStore {
     const dir = join(this.loopDir(loopId), "governance");
     if (!existsSync(dir)) return [];
     const events: GovernanceEvent[] = [];
-    for (const file of readdirSync(dir)
-      .filter((name) => /^evt-[0-9a-f]{24}\.json$/.test(name))
-      .sort()) {
+    for (const file of readdirSync(dir).sort()) {
+      if (GOVERNANCE_ATOMIC_TEMP.test(file)) continue;
+      if (!GOVERNANCE_EVENT_FILE.test(file)) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: unexpected governance entry ${file}`,
+        );
+      }
       const raw = this.readJson(join(dir, file));
       if (raw === MISSING_JSON) continue;
-      if (!isRecord(raw) || !isRecord(raw.event) || raw.loopId !== loopId) {
+      if (!isRecord(raw) || !isRecord(raw.event) || raw.loopId !== loopId ||
+          raw.event.loopId !== loopId) {
         throw new StorageCorruptionError(
           "invalid_format",
           `Loop ${loopId}: governance document ${file} has an unexpected shape`,
+        );
+      }
+      if (raw.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION) {
+        throw new StorageCorruptionError(
+          "invalid_format",
+          `Loop ${loopId}: governance document ${file} has unsupported schema ` +
+          `${String(raw.schemaVersion)}`,
         );
       }
       const decoded = decodeGovernanceEntry({

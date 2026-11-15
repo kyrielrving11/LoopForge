@@ -17,11 +17,13 @@ export class LeaseFenceError extends Error {
   readonly code = "lease_conflict" as const;
   constructor(
     readonly loopId: string,
-    readonly expected: LeaseToken,
+    readonly expected: LeaseToken | null,
     readonly actual: LeaseToken | null,
   ) {
     super(
-      `Loop "${loopId}" is fenced: expected lease ${expected.ownerId}#${expected.leaseEpoch}, ` +
+      `Loop "${loopId}" is fenced: expected lease ${expected
+        ? `${expected.ownerId}#${expected.leaseEpoch}`
+        : "a supplied owner token"}, ` +
       `found ${actual ? `${actual.ownerId}#${actual.leaseEpoch}` : "no session"}.`,
     );
     this.name = "LeaseFenceError";
@@ -49,12 +51,12 @@ export function leaseTokenOf(
 export function assertLeaseFence(
   loopId: string,
   lineage: unknown,
-  token: LeaseToken,
+  token: LeaseToken | null | undefined,
 ): void {
   const actual = leaseTokenOf(lineage);
-  if (!actual ||
+  if (!token || !actual ||
       actual.ownerId !== token.ownerId ||
       actual.leaseEpoch !== token.leaseEpoch) {
-    throw new LeaseFenceError(loopId, token, actual);
+    throw new LeaseFenceError(loopId, token ?? null, actual);
   }
 }

@@ -195,7 +195,10 @@ describe("RoundTransactionCoordinator", () => {
     const adapter = new VaultRoundCommitStore(store);
 
     assert.throws(
-      () => adapter.appendRollbackDirective("identity-target", 2, "tx-other", envelope),
+      () => adapter.appendRollbackDirective(
+        "identity-target", 2, "tx-other", envelope,
+        { ownerId: "test-owner", leaseEpoch: 1 },
+      ),
       /Refusing invalid rollback transaction/,
     );
     assert.equal(store.rounds.size, 0);
@@ -220,6 +223,7 @@ describe("RoundTransactionCoordinator", () => {
       selfEval: rejectedEvaluation(),
       consecutiveRejections: 0,
       actualEvidence: [],
+      lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
 
     assert.equal(rejected.result.action, "reject");
@@ -237,6 +241,7 @@ describe("RoundTransactionCoordinator", () => {
       selfEval: continuingEvaluation(),
       consecutiveRejections: 1,
       actualEvidence: [],
+      lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
     assert.equal(committed.result.action, "continue");
     assert.equal(committed.snapshot.phase, "committed");
@@ -250,6 +255,7 @@ describe("RoundTransactionCoordinator", () => {
       selfEval: rejectedEvaluation(),
       consecutiveRejections: 1,
       actualEvidence: [],
+      lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.result.action, "continue");
@@ -358,7 +364,7 @@ describe("backtrack commit replay", () => {
       round_id: committed.roundId,
       snapshot: committed,
       result: committed.result!,
-    });
+    }, { ownerId: "transaction-test", leaseEpoch: 0 });
 
     // 2. Recover via new coordinator (simulating crash restart)
     const recovered = coordinator.recover(before);
@@ -455,6 +461,7 @@ describe("backtrack commit replay", () => {
       selfEval: continuingEvaluation(),
       consecutiveRejections: 0,
       actualEvidence: [],
+      lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
     assert.equal(committed.result.action, "continue");
     assert.equal(committed.replayed, false);

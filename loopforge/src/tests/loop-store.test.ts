@@ -11,11 +11,15 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { FileLoopStore, StorageCorruptionError } from "../loop-store.js";
+import { buildCancelledEvent } from "../governance-events.js";
+import { buildCommittedHistory } from "../history.js";
+import { VaultSessionStateStore } from "../storage.js";
 import { prepareRoundTransaction } from "../round-transaction.js";
 import { committedFeedbackRound } from "./_helpers.js";
 import type { PromptArtifact } from "../protocol.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import type { VaultEntry } from "../loop-store.js";
+import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 
 function temporaryDirectory(): string {
   return mkdtempSync(join(tmpdir(), "loopforge-store-"));
@@ -91,11 +95,17 @@ describe("FileLoopStore", () => {
           "success", "output_summary", "constraint_violations", "should_continue",
         ],
       };
+      const lease = { ownerId: `${process.pid}:typed-store-test`, leaseEpoch: 0 };
       store.appendEntry(entry(
         loopId,
         `loop:${loopId}:session`,
         "session_state",
-        { status: "running" },
+        {
+          status: "running",
+          lease_owner: lease.ownerId,
+          lease_epoch: lease.leaseEpoch,
+          lease_expires_at: Date.now() + 30_000,
+        },
       ));
       store.appendEntry({
         ...entry(
@@ -118,7 +128,7 @@ describe("FileLoopStore", () => {
           },
         ),
         outcome: "success",
-      });
+      }, { fence: lease });
 
       assert.equal(store.readSession(loopId)?.entry.task_type, "session_state");
       const round = store.readRound(loopId, 1);
@@ -320,6 +330,120 @@ describe("FileLoopStore", () => {
       );
       assert.equal(store.readRound("identity-target", 1), null,
         "an invalid transaction must not create a round document");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports an unsupported governance document version as unavailable", () => {
+    const dir = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(dir);
+      const loopId = "governance-version-boundary";
+      const ownerId = `${process.pid}:governance-test`;
+      const sessionStore = new VaultSessionStateStore(store);
+      sessionStore.save({
+        task_id: `loop:${loopId}:session`,
+        task_type: "session_state",
+        loop_id: loopId,
+        loop_lineage: { status: "running", current_round: 1 },
+      }, {
+        expectedLease: { ownerId, leaseEpoch: 0 },
+        expectAbsent: true,
+      });
+      const event = buildCancelledEvent({
+        loopId,
+        branchId: `loop:${loopId}:branch:root`,
+        round: 1,
+        attempt: 1,
+        transactionId: null,
+        sessionId: "schema-test",
+      });
+      store.appendGovernanceEvent({
+        schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+        loopId,
+        event,
+      }, { fence: { ownerId, leaseEpoch: 0 } });
+
+      const governancePath = allFiles(dir).find((path) =>
+        path.includes("governance") && path.endsWith(".json"));
+      assert.ok(governancePath);
+      writeFileSync(governancePath!, JSON.stringify({
+        schemaVersion: 99,
+        loopId,
+        futureEventShape: { decision: "cancelled" },
+      }), "utf8");
+
+      const entries = store.listEntries(loopId);
+      const unavailable = entries.find((entry) => entry.task_type === "governance_event");
+      assert.equal((unavailable?.governance_unavailable as { schemaVersion: number }).schemaVersion, 99);
+      const history = buildCommittedHistory(entries);
+      assert.equal(history.governance.valid, false);
+      assert.match(history.governance.invalidReason ?? "", /unsupported/);
+      assert.throws(
+        () => store.appendGovernanceEvent({
+          schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+          loopId,
+          event: buildCancelledEvent({
+            loopId,
+            branchId: `loop:${loopId}:branch:root`,
+            round: 1,
+            attempt: 1,
+            transactionId: null,
+            sessionId: "schema-test-2",
+          }),
+        }, { fence: { ownerId, leaseEpoch: 0 } }),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores atomic-write temp files left in the governance directory", () => {
+    const dir = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(dir);
+      const loopId = "governance-atomic-temp";
+      const ownerId = `${process.pid}:governance-temp`;
+      new VaultSessionStateStore(store).save({
+        task_id: `loop:${loopId}:session`,
+        task_type: "session_state",
+        loop_id: loopId,
+        loop_lineage: { status: "running", current_round: 1 },
+      }, {
+        expectedLease: { ownerId, leaseEpoch: 0 },
+        expectAbsent: true,
+      });
+      const document = {
+        schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+        loopId,
+        event: buildCancelledEvent({
+          loopId,
+          branchId: `loop:${loopId}:branch:root`,
+          round: 1,
+          attempt: 1,
+          transactionId: null,
+          sessionId: "temp-file-test",
+        }),
+      };
+      assert.equal(
+        store.appendGovernanceEvent(document, { fence: { ownerId, leaseEpoch: 0 } }).status,
+        "appended",
+      );
+
+      const governancePath = allFiles(dir).find((path) =>
+        path.includes("governance") && path.endsWith(".json"));
+      assert.ok(governancePath);
+      // A crash between atomicWrite's write and rename leaves this file behind.
+      writeFileSync(`${governancePath}.tmp.1234abcd`, "{\"half\":", "utf8");
+
+      const history = buildCommittedHistory(store.listEntries(loopId));
+      assert.equal(history.governance.valid, true);
+      assert.equal(
+        store.appendGovernanceEvent(document, { fence: { ownerId, leaseEpoch: 0 } }).status,
+        "existing",
+        "the writer must not trip over its own atomic temp file",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

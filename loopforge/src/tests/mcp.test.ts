@@ -1,11 +1,15 @@
 /** Tests for MCP server — session lifecycle and tool handlers.
  *
  * Process-inline: handlers are called directly (no stdio).
- * Uses MemoryLoopStore from _helpers.ts — no disk I/O.
+ * Uses MemoryLoopStore from _helpers.ts; the gate fence regression uses a
+ * real FileLoopStore so the production write path is exercised.
  */
 
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   MemoryLoopStore,
   installTestCommandProvider,
@@ -15,7 +19,7 @@ import {
 import { advanceWithHeld } from "./_helpers.js";
 import { toolNext } from "./_helpers.js";
 import { deriveCriterionId } from "../token-utils.js";
-import { queryLoopEntries } from "../loop-store.js";
+import { FileLoopStore, queryLoopEntries } from "../loop-store.js";
 import type { LoopSessionDocument } from "../loop-store.js";
 import type { LoopTerminalEvent } from "../protocol.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
@@ -258,6 +262,100 @@ describe("MCP — durable gate resolution", async () => {
     mgr.close();
     resetPolicy();
   });
+
+  it("resolves an in-process structured gate against a fenced file store", async () => {
+    resetPolicy();
+    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
+    installTestCommandProvider();
+    const dir = mkdtempSync(join(tmpdir(), "loopforge-gate-fence-"));
+    const store = new FileLoopStore(dir);
+    const mgr = new SessionManager(store);
+    try {
+      const started = await TOOL_HANDLERS.loopforge_start(mgr, {
+        task: "Ship the release",
+      });
+      const checked = await TOOL_HANDLERS.loopforge_gate_check(mgr, {
+        submissionHandle: started.submissionHandle,
+        action: {
+          description: "Publish the release",
+          scope: ["release"],
+          effects: ["publish"],
+          reversibility: "unknown",
+          authorization: "user_required",
+        },
+      });
+      assert.equal(checked.error, undefined);
+      const gateId = String(checked.gateId);
+
+      const resolved = await TOOL_HANDLERS.loopforge_gate_resolve(mgr, {
+        sessionId: started.sessionId,
+        gateId,
+        approved: true,
+        note: "operator approved",
+      });
+      assert.equal(resolved.error, undefined, JSON.stringify(resolved));
+      assert.ok(store.listEntries(String(started.loopId)).some((entry) =>
+        entry.task_type === "gate_decision" && entry.gate_id === gateId &&
+        entry.approved === true));
+    } finally {
+      mgr.close();
+      rmSync(dir, { recursive: true, force: true });
+      resetPolicy();
+    }
+  });
+});
+
+describe("v4.0.9 — invalid governance projections", async () => {
+  it("keeps session identity and never aborts the loop listing", async () => {
+    resetPolicy();
+    installTestCommandProvider();
+    const dir = mkdtempSync(join(tmpdir(), "loopforge-gov-invalid-"));
+    const store = new FileLoopStore(dir);
+    const mgr = new SessionManager(store);
+    try {
+      const first = await TOOL_HANDLERS.loopforge_start(mgr, { task: "First loop" });
+      const second = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Second loop" });
+      const firstLoopId = String(first.loopId);
+      const secondLoopId = String(second.loopId);
+
+      // An unsupported schema becomes an explicit unavailable entry, so the
+      // projection is invalid without the store reader throwing.
+      const firstGovernanceDir = join(store.loopDir(firstLoopId), "governance");
+      mkdirSync(firstGovernanceDir, { recursive: true });
+      writeFileSync(join(firstGovernanceDir, `evt-${"0".repeat(24)}.json`), JSON.stringify({
+        schemaVersion: 99,
+        loopId: firstLoopId,
+        event: {},
+      }), "utf8");
+
+      // A malformed current-schema document makes the store reader throw.
+      const secondGovernanceDir = join(store.loopDir(secondLoopId), "governance");
+      mkdirSync(secondGovernanceDir, { recursive: true });
+      writeFileSync(join(secondGovernanceDir, `evt-${"1".repeat(24)}.json`), JSON.stringify({
+        schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+        loopId: secondLoopId,
+        event: { kind: "cancelled", loopId: secondLoopId },
+      }), "utf8");
+
+      const next = await toolNext(mgr, {
+        sessionId: first.sessionId,
+        submissionHandle: first.submissionHandle,
+        evaluation: evalParam({ outcome: "partial", shouldContinue: true }),
+      });
+      assert.equal(next.error, "projection_incomplete");
+      assert.equal(next.sessionId, first.sessionId,
+        "a projection failure must still identify the held session");
+
+      const listed = mgr.list();
+      assert.equal(listed.find((entry) => entry.loopId === firstLoopId)?.status, "stalled");
+      assert.equal(listed.find((entry) => entry.loopId === secondLoopId)?.status, "stalled",
+        "one unreadable loop must not abort the listing");
+    } finally {
+      mgr.close();
+      rmSync(dir, { recursive: true, force: true });
+      resetPolicy();
+    }
+  });
 });
 
 describe("v4.0.9 — a committed terminal event is authoritative over a running session", async () => {
@@ -290,7 +388,7 @@ describe("v4.0.9 — a committed terminal event is authoritative over a running 
         transactionId: snapshot?.transactionId ?? null,
         sessionId,
       }),
-    }, session.leaseToken ? { fence: session.leaseToken } : {});
+    }, { fence: session.leaseToken! });
     assert.equal(written.status, "appended");
     return {
       store,
@@ -1599,6 +1697,7 @@ describe("MCP P0 lifecycle regressions", () => {
       selfEval: evaluation,
       consecutiveRejections: 0,
       actualEvidence: session.roundSnapshot?.beforeEvidence ?? [],
+      lease: session.leaseToken!,
     });
     assert.equal(committed.snapshot.phase, "committed");
 

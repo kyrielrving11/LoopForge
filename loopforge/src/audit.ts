@@ -447,6 +447,8 @@ export function buildAudit(
       terminalPosture === "contradicted") {
     verdict = "contradicted";
   } else if (
+    !history.governance.valid ||
+    history.governance.terminal !== null ||
     unresolvedUserGates.length > 0 ||
     contractsSummary.open > 0 ||
     terminalClosure === "superseded" ||

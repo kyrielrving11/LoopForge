@@ -13,14 +13,14 @@ export interface LeaseToken {
 }
 export declare class LeaseFenceError extends Error {
     readonly loopId: string;
-    readonly expected: LeaseToken;
+    readonly expected: LeaseToken | null;
     readonly actual: LeaseToken | null;
     readonly code: "lease_conflict";
-    constructor(loopId: string, expected: LeaseToken, actual: LeaseToken | null);
+    constructor(loopId: string, expected: LeaseToken | null, actual: LeaseToken | null);
 }
 /** Read a lease token from a session lineage. Missing fields are not a token:
  *  an unleased session can never satisfy a fence. */
 export declare function leaseTokenOf(lineage: unknown): LeaseToken | null;
 /** The ONE fence comparison. Callers must already hold the store lock. */
-export declare function assertLeaseFence(loopId: string, lineage: unknown, token: LeaseToken): void;
+export declare function assertLeaseFence(loopId: string, lineage: unknown, token: LeaseToken | null | undefined): void;
 //# sourceMappingURL=lease.d.ts.map

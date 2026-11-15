@@ -1018,6 +1018,7 @@ export class RoundTransactionCoordinator {
                 loopId: snapshot.loopId,
                 recovery,
                 actualEvidence: input.actualEvidence,
+                lease: input.lease,
             });
         }
         const committedSnapshot = {

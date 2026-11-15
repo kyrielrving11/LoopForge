@@ -1357,7 +1357,7 @@ export const TOOL_HANDLERS = {
                 : [],
             beforeCheckpointError: session.roundSnapshot?.beforeCheckpointError ?? null,
             maxRounds: session.maxRounds,
-            status: session.status,
+            status: mgr.getProjectedSessionStatus(session.loopId, session.status),
             evidencePosture: posture,
             // v4.0.4: no committed/held posture is null (unknown), not false.
             machineBackedSuccess: posture?.machineBackedSuccess ?? null,

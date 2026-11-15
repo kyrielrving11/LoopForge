@@ -271,7 +271,9 @@ export function buildAudit(loopId, history, store) {
         terminalPosture === "contradicted") {
         verdict = "contradicted";
     }
-    else if (unresolvedUserGates.length > 0 ||
+    else if (!history.governance.valid ||
+        history.governance.terminal !== null ||
+        unresolvedUserGates.length > 0 ||
         contractsSummary.open > 0 ||
         terminalClosure === "superseded" ||
         terminalClosure === "blocked" ||

@@ -1,15 +1,15 @@
-/** Static, execution-free command launch diagnosis for `loopforge doctor`.
+/** Shell-free command launch resolution shared by runtime and `loopforge doctor`.
  *
- *  The runtime spawns evidence commands with `shell: false`. On Windows a
- *  bare `npm` resolves to `npm.cmd`, which `spawn` cannot launch without a
- *  shell (ENOENT/EINVAL). Doctor reports that fact up front; it never executes
- *  the command and never changes the runtime launch path.
+ *  Windows npm/npx batch shims resolve to their Node CLI entry points. Other
+ *  batch shims remain unsupported because executing them requires a shell.
  */
 export type CommandLaunchReason = "not_found" | "windows_batch_requires_shell" | "not_executable" | null;
 export interface CommandLaunchResolution {
     resolvedPath: string | null;
     launchable: boolean;
     reason: CommandLaunchReason;
+    runtimeExecutable?: string;
+    runtimeArgsPrefix?: string[];
 }
 export interface CommandLaunchInput {
     cwd: string;

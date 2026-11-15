@@ -13,7 +13,9 @@ export class LeaseFenceError extends Error {
     actual;
     code = "lease_conflict";
     constructor(loopId, expected, actual) {
-        super(`Loop "${loopId}" is fenced: expected lease ${expected.ownerId}#${expected.leaseEpoch}, ` +
+        super(`Loop "${loopId}" is fenced: expected lease ${expected
+            ? `${expected.ownerId}#${expected.leaseEpoch}`
+            : "a supplied owner token"}, ` +
             `found ${actual ? `${actual.ownerId}#${actual.leaseEpoch}` : "no session"}.`);
         this.loopId = loopId;
         this.expected = expected;
@@ -40,10 +42,10 @@ export function leaseTokenOf(lineage) {
 /** The ONE fence comparison. Callers must already hold the store lock. */
 export function assertLeaseFence(loopId, lineage, token) {
     const actual = leaseTokenOf(lineage);
-    if (!actual ||
+    if (!token || !actual ||
         actual.ownerId !== token.ownerId ||
         actual.leaseEpoch !== token.leaseEpoch) {
-        throw new LeaseFenceError(loopId, token, actual);
+        throw new LeaseFenceError(loopId, token ?? null, actual);
     }
 }
 //# sourceMappingURL=lease.js.map

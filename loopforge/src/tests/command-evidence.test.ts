@@ -119,6 +119,32 @@ describe("CommandEvidenceProvider", () => {
     );
   });
 
+  it("uses the evidence workspace override for command cwd and entrypoints", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "loopforge-command-cwd-"));
+    const nested = join(root, "package");
+    mkdirSync(nested);
+    writeFileSync(join(nested, "package.json"), "{}");
+    try {
+      const snapshot = await new CommandEvidenceProvider(config({
+        cwd: "package",
+        args: ["-e", "process.stdout.write(process.cwd())", "package.json"],
+      })).capture({
+        signal: new AbortController().signal,
+        timeoutMs: 5000,
+        phase: "after",
+        cwd: root,
+      });
+      assert.equal(snapshot?.status, "passed");
+      assert.equal(snapshot?.data.stdoutExcerpt, nested);
+      assert.deepEqual(snapshot?.data.entrypointFiles, ["package/package.json"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("v3.8.1: a direct executable resolves no entrypoint it does not name", async () => {
     // v3.3 added `package.json` to EVERY command's entrypoint set, so a round
     // that touched it was reported as "the verification entrypoint changed"

@@ -164,4 +164,26 @@ describe("evidence phase ordering", () => {
     assert.equal(after[0]!.providerId, "git-fake");
     assert.equal(after[1]!.status, "error");
   });
+
+  it("skips after Git when a timed-out provider can still mutate the workspace", async () => {
+    const log: string[] = [];
+    const late = provider("late-command", "command", async (phase) => {
+      await new Promise((resolve) => setTimeout(resolve, 35));
+      log.push(`late:${phase}`);
+      return observation("late-command", "command", phase);
+    });
+    const git = provider("git-fake", "git", (phase) => {
+      log.push(`git:${phase}`);
+      return observation("git-fake", "git", phase);
+    });
+    const after = await new EvidenceCollector([git, late]).collectAsync({
+      phase: "after",
+      timeoutMs: 5,
+    });
+    assert.equal(after[0]!.status, "aborted");
+    assert.equal(after[1]!.status, "timeout");
+    assert.deepEqual(log, [], "Git does not sample while timed-out work may continue");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(log, ["late:after"]);
+  });
 });

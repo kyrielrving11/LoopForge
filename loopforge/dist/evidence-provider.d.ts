@@ -196,7 +196,7 @@ export declare function deriveInterRoundDrift(input: {
  *  when a package manager is what runs it. Exported for the pure-function
  *  test — spawning a real package manager is not portable (a bare `npm`
  *  cannot be spawned without a shell, and the runtime uses `shell: false`). */
-export declare function resolveEntrypointFiles(executable: string, args: string[], cwd: string): string[];
+export declare function resolveEntrypointFiles(executable: string, args: string[], cwd: string, workspace?: string): string[];
 /** Explicit, shell-free verification command. Disabled unless configured. */
 export declare class CommandEvidenceProvider implements EvidenceProvider {
     readonly name: string;

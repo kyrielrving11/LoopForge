@@ -97,8 +97,8 @@ export interface LoopStore {
     }): number;
     /** Append one loop-level governance event. Idempotent by eventId; terminal
      *  events are loop-exclusive. The fence is checked in the same lock. */
-    appendGovernanceEvent(document: LoopGovernanceDocument, opts?: {
-        fence?: LeaseToken;
+    appendGovernanceEvent(document: LoopGovernanceDocument, opts: {
+        fence: LeaseToken;
     }): GovernanceAppendResult;
     readSession(loopId: string): LoopSessionDocument | null;
     writeSession(loopId: string, document: LoopSessionDocument): void;
@@ -163,10 +163,11 @@ export declare class FileLoopStore implements LoopStore {
     appendEntries(entries: VaultEntry[], opts?: {
         fence?: LeaseToken;
     }): number;
-    /** The one entry-level fence check. Caller already holds the store lock. */
-    private assertEntryFence;
-    appendGovernanceEvent(document: LoopGovernanceDocument, opts?: {
-        fence?: LeaseToken;
+    /** Active loops require every flat append to carry the current fence. The
+     *  initial session and offline history seeding have no lease to compare. */
+    private assertEntryFenceIfOwned;
+    appendGovernanceEvent(document: LoopGovernanceDocument, opts: {
+        fence: LeaseToken;
     }): GovernanceAppendResult;
     /** Decode all committed governance documents. Unsupported schemas make the
      *  projection incomplete: the writer refuses to append on top of them. */

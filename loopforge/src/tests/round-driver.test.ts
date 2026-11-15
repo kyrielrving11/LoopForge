@@ -157,6 +157,7 @@ describe("RoundDriver", () => {
       maxRounds: 4,
       selfEval: eval1,
       consecutiveRejections: 0,
+      lease: { ownerId: "driver-test", leaseEpoch: 0 },
     });
     assert.equal(c1.outcome.result.action, "continue");
 
@@ -211,6 +212,7 @@ describe("RoundDriver", () => {
           },
         }),
         consecutiveRejections: 0,
+        lease: { ownerId: "driver-test", leaseEpoch: 0 },
         });
       assert.equal(c1.outcome.result.action, "continue");
       assert.ok(existsSync(statePath), "round-1 commit writes the state file");

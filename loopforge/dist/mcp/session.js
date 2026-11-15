@@ -142,6 +142,12 @@ export class SessionManager {
         const entry = this.findSessionEntry(loopId);
         return entry ? { entry, token: null } : undefined;
     }
+    requireSessionLease(session) {
+        if (!session.leaseToken) {
+            throw new GovernanceWriteError("governance_write_failed", "The session has no active lease; resume it before committing a decision.");
+        }
+        return session.leaseToken;
+    }
     renewSessionLease(loopId, token) {
         if (!this.sessionStore?.renewLease)
             return true;
@@ -380,7 +386,12 @@ export class SessionManager {
      *  Read-only projection; null when the session is unknown. */
     getSubmissionGuidance(sessionId) {
         const session = this.sessions.get(sessionId);
-        return session ? this.lifecycle.guidanceFor(session) : null;
+        if (!session)
+            return null;
+        const history = loadCommittedHistory(this.loopStore, session.loopId);
+        if (!history.governance.valid || history.governance.terminal)
+            return null;
+        return this.lifecycle.guidanceFor(session);
     }
     /** v4.0.0: the current held handle, derived on demand. A read-only
      *  projection; never persisted. */
@@ -393,7 +404,7 @@ export class SessionManager {
         if (!held)
             return handle;
         const history = loadCommittedHistory(this.loopStore, session.loopId);
-        if (!history.governance.valid)
+        if (!history.governance.valid || history.governance.terminal)
             return null;
         const decided = governanceRejectionAtOrAfterAttempt(history, held.branchId, held.round, held.attempt);
         if (decided && held.retryContext?.rejectedAttempt !== decided.attempt) {
@@ -499,7 +510,7 @@ export class SessionManager {
                     transactionId: snapshot?.transactionId ?? null,
                     sessionId: session.sessionId,
                 }),
-            }, session.leaseToken ? { fence: session.leaseToken } : {});
+            }, { fence: this.requireSessionLease(session) });
             const terminal = written.status === "conflict"
                 ? written.existing
                 : written.event;
@@ -744,7 +755,7 @@ export class SessionManager {
                 sessionId: s.sessionId,
                 loopId: s.loopId,
                 round: s.currentRound,
-                status: s.status,
+                status: this.getProjectedSessionStatus(s.loopId, s.status),
             });
         }
         // Merge persisted sessions not already in memory
@@ -758,11 +769,12 @@ export class SessionManager {
                     continue;
                 seen.add(lid);
                 const lineage = (e.loop_lineage ?? {});
+                const fallback = (lineage.status || "running");
                 result.push({
                     sessionId: "",
                     loopId: lid,
                     round: lineage.current_round ?? 1,
-                    status: (lineage.status || "running"),
+                    status: this.getProjectedSessionStatus(lid, fallback),
                 });
             }
         }
@@ -1014,7 +1026,29 @@ export class SessionManager {
                     action_hash: actionHash,
                 },
             };
-            this.loopStore.appendEntry(entry, temporaryLeaseToken ? { fence: temporaryLeaseToken } : {});
+            // An in-memory session already owns a lease; a cold process holds the
+            // short-lived token it claimed above. Never write a decision without one.
+            const fence = session
+                ? (session.leaseToken &&
+                    this.renewSessionLease(session.loopId, session.leaseToken)
+                    ? session.leaseToken
+                    : null)
+                : temporaryLeaseToken;
+            if (!fence) {
+                return session
+                    ? this.gateLeaseConflictResult(session)
+                    : { ...this.leaseConflictResult(loopId, persistedEntry) };
+            }
+            try {
+                this.loopStore.appendEntry(entry, { fence });
+            }
+            catch (error) {
+                if (!this.isLeaseConflict(error))
+                    throw error;
+                return session
+                    ? this.gateLeaseConflictResult(session)
+                    : { ...this.leaseConflictResult(loopId, persistedEntry) };
+            }
             return { sessionId, loopId, gateId, approved: decision.approved };
         }
         finally {
@@ -1040,6 +1074,8 @@ export class SessionManager {
     getStoppedLoopSummary(loopId) {
         validateLoopId(loopId);
         const history = loadCommittedHistory(this.loopStore, loopId);
+        if (!history.governance.valid)
+            return this.governanceInvalidResult(loopId, history);
         const cause = resolveTerminalCause(history);
         const entry = this.findSessionEntry(loopId);
         const lineage = (entry?.loop_lineage ?? {});
@@ -1073,7 +1109,8 @@ export class SessionManager {
         // mistyped loopId). Legacy-only loops still get a report so the gap is
         // explicit, never silently empty.
         if (history.rounds.length === 0 && history.directives.length === 0 &&
-            history.legacyRounds.length === 0) {
+            history.legacyRounds.length === 0 && history.governanceEvents.length === 0 &&
+            history.governanceUnavailable.length === 0) {
             return null;
         }
         const audit = buildAudit(loopId, history, this.loopStore);
@@ -1086,6 +1123,9 @@ export class SessionManager {
     getActiveContract(sessionId) {
         const session = this.sessions.get(sessionId);
         if (!session)
+            return null;
+        const history = loadCommittedHistory(this.loopStore, session.loopId);
+        if (!history.governance.valid || history.governance.terminal)
             return null;
         // One derivation, shared with the submission boundary.
         return activeContractOf(this.loopStore, session);
@@ -1100,9 +1140,44 @@ export class SessionManager {
         const history = loadCommittedHistory(this.loopStore, loopId);
         const derived = derivePolicyMetrics(loopId, history);
         const live = policyMetrics.snapshot(loopId);
-        if (derived.committedRounds === 0)
-            return live;
         return mergePolicyMetrics(derived, live);
+    }
+    getProjectedSessionStatus(loopId, fallback) {
+        try {
+            const history = loadCommittedHistory(this.loopStore, loopId);
+            if (!history.governance.valid)
+                return "stalled";
+            if (history.governance.terminal)
+                return "stopped";
+            return fallback;
+        }
+        catch {
+            // One unreadable loop must not abort the whole listing, and an
+            // unreadable projection is never a running loop.
+            return "stalled";
+        }
+    }
+    governanceMutationGuard(session) {
+        const history = loadCommittedHistory(this.loopStore, session.loopId);
+        if (!history.governance.valid) {
+            return {
+                ...this.governanceInvalidResult(session.loopId, history),
+                sessionId: session.sessionId,
+                round: session.currentRound,
+            };
+        }
+        if (history.governance.terminal) {
+            return {
+                ...this.lifecycle.stoppedLoopResult(session.loopId, session.currentRound),
+                sessionId: session.sessionId,
+            };
+        }
+        return null;
+    }
+    isLeaseConflict(error) {
+        return error instanceof SessionLeaseConflictError ||
+            (typeof error === "object" && error !== null &&
+                error.code === "lease_conflict");
     }
     /** Get machine facts about a loop (in-memory or vault).
      *
@@ -1315,16 +1390,18 @@ export class SessionManager {
             const inside = validateSubmissionHandle(parsed, current);
             if (!inside.ok)
                 return this.handleMismatchResult(inside, current);
-            if (current.status === "running" &&
-                (!current.leaseToken ||
-                    !this.renewSessionLease(current.loopId, current.leaseToken))) {
+            const governance = this.governanceMutationGuard(current);
+            if (governance)
+                return governance;
+            if (!current.leaseToken ||
+                !this.renewSessionLease(current.loopId, current.leaseToken)) {
                 return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
             }
             try {
                 return await this.lifecycle.advance(current.sessionId, output, boundary.evaluation, boundary.diagnostics, boundary.submittedFields, normalizedInputs);
             }
             catch (error) {
-                if (error instanceof SessionLeaseConflictError) {
+                if (this.isLeaseConflict(error)) {
                     return this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId));
                 }
                 if (error instanceof GovernanceWriteError) {
@@ -1382,16 +1459,18 @@ export class SessionManager {
             const inside = validateSubmissionHandle(parsed, current);
             if (!inside.ok)
                 return this.handleMismatchResult(inside, current);
-            if (current.status === "running" &&
-                (!current.leaseToken ||
-                    !this.renewSessionLease(current.loopId, current.leaseToken))) {
+            const governance = this.governanceMutationGuard(current);
+            if (governance)
+                return governance;
+            if (!current.leaseToken ||
+                !this.renewSessionLease(current.loopId, current.leaseToken)) {
                 return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
             }
             try {
                 return await this.lifecycle.recompileHeldWithInstruction(current, normalizedInputs.currentUserInstruction);
             }
             catch (error) {
-                if (error instanceof SessionLeaseConflictError) {
+                if (this.isLeaseConflict(error)) {
                     return this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId));
                 }
                 throw error;
@@ -1495,19 +1574,21 @@ export class SessionManager {
             const inside = validateSubmissionHandle(parsed, current);
             if (!inside.ok)
                 return this.handleMismatchResult(inside, current);
+            const governance = this.governanceMutationGuard(current);
+            if (governance)
+                return governance;
             if (!getPolicy().engine.agent_recovery_enabled) {
                 return this.recoveryDisabledResult(inside.handle, current);
             }
-            if (current.status === "running" &&
-                (!current.leaseToken ||
-                    !this.renewSessionLease(current.loopId, current.leaseToken))) {
+            if (!current.leaseToken ||
+                !this.renewSessionLease(current.loopId, current.leaseToken)) {
                 return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
             }
             try {
                 return await this.lifecycle.recover(current.sessionId, validatedRecovery, normalizedInputs);
             }
             catch (error) {
-                if (error instanceof SessionLeaseConflictError) {
+                if (this.isLeaseConflict(error)) {
                     return this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId));
                 }
                 if (error instanceof GovernanceWriteError) {

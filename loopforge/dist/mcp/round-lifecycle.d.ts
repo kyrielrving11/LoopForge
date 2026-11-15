@@ -262,6 +262,7 @@ export declare class RoundLifecycle {
     /** The ONE runtime governance writer. The event store owns idempotency and
      *  terminal exclusivity; this method only supplies the session fence. */
     private appendGovernance;
+    private requireLease;
     private governanceFindingIds;
     /** Refresh the in-memory compile cache from the committed projection. The
      *  session document never persists these counters; history is the source. */

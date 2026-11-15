@@ -50,6 +50,7 @@ export declare class SessionManager implements SessionRegistry {
      *  only a committed feedback envelope counts. */
     private hasCommittedRounds;
     private claimSessionEntry;
+    private requireSessionLease;
     private renewSessionLease;
     private renewOwnedLeases;
     private governanceInvalidResult;
@@ -150,6 +151,9 @@ export declare class SessionManager implements SessionRegistry {
      *  statistics (A4 port) folded with this process's live observations.
      *  Non-durable fields (evidence, vault errors) come from live only. */
     getPolicyMetrics(loopId: string): PolicyMetricsSnapshot;
+    getProjectedSessionStatus(loopId: string, fallback: McpSession["status"]): McpSession["status"];
+    private governanceMutationGuard;
+    private isLeaseConflict;
     /** Get machine facts about a loop (in-memory or vault).
      *
      *  v3.8.1: this view used to report `goal_alignment`, `drift_detected`,

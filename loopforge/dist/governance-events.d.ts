@@ -85,6 +85,7 @@ export declare function buildCancelledEvent(input: {
     sessionId: string;
     createdAt?: string;
 }): CancelledEvent;
+export declare function isStopReason(value: unknown): value is StopReason;
 /** Decode one flat governance entry. Unsupported schemas are reported, not
  *  guessed; malformed current-schema documents are invalid. */
 export declare function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult | null;

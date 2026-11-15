@@ -590,7 +590,17 @@ export class RoundLifecycle {
       schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
       loopId: session.loopId,
       event,
-    }, session.leaseToken ? { fence: session.leaseToken } : {});
+    }, { fence: this.requireLease(session) });
+  }
+
+  private requireLease(session: McpSession): import("../lease.js").LeaseToken {
+    if (!session.leaseToken) {
+      throw new GovernanceWriteError(
+        "governance_write_failed",
+        "The session has no active lease; resume it before committing a decision.",
+      );
+    }
+    return session.leaseToken;
   }
 
   private governanceFindingIds(flags: ReadonlyArray<VerificationFlag>): string[] {
@@ -1894,7 +1904,7 @@ export class RoundLifecycle {
       loopId: session.loopId,
       task: session.task,
       maxRounds: session.maxRounds,
-      ...(session.leaseToken ? { lease: session.leaseToken } : {}),
+      lease: this.requireLease(session),
       ...(history ? { history } : {}),
       selfEval,
       consecutiveRejections: session.consecutiveRejections,
@@ -3255,7 +3265,7 @@ export class RoundLifecycle {
     ).completeRecovery({
       snapshot: held,
       loopId: session.loopId,
-      ...(session.leaseToken ? { lease: session.leaseToken } : {}),
+      lease: this.requireLease(session),
       buildRecovery: (actualEvidence) => deriveRecoveryDirective({
         reason: recovery.reason,
         transactionId: directiveTransactionId,

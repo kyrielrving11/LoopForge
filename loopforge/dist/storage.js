@@ -251,6 +251,8 @@ export class VaultRoundCommitStore {
         return doc?.events.find((entry) => entry.task_id === taskId && entry.task_type === "rollback_directive") ?? null;
     }
     appendFeedback(loopId, round, envelope, lease) {
+        if (!lease)
+            throw new SessionLeaseConflictError(loopId);
         const entry = {
             id: randomUUID(),
             task_id: `loop:${loopId}:r${round}:feedback`,
@@ -266,10 +268,12 @@ export class VaultRoundCommitStore {
         const issue = transactionIdentityIssue(entry, { loopId, round });
         if (issue)
             throw new Error(`Refusing invalid feedback transaction: ${issue}`);
-        this.store.appendEntry(entry, lease ? { fence: lease } : {});
+        this.store.appendEntry(entry, { fence: lease });
         return entry;
     }
     appendRollbackDirective(loopId, round, transactionId, envelope, lease) {
+        if (!lease)
+            throw new SessionLeaseConflictError(loopId);
         const entry = {
             id: randomUUID(),
             task_id: `loop:${loopId}:r${round}:rollback:${transactionId}`,
@@ -289,7 +293,7 @@ export class VaultRoundCommitStore {
         });
         if (issue)
             throw new Error(`Refusing invalid rollback transaction: ${issue}`);
-        this.store.appendEntry(entry, lease ? { fence: lease } : {});
+        this.store.appendEntry(entry, { fence: lease });
         return entry;
     }
 }

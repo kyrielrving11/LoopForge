@@ -9,6 +9,9 @@ import type { CommittedHistory } from "./history.js";
 import type { EvidencePostureStatus, FilesReconciliation, ObservationStatus } from "./protocol.js";
 export interface PolicyMetricsSnapshot {
     loopId?: string;
+    /** The durable history window was incomplete and durable counters are partial. */
+    projectionIncomplete: boolean;
+    projectionError: string | null;
     roundAttempts: number;
     committedRounds: number;
     rejectedAttempts: number;

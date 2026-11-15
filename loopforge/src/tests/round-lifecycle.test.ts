@@ -432,6 +432,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "partial", shouldContinue: true }),
       consecutiveRejections: 0,
+      lease: session.leaseToken!,
     });
 
     // "New process": the old process releases its lease on close() (same-pid
@@ -463,6 +464,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "success", shouldContinue: false }),
       consecutiveRejections: 0,
+      lease: session.leaseToken!,
     });
 
     mgr.close();

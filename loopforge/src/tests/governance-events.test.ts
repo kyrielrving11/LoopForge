@@ -4,6 +4,7 @@ import {
   buildCancelledEvent,
   buildEnforcementRejectedEvent,
   buildEnforcementTerminatedEvent,
+  decodeGovernanceEntry,
   deriveGovernanceEventId,
   deriveGovernanceProjection,
   governancePayloadHash,
@@ -45,7 +46,7 @@ function append(store: MemoryLoopStore, event: GovernanceEvent) {
     schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
     loopId: LOOP,
     event,
-  });
+  }, { fence: { ownerId: "unit-test", leaseEpoch: 0 } });
 }
 
 function projection(history: ReturnType<typeof buildCommittedHistory>) {
@@ -196,5 +197,43 @@ describe("governance events", () => {
       governancePayloadHash(base),
       governancePayloadHash(rejected(3, 2, "check-b")),
     );
+  });
+
+  it("rejects malformed event identities, finding lists and stop reasons", () => {
+    const base = rejected(3, 2, "check-a");
+    const entry = (event: unknown) => ({
+      task_id: `loop:${LOOP}:governance:${base.eventId}`,
+      task_type: "governance_event",
+      loop_id: LOOP,
+      governance_event: event,
+    }) as never;
+
+    assert.equal(decodeGovernanceEntry(entry({
+      ...base,
+      eventId: "evt-000000000000000000000000",
+    }))?.status, "invalid");
+    assert.equal(decodeGovernanceEntry(entry({
+      ...base,
+      findingIds: ["f-12345678", 7],
+    }))?.status, "invalid");
+
+    const terminated = buildEnforcementTerminatedEvent({
+      loopId: LOOP,
+      branchId: ROOT,
+      round: 3,
+      attempt: 2,
+      transactionId: "tx-3-2",
+      checkId: "check-a",
+      stopReason: "enforcement_terminated",
+      reason: "terminated",
+      findingIds: [],
+    });
+    const invalidReason = {
+      ...terminated,
+      stopReason: "invented_reason",
+      payloadHash: "",
+    } as unknown as GovernanceEvent;
+    invalidReason.payloadHash = governancePayloadHash(invalidReason);
+    assert.equal(decodeGovernanceEntry(entry(invalidReason))?.status, "invalid");
   });
 });

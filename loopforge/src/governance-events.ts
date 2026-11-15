@@ -220,6 +220,15 @@ function terminalKind(value: unknown): value is "enforcement_terminated" | "canc
   return value === "enforcement_terminated" || value === "cancelled";
 }
 
+const STOP_REASONS: ReadonlySet<string> = new Set([
+  "completed", "failed", "blocked", "cancelled", "max_rounds",
+  "stalled", "enforcement_terminated", "paused", "incomplete",
+]);
+
+export function isStopReason(value: unknown): value is StopReason {
+  return typeof value === "string" && STOP_REASONS.has(value);
+}
+
 /** Decode one flat governance entry. Unsupported schemas are reported, not
  *  guessed; malformed current-schema documents are invalid. */
 export function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult | null {
@@ -274,7 +283,14 @@ export function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult
   if (raw.transactionId !== null && transactionId === null) {
     return { status: "invalid", detail: "transactionId must be a string or null" };
   }
-  const findingIds = stringArray(raw.findingIds);
+  let findingIds: string[] = [];
+  if (kind !== "cancelled") {
+    if (!Array.isArray(raw.findingIds) ||
+        !raw.findingIds.every((item) => typeof item === "string")) {
+      return { status: "invalid", detail: "findingIds must be a string array" };
+    }
+    findingIds = stringArray(raw.findingIds);
+  }
   let event: GovernanceEvent;
   if (kind === "enforcement_rejected") {
     const checkId = stringField(raw.checkId);
@@ -292,7 +308,7 @@ export function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult
     const reason = stringField(raw.reason);
     const stopReason = raw.stopReason;
     const checkId = raw.checkId === null ? null : stringField(raw.checkId);
-    if (!reason || typeof stopReason !== "string" ||
+    if (!reason || !isStopReason(stopReason) ||
         (raw.checkId !== null && checkId === null)) {
       return { status: "invalid", detail: "termination payload is incomplete" };
     }
@@ -312,6 +328,9 @@ export function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult
       eventId, eventSequence, loopId, kind, branchId, round, attempt,
       transactionId, createdAt, payloadHash, sessionId, reason: "cancelled",
     };
+  }
+  if (deriveGovernanceEventId(event) !== event.eventId) {
+    return { status: "invalid", detail: "eventId does not match the decision identity" };
   }
   if (governancePayloadHash(event) !== event.payloadHash) {
     return { status: "invalid", detail: "payloadHash does not match the event" };

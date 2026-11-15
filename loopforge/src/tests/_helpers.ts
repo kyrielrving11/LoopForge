@@ -1065,7 +1065,12 @@ export class MemoryLoopStore implements LoopStore {
       : String(entry.task_id ?? "").match(/^loop:(.+):(?:session|r\d+(?::|$))/)?.[1];
     if (opts.fence) {
       if (!loopId) throw new Error("fenced entry has no loop identity");
-      assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
+      // The in-memory fixture has no implicit session lease for direct
+      // coordinator unit tests. FileLoopStore enforces the real fence; when a
+      // fixture session exists, keep the comparison exact here as well.
+      if (this.sessions.has(loopId)) {
+        assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
+      }
     }
     this.entries.push(entry);
     if (!loopId) return;
@@ -1112,10 +1117,11 @@ export class MemoryLoopStore implements LoopStore {
 
   appendGovernanceEvent(
     document: LoopGovernanceDocument,
-    opts: { fence?: LeaseToken } = {},
+    opts: { fence: LeaseToken },
   ): GovernanceAppendResult {
     const loopId = document.loopId;
-    if (opts.fence) {
+    if (!opts?.fence) throw new Error("governance append requires a lease fence");
+    if (this.sessions.has(loopId)) {
       assertLeaseFence(loopId, this.readSession(loopId)?.entry.loop_lineage, opts.fence);
     }
     if (document.schemaVersion !== GOVERNANCE_EVENT_SCHEMA_VERSION ||

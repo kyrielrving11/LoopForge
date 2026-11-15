@@ -245,7 +245,7 @@ export class RoundDriver {
             snapshot: input.snapshot,
             task: input.task,
             maxRounds: input.maxRounds,
-            ...(input.lease ? { lease: input.lease } : {}),
+            lease: input.lease,
             ...(input.history ? { history: input.history } : {}),
             selfEval: input.selfEval,
             consecutiveRejections: input.consecutiveRejections,
@@ -276,7 +276,7 @@ export class RoundDriver {
             loopId: input.loopId,
             recovery,
             actualEvidence,
-            ...(input.lease ? { lease: input.lease } : {}),
+            lease: input.lease,
         });
         return { outcome, actualEvidence };
     }

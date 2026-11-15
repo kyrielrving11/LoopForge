@@ -230,9 +230,8 @@ export interface RoundTransactionInput {
   snapshot: RoundTransactionSnapshot;
   task: string;
   maxRounds: number;
-  /** The owner+epoch allowed to commit. Built-in runtime calls always pass it;
-   *  a custom store without leases may omit it. */
-  lease?: LeaseToken;
+  /** The owner+epoch the commit store must verify inside its write lock. */
+  lease: LeaseToken;
   /** v4.0.1: the pre-commit history loaded by the advance path. Absent for
    *  direct callers, which let the round coordinator load it. */
   history?: import("./history.js").CommittedHistory;
@@ -269,7 +268,7 @@ export interface RecoveryTransactionInput {
   recovery: RecoveryDirective;
   actualEvidence: MachineObservation[];
   /** See RoundTransactionInput. */
-  lease?: LeaseToken;
+  lease: LeaseToken;
 }
 
 /** v3.8/v3.9.1: The round's observation delta (before → after). Each entry
@@ -1242,6 +1241,7 @@ export class RoundTransactionCoordinator {
         loopId: snapshot.loopId,
         recovery,
         actualEvidence: input.actualEvidence,
+        lease: input.lease,
       });
     }
 

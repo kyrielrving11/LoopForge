@@ -1364,6 +1364,14 @@ export const TOOL_HANDLERS = {
         const posture = session.roundSnapshot?.result?.evidencePosture ??
             lastReceipt?.verification.evidence_posture ??
             null;
+        const projectedStatus = mgr.getProjectedSessionStatus(session.loopId, session.status, context);
+        // v4.1.0 crash window: persistence says stopped but this process still
+        // holds a running session object. Report the committed terminal facts
+        // from the SAME stopped-loop summary a cold read uses, instead of a
+        // status with no reason or detail.
+        const stopFacts = projectedStatus === "stopped" && session.status !== "stopped"
+            ? mgr.getStoppedLoopSummary(session.loopId, context)
+            : null;
         return {
             sessionId: liveSessionId,
             loopId: session.loopId,
@@ -1379,7 +1387,13 @@ export const TOOL_HANDLERS = {
                 : [],
             beforeCheckpointError: session.roundSnapshot?.beforeCheckpointError ?? null,
             maxRounds: session.maxRounds,
-            status: mgr.getProjectedSessionStatus(session.loopId, session.status, context),
+            status: projectedStatus,
+            ...(stopFacts
+                ? {
+                    loopStopReason: stopFacts.stopReason ?? null,
+                    stopDetail: stopFacts.stopDetail ?? null,
+                }
+                : {}),
             evidencePosture: posture,
             // v4.0.4: no committed/held posture is null (unknown), not false.
             machineBackedSuccess: posture?.machineBackedSuccess ?? null,

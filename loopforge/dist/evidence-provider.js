@@ -57,7 +57,11 @@ export function isProviderRegistered(name) {
  *
  *  v3.8 replaced two divergent implementations (the gate excluded tampered
  *  commands, evidence-claims did not) with this single function. */
-export function isPassedAfterObservation(observation, git) {
+export function isPassedAfterObservation(observation, git,
+/** v4.1.0: entrypoints whose current content differs from the round-start
+ *  trust baseline. An entrypoint git cannot see (gitignored node_modules) is
+ *  still a fact this arm can prove. */
+drifted = new Set()) {
     if (observation.kind !== "command")
         return false;
     if (observation.phase !== "after")
@@ -69,7 +73,8 @@ export function isPassedAfterObservation(observation, git) {
     const entrypoints = Array.isArray(observation.data.entrypointFiles)
         ? observation.data.entrypointFiles.filter((file) => typeof file === "string")
         : [];
-    if (git.state === "observed" && entrypoints.some((file) => git.changedFiles.has(file))) {
+    if (entrypoints.some((file) => drifted.has(file) ||
+        (git.state === "observed" && git.changedFiles.has(file)))) {
         return false;
     }
     return true;
@@ -430,13 +435,42 @@ function isPackageManagerCommand(executable) {
     const base = executable.split(/[\\/]/).pop() ?? executable;
     return PACKAGE_MANAGER_EXECUTABLES.has(base.trim().toLowerCase());
 }
+/** v4.1.0: workspace files the runtime's launch resolution will execute in
+ *  ADDITION to the configured command line (Windows npm/npx → Node CLI). The
+ *  runtime and the trust baseline share this one resolution, so a workspace CLI
+ *  cannot be trusted at one layer and invisible at the other. Files outside the
+ *  workspace are not entrypoint facts. */
+function resolvedLaunchPrefix(executable, cwd, workspace, platform = process.platform) {
+    const launch = resolveCommandLaunch(executable, {
+        cwd,
+        env: process.env,
+        platform,
+    });
+    const inside = [];
+    for (const file of launch.runtimeArgsPrefix ?? []) {
+        try {
+            containInWorkspace(workspace, file);
+            inside.push(file);
+        }
+        catch {
+            // A global CLI is outside the workspace and cannot be tampered with by
+            // the round; it is not an entrypoint fact.
+        }
+    }
+    return inside;
+}
 /** The candidate workspace paths a command's execution depends on: the script
  *  it names on its own command line, plus package.json when a package manager
  *  is what runs it. Whether each candidate EXISTS is the caller's question —
  *  `resolveEntrypointFiles` keeps only the ones that do, while
  *  `captureEntrypointTrust` must also record the absent ones. */
-function entrypointCandidates(executable, args) {
-    const candidates = [...args];
+function entrypointCandidates(executable, args,
+/** v4.1.0: files the runtime will actually launch, resolved by the SAME
+ *  `resolveCommandLaunch` used at spawn time (Windows npm/npx shims resolve
+ *  to their Node CLI). They are candidates like any other entrypoint: only
+ *  files inside the workspace are recorded. */
+launchPrefix = []) {
+    const candidates = [...launchPrefix, ...args];
     if (executable.includes("/") || executable.includes("\\")) {
         candidates.unshift(executable);
     }
@@ -480,7 +514,9 @@ function fileFingerprint(absolutePath) {
  *  Captured when a round is PREPARED, never when tampering is detected: a
  *  baseline written at detection time could never catch its own first
  *  occurrence. */
-export function captureEntrypointTrust(policy, workspace = process.cwd()) {
+export function captureEntrypointTrust(policy, workspace = process.cwd(),
+/** Test/portability seam; the runtime always uses the host platform. */
+platform = process.platform) {
     const trust = {};
     for (const command of policy.evidence.commands ?? []) {
         if (command.enabled !== true)
@@ -490,7 +526,8 @@ export function captureEntrypointTrust(policy, workspace = process.cwd()) {
         if (!command.executable)
             continue;
         const cwd = command.cwd ? resolve(workspace, command.cwd) : workspace;
-        for (const candidate of entrypointCandidates(command.executable, command.args ?? [])) {
+        const launchPrefix = resolvedLaunchPrefix(command.executable, cwd, workspace, platform);
+        for (const candidate of entrypointCandidates(command.executable, command.args ?? [], launchPrefix)) {
             try {
                 const actual = containInWorkspace(workspace, resolve(cwd, candidate));
                 const rel = relative(realpathSync(workspace), actual).split(sep).join("/");
@@ -598,11 +635,14 @@ export function deriveInterRoundDrift(input) {
  *  when a package manager is what runs it. Exported for the pure-function
  *  test — spawning a real package manager is not portable (a bare `npm`
  *  cannot be spawned without a shell, and the runtime uses `shell: false`). */
-export function resolveEntrypointFiles(executable, args, cwd, workspace = process.cwd()) {
+export function resolveEntrypointFiles(executable, args, cwd, workspace = process.cwd(),
+/** Test/portability seam; the runtime always uses the host platform. */
+platform = process.platform) {
     // v3.3.1: entrypoint containment uses the shared workspace check.
     const workspaceRoot = resolve(workspace);
     const found = [];
-    for (const candidate of entrypointCandidates(executable, args)) {
+    const launchPrefix = resolvedLaunchPrefix(executable, cwd, workspaceRoot, platform);
+    for (const candidate of entrypointCandidates(executable, args, launchPrefix)) {
         try {
             const actual = containInWorkspace(workspaceRoot, resolve(cwd, candidate));
             if (statSync(actual).isDirectory())

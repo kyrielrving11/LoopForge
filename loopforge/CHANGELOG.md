@@ -95,6 +95,32 @@ legacy/unavailable; nothing is silently rewritten.
 - No automatic GC in 4.1.0: objects are immutable and orphaned objects are
   harmless. Committed rounds keep their referenced objects forever.
 
+### Review follow-ups
+
+- Entrypoint trust and the runtime now share the SAME launch resolution. On
+  Windows, an `npm.cmd`/`npx.cmd` shim that resolves to a workspace
+  `node_modules/npm/bin/npm-cli.js` adds that CLI to both the trusted
+  round-start baseline and the command's `entrypointFiles`. Replacing it during
+  a round produces `verification_entrypoint_modified` and can never yield
+  `machineBackedSuccess`, even though `node_modules` is normally gitignored and
+  invisible to the Git arm.
+- `loopforge_start` / `create()` fail closed when a loop's committed governance
+  projection is unreadable: `LoopExistsError.reason` gains `"governance"`, the
+  MCP error is `loop_exists` with `details.reason="governance"`, and no session
+  is registered, prompt compiled or evidence collected.
+- Status now attaches `loopStopReason`/`stopDetail` when a live running session
+  projects to `stopped` (a stop persisted by another process). The facts come
+  from the same stopped-loop summary as a cold read.
+- `PolicyMetricsSnapshot.acceptanceRate` and `evidenceAvailabilityRate` are
+  `number | null`. An incomplete durable projection reports `null` (unknown),
+  never `0`; merge keeps it `null`.
+- The `doctor` comment now says unknown batch shims need a directly executable
+  file while npm/npx resolve to their Node CLI.
+- Residual provenance risk: a workspace CLI that was already replaced BEFORE
+  the round starts is trusted by the round-start baseline (the same model as a
+  pre-round `package.json` edit). 4.1.0 does not introduce provenance
+  attestation; this is recorded here rather than silently treated as verified.
+
 ### Schema versions and migration policy
 
 - `ROUND_TRANSACTION_SCHEMA_VERSION` 10 → **11**.

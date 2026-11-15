@@ -233,9 +233,10 @@ function doctor(json: boolean): number {
       if (!(Number.isFinite(command.max_output_chars) && command.max_output_chars > 0)) {
         throw new Error("max_output_chars must be a positive number");
       }
-      // Static launch resolution, never execution. On Windows a package
-      // manager resolves to a .cmd shim that shell:false cannot launch; report
-      // it here instead of letting the round discover an error observation.
+      // Static launch resolution, never execution. On Windows an UNKNOWN batch
+      // shim needs a directly executable file; npm/npx already resolve to
+      // their Node CLI. Report an unresolvable shim here instead of letting
+      // the round discover an error observation.
       const launch = resolveCommandLaunch(command.executable, {
         cwd: process.cwd(),
         env: process.env,

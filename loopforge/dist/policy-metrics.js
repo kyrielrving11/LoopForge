@@ -191,6 +191,10 @@ export class PolicyMetricsCollector {
 function snapshotFrom(source) {
     const attempts = source.roundAttempts;
     const evidence = source.evidenceCaptures;
+    // A partial durable projection cannot support a rate: the missing rounds
+    // might have changed either numerator or denominator. `null` is unknown and
+    // never reads as a numeric pass/fail.
+    const incomplete = source.projectionIncomplete;
     return {
         ...source,
         evidenceStatusCounts: { ...source.evidenceStatusCounts },
@@ -200,8 +204,12 @@ function snapshotFrom(source) {
         evidenceOutcomesByProvider: { ...source.evidenceOutcomesByProvider },
         levels: { ...source.levels },
         filesReconciliation: { ...source.filesReconciliation },
-        acceptanceRate: attempts === 0 ? 0 : source.committedRounds / attempts,
-        evidenceAvailabilityRate: evidence === 0 ? 0 : source.evidenceAvailable / evidence,
+        acceptanceRate: incomplete
+            ? null
+            : attempts === 0 ? 0 : source.committedRounds / attempts,
+        evidenceAvailabilityRate: incomplete
+            ? null
+            : evidence === 0 ? 0 : source.evidenceAvailable / evidence,
         evidenceLatencyAvgMs: evidence === 0 ? 0 : source.evidenceLatencyMs / evidence,
     };
 }

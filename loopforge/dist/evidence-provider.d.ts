@@ -95,7 +95,11 @@ export declare function isProviderRegistered(name: string): boolean;
  *
  *  v3.8 replaced two divergent implementations (the gate excluded tampered
  *  commands, evidence-claims did not) with this single function. */
-export declare function isPassedAfterObservation(observation: MachineObservation, git: GitDeltaState): boolean;
+export declare function isPassedAfterObservation(observation: MachineObservation, git: GitDeltaState,
+/** v4.1.0: entrypoints whose current content differs from the round-start
+ *  trust baseline. An entrypoint git cannot see (gitignored node_modules) is
+ *  still a fact this arm can prove. */
+drifted?: ReadonlySet<string>): boolean;
 /** v3.8: Live capability derived from observations. Rendered only — never
  *  hashed, never persisted independently (it is a pure function of the
  *  observations it is given). */
@@ -172,7 +176,9 @@ export declare class EvidenceCollector {
  *  Captured when a round is PREPARED, never when tampering is detected: a
  *  baseline written at detection time could never catch its own first
  *  occurrence. */
-export declare function captureEntrypointTrust(policy: LoopPolicy, workspace?: string): Record<string, string>;
+export declare function captureEntrypointTrust(policy: LoopPolicy, workspace?: string,
+/** Test/portability seam; the runtime always uses the host platform. */
+platform?: NodeJS.Platform): Record<string, string>;
 /** v3.8.3: One entrypoint file that no longer matches its round-start state,
  *  with the state it must return to for the round to be verifiable.
  *
@@ -210,7 +216,9 @@ export declare function deriveInterRoundDrift(input: {
  *  when a package manager is what runs it. Exported for the pure-function
  *  test — spawning a real package manager is not portable (a bare `npm`
  *  cannot be spawned without a shell, and the runtime uses `shell: false`). */
-export declare function resolveEntrypointFiles(executable: string, args: string[], cwd: string, workspace?: string): string[];
+export declare function resolveEntrypointFiles(executable: string, args: string[], cwd: string, workspace?: string,
+/** Test/portability seam; the runtime always uses the host platform. */
+platform?: NodeJS.Platform): string[];
 /** Explicit, shell-free verification command. Disabled unless configured. */
 export declare class CommandEvidenceProvider implements EvidenceProvider {
     readonly name: string;

@@ -195,18 +195,22 @@ function commandTampered(observation, git, drifted) {
 }
 /** v3.8: The single machine-backed predicate lives in evidence-provider.ts.
  *  This wrapper resolves the round's Git state once for a collection. */
-function passedAfterCommand(deltas) {
+function passedAfterCommand(deltas, drifted) {
     const git = gitDeltaState(deltas);
     return afterObservations(deltas)
-        .find((observation) => isPassedAfterObservation(observation, git)) ?? null;
+        .find((observation) => isPassedAfterObservation(observation, git, drifted)) ?? null;
 }
 /** v3.2: Derive the machine-verification status of a round. The verification
  *  capability is modeled explicitly (verified / unavailable / absent) instead
  *  of letting evidence-dependent checks silently disappear when snapshots are
  *  missing — the fix for the "weakest when it matters most" gap. */
-export function deriveEvidenceStatus(selfEval, evidenceDeltas) {
+export function deriveEvidenceStatus(selfEval, evidenceDeltas,
+/** v4.1.0: the round-start entrypoint baseline drift. A passed command whose
+ *  entrypoint was rewritten is not a machine observation, even when Git
+ *  cannot see the file (gitignored workspace CLIs). */
+drifted = new Set()) {
     const git = gitDeltaState(evidenceDeltas);
-    const command = passedAfterCommand(evidenceDeltas);
+    const command = passedAfterCommand(evidenceDeltas, drifted);
     const commandVerified = command !== null;
     // v3.3: git observation alone is no longer "verified" — the machine seeing
     // file changes is not the machine verifying success. Only a passed
@@ -897,7 +901,7 @@ decodedRounds) {
     // v3.2: Runtime machine-verification status (git observed / command passed /
     // absent). v3.6: feeds the merged R8 check (providerStatus lens) that
     // never self-skips.
-    const evidenceStatus = deriveEvidenceStatus(selfEval, evidenceDeltas);
+    const evidenceStatus = deriveEvidenceStatus(selfEval, evidenceDeltas, new Set(entrypointDrift.map((entry) => entry.file)));
     // Run all checks
     // v3.3.1: a check may return several flags (checkRetroactiveClaims raises
     // one per offending claim) — the previous single-flag contract truncated

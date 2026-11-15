@@ -106,7 +106,11 @@ export interface EvidenceStatus {
  *  capability is modeled explicitly (verified / unavailable / absent) instead
  *  of letting evidence-dependent checks silently disappear when snapshots are
  *  missing — the fix for the "weakest when it matters most" gap. */
-export declare function deriveEvidenceStatus(selfEval: SelfEvaluation, evidenceDeltas: ReadonlyArray<ObservationDelta>): EvidenceStatus;
+export declare function deriveEvidenceStatus(selfEval: SelfEvaluation, evidenceDeltas: ReadonlyArray<ObservationDelta>,
+/** v4.1.0: the round-start entrypoint baseline drift. A passed command whose
+ *  entrypoint was rewritten is not a machine observation, even when Git
+ *  cannot see the file (gitignored workspace CLIs). */
+drifted?: ReadonlySet<string>): EvidenceStatus;
 /** v3.8.3: The round's out-of-scope files — the ONE derivation, shared by the
  *  drift check below and the blocked-waiver test in RoundCoordinator. The two
  *  must agree on the set, or a round could be waived for a drift the gate

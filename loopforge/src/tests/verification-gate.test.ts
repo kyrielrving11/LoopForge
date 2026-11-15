@@ -817,6 +817,33 @@ describe("v3.3 — verification domain integrity", () => {
     assert.match(flag!.detail, /"verify\.js" was present/);
   });
 
+  it("a drifted entrypoint blocks machine-backed success even without git", () => {
+    // v4.1.0: the workspace npm CLI is usually gitignored, so the git arm is
+    // blind to its replacement. The filesystem trust baseline still proves it,
+    // and a passed command backed by a rewritten CLI is not machine evidence.
+    const cmd = cmdSnap("passed", {
+      entrypointFiles: ["node_modules/npm/bin/npm-cli.js"],
+    });
+    const result = verifySelfEvaluation(
+      se({ outcome: "success" }),
+      2,
+      [],
+      null,
+      [cmd],
+      [],
+      [{
+        file: "node_modules/npm/bin/npm-cli.js",
+        roundStart: "present",
+      }],
+    );
+    const flag = result.flags.find(
+      (candidate) => candidate.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED);
+    assert.ok(flag, "the drifted CLI must be an error-level finding");
+    assert.equal(flag!.severity, "error");
+    assert.equal(result.machineBackedSuccess, false,
+      "a passed command with a rewritten entrypoint is not a machine observation");
+  });
+
   it("states when the entrypoint did not exist at round start", () => {
     // The case the old message could not describe: "keep it unchanged" is not
     // an instruction the agent can act on for a file the round created.

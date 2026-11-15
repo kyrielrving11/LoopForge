@@ -65,8 +65,11 @@ export interface PolicyMetricsSnapshot {
   fieldAccountingIncompleteRounds: number;
   /** v3.9.2: read-only file-report reconciliation counts. */
   filesReconciliation: Record<FilesReconciliation["status"], number>;
-  acceptanceRate: number;
-  evidenceAvailabilityRate: number;
+  /** v4.1.0: null when the durable projection is incomplete. Unknown is never
+   *  reported as 0 (which would read as "every attempt was rejected"). */
+  acceptanceRate: number | null;
+  /** v4.1.0: null when the durable projection is incomplete. */
+  evidenceAvailabilityRate: number | null;
 }
 
 type MutableMetrics = Omit<
@@ -259,6 +262,10 @@ export class PolicyMetricsCollector {
 function snapshotFrom(source: MutableMetrics): PolicyMetricsSnapshot {
   const attempts = source.roundAttempts;
   const evidence = source.evidenceCaptures;
+  // A partial durable projection cannot support a rate: the missing rounds
+  // might have changed either numerator or denominator. `null` is unknown and
+  // never reads as a numeric pass/fail.
+  const incomplete = source.projectionIncomplete;
   return {
     ...source,
     evidenceStatusCounts: { ...source.evidenceStatusCounts },
@@ -268,8 +275,12 @@ function snapshotFrom(source: MutableMetrics): PolicyMetricsSnapshot {
     evidenceOutcomesByProvider: { ...source.evidenceOutcomesByProvider },
     levels: { ...source.levels },
     filesReconciliation: { ...source.filesReconciliation },
-    acceptanceRate: attempts === 0 ? 0 : source.committedRounds / attempts,
-    evidenceAvailabilityRate: evidence === 0 ? 0 : source.evidenceAvailable / evidence,
+    acceptanceRate: incomplete
+      ? null
+      : attempts === 0 ? 0 : source.committedRounds / attempts,
+    evidenceAvailabilityRate: incomplete
+      ? null
+      : evidence === 0 ? 0 : source.evidenceAvailable / evidence,
     evidenceLatencyAvgMs: evidence === 0 ? 0 : source.evidenceLatencyMs / evidence,
   };
 }

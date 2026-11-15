@@ -20,7 +20,11 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
-import { captureEntrypointTrust, driftedEntrypoints } from "../evidence-provider.js";
+import {
+  captureEntrypointTrust,
+  driftedEntrypoints,
+  resolveEntrypointFiles,
+} from "../evidence-provider.js";
 import { getPolicy } from "../policy.js";
 
 /** A policy whose one enabled command names `script` on its own command line.
@@ -132,6 +136,58 @@ describe("v3.8.3 — entrypoint trust baseline", () => {
         { file: "verify.js", roundStart: "present" },
       ]);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("trusts and observes the workspace CLI a Windows npm shim launches", () => {
+    const dir = workspace();
+    const shim = join(dir, "node_modules", ".bin", "npm.cmd");
+    const cli = join(dir, "node_modules", "npm", "bin", "npm-cli.js");
+    const policy = getPolicy();
+    try {
+      mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+      mkdirSync(join(dir, "node_modules", "npm", "bin"), { recursive: true });
+      writeFileSync(shim, "@echo off\n");
+      writeFileSync(cli, "process.exit(0);\n");
+      writeFileSync(join(dir, "package.json"), "{\"scripts\":{\"test\":\"node -e 0\"}}\n");
+      policy.evidence.commands = [{
+        name: "verify",
+        enabled: true,
+        executable: shim,
+        args: ["test"],
+        cwd: undefined,
+        phase: "after",
+        required: false,
+        timeout_ms: 5000,
+        max_output_chars: 2000,
+        success_exit_codes: [0],
+      }];
+
+      // The SAME launch resolution the runtime uses: npm.cmd walks up to the
+      // workspace's Node CLI. Both layers must see it.
+      const trust = captureEntrypointTrust(policy, dir, "win32");
+      assert.match(
+        trust["node_modules/npm/bin/npm-cli.js"] ?? "",
+        /^[0-9]+:[0-9a-f]{64}$/,
+        "the launched CLI is part of the trusted baseline",
+      );
+      const entrypoints = resolveEntrypointFiles(
+        shim, ["test"], dir, dir, "win32");
+      assert.ok(
+        entrypoints.includes("node_modules/npm/bin/npm-cli.js"),
+        "the launched CLI is part of the command's entrypoint files",
+      );
+
+      writeFileSync(cli, "process.exit(0); // replacement\n");
+      assert.deepEqual(driftedEntrypoints(trust, dir), [
+        {
+          file: "node_modules/npm/bin/npm-cli.js",
+          roundStart: "present",
+        },
+      ]);
+    } finally {
+      policy.evidence.commands = [];
       rmSync(dir, { recursive: true, force: true });
     }
   });

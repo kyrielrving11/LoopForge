@@ -57,8 +57,11 @@ export interface PolicyMetricsSnapshot {
     fieldAccountingIncompleteRounds: number;
     /** v3.9.2: read-only file-report reconciliation counts. */
     filesReconciliation: Record<FilesReconciliation["status"], number>;
-    acceptanceRate: number;
-    evidenceAvailabilityRate: number;
+    /** v4.1.0: null when the durable projection is incomplete. Unknown is never
+     *  reported as 0 (which would read as "every attempt was rejected"). */
+    acceptanceRate: number | null;
+    /** v4.1.0: null when the durable projection is incomplete. */
+    evidenceAvailabilityRate: number | null;
 }
 export declare class PolicyMetricsCollector {
     private readonly loops;

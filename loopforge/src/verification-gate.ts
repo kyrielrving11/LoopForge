@@ -274,10 +274,11 @@ function commandTampered(
  *  This wrapper resolves the round's Git state once for a collection. */
 function passedAfterCommand(
   deltas: ReadonlyArray<ObservationDelta>,
+  drifted: ReadonlySet<string>,
 ): MachineObservation | null {
   const git = gitDeltaState(deltas);
   return afterObservations(deltas)
-    .find((observation) => isPassedAfterObservation(observation, git)) ?? null;
+    .find((observation) => isPassedAfterObservation(observation, git, drifted)) ?? null;
 }
 
 /** v3.2: Derive the machine-verification status of a round. The verification
@@ -287,9 +288,13 @@ function passedAfterCommand(
 export function deriveEvidenceStatus(
   selfEval: SelfEvaluation,
   evidenceDeltas: ReadonlyArray<ObservationDelta>,
+  /** v4.1.0: the round-start entrypoint baseline drift. A passed command whose
+   *  entrypoint was rewritten is not a machine observation, even when Git
+   *  cannot see the file (gitignored workspace CLIs). */
+  drifted: ReadonlySet<string> = new Set(),
 ): EvidenceStatus {
   const git = gitDeltaState(evidenceDeltas);
-  const command = passedAfterCommand(evidenceDeltas);
+  const command = passedAfterCommand(evidenceDeltas, drifted);
   const commandVerified = command !== null;
 
   // v3.3: git observation alone is no longer "verified" — the machine seeing
@@ -1075,7 +1080,11 @@ export function verifySelfEvaluation(
   // v3.2: Runtime machine-verification status (git observed / command passed /
   // absent). v3.6: feeds the merged R8 check (providerStatus lens) that
   // never self-skips.
-  const evidenceStatus = deriveEvidenceStatus(selfEval, evidenceDeltas);
+  const evidenceStatus = deriveEvidenceStatus(
+    selfEval,
+    evidenceDeltas,
+    new Set(entrypointDrift.map((entry) => entry.file)),
+  );
 
   // Run all checks
   // v3.3.1: a check may return several flags (checkRetroactiveClaims raises

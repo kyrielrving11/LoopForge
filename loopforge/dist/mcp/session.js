@@ -438,6 +438,13 @@ export class SessionManager {
         if (context.history.governance.terminal) {
             throw new LoopExistsError(loopId, "stopped");
         }
+        // v4.1.0: an unreadable governance projection is not a fresh loop. Falling
+        // through here would register a session that every later mutation guard
+        // refuses (governance_projection_incomplete), so fail closed BEFORE any
+        // compile or evidence collection.
+        if (!context.history.governance.valid) {
+            throw new LoopExistsError(loopId, "governance");
+        }
         // v3.9.4: normalize initial criteria before any runtime object is created.
         // A structural defect throws StartCriteriaError (mapped to
         // invalid_argument); empty/duplicate/over-cap entries produce warnings.

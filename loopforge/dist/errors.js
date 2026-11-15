@@ -32,8 +32,11 @@ export class LoopExistsError extends Error {
             ? `A loop "${loopId}" is already running in this process. Resume or stop it instead of starting a duplicate.`
             : reason === "stopped"
                 ? `Loop "${loopId}" is stopped. Stopped loops are terminal — start a new loop with a different loopId.`
-                : `Loop "${loopId}" already has persisted ${reason === "session" ? "session state" : "rounds"}. ` +
-                    "Resume it, or start a new loop with a different loopId.");
+                : reason === "governance"
+                    ? `Loop "${loopId}" has governance history this runtime cannot read. ` +
+                        "Repair it, or start a new loop with a different loopId."
+                    : `Loop "${loopId}" already has persisted ${reason === "session" ? "session state" : "rounds"}. ` +
+                        "Resume it, or start a new loop with a different loopId.");
         this.loopId = loopId;
         this.reason = reason;
         this.name = "LoopExistsError";

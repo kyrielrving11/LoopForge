@@ -95,7 +95,7 @@ function vaultRound(
     ...(branchId ? { branchId } : {}),
     files: ["src/foo.ts"],
     beforeEvidence: [{
-      schemaVersion: 2,
+      schemaVersion: 3,
       providerId: "git",
       kind: "git",
       phase: "before",
@@ -111,7 +111,7 @@ function vaultRound(
       },
     }],
     roundEvidence: [{
-      schemaVersion: 2,
+      schemaVersion: 3,
       providerId: "git",
       kind: "git",
       phase: "after",
@@ -642,7 +642,7 @@ describe("v3.2 — R4 machine progress fallback", () => {
     return committedFeedbackRound(round, {
       loopId: "test-loop",
       beforeEvidence: [{
-        schemaVersion: 2, providerId: "git", kind: "git", phase: "before",
+        schemaVersion: 3, providerId: "git", kind: "git", phase: "before",
         startedAt: 0, finishedAt: 0, status: "observed", files: [],
         data: {
           dirty: [], fingerprints: {}, head: beforeHead,
@@ -650,7 +650,7 @@ describe("v3.2 — R4 machine progress fallback", () => {
         },
       }],
       roundEvidence: [{
-        schemaVersion: 2, providerId: "git", kind: "git", phase: "after",
+        schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
         startedAt: 0, finishedAt: 0, status: "observed", files: gitFiles,
         data: {
           dirty: gitFiles,
@@ -710,7 +710,7 @@ describe("v3.3 — progress stall exculpatory machine cross-check", () => {
       progress,
       met,
       beforeEvidence: [{
-        schemaVersion: 2, providerId: "git", kind: "git", phase: "before",
+        schemaVersion: 3, providerId: "git", kind: "git", phase: "before",
         startedAt: 0, finishedAt: 0, status: "observed", files: [],
         data: {
           dirty: [], fingerprints: {}, head: beforeHead,
@@ -718,7 +718,7 @@ describe("v3.3 — progress stall exculpatory machine cross-check", () => {
         },
       }],
       roundEvidence: [{
-        schemaVersion: 2, providerId: "git", kind: "git", phase: "after",
+        schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
         startedAt: 0, finishedAt: 0, status: "observed", files: gitFiles,
         data: {
           dirty: gitFiles,

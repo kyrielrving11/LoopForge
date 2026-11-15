@@ -11,6 +11,7 @@ import type { CheckpointRef, CompiledRoundFacts, ContractBinding, EvidencePostur
 import { type RoundProcessResult } from "./round-coordinator.js";
 import type { LeaseToken } from "./lease.js";
 import type { RoundCommitStore } from "./storage.js";
+import type { BoundaryResolver } from "./workspace-boundary.js";
 /** v3.9.7: schema 5 adds the transaction before-image, explicit mid-round
  *  checkpoints and the redo restore marker. v4.0.3: schema 7 requires the
  *  persisted `EvidencePosture` on every result and adds the transient
@@ -22,8 +23,13 @@ import type { RoundCommitStore } from "./storage.js";
  *  `agent_stop_reason`, `contract_transition`, `tests_reported`,
  *  `criterion_claims` and `contract_item_claims` are gone. Every earlier
  *  version is reported as legacy by `legacyTransactionRounds`; there is no
- *  compatibility migration. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 10;
+ *  compatibility migration.
+ *
+ *  v4.1.0: schema 11 is a BREAKING storage break — evidence observations
+ *  persist a content-addressed `boundaryHash` instead of the inline Git
+ *  fingerprint map. Older transaction/observation versions are reported as
+ *  legacy and never decoded. */
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 11;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -194,6 +200,8 @@ export interface RecoveryTransactionInput {
  *  collections, and every reader (gates, metrics, git-motion series, replay,
  *  audit) consumes this one derivation. */
 export declare function deriveRoundObservationDelta(before: MachineObservation[], after: MachineObservation[]): ObservationDelta[];
+/** The boundary resolver a coordinator's read-back uses. */
+export declare function storeBoundaryResolver(store: Pick<LoopStore, "readBoundary">, loopId: string): BoundaryResolver;
 /** v3.8: The schema version stamped on a persisted transaction envelope, or
  *  null when the value is not a transaction envelope at all. Used to surface
  *  legacy documents explicitly instead of letting them vanish from history. */
@@ -238,8 +246,14 @@ export declare function isEvidencePosture(value: unknown): value is EvidencePost
  *  legal on a rejected attempt or its held retry prompt. */
 export declare function isRetryContext(value: unknown): value is RetryContext;
 export declare function isProcessResult(value: unknown): value is RoundProcessResult;
-/** Parse a persisted snapshot without trusting arbitrary vault data. */
-export declare function parseRoundTransactionSnapshot(value: unknown): RoundTransactionSnapshot | null;
+/** Parse a persisted snapshot without trusting arbitrary vault data.
+ *
+ *  A persisted Git observation is a schema-3 boundary reference; the returned
+ *  runtime observation exposes `data.fingerprints` as a lazy getter backed by
+ *  `resolver`. Passing no resolver is legal (the snapshot envelope itself is
+ *  fully valid) — a consumer that reads the fingerprint map then fails closed
+ *  with `boundary_unavailable` instead of receiving an empty boundary. */
+export declare function parseRoundTransactionSnapshot(value: unknown, resolver?: BoundaryResolver): RoundTransactionSnapshot | null;
 export declare class RoundTransactionCoordinator {
     private readonly store;
     private readonly commitStore;

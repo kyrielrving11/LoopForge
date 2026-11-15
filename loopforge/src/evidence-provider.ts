@@ -38,6 +38,10 @@ import { containInWorkspace } from "./workspace.js";
 import { isRecord } from "./token-utils.js";
 import { captureBoundary, GitCaptureFailure } from "./git-boundary.js";
 import type { BoundaryCapture, BoundaryMaterializer } from "./git-boundary.js";
+import {
+  boundaryObjectFromCapture,
+} from "./workspace-boundary.js";
+import type { BoundaryObjectStore } from "./workspace-boundary.js";
 
 // v3.9.8: the Git boundary implementation moved to git-boundary.ts so evidence
 // and workspace checkpoints share ONE scan. These re-exports keep the existing
@@ -78,6 +82,11 @@ export interface EvidenceCaptureContext {
    *  with a materializer. A larger boundary yields an explicit error instead
    *  of a truncated map. */
   maxPaths?: number;
+  /** v4.1.0: when present, the Git provider writes the captured boundary
+   *  object BEFORE returning the observation and carries its hash. A put
+   *  failure yields a non-observed synthetic observation — never an inline
+   *  fallback. */
+  boundaryStore?: BoundaryObjectStore;
 }
 
 export type EvidenceCaptureResult =
@@ -114,6 +123,9 @@ export interface EvidenceCollectOptions {
    *  collection is NEVER a committed observation — the caller's guard rejects
    *  the round before the transaction runs. */
   signal?: AbortSignal;
+  /** v4.1.0: content-addressed boundary store; see
+   *  EvidenceCaptureContext.boundaryStore. */
+  boundaryStore?: BoundaryObjectStore;
 }
 
 export type EvidenceProviderFactory = () => EvidenceProvider;
@@ -348,7 +360,7 @@ function unregisteredProvider(name: string): EvidenceProvider {
  *  keep base 1; only their nested progress snapshot moved to inner 2. */
 export function expectedObservationSchemaVersion(
   kind: "git" | "command" | "custom",
-): 1 | 2 {
+): 1 | 3 {
   return kind === "git" ? GIT_OBSERVATION_SCHEMA_VERSION : 1;
 }
 
@@ -534,6 +546,9 @@ export class EvidenceCollector {
           : {}),
         ...(options.maxPaths !== undefined
           ? { maxPaths: options.maxPaths }
+          : {}),
+        ...(options.boundaryStore
+          ? { boundaryStore: options.boundaryStore }
           : {}),
       }));
       const observation = timeoutMs > 0
@@ -1141,6 +1156,28 @@ export class GitEvidenceProvider implements EvidenceProvider {
       }
       const boundary = result.boundary;
       context?.boundarySink?.(boundary);
+      // v4.1.0: the object is written BEFORE the observation that references
+      // it. A store failure is a non-observed fact, not an inline fallback.
+      let boundaryHash: string | undefined;
+      if (context?.boundaryStore) {
+        try {
+          boundaryHash = context.boundaryStore.put(boundaryObjectFromCapture({
+            ...(boundary.head ? { head: boundary.head } : {}),
+            fingerprints: boundary.fingerprints,
+          }));
+        } catch (error) {
+          return syntheticObservation(
+            this.name,
+            this.kind,
+            phase,
+            startedAt,
+            "unavailable",
+            `workspace boundary object could not be stored: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
       return {
         schemaVersion: expectedObservationSchemaVersion("git"),
         providerId: "git",
@@ -1157,6 +1194,7 @@ export class GitEvidenceProvider implements EvidenceProvider {
           fingerprints: boundary.fingerprints,
           ...(boundary.head ? { head: boundary.head } : {}),
           coverage: "tracked_and_non_ignored_untracked",
+          ...(boundaryHash ? { boundaryHash } : {}),
         },
       };
     } catch (error) {
@@ -1382,10 +1420,19 @@ export function deriveObservationDeltas(
         afterObservation?.kind === "git" &&
         beforeObservation.status === "observed" &&
         afterObservation.status === "observed") {
-      const beforeFingerprints = snapshotFingerprints(beforeObservation);
-      const afterFingerprints = snapshotFingerprints(afterObservation);
-      if (beforeFingerprints && afterFingerprints) {
-        changedFiles = diffFingerprints(beforeFingerprints, afterFingerprints);
+      // v4.1.0: equal content addresses mean the same boundary — zero object
+      // reads are needed to know the change set is empty.
+      const beforeHash = beforeObservation.data.boundaryHash;
+      const afterHash = afterObservation.data.boundaryHash;
+      if (typeof beforeHash === "string" && typeof afterHash === "string" &&
+          beforeHash === afterHash) {
+        changedFiles = [];
+      } else {
+        const beforeFingerprints = snapshotFingerprints(beforeObservation);
+        const afterFingerprints = snapshotFingerprints(afterObservation);
+        if (beforeFingerprints && afterFingerprints) {
+          changedFiles = diffFingerprints(beforeFingerprints, afterFingerprints);
+        }
       }
     }
 

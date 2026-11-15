@@ -304,7 +304,7 @@ describe("v3.9.2 — files reconciliation metrics", () => {
     files: string[],
     fingerprints: Record<string, string>,
   ) => ({
-    schemaVersion: 2 as const,
+    schemaVersion: 3 as const,
     providerId: "git",
     kind: "git" as const,
     phase,
@@ -340,21 +340,26 @@ describe("v3.9.2 — files reconciliation metrics", () => {
   };
 
   it("counts reconciliation statuses from the shared delta", () => {
-    // v4.1.0: file counts come from the PERSISTED posture. The fixture must
-    // therefore carry the same observed count the coordinator would persist.
-    const observedPosture = (round: number, changedPathCount: number) =>
-      fixtureEvidencePosture(round, {
-        workspace: { status: "observed", changedPathCount },
-      });
+    // v4.1.0: file counts and the reconciliation verdict come from the
+    // PERSISTED posture. The fixture carries the same facts the coordinator
+    // would persist at commit time.
+    const observedPosture = (
+      round: number,
+      changedPathCount: number,
+      reconciliation: "match" | "mismatch",
+    ) => fixtureEvidencePosture(round, {
+      workspace: { status: "observed", changedPathCount, headMoved: null },
+      files: { reconciliation, reported: 1, observed: changedPathCount },
+    });
     const entries = [
       committedFeedback(
-        1, { ...result, evidencePosture: observedPosture(1, 1) },
+        1, { ...result, evidencePosture: observedPosture(1, 1, "match") },
         "l1", fields, evaluation(["a.ts"]), [],
         [git("before", [], {})],
         [git("after", ["a.ts"], { "a.ts": "m:1" })],
       ),
       committedFeedback(
-        2, { ...result, evidencePosture: observedPosture(2, 0) },
+        2, { ...result, evidencePosture: observedPosture(2, 0, "mismatch") },
         "l1", fields, evaluation(["a.ts", "ghost.ts"]), [],
         [git("before", ["a.ts"], { "a.ts": "m:1" })],
         [git("after", ["a.ts"], { "a.ts": "m:1" })],

@@ -21,7 +21,7 @@ function gitObservation(
   status: "observed" | "timeout" | "error" | "unavailable" = "observed",
 ): MachineObservation {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId: "git",
     kind: "git",
     phase,
@@ -61,7 +61,7 @@ function customObservation(
     files: [],
     data: {
       progress: {
-        schemaVersion: 2,
+        schemaVersion: 3,
         coverage: CUSTOM_COVERAGE,
         complete: status === "observed",
         fingerprint: status === "observed" ? fingerprint.repeat(64) : null,

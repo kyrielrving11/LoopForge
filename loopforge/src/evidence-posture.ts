@@ -38,6 +38,7 @@ import type {
 } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import { gitDeltaState } from "./evidence-provider.js";
+import { gitRoundFacts } from "./git-facts.js";
 import type { ActiveContractView } from "./round-contract.js";
 import type { ContractItemStatusView } from "./contract-items.js";
 import { effectiveSuccess } from "./round-outcome.js";
@@ -101,7 +102,7 @@ export function rollbackEvidencePosture(round: number): EvidencePosture {
     status: "not_applicable",
     machineBackedSuccess: false,
     verificationConfigured: false,
-    workspace: { status: "not_applicable", changedPathCount: 0 },
+    workspace: { status: "not_applicable", changedPathCount: 0, headMoved: null },
     files: null,
     providers: [],
     commands: [],
@@ -252,10 +253,20 @@ function workspaceEntry(
   deltas: ReadonlyArray<ObservationDelta>,
 ): EvidencePosture["workspace"] {
   const git = gitDeltaState(deltas);
+  // v4.1.0: HEAD movement is derived ONCE here, from the same delta pair. A
+  // read surface uses this persisted fact instead of replaying the round.
+  const facts = gitRoundFacts(deltas);
+  const headMoved = facts.headBefore !== null && facts.headAfter !== null
+    ? facts.headBefore !== facts.headAfter
+    : null;
   if (git.state === "observed") {
-    return { status: "observed", changedPathCount: git.changedFiles.size };
+    return {
+      status: "observed",
+      changedPathCount: git.changedFiles.size,
+      headMoved,
+    };
   }
-  return { status: git.state, changedPathCount: 0 };
+  return { status: git.state, changedPathCount: 0, headMoved };
 }
 
 function filesEntry(

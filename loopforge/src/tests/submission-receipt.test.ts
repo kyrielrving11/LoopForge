@@ -615,7 +615,7 @@ describe("v3.9.2 — files reconciliation", () => {
       files: string[],
       fingerprints: Record<string, string>,
     ) => ({
-      schemaVersion: 2 as const,
+      schemaVersion: 3 as const,
       providerId: "git",
       kind: "git" as const,
       phase,

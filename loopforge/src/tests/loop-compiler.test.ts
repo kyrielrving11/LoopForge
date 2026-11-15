@@ -126,7 +126,7 @@ describe("cognitive-state compiler", () => {
     assert.equal(decideLevel(first, null), "l2");
 
     const gitObservation = (phase: "before" | "after") => ({
-      schemaVersion: 2,
+      schemaVersion: 3,
       providerId: "git",
       kind: "git",
       phase,
@@ -855,7 +855,7 @@ describe("v3.3 — round stats and machine status threading", () => {
     files,
     progress,
     beforeEvidence: [{
-      schemaVersion: 2, providerId: "git", kind: "git", phase: "before",
+      schemaVersion: 3, providerId: "git", kind: "git", phase: "before",
       startedAt: 0, finishedAt: 0, status: "observed", files: [],
       data: {
         dirty: [], fingerprints: {}, head: `h${round - 1}`,
@@ -863,7 +863,7 @@ describe("v3.3 — round stats and machine status threading", () => {
       },
     }],
     roundEvidence: [{
-      schemaVersion: 2, providerId: "git", kind: "git", phase: "after",
+      schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
       startedAt: 0, finishedAt: 0, status: "observed", files,
       data: {
         dirty: files,
@@ -932,7 +932,7 @@ describe("v3.3 — round stats and machine status threading", () => {
         files: [`src/r${round}.ts`],
         progress: 0.2 + round * 0.1,
         beforeEvidence: [{
-          schemaVersion: 2,
+          schemaVersion: 3,
           providerId: "git",
           kind: "git",
           phase: "before",
@@ -948,7 +948,7 @@ describe("v3.3 — round stats and machine status threading", () => {
           },
         }],
         roundEvidence: [{
-          schemaVersion: 2,
+          schemaVersion: 3,
           providerId: "git",
           kind: "git",
           phase: "after",
@@ -1332,7 +1332,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
     fingerprints: Record<string, string>,
     head: string,
   ): MachineObservation => ({
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId: "git",
     kind: "git",
     phase,

@@ -150,7 +150,13 @@ describe("Generated JSON Schema — top-level", () => {
     // removed; ExecutionClaim and ContractSupersede joined (69 → 68).
     // v4.0.9: the governance event union, its two derived views and the
     // inter-round drift fact joined (68 → 77).
-    assert.equal(names.length, 77, `expected 77, got ${names.length}: ${names.join(", ")}`);
+    // v4.1.0: the content-addressed workspace boundary types joined
+    // (77 → 81).
+    assert.equal(names.length, 81, `expected 81, got ${names.length}: ${names.join(", ")}`);
+    assert.ok(names.includes("WorkspaceBoundaryObject"));
+    assert.ok(names.includes("WorkspaceBoundaryHash"));
+    assert.ok(names.includes("PersistedGitObservationDataV3"));
+    assert.ok(names.includes("RuntimeGitObservationDataV3"));
     assert.ok(names.includes("ExecutionClaim"));
     assert.ok(names.includes("ContractSupersede"));
     assert.ok(!names.includes("CriterionClaim"));

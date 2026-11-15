@@ -7,7 +7,8 @@
  * Markdown state files are derived views. These JSON documents are the only
  * durable transaction truth.
  */
-import type { PromptArtifact } from "./protocol.js";
+import type { PromptArtifact, WorkspaceBoundaryHash, WorkspaceBoundaryObject } from "./protocol.js";
+import type { BoundaryObjectStore } from "./workspace-boundary.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import { type LeaseToken } from "./lease.js";
 import { type GovernanceAppendResult, type LoopGovernanceDocument } from "./governance-events.js";
@@ -76,6 +77,11 @@ export interface LoopRoundDocument {
 export interface LoopStore {
     withLock<T>(fn: () => T): T;
     listLoopIds(): string[];
+    /** v4.1.0: immutable, content-addressed workspace boundary objects. The
+     *  reference shape persists in round/session documents; the object itself is
+     *  written before any document that names it. */
+    putBoundary(loopId: string, object: WorkspaceBoundaryObject): WorkspaceBoundaryHash;
+    readBoundary(loopId: string, hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject;
     /** Flat entry view over the durable documents. v3.0.1: `sinceRound` skips
      *  round documents older than the given round (the session document is
      *  always included) — used by incremental compile hydration. */
@@ -127,6 +133,12 @@ export declare function queryLoopEntries(store: LoopStore, loopId: string, opts?
  *  on gaps (recoverable) or mixed-format corruption; returns [] for loops
  *  with no rounds. Consumed by audit (sequenceComplete) and resume. */
 export declare function eventSequence(store: LoopStore, loopId: string): number[];
+/** v4.1.0: a loop-scoped boundary object store over any LoopStore. */
+export declare function boundaryStoreFor(store: Pick<LoopStore, "putBoundary" | "readBoundary">, loopId: string): BoundaryObjectStore;
+/** v4.1.0: a loop-scoped read-only resolver for committed-history views. */
+export declare function boundaryResolverFor(store: Pick<LoopStore, "readBoundary">, loopId: string): {
+    read: (hash: WorkspaceBoundaryHash) => WorkspaceBoundaryObject;
+};
 /** v2.12/v3.7: Validate that a loop's round documents form a contiguous
  *  sequence 1..max where every document carries a valid stamp
  *  (sequence === round). An unstamped/mismatched document is corrupted
@@ -141,7 +153,13 @@ export declare function checkRoundSequence(store: LoopStore, loopId: string): {
 export declare class FileLoopStore implements LoopStore {
     readonly root: string;
     private lockDepth;
+    /** Path-based stores share the immutable object directory; caching the
+     *  instance is a convenience, never a correctness requirement. */
+    private readonly boundaryStores;
     constructor(root?: string);
+    putBoundary(loopId: string, object: WorkspaceBoundaryObject): WorkspaceBoundaryHash;
+    readBoundary(loopId: string, hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject;
+    private boundaryStore;
     withLock<T>(fn: () => T): T;
     listLoopIds(): string[];
     readSession(loopId: string): LoopSessionDocument | null;

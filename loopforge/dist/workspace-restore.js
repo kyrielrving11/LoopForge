@@ -17,6 +17,7 @@ import { CHECKPOINT_SCHEMA_VERSION } from "./protocol.js";
 import { captureBoundary, runGitCommandStatus } from "./git-boundary.js";
 import { containInWorkspace } from "./workspace.js";
 import { checkpointContentHash, deriveCheckpointId, } from "./workspace-checkpoint.js";
+import { boundaryFingerprintMap, workspaceBoundaryHash, } from "./workspace-boundary.js";
 import { EvidenceCollector } from "./evidence-provider.js";
 export class RestoreFailure extends Error {
     reasonCode;
@@ -98,9 +99,10 @@ function fingerprintKind(fingerprint) {
     }
     return { kind: "unsupported" };
 }
-async function verifyBlobs(manifest, store) {
+async function verifyBlobs(manifest, boundary, store) {
+    const fingerprints = boundaryFingerprintMap(boundary);
     for (const path of manifest.contents) {
-        const fingerprint = manifest.fingerprints[path];
+        const fingerprint = fingerprints[path];
         const parsed = fingerprintKind(fingerprint);
         if (parsed.kind !== "file" && parsed.kind !== "symlink") {
             throw new RestoreFailure("manifest_invalid", `content path ${path} has unsupported fingerprint ${fingerprint}`);
@@ -192,7 +194,8 @@ function removePath(abs, context, allowDir = false) {
     }
 }
 function planDeletions(target, current, context) {
-    const targetPaths = new Set(Object.keys(target.fingerprints));
+    const targetMap = boundaryFingerprintMap(target);
+    const targetPaths = new Set(Object.keys(targetMap));
     const deletions = Object.keys(current.fingerprints)
         .filter((path) => !targetPaths.has(path))
         .sort((a, b) => b.length - a.length);
@@ -200,8 +203,8 @@ function planDeletions(target, current, context) {
     // that is currently a directory may only be removed when every entry in it
     // is also scheduled for deletion.
     const deletionSet = new Set(deletions);
-    for (const path of Object.keys(target.fingerprints)) {
-        const kind = fingerprintKind(target.fingerprints[path]);
+    for (const path of Object.keys(targetMap)) {
+        const kind = fingerprintKind(targetMap[path]);
         if (kind.kind === "dir" || kind.kind === "gitlink")
             continue;
         const abs = safeTargetPath(path, context);
@@ -250,14 +253,16 @@ export async function preflightRestore(input) {
         input.manifest.coverage !== "tracked_and_non_ignored_untracked") {
         throw new RestoreFailure("manifest_invalid", "unsupported checkpoint manifest schema");
     }
-    // Recompute the content identity from the restore-relevant fields. A
+    // The object is the boundary; the manifest is only a pointer to it.
+    // Recompute the object identity and the manifest content identity. A
     // caller-supplied or tampered manifest must never be trusted merely because
     // its stored hash/id look well-formed.
+    if (workspaceBoundaryHash(input.boundary) !== input.manifest.boundaryHash) {
+        throw new RestoreFailure("manifest_invalid", "checkpoint manifest does not reference the supplied boundary object");
+    }
     const recomputedHash = checkpointContentHash({
-        ...(input.manifest.head ? { head: input.manifest.head } : {}),
-        fingerprints: input.manifest.fingerprints,
+        boundaryHash: input.manifest.boundaryHash,
         contents: input.manifest.contents,
-        coverage: input.manifest.coverage,
     });
     const recomputedId = deriveCheckpointId({
         loopId: input.manifest.loopId,
@@ -269,6 +274,7 @@ export async function preflightRestore(input) {
         recomputedId !== input.manifest.checkpointId) {
         throw new RestoreFailure("manifest_invalid", "checkpoint manifest id/content hash does not match its boundary");
     }
+    const targetFingerprints = boundaryFingerprintMap(input.boundary);
     const context = {
         workspace: input.workspace,
         store: input.store,
@@ -280,23 +286,37 @@ export async function preflightRestore(input) {
     // Paths first: never hash content for a target that could escape.
     const resolved = new Map();
     const caseInsensitive = process.platform === "win32";
-    for (const path of Object.keys(input.manifest.fingerprints)) {
+    for (const path of Object.keys(targetFingerprints)) {
         const abs = safeTargetPath(path, context);
         const key = caseInsensitive ? abs.toLowerCase() : abs;
         if (resolved.has(key) && resolved.get(key) !== abs) {
             throw new RestoreFailure("path_conflict", `duplicate path after normalization: ${path}`);
         }
         resolved.set(key, abs);
-        const kind = fingerprintKind(input.manifest.fingerprints[path]);
+        const kind = fingerprintKind(targetFingerprints[path]);
         if (kind.kind === "unsupported") {
             throw new RestoreFailure("unsupported_boundary", `path ${path} has an unrestorable fingerprint`);
         }
     }
-    if (input.manifest.head !== undefined &&
-        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.manifest.head)) {
+    // `contents` is checkpoint-specific materialization; every entry must be a
+    // dirty regular file/symlink inside this SAME boundary object. This is the
+    // one place the membership fact is checked, in the same read that resolved
+    // the object.
+    for (const path of input.manifest.contents) {
+        const fingerprint = targetFingerprints[path];
+        if (!fingerprint) {
+            throw new RestoreFailure("manifest_invalid", `checkpoint content path ${path} is not in its boundary`);
+        }
+        const kind = fingerprintKind(fingerprint);
+        if (kind.kind !== "file" && kind.kind !== "symlink") {
+            throw new RestoreFailure("manifest_invalid", `checkpoint content path ${path} has unsupported fingerprint ${fingerprint}`);
+        }
+    }
+    if (input.boundary.head !== undefined &&
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.boundary.head)) {
         throw new RestoreFailure("target_head_invalid", "checkpoint HEAD is not a Git hash");
     }
-    await verifyBlobs(input.manifest, input.store);
+    await verifyBlobs(input.manifest, input.boundary, input.store);
     const unmerged = await gitStatus(["ls-files", "-u", "-z"], context);
     if (unmerged.code !== 0) {
         throw new RestoreFailure("git_unavailable", "cannot read the Git index");
@@ -315,10 +335,10 @@ export async function preflightRestore(input) {
             throw new RestoreFailure("index_unsupported", `path ${path} has skip-worktree/assume-unchanged state a checkpoint cannot represent`);
         }
     }
-    if (input.manifest.head) {
-        const exists = await gitStatus(["rev-parse", "--verify", `${input.manifest.head}^{commit}`], context);
+    if (input.boundary.head) {
+        const exists = await gitStatus(["rev-parse", "--verify", `${input.boundary.head}^{commit}`], context);
         if (exists.code !== 0) {
-            throw new RestoreFailure("target_head_missing", `checkpoint HEAD ${input.manifest.head} is not present in this repository`);
+            throw new RestoreFailure("target_head_missing", `checkpoint HEAD ${input.boundary.head} is not present in this repository`);
         }
     }
     if (input.stateDir) {
@@ -345,29 +365,30 @@ export async function preflightRestore(input) {
         throw new RestoreFailure("current_boundary_unsupported", current.boundary.materializationError.detail);
     }
     const currentHead = current.boundary.head;
-    if (input.manifest.head === undefined && currentHead !== undefined) {
+    if (input.boundary.head === undefined && currentHead !== undefined) {
         throw new RestoreFailure("target_head_invalid", "the checkpoint has no HEAD but the workspace has commits");
     }
     let backward = false;
-    if (input.manifest.head && currentHead) {
-        const relation = await headRelation(input.manifest.head, currentHead, context);
+    if (input.boundary.head && currentHead) {
+        const relation = await headRelation(input.boundary.head, currentHead, context);
         if (relation === "diverged") {
-            throw new RestoreFailure("head_diverged", `checkpoint HEAD ${shortHead(input.manifest.head)} is not an ancestor/descendant of current HEAD ${shortHead(currentHead)}`);
+            throw new RestoreFailure("head_diverged", `checkpoint HEAD ${shortHead(input.boundary.head)} is not an ancestor/descendant of current HEAD ${shortHead(currentHead)}`);
         }
         backward = relation === "backward";
     }
     // Type-conflict planning is part of the preflight: no mutation yet.
-    planDeletions(input.manifest, current.boundary, context);
+    planDeletions(input.boundary, current.boundary, context);
     return {
         manifest: input.manifest,
+        boundary: input.boundary,
         currentBoundary: current.boundary,
-        ...(input.manifest.head ? { targetHead: input.manifest.head } : {}),
+        ...(input.boundary.head ? { targetHead: input.boundary.head } : {}),
         ...(currentHead ? { currentHead } : {}),
         backward,
     };
 }
-function sameBoundary(manifest, actual) {
-    const expectedHead = manifest.head ?? null;
+function sameBoundary(boundary, actual) {
+    const expectedHead = boundary.head ?? null;
     const actualHead = actual.head ?? null;
     if (expectedHead !== actualHead) {
         return {
@@ -375,18 +396,19 @@ function sameBoundary(manifest, actual) {
             detail: `HEAD mismatch: expected ${expectedHead ?? "<none>"}, got ${actualHead ?? "<none>"}`,
         };
     }
-    const expectedKeys = Object.keys(manifest.fingerprints).sort();
+    const expected = boundaryFingerprintMap(boundary);
+    const expectedKeys = Object.keys(expected).sort();
     const actualKeys = Object.keys(actual.fingerprints).sort();
     if (expectedKeys.length !== actualKeys.length ||
         expectedKeys.some((key, index) => key !== actualKeys[index])) {
         const missing = expectedKeys.filter((key) => !(key in actual.fingerprints)).slice(0, 10);
-        const extra = actualKeys.filter((key) => !(key in manifest.fingerprints)).slice(0, 10);
+        const extra = actualKeys.filter((key) => !(key in expected)).slice(0, 10);
         return {
             ok: false,
             detail: `boundary key mismatch; missing=[${missing.join(", ")}] extra=[${extra.join(", ")}]`,
         };
     }
-    const mismatched = expectedKeys.filter((key) => manifest.fingerprints[key] !== actual.fingerprints[key]);
+    const mismatched = expectedKeys.filter((key) => expected[key] !== actual.fingerprints[key]);
     if (mismatched.length > 0) {
         return {
             ok: false,
@@ -486,6 +508,7 @@ export async function executeRestore(input) {
     };
     const preflight = input.preflight ?? await preflightRestore({
         manifest: input.manifest,
+        boundary: input.boundary,
         workspace: input.workspace,
         store: input.store,
         ...(input.stateDir ? { stateDir: input.stateDir } : {}),
@@ -493,8 +516,9 @@ export async function executeRestore(input) {
         ...(input.signal ? { signal: input.signal } : {}),
         ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
     });
-    const { manifest, currentBoundary } = preflight;
-    const targetHead = manifest.head;
+    const { manifest, boundary, currentBoundary } = preflight;
+    const targetFingerprints = boundaryFingerprintMap(boundary);
+    const targetHead = boundary.head;
     const currentHead = currentBoundary.head;
     let safetyRef;
     if (preflight.backward && currentHead) {
@@ -516,7 +540,7 @@ export async function executeRestore(input) {
             throw new RestoreFailure("reset_failed", "cannot normalize the index to an unborn HEAD");
         }
     }
-    const deletions = planDeletions(manifest, currentBoundary, context);
+    const deletions = planDeletions(boundary, currentBoundary, context);
     let filesDeleted = 0;
     for (const path of deletions) {
         const abs = safeTargetPath(path, context);
@@ -528,8 +552,8 @@ export async function executeRestore(input) {
     }
     let filesWritten = 0;
     const materialized = new Set(manifest.contents);
-    for (const path of Object.keys(manifest.fingerprints).sort()) {
-        const kind = fingerprintKind(manifest.fingerprints[path]);
+    for (const path of Object.keys(targetFingerprints).sort()) {
+        const kind = fingerprintKind(targetFingerprints[path]);
         // Clean tracked regular files/symlinks were restored by `reset --hard`;
         // only dirty content (stored blobs), missing paths and directory/gitlink
         // entries need explicit handling. Writing a clean file would need a blob
@@ -539,7 +563,7 @@ export async function executeRestore(input) {
             continue;
         }
         const abs = safeTargetPath(path, context);
-        if (writeTarget(path, manifest.fingerprints[path], abs, context) === "written") {
+        if (writeTarget(path, targetFingerprints[path], abs, context) === "written") {
             filesWritten++;
         }
     }
@@ -583,7 +607,7 @@ export async function executeRestore(input) {
         // before-image from it.
         baselineBoundary = direct.boundary;
     }
-    const same = sameBoundary(manifest, verificationBoundary);
+    const same = sameBoundary(boundary, verificationBoundary);
     if (!same.ok) {
         throw new RestoreFailure("restore_verification_failed", same.detail);
     }
@@ -591,7 +615,7 @@ export async function executeRestore(input) {
         status: "verified",
         checkpointId: manifest.checkpointId,
         redoRound: manifest.round,
-        ...(manifest.head ? { head: manifest.head } : {}),
+        ...(boundary.head ? { head: boundary.head } : {}),
         ...(currentHead ? { previousHead: currentHead } : {}),
         ...(safetyRef ? { safetyRef } : {}),
         filesWritten,

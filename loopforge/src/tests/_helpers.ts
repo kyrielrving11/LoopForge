@@ -23,9 +23,20 @@ import {
   type LoopGovernanceDocument,
 } from "../governance-events.js";
 import {
+  GIT_OBSERVATION_SCHEMA_VERSION,
   GOVERNANCE_EVENT_SCHEMA_VERSION,
+  WORKSPACE_BOUNDARY_SCHEMA_VERSION,
+  type GitObservation,
   type GovernanceEvent,
+  type WorkspaceBoundaryHash,
+  type WorkspaceBoundaryObject,
 } from "../protocol.js";
+import {
+  BoundaryUnavailableError,
+  parseBoundaryObject,
+  workspaceBoundaryHash,
+  type BoundaryObjectStore,
+} from "../workspace-boundary.js";
 import {
   ROUND_TRANSACTION_SCHEMA_VERSION,
   rootBranchId,
@@ -70,6 +81,76 @@ export function historyOf(entries: VaultEntry[]): CommittedHistory {
   return buildCommittedHistory(entries);
 }
 
+/** v4.1.0: an in-memory boundary object store that counts reads. Used by
+ *  fixtures and by the status read-budget test. */
+export class MemoryWorkspaceBoundaryStore implements BoundaryObjectStore {
+  objects = new Map<WorkspaceBoundaryHash, WorkspaceBoundaryObject>();
+  reads: WorkspaceBoundaryHash[] = [];
+  puts: WorkspaceBoundaryHash[] = [];
+
+  put(object: WorkspaceBoundaryObject): WorkspaceBoundaryHash {
+    const normalized = parseBoundaryObject(object);
+    if (!normalized) throw new Error("invalid boundary object fixture");
+    const hash = workspaceBoundaryHash(normalized);
+    if (!this.objects.has(hash)) this.objects.set(hash, normalized);
+    this.puts.push(hash);
+    return hash;
+  }
+
+  read(hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject {
+    this.reads.push(hash);
+    const object = this.objects.get(hash);
+    if (!object) throw new BoundaryUnavailableError(hash, "missing fixture object");
+    return object;
+  }
+
+  resetCounts(): void {
+    this.reads = [];
+    this.puts = [];
+  }
+}
+
+/** v4.1.0: build an immutable boundary object fixture. */
+export function boundaryFixture(
+  fingerprints: Record<string, string>,
+  head?: string,
+): WorkspaceBoundaryObject {
+  return {
+    schemaVersion: WORKSPACE_BOUNDARY_SCHEMA_VERSION,
+    ...(head ? { head } : {}),
+    coverage: "tracked_and_non_ignored_untracked",
+    fingerprints: Object.entries(fingerprints)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+  };
+}
+
+/** v4.1.0: a persisted (schema 3) Git observation that references one object.
+ *  This is the shape a committed round document carries — it never contains
+ *  the fingerprint map. */
+export function persistedBoundaryObservation(
+  boundary: WorkspaceBoundaryObject,
+  dirty: string[] = [],
+  phase: "before" | "after" = "after",
+): GitObservation {
+  const hash = workspaceBoundaryHash(boundary);
+  return {
+    schemaVersion: GIT_OBSERVATION_SCHEMA_VERSION,
+    providerId: "git",
+    kind: "git",
+    phase,
+    startedAt: 0,
+    finishedAt: 0,
+    status: "observed",
+    files: [...dirty],
+    data: {
+      dirty: [...dirty],
+      ...(boundary.head ? { head: boundary.head } : {}),
+      coverage: "tracked_and_non_ignored_untracked",
+      boundaryHash: hash,
+    },
+  } as unknown as GitObservation;
+}
+
 /** v4.0.3: a structurally valid committed posture for fixtures that only need
  *  the envelope to decode. Tests that assert posture semantics build their
  *  own facts. */
@@ -83,7 +164,7 @@ export function fixtureEvidencePosture(
     status: "not_applicable",
     machineBackedSuccess: false,
     verificationConfigured: false,
-    workspace: { status: "not_applicable", changedPathCount: 0 },
+    workspace: { status: "not_applicable", changedPathCount: 0, headMoved: null },
     files: null,
     providers: [],
     commands: [],
@@ -989,8 +1070,29 @@ export class MemoryLoopStore implements LoopStore {
   rounds = new Map<string, LoopRoundDocument>();
   entries: VaultEntry[] = [];
   governanceEvents = new Map<string, GovernanceEvent[]>();
+  boundaries = new Map<string, WorkspaceBoundaryObject>();
 
   withLock<T>(fn: () => T): T { return fn(); }
+
+  putBoundary(
+    loopId: string,
+    object: WorkspaceBoundaryObject,
+  ): WorkspaceBoundaryHash {
+    const normalized = parseBoundaryObject(object);
+    if (!normalized) throw new Error("invalid boundary object");
+    const hash = workspaceBoundaryHash(normalized);
+    this.boundaries.set(`${loopId}:${hash}`, normalized);
+    return hash;
+  }
+
+  readBoundary(
+    loopId: string,
+    hash: WorkspaceBoundaryHash,
+  ): WorkspaceBoundaryObject {
+    const object = this.boundaries.get(`${loopId}:${hash}`);
+    if (!object) throw new BoundaryUnavailableError(hash, "missing fixture object");
+    return object;
+  }
   listLoopIds(): string[] {
     const ids = new Set<string>(this.sessions.keys());
     // Round keys are "<loopId>:<round>" — strip the numeric round suffix.
@@ -1181,6 +1283,7 @@ export class MemoryLoopStore implements LoopStore {
  *  Tests pin the read budget rather than infer it from timing. */
 export class CountingLoopStore extends MemoryLoopStore {
   listEntriesCalls: Array<{ loopId?: string; opts?: { sinceRound?: number } }> = [];
+  boundaryReads: Array<{ loopId: string; hash: string }> = [];
 
   override listEntries(
     loopId?: string,
@@ -1193,12 +1296,29 @@ export class CountingLoopStore extends MemoryLoopStore {
     return super.listEntries(loopId, opts);
   }
 
+  override readBoundary(
+    loopId: string,
+    hash: string,
+  ): WorkspaceBoundaryObject {
+    this.boundaryReads.push({ loopId, hash });
+    return super.readBoundary(loopId, hash);
+  }
+
   resetListEntries(): void {
     this.listEntriesCalls = [];
   }
 
   countListEntries(loopId?: string): number {
     return this.listEntriesCalls.filter((call) =>
+      loopId === undefined || call.loopId === loopId).length;
+  }
+
+  resetBoundaryReads(): void {
+    this.boundaryReads = [];
+  }
+
+  countBoundaryReads(loopId?: string): number {
+    return this.boundaryReads.filter((call) =>
       loopId === undefined || call.loopId === loopId).length;
   }
 }

@@ -24,7 +24,6 @@ import {
   makeVerificationFlag,
   type CheckpointRef,
   type SelfEvaluation,
-  type WorkspaceCheckpointManifest,
 } from "../protocol.js";
 import {
   deriveTransactionId,
@@ -35,6 +34,7 @@ import type { McpSession } from "../mcp/round-lifecycle.js";
 import { SessionManager } from "../mcp/session.js";
 import {
   MemoryLoopStore,
+  boundaryFixture,
   committedBacktrackRound,
   committedFeedbackRound,
   criterionClaims,
@@ -340,19 +340,7 @@ describe("v4.0.3 — recovery digest provenance", () => {
     redoRound: 1,
     createdAt: 1,
   };
-  const manifest: WorkspaceCheckpointManifest = {
-    schemaVersion: 1,
-    checkpointId,
-    loopId,
-    round: 1,
-    role: "before",
-    createdAt: 1,
-    dirty: [],
-    fingerprints: {},
-    contents: [],
-    coverage: "tracked_and_non_ignored_untracked",
-    contentHash: "b".repeat(64),
-  };
+  const targetBoundary = boundaryFixture({});
   const abandoned = () => derivationRounds([
     committedFeedbackRound(1, {
       loopId,
@@ -375,7 +363,7 @@ describe("v4.0.3 — recovery digest provenance", () => {
     reason: "stall",
     transactionId: "tx-rollback",
     targetRef,
-    targetManifest: manifest,
+    targetBoundary,
     abandonedRounds: abandoned(),
     currentAfterEvidence: [],
     triggerRound: 2,
@@ -508,7 +496,7 @@ describe("v4.0.3 — a restore is not progress", () => {
   it("does not create a file delta or a head move", () => {
     const loopId = "restore-progress";
     const git = (phase: "before" | "after", head: string) => ({
-      schemaVersion: 2,
+      schemaVersion: 3,
       providerId: "git",
       kind: "git",
       phase,
@@ -535,7 +523,7 @@ describe("v4.0.3 — a restore is not progress", () => {
         verifiedAt: 1,
       },
       evidencePosture: fixtureEvidencePosture(1, {
-        workspace: { status: "observed", changedPathCount: 0 },
+        workspace: { status: "observed", changedPathCount: 0, headMoved: null },
       }),
     });
     const views = derivationRounds([entry]);

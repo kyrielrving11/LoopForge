@@ -51,6 +51,7 @@ import {
 } from "./self-eval.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import type { BoundaryResolver } from "./workspace-boundary.js";
 
 export type CommittedAction = "continue" | "stop" | "recovery";
 
@@ -219,11 +220,10 @@ function viewFromSnapshot(input: {
   const outcome = evaluation ? effectiveOutcome(evaluation) : null;
   const beforeEvidence = snapshots(snapshot.beforeEvidence);
   const afterEvidence = snapshots(snapshot.afterEvidence);
-  const observationDelta = deriveRoundObservationDelta(beforeEvidence, afterEvidence);
   const contractProposal = evaluation?.round_contract
     ? parseRoundContract(evaluation.round_contract) ?? null
     : null;
-  return {
+  const view = {
     source: input.source,
     sourceEntry: input.sourceEntry,
     loopId,
@@ -258,10 +258,8 @@ function viewFromSnapshot(input: {
     contractBinding: snapshot.contractBinding ?? null,
     beforeEvidence,
     afterEvidence,
-    observationDelta,
     normalizationDiagnostics: snapshot.normalizationDiagnostics ?? [],
     submittedFields: snapshot.submittedFields ?? [],
-    evidenceIncomplete: evidenceIncomplete(afterEvidence, observationDelta),
     outputSummary: evaluation?.output_summary,
     constraintViolations: strings(evaluation?.constraint_violations),
     discoveredConstraints: strings(evaluation?.discovered_constraints),
@@ -277,9 +275,38 @@ function viewFromSnapshot(input: {
     emergedSubtasks: strings(evaluation?.emerged_subtasks),
     subgoalUpdates: subGoalUpdates(evaluation?.subgoal_updates),
   };
+  // v4.1.0: the delta and the incomplete verdict are LAZY memoized getters.
+  // A status/metrics/contract consumer that never asks for a change set does
+  // not resolve a single boundary object; an equal before/after content
+  // address resolves none even when the delta is asked for.
+  let delta: ObservationDelta[] | undefined;
+  let incomplete: boolean | undefined;
+  Object.defineProperty(view, "observationDelta", {
+    enumerable: true,
+    configurable: false,
+    get(): ObservationDelta[] {
+      delta ??= deriveRoundObservationDelta(beforeEvidence, afterEvidence);
+      return delta;
+    },
+  });
+  Object.defineProperty(view, "evidenceIncomplete", {
+    enumerable: true,
+    configurable: false,
+    get(): boolean {
+      incomplete ??= evidenceIncomplete(
+        afterEvidence,
+        (view as unknown as CommittedRoundView).observationDelta,
+      );
+      return incomplete;
+    },
+  });
+  return view as unknown as CommittedRoundView;
 }
 
-export function decodeCommittedRound(entry: VaultEntry): CommittedRoundView | null {
+export function decodeCommittedRound(
+  entry: VaultEntry,
+  resolver?: BoundaryResolver,
+): CommittedRoundView | null {
   if (!String(entry.task_id ?? "").endsWith(":feedback")) return null;
   const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : null;
   const transaction = lineage && isRecord(lineage.round_transaction)
@@ -290,7 +317,7 @@ export function decodeCommittedRound(entry: VaultEntry): CommittedRoundView | nu
   // parse (legacy version, malformed observations) is not committed history.
   // legacyTransactionRounds() reports the loss explicitly; it is never
   // silently decoded into a partial view.
-  const snapshot = parseRoundTransactionSnapshot(transaction.snapshot);
+  const snapshot = parseRoundTransactionSnapshot(transaction.snapshot, resolver);
   if (!snapshot || snapshot.kind !== "evaluation") return null;
   const identityIssue = transactionIdentityIssue(entry);
   if (identityIssue) return null;
@@ -312,14 +339,17 @@ export function decodeCommittedRound(entry: VaultEntry): CommittedRoundView | nu
 
 /** v3.9.6: decode a committed rollback directive event. It is a typed event
  *  in the round document, never a normal feedback round. */
-export function decodeRollbackEvent(entry: VaultEntry): CommittedRoundView | null {
+export function decodeRollbackEvent(
+  entry: VaultEntry,
+  resolver?: BoundaryResolver,
+): CommittedRoundView | null {
   if (entry.task_type !== "rollback_directive") return null;
   const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : null;
   const transaction = lineage && isRecord(lineage.round_transaction)
     ? lineage.round_transaction
     : null;
   if (!transaction) return null;
-  const snapshot = parseRoundTransactionSnapshot(transaction.snapshot);
+  const snapshot = parseRoundTransactionSnapshot(transaction.snapshot, resolver);
   if (!snapshot || snapshot.kind !== "rollback" || !snapshot.recovery) return null;
   const identityIssue = transactionIdentityIssue(entry);
   if (identityIssue) return null;
@@ -343,9 +373,12 @@ export function decodeRollbackEvent(entry: VaultEntry): CommittedRoundView | nul
 /** v4.0.1: decode either an ordinary committed round or a rollback event.
  *  There is no merged-lineage representation any more: a committed round is
  *  exactly its durable :feedback envelope, and a rollback is its event. */
-export function decodeCommittedRecord(entry: unknown): CommittedRoundView | null {
-  return decodeCommittedRound(entry as VaultEntry) ??
-    decodeRollbackEvent(entry as VaultEntry);
+export function decodeCommittedRecord(
+  entry: unknown,
+  resolver?: BoundaryResolver,
+): CommittedRoundView | null {
+  return decodeCommittedRound(entry as VaultEntry, resolver) ??
+    decodeRollbackEvent(entry as VaultEntry, resolver);
 }
 
 /** THE committed-view → compiler-request projection.
@@ -485,10 +518,13 @@ export function resolveBranchViews(
 
 /** Resolve the current branch from committed records in the raw entry view.
  *  Decoding happens once here; the walker itself is `resolveBranchViews`. */
-export function resolveBranch(entries: ReadonlyArray<unknown>): BranchView {
+export function resolveBranch(
+  entries: ReadonlyArray<unknown>,
+  resolver?: BoundaryResolver,
+): BranchView {
   return resolveBranchViews(
     entries
-      .map(decodeCommittedRecord)
+      .map((entry) => decodeCommittedRecord(entry, resolver))
       .filter((view): view is CommittedRoundView => view !== null),
   );
 }
@@ -496,23 +532,26 @@ export function resolveBranch(entries: ReadonlyArray<unknown>): BranchView {
 /** v3.9.6: current-branch evaluation rounds. */
 export function branchRounds(
   entries: ReadonlyArray<unknown>,
+  resolver?: BoundaryResolver,
 ): CommittedRoundView[] {
-  return resolveBranch(entries).rounds;
+  return resolveBranch(entries, resolver).rounds;
 }
 
 /** v3.9.6: rollback directive chain. */
 export function branchDirectives(
   entries: ReadonlyArray<unknown>,
+  resolver?: BoundaryResolver,
 ): CommittedRoundView[] {
-  return resolveBranch(entries).directives;
+  return resolveBranch(entries, resolver).directives;
 }
 
 /** v3.9.6: the pending directive controlling a redo round. */
 export function pendingRollbackDirective(
   entries: ReadonlyArray<unknown>,
   redoRound?: number,
+  resolver?: BoundaryResolver,
 ): CommittedRoundView | null {
-  const pending = resolveBranch(entries).pendingDirective;
+  const pending = resolveBranch(entries, resolver).pendingDirective;
   if (!pending?.recovery) return null;
   if (redoRound !== undefined && pending.recovery.target.redo_round !== redoRound) {
     return null;

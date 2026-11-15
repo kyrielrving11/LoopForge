@@ -7,7 +7,7 @@
  * and never mutates the workspace. Restore execution lives in
  * `workspace-restore.ts`.
  */
-import type { CheckpointRef, MachineObservation, RecoveryDirective, SelfEvaluation, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, MachineObservation, RecoveryDirective, SelfEvaluation, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 export interface CheckpointTargetResult {
@@ -28,6 +28,10 @@ export type CheckpointTargetFailure = {
  *  snapshot. The caller loads and validates the manifest. */
 export declare function findCheckpointRef(input: {
     entries: ReadonlyArray<unknown>;
+    /** v4.1.0: already-decoded records (the request's HistoryContext). When
+     *  supplied, no second decode pass happens — and the caller's resolved
+     *  boundary views are the ones used. */
+    views?: ReadonlyArray<CommittedRoundView>;
     held?: RoundTransactionSnapshot | null;
     checkpointId: string;
 }): CheckpointTargetResult | CheckpointTargetFailure;
@@ -45,7 +49,8 @@ export declare function deriveRecoveryDirective(input: {
     reason: string;
     transactionId: string;
     targetRef: CheckpointRef;
-    targetManifest: WorkspaceCheckpointManifest;
+    /** The immutable boundary object the target manifest references. */
+    targetBoundary: WorkspaceBoundaryObject;
     abandonedRounds: ReadonlyArray<CommittedRoundView>;
     currentAfterEvidence: ReadonlyArray<MachineObservation>;
     triggerEvaluation?: SelfEvaluation | null;

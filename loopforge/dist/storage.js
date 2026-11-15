@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { LoopExistsError } from "./errors.js";
 import { LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
 import { leaseTokenOf, } from "./lease.js";
 function isLeaseOwnerAlive(ownerId, leaseExpiresAt) {
     const match = ownerId.match(/^(\d+):/);
@@ -260,6 +261,7 @@ export class VaultRoundCommitStore {
     appendFeedback(loopId, round, envelope, lease) {
         if (!lease)
             throw new SessionLeaseConflictError(loopId);
+        const durable = this.encodeBoundaries(loopId, envelope);
         const entry = {
             id: randomUUID(),
             task_id: `loop:${loopId}:r${round}:feedback`,
@@ -268,8 +270,8 @@ export class VaultRoundCommitStore {
             timestamp: new Date().toISOString(),
             loop_lineage: {
                 round,
-                round_id: envelope.round_id,
-                round_transaction: envelope,
+                round_id: durable.round_id,
+                round_transaction: durable,
             },
         };
         const issue = transactionIdentityIssue(entry, { loopId, round });
@@ -277,6 +279,16 @@ export class VaultRoundCommitStore {
             throw new Error(`Refusing invalid feedback transaction: ${issue}`);
         this.appendRunning(loopId, entry, lease);
         return entry;
+    }
+    /** v4.1.0: put every observed Git boundary BEFORE the document that names
+     *  it. A put failure fails the write closed; there is no inline fallback and
+     *  no document is written. */
+    encodeBoundaries(loopId, envelope) {
+        const snapshot = envelope.snapshot;
+        return {
+            ...envelope,
+            snapshot: encodeRoundTransactionSnapshot(snapshot, (object) => this.store.putBoundary(loopId, object)),
+        };
     }
     /** v4.1.0: the commit store's durable status arm. Feedback and rollback
      *  directives are round writes; a persisted paused/stopped/stalled session
@@ -298,6 +310,7 @@ export class VaultRoundCommitStore {
     appendRollbackDirective(loopId, round, transactionId, envelope, lease) {
         if (!lease)
             throw new SessionLeaseConflictError(loopId);
+        const durable = this.encodeBoundaries(loopId, envelope);
         const entry = {
             id: randomUUID(),
             task_id: `loop:${loopId}:r${round}:rollback:${transactionId}`,
@@ -306,8 +319,8 @@ export class VaultRoundCommitStore {
             timestamp: new Date().toISOString(),
             loop_lineage: {
                 round,
-                round_id: envelope.round_id,
-                round_transaction: envelope,
+                round_id: durable.round_id,
+                round_transaction: durable,
             },
         };
         const issue = transactionIdentityIssue(entry, {

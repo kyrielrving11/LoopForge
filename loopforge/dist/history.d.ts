@@ -9,6 +9,7 @@
  */
 import { type BranchView, type CommittedRoundView, type LegacyRound } from "./committed-round.js";
 import { type LoopStore, type VaultEntry } from "./loop-store.js";
+import type { BoundaryResolver } from "./workspace-boundary.js";
 import type { EnforcementRejectedEvent, GovernanceEvent, OperatorAcceptance, StopReason } from "./protocol.js";
 import { type GovernanceProjection } from "./governance-events.js";
 /** Stable canonical text for the immutable operator surface. The field order
@@ -42,8 +43,11 @@ export interface CommittedHistory {
     governance: GovernanceProjection;
 }
 export declare function emptyCommittedHistory(loopId?: string): CommittedHistory;
-/** Build the read model from an already-loaded flat entry view. */
-export declare function buildCommittedHistory(entries: ReadonlyArray<VaultEntry>): CommittedHistory;
+/** Build the read model from an already-loaded flat entry view.
+ *
+ *  The resolver is attached to every decoded view but NEVER used eagerly: a
+ *  consumer that does not ask for a boundary map causes zero object reads. */
+export declare function buildCommittedHistory(entries: ReadonlyArray<VaultEntry>, resolver?: BoundaryResolver): CommittedHistory;
 /** The rejection decision for a held attempt, including any later attempt on
  *  the same round (a stale session document must not resubmit it). */
 export declare function governanceRejectionAtOrAfterAttempt(history: CommittedHistory, branchId: string, round: number, attempt: number): EnforcementRejectedEvent | null;

@@ -9,9 +9,9 @@ synchronously, and the one workspace is never observed or mutated by two loops
 at once. History is read once per request, and workspace boundaries become
 content-addressed objects.
 
-This is a **breaking schema release with no migration** (see the schema section
-when the release is cut). Old rounds, observations and checkpoints are reported
-as legacy/unavailable; nothing is silently rewritten.
+This is a **breaking schema release with no migration** (see the schema
+section below). Old rounds, observations and checkpoints are reported as
+legacy/unavailable; nothing is silently rewritten.
 
 ### MCP concurrency and control
 
@@ -61,6 +61,53 @@ as legacy/unavailable; nothing is silently rewritten.
   same decoded window.
 - File-change metrics read the persisted `EvidencePosture.workspace`
   `changedPathCount` instead of replaying every historical observation delta.
+
+### Content-addressed workspace boundaries
+
+- A complete Git boundary is stored ONCE as an immutable object under
+  `<loopDir>/boundaries/<sha256>.json`. Round documents, the session snapshot
+  and checkpoint manifests carry only `boundaryHash`; the fingerprint map is
+  never duplicated. Consecutive rounds share one object when
+  `after(N) === before(N+1)`, and a round's before observation and its before
+  checkpoint share the same hash.
+- Object identity is
+  `sha256("loopforge.workspace-boundary.v1\n" + canonical JSON)`. `dirty`
+  display lists, checkpoint `contents` and the loop id do not participate, so
+  the same boundary always maps to the same object.
+- Persisted observations resolve their boundary lazily through the store.
+  `CommittedRoundView.observationDelta` and `evidenceIncomplete` are memoized
+  getters; an equal before/after content address answers "no change" with ZERO
+  object reads. Missing, malformed and hash-mismatched objects fail closed with
+  typed `boundary_unavailable`/`boundary_corrupt`; a boundary never degrades to
+  an empty map or an unverified pass.
+- Objects are written before any document that references them. A put failure
+  fails the round/checkpoint write closed; there is no inline fallback.
+- The status/next/resume/recover read paths resolve only the held round, the
+  latest committed round and the active contract posture. The active-contract
+  walk and criterion facts read the persisted `EvidencePosture.contract`
+  snapshot instead of replaying historical deltas; files/head metrics read
+  `changedPathCount`/`headMoved`. `audit`/`explain`/`replay` remain the explicit
+  full-history views.
+- `FileWorkspaceBoundaryStore` caches verified objects in a bounded
+  process-wide FIFO (64 objects / 32 MiB). The cache is a performance aid, not
+  an authority: a missing file still fails closed, and a tampered object is
+  detected on re-read.
+- No automatic GC in 4.1.0: objects are immutable and orphaned objects are
+  harmless. Committed rounds keep their referenced objects forever.
+
+### Schema versions and migration policy
+
+- `ROUND_TRANSACTION_SCHEMA_VERSION` 10 → **11**.
+- `GIT_OBSERVATION_SCHEMA_VERSION` 2 → **3** (Git observations persist a
+  content-addressed boundary reference).
+- `CHECKPOINT_SCHEMA_VERSION` 1 → **2** (manifest stores `boundaryHash`; the
+  content hash binds `{schemaVersion, boundaryHash, contents}`).
+- `WORKSPACE_BOUNDARY_SCHEMA_VERSION = 1` (new).
+- `EvidencePosture.workspace` adds `headMoved: boolean | null`, derived once at
+  commit; a rollback posture records `null`.
+- **No migration or compatibility layer.** A schema-10 round, a schema-2 Git
+  observation and a schema-1 checkpoint manifest are reported as
+  legacy/unavailable. They are never decoded, rewritten or silently dropped.
 
 ## 4.0.9 (2026-11-14)
 

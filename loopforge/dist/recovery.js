@@ -46,7 +46,8 @@ export function findCheckpointRef(input) {
     }
     const heldRefs = refsOfSnapshot(input.held).filter((ref) => ref.checkpointId === checkpointId);
     const committedRefs = [];
-    for (const view of branchRounds(input.entries)) {
+    const views = input.views ?? branchRounds(input.entries);
+    for (const view of views) {
         if (view.kind !== "evaluation")
             continue;
         for (const ref of [
@@ -76,15 +77,13 @@ export function validateCheckpointManifest(ref, manifest) {
         manifest.contentHash !== ref.contentHash ||
         manifest.role !== ref.role ||
         manifest.round !== ref.round ||
-        manifest.loopId.length === 0) {
+        manifest.loopId.length === 0 ||
+        !/^[a-f0-9]{64}$/.test(manifest.boundaryHash)) {
         return unavailable("manifest_mismatch", `manifest for ${ref.checkpointId} does not match its transaction reference`);
     }
-    const fingerprintPaths = new Set(Object.keys(manifest.fingerprints));
-    for (const path of manifest.contents) {
-        if (!fingerprintPaths.has(path)) {
-            return unavailable("manifest_mismatch", `manifest content path ${path} has no boundary fingerprint`);
-        }
-    }
+    // v4.1.0: the manifest carries only the boundary reference. Content
+    // membership is checked by the restore preflight in the same read that
+    // resolves the boundary object.
     return { ok: true, manifest };
 }
 function observationFingerprints(observation) {
@@ -124,6 +123,10 @@ function addBoundaryDiff(target, observation, into) {
  *  data (never a restore gate); discoveries are preserved only from committed
  *  abandoned rounds, never from a rejected/in-flight trigger attempt. */
 export function deriveRecoveryDirective(input) {
+    const targetFingerprints = {};
+    for (const [path, fingerprint] of input.targetBoundary.fingerprints) {
+        targetFingerprints[path] = fingerprint;
+    }
     const observedSkippedFiles = new Set();
     const reportedSkippedFiles = new Set();
     const skippedDiscoveries = [];
@@ -140,7 +143,7 @@ export function deriveRecoveryDirective(input) {
         }
     };
     for (const view of input.abandonedRounds) {
-        addBoundaryDiff(input.targetManifest.fingerprints, firstObservedGit(view.afterEvidence), observedSkippedFiles);
+        addBoundaryDiff(targetFingerprints, firstObservedGit(view.afterEvidence), observedSkippedFiles);
         for (const file of arrayStrings(view.executionReport?.files_changed)) {
             reportedSkippedFiles.add(file);
         }
@@ -162,7 +165,7 @@ export function deriveRecoveryDirective(input) {
     // The current in-flight transaction is not committed history: it can
     // contribute its machine net-diff and its trigger assumptions, but never a
     // discovery that would become an active constraint.
-    addBoundaryDiff(input.targetManifest.fingerprints, firstObservedGit(input.currentAfterEvidence), observedSkippedFiles);
+    addBoundaryDiff(targetFingerprints, firstObservedGit(input.currentAfterEvidence), observedSkippedFiles);
     if (input.triggerEvaluation) {
         for (const assumption of arrayStrings(input.triggerEvaluation.wrong_assumptions)) {
             addAssumption(assumption);

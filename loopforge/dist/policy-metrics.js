@@ -5,8 +5,6 @@
  *  read-time re-derivation. Git file/head facts use the shared union selector.
  */
 import { deriveFieldAccounting } from "./field-accounting.js";
-import { deriveFilesReconciliation } from "./files-reconciliation.js";
-import { gitRoundFacts } from "./git-facts.js";
 import { CORE_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
 function zeroPostureCounts() {
     return {
@@ -264,24 +262,21 @@ export function derivePolicyMetrics(loopId, history) {
         if (round.promptArtifact?.level) {
             increment(metric.levels, round.promptArtifact.level);
         }
-        // v4.1.0: file counts come from the PERSISTED EvidencePosture, which the
-        // coordinator derived once at commit time. A status/metrics read no longer
-        // replays every historical observation delta (Phase 3 turns that delta
-        // into lazily resolved boundary refs).
+        // v4.1.0: every Git-derived metric comes from the PERSISTED
+        // EvidencePosture, which the coordinator derived once at commit time.
+        // A status/metrics read no longer replays any historical observation
+        // delta — in particular it resolves ZERO boundary objects.
         if (posture?.workspace.status === "observed" &&
             posture.workspace.changedPathCount > 0) {
             metric.filesChangedRounds++;
             metric.filesChangedTotal += posture.workspace.changedPathCount;
         }
-        const git = gitRoundFacts(round.observationDelta);
-        if (git.headBefore !== null && git.headAfter !== null &&
-            git.headBefore !== git.headAfter) {
+        if (posture?.workspace.headMoved === true) {
             metric.headMoveRounds++;
         }
-        const reconciliation = deriveFilesReconciliation(round.executionReport, round.observationDelta, {
-            attempted: round.submittedFields.includes("execution_report.files_changed"),
-        });
-        metric.filesReconciliation[reconciliation.status]++;
+        if (posture?.files) {
+            metric.filesReconciliation[posture.files.reconciliation]++;
+        }
         for (const path of round.submittedFields) {
             if (!CORE_SELF_EVALUATION_FIELDS.has(path)) {
                 increment(metric.attemptedFieldUsage, path);

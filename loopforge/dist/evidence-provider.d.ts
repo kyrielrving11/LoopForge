@@ -11,6 +11,7 @@
  */
 import type { CommandObservation, ConfiguredCapability, EvidenceCapability, MachineObservation, ObservedCapability, ProgressCoverage } from "./protocol.js";
 import type { BoundaryCapture, BoundaryMaterializer } from "./git-boundary.js";
+import type { BoundaryObjectStore } from "./workspace-boundary.js";
 export { captureGitFileStateAsync } from "./git-boundary.js";
 export type { GitCaptureResult, GitCaptureStatus, GitFileState, GitTrackedEntry, } from "./git-boundary.js";
 import type { CommandEvidencePolicy, LoopPolicy } from "./policy.js";
@@ -36,6 +37,11 @@ export interface EvidenceCaptureContext {
      *  with a materializer. A larger boundary yields an explicit error instead
      *  of a truncated map. */
     maxPaths?: number;
+    /** v4.1.0: when present, the Git provider writes the captured boundary
+     *  object BEFORE returning the observation and carries its hash. A put
+     *  failure yields a non-observed synthetic observation — never an inline
+     *  fallback. */
+    boundaryStore?: BoundaryObjectStore;
 }
 export type EvidenceCaptureResult = MachineObservation | null | Promise<MachineObservation | null>;
 export interface EvidenceProvider {
@@ -66,6 +72,9 @@ export interface EvidenceCollectOptions {
      *  collection is NEVER a committed observation — the caller's guard rejects
      *  the round before the transaction runs. */
     signal?: AbortSignal;
+    /** v4.1.0: content-addressed boundary store; see
+     *  EvidenceCaptureContext.boundaryStore. */
+    boundaryStore?: BoundaryObjectStore;
 }
 export type EvidenceProviderFactory = () => EvidenceProvider;
 /** Register a provider factory used by policy-driven collectors. */
@@ -117,7 +126,7 @@ export declare function deriveEvidenceCapability(policy: LoopPolicy, observation
  *  the machine fact; `detail` explains it for the audit trail. */
 /** v3.9.9: THE per-kind base observation schema table. Custom observations
  *  keep base 1; only their nested progress snapshot moved to inner 2. */
-export declare function expectedObservationSchemaVersion(kind: "git" | "command" | "custom"): 1 | 2;
+export declare function expectedObservationSchemaVersion(kind: "git" | "command" | "custom"): 1 | 3;
 /** v4.0.1: the base observation-envelope judgment shared by the collector's
  *  parser and the legacy report. Custom `data` is opaque provider display
  *  data; an old `progress` key is ignored rather than rejected. */

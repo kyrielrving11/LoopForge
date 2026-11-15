@@ -105,7 +105,7 @@ describe("ReplayBackend", () => {
 
   it("v3.9.9: exposes per-provider progress facts and committed transitions", () => {
     const git = (phase: "before" | "after", head: string) => ({
-      schemaVersion: 2,
+      schemaVersion: 3,
       providerId: "git",
       kind: "git" as const,
       phase,
@@ -141,7 +141,7 @@ describe("ReplayBackend", () => {
         domain: "workspace",
         object: "git-motion",
         scope: "tracked_and_non_ignored_untracked",
-        version: 2,
+        version: 3,
       },
       state: "changed",
       complete: true,

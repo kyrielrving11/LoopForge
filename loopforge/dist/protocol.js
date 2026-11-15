@@ -14,9 +14,20 @@ export var AgentStatus;
     AgentStatus["ERROR"] = "error";
     AgentStatus["STALLED"] = "stalled";
 })(AgentStatus || (AgentStatus = {}));
-/** v4.0.3: the checkpoint manifest version. The wire type, the store and the
- *  restore preflight all read this ONE constant. */
-export const CHECKPOINT_SCHEMA_VERSION = 1;
+/** v4.1.0: the immutable workspace-boundary object version.
+ *
+ *  A boundary object is the physical encoding of one complete Git workspace
+ *  boundary. It is not a second history and not a cognitive source: committed
+ *  round/governance documents remain the only factual source, and the object
+ *  is referenced by content hash from the documents that observed it. It
+ *  deliberately excludes `dirty` display lists, checkpoint `contents` and the
+ *  loop identity, so a before-phase observation and a before checkpoint that
+ *  observed the same workspace share ONE object. */
+export const WORKSPACE_BOUNDARY_SCHEMA_VERSION = 1;
+/** v4.1.0: the checkpoint manifest version. The wire type, the store and the
+ *  restore preflight all read this ONE constant. Version 2 replaced the inline
+ *  boundary fingerprint map with a content-addressed `boundaryHash` reference. */
+export const CHECKPOINT_SCHEMA_VERSION = 2;
 export function makeGateDecision(overrides = {}) {
     return {
         gateId: "",
@@ -246,8 +257,9 @@ export function makeExecutionReport(overrides = {}) {
         ...overrides,
     };
 }
-/** v3.9.1: the Git observation's data schema. Version 1 was the
- *  dirty-files-only shape; version 2 is the complete workspace boundary. */
-export const GIT_OBSERVATION_SCHEMA_VERSION = 2;
+/** v3.9.1/v4.1.0: the Git observation's data schema. Version 1 was the
+ *  dirty-files-only shape; version 2 inlined the complete workspace boundary;
+ *  version 3 persists only the immutable boundary object reference. */
+export const GIT_OBSERVATION_SCHEMA_VERSION = 3;
 // ── Factory helpers ─────────────────────────────────────────────────────────
 //# sourceMappingURL=protocol.js.map

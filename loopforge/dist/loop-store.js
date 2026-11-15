@@ -11,6 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "./protocol.js";
+import { FileWorkspaceBoundaryStore, } from "./workspace-boundary.js";
 import { parseRoundTransactionSnapshot } from "./round-transaction.js";
 import { validateLoopId } from "./policy.js";
 import { isRecord } from "./token-utils.js";
@@ -118,6 +119,19 @@ export function eventSequence(store, loopId) {
     checkRoundSequence(store, loopId);
     return store.listRoundSequences(loopId).map((doc) => doc.round);
 }
+/** v4.1.0: a loop-scoped boundary object store over any LoopStore. */
+export function boundaryStoreFor(store, loopId) {
+    return {
+        put: (object) => store.putBoundary(loopId, object),
+        read: (hash) => store.readBoundary(loopId, hash),
+    };
+}
+/** v4.1.0: a loop-scoped read-only resolver for committed-history views. */
+export function boundaryResolverFor(store, loopId) {
+    return {
+        read: (hash) => store.readBoundary(loopId, hash),
+    };
+}
 /** v2.12/v3.7: Validate that a loop's round documents form a contiguous
  *  sequence 1..max where every document carries a valid stamp
  *  (sequence === round). An unstamped/mismatched document is corrupted
@@ -167,8 +181,28 @@ function roundFromEntry(entry) {
 export class FileLoopStore {
     root;
     lockDepth = 0;
+    /** Path-based stores share the immutable object directory; caching the
+     *  instance is a convenience, never a correctness requirement. */
+    boundaryStores = new Map();
     constructor(root = ".loopforge") {
         this.root = resolve(root);
+    }
+    putBoundary(loopId, object) {
+        validateLoopId(loopId);
+        return this.boundaryStore(loopId).put(object);
+    }
+    readBoundary(loopId, hash) {
+        validateLoopId(loopId);
+        return this.boundaryStore(loopId).read(hash);
+    }
+    boundaryStore(loopId) {
+        const dir = this.loopDir(loopId);
+        let store = this.boundaryStores.get(dir);
+        if (!store) {
+            store = new FileWorkspaceBoundaryStore(dir);
+            this.boundaryStores.set(dir, store);
+        }
+        return store;
     }
     withLock(fn) {
         if (this.lockDepth > 0) {
@@ -396,7 +430,7 @@ export class FileLoopStore {
         // transaction. `value.transaction` exists only in documents written by
         // older builds and is deliberately not read (no compatibility layer).
         const transactionRaw = feedback?.loop_lineage?.round_transaction;
-        const transaction = parseRoundTransactionSnapshot(isRecord(transactionRaw) ? transactionRaw.snapshot : undefined);
+        const transaction = parseRoundTransactionSnapshot(isRecord(transactionRaw) ? transactionRaw.snapshot : undefined, boundaryResolverFor(this, loopId));
         return {
             schemaVersion: LOOP_STORE_SCHEMA_VERSION,
             loopId,

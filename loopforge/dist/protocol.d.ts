@@ -196,12 +196,64 @@ export interface SubmissionHandle {
     roundId: string;
     transactionId: string;
 }
-/** v4.0.3: the checkpoint manifest version. The wire type, the store and the
- *  restore preflight all read this ONE constant. */
-export declare const CHECKPOINT_SCHEMA_VERSION: 1;
-/** v3.9.7: the restore-relevant content manifest. `fingerprints` is exactly
- *  the Git observation boundary; `contents` names the dirty regular files and
- *  symlinks whose bytes are stored as content-addressed blobs. */
+/** v4.1.0: the immutable workspace-boundary object version.
+ *
+ *  A boundary object is the physical encoding of one complete Git workspace
+ *  boundary. It is not a second history and not a cognitive source: committed
+ *  round/governance documents remain the only factual source, and the object
+ *  is referenced by content hash from the documents that observed it. It
+ *  deliberately excludes `dirty` display lists, checkpoint `contents` and the
+ *  loop identity, so a before-phase observation and a before checkpoint that
+ *  observed the same workspace share ONE object. */
+export declare const WORKSPACE_BOUNDARY_SCHEMA_VERSION: 1;
+/** Full sha256 hex over the canonical boundary object (see
+ *  `workspaceBoundaryHash`). The domain prefix keeps it separate from the
+ *  content-blob namespace (`objects/<sha256>`). */
+export type WorkspaceBoundaryHash = string;
+export interface WorkspaceBoundaryObject {
+    schemaVersion: typeof WORKSPACE_BOUNDARY_SCHEMA_VERSION;
+    /** HEAD at the boundary. Omitted on an unborn HEAD. */
+    head?: string;
+    /** Explicit coverage statement; see GitObservationData. */
+    coverage: "tracked_and_non_ignored_untracked";
+    /** Canonical (code-unit path sorted) [path, fingerprint] pairs. The pair
+     *  array avoids object key-order and duplicate-key ambiguity. */
+    fingerprints: Array<[string, string]>;
+}
+/** v4.1.0: the persisted Git observation data (schema 3).
+ *
+ *  Only the display list, the verified boundary assertions and the immutable
+ *  object reference are persisted — never the full fingerprint map. `head`
+ *  and `coverage` are assertions the decoder verifies against the object. */
+export interface PersistedGitObservationDataV3 {
+    dirty: string[];
+    head?: string;
+    coverage: "tracked_and_non_ignored_untracked";
+    boundaryHash: WorkspaceBoundaryHash;
+}
+/** v4.1.0: the runtime Git observation data. It carries the resolved
+ *  fingerprints and, when a boundary store put succeeded at capture, the
+ *  object hash. */
+export interface RuntimeGitObservationDataV3 {
+    dirty: string[];
+    fingerprints: Record<string, string>;
+    head?: string;
+    coverage: "tracked_and_non_ignored_untracked";
+    boundaryHash?: WorkspaceBoundaryHash;
+}
+/** v4.1.0: the checkpoint manifest version. The wire type, the store and the
+ *  restore preflight all read this ONE constant. Version 2 replaced the inline
+ *  boundary fingerprint map with a content-addressed `boundaryHash` reference. */
+export declare const CHECKPOINT_SCHEMA_VERSION: 2;
+/** v3.9.7 / v4.1.0: the restore-relevant content manifest. The complete Git
+ *  boundary is the immutable object named by `boundaryHash`; `contents` names
+ *  the dirty regular files and symlinks whose bytes are stored as
+ *  content-addressed blobs. Nothing in this manifest duplicates the boundary
+ *  map, so a 10k-path workspace is stored once per distinct boundary.
+ *
+ *  `contentHash` binds the manifest to the object:
+ *  sha256(JSON({schemaVersion, boundaryHash, contents: sorted})). `createdAt`
+ *  and `dirty` stay metadata and are never authoritative. */
 export interface WorkspaceCheckpointManifest {
     schemaVersion: typeof CHECKPOINT_SCHEMA_VERSION;
     checkpointId: string;
@@ -209,9 +261,8 @@ export interface WorkspaceCheckpointManifest {
     round: number;
     role: CheckpointRole;
     createdAt: number;
-    head?: string;
     dirty: string[];
-    fingerprints: Record<string, string>;
+    boundaryHash: WorkspaceBoundaryHash;
     contents: string[];
     coverage: "tracked_and_non_ignored_untracked";
     contentHash: string;
@@ -1407,10 +1458,14 @@ export interface EvidencePosture {
     verificationConfigured: boolean;
     /** The committed Git delta boundary. `observed` means the before/after pair
      *  was comparable; `unknown` means Git participated but the boundary could
-     *  not be compared; `not_applicable` means Git did not participate. */
+     *  not be compared; `not_applicable` means Git did not participate.
+     *  v4.1.0: `headMoved` is derived ONCE at commit from the before/after
+     *  heads (`null` when either side is silent) so metrics never replay a
+     *  historical delta to answer "did HEAD move". */
     workspace: {
         status: "observed" | "unknown" | "not_applicable";
         changedPathCount: number;
+        headMoved: boolean | null;
     };
     /** Agent-reported files vs the machine-observed Git change set. This is a
      *  reconciliation, never a ledger of "verified files". */
@@ -1517,10 +1572,12 @@ export type ObservationStatus = "observed" | "passed" | "failed" | "timeout" | "
  *  record of what the machine saw; they are persisted with the round and are
  *  the only input that can create a `verified` fact. */
 export interface MachineObservationBase {
-    /** v3.9.1: Git observations are schema 2 (complete boundary), command and
-     *  custom observations remain schema 1. The persisted parser validates the
-     *  version per kind; an unsupported pair is a hard break. */
-    schemaVersion: 1 | 2;
+    /** v3.9.1/v4.1.0: Git observations are schema 3 (complete boundary by
+     *  content reference), command and custom observations remain schema 1. The
+     *  persisted parser validates the version per kind; an unsupported pair is a
+     *  hard break. The union keeps room for reporting older raw documents as
+     *  legacy — no older version is ever decoded into a current observation. */
+    schemaVersion: 1 | 2 | 3;
     providerId: string;
     kind: "git" | "command" | "custom";
     phase: "before" | "after";
@@ -1534,9 +1591,10 @@ export interface MachineObservationBase {
      *  - custom: provider-defined display metadata. */
     files: string[];
 }
-/** v3.9.1: the Git observation's data schema. Version 1 was the
- *  dirty-files-only shape; version 2 is the complete workspace boundary. */
-export declare const GIT_OBSERVATION_SCHEMA_VERSION: 2;
+/** v3.9.1/v4.1.0: the Git observation's data schema. Version 1 was the
+ *  dirty-files-only shape; version 2 inlined the complete workspace boundary;
+ *  version 3 persists only the immutable boundary object reference. */
+export declare const GIT_OBSERVATION_SCHEMA_VERSION: 3;
 export interface GitObservationData {
     /** Paths dirty relative to HEAD at this boundary. Informational only; the
      *  round's change set is derived from `fingerprints`, never from this list. */
@@ -1556,6 +1614,10 @@ export interface GitObservationData {
      *  NOT enumerated; the filesystem entrypoint-trust baseline independently
      *  covers entrypoints. */
     coverage: "tracked_and_non_ignored_untracked";
+    /** v4.1.0: the content-addressed boundary object hash. Set whenever a
+     *  boundary store was available at capture; a persisted observation keeps
+     *  only this reference (and lazily resolves `fingerprints` through it). */
+    boundaryHash?: WorkspaceBoundaryHash;
 }
 export interface GitObservation extends MachineObservationBase {
     kind: "git";

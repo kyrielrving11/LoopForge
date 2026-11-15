@@ -77,7 +77,12 @@ export declare function committedRoundFacts(view: CommittedRoundView): CurrentRo
  *  verification gate's `contract_successor_unchanged` check uses the SAME
  *  content identity. */
 export declare function acceptanceItemsDiffer(proposal: RoundContractProposal, active: ActiveContractView): boolean;
-/** v3.8: The active contract after replaying committed rounds in order. */
+/** v3.8: The active contract after replaying committed rounds in order.
+ *
+ *  v4.1.0: a committed round carries the closure its coordinator derived at
+ *  commit time. Reading that persisted fact keeps this walk free of boundary
+ *  object reads. A view without a matching posture (hand-built/library) falls
+ *  back to the identical full reducer. */
 export declare function deriveActiveRoundContract(rounds: ReadonlyArray<CommittedRoundView>, commands?: ReadonlyArray<CommandEvidencePolicy>): ActiveContractView | null;
 /** v3.8: The contract a round EXECUTED under, plus every item's status as of
  *  that round — the ONE derivation the live coordinator, explain and audit

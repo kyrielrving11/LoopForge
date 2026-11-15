@@ -17,7 +17,7 @@ function gitSnapshot(
   fingerprints: Record<string, string>,
 ): GitObservation {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId: "git",
     kind: "git",
     phase: "after",

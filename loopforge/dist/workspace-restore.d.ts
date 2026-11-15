@@ -10,7 +10,7 @@
  * directory/type conflicts. File-by-file restore is not atomic; every retry
  * re-plans from the directive + manifest and is idempotent.
  */
-import type { MachineObservation, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { MachineObservation, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import type { BoundaryCapture } from "./git-boundary.js";
 import type { FileWorkspaceCheckpointStore } from "./workspace-checkpoint.js";
 export declare class RestoreFailure extends Error {
@@ -20,6 +20,8 @@ export declare class RestoreFailure extends Error {
 }
 export interface RestorePreflight {
     manifest: WorkspaceCheckpointManifest;
+    /** The immutable boundary object the manifest references. */
+    boundary: WorkspaceBoundaryObject;
     currentBoundary: BoundaryCapture;
     targetHead?: string;
     currentHead?: string;
@@ -46,6 +48,9 @@ export interface RestoreResult {
 /** Read-only restore preflight. Throws RestoreFailure with a stable reason. */
 export declare function preflightRestore(input: {
     manifest: WorkspaceCheckpointManifest;
+    /** The immutable boundary object. The caller resolves it from the store;
+     *  a missing/tampered object must fail before this point. */
+    boundary: WorkspaceBoundaryObject;
     workspace: string;
     store: FileWorkspaceCheckpointStore;
     stateDir?: string;
@@ -56,6 +61,7 @@ export declare function preflightRestore(input: {
 /** Execute the restore. The caller must have committed the directive first. */
 export declare function executeRestore(input: {
     manifest: WorkspaceCheckpointManifest;
+    boundary: WorkspaceBoundaryObject;
     workspace: string;
     store: FileWorkspaceCheckpointStore;
     directiveTransactionId: string;

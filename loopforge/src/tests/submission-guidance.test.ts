@@ -77,7 +77,7 @@ function sessionView(overrides: Partial<McpSession> = {}): McpSession {
     consecutiveRejections: 0,
     lastRejectionCheck: "",
     roundSnapshot: {
-      schemaVersion: 2,
+      schemaVersion: 3,
       roundId: "loop:guidance-loop:round:2",
       loopId: "guidance-loop",
       round: 2,

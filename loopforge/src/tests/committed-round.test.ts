@@ -157,7 +157,7 @@ describe("CommittedRoundView", () => {
       phase: "before" | "after",
       head: string,
     ): MachineObservation => ({
-      schemaVersion: 2,
+      schemaVersion: 3,
       providerId,
       kind: "git",
       phase,

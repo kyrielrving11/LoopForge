@@ -48,4 +48,7 @@ export { ROUND_TRANSACTION_SCHEMA_VERSION, RoundTransactionCoordinator, makeRoun
 export { FileWorkspaceCheckpointStore, buildCheckpointRef, checkpointContentHash, deriveCheckpointId, parseCheckpointManifest, CHECKPOINT_SCHEMA_VERSION, } from "./workspace-checkpoint.js";
 export { executeRestore, preflightRestore, } from "./workspace-restore.js";
 export { captureBoundary } from "./git-boundary.js";
+// Content-addressed workspace boundaries (v4.1.0)
+export { BOUNDARY_CACHE_MAX_BYTES, BOUNDARY_CACHE_MAX_OBJECTS, BoundaryCorruptionError, BoundaryTooLargeError, BoundaryUnavailableError, FileWorkspaceBoundaryStore, WORKSPACE_BOUNDARY_MAX_BYTES, boundaryFingerprintMap, boundaryObjectFromCapture, clearWorkspaceBoundaryCache, parseBoundaryObject, workspaceBoundaryHash, } from "./workspace-boundary.js";
+export { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
 //# sourceMappingURL=index.js.map

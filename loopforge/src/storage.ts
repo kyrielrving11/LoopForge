@@ -5,6 +5,8 @@ import { LoopExistsError } from "./errors.js";
 import type { LoopStore, LoopSessionDocument, VaultEntry } from "./loop-store.js";
 import { LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
+import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import {
   assertLeaseFence,
   leaseTokenOf,
@@ -350,6 +352,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     lease: LeaseToken,
   ): VaultEntry {
     if (!lease) throw new SessionLeaseConflictError(loopId);
+    const durable = this.encodeBoundaries(loopId, envelope);
     const entry: VaultEntry = {
       id: randomUUID(),
       task_id: `loop:${loopId}:r${round}:feedback`,
@@ -358,14 +361,31 @@ export class VaultRoundCommitStore implements RoundCommitStore {
       timestamp: new Date().toISOString(),
       loop_lineage: {
         round,
-        round_id: envelope.round_id,
-        round_transaction: envelope,
+        round_id: durable.round_id,
+        round_transaction: durable,
       },
     };
     const issue = transactionIdentityIssue(entry, { loopId, round });
     if (issue) throw new Error(`Refusing invalid feedback transaction: ${issue}`);
     this.appendRunning(loopId, entry, lease);
     return entry;
+  }
+
+  /** v4.1.0: put every observed Git boundary BEFORE the document that names
+   *  it. A put failure fails the write closed; there is no inline fallback and
+   *  no document is written. */
+  private encodeBoundaries(
+    loopId: string,
+    envelope: RoundTransactionEnvelope,
+  ): RoundTransactionEnvelope {
+    const snapshot = envelope.snapshot as RoundTransactionSnapshot;
+    return {
+      ...envelope,
+      snapshot: encodeRoundTransactionSnapshot(
+        snapshot,
+        (object) => this.store.putBoundary(loopId, object),
+      ),
+    };
   }
 
   /** v4.1.0: the commit store's durable status arm. Feedback and rollback
@@ -398,6 +418,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
     lease: LeaseToken,
   ): VaultEntry {
     if (!lease) throw new SessionLeaseConflictError(loopId);
+    const durable = this.encodeBoundaries(loopId, envelope);
     const entry: VaultEntry = {
       id: randomUUID(),
       task_id: `loop:${loopId}:r${round}:rollback:${transactionId}`,
@@ -406,8 +427,8 @@ export class VaultRoundCommitStore implements RoundCommitStore {
       timestamp: new Date().toISOString(),
       loop_lineage: {
         round,
-        round_id: envelope.round_id,
-        round_transaction: envelope,
+        round_id: durable.round_id,
+        round_transaction: durable,
       },
     };
     const issue = transactionIdentityIssue(entry, {

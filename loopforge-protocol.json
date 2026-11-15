@@ -205,12 +205,118 @@
       ],
       "description": "v4.0.0: the ONE transport projection of the held round attempt.\r\n\r\nIt bundles the three identities a held-round call needs — the owning\r\nsession, the logical round, and the exact transaction attempt — so a client\r\ncopies one object instead of three independent strings. It is DERIVED from\r\nthe persisted session snapshot on every response; it is never persisted in\r\nthe session document, a round transaction, a prompt artifact, guidance, or\r\na receipt.\r\n\r\nIt is not a security token and grants no authority: the session lease plus\r\nan exact comparison against the held snapshot remain the only authority. A\r\nstale handle never submits work; a live session re-anchors through\r\n`loopforge_status`, and a lost prompt or missing live session is recovered\r\nthrough `loopforge_resume`."
     },
-    "WorkspaceCheckpointManifest": {
+    "WorkspaceBoundaryHash": {
+      "type": "string"
+    },
+    "WorkspaceBoundaryObject": {
       "type": "object",
       "properties": {
         "schemaVersion": {
           "type": "number",
           "const": 1
+        },
+        "head": {
+          "type": "string"
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "tracked_and_non_ignored_untracked"
+          ]
+        },
+        "fingerprints": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "coverage",
+        "fingerprints"
+      ]
+    },
+    "PersistedGitObservationDataV3": {
+      "type": "object",
+      "properties": {
+        "dirty": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "head": {
+          "type": "string"
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "tracked_and_non_ignored_untracked"
+          ]
+        },
+        "boundaryHash": {
+          "$ref": "#/$defs/WorkspaceBoundaryHash"
+        }
+      },
+      "required": [
+        "dirty",
+        "coverage",
+        "boundaryHash"
+      ],
+      "description": "v4.1.0: the persisted Git observation data (schema 3).\r\n\r\nOnly the display list, the verified boundary assertions and the immutable\r\nobject reference are persisted — never the full fingerprint map. `head`\r\nand `coverage` are assertions the decoder verifies against the object."
+    },
+    "RuntimeGitObservationDataV3": {
+      "type": "object",
+      "properties": {
+        "dirty": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fingerprints": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "head": {
+          "type": "string"
+        },
+        "coverage": {
+          "type": "string",
+          "enum": [
+            "tracked_and_non_ignored_untracked"
+          ]
+        },
+        "boundaryHash": {
+          "$ref": "#/$defs/WorkspaceBoundaryHash"
+        }
+      },
+      "required": [
+        "dirty",
+        "fingerprints",
+        "coverage"
+      ],
+      "description": "v4.1.0: the runtime Git observation data. It carries the resolved\r\nfingerprints and, when a boundary store put succeeded at capture, the\r\nobject hash."
+    },
+    "WorkspaceCheckpointManifest": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 2
         },
         "checkpointId": {
           "type": "string"
@@ -227,20 +333,14 @@
         "createdAt": {
           "type": "number"
         },
-        "head": {
-          "type": "string"
-        },
         "dirty": {
           "type": "array",
           "items": {
             "type": "string"
           }
         },
-        "fingerprints": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
+        "boundaryHash": {
+          "$ref": "#/$defs/WorkspaceBoundaryHash"
         },
         "contents": {
           "type": "array",
@@ -266,12 +366,12 @@
         "role",
         "createdAt",
         "dirty",
-        "fingerprints",
+        "boundaryHash",
         "contents",
         "coverage",
         "contentHash"
       ],
-      "description": "v3.9.7: the restore-relevant content manifest. `fingerprints` is exactly\r\nthe Git observation boundary; `contents` names the dirty regular files and\r\nsymlinks whose bytes are stored as content-addressed blobs."
+      "description": "v3.9.7 / v4.1.0: the restore-relevant content manifest. The complete Git\r\nboundary is the immutable object named by `boundaryHash`; `contents` names\r\nthe dirty regular files and symlinks whose bytes are stored as\r\ncontent-addressed blobs. Nothing in this manifest duplicates the boundary\r\nmap, so a 10k-path workspace is stored once per distinct boundary.\r\n\r\n`contentHash` binds the manifest to the object:\r\nsha256(JSON({schemaVersion, boundaryHash, contents: sorted})). `createdAt`\r\nand `dirty` stay metadata and are never authoritative."
     },
     "RecoveryRequest": {
       "type": "object",
@@ -3459,6 +3559,12 @@
             },
             "changedPathCount": {
               "type": "number"
+            },
+            "headMoved": {
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           },
           "required": [
@@ -3952,6 +4058,9 @@
             },
             {
               "type": "number"
+            },
+            {
+              "type": "number"
             }
           ]
         },
@@ -4047,6 +4156,9 @@
           "enum": [
             "tracked_and_non_ignored_untracked"
           ]
+        },
+        "boundaryHash": {
+          "$ref": "#/$defs/WorkspaceBoundaryHash"
         }
       },
       "required": [

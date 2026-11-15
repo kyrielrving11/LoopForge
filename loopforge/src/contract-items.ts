@@ -21,11 +21,24 @@ import { gitDeltaState } from "./evidence-provider.js";
 import type { CommandEvidencePolicy } from "./policy.js";
 import { declaresBlocked } from "./round-outcome.js";
 
-/** Per-round slice the reducer needs. */
+/** Per-round slice the reducer needs.
+ *
+ *  v4.1.0: committed slices expose their after observations and persisted
+ *  workspace status directly, so the command verdict path does not touch the
+ *  lazy observation delta (and therefore resolves no boundary object) for the
+ *  common case. `deltas` stays lazy for the entrypoint membership check and
+ *  for in-flight slices. */
 interface RoundSlice {
   round: number;
   report: ExecutionReport | null;
-  deltas: ReadonlyArray<ObservationDelta>;
+  /** Lazily computed; committed slices only build it when a check needs the
+   *  actual Git change set. */
+  readonly deltas: ReadonlyArray<ObservationDelta>;
+  /** Committed slices only: the round's own after observations. */
+  afterEvidence?: ReadonlyArray<import("./protocol.js").MachineObservation>;
+  /** Committed slices only: the persisted workspace status. */
+  workspaceStatus?: "observed" | "unknown" | "not_applicable";
+  workspaceChangedPathCount?: number;
   /** The round's ONE blocked declaration (`outcome: "blocked"`). */
   blocked: boolean;
   /** v3.9.9/v4.0.6: the round's explicit contract redirect, if it declared
@@ -133,10 +146,13 @@ function evaluateCommand(
   // whose bound command the machine had just observed FAILING.
   for (const slice of [...slices].reverse()) {
     if (slice.round < fromRound) continue;
-    const observation = slice.deltas
+    // v4.1.0: command observations come straight from the committed view;
+    // building the observation delta (and resolving its Git boundaries) is
+    // deferred until a check actually needs the changed-file set.
+    const observation = (slice.afterEvidence ?? slice.deltas
       .map((delta) => delta.after)
+      .filter((item): item is import("./protocol.js").MachineObservation => item !== null))
       .find((item) =>
-        item !== null &&
         item.kind === "command" &&
         item.phase === "after" &&
         item.data.commandId === commandId);
@@ -148,22 +164,36 @@ function evaluateCommand(
         reason: `command "${commandId}" was reconfigured after declaration (round ${slice.round})`,
       };
     }
-    const git = gitDeltaState(slice.deltas);
+    // A malformed observation must not crash the derivation the compile
+    // path, the projection, the coordinator, explain and audit all share:
+    // no entrypoint list means the tamper check simply has nothing to
+    // compare, the same posture as a command with no entrypoint files.
+    const entrypoints = Array.isArray(data.entrypointFiles) ? data.entrypointFiles : [];
     if (observation.status === "passed") {
-      // An unknown boundary cannot rule out entrypoint tampering; it is not
-      // an empty change set. The absolute entrypoint-trust arm still runs in
-      // the verification gate.
+      // The persisted workspace status answers the observability arm without
+      // a boundary read. Only an observed surface with changed paths and
+      // entrypoints needs the actual Git change set.
+      const workspaceStatus = slice.workspaceStatus;
+      if (workspaceStatus === "unknown") {
+        return {
+          verdict: "insufficient",
+          reason: `command "${commandId}" passed, but the Git boundary is unobservable in round ${slice.round}`,
+        };
+      }
+      if (workspaceStatus === "observed" &&
+          (slice.workspaceChangedPathCount ?? 0) === 0) {
+        return { verdict: "verified", reason: "" };
+      }
+      if (workspaceStatus === "observed" && entrypoints.length === 0) {
+        return { verdict: "verified", reason: "" };
+      }
+      const git = gitDeltaState(slice.deltas);
       if (git.state === "unknown") {
         return {
           verdict: "insufficient",
           reason: `command "${commandId}" passed, but the Git boundary is unobservable in round ${slice.round}`,
         };
       }
-      // A malformed observation must not crash the derivation the compile
-      // path, the projection, the coordinator, explain and audit all share:
-      // no entrypoint list means the tamper check simply has nothing to
-      // compare, the same posture as a command with no entrypoint files.
-      const entrypoints = Array.isArray(data.entrypointFiles) ? data.entrypointFiles : [];
       if (git.state === "observed" && entrypoints.some((file) => git.changedFiles.has(file))) {
         return {
           verdict: "contradicted",
@@ -198,15 +228,28 @@ export function deriveContractItemStatuses(input: ContractItemInput): ContractIt
   if (!contract) return EMPTY_VIEW;
 
   const slices: RoundSlice[] = [
-    ...input.rounds.map((round) => ({
-      round: round.round,
-      report: round.executionReport,
-      deltas: round.observationDelta,
-      blocked: round.evaluation
-        ? declaresBlocked(round.evaluation)
-        : round.agentOutcome === "blocked",
-      redirect: round.contractRedirect,
-    })),
+    ...input.rounds.map((round): RoundSlice => {
+      let delta: ObservationDelta[] | undefined;
+      return {
+        round: round.round,
+        report: round.executionReport,
+        get deltas(): ReadonlyArray<ObservationDelta> {
+          return (delta ??= round.observationDelta);
+        },
+        afterEvidence: round.afterEvidence,
+        ...(round.evidencePosture
+          ? {
+              workspaceStatus: round.evidencePosture.workspace.status,
+              workspaceChangedPathCount:
+                round.evidencePosture.workspace.changedPathCount,
+            }
+          : {}),
+        blocked: round.evaluation
+          ? declaresBlocked(round.evaluation)
+          : round.agentOutcome === "blocked",
+        redirect: round.contractRedirect,
+      };
+    }),
     {
       round: input.currentRound,
       report: input.currentReport,

@@ -2241,8 +2241,13 @@ export class SessionManager {
                 role: "mid",
                 redoRound: manifest.round,
                 createdAt: (duplicate ?? ref).createdAt,
-                ...(manifest.head ? { head: manifest.head } : {}),
-                fileCount: Object.keys(manifest.fingerprints).length,
+                ...(() => {
+                    const boundary = store.readBoundary(manifest.boundaryHash);
+                    return {
+                        ...(boundary.head ? { head: boundary.head } : {}),
+                        fileCount: boundary.fingerprints.length,
+                    };
+                })(),
                 contentCount: manifest.contents.length,
                 contentHash: manifest.contentHash,
             };

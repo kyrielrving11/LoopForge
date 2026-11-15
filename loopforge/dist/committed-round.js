@@ -86,11 +86,10 @@ function viewFromSnapshot(input) {
     const outcome = evaluation ? effectiveOutcome(evaluation) : null;
     const beforeEvidence = snapshots(snapshot.beforeEvidence);
     const afterEvidence = snapshots(snapshot.afterEvidence);
-    const observationDelta = deriveRoundObservationDelta(beforeEvidence, afterEvidence);
     const contractProposal = evaluation?.round_contract
         ? parseRoundContract(evaluation.round_contract) ?? null
         : null;
-    return {
+    const view = {
         source: input.source,
         sourceEntry: input.sourceEntry,
         loopId,
@@ -125,10 +124,8 @@ function viewFromSnapshot(input) {
         contractBinding: snapshot.contractBinding ?? null,
         beforeEvidence,
         afterEvidence,
-        observationDelta,
         normalizationDiagnostics: snapshot.normalizationDiagnostics ?? [],
         submittedFields: snapshot.submittedFields ?? [],
-        evidenceIncomplete: evidenceIncomplete(afterEvidence, observationDelta),
         outputSummary: evaluation?.output_summary,
         constraintViolations: strings(evaluation?.constraint_violations),
         discoveredConstraints: strings(evaluation?.discovered_constraints),
@@ -144,8 +141,31 @@ function viewFromSnapshot(input) {
         emergedSubtasks: strings(evaluation?.emerged_subtasks),
         subgoalUpdates: subGoalUpdates(evaluation?.subgoal_updates),
     };
+    // v4.1.0: the delta and the incomplete verdict are LAZY memoized getters.
+    // A status/metrics/contract consumer that never asks for a change set does
+    // not resolve a single boundary object; an equal before/after content
+    // address resolves none even when the delta is asked for.
+    let delta;
+    let incomplete;
+    Object.defineProperty(view, "observationDelta", {
+        enumerable: true,
+        configurable: false,
+        get() {
+            delta ??= deriveRoundObservationDelta(beforeEvidence, afterEvidence);
+            return delta;
+        },
+    });
+    Object.defineProperty(view, "evidenceIncomplete", {
+        enumerable: true,
+        configurable: false,
+        get() {
+            incomplete ??= evidenceIncomplete(afterEvidence, view.observationDelta);
+            return incomplete;
+        },
+    });
+    return view;
 }
-export function decodeCommittedRound(entry) {
+export function decodeCommittedRound(entry, resolver) {
     if (!String(entry.task_id ?? "").endsWith(":feedback"))
         return null;
     const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : null;
@@ -158,7 +178,7 @@ export function decodeCommittedRound(entry) {
     // parse (legacy version, malformed observations) is not committed history.
     // legacyTransactionRounds() reports the loss explicitly; it is never
     // silently decoded into a partial view.
-    const snapshot = parseRoundTransactionSnapshot(transaction.snapshot);
+    const snapshot = parseRoundTransactionSnapshot(transaction.snapshot, resolver);
     if (!snapshot || snapshot.kind !== "evaluation")
         return null;
     const identityIssue = transactionIdentityIssue(entry);
@@ -182,7 +202,7 @@ export function decodeCommittedRound(entry) {
 }
 /** v3.9.6: decode a committed rollback directive event. It is a typed event
  *  in the round document, never a normal feedback round. */
-export function decodeRollbackEvent(entry) {
+export function decodeRollbackEvent(entry, resolver) {
     if (entry.task_type !== "rollback_directive")
         return null;
     const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : null;
@@ -191,7 +211,7 @@ export function decodeRollbackEvent(entry) {
         : null;
     if (!transaction)
         return null;
-    const snapshot = parseRoundTransactionSnapshot(transaction.snapshot);
+    const snapshot = parseRoundTransactionSnapshot(transaction.snapshot, resolver);
     if (!snapshot || snapshot.kind !== "rollback" || !snapshot.recovery)
         return null;
     const identityIssue = transactionIdentityIssue(entry);
@@ -218,9 +238,9 @@ export function decodeRollbackEvent(entry) {
 /** v4.0.1: decode either an ordinary committed round or a rollback event.
  *  There is no merged-lineage representation any more: a committed round is
  *  exactly its durable :feedback envelope, and a rollback is its event. */
-export function decodeCommittedRecord(entry) {
-    return decodeCommittedRound(entry) ??
-        decodeRollbackEvent(entry);
+export function decodeCommittedRecord(entry, resolver) {
+    return decodeCommittedRound(entry, resolver) ??
+        decodeRollbackEvent(entry, resolver);
 }
 /** THE committed-view → compiler-request projection.
  *
@@ -331,22 +351,22 @@ export function resolveBranchViews(records) {
 }
 /** Resolve the current branch from committed records in the raw entry view.
  *  Decoding happens once here; the walker itself is `resolveBranchViews`. */
-export function resolveBranch(entries) {
+export function resolveBranch(entries, resolver) {
     return resolveBranchViews(entries
-        .map(decodeCommittedRecord)
+        .map((entry) => decodeCommittedRecord(entry, resolver))
         .filter((view) => view !== null));
 }
 /** v3.9.6: current-branch evaluation rounds. */
-export function branchRounds(entries) {
-    return resolveBranch(entries).rounds;
+export function branchRounds(entries, resolver) {
+    return resolveBranch(entries, resolver).rounds;
 }
 /** v3.9.6: rollback directive chain. */
-export function branchDirectives(entries) {
-    return resolveBranch(entries).directives;
+export function branchDirectives(entries, resolver) {
+    return resolveBranch(entries, resolver).directives;
 }
 /** v3.9.6: the pending directive controlling a redo round. */
-export function pendingRollbackDirective(entries, redoRound) {
-    const pending = resolveBranch(entries).pendingDirective;
+export function pendingRollbackDirective(entries, redoRound, resolver) {
+    const pending = resolveBranch(entries, resolver).pendingDirective;
     if (!pending?.recovery)
         return null;
     if (redoRound !== undefined && pending.recovery.target.redo_round !== redoRound) {

@@ -258,3 +258,25 @@ export type {
   GitFileState,
   GitTrackedEntry,
 } from "./git-boundary.js";
+
+// Content-addressed workspace boundaries (v4.1.0)
+export {
+  BOUNDARY_CACHE_MAX_BYTES,
+  BOUNDARY_CACHE_MAX_OBJECTS,
+  BoundaryCorruptionError,
+  BoundaryTooLargeError,
+  BoundaryUnavailableError,
+  FileWorkspaceBoundaryStore,
+  WORKSPACE_BOUNDARY_MAX_BYTES,
+  boundaryFingerprintMap,
+  boundaryObjectFromCapture,
+  clearWorkspaceBoundaryCache,
+  parseBoundaryObject,
+  workspaceBoundaryHash,
+} from "./workspace-boundary.js";
+export type {
+  BoundaryObjectStore,
+  BoundaryResolver,
+} from "./workspace-boundary.js";
+export { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
+export type { BoundaryPut } from "./boundary-codec.js";

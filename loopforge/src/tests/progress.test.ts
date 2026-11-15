@@ -53,7 +53,7 @@ function git(
   status: GitObservation["status"] = "observed",
 ): GitObservation {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId: "git",
     kind: "git",
     phase,
@@ -117,7 +117,7 @@ describe("Git workspace progress", () => {
       domain: "workspace",
       object: "git-motion",
       scope: "tracked_and_non_ignored_untracked",
-      version: 2,
+      version: 3,
     });
   });
 

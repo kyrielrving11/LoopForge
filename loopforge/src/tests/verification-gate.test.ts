@@ -56,7 +56,7 @@ import * as verificationGate from "../verification-gate.js";
  *  success_unverified check silent in tests that assert "no flag" outcomes. */
 function gitSnap(files: string[] = ["src/a.ts"]): GitObservation {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId: "git",
     kind: "git",
     phase: "after",
@@ -542,7 +542,7 @@ describe("verification-gate — v2.12 outcome consistency", () => {
             attempt: 1,
             phase: "committed" as const,
             beforeEvidence: [{
-              schemaVersion: 2,
+              schemaVersion: 3,
               providerId: "git",
               kind: "git",
               phase: "before",
@@ -563,7 +563,7 @@ describe("verification-gate — v2.12 outcome consistency", () => {
               at: 0,
             },
             afterEvidence: [{
-              schemaVersion: 2,
+              schemaVersion: 3,
               providerId: "git",
               kind: "git",
               phase: "after",
@@ -730,7 +730,7 @@ describe("v3.2 — machineProgressSeries", () => {
     return committedRound(round, {
       loopId: "mp",
       beforeEvidence: [{
-        schemaVersion: 2, providerId: "git", kind: "git", phase: "before",
+        schemaVersion: 3, providerId: "git", kind: "git", phase: "before",
         startedAt: 0, finishedAt: 0, status: "observed", files: [],
         data: {
           dirty: [], fingerprints: {}, head: beforeHead,
@@ -738,7 +738,7 @@ describe("v3.2 — machineProgressSeries", () => {
         },
       }],
       roundEvidence: [{
-        schemaVersion: 2, providerId: "git", kind: "git", phase: "after",
+        schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
         startedAt: 0, finishedAt: 0, status: "observed", files: changedFiles,
         data: {
           dirty: changedFiles, fingerprints, head: afterHead,

@@ -44,7 +44,7 @@ function richPosture(round: number): EvidencePosture {
   return fixtureEvidencePosture(round, {
     status: "insufficient",
     verificationConfigured: true,
-    workspace: { status: "observed", changedPathCount: 2 },
+    workspace: { status: "observed", changedPathCount: 2, headMoved: null },
     files: { reconciliation: "mismatch", reported: 1, observed: 2 },
     providers: [{ providerId: "git", kind: "git", status: "observed" }],
     commands: [

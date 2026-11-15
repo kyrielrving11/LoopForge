@@ -5,6 +5,7 @@
  * as heartbeats, executor deadlines, MCP leases, and response formatting stay
  * in their adapters.
  */
+import { boundaryStoreFor } from "./loop-store.js";
 import { EvidenceCollector } from "./evidence-provider.js";
 import { writeStateFile } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
@@ -311,6 +312,7 @@ export class RoundDriver {
         return EvidenceCollector.fromPolicy().collectAsync({
             loopId,
             phase,
+            boundaryStore: boundaryStoreFor(this.store, loopId),
             ...(operation ? { signal: operation.signal } : {}),
             ...(opts?.materializer ? { materializer: opts.materializer } : {}),
             ...(opts?.boundarySink ? { boundarySink: opts.boundarySink } : {}),

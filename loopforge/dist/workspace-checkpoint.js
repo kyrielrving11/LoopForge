@@ -12,6 +12,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from "node:path";
 import { CHECKPOINT_SCHEMA_VERSION } from "./protocol.js";
 import { captureBoundary } from "./git-boundary.js";
+import { boundaryObjectFromCapture, FileWorkspaceBoundaryStore, } from "./workspace-boundary.js";
 import { isRecord } from "./token-utils.js";
 export { CHECKPOINT_SCHEMA_VERSION };
 export const CHECKPOINT_ID_RE = /^ck-[a-f0-9]{24}$/;
@@ -36,24 +37,26 @@ export class CheckpointError extends Error {
 function sha256(text) {
     return createHash("sha256").update(text).digest("hex");
 }
-/** Deterministic JSON for the content hash. Only the restore-relevant fields
- *  are covered; `createdAt`/`dirty` are metadata and never authoritative.
- *  JSON encoding makes newline/NUL-containing Git paths unambiguous. */
+/** Deterministic JSON for the content hash. The boundary is bound by its
+ *  immutable content address; `createdAt`/`dirty` are metadata and never
+ *  authoritative. `contents` stays here because it is checkpoint-specific
+ *  materialization, not part of the boundary object. */
 export function checkpointContentHash(input) {
-    const fingerprintKeys = Object.keys(input.fingerprints).sort();
-    const payload = JSON.stringify({
+    return sha256(JSON.stringify({
         schemaVersion: CHECKPOINT_SCHEMA_VERSION,
-        head: input.head ?? null,
-        coverage: input.coverage,
-        fingerprints: fingerprintKeys.map((key) => [key, input.fingerprints[key]]),
+        boundaryHash: input.boundaryHash,
         contents: [...input.contents].sort(),
-    });
-    return sha256(payload);
+    }));
 }
 export function deriveCheckpointId(input) {
     return `ck-${sha256(`${input.loopId}\n${input.round}\n${input.role}\n${input.contentHash}`).slice(0, 24)}`;
 }
-/** Validate a persisted manifest without trusting arbitrary disk data. */
+/** Validate a persisted manifest without trusting arbitrary disk data.
+ *
+ *  v4.1.0: the manifest carries no fingerprint map, so this function validates
+ *  only the manifest/ref binding. `contents ⊆ boundary` membership and the
+ *  content fingerprints are checked by the restore preflight, in the SAME
+ *  read that resolves the boundary object. */
 export function parseCheckpointManifest(value) {
     if (!isRecord(value))
         return null;
@@ -70,17 +73,16 @@ export function parseCheckpointManifest(value) {
         return null;
     if (typeof value.createdAt !== "number")
         return null;
-    if (value.head !== undefined && typeof value.head !== "string")
-        return null;
     if (!Array.isArray(value.dirty) ||
         !value.dirty.every((item) => typeof item === "string"))
         return null;
-    if (!isRecord(value.fingerprints) ||
-        !Object.values(value.fingerprints).every((item) => typeof item === "string")) {
+    if (typeof value.boundaryHash !== "string" ||
+        !CONTENT_HASH_RE.test(value.boundaryHash))
         return null;
-    }
     if (!Array.isArray(value.contents) ||
         !value.contents.every((item) => typeof item === "string"))
+        return null;
+    if (new Set(value.contents).size !== value.contents.length)
         return null;
     if (value.coverage !== "tracked_and_non_ignored_untracked")
         return null;
@@ -89,10 +91,8 @@ export function parseCheckpointManifest(value) {
         return null;
     const manifest = value;
     const recomputedHash = checkpointContentHash({
-        ...(manifest.head ? { head: manifest.head } : {}),
-        fingerprints: manifest.fingerprints,
+        boundaryHash: manifest.boundaryHash,
         contents: manifest.contents,
-        coverage: manifest.coverage,
     });
     if (recomputedHash !== manifest.contentHash)
         return null;
@@ -104,16 +104,6 @@ export function parseCheckpointManifest(value) {
     });
     if (recomputedId !== manifest.checkpointId)
         return null;
-    const paths = new Set(Object.keys(manifest.fingerprints));
-    const seen = new Set();
-    for (const path of manifest.contents) {
-        if (!paths.has(path) || seen.has(path))
-            return null;
-        const fingerprint = manifest.fingerprints[path];
-        if (!/^(link:[a-f0-9]{64}|[0-9]+:[a-f0-9]{64})$/.test(fingerprint))
-            return null;
-        seen.add(path);
-    }
     return manifest;
 }
 function atomicWriteFile(path, content) {
@@ -151,12 +141,19 @@ export class FileWorkspaceCheckpointStore {
     loopId;
     checkpointsDir;
     objectsDir;
+    /** The checkpoint store and the loop store may each instantiate a path-based
+     *  store over the same directory; objects are immutable, so this is safe. */
+    boundaries;
     newBytes = 0;
     constructor(loopDir, loopId) {
         this.loopDir = loopDir;
         this.loopId = loopId;
         this.checkpointsDir = join(loopDir, "checkpoints");
         this.objectsDir = join(loopDir, "objects");
+        this.boundaries = new FileWorkspaceBoundaryStore(loopDir);
+    }
+    readBoundary(hash) {
+        return this.boundaries.read(hash);
     }
     hasBlob(hash) {
         return existsSync(this.blobPath(hash));
@@ -235,6 +232,9 @@ export class FileWorkspaceCheckpointStore {
         return manifest;
     }
     writeManifest(manifest) {
+        // The referenced object must exist and verify before the manifest that
+        // names it is published. A missing/tampered object fails closed.
+        this.boundaries.read(manifest.boundaryHash);
         const path = this.manifestPath(manifest.checkpointId);
         if (existsSync(path)) {
             const existing = this.readManifest(manifest.checkpointId);
@@ -275,22 +275,26 @@ export class FileWorkspaceCheckpointStore {
         if (Object.keys(boundary.fingerprints).length > CHECKPOINT_MAX_PATHS) {
             throw new CheckpointError("checkpoint_limit", "too_many_paths", `boundary has more than ${CHECKPOINT_MAX_PATHS} paths`);
         }
-        const contentHash = checkpointContentHash({
-            ...(boundary.head ? { head: boundary.head } : {}),
-            fingerprints: boundary.fingerprints,
-            contents: boundary.contents,
-            coverage: "tracked_and_non_ignored_untracked",
-        });
+        // Object first, manifest second: a manifest never names an object that
+        // was not durably published.
+        let boundaryHash;
+        try {
+            boundaryHash = this.boundaries.put(boundaryObjectFromCapture({
+                ...(boundary.head ? { head: boundary.head } : {}),
+                fingerprints: boundary.fingerprints,
+            }));
+        }
+        catch (error) {
+            throw new CheckpointError("checkpoint_unavailable", error.code ?? "boundary_store_failed", `workspace boundary object could not be stored: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        const contents = [...boundary.contents].sort();
+        const contentHash = checkpointContentHash({ boundaryHash, contents });
         const checkpointId = deriveCheckpointId({
             loopId: this.loopId,
             round,
             role,
             contentHash,
         });
-        const sortedFingerprints = {};
-        for (const path of Object.keys(boundary.fingerprints).sort()) {
-            sortedFingerprints[path] = boundary.fingerprints[path];
-        }
         const manifest = {
             schemaVersion: CHECKPOINT_SCHEMA_VERSION,
             checkpointId,
@@ -298,10 +302,9 @@ export class FileWorkspaceCheckpointStore {
             round,
             role,
             createdAt: Date.now(),
-            ...(boundary.head ? { head: boundary.head } : {}),
             dirty: [...boundary.dirty].sort(),
-            fingerprints: sortedFingerprints,
-            contents: [...boundary.contents].sort(),
+            boundaryHash,
+            contents,
             coverage: "tracked_and_non_ignored_untracked",
             contentHash,
         };

@@ -5,7 +5,7 @@
  * as heartbeats, executor deadlines, MCP leases, and response formatting stay
  * in their adapters.
  */
-import type { LoopStore } from "./loop-store.js";
+import { type LoopStore } from "./loop-store.js";
 import { LoopForgeEngine } from "./engine.js";
 import type { MachineObservation } from "./protocol.js";
 import type { BoundaryCapture } from "./git-boundary.js";

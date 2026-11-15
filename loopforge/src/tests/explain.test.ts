@@ -15,7 +15,7 @@ import { deriveContractId, deriveContractItemIds } from "../token-utils.js";
 
 describe("v3.8 — explain view", () => {
   const gitObservation = (files: string[]) => ({
-    schemaVersion: 2 as const,
+    schemaVersion: 3 as const,
     providerId: "git",
     kind: "git" as const,
     phase: "after" as const,
@@ -307,7 +307,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
           status: "verified",
           machineBackedSuccess: true,
           verificationConfigured: true,
-          workspace: { status: "observed", changedPathCount: 1 },
+          workspace: { status: "observed", changedPathCount: 1, headMoved: null },
           files: null,
           providers: [],
           commands: [{ commandId: "verify", status: "passed", required: true }],

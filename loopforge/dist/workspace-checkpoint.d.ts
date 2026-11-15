@@ -8,8 +8,9 @@
  * ownership and the redo round.
  */
 import { CHECKPOINT_SCHEMA_VERSION } from "./protocol.js";
-import type { CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, CheckpointRole, WorkspaceBoundaryHash, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import type { BoundaryCapture, BoundaryMaterializer } from "./git-boundary.js";
+import { FileWorkspaceBoundaryStore } from "./workspace-boundary.js";
 export { CHECKPOINT_SCHEMA_VERSION };
 export declare const CHECKPOINT_ID_RE: RegExp;
 export declare const CONTENT_HASH_RE: RegExp;
@@ -25,14 +26,13 @@ export declare class CheckpointError extends Error {
     readonly reasonCode: string;
     constructor(code: "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit", reasonCode: string, message: string);
 }
-/** Deterministic JSON for the content hash. Only the restore-relevant fields
- *  are covered; `createdAt`/`dirty` are metadata and never authoritative.
- *  JSON encoding makes newline/NUL-containing Git paths unambiguous. */
+/** Deterministic JSON for the content hash. The boundary is bound by its
+ *  immutable content address; `createdAt`/`dirty` are metadata and never
+ *  authoritative. `contents` stays here because it is checkpoint-specific
+ *  materialization, not part of the boundary object. */
 export declare function checkpointContentHash(input: {
-    head?: string;
-    fingerprints: Record<string, string>;
+    boundaryHash: WorkspaceBoundaryHash;
     contents: string[];
-    coverage: "tracked_and_non_ignored_untracked";
 }): string;
 export declare function deriveCheckpointId(input: {
     loopId: string;
@@ -40,7 +40,12 @@ export declare function deriveCheckpointId(input: {
     role: CheckpointRole;
     contentHash: string;
 }): string;
-/** Validate a persisted manifest without trusting arbitrary disk data. */
+/** Validate a persisted manifest without trusting arbitrary disk data.
+ *
+ *  v4.1.0: the manifest carries no fingerprint map, so this function validates
+ *  only the manifest/ref binding. `contents ⊆ boundary` membership and the
+ *  content fingerprints are checked by the restore preflight, in the SAME
+ *  read that resolves the boundary object. */
 export declare function parseCheckpointManifest(value: unknown): WorkspaceCheckpointManifest | null;
 /** Per-loop content-addressed checkpoint store.
  *
@@ -55,8 +60,12 @@ export declare class FileWorkspaceCheckpointStore implements BoundaryMaterialize
     readonly loopId: string;
     readonly checkpointsDir: string;
     readonly objectsDir: string;
+    /** The checkpoint store and the loop store may each instantiate a path-based
+     *  store over the same directory; objects are immutable, so this is safe. */
+    readonly boundaries: FileWorkspaceBoundaryStore;
     private newBytes;
     constructor(loopDir: string, loopId: string);
+    readBoundary(hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject;
     hasBlob(hash: string): boolean;
     tempPath(): string;
     commitBlob(hash: string, tempPath: string): void;

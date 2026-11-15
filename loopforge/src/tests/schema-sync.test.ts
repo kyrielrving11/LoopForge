@@ -23,6 +23,7 @@ import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
   PROMPT_CONTEXT_MODES,
   PROMPT_CONTEXT_REASONS,
+  WORKSPACE_BOUNDARY_SCHEMA_VERSION,
 } from "../protocol.js";
 import { CONTEXT_MODE_DESCRIPTION } from "../round-guidance.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
@@ -159,10 +160,17 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (manifestProps.schemaVersion as SchemaNode).const,
       CHECKPOINT_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 10);
+    const boundaryProps =
+      (defs.WorkspaceBoundaryObject as SchemaNode).properties as SchemaNode;
+    assert.equal(
+      (boundaryProps.schemaVersion as SchemaNode).const,
+      WORKSPACE_BOUNDARY_SCHEMA_VERSION,
+    );
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 11);
     assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 10);
     assert.equal(POLICY_SCHEMA_VERSION, "11");
-    assert.equal(CHECKPOINT_SCHEMA_VERSION, 1);
+    assert.equal(CHECKPOINT_SCHEMA_VERSION, 2);
+    assert.equal(WORKSPACE_BOUNDARY_SCHEMA_VERSION, 1);
   });
 
   it("v4.0.9: machine backtrack is absent from the protocol schema", () => {

@@ -18,6 +18,8 @@ import {
   validateCheckpointManifest,
 } from "../recovery.js";
 import type { CheckpointRef, MachineObservation } from "../protocol.js";
+import { CHECKPOINT_SCHEMA_VERSION } from "../protocol.js";
+import { boundaryObjectFromCapture } from "../workspace-boundary.js";
 import { prepareRoundTransaction, rootBranchId } from "../round-transaction.js";
 import {
   FileWorkspaceCheckpointStore,
@@ -66,7 +68,7 @@ function initRepo(dir: string): void {
 
 function gitObservation(fingerprints: Record<string, string>): MachineObservation {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId: "git",
     kind: "git",
     phase: "after",
@@ -129,14 +131,14 @@ describe("v3.9.7 — checkpoint selection predicates", () => {
   it("rejects a manifest that does not match its transaction ref", () => {
     const checkpointRef = ref();
     const manifest = {
-      schemaVersion: 1 as const,
+      schemaVersion: CHECKPOINT_SCHEMA_VERSION,
       checkpointId: checkpointRef.checkpointId,
       loopId: "test",
       round: checkpointRef.round,
       role: checkpointRef.role,
       createdAt: 0,
       dirty: ["a.ts"],
-      fingerprints: { "a.ts": "m:1" },
+      boundaryHash: "a".repeat(64),
       contents: ["a.ts"],
       coverage: "tracked_and_non_ignored_untracked" as const,
       contentHash: checkpointRef.contentHash,
@@ -164,20 +166,10 @@ describe("v3.9.7 — checkpoint selection predicates", () => {
       reason: "try another approach",
       transactionId: "tx-rollback",
       targetRef,
-      targetManifest: {
-        schemaVersion: 1,
-        checkpointId: targetRef.checkpointId,
-        loopId: "test",
-        round: 2,
-        role: "before",
-        createdAt: 0,
+      targetBoundary: boundaryObjectFromCapture({
         head: "head",
-        dirty: [],
         fingerprints: { "a.ts": "mode:1", "keep.ts": "mode:2" },
-        contents: [],
-        coverage: "tracked_and_non_ignored_untracked",
-        contentHash: targetRef.contentHash,
-      },
+      }),
       abandonedRounds: [],
       currentAfterEvidence: [gitObservation({
         "a.ts": "mode:changed",
@@ -225,7 +217,8 @@ describe("v3.9.7 — FileWorkspaceCheckpointStore + restore executor", () => {
     });
     assert.equal(manifest.round, 1);
     assert.equal(manifest.role, "before");
-    assert.ok(manifest.fingerprints["a.ts"]);
+    const boundary = store.readBoundary(manifest.boundaryHash);
+    assert.ok(boundary.fingerprints.some(([path]) => path === "a.ts"));
     assert.deepEqual(manifest.contents, ["a.ts"]);
     const persisted = store.readManifest(manifest.checkpointId);
     assert.ok(persisted);
@@ -233,17 +226,19 @@ describe("v3.9.7 — FileWorkspaceCheckpointStore + restore executor", () => {
 
     const preflight = await preflightRestore({
       manifest,
+      boundary,
       workspace: dir,
       store,
       stateDir: join(dir, ".loopforge"),
       exclude: (path) => path.includes(".loopforge"),
     });
-    assert.equal(preflight.currentHead, manifest.head);
+    assert.equal(preflight.currentHead, boundary.head);
 
     writeFileSync(join(dir, "a.ts"), "export const a = 3;\n");
     writeFileSync(join(dir, "scratch.txt"), "to be deleted\n");
     const restored = await executeRestore({
       manifest,
+      boundary,
       workspace: dir,
       store,
       directiveTransactionId: "tx-rollback-test",

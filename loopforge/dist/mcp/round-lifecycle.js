@@ -26,8 +26,8 @@ import { executeRestore, preflightRestore, RestoreFailure, } from "../workspace-
 import { resolveStateDirectory } from "../policy.js";
 import { finalizeStopReason } from "../round-coordinator.js";
 import { getPolicy } from "../policy.js";
-import { checkRoundSequence } from "../loop-store.js";
-import { branchRounds } from "../committed-round.js";
+import { boundaryResolverFor, checkRoundSequence } from "../loop-store.js";
+import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { governanceRejectionAtOrAfterAttempt, historyWindow, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
 import { deriveSubmissionGuidance } from "../submission-guidance.js";
@@ -454,8 +454,12 @@ export class RoundLifecycle {
                 // v3.9.7: the operator-owned immutable acceptance cursor. The root
                 // committed round-1 transaction remains the authority.
                 operator_acceptance: session.operatorAcceptance ?? null,
-                // v1.19: durable round transaction state
-                round_snapshot: session.roundSnapshot ?? null,
+                // v1.19: durable round transaction state. v4.1.0: boundaries are
+                // written as immutable objects and the document carries only refs;
+                // the in-memory snapshot keeps its fingerprint maps.
+                round_snapshot: session.roundSnapshot
+                    ? encodeRoundTransactionSnapshot(session.roundSnapshot, (object) => this.store.putBoundary(session.loopId, object))
+                    : null,
                 // v1.20: cross-process single-owner lease. The create path stamps
                 // the initial lease; ordinary saves preserve the store's fields.
                 ...(options.expectAbsent
@@ -516,7 +520,7 @@ export class RoundLifecycle {
         const task = entry.task ?? "";
         const maxRounds = lineage.max_rounds ?? getPolicy().engine.max_rounds;
         const rawSnapshot = lineage.round_snapshot;
-        const parsedSnapshot = parseRoundTransactionSnapshot(rawSnapshot);
+        const parsedSnapshot = parseRoundTransactionSnapshot(rawSnapshot, boundaryResolverFor(this.store, loopId));
         // v4.0.4: a held snapshot written by an unsupported schema must fail
         // closed. Silently recompiling would discard the held attempt (and, for a
         // 4.0.3 session, rewrite history this runtime cannot read).
@@ -952,7 +956,7 @@ export class RoundLifecycle {
         const transaction = isRecord(lineage.round_transaction)
             ? lineage.round_transaction
             : {};
-        const snapshot = parseRoundTransactionSnapshot(transaction.snapshot);
+        const snapshot = parseRoundTransactionSnapshot(transaction.snapshot, boundaryResolverFor(this.store, session.loopId));
         if (!snapshot) {
             session.status = "stalled";
             this.saveWithOperation(session, operation);
@@ -1599,6 +1603,20 @@ export class RoundLifecycle {
                 result: this.restoreFailedResult(session, directive, validated.reason, validated.detail),
             };
         }
+        // v4.1.0: resolve the immutable boundary object BEFORE any workspace
+        // mutation. A missing or tampered object fails closed here.
+        let boundary;
+        try {
+            boundary = store.readBoundary(validated.manifest.boundaryHash);
+        }
+        catch (error) {
+            return {
+                ok: false,
+                result: this.restoreFailedResult(session, directive, error.code === "boundary_corrupt"
+                    ? "boundary_corrupt"
+                    : "boundary_unavailable", String(error instanceof Error ? error.message : error)),
+            };
+        }
         const redoRound = directive.target.redo_round;
         // In-memory only: the session stays running and keeps the lease through
         // the restore. The first persisted state is either the verified redo or an
@@ -1615,6 +1633,7 @@ export class RoundLifecycle {
                 // destructive region can cancel the restore without touching files.
                 await preflightRestore({
                     manifest: validated.manifest,
+                    boundary,
                     workspace: context.workspace,
                     store,
                     stateDir: context.stateDir,
@@ -1630,6 +1649,7 @@ export class RoundLifecycle {
                 try {
                     return await executeRestore({
                         manifest: validated.manifest,
+                        boundary,
                         workspace: context.workspace,
                         store,
                         directiveTransactionId: directive.transaction_id,
@@ -2498,9 +2518,9 @@ export class RoundLifecycle {
         }
         const requestHistory = context?.history ??
             loadCommittedHistory(this.store, session.loopId);
-        const entries = requestHistory.entries;
         const found = findCheckpointRef({
-            entries,
+            entries: requestHistory.entries,
+            views: requestHistory.rounds,
             held,
             checkpointId: recovery.target_checkpoint_id,
         });
@@ -2560,12 +2580,38 @@ export class RoundLifecycle {
                 },
             };
         }
+        // v4.1.0: the target boundary object is read once and used by the
+        // preflight, the directive's skipped-file facts and the later restore.
+        let targetBoundary;
+        try {
+            targetBoundary = store.readBoundary(validated.manifest.boundaryHash);
+        }
+        catch (error) {
+            return {
+                sessionId,
+                round: session.currentRound,
+                ...this.heldHandle(session),
+                ...this.transactionFacts(session),
+                prompt: null,
+                submissionError: {
+                    code: "recovery_unavailable",
+                    details: {
+                        target_checkpoint_id: recovery.target_checkpoint_id,
+                        reason_code: error.code === "boundary_corrupt"
+                            ? "boundary_corrupt"
+                            : "boundary_unavailable",
+                        detail: String(error instanceof Error ? error.message : error),
+                    },
+                },
+            };
+        }
         // Deep preflight BEFORE the directive: an invalid target must leave no
         // directive and no session cursor change.
         try {
             const context = this.restoreContext();
             await this.runWorkspace(operation, () => preflightRestore({
                 manifest: validated.manifest,
+                boundary: targetBoundary,
                 workspace: context.workspace,
                 store,
                 ...(context.stateDir ? { stateDir: context.stateDir } : {}),
@@ -2609,7 +2655,7 @@ export class RoundLifecycle {
             transaction_id: ref.transactionId,
             redo_round: ref.redoRound,
         };
-        const abandoned = branchRounds(entries).filter((view) => view.round >= ref.redoRound);
+        const abandoned = requestHistory.rounds.filter((view) => view.round >= ref.redoRound);
         const reportedSkippedFiles = [...new Set(abandoned.flatMap((view) => (view.executionReport?.files_changed ?? [])))].sort();
         const directiveTransactionId = deriveTransactionId({
             kind: "rollback",
@@ -2632,7 +2678,7 @@ export class RoundLifecycle {
                 reason: recovery.reason,
                 transactionId: directiveTransactionId,
                 targetRef: ref,
-                targetManifest: validated.manifest,
+                targetBoundary,
                 abandonedRounds: abandoned,
                 currentAfterEvidence: actualEvidence,
                 triggerRound: session.currentRound,

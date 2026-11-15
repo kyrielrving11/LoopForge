@@ -59,6 +59,10 @@ export declare class VaultRoundCommitStore implements RoundCommitStore {
     find(loopId: string, round: number): VaultEntry[];
     findRollback(loopId: string, round: number, transactionId: string): VaultEntry | null;
     appendFeedback(loopId: string, round: number, envelope: RoundTransactionEnvelope, lease: LeaseToken): VaultEntry;
+    /** v4.1.0: put every observed Git boundary BEFORE the document that names
+     *  it. A put failure fails the write closed; there is no inline fallback and
+     *  no document is written. */
+    private encodeBoundaries;
     /** v4.1.0: the commit store's durable status arm. Feedback and rollback
      *  directives are round writes; a persisted paused/stopped/stalled session
      *  must refuse them even if the in-process guard was bypassed. The status

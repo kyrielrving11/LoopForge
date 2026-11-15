@@ -111,7 +111,9 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       const store = checkpointStoreFor(loopId);
       const manifest = store.readManifest(targetRef.checkpointId);
       assert.ok(manifest);
-      const fingerprint = manifest.fingerprints["precious.txt"];
+      const fingerprint = store.readBoundary(manifest.boundaryHash)
+        .fingerprints.find(([path]) => path === "precious.txt")?.[1];
+      assert.ok(fingerprint);
       assert.match(fingerprint, /^\d+:[a-f0-9]{64}$/);
       const hash = fingerprint.split(":")[1]!;
       const blob = store.blobPath(hash);

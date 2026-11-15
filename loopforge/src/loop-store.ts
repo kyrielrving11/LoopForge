@@ -20,8 +20,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { GovernanceEvent, PromptArtifact } from "./protocol.js";
+import type {
+  GovernanceEvent,
+  PromptArtifact,
+  WorkspaceBoundaryHash,
+  WorkspaceBoundaryObject,
+} from "./protocol.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "./protocol.js";
+import {
+  FileWorkspaceBoundaryStore,
+} from "./workspace-boundary.js";
+import type { BoundaryObjectStore } from "./workspace-boundary.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import { parseRoundTransactionSnapshot } from "./round-transaction.js";
 import { validateLoopId } from "./policy.js";
@@ -174,6 +183,17 @@ export interface LoopRoundDocument {
 export interface LoopStore {
   withLock<T>(fn: () => T): T;
   listLoopIds(): string[];
+  /** v4.1.0: immutable, content-addressed workspace boundary objects. The
+   *  reference shape persists in round/session documents; the object itself is
+   *  written before any document that names it. */
+  putBoundary(
+    loopId: string,
+    object: WorkspaceBoundaryObject,
+  ): WorkspaceBoundaryHash;
+  readBoundary(
+    loopId: string,
+    hash: WorkspaceBoundaryHash,
+  ): WorkspaceBoundaryObject;
   /** Flat entry view over the durable documents. v3.0.1: `sinceRound` skips
    *  round documents older than the given round (the session document is
    *  always included) — used by incremental compile hydration. */
@@ -247,6 +267,27 @@ export function eventSequence(store: LoopStore, loopId: string): number[] {
   return store.listRoundSequences(loopId).map((doc) => doc.round);
 }
 
+/** v4.1.0: a loop-scoped boundary object store over any LoopStore. */
+export function boundaryStoreFor(
+  store: Pick<LoopStore, "putBoundary" | "readBoundary">,
+  loopId: string,
+): BoundaryObjectStore {
+  return {
+    put: (object) => store.putBoundary(loopId, object),
+    read: (hash) => store.readBoundary(loopId, hash),
+  };
+}
+
+/** v4.1.0: a loop-scoped read-only resolver for committed-history views. */
+export function boundaryResolverFor(
+  store: Pick<LoopStore, "readBoundary">,
+  loopId: string,
+): { read: (hash: WorkspaceBoundaryHash) => WorkspaceBoundaryObject } {
+  return {
+    read: (hash) => store.readBoundary(loopId, hash),
+  };
+}
+
 /** v2.12/v3.7: Validate that a loop's round documents form a contiguous
  *  sequence 1..max where every document carries a valid stamp
  *  (sequence === round). An unstamped/mismatched document is corrupted
@@ -305,9 +346,38 @@ function roundFromEntry(entry: VaultEntry): number | null {
 export class FileLoopStore implements LoopStore {
   readonly root: string;
   private lockDepth = 0;
+  /** Path-based stores share the immutable object directory; caching the
+   *  instance is a convenience, never a correctness requirement. */
+  private readonly boundaryStores = new Map<string, FileWorkspaceBoundaryStore>();
 
   constructor(root = ".loopforge") {
     this.root = resolve(root);
+  }
+
+  putBoundary(
+    loopId: string,
+    object: WorkspaceBoundaryObject,
+  ): WorkspaceBoundaryHash {
+    validateLoopId(loopId);
+    return this.boundaryStore(loopId).put(object);
+  }
+
+  readBoundary(
+    loopId: string,
+    hash: WorkspaceBoundaryHash,
+  ): WorkspaceBoundaryObject {
+    validateLoopId(loopId);
+    return this.boundaryStore(loopId).read(hash);
+  }
+
+  private boundaryStore(loopId: string): FileWorkspaceBoundaryStore {
+    const dir = this.loopDir(loopId);
+    let store = this.boundaryStores.get(dir);
+    if (!store) {
+      store = new FileWorkspaceBoundaryStore(dir);
+      this.boundaryStores.set(dir, store);
+    }
+    return store;
   }
 
   withLock<T>(fn: () => T): T {
@@ -553,6 +623,7 @@ export class FileLoopStore implements LoopStore {
     const transactionRaw = feedback?.loop_lineage?.round_transaction;
     const transaction = parseRoundTransactionSnapshot(
       isRecord(transactionRaw) ? transactionRaw.snapshot : undefined,
+      boundaryResolverFor(this, loopId),
     );
     return {
       schemaVersion: LOOP_STORE_SCHEMA_VERSION,

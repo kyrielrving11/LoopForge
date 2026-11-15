@@ -9,7 +9,7 @@
  */
 import { decodeCommittedRecord, legacyTransactionRounds, resolveBranchViews, } from "./committed-round.js";
 import { OperatorAcceptanceConflictError } from "./errors.js";
-import { StorageCorruptionError } from "./loop-store.js";
+import { boundaryResolverFor, StorageCorruptionError, } from "./loop-store.js";
 import { rootBranchId } from "./round-transaction.js";
 import { decodeGovernanceEntry, deriveGovernanceProjection, } from "./governance-events.js";
 /** Stable canonical text for the immutable operator surface. The field order
@@ -41,11 +41,14 @@ export function emptyCommittedHistory(loopId = "") {
         },
     };
 }
-/** Build the read model from an already-loaded flat entry view. */
-export function buildCommittedHistory(entries) {
+/** Build the read model from an already-loaded flat entry view.
+ *
+ *  The resolver is attached to every decoded view but NEVER used eagerly: a
+ *  consumer that does not ask for a boundary map causes zero object reads. */
+export function buildCommittedHistory(entries, resolver) {
     const copy = [...entries];
     const views = copy
-        .map(decodeCommittedRecord)
+        .map((entry) => decodeCommittedRecord(entry, resolver))
         .filter((view) => view !== null);
     const branch = resolveBranchViews(views);
     const loopId = branch.loopId ||
@@ -147,7 +150,7 @@ export function resolveTerminalCause(history) {
 }
 /** The one Vault read used by the runtime's read paths. */
 export function loadCommittedHistory(store, loopId) {
-    return buildCommittedHistory(store.listEntries(loopId));
+    return buildCommittedHistory(store.listEntries(loopId), boundaryResolverFor(store, loopId));
 }
 /** The compile window: current-branch evaluation rounds below `currentRound`.
  *  This is the same rule as `derivationRounds(entries, currentRound)`, but it

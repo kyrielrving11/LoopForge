@@ -10,6 +10,7 @@ import type { VaultEntry } from "./loop-store.js";
 import type { CheckpointRef, CompiledRoundFacts, ContractBinding, ContractSupersede, EvidencePosture, ExecutionReport, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundContractProposal, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubGoalUpdate, VerificationFlag } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
+import type { BoundaryResolver } from "./workspace-boundary.js";
 export type CommittedAction = "continue" | "stop" | "recovery";
 export interface CommittedRoundView {
     readonly source: "feedback" | "rollback";
@@ -93,16 +94,16 @@ export interface CommittedRoundView {
     readonly emergedSubtasks?: string[];
     readonly subgoalUpdates?: SubGoalUpdate[];
 }
-export declare function decodeCommittedRound(entry: VaultEntry): CommittedRoundView | null;
+export declare function decodeCommittedRound(entry: VaultEntry, resolver?: BoundaryResolver): CommittedRoundView | null;
 /** v3.9.6: decode a committed rollback directive event. It is a typed event
  *  in the round document, never a normal feedback round. */
-export declare function decodeRollbackEvent(entry: VaultEntry): CommittedRoundView | null;
+export declare function decodeRollbackEvent(entry: VaultEntry, resolver?: BoundaryResolver): CommittedRoundView | null;
 /** Normalize committed history: rollback directives disappear, later records
  * replace earlier records for the same logical round, and output is ascending. */
 /** v4.0.1: decode either an ordinary committed round or a rollback event.
  *  There is no merged-lineage representation any more: a committed round is
  *  exactly its durable :feedback envelope, and a rollback is its event. */
-export declare function decodeCommittedRecord(entry: unknown): CommittedRoundView | null;
+export declare function decodeCommittedRecord(entry: unknown, resolver?: BoundaryResolver): CommittedRoundView | null;
 /** THE committed-view → compiler-request projection.
  *
  *  The compiler once received these fields from the caller's mutable
@@ -136,13 +137,13 @@ export interface BranchView {
 export declare function resolveBranchViews(records: ReadonlyArray<CommittedRoundView>): BranchView;
 /** Resolve the current branch from committed records in the raw entry view.
  *  Decoding happens once here; the walker itself is `resolveBranchViews`. */
-export declare function resolveBranch(entries: ReadonlyArray<unknown>): BranchView;
+export declare function resolveBranch(entries: ReadonlyArray<unknown>, resolver?: BoundaryResolver): BranchView;
 /** v3.9.6: current-branch evaluation rounds. */
-export declare function branchRounds(entries: ReadonlyArray<unknown>): CommittedRoundView[];
+export declare function branchRounds(entries: ReadonlyArray<unknown>, resolver?: BoundaryResolver): CommittedRoundView[];
 /** v3.9.6: rollback directive chain. */
-export declare function branchDirectives(entries: ReadonlyArray<unknown>): CommittedRoundView[];
+export declare function branchDirectives(entries: ReadonlyArray<unknown>, resolver?: BoundaryResolver): CommittedRoundView[];
 /** v3.9.6: the pending directive controlling a redo round. */
-export declare function pendingRollbackDirective(entries: ReadonlyArray<unknown>, redoRound?: number): CommittedRoundView | null;
+export declare function pendingRollbackDirective(entries: ReadonlyArray<unknown>, redoRound?: number, resolver?: BoundaryResolver): CommittedRoundView | null;
 /** v3.9.6: live history window = current branch below the round being
  *  compiled. `currentRound` is the round being prepared/submitted. */
 export declare function derivationRounds(entries: ReadonlyArray<unknown>, currentRound?: number): CommittedRoundView[];

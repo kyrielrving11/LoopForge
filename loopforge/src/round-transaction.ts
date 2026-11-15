@@ -49,6 +49,11 @@ import type { LeaseToken } from "./lease.js";
 import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
 import type { RoundCommitStore } from "./storage.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
+import {
+  lazyGitObservationData,
+  runtimeFingerprintsOf,
+} from "./workspace-boundary.js";
+import type { BoundaryResolver } from "./workspace-boundary.js";
 
 /** v3.9.7: schema 5 adds the transaction before-image, explicit mid-round
  *  checkpoints and the redo restore marker. v4.0.3: schema 7 requires the
@@ -61,8 +66,13 @@ import { transactionIdentityIssue } from "./transaction-identity.js";
  *  `agent_stop_reason`, `contract_transition`, `tests_reported`,
  *  `criterion_claims` and `contract_item_claims` are gone. Every earlier
  *  version is reported as legacy by `legacyTransactionRounds`; there is no
- *  compatibility migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 10 as const;
+ *  compatibility migration.
+ *
+ *  v4.1.0: schema 11 is a BREAKING storage break — evidence observations
+ *  persist a content-addressed `boundaryHash` instead of the inline Git
+ *  fingerprint map. Older transaction/observation versions are reported as
+ *  legacy and never decoded. */
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 11 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -282,6 +292,16 @@ export function deriveRoundObservationDelta(
   after: MachineObservation[],
 ): ObservationDelta[] {
   return deriveObservationDeltas(before, after);
+}
+
+/** The boundary resolver a coordinator's read-back uses. */
+export function storeBoundaryResolver(
+  store: Pick<LoopStore, "readBoundary">,
+  loopId: string,
+): BoundaryResolver {
+  return {
+    read: (hash) => store.readBoundary(loopId, hash),
+  };
 }
 
 /** v3.8: The schema version stamped on a persisted transaction envelope, or
@@ -855,7 +875,10 @@ function isRestoreMarker(
     typeof value.verifiedAt === "number";
 }
 
-function parseMachineObservations(value: unknown): MachineObservation[] | null {
+function parseMachineObservations(
+  value: unknown,
+  resolver?: BoundaryResolver,
+): MachineObservation[] | null {
   if (!Array.isArray(value)) return null;
   const observations: MachineObservation[] = [];
   for (const item of value) {
@@ -871,8 +894,8 @@ function parseMachineObservations(value: unknown): MachineObservation[] | null {
       !item.files.every((file) => typeof file === "string") ||
       !isRecord(item.data)
     ) return null;
-    // v3.9.1: Git observations moved to schema 2 (complete boundary
-    // fingerprints); command/custom observations remain schema 1. Custom
+    // v3.9.1/v4.1.0: Git observations moved to schema 3 (content-addressed
+    // boundary reference); command/custom observations remain schema 1. Custom
     // observation data is opaque — it never carries a progress fact. ONE
     // judgment is shared with legacyTransactionRounds, so the parser can never
     // reject a round the reporter does not report (or the reverse).
@@ -884,21 +907,51 @@ function parseMachineObservations(value: unknown): MachineObservation[] | null {
       const data = item.data;
       if (!Array.isArray(data.dirty) ||
           !data.dirty.every((file) => typeof file === "string") ||
-          !isRecord(data.fingerprints) ||
-          !Object.values(data.fingerprints).every((fp) => typeof fp === "string") ||
           (data.head !== undefined && typeof data.head !== "string") ||
           data.coverage !== "tracked_and_non_ignored_untracked") {
         return null;
       }
+      // Two legal schema-3 shapes: an inline runtime map (a library caller
+      // before encoding) and a persisted boundary reference. Everything else
+      // is a hard break.
+      const runtime = runtimeFingerprintsOf(data);
+      if (runtime) {
+        if (data.boundaryHash !== undefined &&
+            (typeof data.boundaryHash !== "string" ||
+             !/^[a-f0-9]{64}$/.test(data.boundaryHash))) return null;
+        observations.push(item as unknown as MachineObservation);
+        continue;
+      }
+      if (typeof data.boundaryHash !== "string" ||
+          !/^[a-f0-9]{64}$/.test(data.boundaryHash)) return null;
+      const decoded = {
+        ...(item as unknown as MachineObservation),
+        data: lazyGitObservationData({
+          dirty: [...data.dirty as string[]],
+          ...(typeof data.head === "string" ? { head: data.head } : {}),
+          coverage: "tracked_and_non_ignored_untracked",
+          boundaryHash: data.boundaryHash,
+          ...(resolver ? { resolver } : {}),
+        }),
+      } as unknown as MachineObservation;
+      observations.push(decoded);
+      continue;
     }
     observations.push(item as unknown as MachineObservation);
   }
   return observations;
 }
 
-/** Parse a persisted snapshot without trusting arbitrary vault data. */
+/** Parse a persisted snapshot without trusting arbitrary vault data.
+ *
+ *  A persisted Git observation is a schema-3 boundary reference; the returned
+ *  runtime observation exposes `data.fingerprints` as a lazy getter backed by
+ *  `resolver`. Passing no resolver is legal (the snapshot envelope itself is
+ *  fully valid) — a consumer that reads the fingerprint map then fails closed
+ *  with `boundary_unavailable` instead of receiving an empty boundary. */
 export function parseRoundTransactionSnapshot(
   value: unknown,
+  resolver?: BoundaryResolver,
 ): RoundTransactionSnapshot | null {
   if (!isRecord(value)) return null;
   if (value.schemaVersion !== ROUND_TRANSACTION_SCHEMA_VERSION) return null;
@@ -937,11 +990,11 @@ export function parseRoundTransactionSnapshot(
     if (!isOperatorAcceptance(value.operatorAcceptance)) return null;
     if (!isCompiledRoundFacts(value.compiled)) return null;
   }
-  const beforeEvidence = parseMachineObservations(value.beforeEvidence);
+  const beforeEvidence = parseMachineObservations(value.beforeEvidence, resolver);
   if (!beforeEvidence) return null;
   const afterEvidence = value.afterEvidence === undefined
     ? undefined
-    : parseMachineObservations(value.afterEvidence);
+    : parseMachineObservations(value.afterEvidence, resolver);
   if (value.afterEvidence !== undefined && !afterEvidence) return null;
   const snapshotRound = value.round as number;
   const snapshotRoundId = value.roundId as string;
@@ -1425,7 +1478,10 @@ export class RoundTransactionCoordinator {
       ? lineage.round_transaction
       : null;
     if (!transaction) return null;
-    const snapshot = parseRoundTransactionSnapshot(transaction.snapshot);
+    const snapshot = parseRoundTransactionSnapshot(
+      transaction.snapshot,
+      storeBoundaryResolver(this.store, loopId),
+    );
     const result = transaction.result;
     if (!snapshot || snapshot.kind !== "rollback" || !isProcessResult(result)) {
       return null;
@@ -1478,7 +1534,10 @@ export class RoundTransactionCoordinator {
       schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
       transactionId: expected.transactionId,
     })) return null;
-    const snapshot = parseRoundTransactionSnapshot(transaction.snapshot);
+    const snapshot = parseRoundTransactionSnapshot(
+      transaction.snapshot,
+      storeBoundaryResolver(this.store, expected.loopId),
+    );
     const result = transaction.result;
     if (!snapshot || !isProcessResult(result)) return null;
     // v3.9.7: the numeric round identity is NOT enough. A deep restore reuses

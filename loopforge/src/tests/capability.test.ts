@@ -117,7 +117,7 @@ describe("v3.8 — ObservedCapability and warnings", () => {
     const configured = deriveConfiguredCapability(policy({ providers: ["git"], commands: [command] }));
     const observations: MachineObservation[] = [
       {
-        schemaVersion: 2, providerId: "git", kind: "git", phase: "after",
+        schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
         startedAt: 0, finishedAt: 0, status: "observed", files: [],
         data: {
           dirty: [],
@@ -237,7 +237,7 @@ describe("v3.8 — the single machine-backed predicate", () => {
 
   it("never treats non-command observations as machine-backed", () => {
     const git: MachineObservation = {
-      schemaVersion: 2, providerId: "git", kind: "git", phase: "after",
+      schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
       startedAt: 0, finishedAt: 0, status: "passed", files: [],
       data: {
         dirty: [],
@@ -268,7 +268,7 @@ describe("v3.8 — EvidenceCapability (the prepared round's single fact)", () =>
 
   it("reports the live provider status from the baseline observations", () => {
     const git: MachineObservation = {
-      schemaVersion: 2, providerId: "git", kind: "git", phase: "before",
+      schemaVersion: 3, providerId: "git", kind: "git", phase: "before",
       startedAt: 0, finishedAt: 0, status: "observed", files: ["src/a.ts"],
       data: {
         dirty: ["src/a.ts"],

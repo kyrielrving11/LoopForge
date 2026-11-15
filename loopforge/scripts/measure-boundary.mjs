@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-/** Measure the v3.9.1 complete-boundary Git capture.
+/** Measure the v4.1.0 content-addressed complete-boundary Git capture.
  *
  * Creates a small and a large temporary repository, captures before/after,
- * and reports latency + serialized observation size. It also asserts that
- * every enumerated path got a fingerprint (no silent omission) and that a
- * pathologically short deadline yields an explicit non-observed status
- * instead of a partial boundary.
+ * and reports latency + the runtime observation size and the DURABLE schema-3
+ * reference size. It also asserts that every enumerated path got a fingerprint
+ * (no silent omission) and that a pathologically short deadline yields an
+ * explicit non-observed status instead of a partial boundary.
  *
  * Usage (after `npm run build`):
  *   node scripts/measure-boundary.mjs [largeFileCount]
@@ -16,6 +16,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitEvidenceProvider } from "../dist/evidence-provider.js";
+import { FileWorkspaceBoundaryStore } from "../dist/workspace-boundary.js";
 
 const LARGE = Number(process.argv[2] ?? 5000);
 const DEBUG = process.env.LOOPFORGE_MEASURE_DEBUG === "1";
@@ -56,6 +57,8 @@ function makeRepo(label, count) {
 async function measure(label, count) {
   step(`${label}: creating ${count}-file repository`);
   const dir = makeRepo(label, count);
+  const boundaryDir = join(tmpdir(), `loopforge-boundary-${label}-${Date.now()}`);
+  const boundaryStore = new FileWorkspaceBoundaryStore(boundaryDir);
   const provider = new GitEvidenceProvider();
   step(`${label}: repository ready`);
   try {
@@ -65,17 +68,32 @@ async function measure(label, count) {
       timeoutMs: 120_000,
       phase: "before",
       cwd: dir,
+      boundaryStore,
     });
     const beforeMs = Date.now() - beforeStart;
     step(`${label}: before capture ${beforeMs}ms`);
     if (!before || before.kind !== "git" || before.status !== "observed") {
       throw new Error(`${label}: before capture was not observed`);
     }
+    if (before.schemaVersion !== 3 || typeof before.data.boundaryHash !== "string") {
+      throw new Error(`${label}: the capture did not produce a schema-3 boundary ref`);
+    }
     const tracked = Number(git(dir, "ls-files").trim().split("\n").filter(Boolean).length);
     const fingerprinted = Object.keys(before.data.fingerprints).length;
     if (fingerprinted !== tracked) {
       throw new Error(`${label}: ${fingerprinted} fingerprints for ${tracked} tracked paths`);
     }
+    // The durable shape: the object is written once; documents carry only the
+    // display list, the verified assertions and the content address.
+    const durableObservation = {
+      schemaVersion: before.schemaVersion,
+      data: {
+        dirty: before.data.dirty,
+        ...(before.data.head ? { head: before.data.head } : {}),
+        coverage: before.data.coverage,
+        boundaryHash: before.data.boundaryHash,
+      },
+    };
 
     // Change a few files and commit them: a committed change must still be
     // visible in the boundary delta.
@@ -93,6 +111,7 @@ async function measure(label, count) {
       timeoutMs: 120_000,
       phase: "after",
       cwd: dir,
+      boundaryStore,
     });
     const afterMs = Date.now() - afterStart;
     step(`${label}: after capture ${afterMs}ms`);
@@ -114,12 +133,21 @@ async function measure(label, count) {
       files: tracked,
       beforeMs,
       afterMs,
-      beforeBytes: JSON.stringify(before).length,
-      afterBytes: after ? JSON.stringify(after).length : 0,
+      runtimeBeforeBytes: JSON.stringify(before).length,
+      runtimeAfterBytes: after ? JSON.stringify(after).length : 0,
+      durableObservationBytes: JSON.stringify(durableObservation).length,
       timeoutStatus: timeout.status,
     };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    const remove = (path) => {
+      try {
+        rmSync(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      } catch {
+        // Windows can briefly hold the directory after a git child exits.
+      }
+    };
+    remove(dir);
+    remove(boundaryDir);
   }
 }
 

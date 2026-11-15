@@ -32,7 +32,7 @@ import type { ActiveContractView } from "../round-contract.js";
 
 function gitObservation(): GitObservation {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId: "git",
     kind: "git",
     phase: "after",
@@ -359,7 +359,7 @@ describe("deriveEvidencePosture — judgment table", () => {
       verificationConfigured: true,
     }));
     assert.equal(posture.status, "unknown");
-    assert.deepEqual(posture.workspace, { status: "unknown", changedPathCount: 0 });
+    assert.deepEqual(posture.workspace, { status: "unknown", changedPathCount: 0, headMoved: null });
   });
 
   it("configured verification with no after command observation is unknown", () => {
@@ -408,7 +408,7 @@ describe("deriveEvidencePosture — projection", () => {
         observed: ["a.ts", "b.ts"],
       },
     }));
-    assert.deepEqual(posture.workspace, { status: "observed", changedPathCount: 2 });
+    assert.deepEqual(posture.workspace, { status: "observed", changedPathCount: 2, headMoved: null });
     assert.deepEqual(posture.files, {
       reconciliation: "mismatch",
       reported: 1,

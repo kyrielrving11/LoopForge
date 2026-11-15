@@ -14,6 +14,7 @@ import type {
   RecoveryDirective,
   RecoveryTarget,
   SelfEvaluation,
+  WorkspaceBoundaryObject,
   WorkspaceCheckpointManifest,
 } from "./protocol.js";
 import {
@@ -68,6 +69,10 @@ function sameTarget(refs: ReadonlyArray<CheckpointRef>): boolean {
  *  snapshot. The caller loads and validates the manifest. */
 export function findCheckpointRef(input: {
   entries: ReadonlyArray<unknown>;
+  /** v4.1.0: already-decoded records (the request's HistoryContext). When
+   *  supplied, no second decode pass happens — and the caller's resolved
+   *  boundary views are the ones used. */
+  views?: ReadonlyArray<CommittedRoundView>;
   held?: RoundTransactionSnapshot | null;
   checkpointId: string;
 }): CheckpointTargetResult | CheckpointTargetFailure {
@@ -79,7 +84,8 @@ export function findCheckpointRef(input: {
     (ref) => ref.checkpointId === checkpointId,
   );
   const committedRefs: CheckpointRef[] = [];
-  for (const view of branchRounds(input.entries)) {
+  const views = input.views ?? branchRounds(input.entries);
+  for (const view of views) {
     if (view.kind !== "evaluation") continue;
     for (const ref of [
       ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
@@ -117,21 +123,16 @@ export function validateCheckpointManifest(
       manifest.contentHash !== ref.contentHash ||
       manifest.role !== ref.role ||
       manifest.round !== ref.round ||
-      manifest.loopId.length === 0) {
+      manifest.loopId.length === 0 ||
+      !/^[a-f0-9]{64}$/.test(manifest.boundaryHash)) {
     return unavailable(
       "manifest_mismatch",
       `manifest for ${ref.checkpointId} does not match its transaction reference`,
     );
   }
-  const fingerprintPaths = new Set(Object.keys(manifest.fingerprints));
-  for (const path of manifest.contents) {
-    if (!fingerprintPaths.has(path)) {
-      return unavailable(
-        "manifest_mismatch",
-        `manifest content path ${path} has no boundary fingerprint`,
-      );
-    }
-  }
+  // v4.1.0: the manifest carries only the boundary reference. Content
+  // membership is checked by the restore preflight in the same read that
+  // resolves the boundary object.
   return { ok: true, manifest };
 }
 
@@ -187,12 +188,17 @@ export function deriveRecoveryDirective(input: {
   reason: string;
   transactionId: string;
   targetRef: CheckpointRef;
-  targetManifest: WorkspaceCheckpointManifest;
+  /** The immutable boundary object the target manifest references. */
+  targetBoundary: WorkspaceBoundaryObject;
   abandonedRounds: ReadonlyArray<CommittedRoundView>;
   currentAfterEvidence: ReadonlyArray<MachineObservation>;
   triggerEvaluation?: SelfEvaluation | null;
   triggerRound?: number;
 }): RecoveryDirective {
+  const targetFingerprints: Record<string, string> = {};
+  for (const [path, fingerprint] of input.targetBoundary.fingerprints) {
+    targetFingerprints[path] = fingerprint;
+  }
   const observedSkippedFiles = new Set<string>();
   const reportedSkippedFiles = new Set<string>();
   const skippedDiscoveries: string[] = [];
@@ -211,7 +217,7 @@ export function deriveRecoveryDirective(input: {
 
   for (const view of input.abandonedRounds) {
     addBoundaryDiff(
-      input.targetManifest.fingerprints,
+      targetFingerprints,
       firstObservedGit(view.afterEvidence),
       observedSkippedFiles,
     );
@@ -238,7 +244,7 @@ export function deriveRecoveryDirective(input: {
   // contribute its machine net-diff and its trigger assumptions, but never a
   // discovery that would become an active constraint.
   addBoundaryDiff(
-    input.targetManifest.fingerprints,
+    targetFingerprints,
     firstObservedGit(input.currentAfterEvidence),
     observedSkippedFiles,
   );

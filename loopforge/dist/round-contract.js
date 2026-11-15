@@ -81,7 +81,21 @@ export function acceptanceItemsDiffer(proposal, active) {
     }
     return false;
 }
-/** v3.8: The active contract after replaying committed rounds in order. */
+/** v4.1.0: the closure a committed round recorded for its active contract.
+ *  The persisted posture is derived once by the coordinator from the same
+ *  reducer, so any read surface can use it instead of replaying history. */
+function committedContractClosure(round, activeContractId) {
+    const snapshot = round.evidencePosture?.contract;
+    if (!snapshot || snapshot.id !== activeContractId)
+        return null;
+    return snapshot.closure;
+}
+/** v3.8: The active contract after replaying committed rounds in order.
+ *
+ *  v4.1.0: a committed round carries the closure its coordinator derived at
+ *  commit time. Reading that persisted fact keeps this walk free of boundary
+ *  object reads. A view without a matching posture (hand-built/library) falls
+ *  back to the identical full reducer. */
 export function deriveActiveRoundContract(rounds, commands = getPolicy().evidence.commands ?? []) {
     let active = null;
     for (let index = 0; index < rounds.length; index++) {
@@ -97,18 +111,21 @@ export function deriveActiveRoundContract(rounds, commands = getPolicy().evidenc
         // The round's item closure under the same reducer every other consumer
         // uses. The current slice is this committed round's own facts, so a
         // blocked/superseded closure is attributed to the round that caused it.
-        const statuses = deriveContractItemStatuses({
-            contract: active,
-            rounds: rounds.slice(0, index),
-            currentRound: round.round,
-            currentReport: round.executionReport,
-            currentDeltas: round.observationDelta,
-            currentBlocked: round.evaluation
-                ? declaresBlocked(round.evaluation)
-                : round.agentOutcome === "blocked",
-            currentRedirect: round.contractRedirect,
-            commands,
-        });
+        const persistedClosure = committedContractClosure(round, active.id);
+        const statuses = persistedClosure !== null
+            ? { closure: persistedClosure }
+            : deriveContractItemStatuses({
+                contract: active,
+                rounds: rounds.slice(0, index),
+                currentRound: round.round,
+                currentReport: round.executionReport,
+                currentDeltas: round.observationDelta,
+                currentBlocked: round.evaluation
+                    ? declaresBlocked(round.evaluation)
+                    : round.agentOutcome === "blocked",
+                currentRedirect: round.contractRedirect,
+                commands,
+            });
         if (statuses.closure === "blocked" || statuses.closure === "verified") {
             active = activate();
             continue;

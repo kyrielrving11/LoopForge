@@ -31,8 +31,16 @@ import {
   deriveCheckpointId,
   parseCheckpointManifest,
 } from "../workspace-checkpoint.js";
-import type { WorkspaceCheckpointManifest } from "../protocol.js";
+import { CHECKPOINT_SCHEMA_VERSION } from "../protocol.js";
+import type {
+  WorkspaceBoundaryObject,
+  WorkspaceCheckpointManifest,
+} from "../protocol.js";
 import { preflightRestore, executeRestore } from "../workspace-restore.js";
+import {
+  boundaryObjectFromCapture,
+  workspaceBoundaryHash,
+} from "../workspace-boundary.js";
 
 const GIT_ENV = {
   ...process.env,
@@ -80,10 +88,32 @@ function storeFor(): FileWorkspaceCheckpointStore {
   return new FileWorkspaceCheckpointStore(tempDir("lf-checkpoint-store-"), LOOP_ID);
 }
 
-function fingerprintOf(manifest: WorkspaceCheckpointManifest, path: string): string {
-  const value = manifest.fingerprints[path];
+function boundaryOf(
+  store: FileWorkspaceCheckpointStore,
+  manifest: WorkspaceCheckpointManifest,
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const [path, fingerprint] of store.readBoundary(manifest.boundaryHash).fingerprints) {
+    map[path] = fingerprint;
+  }
+  return map;
+}
+
+function fingerprintOf(
+  store: FileWorkspaceCheckpointStore,
+  manifest: WorkspaceCheckpointManifest,
+  path: string,
+): string {
+  const value = boundaryOf(store, manifest)[path];
   assert.equal(typeof value, "string", `manifest must cover ${path}`);
   return value;
+}
+
+function restoreBoundary(
+  store: FileWorkspaceCheckpointStore,
+  manifest: WorkspaceCheckpointManifest,
+): WorkspaceBoundaryObject {
+  return store.readBoundary(manifest.boundaryHash);
 }
 
 describe("workspace checkpoint capture", () => {
@@ -112,18 +142,18 @@ describe("workspace checkpoint capture", () => {
       assert.equal(manifest.dirty.includes("untracked.ts"), true);
       assert.equal(manifest.dirty.includes("deleted.ts"), true);
 
-      assert.equal(fingerprintOf(manifest, "deleted.ts"), "missing");
+      assert.equal(fingerprintOf(store, manifest, "deleted.ts"), "missing");
       assert.equal(manifest.contents.includes("a.ts"), true, "dirty tracked content is stored");
       assert.equal(manifest.contents.includes("untracked.ts"), true, "untracked content is stored");
       assert.equal(manifest.contents.includes("状态/文件.ts"), true, "non-ASCII path content is stored");
       assert.equal(manifest.contents.includes("clean.ts"), false, "clean tracked content stays in HEAD");
-      assert.equal("ignored.txt" in manifest.fingerprints, false, "ignored files are outside coverage");
+      assert.equal("ignored.txt" in boundaryOf(store, manifest), false, "ignored files are outside coverage");
       assert.equal(existsSync(store.blobPath(
-        fingerprintOf(manifest, "a.ts").split(":")[1]!,
+        fingerprintOf(store, manifest, "a.ts").split(":")[1]!,
       )), true);
 
       assert.deepEqual(store.readManifest(manifest.checkpointId), manifest);
-      assert.equal(manifest.head, git(dir, "rev-parse", "HEAD").trim());
+      assert.equal(restoreBoundary(store, manifest).head, git(dir, "rev-parse", "HEAD").trim());
     } finally {
       cleanup(dir);
       cleanup(store.loopDir);
@@ -148,11 +178,11 @@ describe("workspace checkpoint capture", () => {
       const manifest = await store.capture({ round: 1, role: "mid", cwd: dir });
 
       if (symlinkCreated) {
-        assert.match(fingerprintOf(manifest, "link.ts"), /^link:[a-f0-9]{64}$/);
+        assert.match(fingerprintOf(store, manifest, "link.ts"), /^link:[a-f0-9]{64}$/);
         assert.equal(manifest.contents.includes("link.ts"), true);
       }
       if (process.platform !== "win32") {
-        assert.match(fingerprintOf(manifest, "a.ts"), /^\d+:[a-f0-9]{64}$/);
+        assert.match(fingerprintOf(store, manifest, "a.ts"), /^\d+:[a-f0-9]{64}$/);
       }
     } finally {
       cleanup(dir);
@@ -253,6 +283,7 @@ describe("workspace restore", () => {
 
       const result = await executeRestore({
         manifest,
+        boundary: restoreBoundary(store, manifest),
         workspace: dir,
         store,
         directiveTransactionId: "tx-restore-test",
@@ -276,7 +307,7 @@ describe("workspace restore", () => {
       assert.ok(result.baselineBoundary);
       assert.deepEqual(
         result.baselineBoundary!.fingerprints,
-        manifest.fingerprints,
+        boundaryOf(store, manifest),
         "post-restore boundary equals the checkpoint boundary exactly",
       );
     } finally {
@@ -298,6 +329,7 @@ describe("workspace restore", () => {
       writeFileSync(join(dir, "new.ts"), "new\n");
       const result = await executeRestore({
         manifest,
+        boundary: restoreBoundary(store, manifest),
         workspace: dir,
         store,
         directiveTransactionId: "tx-mid-test",
@@ -323,12 +355,17 @@ describe("workspace restore", () => {
       initRepo(dir);
       writeFileSync(join(dir, "a.ts"), "export const a = 2;\n");
       const manifest = await store.capture({ round: 1, role: "before", cwd: dir });
-      const blob = store.blobPath(fingerprintOf(manifest, "a.ts").split(":")[1]!);
+      const blob = store.blobPath(fingerprintOf(store, manifest, "a.ts").split(":")[1]!);
       writeFileSync(blob, "tampered\n");
       writeFileSync(join(dir, "a.ts"), "work in progress\n");
 
       await assert.rejects(
-        () => preflightRestore({ manifest, workspace: dir, store }),
+        () => preflightRestore({
+          manifest,
+          boundary: restoreBoundary(store, manifest),
+          workspace: dir,
+          store,
+        }),
         (error: unknown) => (error as { reasonCode?: string }).reasonCode === "blob_corrupt",
       );
       assert.equal(readFileSync(join(dir, "a.ts"), "utf8"), "work in progress\n");
@@ -343,27 +380,26 @@ describe("workspace restore", () => {
     const store = storeFor();
     try {
       initRepo(dir);
-      const fingerprints = { "../outside.ts": "missing" };
-      const contentHash = checkpointContentHash({
-        fingerprints,
-        contents: [],
-        coverage: "tracked_and_non_ignored_untracked",
+      const boundary = boundaryObjectFromCapture({
+        fingerprints: { "../outside.ts": "missing" },
       });
+      const boundaryHash = workspaceBoundaryHash(boundary);
+      const contentHash = checkpointContentHash({ boundaryHash, contents: [] });
       const manifest: WorkspaceCheckpointManifest = {
-        schemaVersion: 1,
+        schemaVersion: CHECKPOINT_SCHEMA_VERSION,
         checkpointId: deriveCheckpointId({ loopId: LOOP_ID, round: 1, role: "before", contentHash }),
         loopId: LOOP_ID,
         round: 1,
         role: "before",
         createdAt: 1,
         dirty: [],
-        fingerprints,
+        boundaryHash,
         contents: [],
         coverage: "tracked_and_non_ignored_untracked",
         contentHash,
       };
       await assert.rejects(
-        () => preflightRestore({ manifest, workspace: dir, store }),
+        () => preflightRestore({ manifest, boundary, workspace: dir, store }),
         (error: unknown) => (error as { reasonCode?: string }).reasonCode === "unsafe_path",
       );
       assert.equal(existsSync(join(dir, "..", "outside.ts")), false);
@@ -378,14 +414,14 @@ describe("workspace restore", () => {
     const store = storeFor();
     try {
       initRepo(dir);
-      const contentHash = checkpointContentHash({
+      const boundary = boundaryObjectFromCapture({
         head: "abc1234",
         fingerprints: {},
-        contents: [],
-        coverage: "tracked_and_non_ignored_untracked",
       });
+      const boundaryHash = workspaceBoundaryHash(boundary);
+      const contentHash = checkpointContentHash({ boundaryHash, contents: [] });
       const manifest: WorkspaceCheckpointManifest = {
-        schemaVersion: 1,
+        schemaVersion: CHECKPOINT_SCHEMA_VERSION,
         checkpointId: deriveCheckpointId({
           loopId: LOOP_ID,
           round: 1,
@@ -396,15 +432,14 @@ describe("workspace restore", () => {
         round: 1,
         role: "before",
         createdAt: 1,
-        head: "abc1234",
         dirty: [],
-        fingerprints: {},
+        boundaryHash,
         contents: [],
         coverage: "tracked_and_non_ignored_untracked",
         contentHash,
       };
       await assert.rejects(
-        () => preflightRestore({ manifest, workspace: dir, store }),
+        () => preflightRestore({ manifest, boundary, workspace: dir, store }),
         (error: unknown) => (error as { reasonCode?: string }).reasonCode === "target_head_invalid",
       );
     } finally {
@@ -429,7 +464,12 @@ describe("workspace restore", () => {
       git(dir, "commit", "-q", "-m", "main");
 
       await assert.rejects(
-        () => preflightRestore({ manifest, workspace: dir, store }),
+        () => preflightRestore({
+          manifest,
+          boundary: restoreBoundary(store, manifest),
+          workspace: dir,
+          store,
+        }),
         (error: unknown) => (error as { reasonCode?: string }).reasonCode === "head_diverged",
       );
     } finally {
@@ -456,6 +496,7 @@ describe("workspace restore symlinks", () => {
 
       const result = await executeRestore({
         manifest,
+        boundary: restoreBoundary(store, manifest),
         workspace: dir,
         store,
         directiveTransactionId: "tx-symlink-test",
@@ -490,6 +531,7 @@ describe("workspace restore symlinks", () => {
 
       const result = await executeRestore({
         manifest,
+        boundary: restoreBoundary(store, manifest),
         workspace: dir,
         store,
         directiveTransactionId: "tx-outside-symlink-test",

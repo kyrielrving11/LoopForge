@@ -95,7 +95,7 @@ function gitObservation(
   phase: "before" | "after",
 ): GitObservation {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     providerId,
     kind: "git",
     phase,
@@ -425,7 +425,7 @@ describe("v4.0.3 — metrics separate claims from machine facts", () => {
       // v4.1.0: the persisted posture is the metrics source; the fixture
       // carries the observed count the coordinator would persist.
       evidencePosture: fixtureEvidencePosture(1, {
-        workspace: { status: "observed", changedPathCount: 2 },
+        workspace: { status: "observed", changedPathCount: 2, headMoved: true },
       }),
       beforeEvidence: [
         gitObservation("git", "aaa", [], {}, "before"),

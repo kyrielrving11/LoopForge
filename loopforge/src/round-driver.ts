@@ -6,7 +6,7 @@
  * in their adapters.
  */
 
-import type { LoopStore } from "./loop-store.js";
+import { boundaryStoreFor, type LoopStore } from "./loop-store.js";
 import { LoopForgeEngine } from "./engine.js";
 import { EvidenceCollector } from "./evidence-provider.js";
 import type { MachineObservation } from "./protocol.js";
@@ -538,6 +538,7 @@ export class RoundDriver {
     return EvidenceCollector.fromPolicy().collectAsync({
       loopId,
       phase,
+      boundaryStore: boundaryStoreFor(this.store, loopId),
       ...(operation ? { signal: operation.signal } : {}),
       ...(opts?.materializer ? { materializer: opts.materializer } : {}),
       ...(opts?.boundarySink ? { boundarySink: opts.boundarySink } : {}),

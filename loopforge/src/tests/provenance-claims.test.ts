@@ -142,7 +142,7 @@ describe("resolveRoundFiles", () => {
           attempt: 1,
           phase: "committed",
           beforeEvidence: [{
-            schemaVersion: 2,
+            schemaVersion: 3,
             providerId: "git",
             kind: "git",
             phase: "before",
@@ -163,7 +163,7 @@ describe("resolveRoundFiles", () => {
             at: 0,
           },
           afterEvidence: [{
-            schemaVersion: 2,
+            schemaVersion: 3,
             providerId: "git",
             kind: "git",
             phase: "after",

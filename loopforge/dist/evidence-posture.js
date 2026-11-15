@@ -27,6 +27,7 @@
  *  computed from the COMPLETE data, before any display cap is applied.
  */
 import { gitDeltaState } from "./evidence-provider.js";
+import { gitRoundFacts } from "./git-facts.js";
 import { effectiveSuccess } from "./round-outcome.js";
 import { deriveFindingId } from "./token-utils.js";
 /** Fixed, code-level display caps. They are never policy: a policy knob must
@@ -78,7 +79,7 @@ export function rollbackEvidencePosture(round) {
         status: "not_applicable",
         machineBackedSuccess: false,
         verificationConfigured: false,
-        workspace: { status: "not_applicable", changedPathCount: 0 },
+        workspace: { status: "not_applicable", changedPathCount: 0, headMoved: null },
         files: null,
         providers: [],
         commands: [],
@@ -185,10 +186,20 @@ function contractEntry(activeContract, statuses) {
 }
 function workspaceEntry(deltas) {
     const git = gitDeltaState(deltas);
+    // v4.1.0: HEAD movement is derived ONCE here, from the same delta pair. A
+    // read surface uses this persisted fact instead of replaying the round.
+    const facts = gitRoundFacts(deltas);
+    const headMoved = facts.headBefore !== null && facts.headAfter !== null
+        ? facts.headBefore !== facts.headAfter
+        : null;
     if (git.state === "observed") {
-        return { status: "observed", changedPathCount: git.changedFiles.size };
+        return {
+            status: "observed",
+            changedPathCount: git.changedFiles.size,
+            headMoved,
+        };
     }
-    return { status: git.state, changedPathCount: 0 };
+    return { status: git.state, changedPathCount: 0, headMoved };
 }
 function filesEntry(files) {
     if (!files)

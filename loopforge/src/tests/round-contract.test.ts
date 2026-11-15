@@ -293,7 +293,7 @@ describe("v3.8 — active contract walker", () => {
     const malformed = commandObservation("passed");
     delete (malformed.data as Record<string, unknown>).entrypointFiles;
     const git: MachineObservation = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       providerId: "git",
       kind: "git",
       phase: "after",

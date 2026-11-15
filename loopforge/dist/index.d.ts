@@ -51,4 +51,8 @@ export { executeRestore, preflightRestore, } from "./workspace-restore.js";
 export type { RestorePreflight, RestoreResult, } from "./workspace-restore.js";
 export { captureBoundary } from "./git-boundary.js";
 export type { BoundaryCapture, BoundaryMaterializer, GitCaptureResult, GitFileState, GitTrackedEntry, } from "./git-boundary.js";
+export { BOUNDARY_CACHE_MAX_BYTES, BOUNDARY_CACHE_MAX_OBJECTS, BoundaryCorruptionError, BoundaryTooLargeError, BoundaryUnavailableError, FileWorkspaceBoundaryStore, WORKSPACE_BOUNDARY_MAX_BYTES, boundaryFingerprintMap, boundaryObjectFromCapture, clearWorkspaceBoundaryCache, parseBoundaryObject, workspaceBoundaryHash, } from "./workspace-boundary.js";
+export type { BoundaryObjectStore, BoundaryResolver, } from "./workspace-boundary.js";
+export { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
+export type { BoundaryPut } from "./boundary-codec.js";
 //# sourceMappingURL=index.d.ts.map

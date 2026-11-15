@@ -54,23 +54,42 @@ export function deriveRoundFacts(input) {
 export function deriveCriterionFacts(input) {
     const byCriterion = new Map();
     for (const round of input.rounds) {
-        const { contract, statuses } = deriveRoundContractView({
-            rounds: input.rounds,
-            round: round.round,
-            current: committedRoundFacts(round),
-            commands: input.commands,
-        });
-        if (!contract)
-            continue;
-        const statusByItem = new Map(statuses.items.map((item) => [item.itemId, item.status]));
+        // v4.1.0: a committed round's persisted posture already contains the
+        // active contract's per-item status at commit time — the same reducer
+        // output this function used to re-derive from every historical delta.
+        // Reading it resolves ZERO boundary objects. The fallback (hand-built
+        // views, or a posture whose display cap hid items) uses the full reducer.
+        const postureContract = round.evidencePosture?.contract ?? null;
+        const usePosture = postureContract !== null &&
+            (round.evidencePosture?.omitted.contractItems ?? 0) === 0;
+        let contractItems;
+        if (usePosture) {
+            contractItems = postureContract.items;
+        }
+        else {
+            const fallback = deriveRoundContractView({
+                rounds: input.rounds,
+                round: round.round,
+                current: committedRoundFacts(round),
+                commands: input.commands,
+            });
+            if (!fallback.contract)
+                continue;
+            const statusByItem = new Map(fallback.statuses.items.map((item) => [item.itemId, item.status]));
+            contractItems = fallback.contract.items.map((item) => ({
+                id: item.id,
+                status: statusByItem.get(item.id) ?? "pending",
+                criterionRefs: item.criterion_refs ?? [],
+            }));
+        }
         // One round can reference a criterion from several items; fold them to
         // the strongest fact THIS round states.
         const roundBest = new Map();
-        for (const item of contract.items) {
-            const itemStatus = statusByItem.get(item.id);
+        for (const item of contractItems) {
+            const itemStatus = item.status;
             if (!itemStatus || itemStatus === "pending")
                 continue;
-            for (const ref of item.criterion_refs ?? []) {
+            for (const ref of item.criterionRefs) {
                 if (!isCriterionId(ref))
                     continue;
                 roundBest.set(ref, strongestStatus(roundBest.get(ref), itemStatus));

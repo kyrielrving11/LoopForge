@@ -115,7 +115,8 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
       const retryPrompt = String(rejected.prompt ?? "");
       assert.ok(retryPrompt.includes(AUTH_ID),
         "the retry prompt must keep the initial criterion id");
-      assert.ok(retryPrompt.includes(AUTH));
+      assert.ok(retryPrompt.includes("#governance"),
+        "the retry carries the id list plus the pointer, not repeated prose");
     } finally {
       mgr.close();
     }

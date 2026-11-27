@@ -273,7 +273,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.equal(response.prompt_artifact?.contextReason, "rejection_escalation");
     assert.ok(response.prompt.includes("- [plan] durable plan entry"));
-    assert.match(response.prompt, /not a current workspace snapshot/);
+    assert.match(response.prompt, /rejected attempt's posture is transient/);
     assert.match(response.prompt, /Inspect the current workspace before acting/);
     assert.equal(response.prompt_artifact?.round, 2);
     assert.equal(response.prompt_artifact?.attempt, 2);
@@ -469,6 +469,7 @@ describe("the decoder enforces the same context pairs", () => {
         renderedPrompt: "retry",
         promptHash: "h",
         stateHash: "s",
+        guidanceId: "g-fixture",
         sections: [],
         droppedSections: [],
         protectedOverflow: false,

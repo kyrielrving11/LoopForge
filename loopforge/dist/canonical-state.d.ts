@@ -92,6 +92,21 @@ export interface CanonicalLoopState {
     /** v4.0.3: a fresh retry's transient posture (not committed). Rendered only
      *  as "rejected attempt (not committed)". */
     retryEvidencePosture?: EvidencePosture;
+    /** v4.1.1 (D14): the last committed postures (oldest → newest), at most 5.
+     *  The state file's Evidence reference snapshot; the prompt carries only the
+     *  previous round. */
+    evidenceHistory?: EvidencePosture[];
+    /** v4.1.1 (D14): committed rollback directives on the current branch. */
+    recoveryHistory?: Array<{
+        round: number;
+        redoRound: number;
+        targetCheckpointId: string;
+        reason: string;
+        /** Machine-observed files that differ from the checkpoint. */
+        skippedFiles: string[];
+        abandonedRounds: number[];
+        memoryUpsertedIds: string[];
+    }>;
     /** v4.0.3: compiler warnings — machine/compile facts, not Agent reports. */
     warnings: string[];
     verificationFlags: VerificationFlag[];
@@ -177,5 +192,9 @@ derived?: {
     loopMemory?: LoopMemoryView;
     /** v4.0.3: the compile context boundary (derived by the compiler). */
     context?: CanonicalLoopState["context"];
+    /** v4.1.1: recent committed postures and rollback directives for the
+     *  state file's reference sections. */
+    evidenceHistory?: EvidencePosture[];
+    recoveryHistory?: CanonicalLoopState["recoveryHistory"];
 }): CanonicalLoopState;
 //# sourceMappingURL=canonical-state.d.ts.map

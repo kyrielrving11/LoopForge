@@ -8,7 +8,7 @@ import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, u
 import { getPolicy } from "./policy.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
-import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, } from "./evidence-posture-view.js";
+import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, formatEvidencePostureSummary, } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
  *  reported progress/issues/warnings, compile context and Working Memory
@@ -192,6 +192,25 @@ function addListWithIdentities(lines, title, values, metadata) {
     }
     lines.push("");
 }
+/** v4.1.1: constraint rows for the state file's reference sections. */
+function constraintStateRows(values, metadata) {
+    const metaByText = new Map(metadata.map((meta) => [meta.text, meta]));
+    const rows = [];
+    for (const value of values) {
+        const trimmed = value.trim();
+        if (!trimmed)
+            continue;
+        const meta = metaByText.get(trimmed);
+        if (STABLE_ID_RE.test(trimmed)) {
+            rows.push(`- [\`${trimmed}\`] ${trimmed}`);
+        }
+        else {
+            const id = meta?.id ?? `c-${deriveItemId(trimmed)}`;
+            rows.push(`- [\`${id}\`] ${trimmed}${constraintProvenanceLabel(meta)}`);
+        }
+    }
+    return rows;
+}
 /** v3.9.7: the ONE constraint provenance label shared by the state file and
  *  the prompt. A discovered constraint is an Agent report, never a
  *  machine-verified fact. */
@@ -248,55 +267,153 @@ const STATE_TIER_ORDER = ["Current", "Recent", "Historical Summary"];
  *  history. The prompt carries only what the next round needs. */
 export function renderCanonicalStateMarkdown(state, options) {
     const context = state.context ?? options?.context;
-    const preamble = [
+    const partition = partitionActiveConstraints(state);
+    const lines = [
         `# LoopForge State — ${state.loopId}`,
         "",
-        `**Schema**: ${state.schemaVersion}`,
-        `**Round**: ${state.round}/${state.maxRounds}`,
-        `**Goal ID**: ${state.goalId}`,
-        ...(state.currentUserInstruction
-            ? []
-            : [`**Current user instruction**: ${CURRENT_USER_INSTRUCTION_NOT_PROVIDED}`]),
-        ...(context
-            ? [
-                `**Context**: ${formatContextBoundaryLabel(context.mode, context.reason, { recoveryBoundary: (state.recoveryBrief?.length ?? 0) > 0 })}, attempt ${context.attempt}`,
-            ]
-            : []),
-        "**Derived**: true",
-        `**Source**: round ${state.round} (attempt ${context?.attempt ?? options?.attempt ?? 1})`,
-        "**Authority**: committed typed rounds are the factual source; this file is a derived view.",
-        "**Round commit**: a LoopForge round commit is not a Git commit; it does not verify every workspace change.",
-        "**Evidence**: machine evidence = providers, command observations and Operator-bound acceptance facts. Agent reports = outcome/files/claims.",
-        "**Loop memory**: summary only in this derived reference; the body renders in every prompt.",
-        `**State hash**: ${hashCanonicalState(state).slice(0, 12)}`,
+        `> Derived reference, not authority and not memory. This round's facts and ` +
+            `Loop Memory are in the prompt. State hash: \`${hashCanonicalState(state).slice(0, 12)}\`.`,
+        `**Round**: ${state.round}/${state.maxRounds} · **Goal ID**: ${state.goalId}`,
+        `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
+        "",
+        "## Governance",
+        "",
+        "### Working Objective",
+        "",
+        state.objective,
+        "",
+        "### Hard Constraints",
+        "",
+        ...(partition.hard.length > 0
+            ? constraintStateRows(partition.hard, state.constraintMetadata)
+            : ["- none"]),
+        "",
+        "### Active Constraints",
+        "",
+        ...(partition.other.length > 0
+            ? constraintStateRows(partition.other, state.constraintMetadata)
+            : ["- none"]),
+        "",
+        "### Retired Constraints",
+        "",
+        ...(state.retiredConstraints.length > 0
+            ? state.retiredConstraints.map((text) => `- ${text} (Agent report)`)
+            : ["- none"]),
+        "",
+        "## Criteria",
         "",
     ];
-    const sections = flatStateSections(state);
-    const recoveryBrief = state.recoveryBrief ?? options?.recoveryBrief;
-    if (recoveryBrief && recoveryBrief.length > 0) {
-        sections.unshift({ title: "Recovery Brief", body: recoveryBrief });
-    }
-    const byTier = new Map();
-    for (const tier of STATE_TIER_ORDER)
-        byTier.set(tier, []);
-    for (const section of sections) {
-        const tier = STATE_SECTION_TIER[section.title] ?? "Recent";
-        byTier.get(tier).push(section);
-    }
-    const out = [...preamble];
-    for (const tier of STATE_TIER_ORDER) {
-        const tierSections = byTier.get(tier);
-        if (tierSections.length === 0)
-            continue;
-        out.push(`## ${tier}`, "");
-        for (const section of tierSections) {
-            out.push(`### ${section.title}`, "");
-            for (const line of section.body)
-                out.push(line);
-            out.push("");
+    if (state.successCriteria.length > 0) {
+        const table = formatCriterionRows(state.criterionStatuses, state.successCriteria);
+        lines.push(...table.lines, "");
+        const hashes = state.boundCommandHashes ?? {};
+        const bound = Object.entries(hashes)
+            .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+        if (bound.length > 0) {
+            lines.push("### Bound Commands (frozen at loop start)", "");
+            for (const [commandId, hash] of bound) {
+                lines.push(`- \`${commandId}\` — \`${String(hash).slice(0, 12)}\``);
+            }
+            lines.push("");
         }
     }
-    return out.join("\n").trimEnd() + "\n";
+    else {
+        lines.push("- none", "");
+    }
+    lines.push("## Evidence", "");
+    const history = state.evidenceHistory ??
+        (state.previousEvidencePosture ? [state.previousEvidencePosture] : []);
+    if (history.length === 0) {
+        lines.push("- none", "");
+    }
+    else {
+        for (const posture of history.slice(-5)) {
+            lines.push(`- R${posture.round}: ${formatEvidencePostureSummary(posture)}`);
+        }
+        lines.push("");
+    }
+    lines.push("## Recovery", "");
+    const recoveryBrief = state.recoveryBrief ?? options?.recoveryBrief;
+    if (recoveryBrief && recoveryBrief.length > 0) {
+        lines.push(...recoveryBrief, "");
+    }
+    if ((state.recoveryHistory ?? []).length === 0) {
+        lines.push("- none", "");
+    }
+    else {
+        for (const directive of state.recoveryHistory) {
+            lines.push(`- R${directive.round} → redo R${directive.redoRound} ` +
+                `(checkpoint \`${directive.targetCheckpointId}\`)`);
+            if (directive.reason.trim()) {
+                lines.push(`  - reason (Agent report): ${directive.reason.slice(0, 200)}`);
+            }
+            if (directive.abandonedRounds.length > 0) {
+                lines.push(`  - abandoned rounds: R${directive.abandonedRounds.join(", R")}`);
+            }
+            if (directive.skippedFiles.length > 0) {
+                lines.push(`  - machine skipped files (${directive.skippedFiles.length}):`);
+                for (const file of directive.skippedFiles.slice(0, 20)) {
+                    lines.push(`    - \`${file}\``);
+                }
+                if (directive.skippedFiles.length > 20) {
+                    lines.push(`    - … and ${directive.skippedFiles.length - 20} more`);
+                }
+            }
+            if (directive.memoryUpsertedIds.length > 0) {
+                lines.push("  - Loop Memory carried: " +
+                    directive.memoryUpsertedIds.map((id) => `\`${id}\``).join(", "));
+            }
+        }
+        lines.push("");
+    }
+    lines.push("## Invocation", "");
+    if (context) {
+        lines.push(`- ${formatContextBoundaryLabel(context.mode, context.reason, { recoveryBoundary: (recoveryBrief?.length ?? 0) > 0 })}, attempt ${context.attempt}`, `- started round ${context.invocationStartRound}; ${state.round} round(s) so far`, "");
+    }
+    else {
+        lines.push("- none", "");
+    }
+    lines.push("## Capability", "");
+    if (state.capability.commands.length === 0) {
+        lines.push("- no configured commands", "");
+    }
+    else {
+        for (const command of state.capability.commands) {
+            lines.push(`- \`${command.commandId}\`: ${command.enabled ? "enabled" : "disabled"}, ` +
+                `${command.phase}, ${command.required ? "required" : "optional"}, ` +
+                `hash \`${command.configHash.slice(0, 12)}\``);
+        }
+        lines.push("");
+    }
+    const frozen = state.boundCommandHashes ?? {};
+    const drift = state.capability.commands.filter((command) => frozen[command.commandId] !== undefined &&
+        frozen[command.commandId] !== command.configHash);
+    if (drift.length > 0) {
+        lines.push("### Binding Drift (advisory; not a gate)", "", ...drift.map((command) => `- \`${command.commandId}\` changed after loop start; bound criteria ` +
+            "will read `insufficient` until the Operator starts a new loop."), "");
+    }
+    lines.push("## Findings", "");
+    const recurring = recurringOnly(state.recurringFlags);
+    if (state.verificationFlags.length === 0 && recurring.length === 0) {
+        lines.push("- none", "");
+    }
+    else {
+        for (const flag of state.verificationFlags) {
+            lines.push(`- [${flag.severity}] [${flag.check}] \`${flag.field}\` — ${flag.detail}` +
+                (flag.ref ? ` [ref: \`${flag.ref}\`]` : ""));
+        }
+        for (const flag of recurring.slice(0, RECURRING_RENDER_CAP)) {
+            const icon = flag.kind === "verification_error" ? "⚠️" : "ℹ️";
+            const subject = flag.ref ? `${flag.subject} [${flag.ref}]` : flag.subject;
+            lines.push(`- ${icon} ${subject} — ${flag.count}× (R${flag.rounds.join(", R")}) — ` +
+                "recurring machine finding");
+        }
+        if (recurring.length > RECURRING_RENDER_CAP) {
+            lines.push(`- ... and ${recurring.length - RECURRING_RENDER_CAP} more`);
+        }
+        lines.push("");
+    }
+    return lines.join("\n").trimEnd() + "\n";
 }
 /** Render the flat section list (title + body) that the tier wrapper
  *  groups. Each builder keeps its original heading text; only the heading
@@ -482,6 +599,12 @@ derived) {
         // v4.0.3: conditional presence keeps hashes stable for a first round.
         ...(committedPosture ? { previousEvidencePosture: committedPosture } : {}),
         ...(retryPosture ? { retryEvidencePosture: retryPosture } : {}),
+        ...(derived?.evidenceHistory && derived.evidenceHistory.length > 0
+            ? { evidenceHistory: derived.evidenceHistory }
+            : {}),
+        ...(derived?.recoveryHistory && derived.recoveryHistory.length > 0
+            ? { recoveryHistory: derived.recoveryHistory }
+            : {}),
         warnings,
         verificationFlags,
         // v4.1.1: Loop Memory is unconditional. An empty view is the first-round

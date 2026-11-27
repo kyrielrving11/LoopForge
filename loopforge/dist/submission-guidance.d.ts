@@ -29,15 +29,8 @@ export interface FieldGuide {
     /** v4.0.3: the persisted value is an array. Field accounting reads this
      *  flag instead of keeping a second hardcoded path list. */
     array?: true;
-    /** One of the four strict core fields. */
+    /** One of the two strict core fields. */
     core?: boolean;
-    /** 3.9.3: the ONLY marker of compact-checklist membership. The set is
-     *  level-independent: L0/L1/L2 differ in state density, never in which
-     *  evaluation fields they offer. Fields with dedicated sub-goal
-     *  renderers leave this unset. */
-    compact?: true;
-    /** Deterministic order inside the compact checklist. */
-    promptRank?: number;
 }
 /** Field order used by the prompt, guidance and receipts. Core fields first,
  *  then the execution report, then the report/control fields, then terminal
@@ -47,6 +40,10 @@ export interface FieldGuide {
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "execution_report.files_changed", "execution_report.claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "context_request", "worker_results", "gate_ids", "blocker", "no_change_reason"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
+/** v4.1.1 (D7): the stable id of the field-meaning table. It is a hash of the
+ *  normalized, path-sorted guide facts; a semantic change to any field meaning
+ *  changes the id, which tells the host to refresh tools/list. */
+export declare const GUIDANCE_ID: string;
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
@@ -69,11 +66,11 @@ export declare function fieldExample(path: string, ctx: FieldExampleContext): un
  *  Future events (delegation, a subtask boundary, a falsified assumption)
  *  remain conditional opportunities, not render-time facts. */
 export declare function isFieldApplicable(path: string, facts: SelfEvalPromptContext): boolean;
-/** Compact-checklist membership: the explicit `compact` marker plus semantic
- *  applicability. The level is deliberately absent — L0/L1/L2 offer the same
- *  evaluation fields; only state density changes. */
+/** Optional-field membership: a non-core, applicable field. The level is
+ *  deliberately absent — L0/L1/L2 offer the same fields; only state density
+ *  changes. */
 export declare function isFieldPrompted(path: string, facts: SelfEvalPromptContext): boolean;
-/** Deterministic compact-checklist order, shared by the renderer and tests. */
+/** Deterministic optional-field order, shared by the renderer and tests. */
 export declare function promptedFieldPaths(facts: SelfEvalPromptContext): string[];
 export interface SelfEvalPromptContext {
     round: number;
@@ -82,10 +79,9 @@ export interface SelfEvalPromptContext {
     gateEnabled?: boolean;
     criteria?: ReadonlyArray<CriterionStatus>;
 }
-/** Render the minimal evaluation block appended to every prompt. The full
- *  field interface (when/example/effect) stays in the `loopforge_next` tool
- *  schema; this block is self-sufficient for the core fields and the
- *  execution report. */
+/** The minimal submission contract. Two required fields, the optional field
+ *  NAMES (meaning lives only in the tool schema), and one sentence for the
+ *  context request. */
 export declare function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string;
 /** The ATTEMPTED manifest: known paths present in the raw payload, in
  *  FIELD_ORDER. Presence means the key is an own property with a defined

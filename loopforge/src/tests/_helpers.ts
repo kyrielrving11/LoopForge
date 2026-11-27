@@ -308,6 +308,7 @@ export function promptArtifact(input: {
     renderedPrompt: input.renderedPrompt,
     promptHash: `hash-${input.round}`,
     stateHash: `state-${input.round}`,
+    guidanceId: "g-fixture",
     sections: [],
     droppedSections: [],
     protectedOverflow: false,

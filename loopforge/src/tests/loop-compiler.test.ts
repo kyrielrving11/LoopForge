@@ -293,17 +293,17 @@ describe("cognitive-state compiler", () => {
 
   it("self-eval template never fabricates stable id formats", () => {
     const block = buildSelfEvalBlock(evalCtx());
-    assert.ok(block.includes("Never invent an id"));
     assert.ok(!block.includes("<sg-"), "no phantom sub-goal id");
     assert.ok(!block.includes("<rci-"), "no phantom contract item id");
+    assert.ok(!block.includes("cr-XXXXXXXX"), "no placeholder criterion id");
   });
 
-  it("self-eval template explains the boundary files_changed meaning", () => {
+  it("keeps field semantics out of the prompt block", () => {
     const block = buildSelfEvalBlock(evalCtx());
-    assert.ok(block.includes("files_changed"));
-    assert.match(block, /net content\/type change from round start/i);
-    assert.ok(block.includes("including deletions"));
-    assert.ok(block.includes("a commit alone adds nothing"));
+    assert.ok(block.includes("execution_report"));
+    assert.ok(!block.includes("net content/type change from round start"),
+      "files_changed meaning lives in the tool schema");
+    assert.match(block, /loopforge_next` tool schema/);
   });
 
 
@@ -547,7 +547,7 @@ describe("v3.8.1 — recurring flags", () => {
 // v3.8.1 — the two render windows over ONE recurring-fact list
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)", () => {
+describe("v3.8.1 — recurring facts live in the state reference only", () => {
   /** A committed merged round carrying verification flags. */
   const committed = (
     loopId: string,
@@ -561,9 +561,7 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
   const warn = (check: string): VerificationFlag =>
     ({ severity: "warn", field: "x", check, detail: "d" });
 
-  it("the prompt shows the RECENT window, the state file the RECURRING set", () => {
-    // Rounds 2 and 3 repeatedly tripped one check. At round 4 the prompt
-    // surfaces the recent window; the state file surfaces the recurring set.
+  it("the state Findings section carries the RECURRING set; the prompt does not", () => {
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "windows",
       round: 4,
@@ -576,19 +574,15 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
       ],
     });
 
-    const prompt = response.prompt;
-    assert.match(prompt, /Recurring Findings/);
-    assert.match(prompt, /test_files_modified — 2×, latest R3/);
+    assert.doesNotMatch(response.prompt, /Recurring Findings/);
+    assert.doesNotMatch(response.prompt, /test_files_modified — 2×/);
 
     const stateFile = response.state_file_content ?? "";
-    assert.match(stateFile, /## Recurring Flags/);
+    assert.match(stateFile, /## Findings/);
     assert.match(stateFile, /test_files_modified — 2× \(R2, R3\)/);
   });
 
-  it("states differ from the prompt: the window is committed rounds, not the whole loop", () => {
-    // The warning fired at round 1 only. At round 9 it is outside the
-    // 3-round window, so the prompt must not carry it — while the state
-    // file still shows nothing either (it never recurred).
+  it("a one-off finding is not a recurring state fact", () => {
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "stale",
       round: 9,
@@ -598,8 +592,8 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
         committed("stale", 1, [warn("test_files_modified")]),
       ],
     });
-    assert.doesNotMatch(response.prompt, /Recurring Findings/,
-      "nothing is firing inside the recent window");
+    assert.doesNotMatch(response.prompt, /Recurring Findings/);
+    assert.doesNotMatch(response.state_file_content ?? "", /recurring machine finding/);
   });
 
   it("L0 carries neither window", () => {
@@ -853,13 +847,13 @@ describe("v3.9.2 — compact criteria guidance", () => {
         loopId: "criteria-prompt",
         task: "Build a parser",
         criteria: ["Parser complete", "Tests pass"],
+        contextRequest: "fresh_invocation",
       })],
     });
     const criterionId = deriveCriterionId("Parser complete");
-    assert.match(response.prompt, /Optional event fields/);
+    assert.match(response.prompt, /Optional: /);
     assert.match(response.prompt, new RegExp(criterionId));
     assert.match(response.prompt, /Parser complete/);
-    assert.doesNotMatch(response.prompt, /<criterion text or cr id from the prompt>/);
   });
 
   it("omits claims from the compact list when no criteria or contract exist", () => {
@@ -1045,9 +1039,11 @@ describe("3.9.3 — committed-fact prompt level", () => {
       assert.match(prompt, new RegExp(path.replace(/\./g, "\\.")),
         `the evaluation block still offers ${path}`);
     }
-    assert.match(prompt, /"claims"/, "the execution-report template carries claims");
-    assert.match(prompt, /cr-[a-f0-9]{8}/, "real criterion id at L0");
-    assert.match(prompt, /Ship it/);
+    assert.match(prompt, /execution_report/, "the optional field list carries the report");
+    assert.match(prompt, /cr-[a-f0-9]{8}/, "real criterion id at L1");
+    assert.match(prompt, /#governance/, "the criterion body moves behind the pointer");
+    assert.doesNotMatch(prompt, /Ship it/,
+      "a continuing invocation renders ids, not governance prose");
   });
 
   it("does not let an empty retry inherit the previous committed flags", () => {

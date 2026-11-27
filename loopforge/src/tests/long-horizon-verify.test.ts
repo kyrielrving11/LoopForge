@@ -193,8 +193,8 @@ describe("Long-Horizon Verification", () => {
     assert.ok(!r.error); assert.equal(String(r.level ?? "").toLowerCase(), "l1"); assert.equal(r.round, 2);
     const p = String(r.prompt ?? "");
     assert.ok(
-      p.includes("Machine Evidence — previous committed round R1"),
-      "the next fresh prompt must carry the previous committed posture",
+      p.includes("Machine Evidence (delta)"),
+      "the in-context prompt must carry the previous posture as a one-line delta",
     );
     submissionHandle = r.submissionHandle;
     LL.push("R2:L1");

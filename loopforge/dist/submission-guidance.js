@@ -9,6 +9,7 @@
  * nothing, and makes no business decision. The runtime's submission boundary
  * remains the only validator.
  */
+import { createHash } from "node:crypto";
 /** Field order used by the prompt, guidance and receipts. Core fields first,
  *  then the execution report, then the report/control fields, then terminal
  *  fields. Deterministic by design. */
@@ -87,8 +88,6 @@ const GUIDES = [
         purpose: "Claims about objective criteria.",
         when: "When declaring criteria met/remaining; cite real cr- ids from this prompt.",
         nature: "claim",
-        compact: true,
-        promptRank: 10,
         downstream: "Advisory only; only Operator-bound commands are machine facts.",
         toolDescription: "One claims channel. Each entry is { id, outcome } where id is a " +
             "cr-XXXXXXXX objective criterion id rendered in this prompt and outcome " +
@@ -103,8 +102,6 @@ const GUIDES = [
             "current round.",
         when: "Only when the overall objective genuinely evolved; omit when unchanged.",
         nature: "report",
-        compact: true,
-        promptRank: 15,
         downstream: "Working objective text only; never acceptance/criteria.",
         toolDescription: "Optional, at most 1000 chars. A refined statement of the OVERALL " +
             "starting objective when understanding genuinely changed. It never " +
@@ -117,8 +114,6 @@ const GUIDES = [
         purpose: "New constraints that later rounds must respect.",
         when: "When this round found a limit not known before.",
         nature: "report",
-        compact: true,
-        promptRank: 20,
         downstream: "Merged into active constraints; over-limit dropped.",
         toolDescription: "New constraints that must apply to later rounds. This is the ONLY " +
             "promotion channel for a worker-discovered constraint: a worker result " +
@@ -181,8 +176,6 @@ const GUIDES = [
         purpose: "Results of sub-agent / worker delegations.",
         when: "Only when work was actually delegated.",
         nature: "report",
-        compact: true,
-        promptRank: 50,
         downstream: "Audit report; never auto-promoted.",
         toolDescription: "Optional. Results of sub-agent / Worker delegations this round. Each " +
             "entry must declare an outcome. Entries without a valid outcome are " +
@@ -223,6 +216,25 @@ const GUIDES = [
     },
 ];
 const GUIDE_BY_PATH = new Map(GUIDES.map((guide) => [guide.path, guide]));
+/** v4.1.1 (D7): the stable id of the field-meaning table. It is a hash of the
+ *  normalized, path-sorted guide facts; a semantic change to any field meaning
+ *  changes the id, which tells the host to refresh tools/list. */
+export const GUIDANCE_ID = "g-" + createHash("sha256")
+    .update(JSON.stringify([...GUIDES]
+    .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
+    .map((guide) => ({
+    path: guide.path,
+    purpose: guide.purpose,
+    when: guide.when,
+    nature: guide.nature,
+    downstream: guide.downstream,
+    array: guide.array === true,
+    reportOnly: guide.reportOnly === true,
+    core: guide.core === true,
+    toolDescription: guide.toolDescription,
+}))))
+    .digest("hex")
+    .slice(0, 16);
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
@@ -299,70 +311,38 @@ export function isFieldApplicable(path, facts) {
             return true;
     }
 }
-/** Compact-checklist membership: the explicit `compact` marker plus semantic
- *  applicability. The level is deliberately absent — L0/L1/L2 offer the same
- *  evaluation fields; only state density changes. */
+/** Optional-field membership: a non-core, applicable field. The level is
+ *  deliberately absent — L0/L1/L2 offer the same fields; only state density
+ *  changes. */
 export function isFieldPrompted(path, facts) {
     const guide = GUIDE_BY_PATH.get(path);
-    if (!guide?.compact)
+    if (!guide || guide.core)
         return false;
     return isFieldApplicable(path, facts);
 }
-/** Deterministic compact-checklist order, shared by the renderer and tests. */
+/** Deterministic optional-field order, shared by the renderer and tests. */
 export function promptedFieldPaths(facts) {
-    return FIELD_ORDER
-        .filter((path) => isFieldPrompted(path, facts))
-        .sort((left, right) => (GUIDE_BY_PATH.get(left)?.promptRank ?? Number.MAX_SAFE_INTEGER) -
-        (GUIDE_BY_PATH.get(right)?.promptRank ?? Number.MAX_SAFE_INTEGER));
+    return FIELD_ORDER.filter((path) => isFieldPrompted(path, facts));
 }
-/** Render each optional event's existing `when` once beside its path. Full
- *  examples and effects stay in guidance; no second trigger text is maintained. */
-function renderOptionalTriggers(ctx) {
-    const paths = promptedFieldPaths(ctx)
-        .filter((path) => path !== "execution_report.claims");
-    if (paths.length === 0)
-        return [];
-    return [
-        "Optional event fields — only when the event happened; examples/effects " +
-            "are in the `loopforge_next` tool schema:",
-        ...paths.map((path) => `- ${GUIDE_BY_PATH.get(path).when} → \`${path}\``),
-    ];
-}
-/** Render the minimal evaluation block appended to every prompt. The full
- *  field interface (when/example/effect) stays in the `loopforge_next` tool
- *  schema; this block is self-sufficient for the core fields and the
- *  execution report. */
+/** The minimal submission contract. Two required fields, the optional field
+ *  NAMES (meaning lives only in the tool schema), and one sentence for the
+ *  context request. */
 export function renderSelfEvalBlock(ctx) {
-    const base = {
-        outcome: "partial",
-        should_continue: true,
-    };
-    const reportCtx = {
-        commands: ctx.commands,
-        criteria: ctx.criteria ?? [],
-    };
-    const lines = [
+    const paths = promptedFieldPaths(ctx);
+    const topLevel = new Set(paths.map((path) => path.split(".")[0]));
+    const optional = [
+        "execution_report", "objective_refinement", "discovered_constraints",
+        "retracted_constraints", "worker_results", "memory_patch",
+        "context_request", "gate_ids", "blocker", "no_change_reason",
+    ].filter((path) => topLevel.has(path));
+    return [
         "### LoopForge Evaluation (Required)",
         "",
-        "Base:",
-        "```json",
-        JSON.stringify(base),
-        "```",
-        `\`outcome\`: ${GUIDE_BY_PATH.get("outcome").when}`,
-        "Execution report (when files changed or you claim items):",
-        "```json",
-        JSON.stringify({
-            execution_report: {
-                files_changed: fieldExample("execution_report.files_changed", reportCtx),
-                claims: fieldExample("execution_report.claims", reportCtx) ?? [],
-            },
-        }),
-        "```",
-        `\`files_changed\`: ${fieldGuideDescription("execution_report.files_changed")}`,
-    ];
-    lines.push(...renderOptionalTriggers(ctx));
-    lines.push("Never invent an id; use only ids rendered here or in the tool schema.");
-    return lines.join("\n");
+        'Base: `{"outcome":"partial","should_continue":true}`',
+        "Optional: " + optional.join(", ") + " → `loopforge_next` tool schema (tools/list)",
+        '`context_request: "fresh_invocation"` starts the next round in a new model ' +
+            "conversation; Loop Memory and governance carry over, the transcript does not.",
+    ].join("\n");
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // Submitted-field manifest (used by diagnostics/receipts)

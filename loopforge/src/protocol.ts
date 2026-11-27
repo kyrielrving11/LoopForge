@@ -1055,6 +1055,9 @@ export interface PromptArtifact {
   renderedPrompt: string;
   promptHash: string;
   stateHash: string;
+  /** v4.1.1 (D7): the id of the field-meaning table this prompt was built
+   *  against. The host refreshes tools/list when it changes. */
+  guidanceId: string;
   /** Section ids actually rendered, in render order. */
   sections: string[];
   /** Section ids the deterministic budget rule dropped. */

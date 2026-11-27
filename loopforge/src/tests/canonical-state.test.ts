@@ -172,12 +172,14 @@ describe("createCanonicalLoopState", () => {
   });
 
 
-  it("renders objective and current task", () => {
+  it("renders the working objective under Governance and no round instruction", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md");
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("Loop Objective"));
-    assert.ok(md.includes("Current Task"));
+    assert.ok(md.includes("## Governance"));
+    assert.ok(md.includes("### Working Objective"));
     assert.ok(md.includes(state.objective));
+    assert.ok(!md.includes("Current Task"));
+    assert.ok(!md.includes("Current User Instruction"));
   });
 
   it("renders success criteria", () => {
@@ -190,7 +192,7 @@ describe("createCanonicalLoopState", () => {
       }),
     }), "test.md");
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("Success Criteria"));
+    assert.ok(md.includes("## Criteria"));
     assert.ok(md.includes("c1"));
     assert.ok(md.includes("c2"));
   });
@@ -218,24 +220,19 @@ describe("createCanonicalLoopState", () => {
     assert.ok(!md.includes("tests_reported"));
   });
 
-  it("v4.1.1: renders the authority header and the Loop Memory summary only", () => {
+  it("v4.1.1: renders a one-line derived-reference preamble and the memory summary only", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md", {
       loopMemory: loopMemoryView([
         { id: "plan", text: "previous summary" },
       ]),
     });
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("**Authority**: committed typed rounds are the factual source"));
-    assert.ok(md.includes("**Evidence**: machine evidence = providers"));
-    assert.ok(md.includes("**Loop memory**: summary only"));
-    assert.ok(md.includes("### Loop Memory"));
-    assert.match(md, /1 entries · 16 chars · hash [a-f0-9]{12}/);
+    assert.ok(md.includes("> Derived reference, not authority and not memory."));
+    assert.match(md, /\*\*Loop Memory \(summary\)\*\*: 1 entries · 16 chars · hash [a-f0-9]{12}/);
     assert.ok(!md.includes("previous summary"),
       "the memory body has its one home in the prompt, never the state file");
-    assert.ok(!md.includes("### Corrections"));
-    assert.ok(!md.includes("Changes Since Last Round"));
-    assert.ok(md.indexOf("## Recent") < md.indexOf("### Loop Memory"),
-      "Loop Memory belongs to the Recent tier");
+    assert.ok(!md.includes("## Current"));
+    assert.ok(!md.includes("## Recent"));
   });
 
   it("v4.0.2: discovered constraints stay visible through Active Constraints provenance", () => {
@@ -253,17 +250,16 @@ describe("createCanonicalLoopState", () => {
     assert.ok(md.includes("discovered rule"));
     assert.ok(md.includes("Agent-declared R1; report, not machine-verified"));
     assert.ok(!md.includes("### Discoveries"));
-    assert.ok(md.includes("### Loop Memory"));
   });
 
-  it("renders verification flags", () => {
+  it("renders verification flags under Findings", () => {
     const state = createCanonicalLoopState(request({
       verification_flags: [
         { severity: "warn", field: "x", check: "test", detail: "detail text" },
       ],
     }), response(), "test.md");
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("Verification"));
+    assert.ok(md.includes("## Findings"));
     assert.ok(md.includes("detail text"));
   });
 
@@ -292,53 +288,33 @@ describe("state-file tiering (v3.7.1)", () => {
     }), "test.md");
   }
 
-  it("renders the three tiers in order with derived metadata", () => {
-    const state = richState();
-    const md = renderCanonicalStateMarkdown(state, { attempt: 2 });
-    const idxCurrent = md.indexOf("## Current");
-    const idxRecent = md.indexOf("## Recent");
-    const idxHistorical = md.indexOf("## Historical Summary");
-    assert.ok(idxCurrent >= 0 && idxRecent > idxCurrent && idxHistorical > idxRecent,
-      "tiers must render in order: Current → Recent → Historical Summary");
-    assert.ok(md.includes("**Schema**: 11"), "state schema marker");
-    assert.ok(md.includes("**Derived**: true"), "derived marker in the header");
-    assert.ok(md.includes("**Source**: round 2 (attempt 2)"), "attempt marker");
-    assert.ok(md.includes("**Authority**: committed typed rounds"));
-    assert.ok(md.includes("**Evidence**: machine evidence = providers"));
-    assert.match(md, /\*\*State hash\*\*: [a-f0-9]{12}/);
-    // Sections are demoted to H3 under their tier.
-    const current = md.slice(idxCurrent, idxRecent);
-    assert.ok(current.includes("### Loop Objective"), "Current holds the objective");
-    assert.ok(current.includes("### Success Criteria"), "Current holds active criteria");
-    const recent = md.slice(idxRecent, idxHistorical);
-    assert.ok(recent.includes("### Verification"), "Recent holds verification findings");
-    const historical = md.slice(idxHistorical);
-    assert.ok(historical.includes("### Retired Constraints"), "Historical holds retired constraints");
+  it("renders the fixed reference sections in order", () => {
+    const md = renderCanonicalStateMarkdown(richState());
+    const order = [
+      "## Governance", "## Criteria", "## Evidence", "## Recovery",
+      "## Invocation", "## Capability", "## Findings",
+    ];
+    let last = -1;
+    for (const heading of order) {
+      const index = md.indexOf(heading);
+      assert.ok(index > last, `${heading} must render after the previous section`);
+      last = index;
+    }
   });
 
-  it("marks the retry attempt — attempt 2 differs from attempt 1", () => {
-    const state = createCanonicalLoopState(request(), response(), "test.md");
-    const a1 = renderCanonicalStateMarkdown(state, { attempt: 1 });
-    const a2 = renderCanonicalStateMarkdown(state, { attempt: 2 });
-    assert.notEqual(a1, a2, "attempt must be visible in the derived view");
-    assert.ok(a1.includes("(attempt 1)"));
-    assert.ok(a2.includes("(attempt 2)"));
-  });
-
-  it("injects the Recovery Brief into Recent only when provided", () => {
+  it("injects the Recovery Brief under Recovery only when provided", () => {
     const state = richState();
     const plain = renderCanonicalStateMarkdown(state);
-    assert.ok(!plain.includes("Recovery Brief"), "no brief outside a recovery window");
+    assert.ok(!plain.includes("rolled back to round 3"));
     const withBrief = renderCanonicalStateMarkdown(state, {
-      attempt: 1,
       recoveryBrief: ["- rolled back to round 3", "- do not repeat approach A"],
     });
-    const idxRecent = withBrief.indexOf("## Recent");
-    const idxHistorical = withBrief.indexOf("## Historical Summary");
-    assert.ok(idxRecent >= 0 && idxHistorical > idxRecent);
-    const recent = withBrief.slice(idxRecent, idxHistorical);
-    assert.ok(recent.includes("### Recovery Brief"), "brief renders inside Recent");
-    assert.ok(recent.includes("do not repeat approach A"));
+    const recovery = withBrief.slice(
+      withBrief.indexOf("## Recovery"),
+      withBrief.indexOf("## Invocation"),
+    );
+    assert.ok(recovery.includes("rolled back to round 3"));
+    assert.ok(recovery.includes("do not repeat approach A"));
   });
 
   it("produces byte-identical content for identical state and attempt", () => {
@@ -354,17 +330,6 @@ describe("state-file tiering (v3.7.1)", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v3.3 — Roadmap and derived state", () => {
-  /** Response carrying per-criterion statuses so the Roadmap has real
-   *  forward-looking content to render. */
-  const fullResponse = (): LoopCompileResponse => response({
-    round: 7,
-    criterion_statuses: [
-      { id: "cr-11111111", text: "all tests pass", verify_with: ["run-tests"], machine: { status: "verified" as const, round: 3 }, agent_claim: null },
-      { id: "cr-22222222", text: "no regressions", verify_with: [], machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
-      { id: "cr-33333333", text: "clean lint", verify_with: [], machine: null, agent_claim: null },
-    ],
-  });
-
   it("omits Roadmap when milestones and criteria are empty", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md");
     const md = renderCanonicalStateMarkdown(state);

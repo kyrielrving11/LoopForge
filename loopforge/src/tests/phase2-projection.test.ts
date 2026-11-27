@@ -94,6 +94,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       committedFeedbackRound(1, {
         loopId,
         evidencePosture: richPosture(1),
+        contextRequest: "fresh_invocation",
       }),
     ]);
     const prompt = response.prompt;
@@ -123,7 +124,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.match(response.prompt, /Machine Evidence — previous committed round R2/);
     assert.match(response.prompt, /Machine Evidence — rejected attempt \(not committed\)/);
-    assert.match(response.prompt, /not committed history/);
+    assert.match(response.prompt, /not committed history/i);
   });
 
   it("renders no Machine Evidence on an L0 same-round retry", () => {
@@ -138,8 +139,9 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.ok(!response.prompt.includes("### Machine Evidence"));
-    assert.match(response.prompt, /Retry Requirements/);
+    assert.match(response.prompt, /Rejection Notice/);
     assert.match(response.prompt, /redo this round/);
+    assert.match(response.prompt, /did not take effect/);
   });
 
   it("keeps Machine Evidence embedded when the state file is disabled", () => {
@@ -149,7 +151,11 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     });
     const loopId = "me-no-state";
     const response = compile(loopId, 2, [
-      committedFeedbackRound(1, { loopId, evidencePosture: richPosture(1) }),
+      committedFeedbackRound(1, {
+        loopId,
+        evidencePosture: richPosture(1),
+        contextRequest: "fresh_invocation",
+      }),
     ]);
     assert.equal(response.state_file_content, undefined);
     assert.ok(!response.prompt.toLowerCase().includes("state file"),
@@ -223,17 +229,18 @@ describe("v4.0.3 — state file recovery surface", () => {
     });
   }
 
-  it("carries context, retry notice, warnings and the machine evidence", () => {
+  it("carries invocation, machine evidence and the memory summary as a reference", () => {
     const state = stateFixture();
     assert.equal(state.schemaVersion, CANONICAL_STATE_SCHEMA_VERSION);
     const md = renderCanonicalStateMarkdown(state);
-    assert.match(md, /\*\*Context\*\*: clean context — agent requested \(fresh_invocation; agent_requested; Loop Memory and governance carried\), attempt 1/);
-    assert.match(md, /### Retry Requirements[\s\S]*redo this round/);
-    assert.match(md, /### Compile Warnings[\s\S]*compile warning one/);
-    assert.match(md, /### Machine Evidence[\s\S]*observed changes 2/);
-    assert.match(md, /### Loop Memory[\s\S]*0 entries/);
+    assert.match(md, /## Invocation[\s\S]*agent requested/);
+    assert.match(md, /## Evidence[\s\S]*R2: status insufficient/);
+    assert.match(md, /## Evidence[\s\S]*observed changes 2/);
+    assert.match(md, /\*\*Loop Memory \(summary\)\*\*: 0 entries/);
     assert.doesNotMatch(md, /Agent-Reported Blockers/);
     assert.doesNotMatch(md, /Progress Dashboard/);
+    assert.doesNotMatch(md, /Retry Requirements/);
+    assert.doesNotMatch(md, /Current User Instruction/);
   });
 
   it("keeps the machine and claim axes visibly separate", () => {

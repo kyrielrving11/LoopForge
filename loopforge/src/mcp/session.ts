@@ -841,6 +841,7 @@ export class SessionManager implements SessionRegistry {
         ? {
             contextMode: snapshot.promptArtifact.contextMode,
             contextReason: snapshot.promptArtifact.contextReason,
+            guidanceId: snapshot.promptArtifact.guidanceId,
           }
         : {}),
       ...(snapshot?.beforeCheckpoint

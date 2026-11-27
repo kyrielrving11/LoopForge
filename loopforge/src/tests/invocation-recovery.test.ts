@@ -507,16 +507,14 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     assert.ok(!cased.prompt.includes("### Current User Instruction"));
   });
 
-  it("states not provided explicitly and never infers the old task", () => {
+  it("omits the instruction section and never infers the old task", () => {
     resetPolicy();
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "instruction-missing",
       task: "Original task text",
     }), null);
-    assert.match(response.prompt,
-      /Current user instruction: not provided for this invocation/);
-    assert.match(response.prompt,
-      /the Objective and Current Task remain operative/);
+    assert.doesNotMatch(response.prompt, /### Current User Instruction/);
+    assert.match(response.prompt, /### Objective \/ Current Task\nOriginal task text/);
     assert.equal(response.prompt_artifact?.currentUserInstruction, undefined);
   });
 

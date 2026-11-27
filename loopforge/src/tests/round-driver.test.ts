@@ -192,7 +192,7 @@ describe("RoundDriver", () => {
       assert.equal(c1.outcome.result.action, "continue");
       assert.ok(existsSync(statePath), "round-1 commit writes the state file");
       const first = readFileSync(statePath, "utf8");
-      assert.ok(first.includes("**Derived**: true"), "derived metadata present");
+      assert.ok(first.includes("Derived reference"), "derived-reference marker present");
 
       // Round 2 compiles twice; deleting the file between compiles must not
       // change the rebuilt content.
@@ -203,7 +203,7 @@ describe("RoundDriver", () => {
       );
       assert.ok(p2, "first round-2 prepare must succeed");
       const second = readFileSync(statePath, "utf8");
-      assert.ok(second.includes("round 2"), "round metadata advances");
+      assert.match(second, /\*\*Round\*\*: 2\//, "round metadata advances");
 
       rmSync(statePath, { force: true });
       const p2b = await driver.prepare(

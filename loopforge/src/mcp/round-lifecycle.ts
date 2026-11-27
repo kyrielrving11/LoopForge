@@ -427,6 +427,8 @@ export interface AdvanceResult {
    *  result carries no prompt. */
   contextMode?: PromptContextMode;
   contextReason?: PromptContextReason;
+  /** v4.1.1 (D7): the field-meaning table id this prompt was built against. */
+  guidanceId?: string;
   agentSuccessClaim?: boolean;
   /** v4.0.6: the Agent-declared outcome of the round this result is about. */
   agentOutcome?: RoundOutcome | null;
@@ -1133,11 +1135,12 @@ export class RoundLifecycle {
    *  derivation from live session state. */
   private contextFacts(
     artifact: PromptArtifact | null | undefined,
-  ): Pick<AdvanceResult, "contextMode" | "contextReason"> {
+  ): Pick<AdvanceResult, "contextMode" | "contextReason" | "guidanceId"> {
     if (!artifact) return {};
     return {
       contextMode: artifact.contextMode,
       contextReason: artifact.contextReason,
+      guidanceId: artifact.guidanceId,
     };
   }
 

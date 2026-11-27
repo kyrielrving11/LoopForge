@@ -1890,6 +1890,9 @@
         "stateHash": {
           "type": "string"
         },
+        "guidanceId": {
+          "type": "string"
+        },
         "sections": {
           "type": "array",
           "items": {
@@ -1936,6 +1939,7 @@
         "renderedPrompt",
         "promptHash",
         "stateHash",
+        "guidanceId",
         "sections",
         "droppedSections",
         "protectedOverflow",

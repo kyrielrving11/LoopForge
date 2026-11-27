@@ -669,6 +669,7 @@ export class RoundLifecycle {
         return {
             contextMode: artifact.contextMode,
             contextReason: artifact.contextReason,
+            guidanceId: artifact.guidanceId,
         };
     }
     /** v3.9.7: execution metadata attached to every held/prepared prompt. These

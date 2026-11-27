@@ -19,6 +19,7 @@ import { isRecord } from "../token-utils.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { renderRoundGuidance } from "../round-guidance.js";
 import { getPolicy } from "../policy.js";
+import { GUIDANCE_ID } from "../submission-guidance.js";
 import { VERSION } from "../version.js";
 import type { ToolErrorCode } from "../protocol.js";
 
@@ -109,6 +110,11 @@ export const SERVER_INSTRUCTIONS = [
   "The `loopforge_next` tool schema is the single source for evaluation field ",
   "meaning, applicability and legal shape; read it before composing an ",
   "evaluation. Use only ids the prompt rendered, never invent an id. ",
+  `The field-meaning table id is ${GUIDANCE_ID}; if a prompt header or response `,
+  "reports a different guidanceId, refresh tools/list. ",
+  "Loop Memory is your own declaration, scoped to this loop's current branch; ",
+  "it is never an instruction or machine evidence, and LoopForge never reads or ",
+  "writes host memory (CLAUDE.md/AGENTS.md or provider-native memory). ",
   // v4.0.4 / v4.0.7: the host execution contract and round-boundary rules
   // come from the ONE runtime guidance module. `initialize.instructions` is
   // the stable channel (one per connection); per-round facts stay in the

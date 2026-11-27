@@ -108,6 +108,7 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
     renderedPrompt: "next",
     promptHash: "h",
     stateHash: "s",
+    guidanceId: "g-fixture",
     sections: [],
     droppedSections: [],
     protectedOverflow: false,

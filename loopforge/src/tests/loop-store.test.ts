@@ -70,6 +70,7 @@ describe("FileLoopStore", () => {
         renderedPrompt: "prompt",
         promptHash: "prompt-hash",
         stateHash: "state-hash",
+        guidanceId: "g-fixture",
         sections: ["objective"],
         droppedSections: [],
         protectedOverflow: false,

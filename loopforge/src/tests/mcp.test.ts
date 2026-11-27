@@ -22,6 +22,7 @@ import type { LoopSessionDocument } from "../loop-store.js";
 import type { LoopTerminalEvent } from "../protocol.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { buildCancelledEvent } from "../governance-events.js";
+import { GUIDANCE_ID } from "../submission-guidance.js";
 
 
 
@@ -113,6 +114,8 @@ describe("MCP — loopforge_start", async () => {
     assert.ok((result.prompt as string).length > 0);
     assert.ok((result.prompt as string).includes("LoopForge"));
     assert.equal(typeof result.level, "string");
+    assert.equal(result.guidanceId, GUIDANCE_ID,
+      "a prompt-bearing response carries the field-meaning id");
   });
 
   it("returns the durable loopId with start and next prompts", async () => {
@@ -1745,7 +1748,7 @@ describe("MCP P0 lifecycle regressions", () => {
     assert.equal(rejected.submissionHandle?.roundId, started.submissionHandle?.roundId);
     assert.equal(rejected.level, "l0");
     assert.match(rejected.prompt ?? "", /Attempt: 2/);
-    assert.match(rejected.prompt ?? "", /Retry Requirements/);
+    assert.match(rejected.prompt ?? "", /Rejection Notice/);
     const lineageBefore = queryLoopEntries(store, "rejected-round-recovery", {
       prefix: "loop:rejected-round-recovery:r1",
     }).filter((entry) => entry.task_id === "loop:rejected-round-recovery:r1").length;

@@ -139,10 +139,17 @@ describe("v3.9.4 — PromptCoverage", () => {
         { id: API_ID, text: API, verify_with: [], machine: null, agent_claim: null },
       ],
     });
-    const a = artifact("l1", rebuilt);
-    assert.ok(a.renderedPrompt.includes(`\`${AUTH_ID}\``));
-    assert.ok(a.renderedPrompt.includes("bound: verify"));
-    assert.equal(a.coverage.complete, true);
+    const l2 = artifact("l2", rebuilt);
+    assert.ok(l2.renderedPrompt.includes(`\`${AUTH_ID}\``));
+    assert.ok(l2.renderedPrompt.includes("bound: verify"));
+    const l1 = artifact("l1", rebuilt);
+    assert.ok(l1.renderedPrompt.includes(`\`${AUTH_ID}\``));
+    assert.ok(l1.renderedPrompt.includes("#governance"));
+    assert.equal(l1.coverage.complete, true);
+    // The pointer target is a real fixed heading in the derived reference.
+    const md = renderCanonicalStateMarkdown(rebuilt);
+    assert.ok(md.includes("## Governance"));
+    assert.ok(md.includes("## Criteria"));
   });
 
   it("renders all active ids even when the protected set overflows the budget", () => {

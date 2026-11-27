@@ -36,6 +36,7 @@ function artifact(
     renderedPrompt,
     promptHash: `hash-${round}`,
     stateHash: `state-${round}`,
+    guidanceId: "g-fixture",
     sections: [],
     droppedSections: [],
     protectedOverflow: false,

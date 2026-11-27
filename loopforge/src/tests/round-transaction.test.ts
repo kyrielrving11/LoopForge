@@ -133,6 +133,7 @@ describe("schema 6 structural invariants", () => {
       renderedPrompt: "retry prompt",
       promptHash: "retry-hash",
       stateHash: "retry-state",
+      guidanceId: "g-fixture",
       sections: [],
       droppedSections: [],
       protectedOverflow: false,

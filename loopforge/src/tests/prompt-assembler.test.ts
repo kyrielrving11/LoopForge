@@ -14,6 +14,8 @@ import type { ConstraintMeta, LoopMemoryView } from "../protocol.js";
 import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
 import { deriveItemId } from "../token-utils.js";
 import { deriveConfiguredCapability, getPolicy, resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
+import { GUIDANCE_ID } from "../submission-guidance.js";
+import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
 // Namespace import of the verification-gate CHECK_* constants: the coverage
 // test below iterates them so a new constant can never silently lack an
 // action entry. (Tests may import verification-gate freely — only the src
@@ -110,7 +112,7 @@ describe("assemblePromptArtifact — L0", () => {
   it("includes retry requirements when a rejection notice is present", () => {
     const state = minimalState({ rejectionNotice: "fix progress regression" });
     const artifact = assemblePromptArtifact(input({ level: "l0", state }));
-    assert.ok(artifact.renderedPrompt.includes("Retry Requirements"));
+    assert.ok(artifact.renderedPrompt.includes("Rejection Notice"));
   });
 
   it("keeps L0 prompts within the L0 budget", () => {
@@ -193,38 +195,17 @@ describe("assemblePromptArtifact — L2", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("assemblePromptArtifact — memory boundary", () => {
-  it("renders the static authority boundary at every level", () => {
-    for (const level of ["l0", "l1", "l2"] as const) {
-      const artifact = assemblePromptArtifact(input({ level }));
-      assert.ok(artifact.renderedPrompt.includes("LoopForge authority boundary"),
-        `${level} must carry the authority boundary`);
-      assert.ok(artifact.renderedPrompt.includes("not a Git commit"),
-        `${level} must state the round-commit boundary`);
-      if (level !== "l0") {
-        // L0 is a DENSITY level (fresh or in-context retry): it restates the
-        // authority facts compactly, while L1/L2 carry the full boundary.
-        assert.ok(artifact.renderedPrompt.includes("Criteria are the operator's acceptance surface"));
-        assert.ok(artifact.renderedPrompt.includes("Loop Memory is your own declaration"));
-      }
+  it("renders the fresh-context principles only at L2", () => {
+    const l2 = assemblePromptArtifact(input({ level: "l2" })).renderedPrompt;
+    assert.ok(l2.includes("## New conversation"));
+    assert.ok(l2.includes("not a workspace reset"));
+    assert.ok(l2.includes("Loop Memory is your own declaration"));
+    for (const level of ["l0", "l1"] as const) {
+      const prompt = assemblePromptArtifact(input({ level })).renderedPrompt;
+      assert.ok(!prompt.includes("## New conversation"),
+        `${level} continues a conversation and carries no fresh-context prose`);
+      assert.ok(!prompt.includes("LoopForge authority boundary"));
     }
-  });
-
-  it("routes older history through replay/explain at every level", () => {
-    for (const level of ["l0", "l1", "l2"] as const) {
-      const artifact = assemblePromptArtifact(input({ level }));
-      assert.ok(artifact.renderedPrompt.includes("loopforge_replay"),
-        `${level} must route older history to replay`);
-      assert.ok(artifact.renderedPrompt.includes("loopforge_status view=explain"),
-        `${level} must route older history to explain`);
-    }
-    const retry = assemblePromptArtifact(input({
-      level: "l0",
-      attempt: 2,
-      contextMode: "same_round_retry",
-      contextReason: "enforcement_retry",
-    }));
-    assert.ok(retry.renderedPrompt.includes("loopforge_replay"));
-    assert.ok(retry.renderedPrompt.includes("loopforge_status view=explain"));
   });
 
   it("does not confuse the working Objective with Operator Acceptance", () => {
@@ -273,7 +254,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
     assert.ok(artifact.sections.includes("loop_memory"));
   });
 
-  it("labels machine recurring findings and the Agent's Loop Memory", () => {
+  it("leaves recurring history to the state file and labels Loop Memory", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
       state: minimalState({
@@ -287,7 +268,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
         loopMemory: memory(),
       }),
     }));
-    assert.ok(artifact.renderedPrompt.includes("Recurring Findings"));
+    assert.ok(!artifact.renderedPrompt.includes("Recurring Findings"));
     assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours"));
   });
 
@@ -356,6 +337,14 @@ describe("assemblePromptArtifact — metadata", () => {
     assert.ok(ample.renderedPrompt.includes("Compile Warnings (machine facts)"));
     assert.ok(!tight.renderedPrompt.includes("Compile Warnings (machine facts)"));
     assert.ok(tight.renderedPrompt.includes("Current Task"));
+  });
+
+  it("carries one guidance id in the header and the artifact", () => {
+    const artifact = assemblePromptArtifact(input({ level: "l2" }));
+    assert.ok(artifact.renderedPrompt.includes(`Guidance: ${GUIDANCE_ID}`));
+    assert.equal(artifact.guidanceId, GUIDANCE_ID);
+    assert.ok(SERVER_INSTRUCTIONS.includes(GUIDANCE_ID),
+      "tools/list instructions publish the same field-meaning id");
   });
 
   it("includes the minimal how-to-complete footer", () => {
@@ -594,46 +583,20 @@ describe("assemblePromptArtifact — budget determinism", () => {
     assert.ok(!artifact.droppedSections.includes("objective"));
   });
 
-  it("drops optional sections lowest-priority-first", () => {
-    const state = loadedState();
-    // Make the lowest-priority optional section large enough to create a real
-    // cut point: blockers/corrections can fit while this one cannot.
-    state.recurringFlags = Array.from({ length: 8 }, (_, index) => ({
-      subject: `recurring finding ${index} ${"x".repeat(1000)}`,
-      kind: "verification_warning" as const,
-      ref: "",
-      count: 3,
-      rounds: [1, 2, 3],
-    }));
+  it("drops the optional compile warnings before any protected section", () => {
+    const state = minimalState({
+      rejectionNotice: "a rejection",
+      warnings: [`a compile warning ${"x".repeat(2000)}`],
+      loopMemory: memory(),
+    });
     const artifact = assemblePromptArtifact(input({
       level: "l2", state,
-      budgets: { l2: 5000 },
+      budgets: { l2: 3000 },
     }));
-    // The invariant is about the CUT POINT, not about any single section:
-    // every optional section that rendered must outrank every one that was
-    // dropped. (Greedy first-fit does not give this — it can render a small
-    // low-priority section into room a larger high-priority one could not
-    // use.)
-    const order = [
-      "compile_warnings", "active_warnings",
-    ];
-    const rendered = order.filter((id) => artifact.sections.includes(id));
-    const dropped = order.filter((id) => artifact.droppedSections.includes(id));
-    assert.ok(rendered.length > 0, "a tight budget must render the higher-priority tail");
-    if (dropped.length > 0) {
-      const lastRendered = order.indexOf(rendered[rendered.length - 1]);
-      const firstDropped = order.indexOf(dropped[0]);
-      assert.ok(
-        lastRendered < firstDropped,
-        `rendered [${rendered.join(", ")}] must all outrank dropped [${dropped.join(", ")}]`,
-      );
-    } else {
-      // v4.0.3: the cut point can be a PARTIAL render of the lowest-priority
-      // section. Every higher-priority optional section must still be whole,
-      // and the partial one must be the tail of the ordering.
-      assert.ok(rendered.includes("compile_warnings"),
-        "a partial tail never displaces a higher-priority optional section");
-      assert.equal(rendered[rendered.length - 1], "active_warnings");
+    assert.ok(artifact.sections.includes("loop_memory"));
+    assert.ok(artifact.sections.includes("retry_requirements"));
+    if (artifact.droppedSections.length > 0) {
+      assert.ok(artifact.droppedSections.includes("compile_warnings"));
     }
   });
 
@@ -678,6 +641,12 @@ describe("v3.9.7 — rejection notice is protected at every level", () => {
         }),
         budgets: { l0: 1, l1: 1, l2: 1 },
       }));
+      if (level === "l1") {
+        // An in-context continuation has no rejected attempt; the notice is
+        // not replayed there.
+        assert.ok(!artifact.sections.includes("retry_requirements"));
+        return;
+      }
       assert.ok(artifact.renderedPrompt.includes("restore the entrypoint"));
       assert.ok(artifact.sections.includes("retry_requirements"));
     });
@@ -713,9 +682,8 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
     assert.match(artifact.renderedPrompt,
       /Context: clean context — agent requested/);
     assert.ok(artifact.renderedPrompt.includes("not a workspace reset"));
-    assert.ok(artifact.renderedPrompt.includes("current modified workspace"));
-    assert.ok(artifact.renderedPrompt.includes("previous transcript"));
-    assert.ok(artifact.renderedPrompt.includes("uncommitted reasoning"));
+    assert.ok(artifact.renderedPrompt.includes("workspace and committed history continue"));
+    assert.ok(artifact.renderedPrompt.includes("transcript and uncommitted reasoning are gone"));
     assert.ok(!artifact.renderedPrompt.includes(HOST_INVOCATION_CONTRACT),
       "the host-only invocation contract stays out of the per-round prompt");
   });

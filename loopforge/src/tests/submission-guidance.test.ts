@@ -210,15 +210,19 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.equal(isFieldApplicable("gate_ids", facts()), false);
   });
 
-  it("keeps one level-independent compact subset", () => {
+  it("keeps one level-independent optional-field set in FIELD_ORDER", () => {
     const compact = promptedFieldPaths(facts({ criteria: [criterion] }));
     assert.deepEqual(compact, [
+      "execution_report.files_changed",
       "execution_report.claims",
       "objective_refinement",
       "discovered_constraints",
+      "retracted_constraints",
+      "memory_patch",
+      "context_request",
       "worker_results",
+      "blocker",
     ]);
-    assert.ok(compact.length <= 9, "the compact checklist is structurally max nine");
   });
 
   it("uses a real criterion id and text, never the old placeholder", () => {
@@ -236,7 +240,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     );
   });
 
-  it("renders the minimal block with real claim ids and a tool-schema pointer", () => {
+  it("renders the two-field base plus optional names and a schema pointer", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
@@ -244,15 +248,16 @@ describe("v3.9.2 — compact trigger guidance", () => {
       criteria: [criterion],
     };
     const block = renderSelfEvalBlock(ctx);
-    assert.match(block, /Optional event fields/);
-    assert.match(block, /cr-12345678/);
-    assert.doesNotMatch(block, /All tests pass/,
-      "the prompt does not repeat the criterion list");
-    assert.match(block, /objective_refinement/);
+    assert.match(block, /Base: `\{"outcome":"partial","should_continue":true\}`/);
+    assert.match(block, /Optional: execution_report, objective_refinement/);
+    assert.match(block, /memory_patch/);
     assert.match(block, /`loopforge_next` tool schema/);
+    assert.doesNotMatch(block, /cr-12345678/,
+      "field semantics and criterion ids stay in tools/list and the prompt body");
+    assert.doesNotMatch(block, /All tests pass/);
   });
 
-  it("keeps the optional field interface discoverable at every density", () => {
+  it("names the applicable optional fields without their prose", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
@@ -263,35 +268,14 @@ describe("v3.9.2 — compact trigger guidance", () => {
     for (const path of [
       "discovered_constraints",
       "worker_results",
+      "retracted_constraints",
     ]) {
       assert.match(block, new RegExp(path.replace(/\./g, "\\.")),
         `the prompt must name the applicable field ${path}`);
     }
-    assert.match(block, /cr-12345678/);
-  });
-
-  it("pairs every optional event with its shared trigger and omits downstream prose", () => {
-    const ctx: SelfEvalPromptContext = {
-      round: 2,
-      commands: ["verify"],
-      criteria: [criterion],
-    };
-    const block = renderSelfEvalBlock(ctx);
-    const lines = block.split("\n");
-    const events: ReadonlyArray<[string, RegExp]> = [
-      ["objective_refinement", /overall objective.*evolved/i],
-      ["discovered_constraints", /limit.*not known before/i],
-      ["worker_results", /work.*actually delegated/i],
-    ];
-    for (const [path, trigger] of events) {
-      const line = lines.find((candidate) => candidate.endsWith(`→ \`${path}\``));
-      assert.ok(line, `${path} must have its own event cue`);
-      assert.match(line, trigger, `${path} must state when to report it`);
-      const guide = fieldGuide(path)!;
-      assert.ok(line.includes(guide.when), `${path} uses the existing when source`);
-      assert.ok(!line.includes(guide.downstream), `${path} does not repeat its effect`);
-    }
-    assert.match(block, /only when the event happened/i);
+    assert.match(block, /context_request: "fresh_invocation"/);
+    assert.doesNotMatch(block, /→ `objective_refinement`/,
+      "the prompt no longer carries per-field trigger lines");
   });
 
   it("keeps the file observation scope visible in the field description", () => {
@@ -316,7 +300,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.doesNotMatch(block, /→ (Fix|Action):/);
   });
 
-  it("uses one real claim id and never lists the criteria", () => {
+  it("never lists criteria or criterion ids in the submission contract", () => {
     const criteria = Array.from({ length: 5 }, (_, index) => ({
       ...criterion,
       id: `cr-0000000${index}`,
@@ -329,8 +313,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
       criteria,
     };
     const block = renderSelfEvalBlock(ctx);
-    assert.match(block, /cr-00000000/);
-    assert.doesNotMatch(block, /cr-00000003/);
-    assert.doesNotMatch(block, /Criterion 3/);
+    assert.doesNotMatch(block, /cr-0000000/);
+    assert.doesNotMatch(block, /Criterion [0-9]/);
   });
 });

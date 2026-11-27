@@ -771,6 +771,20 @@ export function compileLoop(
       reason: boundary.reason,
       invocationStartRound,
     },
+    evidenceHistory: windowRounds
+      .map((view) => view.evidencePosture)
+      .filter((posture): posture is NonNullable<typeof posture> => posture !== null)
+      .slice(-5),
+    recoveryHistory: history.directives.map((view) => ({
+      round: view.round,
+      redoRound: view.recovery?.target.redo_round ?? 0,
+      targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
+      reason: view.recovery?.reason ?? "",
+      skippedFiles: [...(view.recovery?.skipped_files ?? [])],
+      abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
+      memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
+        .map((entry) => entry.id),
+    })),
   });
   const configuredCapability = deriveConfiguredCapability(policy);
   const commandNames = configuredCapability.commands

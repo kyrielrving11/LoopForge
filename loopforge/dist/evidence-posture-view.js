@@ -102,6 +102,18 @@ export function formatEvidencePostureLines(posture, options = {}) {
     }
     return lines;
 }
+/** v4.1.1 (D14): ONE line for an in-context continuation. The full posture
+ *  stays pullable through explain/state; the prompt only states the delta. */
+export function formatEvidencePostureSummary(posture) {
+    const acceptance = posture.acceptance
+        ? `; acceptance ${posture.acceptance.verifiedCount}/` +
+            `${posture.acceptance.criteria.length} verified`
+        : "";
+    return `R${posture.round}: status ${posture.status}; ` +
+        `machine_backed_success ${posture.machineBackedSuccess}; ` +
+        `workspace ${workspaceText(posture)}; ` +
+        `${posture.findings.length} finding(s)${acceptance}`;
+}
 /** The fixed sentence that keeps Machine Evidence distinct from a judgment of
  *  the Agent's work. */
 export const MACHINE_EVIDENCE_AUTHORITY = "Machine Evidence records what the machine observed; it is not a judgment " +

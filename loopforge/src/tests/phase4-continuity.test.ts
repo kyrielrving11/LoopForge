@@ -265,8 +265,8 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     assert.equal(second.contextMode, "fresh_invocation");
     assert.equal(second.contextReason, "rejection_escalation");
     assert.match(second.prompt ?? "", /Machine Evidence — rejected attempt \(not committed\)/);
-    assert.match(second.prompt ?? "", /not committed history/);
-    assert.match(second.prompt ?? "", /not a current workspace snapshot/);
+    assert.match(second.prompt ?? "", /not committed history/i);
+    assert.match(second.prompt ?? "", /rejected attempt's posture is transient/);
     assert.match(second.prompt ?? "", /Inspect the current workspace before acting/);
     assert.equal(
       store.listEntries("retry-l2")

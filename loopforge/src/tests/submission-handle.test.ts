@@ -33,6 +33,7 @@ function artifact(overrides: Partial<PromptArtifact> = {}): PromptArtifact {
     renderedPrompt: "the held prompt",
     promptHash: "prompt-hash",
     stateHash: "state-hash",
+    guidanceId: "g-fixture",
     sections: [],
     droppedSections: [],
     protectedOverflow: false,

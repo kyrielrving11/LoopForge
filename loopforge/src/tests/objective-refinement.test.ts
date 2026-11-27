@@ -74,8 +74,10 @@ describe("v4.0.6 — objective_refinement", () => {
     assert.equal(accepted.contextMode, "same_invocation");
     const prompt = String(accepted.prompt);
     assert.ok(prompt.includes("Deliver the customer portal and its migration tooling"));
-    assert.ok(prompt.includes(criterion), "criteria still come from acceptance");
-    assert.ok(prompt.includes(deriveCriterionId(criterion)));
+    assert.ok(prompt.includes(deriveCriterionId(criterion)),
+      "criteria still come from acceptance (ids at L1)");
+    assert.ok(prompt.includes("#governance"),
+      "the continuing prompt points at the full governance body");
     assert.ok(prompt.includes(constraint), "hard constraints are unchanged");
   });
 

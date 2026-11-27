@@ -26,7 +26,7 @@ export { FileLoopStore, queryLoopEntries, LOOP_STORE_SCHEMA_VERSION, } from "./l
 // Loop Compiler
 export { compileLoop, decideLevel, computeGoalTextHash, deriveGoalId, getPreviousRound, buildSelfEvalBlock, } from "./loop-compiler.js";
 // Submission channel (v3.9.1)
-export { allFieldGuidePaths, deriveSubmissionGuidance, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, } from "./submission-guidance.js";
+export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, } from "./submission-guidance.js";
 export { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "./submission-receipt.js";
 // Replay
 export { ReplayBackend } from "./replay.js";

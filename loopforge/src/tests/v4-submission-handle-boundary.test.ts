@@ -226,9 +226,6 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.ok(!("transactionId" in status));
     assert.ok(status.submissionHandle);
 
-    const guidance = mgr.getSubmissionGuidance(sessionId)!;
-    assert.ok(!("round_id" in guidance));
-
     // The prompt text mentions the field by name; the test is about a persisted
     // KEY, which would be a second source of the anchor.
     const persisted = JSON.stringify(store.readSession("handle-shape"));
@@ -252,7 +249,8 @@ describe("v4.0.0 submission-handle boundary", () => {
 
     assert.equal(status.error, undefined);
     assert.deepEqual(status.submissionHandle, lost);
-    assert.ok(status.submission_guidance, "status exposes current guidance");
+    assert.equal(status.submission_guidance, undefined,
+      "status carries no per-round guidance projection");
     assert.ok(!("prompt" in status), "status never returns the held prompt");
     assert.equal(sessionStore.saves, 0, "no session save");
     assert.equal(sessionStore.renews, 0, "no lease renewal");

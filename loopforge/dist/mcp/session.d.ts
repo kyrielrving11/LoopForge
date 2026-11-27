@@ -13,7 +13,7 @@
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
 import type { GateActionDescriptor } from "../protocol.js";
-import type { LoopTerminalSink, SubmissionGuidance, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
+import type { LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import type { ActiveContractView } from "../round-contract.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
 import type { LoopStore } from "../loop-store.js";
@@ -104,9 +104,6 @@ export declare class SessionManager implements SessionRegistry {
     private runLoopMutation;
     create(input: StartInput): Promise<AdvanceResult>;
     private createLocked;
-    /** v3.9.1: current-fact submission guidance for the session's held round.
-     *  Read-only projection; null when the session is unknown. */
-    getSubmissionGuidance(sessionId: string, context?: HistoryContext): SubmissionGuidance | null;
     /** v4.0.0: the current held handle, derived on demand. A read-only
      *  projection; never persisted. */
     getSubmissionHandle(sessionId: string, context?: HistoryContext): SubmissionHandle | null;

@@ -1,9 +1,9 @@
-/** The evaluation field guide and the submission-guidance projection.
+/** The evaluation field guide.
  *
  * This module is the ONE source for what an evaluation field means, when it
  * applies, what a legal example looks like, and where a submitted value goes.
- * The MCP tool schema, the round prompt's evaluation block, and
- * `submission_guidance` all read it; none of them owns a second copy.
+ * The MCP tool schema and the round prompt's evaluation block read it; none of
+ * them owns a second copy.
  *
  * It is an interface description, not state: it performs no I/O, persists
  * nothing, and makes no business decision. The runtime's submission boundary
@@ -14,26 +14,12 @@ import type {
   ActiveContractView,
 } from "./round-contract.js";
 import type { ContractItemStatusView } from "./contract-items.js";
-import type {
-  CommittedRoundView,
-} from "./committed-round.js";
-import {
-  deriveConfiguredCapability,
-  getPolicy,
-} from "./policy.js";
-import type { CommandEvidencePolicy } from "./policy.js";
-import { deriveRoundFacts, NO_IN_FLIGHT_ROUND } from "./round-facts.js";
-import { deriveCriterionStatuses } from "./criterion-status.js";
-import { deriveSubGoals } from "./subgoal-state.js";
 import { deriveContractRequirement } from "./contract-requirement.js";
 import type {
   ContractItemStatus,
   ContractSupersede,
   CriterionStatus,
-  PromptArtifact,
   SubGoal,
-  SubmissionGuidance,
-  VerificationFlag,
 } from "./protocol.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -600,22 +586,12 @@ export function fieldExample(
 // Applicability
 // ═══════════════════════════════════════════════════════════════════════════
 
-export interface GuidanceFacts {
-  activeContract: ActiveContractView | null;
-  itemStatuses?: ContractItemStatusView | null;
-  subGoals: ReadonlyArray<SubGoal>;
-  commands: ReadonlyArray<string>;
-  contractVerificationAvailable: boolean;
-  gateEnabled: boolean;
-  criteria?: ReadonlyArray<CriterionStatus>;
-}
-
 /** Semantic applicability — the ONE rule, deliberately independent of prompt
  *  level. Core fields and the two baseline execution-report fields are always
  *  applicable; the rest depend on facts the runtime can actually observe.
  *  Future events (delegation, a subtask boundary, a falsified assumption)
  *  remain conditional opportunities, not render-time facts. */
-export function isFieldApplicable(path: string, facts: GuidanceFacts): boolean {
+export function isFieldApplicable(path: string, facts: SelfEvalPromptContext): boolean {
   const guide = GUIDE_BY_PATH.get(path);
   if (!guide) return false;
   if (guide.core) return true;
@@ -634,7 +610,7 @@ export function isFieldApplicable(path: string, facts: GuidanceFacts): boolean {
       // redirect for the current facts.
       return facts.contractVerificationAvailable && facts.commands.length > 0;
     case "gate_ids":
-      return facts.gateEnabled;
+      return facts.gateEnabled === true;
     case "no_change_reason":
       return facts.commands.length === 0;
     default:
@@ -647,14 +623,14 @@ export function isFieldApplicable(path: string, facts: GuidanceFacts): boolean {
  *  evaluation fields; only state density changes. Dedicated renderer fields
  *  (`round_contract`, `subgoal_updates`) are never compact members, so they
  *  cannot duplicate their own blocks. */
-export function isFieldPrompted(path: string, facts: GuidanceFacts): boolean {
+export function isFieldPrompted(path: string, facts: SelfEvalPromptContext): boolean {
   const guide = GUIDE_BY_PATH.get(path);
   if (!guide?.compact) return false;
   return isFieldApplicable(path, facts);
 }
 
 /** Deterministic compact-checklist order, shared by the renderer and tests. */
-export function promptedFieldPaths(facts: GuidanceFacts): string[] {
+export function promptedFieldPaths(facts: SelfEvalPromptContext): string[] {
   return FIELD_ORDER
     .filter((path) => isFieldPrompted(path, facts))
     .sort((left, right) =>
@@ -771,28 +747,20 @@ function renderSubGoalGuidance(ctx: SelfEvalPromptContext): string[] {
 /** Render each optional event's existing `when` once beside its path. Full
  *  examples and effects stay in guidance; no second trigger text is maintained. */
 function renderOptionalTriggers(ctx: SelfEvalPromptContext): string[] {
-  const facts: GuidanceFacts = {
-    activeContract: ctx.activeContract,
-    itemStatuses: ctx.itemStatuses,
-    subGoals: ctx.subGoals,
-    commands: ctx.commands,
-    contractVerificationAvailable: ctx.contractVerificationAvailable,
-    gateEnabled: ctx.gateEnabled === true,
-    criteria: ctx.criteria ?? [],
-  };
-  const paths = promptedFieldPaths(facts)
+  const paths = promptedFieldPaths(ctx)
     .filter((path) => path !== "execution_report.claims");
   if (paths.length === 0) return [];
   return [
     "Optional event fields — only when the event happened; examples/effects " +
-      "are in `submission_guidance`:",
+      "are in the `loopforge_next` tool schema:",
     ...paths.map((path) => `- ${GUIDE_BY_PATH.get(path)!.when} → \`${path}\``),
   ];
 }
 
 /** Render the minimal evaluation block appended to every prompt. The full
- *  field interface (when/example/effect) stays in `submission_guidance`; this
- *  block is self-sufficient for the core fields and the execution report. */
+ *  field interface (when/example/effect) stays in the `loopforge_next` tool
+ *  schema; this block is self-sufficient for the core fields and the
+ *  execution report. */
 export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
   const base = {
     outcome: "partial",
@@ -830,187 +798,9 @@ export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
   lines.push(...renderContractGuidance(ctx));
   lines.push(...renderSubGoalGuidance(ctx));
   lines.push(
-    "Never invent an id; use only ids rendered here or in `submission_guidance`.",
+    "Never invent an id; use only ids rendered here or in the tool schema.",
   );
   return lines.join("\n");
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// submission_guidance projection
-// ═══════════════════════════════════════════════════════════════════════════
-
-/** The session slice guidance needs. Structural so lifecycle and manager can
- *  both pass their own view without importing each other. */
-export interface GuidanceSessionView {
-  loopId: string;
-  currentRound: number;
-  maxRounds?: number;
-  /** The task / current work item, when the caller can observe it. */
-  task?: string;
-  roundSnapshot?: {
-    promptArtifact?: PromptArtifact;
-    beforeEvidence?: unknown;
-  } | null;
-}
-
-export interface GuidanceOptions {
-  /** The history window the caller already uses: `derivationRounds` for a live
-   *  prepare, `history.rounds` for a read-only view. Never derive a second one. */
-  rounds: ReadonlyArray<CommittedRoundView>;
-  /** The operator objective's success criteria, resolved by the caller from
-   *  the held acceptance or committed objective. Absent = unobservable; no
-   *  criterion rows are rendered. */
-  objective?: { success_criteria: ReadonlyArray<string> } | null;
-  verificationFlags?: ReadonlyArray<VerificationFlag>;
-  recovery?: {
-    pending: boolean;
-    redo_round: number;
-    checkpoint_id: string;
-    restore_verified: boolean;
-    reason?: string;
-  } | null;
-}
-
-function activeSubGoals(subGoals: ReadonlyArray<SubGoal>): SubGoal[] {
-  return subGoals.filter(
-    (item) => item.status !== "done" && item.status !== "canceled",
-  );
-}
-
-/** Derive `submission_guidance` from current facts. Pure: no I/O, no writes,
- *  no persistence. The same inputs produce the same object. */
-export function deriveSubmissionGuidance(
-  session: GuidanceSessionView,
-  options: GuidanceOptions,
-): SubmissionGuidance {
-  const policy = getPolicy();
-  const commandsPolicy: ReadonlyArray<CommandEvidencePolicy> =
-    policy.evidence?.commands ?? [];
-  const capability = deriveConfiguredCapability(policy);
-  const commandNames = capability.commands
-    .filter((command) => command.enabled)
-    .map((command) => command.commandId);
-  // Never invent a prompt level. If no held artifact is observable, the
-  // level is unknown; the prompt itself is derived from current facts.
-  const level: "l0" | "l1" | "l2" | null =
-    session.roundSnapshot?.promptArtifact?.level ?? null;
-
-  const subGoals: ReadonlyArray<SubGoal> = deriveSubGoals({
-    loopId: session.loopId,
-    currentRound: session.currentRound,
-    rounds: options.rounds,
-  });
-  const facts = deriveRoundFacts({
-    rounds: options.rounds,
-    currentRound: session.currentRound,
-    inFlight: NO_IN_FLIGHT_ROUND,
-    commands: commandsPolicy,
-  });
-  const activeContract = facts.activeContract;
-  const itemStatuses = facts.itemStatuses;
-  const criteria = options.objective
-    ? deriveCriterionStatuses({
-        rounds: options.rounds,
-        currentRound: session.currentRound,
-        objective: options.objective,
-        criterionFacts: facts.criterionFacts,
-      })
-    : [];
-  const guidanceFacts: GuidanceFacts = {
-    activeContract,
-    itemStatuses,
-    subGoals,
-    commands: commandNames,
-    contractVerificationAvailable: capability.verificationConfigured,
-    gateEnabled: policy.gate?.enabled === true,
-    criteria,
-  };
-  const exampleCtx: FieldExampleContext = {
-    activeContract,
-    activeSubGoals: activeSubGoals(subGoals),
-    commands: commandNames,
-    contractVerificationAvailable: capability.verificationConfigured,
-    criteria,
-  };
-  const artifact = session.roundSnapshot?.promptArtifact;
-
-  return {
-    contract_requirement: (() => {
-      const requirement = deriveContractRequirement({
-        shouldContinue: true,
-        blocked: false,
-        proposalPresent: false,
-        activeContract,
-        closure: itemStatuses.closure,
-        contractCapability: capability.verificationConfigured,
-        successorRoundAvailable:
-          session.maxRounds === undefined || session.currentRound < session.maxRounds,
-      });
-      return {
-        required_on_continue: requirement.required,
-        successor_required_if_closed:
-          activeContract !== null && capability.verificationConfigured &&
-          session.currentRound < (session.maxRounds ?? Number.POSITIVE_INFINITY),
-        reason: requirement.reason === "active_contract_closed" ||
-            requirement.reason === "active_contract_continues" ||
-            requirement.reason === "no_contract_capability" ||
-            requirement.reason === "no_successor_round"
-          ? requirement.reason
-          : "no_active_contract" as const,
-        active_contract_id: activeContract?.id ?? null,
-      };
-    })(),
-    active_contract: activeContract
-      ? {
-          id: activeContract.id,
-          ...(activeContract.work_item ? { work_item: activeContract.work_item } : {}),
-          scope: [...activeContract.scope],
-          declared_at_round: activeContract.declared_at_round,
-          items: activeContract.items.map((item) => ({
-            id: item.id,
-            description: item.description,
-            status: statusOfItem(item.id, itemStatuses),
-            verify_with: [...item.verify_with],
-          })),
-        }
-      : null,
-    contract_commands: commandNames,
-    contract_verification_available: capability.verificationConfigured,
-    subgoals: activeSubGoals(subGoals).map((item) => ({
-      id: item.id,
-      description: item.description,
-      status: item.status,
-    })),
-    criteria: criteria.map((criterion) => ({
-      id: criterion.id,
-      text: criterion.text,
-      status: criterion.status,
-    })),
-    recovery: options.recovery ?? null,
-    prompt: {
-      level,
-      dropped_sections: [...(artifact?.droppedSections ?? [])],
-      protected_overflow: artifact?.protectedOverflow === true,
-    },
-    fields: FIELD_ORDER
-      .filter((path) => isFieldApplicable(path, guidanceFacts))
-      .map((path) => {
-        const guide = GUIDE_BY_PATH.get(path)!;
-        return {
-          path,
-          when: guide.when,
-          example: fieldExample(path, exampleCtx),
-          effect: guide.downstream,
-        };
-      }),
-    findings: (options.verificationFlags ?? []).map((flag) => ({
-      field: flag.field,
-      check: flag.check,
-      severity: flag.severity,
-      detail: flag.detail,
-      ...(flag.ref ? { ref: flag.ref } : {}),
-    })),
-  };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

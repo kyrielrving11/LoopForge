@@ -227,11 +227,10 @@ describe("E2E MCP lifecycle", () => {
     assert.equal(String(result.level).toUpperCase(), "L2");
     assert.ok(typeof result.prompt === "string" && result.prompt.length > 100);
     assert.ok(result.submissionHandle && typeof result.submissionHandle === "object");
-    // v3.9.1: every prepared response carries current-fact guidance.
-    const guidance = result.submission_guidance as Record<string, unknown> | undefined;
-    assert.ok(guidance, "start returns submission_guidance");
-    assert.ok(Array.isArray(guidance.fields), "guidance lists applicable fields");
-    assert.equal(guidance.active_contract, null, "round 1 has no active contract");
+    // v4.1.1: no per-round guidance projection; field semantics live in the
+    // tool schema returned by tools/list.
+    assert.equal("submission_guidance" in result, false,
+      "start does not carry a per-round guidance projection");
     // Assign module-level variables BEFORE any assertion that could throw.
     sessionId = String(result.sessionId);
     submissionHandle = result.submissionHandle;
@@ -277,10 +276,8 @@ describe("E2E MCP lifecycle", () => {
     assert.ok(typeof result.prompt === "string" && result.prompt.length > 50);
     // Round 2 is L1 (normal continuation).
     assert.equal(String(result.level).toUpperCase(), "L1");
-    // v3.9.1: the continue result carries guidance for the newly prepared round.
-    const guidance = result.submission_guidance as Record<string, unknown> | undefined;
-    assert.ok(guidance, "continue returns submission_guidance");
-    assert.ok(Array.isArray(guidance.fields));
+    // v4.1.1: the continue result carries no per-round guidance projection.
+    assert.equal("submission_guidance" in result, false);
     // v3.9.1: the receipt separates saved reports from effects/verification.
     const receipt = result.submission_receipt as Record<string, unknown> | undefined;
     assert.ok(receipt, "continue returns submission_receipt");

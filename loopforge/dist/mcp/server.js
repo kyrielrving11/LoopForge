@@ -81,8 +81,8 @@ export const SERVER_INSTRUCTIONS = [
     "A session_not_found result means the process restarted: call loopforge_status ",
     "with view=all, then loopforge_resume with the loopId; never start a second loop ",
     "for the same objective. ",
-    // v3.9.1: the guidance projection carries the current facts (real ids,
-    // usable commands, applicable fields); do not restate a second copy here.
+    // v4.1.1: field semantics live in the tool schema, not in per-round
+    // responses; do not restate a second copy here.
     // v4.0.4: a round boundary is the Agent's coherent-slice boundary, never a
     // process/session/clock boundary.
     "At a round boundary, call loopforge_next with the ",
@@ -95,17 +95,13 @@ export const SERVER_INSTRUCTIONS = [
     LOST_HANDLE_ROUTING,
     " Never edit or reconstruct a handle. ",
     "Recovery targets a checkpoint id (ck-...), never a round number. ",
-    "Each prepared response carries `submission_guidance`: active contract item ids ",
-    "and statuses, active sub-goal ids, usable after-capable commands, recovery ",
-    "facts, and the fields applicable at this submission point. Read it before ",
-    "composing the evaluation; it is the single source for field applicability, ",
-    "legal shapes, real ids, and usable commands. Use only ids it or the prompt ",
-    "rendered, never invent an id. Submission_guidance is a projection of current ",
-    "facts, not state. ",
+    "The `loopforge_next` tool schema is the single source for evaluation field ",
+    "meaning, applicability and legal shape; read it before composing an ",
+    "evaluation. Use only ids the prompt rendered, never invent an id. ",
     // v4.0.4 / v4.0.7: the host execution contract and round-boundary rules
     // come from the ONE runtime guidance module. `initialize.instructions` is
     // the stable channel (one per connection); per-round facts stay in the
-    // prompt, `submission_guidance` and the submissionHandle. The prompt header
+    // prompt, the tool schema and the submissionHandle. The prompt header
     // label names the strategy (`clean context`, `clean context repair`,
     // `in-context repair`, `clean context after restore`); the host must honor
     // it. A re-delivered held prompt is not a new boundary.

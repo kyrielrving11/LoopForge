@@ -18,8 +18,8 @@
  *  heartbeat.
  *
  *  This module derives the reference spaces the boundary reads from the same
- *  committed history window the prompt was compiled from, so the prompt, the
- *  boundary and `submission_guidance` cannot disagree about them.
+ *  committed history window the prompt was compiled from, so the prompt and
+ *  the boundary cannot disagree about them.
  */
 
 import type { LoopStore } from "../loop-store.js";

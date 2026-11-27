@@ -16,7 +16,7 @@
  *   server.start();
  */
 export { AgentStatus, makeSelfEvaluation, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeVerificationResult, makeEnforcementResult, makeSubGoal, makeConstraintMeta, } from "./protocol.js";
-export type { SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, VerificationResult, EnforcementResult, SubGoal, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptWorkingMemoryProjection, PromptCoverage, CompiledRoundFacts, ContractSupersede, ExecutionClaim, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionGuidance, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, EvidencePostureStatus, } from "./protocol.js";
+export type { SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, VerificationResult, EnforcementResult, SubGoal, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptWorkingMemoryProjection, PromptCoverage, CompiledRoundFacts, ContractSupersede, ExecutionClaim, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, EvidencePostureStatus, } from "./protocol.js";
 export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, } from "./evidence-posture.js";
 export type { EvidencePostureInput } from "./evidence-posture.js";
 export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } from "./policy.js";
@@ -24,8 +24,8 @@ export type { LoopPolicy, EnginePolicy, BackendPolicy, PromptPolicy, StateFilePo
 export { FileLoopStore, queryLoopEntries, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
 export type { LoopStore, LoopSessionDocument, LoopRoundDocument, VaultEntry, } from "./loop-store.js";
 export { compileLoop, decideLevel, computeGoalTextHash, deriveGoalId, getPreviousRound, buildSelfEvalBlock, } from "./loop-compiler.js";
-export { allFieldGuidePaths, deriveSubmissionGuidance, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, } from "./submission-guidance.js";
-export type { FieldGuide, GuidanceOptions, GuidanceSessionView, SelfEvalPromptContext, } from "./submission-guidance.js";
+export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, } from "./submission-guidance.js";
+export type { FieldGuide, SelfEvalPromptContext, } from "./submission-guidance.js";
 export { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "./submission-receipt.js";
 export type { ReceiptFacts, ReceiptInput, } from "./submission-receipt.js";
 export { ReplayBackend } from "./replay.js";

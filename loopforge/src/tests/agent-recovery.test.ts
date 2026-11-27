@@ -371,11 +371,6 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       assert.equal(redo.round, 2);
       assert.equal(redo.recovery?.target_checkpoint_id, round2Before.checkpointId);
       assert.equal(redo.recovery?.redo_round, 2);
-      assert.equal(
-        redo.submission_guidance?.recovery?.pending,
-        true,
-        "guidance exposes the pending recovery facts",
-      );
       assert.equal(existsSync(join(dir, "r2.txt")), false,
         "the abandoned round's file was removed by the restore");
       assert.deepEqual(readOnlyRounds(readEntries()).map((view) => view.round), [1]);
@@ -404,7 +399,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       assert.ok(resumed?.prompt, "resume returns the held redo prompt");
       assert.equal(resumed?.round, 2);
       assert.equal(resumed?.submissionHandle?.transactionId, redo.submissionHandle?.transactionId);
-      assert.equal(resumed?.submission_guidance?.recovery?.pending, true,
+      assert.match(resumed!.prompt, /abandon this approach/,
         "the held redo keeps its recovery facts across a restart");
       assert.equal(
         mgr.get(resumed!.sessionId)!.operatorAcceptance?.task,

@@ -54,7 +54,6 @@ export type {
   ProgressCoverage,
   SubmissionDiagnostic,
   SubmissionDiagnosticHandling,
-  SubmissionGuidance,
   SubmissionHandle,
   SubmissionReceipt,
   SubmissionReportHandling,
@@ -120,15 +119,12 @@ export {
 // Submission channel (v3.9.1)
 export {
   allFieldGuidePaths,
-  deriveSubmissionGuidance,
   fieldGuide,
   fieldGuideDescription,
   renderSelfEvalBlock,
 } from "./submission-guidance.js";
 export type {
   FieldGuide,
-  GuidanceOptions,
-  GuidanceSessionView,
   SelfEvalPromptContext,
 } from "./submission-guidance.js";
 export {

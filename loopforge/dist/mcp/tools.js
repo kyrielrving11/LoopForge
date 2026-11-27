@@ -193,12 +193,12 @@ const TOOL_BASE_SCHEMAS = [
                             description: fieldGuideDescription("emerged_subtasks"),
                         },
                         // prepareInputSchema reduces non-core evaluation fields to their
-                        // description on the wire; the full shape stays in the per-round
-                        // submission_guidance. Keeping the nested schema here would be a
+                        // description on the wire; this description is the field's
+                        // published meaning. Keeping the nested schema here would be a
                         // second, unreachable copy.
                         execution_report: {
                             type: "object",
-                            description: "Optional. Structured execution report; see submission_guidance for files_changed and claims.",
+                            description: "Optional. Structured execution report; the field descriptions in this schema state what files_changed and claims mean.",
                         },
                         retracted_constraints: {
                             type: "array",
@@ -641,13 +641,6 @@ const ADVANCE_OUTPUT_SCHEMA = {
                 "findings and omitted counts). Accepted rounds carry the persisted " +
                 "posture; a rejection carries its transient copy.",
         },
-        submission_guidance: {
-            type: ["object", "null"],
-            additionalProperties: true,
-            description: "v3.9.1: current-fact submission guidance (real contract item ids, " +
-                "active sub-goal ids, usable commands, applicable fields). Derived, " +
-                "never persisted; terminal results with no prompt omit it.",
-        },
         submission_receipt: {
             type: ["object", "null"],
             additionalProperties: true,
@@ -722,9 +715,6 @@ export const TOOL_OUTPUT_SCHEMAS = {
             // from committed rounds — null when the whole task is the Current
             // Task).
             activeContract: { type: ["object", "null"] },
-            // v3.9.1: same current-fact guidance start/next/resume return, plus the
-            // latest committed submission's receipt.
-            submission_guidance: { type: ["object", "null"], additionalProperties: true },
             last_submission: { type: ["object", "null"], additionalProperties: true },
         },
         additionalProperties: true,
@@ -1407,9 +1397,6 @@ export const TOOL_HANDLERS = {
             // verification gates derive the same value from the same committed
             // evals via the shared round-contract walker).
             activeContract: mgr.getActiveContract(liveSessionId, context),
-            // v3.9.1: current-fact submission guidance for the held round. Same
-            // derivation as start/next/resume; read-only and never persisted.
-            submission_guidance: mgr.getSubmissionGuidance(liveSessionId, context),
             last_submission: lastReceipt,
             last_rollback: mgr.replayRollbacks(session.loopId, context).at(-1) ?? null,
             // v3.8: the ONE capability fact — the static half the compile hashes

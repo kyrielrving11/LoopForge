@@ -30,7 +30,6 @@ import type {
   RoundOutcome,
   SelfEvaluation,
   SubmissionDiagnostic,
-  SubmissionGuidance,
   SubmissionHandle,
   SubmissionReceipt,
   SubGoal,
@@ -99,8 +98,6 @@ import {
   type HistoryContext,
   type PostWriteHistoryContext,
 } from "../history-context.js";
-import { deriveSubmissionGuidance } from "../submission-guidance.js";
-import { latestObjective } from "../loop-compiler.js";
 import {
   heldPromptSnapshot,
   makeSubmissionHandle,
@@ -485,9 +482,6 @@ export interface AdvanceResult {
     code: "projection_incomplete";
     details: Record<string, unknown>;
   };
-  /** v3.9.1: current-fact submission guidance for the held/prepared round.
-   *  Derived, never persisted; omitted on terminal results with no prompt. */
-  submission_guidance?: SubmissionGuidance;
   /** v3.9.1: what this submission actually did. Returned by loopforge_next
    *  only; rebuilt from the transaction on a lost-response replay. */
   submission_receipt?: SubmissionReceipt;
@@ -707,62 +701,6 @@ export class RoundLifecycle {
         },
       },
     };
-  }
-
-  /** v3.9.1: the submission-guidance projection for a session's held round.
-   *  One history read and one compile window, no writes.
-   *  Findings from a rejected/retried attempt are supplied by the caller. */
-  guidanceFor(
-    session: McpSession,
-    extras: {
-      verificationFlags?: ReadonlyArray<VerificationFlag>;
-      recovery?: {
-        pending: boolean;
-        redo_round: number;
-        checkpoint_id: string;
-        restore_verified: boolean;
-        reason?: string;
-      } | null;
-    } = {},
-    /** v4.1.0: the request's history snapshot; one read per request. */
-    context?: HistoryContext,
-  ): SubmissionGuidance {
-    const history = context?.history ??
-      loadCommittedHistory(this.store, session.loopId);
-    const criteria = this.objectiveCriteriaFor(session, history);
-    const { verificationFlags: explicitFlags, ...restExtras } = extras;
-    // v4.0.3: a held retry projects its findings even after resume/stall.
-    const verificationFlags = explicitFlags ??
-      session.roundSnapshot?.retryContext?.verificationFlags;
-    return deriveSubmissionGuidance(session, {
-      rounds: historyWindow(history, session.currentRound),
-      ...(criteria ? { objective: { success_criteria: criteria } } : {}),
-      ...restExtras,
-      ...(verificationFlags ? { verificationFlags } : {}),
-      // A pending directive is a current fact. Unless the caller supplied a
-      // more specific projection, expose it so status/resume agree.
-      recovery: extras.recovery !== undefined
-        ? extras.recovery
-        : this.pendingRecoveryGuidance(session, context),
-    });
-  }
-
-  /** The operator criteria the held prompt's reference space was built from.
-   *  The held acceptance wins; committed objective lineage is the fallback for
-   *  a session whose snapshot predates the acceptance field. Null when neither
-   *  is observable — callers fail open. */
-  private objectiveCriteriaFor(
-    session: McpSession,
-    history: CommittedHistory,
-  ): ReadonlyArray<string> | null {
-    const acceptance =
-      session.operatorAcceptance ?? session.roundSnapshot?.operatorAcceptance;
-    if (acceptance) return acceptance.success_criteria;
-    return latestObjective(
-      session.loopId,
-      { results: history.entries },
-      history,
-    )?.success_criteria ?? null;
   }
 
   /** v3.9.1: the before facts of the round being submitted, from the SAME
@@ -1200,7 +1138,6 @@ export class RoundLifecycle {
       warnings: warningsOverride ??
         session.roundSnapshot?.promptArtifact?.warnings ??
         prepared.warnings ?? [],
-      submission_guidance: this.guidanceFor(session, {}, context),
     };
   }
 
@@ -1249,34 +1186,6 @@ export class RoundLifecycle {
     return handle ? { submissionHandle: handle } : {};
   }
 
-  /** v3.9.7: guidance facts for a redo whose restore is already verified.
-   *  They are derived from the still-pending committed directive, so a
-   *  restart returns the same surface as the original recovery response. */
-  private pendingRecoveryGuidance(
-    session: McpSession,
-    context?: HistoryContext,
-  ): {
-    pending: true;
-    redo_round: number;
-    checkpoint_id: string;
-    restore_verified: boolean;
-    reason: string;
-  } | null {
-    const pending = (context?.history ??
-      loadCommittedHistory(this.store, session.loopId)).pendingDirective;
-    const directive = pending?.recovery;
-    if (!directive) return null;
-    return {
-      pending: true,
-      redo_round: directive.target.redo_round,
-      checkpoint_id: directive.target.checkpoint_id,
-      restore_verified:
-        session.roundSnapshot?.restore?.directiveTransactionId ===
-          directive.transaction_id,
-      reason: directive.reason,
-    };
-  }
-
   /** v4.0.0: return the exact stored prompt plus the CURRENT handle. This is
    *  the ONE path that re-delivers a prompt without compiling. It fails closed
    *  unless the full held predicate holds (phase, round, attempt, rendered
@@ -1287,7 +1196,7 @@ export class RoundLifecycle {
     session: McpSession,
     warning?: string,
     /** v4.1.0: when absent (the pre-queue stale-handle path), the redelivery
-     *  carries the prompt/handle only — no history read, no receipt/guidance. */
+     *  carries the prompt/handle only — no history read, no receipt. */
     context?: HistoryContext,
   ): AdvanceResult | null {
     const snapshot = heldPromptSnapshot(session);
@@ -1320,13 +1229,6 @@ export class RoundLifecycle {
       level: artifact.level,
       agentSuccessClaim: undefined,
       warnings,
-      ...(context
-        ? {
-            submission_guidance: this.guidanceFor(session, {
-              recovery: this.pendingRecoveryGuidance(session, context),
-            }, context),
-          }
-        : {}),
       ...(receipt ? { submission_receipt: receipt } : {}),
     };
   }
@@ -2343,9 +2245,6 @@ export class RoundLifecycle {
       enforcementAction: "reject",
       evidencePosture: pr.evidencePosture,
       enforcementReason: pr.enforcementReason,
-      submission_guidance: this.guidanceFor(session, {
-        verificationFlags: pr.verificationFlags,
-      }, context),
       submission_receipt: this.buildReceipt(receiptBase, {
         disposition: "rejected",
         nextArtifact: retryArtifact,
@@ -2742,18 +2641,6 @@ export class RoundLifecycle {
         },
       },
       warnings: prepared.warnings ?? [],
-      submission_guidance: this.guidanceFor(session, {
-        verificationFlags: recoveryFlags,
-        recovery: {
-          pending: true,
-          redo_round: newRound,
-          checkpoint_id: directive.target.checkpoint_id,
-          restore_verified:
-            session.roundSnapshot.restore?.directiveTransactionId ===
-              directive.transaction_id,
-          reason: directive.reason,
-        },
-      }, context),
       submission_receipt: this.buildReceipt(receiptBase, {
         disposition: "recovery",
         nextArtifact,
@@ -3161,7 +3048,6 @@ export class RoundLifecycle {
       agentSuccessClaim,
       agentOutcome: pr.agentOutcome,
       warnings: prepared.warnings ?? [],
-      submission_guidance: this.guidanceFor(session, {}, context),
       submission_receipt: this.buildReceipt(receiptBase, {
         disposition: "accepted",
         nextArtifact,
@@ -3822,15 +3708,6 @@ export class RoundLifecycle {
     );
     return {
       ...result,
-      submission_guidance: this.guidanceFor(session, {
-        recovery: {
-          pending: true,
-          redo_round: directive.target.redo_round,
-          checkpoint_id: directive.target.checkpoint_id,
-          restore_verified: true,
-          reason: directive.reason,
-        },
-      }, context),
       recovery: {
         reason: directive.reason,
         target_checkpoint_id: directive.target.checkpoint_id,

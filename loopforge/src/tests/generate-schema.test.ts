@@ -152,7 +152,9 @@ describe("Generated JSON Schema — top-level", () => {
     // inter-round drift fact joined (68 → 77).
     // v4.1.0: the content-addressed workspace boundary types joined
     // (77 → 81).
-    assert.equal(names.length, 81, `expected 81, got ${names.length}: ${names.join(", ")}`);
+    // v4.1.1: the per-round SubmissionGuidance projection was deleted
+    // (81 → 80).
+    assert.equal(names.length, 80, `expected 80, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("WorkspaceBoundaryObject"));
     assert.ok(names.includes("WorkspaceBoundaryHash"));
     assert.ok(names.includes("PersistedGitObservationDataV3"));
@@ -170,7 +172,8 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("MachineObservationBase"));
     assert.ok(names.includes("ConfiguredCapability"));
     assert.ok(names.includes("EvidenceCapability"));
-    assert.ok(names.includes("SubmissionGuidance"));
+    assert.ok(!names.includes("SubmissionGuidance"),
+      "v4.1.1 deleted the per-round guidance projection");
     assert.ok(names.includes("SubmissionReceipt"));
     assert.ok(names.includes("FilesReconciliation"));
     assert.ok(names.includes("SubmissionDiagnostic"));

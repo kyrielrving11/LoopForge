@@ -1222,7 +1222,8 @@ describe("MCP — status / list / stop / replay", async () => {
     assert.ok(handle, "status by loopId returns the current held handle");
     assert.deepEqual(handle, start.submissionHandle);
     assert.equal(handle.sessionId, start.sessionId);
-    assert.ok(status.submission_guidance, "status by loopId returns current guidance");
+    assert.equal(status.submission_guidance, undefined,
+      "status carries no per-round guidance projection");
 
     const fallback = await TOOL_HANDLERS.loopforge_status(mgr, {
       sessionId: "ghost-session",
@@ -2071,8 +2072,10 @@ describe("MCP — tool contract (v3.2.1)", async () => {
       "instructions must not pressure the agent to fabricate a report");
     assert.ok(SERVER_INSTRUCTIONS.includes("submissionHandle"),
       "instructions must name the one held-round anchor");
-    assert.ok(SERVER_INSTRUCTIONS.includes("submission_guidance"),
-      "instructions must point at the current-fact submission guidance");
+    assert.ok(SERVER_INSTRUCTIONS.includes("`loopforge_next` tool schema"),
+      "instructions must point at the tool schema for field semantics");
+    assert.ok(!SERVER_INSTRUCTIONS.includes("submission_guidance"),
+      "instructions no longer promise a per-round guidance projection");
     assert.ok(SERVER_INSTRUCTIONS.includes("submission_receipt"),
       "instructions must point at the submission receipt");
     assert.ok(SERVER_INSTRUCTIONS.includes(LOST_HANDLE_ROUTING),
@@ -2928,15 +2931,13 @@ describe("MCP — Round Contract flow", async () => {
 
     const contract = byLoop.activeContract as { work_item?: string } | null;
     assert.equal(contract?.work_item, "Implement login flow");
-    assert.ok(byLoop.submission_guidance, "status by loopId returns guidance");
-    const guidance = byLoop.submission_guidance as { fields?: unknown };
-    assert.ok(Array.isArray(guidance.fields));
     const receipt = byLoop.last_submission as { record?: unknown } | null;
     assert.equal(receipt?.record, "committed");
 
     assert.deepEqual(byLoop.submissionHandle, bySession.submissionHandle);
     assert.deepEqual(byLoop.activeContract, bySession.activeContract);
-    assert.deepEqual(byLoop.submission_guidance, bySession.submission_guidance);
+    assert.equal(byLoop.submission_guidance, undefined,
+      "status carries no per-round guidance projection");
     assert.deepEqual(byLoop.last_submission, bySession.last_submission);
     assert.ok(!("prompt" in byLoop), "status never returns the held prompt");
   });

@@ -1,9 +1,9 @@
-/** The evaluation field guide and the submission-guidance projection.
+/** The evaluation field guide.
  *
  * This module is the ONE source for what an evaluation field means, when it
  * applies, what a legal example looks like, and where a submitted value goes.
- * The MCP tool schema, the round prompt's evaluation block, and
- * `submission_guidance` all read it; none of them owns a second copy.
+ * The MCP tool schema and the round prompt's evaluation block read it; none of
+ * them owns a second copy.
  *
  * It is an interface description, not state: it performs no I/O, persists
  * nothing, and makes no business decision. The runtime's submission boundary
@@ -11,8 +11,7 @@
  */
 import type { ActiveContractView } from "./round-contract.js";
 import type { ContractItemStatusView } from "./contract-items.js";
-import type { CommittedRoundView } from "./committed-round.js";
-import type { CriterionStatus, PromptArtifact, SubGoal, SubmissionGuidance, VerificationFlag } from "./protocol.js";
+import type { CriterionStatus, SubGoal } from "./protocol.js";
 export type FieldNature = "report" | "claim" | "proposal" | "transition" | "control";
 export interface FieldGuide {
     /** Dotted path, e.g. `execution_report.files_changed`. */
@@ -70,29 +69,20 @@ export interface FieldExampleContext {
  *  field unusable (no real id/command to cite). The renderer omits nulls; it
  *  never invents an sg-/rci- reference. */
 export declare function fieldExample(path: string, ctx: FieldExampleContext): unknown | null;
-export interface GuidanceFacts {
-    activeContract: ActiveContractView | null;
-    itemStatuses?: ContractItemStatusView | null;
-    subGoals: ReadonlyArray<SubGoal>;
-    commands: ReadonlyArray<string>;
-    contractVerificationAvailable: boolean;
-    gateEnabled: boolean;
-    criteria?: ReadonlyArray<CriterionStatus>;
-}
 /** Semantic applicability — the ONE rule, deliberately independent of prompt
  *  level. Core fields and the two baseline execution-report fields are always
  *  applicable; the rest depend on facts the runtime can actually observe.
  *  Future events (delegation, a subtask boundary, a falsified assumption)
  *  remain conditional opportunities, not render-time facts. */
-export declare function isFieldApplicable(path: string, facts: GuidanceFacts): boolean;
+export declare function isFieldApplicable(path: string, facts: SelfEvalPromptContext): boolean;
 /** Compact-checklist membership: the explicit `compact` marker plus semantic
  *  applicability. The level is deliberately absent — L0/L1/L2 offer the same
  *  evaluation fields; only state density changes. Dedicated renderer fields
  *  (`round_contract`, `subgoal_updates`) are never compact members, so they
  *  cannot duplicate their own blocks. */
-export declare function isFieldPrompted(path: string, facts: GuidanceFacts): boolean;
+export declare function isFieldPrompted(path: string, facts: SelfEvalPromptContext): boolean;
 /** Deterministic compact-checklist order, shared by the renderer and tests. */
-export declare function promptedFieldPaths(facts: GuidanceFacts): string[];
+export declare function promptedFieldPaths(facts: SelfEvalPromptContext): string[];
 export interface SelfEvalPromptContext {
     round: number;
     maxRounds?: number;
@@ -105,44 +95,10 @@ export interface SelfEvalPromptContext {
     criteria?: ReadonlyArray<CriterionStatus>;
 }
 /** Render the minimal evaluation block appended to every prompt. The full
- *  field interface (when/example/effect) stays in `submission_guidance`; this
- *  block is self-sufficient for the core fields and the execution report. */
+ *  field interface (when/example/effect) stays in the `loopforge_next` tool
+ *  schema; this block is self-sufficient for the core fields and the
+ *  execution report. */
 export declare function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string;
-/** The session slice guidance needs. Structural so lifecycle and manager can
- *  both pass their own view without importing each other. */
-export interface GuidanceSessionView {
-    loopId: string;
-    currentRound: number;
-    maxRounds?: number;
-    /** The task / current work item, when the caller can observe it. */
-    task?: string;
-    roundSnapshot?: {
-        promptArtifact?: PromptArtifact;
-        beforeEvidence?: unknown;
-    } | null;
-}
-export interface GuidanceOptions {
-    /** The history window the caller already uses: `derivationRounds` for a live
-     *  prepare, `history.rounds` for a read-only view. Never derive a second one. */
-    rounds: ReadonlyArray<CommittedRoundView>;
-    /** The operator objective's success criteria, resolved by the caller from
-     *  the held acceptance or committed objective. Absent = unobservable; no
-     *  criterion rows are rendered. */
-    objective?: {
-        success_criteria: ReadonlyArray<string>;
-    } | null;
-    verificationFlags?: ReadonlyArray<VerificationFlag>;
-    recovery?: {
-        pending: boolean;
-        redo_round: number;
-        checkpoint_id: string;
-        restore_verified: boolean;
-        reason?: string;
-    } | null;
-}
-/** Derive `submission_guidance` from current facts. Pure: no I/O, no writes,
- *  no persistence. The same inputs produce the same object. */
-export declare function deriveSubmissionGuidance(session: GuidanceSessionView, options: GuidanceOptions): SubmissionGuidance;
 /** The ATTEMPTED manifest: known paths present in the raw payload, in
  *  FIELD_ORDER. Presence means the key is an own property with a defined
  *  value; an explicit `null` is still an attempt (the normalizer diagnoses

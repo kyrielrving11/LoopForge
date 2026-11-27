@@ -22,7 +22,7 @@ import type {
 import type { ActiveContractView } from "../round-contract.js";
 import type { ContractItemStatusView } from "../contract-items.js";
 import type { WorkingMemory } from "../working-memory.js";
-import { deriveSubmissionGuidance, renderSelfEvalBlock } from "../submission-guidance.js";
+import { renderSelfEvalBlock } from "../submission-guidance.js";
 import { deriveConfiguredCapability, DEFAULT_POLICY, resetPolicy } from "../policy.js";
 import { deriveCriterionId, deriveItemId } from "../token-utils.js";
 import {
@@ -35,8 +35,6 @@ import { ROUND_BOUNDARY_INVOCATION_LOST } from "../round-guidance.js";
 const FIRST_ROUND_BASELINE = 7_225;
 const SECOND_ROUND_BASELINE = 7_203;
 const L0_RETRY_BASELINE = 5_317;
-const GUIDANCE_BASELINE = 5_943;
-const FULL_PAYLOAD_BASELINE = 13_168;
 
 function reduction(baseline: number, current: number): number {
   return 1 - current / baseline;
@@ -266,45 +264,6 @@ describe("v4.0.8 — prompt density budgets", () => {
       `L0 retry prompt was ${response.prompt.length} chars`);
     assert.ok(reduction(L0_RETRY_BASELINE, response.prompt.length) >= 0.15,
       `L0 retry reduction was ${reduction(L0_RETRY_BASELINE, response.prompt.length)}`);
-  });
-
-  it("keeps prompt + guidance with decision cues under 9,000 chars and 30% smaller", () => {
-    resetPolicy();
-    const loopId = "density-payload";
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: loopId,
-      round: 1,
-      task: "Ship the parser",
-      loop_objective: makeLoopObjective({
-        loop_id: loopId,
-        objective: "Ship the parser",
-        success_criteria: ["all tests pass"],
-        hard_constraints: ["no runtime deps"],
-      }),
-    }), null);
-    const guidance = deriveSubmissionGuidance(
-      {
-        loopId,
-        currentRound: 1,
-        maxRounds: 200,
-        roundSnapshot: {
-          promptArtifact: response.prompt_artifact ?? undefined,
-        },
-      },
-      {
-        rounds: [],
-        objective: { success_criteria: ["all tests pass"] },
-      },
-    );
-    const guidanceChars = JSON.stringify(guidance).length;
-    const payload = response.prompt.length + guidanceChars;
-    assert.ok(guidanceChars <= 4_500,
-      `submission_guidance was ${guidanceChars} chars`);
-    assert.ok(payload <= 9_000, `dynamic payload was ${payload} chars`);
-    assert.ok(reduction(FULL_PAYLOAD_BASELINE, payload) >= 0.30,
-      `dynamic payload reduction was ${reduction(FULL_PAYLOAD_BASELINE, payload)}`);
-    assert.ok(reduction(GUIDANCE_BASELINE, guidanceChars) >= 0.24,
-      `guidance reduction was ${reduction(GUIDANCE_BASELINE, guidanceChars)}`);
   });
 
   it("is deterministic for identical inputs", () => {

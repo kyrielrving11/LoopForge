@@ -12,7 +12,7 @@
         "error",
         "stalled"
       ],
-      "description": "LoopForge-loop_compile — TypeScript protocol definitions.\r\n\r\nAll types exchanged between the Main Agent and LoopForge flow through\r\nthese interfaces. This is the contract layer — no implementation logic.\r\nThe generated JSON Schema in `loopforge-protocol.json` is the complete,\r\nmachine-readable wire contract; `$defs` is the authoritative type set."
+      "description": "LoopForge-loop_compile — TypeScript protocol definitions.\n\nAll types exchanged between the Main Agent and LoopForge flow through\nthese interfaces. This is the contract layer — no implementation logic.\nThe generated JSON Schema in `loopforge-protocol.json` is the complete,\nmachine-readable wire contract; `$defs` is the authoritative type set."
     },
     "SelfEvaluation": {
       "type": "object",
@@ -132,7 +132,7 @@
         "constraint_violations",
         "should_continue"
       ],
-      "description": "Structured self-evaluation submitted at the round boundary.\r\nThe agent outputs this after completing each round.\r\nEvery field is consumed by at least one downstream function.\r\n\r\nv1.4 (P0–P2): Three new optional fields enable cognitive evolution.\r\nv1.5 (P4–P5): Execution evidence, progress tracking, and self-correction.\r\n\r\nv4.0.6: `outcome` is the ONE round conclusion (it replaces `success` and\r\n`agent_stop_reason`); `execution_report.claims` is the ONE claims channel\r\n(it replaces `criterion_claims` + `contract_item_claims`); `round_contract`\r\nis the ONE contract channel (an optional `supersedes` modifier replaces\r\n`contract_transition`). The required field set is still exactly four:\r\n`outcome`, `output_summary`, `constraint_violations`, `should_continue`.\r\n\r\nOptional fields are normalized leniently and never dropped silently: the\r\nnormalizer returns stable diagnostics for every correction, and a committed\r\ntransaction persists them with the submitted-field manifest. Two fields are\r\nstructural exceptions validated BEFORE the round advances —\r\n`subgoal_updates` and `round_contract` (including its `supersedes` and the\r\n`rci-` entries of `execution_report.claims`) — because each references the\r\nexact derived set the Agent was shown. `scope` is deliberately not\r\nstructural: optional, report-only intent, normalized leniently and never\r\nrejected.\r\n\r\n`objective_refinement` evolves the OVERALL starting objective (the working\r\nversion of `OperatorAcceptance.task`), not the current round's slice. It is\r\nevent-driven and never changes criteria or hard constraints."
+      "description": "Structured self-evaluation submitted at the round boundary.\nThe agent outputs this after completing each round.\nEvery field is consumed by at least one downstream function.\n\nv1.4 (P0–P2): Three new optional fields enable cognitive evolution.\nv1.5 (P4–P5): Execution evidence, progress tracking, and self-correction.\n\nv4.0.6: `outcome` is the ONE round conclusion (it replaces `success` and\n`agent_stop_reason`); `execution_report.claims` is the ONE claims channel\n(it replaces `criterion_claims` + `contract_item_claims`); `round_contract`\nis the ONE contract channel (an optional `supersedes` modifier replaces\n`contract_transition`). The required field set is still exactly four:\n`outcome`, `output_summary`, `constraint_violations`, `should_continue`.\n\nOptional fields are normalized leniently and never dropped silently: the\nnormalizer returns stable diagnostics for every correction, and a committed\ntransaction persists them with the submitted-field manifest. Two fields are\nstructural exceptions validated BEFORE the round advances —\n`subgoal_updates` and `round_contract` (including its `supersedes` and the\n`rci-` entries of `execution_report.claims`) — because each references the\nexact derived set the Agent was shown. `scope` is deliberately not\nstructural: optional, report-only intent, normalized leniently and never\nrejected.\n\n`objective_refinement` evolves the OVERALL starting objective (the working\nversion of `OperatorAcceptance.task`), not the current round's slice. It is\nevent-driven and never changes criteria or hard constraints."
     },
     "CheckpointRole": {
       "type": "string",
@@ -183,7 +183,7 @@
         "redoRound",
         "createdAt"
       ],
-      "description": "v3.9.7: a checkpoint reference held by a typed transaction snapshot. This\r\nreference is the authority for ownership, current-branch visibility and the\r\nredo round. The manifest alone is content-addressed recovery material and\r\ncan never become a recovery point by itself."
+      "description": "v3.9.7: a checkpoint reference held by a typed transaction snapshot. This\nreference is the authority for ownership, current-branch visibility and the\nredo round. The manifest alone is content-addressed recovery material and\ncan never become a recovery point by itself."
     },
     "SubmissionHandle": {
       "type": "object",
@@ -203,7 +203,7 @@
         "roundId",
         "transactionId"
       ],
-      "description": "v4.0.0: the ONE transport projection of the held round attempt.\r\n\r\nIt bundles the three identities a held-round call needs — the owning\r\nsession, the logical round, and the exact transaction attempt — so a client\r\ncopies one object instead of three independent strings. It is DERIVED from\r\nthe persisted session snapshot on every response; it is never persisted in\r\nthe session document, a round transaction, a prompt artifact, guidance, or\r\na receipt.\r\n\r\nIt is not a security token and grants no authority: the session lease plus\r\nan exact comparison against the held snapshot remain the only authority. A\r\nstale handle never submits work; a live session re-anchors through\r\n`loopforge_status`, and a lost prompt or missing live session is recovered\r\nthrough `loopforge_resume`."
+      "description": "v4.0.0: the ONE transport projection of the held round attempt.\n\nIt bundles the three identities a held-round call needs — the owning\nsession, the logical round, and the exact transaction attempt — so a client\ncopies one object instead of three independent strings. It is DERIVED from\nthe persisted session snapshot on every response; it is never persisted in\nthe session document, a round transaction, a prompt artifact, guidance, or\na receipt.\n\nIt is not a security token and grants no authority: the session lease plus\nan exact comparison against the held snapshot remain the only authority. A\nstale handle never submits work; a live session re-anchors through\n`loopforge_status`, and a lost prompt or missing live session is recovered\nthrough `loopforge_resume`."
     },
     "WorkspaceBoundaryHash": {
       "type": "string"
@@ -274,7 +274,7 @@
         "coverage",
         "boundaryHash"
       ],
-      "description": "v4.1.0: the persisted Git observation data (schema 3).\r\n\r\nOnly the display list, the verified boundary assertions and the immutable\r\nobject reference are persisted — never the full fingerprint map. `head`\r\nand `coverage` are assertions the decoder verifies against the object."
+      "description": "v4.1.0: the persisted Git observation data (schema 3).\n\nOnly the display list, the verified boundary assertions and the immutable\nobject reference are persisted — never the full fingerprint map. `head`\nand `coverage` are assertions the decoder verifies against the object."
     },
     "RuntimeGitObservationDataV3": {
       "type": "object",
@@ -309,7 +309,7 @@
         "fingerprints",
         "coverage"
       ],
-      "description": "v4.1.0: the runtime Git observation data. It carries the resolved\r\nfingerprints and, when a boundary store put succeeded at capture, the\r\nobject hash."
+      "description": "v4.1.0: the runtime Git observation data. It carries the resolved\nfingerprints and, when a boundary store put succeeded at capture, the\nobject hash."
     },
     "WorkspaceCheckpointManifest": {
       "type": "object",
@@ -371,7 +371,7 @@
         "coverage",
         "contentHash"
       ],
-      "description": "v3.9.7 / v4.1.0: the restore-relevant content manifest. The complete Git\r\nboundary is the immutable object named by `boundaryHash`; `contents` names\r\nthe dirty regular files and symlinks whose bytes are stored as\r\ncontent-addressed blobs. Nothing in this manifest duplicates the boundary\r\nmap, so a 10k-path workspace is stored once per distinct boundary.\r\n\r\n`contentHash` binds the manifest to the object:\r\nsha256(JSON({schemaVersion, boundaryHash, contents: sorted})). `createdAt`\r\nand `dirty` stay metadata and are never authoritative."
+      "description": "v3.9.7 / v4.1.0: the restore-relevant content manifest. The complete Git\nboundary is the immutable object named by `boundaryHash`; `contents` names\nthe dirty regular files and symlinks whose bytes are stored as\ncontent-addressed blobs. Nothing in this manifest duplicates the boundary\nmap, so a 10k-path workspace is stored once per distinct boundary.\n\n`contentHash` binds the manifest to the object:\nsha256(JSON({schemaVersion, boundaryHash, contents: sorted})). `createdAt`\nand `dirty` stay metadata and are never authoritative."
     },
     "RecoveryRequest": {
       "type": "object",
@@ -387,7 +387,7 @@
         "target_checkpoint_id",
         "reason"
       ],
-      "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\r\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\r\ncarries success/output_summary/constraint_violations/should_continue and\r\nnever fabricates a SelfEvaluation. The checkpoint must be visible in the\r\ncurrent held transaction or a committed evaluation transaction on the\r\ncurrent branch. LoopForge records the directive, executes and verifies the\r\nrestore, and only then issues the redo prompt. The reason is the Agent's\r\njudgment, recorded verbatim and never judged."
+      "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries success/output_summary/constraint_violations/should_continue and\nnever fabricates a SelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
     },
     "OperatorAcceptance": {
       "type": "object",
@@ -413,7 +413,7 @@
         "success_criteria",
         "hard_constraints"
       ],
-      "description": "v3.9.6: The operator-owned acceptance surface, written once in the root\r\nbranch's round-1 evaluation transaction. Neither the Agent nor LoopForge\r\nmay revise, replace, or retract it."
+      "description": "v3.9.6: The operator-owned acceptance surface, written once in the root\nbranch's round-1 evaluation transaction. Neither the Agent nor LoopForge\nmay revise, replace, or retract it."
     },
     "RecoveryTarget": {
       "type": "object",
@@ -449,7 +449,7 @@
         "transaction_id",
         "redo_round"
       ],
-      "description": "v3.9.7: the committed recovery target. It references a checkpoint by id and\r\ncontent hash; the manifest is the one copy of the boundary. `redo_round`\r\nis the branch fence: parent rounds with `round < redo_round` are retained,\r\nand the child branch starts at `redo_round`."
+      "description": "v3.9.7: the committed recovery target. It references a checkpoint by id and\ncontent hash; the manifest is the one copy of the boundary. `redo_round`\nis the branch fence: parent rounds with `round < redo_round` are retained,\nand the child branch starts at `redo_round`."
     },
     "CompiledRoundFacts": {
       "type": "object",
@@ -479,7 +479,7 @@
         "constraintsActive",
         "constraintsRetired"
       ],
-      "description": "v4.0.1: the compile facts stamped into an evaluation transaction at commit.\r\nThey are the machine-computed state the next compile carries forward, not\r\nAgent input. `task`/`goalId` serve level and replay; the constraint sets\r\nare the effective compile result."
+      "description": "v4.0.1: the compile facts stamped into an evaluation transaction at commit.\nThey are the machine-computed state the next compile carries forward, not\nAgent input. `task`/`goalId` serve level and replay; the constraint sets\nare the effective compile result."
     },
     "RecoveryDirective": {
       "type": "object",
@@ -552,7 +552,7 @@
         "wrong_assumptions",
         "transaction_id"
       ],
-      "description": "v3.9.7: A committed rollback directive. It is a typed event in the same\r\nround document as the abandoned/triggering transaction, not a normal\r\nround. `transaction_id` also names the child branch; the redo and all\r\nlater transactions on that branch carry it as `branchId`.\r\n\r\nThe directive deliberately does NOT duplicate the target's HEAD or\r\nfingerprints: the checkpoint manifest is the one copy, bound by\r\n`target.content_hash`. `skipped_files` is a report fact derived from the\r\ntarget manifest vs. the abandoned boundaries; it is never a restore gate."
+      "description": "v3.9.7: A committed rollback directive. It is a typed event in the same\nround document as the abandoned/triggering transaction, not a normal\nround. `transaction_id` also names the child branch; the redo and all\nlater transactions on that branch carry it as `branchId`.\n\nThe directive deliberately does NOT duplicate the target's HEAD or\nfingerprints: the checkpoint manifest is the one copy, bound by\n`target.content_hash`. `skipped_files` is a report fact derived from the\ntarget manifest vs. the abandoned boundaries; it is never a restore gate."
     },
     "RoundOutcome": {
       "type": "string",
@@ -694,7 +694,7 @@
         "reversibility",
         "authorization"
       ],
-      "description": "v2.12: Structured high-risk action descriptor (internal — audit display\r\nand gate classification). The MCP surface uses a flat gate text instead."
+      "description": "v2.12: Structured high-risk action descriptor (internal — audit display\nand gate classification). The MCP surface uses a flat gate text instead."
     },
     "DerivedGate": {
       "type": "object",
@@ -746,7 +746,7 @@
       "required": [
         "kind"
       ],
-      "description": "v2.12: Classified gate — user gates need human authorization, agent\r\ngates are resolved by the agent submitting verifiable evidence."
+      "description": "v2.12: Classified gate — user gates need human authorization, agent\ngates are resolved by the agent submitting verifiable evidence."
     },
     "GateDecision": {
       "type": "object",
@@ -798,7 +798,7 @@
         "decidedAt",
         "actionHash"
       ],
-      "description": "v2.12: A persisted user decision for a gate. The actionHash binds the\r\napproval to the exact canonicalized action — an edited action changes\r\nthe hash, so stale approvals fail the gateId match automatically."
+      "description": "v2.12: A persisted user decision for a gate. The actionHash binds the\napproval to the exact canonicalized action — an edited action changes\nthe hash, so stale approvals fail the gateId match automatically."
     },
     "SubmissionDiagnosticHandling": {
       "type": "string",
@@ -1442,366 +1442,7 @@
         "files_reconciliation",
         "diagnostics"
       ],
-      "description": "v3.9.1: The machine's report of what one submission DID. It is derived\r\nfrom the transaction + the shared read model; it is never a second ledger."
-    },
-    "SubmissionGuidance": {
-      "type": "object",
-      "properties": {
-        "active_contract": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "work_item": {
-                  "type": "string"
-                },
-                "scope": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "declared_at_round": {
-                  "type": "number"
-                },
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "description": {
-                        "type": "string"
-                      },
-                      "status": {
-                        "$ref": "#/$defs/ContractItemStatus"
-                      },
-                      "verify_with": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "description",
-                      "status",
-                      "verify_with"
-                    ]
-                  }
-                }
-              },
-              "required": [
-                "id",
-                "scope",
-                "declared_at_round",
-                "items"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "contract_commands": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "contract_verification_available": {
-          "type": "boolean"
-        },
-        "contract_requirement": {
-          "type": "object",
-          "properties": {
-            "required_on_continue": {
-              "type": "boolean"
-            },
-            "successor_required_if_closed": {
-              "type": "boolean"
-            },
-            "reason": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "no_active_contract"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "active_contract_continues"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "active_contract_closed"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "no_contract_capability"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "no_successor_round"
-                  ]
-                }
-              ]
-            },
-            "active_contract_id": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "required_on_continue",
-            "successor_required_if_closed",
-            "reason"
-          ]
-        },
-        "subgoals": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "description",
-              "status"
-            ]
-          }
-        },
-        "criteria": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              },
-              "status": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "unknown"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "claimed"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "remaining"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "insufficient"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "contradicted"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "verified"
-                    ]
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "text",
-              "status"
-            ]
-          }
-        },
-        "recovery": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "pending": {
-                  "type": "boolean"
-                },
-                "redo_round": {
-                  "type": "number"
-                },
-                "checkpoint_id": {
-                  "type": "string"
-                },
-                "restore_verified": {
-                  "type": "boolean"
-                },
-                "reason": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "pending",
-                "redo_round",
-                "checkpoint_id",
-                "restore_verified"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "prompt": {
-          "type": "object",
-          "properties": {
-            "level": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "l0"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "l1"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "l2"
-                  ]
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "dropped_sections": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "protected_overflow": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "dropped_sections",
-            "protected_overflow"
-          ]
-        },
-        "fields": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "when": {
-                "type": "string"
-              },
-              "example": {
-                "anyOf": [
-                  {},
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "effect": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path",
-              "when",
-              "effect"
-            ]
-          }
-        },
-        "findings": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "field": {
-                "type": "string"
-              },
-              "check": {
-                "type": "string"
-              },
-              "severity": {
-                "type": "string"
-              },
-              "detail": {
-                "type": "string"
-              },
-              "ref": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "field",
-              "check",
-              "severity",
-              "detail"
-            ]
-          }
-        }
-      },
-      "required": [
-        "contract_commands",
-        "contract_verification_available",
-        "contract_requirement",
-        "subgoals",
-        "criteria",
-        "prompt",
-        "fields",
-        "findings"
-      ],
-      "description": "v3.9.1: The live submission-guidance projection returned with a prepared\r\nround. It is derived from current facts only (committed rounds, policy,\r\nthe compiled state); it is never persisted and never becomes input to a\r\nlater prompt. Real ids are rendered only when the facts exist; a null\r\nexample means \"not usable at this submission point\"."
+      "description": "v3.9.1: The machine's report of what one submission DID. It is derived\nfrom the transaction + the shared read model; it is never a second ledger."
     },
     "WorkerResult": {
       "type": "object",
@@ -1844,7 +1485,7 @@
         "resultSummary",
         "outcome"
       ],
-      "description": "A single sub-agent / Worker delegation result (v1.9 — multi-agent).\r\nv3.7.1: `outcome` is the single reported fact. `success` is deleted —\r\nentries without a valid outcome are dropped by the parser, never\r\nderived. The whole array is optional and informational: it buys no\r\nmachine verdict and an absent/empty array (no delegation this round)\r\nis always accepted."
+      "description": "A single sub-agent / Worker delegation result (v1.9 — multi-agent).\nv3.7.1: `outcome` is the single reported fact. `success` is deleted —\nentries without a valid outcome are dropped by the parser, never\nderived. The whole array is optional and informational: it buys no\nmachine verdict and an absent/empty array (no delegation this round)\nis always accepted."
     },
     "LoopObjective": {
       "type": "object",
@@ -1953,7 +1594,7 @@
         "text",
         "status"
       ],
-      "description": "v3.2: Derived per-criterion status for the progress dashboard — the\r\n\"goal → criteria → evidence\" vertical view. Zero persistence: derived\r\nfrom committed rounds each round.\r\n\r\nv3.8 states: `claimed` (the agent claims it met), `remaining` (declared\r\noutstanding), `verified` (a verified contract item references it),\r\n`contradicted` / `insufficient` (machine evidence denies / cannot back\r\nthe claim), `unknown` (never mentioned)."
+      "description": "v3.2: Derived per-criterion status for the progress dashboard — the\n\"goal → criteria → evidence\" vertical view. Zero persistence: derived\nfrom committed rounds each round.\n\nv3.8 states: `claimed` (the agent claims it met), `remaining` (declared\noutstanding), `verified` (a verified contract item references it),\n`contradicted` / `insufficient` (machine evidence denies / cannot back\nthe claim), `unknown` (never mentioned)."
     },
     "RecurringFlag": {
       "type": "object",
@@ -2003,7 +1644,7 @@
         "count",
         "rounds"
       ],
-      "description": "v3.8.1: a repeated machine fact, keyed by what it is ABOUT.\r\n\r\nOne derivation over the whole committed history replaces the three\r\nseparate views of \"what keeps going wrong\" this release removed:\r\n`Lesson` (whole history, count >= 2), `rolling_summary.recurring_issues`\r\n(the last 5 rounds' raw violation texts, no threshold at all despite the\r\nname), and the L1/L2 prompt sections built on top of each. Callers FILTER\r\nthis list — the state file renders the genuinely recurring set, the prompt\r\nrenders the recent tail."
+      "description": "v3.8.1: a repeated machine fact, keyed by what it is ABOUT.\n\nOne derivation over the whole committed history replaces the three\nseparate views of \"what keeps going wrong\" this release removed:\n`Lesson` (whole history, count >= 2), `rolling_summary.recurring_issues`\n(the last 5 rounds' raw violation texts, no threshold at all despite the\nname), and the L1/L2 prompt sections built on top of each. Callers FILTER\nthis list — the state file renders the genuinely recurring set, the prompt\nrenders the recent tail."
     },
     "SubGoalUpdate": {
       "type": "object",
@@ -2047,7 +1688,7 @@
         "id",
         "status"
       ],
-      "description": "v3.7.1: One explicit sub-goal status transition. The closed migration\r\nmatrix (loop-compiler.ts, single source) governs legality:\r\nin_progress from pending|blocked; done from pending|in_progress|blocked;\r\nblocked|canceled from pending|in_progress; blocked → canceled. done and\r\ncanceled are terminal — re-opening requires a NEW emerged_subtasks item."
+      "description": "v3.7.1: One explicit sub-goal status transition. The closed migration\nmatrix (loop-compiler.ts, single source) governs legality:\nin_progress from pending|blocked; done from pending|in_progress|blocked;\nblocked|canceled from pending|in_progress; blocked → canceled. done and\ncanceled are terminal — re-opening requires a NEW emerged_subtasks item."
     },
     "SubGoal": {
       "type": "object",
@@ -2116,7 +1757,7 @@
         "status_changed_at_round",
         "priority"
       ],
-      "description": "v2.2: A structured sub-goal tracked by the compiler across rounds.\r\nDeclared by the agent via emerged_subtasks (creation) and\r\nsubgoal_updates (explicit transitions); statuses are compiler-derived\r\nfrom committed round facts. Never creates sub-loops — the agent still\r\nowns execution; the compiler only tracks state."
+      "description": "v2.2: A structured sub-goal tracked by the compiler across rounds.\nDeclared by the agent via emerged_subtasks (creation) and\nsubgoal_updates (explicit transitions); statuses are compiler-derived\nfrom committed round facts. Never creates sub-loops — the agent still\nowns execution; the compiler only tracks state."
     },
     "ConstraintMeta": {
       "type": "object",
@@ -2180,7 +1821,7 @@
         "last_violated_at_round",
         "source"
       ],
-      "description": "v2.3: Per-constraint lifecycle metadata for the active constraint set.\r\nReconstructed each round from vault entries — no new persistence.\r\nv3.7: the time-aware decay arm (status inactive / discovered_at_round)\r\nwas removed — active constraints never auto-demote."
+      "description": "v2.3: Per-constraint lifecycle metadata for the active constraint set.\nReconstructed each round from vault entries — no new persistence.\nv3.7: the time-aware decay arm (status inactive / discovered_at_round)\nwas removed — active constraints never auto-demote."
     },
     "LoopRoundResult": {
       "type": "object",
@@ -2473,7 +2114,7 @@
         "omitted",
         "complete"
       ],
-      "description": "v3.9.4: ID-level proof that the current prompt rendered every active\r\nnormative object. This is an OUTPUT fact about one render — never an\r\ninstruction for a later prompt and never an input to fact derivation.\r\n\r\n`active` is the required set derived from the same `CanonicalLoopState`\r\nthe renderer consumed; `rendered` is the union of the IDs the included\r\nsections declared; `omitted = active - rendered`. `complete` is false only\r\nwhen a normative ID was lost; prompt preparation then fails closed.\r\n\r\nOrdering is deterministic: `active` by (kind rank, id), `rendered` sorted\r\nunique, `omitted` by id."
+      "description": "v3.9.4: ID-level proof that the current prompt rendered every active\nnormative object. This is an OUTPUT fact about one render — never an\ninstruction for a later prompt and never an input to fact derivation.\n\n`active` is the required set derived from the same `CanonicalLoopState`\nthe renderer consumed; `rendered` is the union of the IDs the included\nsections declared; `omitted = active - rendered`. `complete` is false only\nwhen a normative ID was lost; prompt preparation then fails closed.\n\nOrdering is deterministic: `active` by (kind rank, id), `rendered` sorted\nunique, `omitted` by id."
     },
     "PromptContextMode": {
       "type": "string",
@@ -2523,7 +2164,7 @@
         "recoveries",
         "redirects"
       ],
-      "description": "v4.0.3: how many committed items existed BEFORE any cap/dedupe. It is\r\nderived once by Working Memory and travels through canonical state (and\r\ntherefore stateHash); renderers compare it with the rendered counts so an\r\nomission is always visible."
+      "description": "v4.0.3: how many committed items existed BEFORE any cap/dedupe. It is\nderived once by Working Memory and travels through canonical state (and\ntherefore stateHash); renderers compare it with the rendered counts so an\nomission is always visible."
     },
     "PromptWorkingMemoryProjection": {
       "type": "object",
@@ -2647,7 +2288,7 @@
         "renderedChars",
         "truncated"
       ],
-      "description": "v4.0.2/v4.0.3: what the prompt projection actually rendered from the\r\nbounded Working Memory. Audit metadata only — it never feeds a decision.\r\n`rendered: false` means the section was dropped whole (allowPartial=false)\r\nor no prompt section exists; `sourceCounts` still states what existed."
+      "description": "v4.0.2/v4.0.3: what the prompt projection actually rendered from the\nbounded Working Memory. Audit metadata only — it never feeds a decision.\n`rendered: false` means the section was dropped whole (allowPartial=false)\nor no prompt section exists; `sourceCounts` still states what existed."
     },
     "PromptArtifact": {
       "type": "object",
@@ -2923,7 +2564,7 @@
         "reason",
         "fix_instructions"
       ],
-      "description": "Result of round-boundary enforcement. Decides whether to accept the round,\r\nreject it (force the agent to redo the SAME round), or terminate the loop.\r\n\r\naccept:    round passes; proceed to next round as normal.\r\nreject:    agent's self-evaluation or output is invalid; the agent receives\r\n           a rejection prompt and must redo the same round. Round counter\r\n           does NOT increment.\r\nterminate: loop has reached an unrecoverable state; stop immediately with\r\n           stopReason \"enforcement_terminated\"."
+      "description": "Result of round-boundary enforcement. Decides whether to accept the round,\nreject it (force the agent to redo the SAME round), or terminate the loop.\n\naccept:    round passes; proceed to next round as normal.\nreject:    agent's self-evaluation or output is invalid; the agent receives\n           a rejection prompt and must redo the same round. Round counter\n           does NOT increment.\nterminate: loop has reached an unrecoverable state; stop immediately with\n           stopReason \"enforcement_terminated\"."
     },
     "LoopTerminalEvent": {
       "type": "object",
@@ -3298,7 +2939,7 @@
         "check",
         "detail"
       ],
-      "description": "A single flag raised during self-evaluation verification.\r\nEach flag identifies a specific inconsistency between the agent's\r\nself-reported data and the committed round history."
+      "description": "A single flag raised during self-evaluation verification.\nEach flag identifies a specific inconsistency between the agent's\nself-reported data and the committed round history."
     },
     "VerificationResult": {
       "type": "object",
@@ -3340,7 +2981,7 @@
         "flags",
         "machineBackedSuccess"
       ],
-      "description": "Result of cross-round self-evaluation verification.\r\n\r\nVerdict semantics:\r\n- trusted:   all checks passed; flags are informational only.\r\n- suspect:   one or more warn-level flags; flags become warnings in the\r\n             next prompt so the agent can clarify.\r\n- contradicted: one or more error-level flags; the quality score for this\r\n                round is excluded from the quality trend (NOT modified).\r\n                Flags become hard constraints — the agent must respond."
+      "description": "Result of cross-round self-evaluation verification.\n\nVerdict semantics:\n- trusted:   all checks passed; flags are informational only.\n- suspect:   one or more warn-level flags; flags become warnings in the\n             next prompt so the agent can clarify.\n- contradicted: one or more error-level flags; the quality score for this\n                round is excluded from the quality trend (NOT modified).\n                Flags become hard constraints — the agent must respond."
     },
     "ExecutionReport": {
       "type": "object",
@@ -3358,7 +2999,7 @@
           }
         }
       },
-      "description": "v3.8 / v4.0.6: The agent's self-report for a round. These fields are\r\nclaims, not evidence. The whole object is optional; a mistyped optional\r\nfield is dropped with a warning and never rejects the round."
+      "description": "v3.8 / v4.0.6: The agent's self-report for a round. These fields are\nclaims, not evidence. The whole object is optional; a mistyped optional\nfield is dropped with a warning and never rejects the round."
     },
     "ExecutionClaim": {
       "type": "object",
@@ -3387,7 +3028,7 @@
         "id",
         "outcome"
       ],
-      "description": "v4.0.6: ONE claim entry. The id prefix routes strictness: `cr-` is an\r\nadvisory criterion claim; `rci-` is a strict active-contract item claim.\r\nA claim NEVER verifies anything — only machine observation can."
+      "description": "v4.0.6: ONE claim entry. The id prefix routes strictness: `cr-` is an\nadvisory criterion claim; `rci-` is a strict active-contract item claim.\nA claim NEVER verifies anything — only machine observation can."
     },
     "ContractItemProposal": {
       "type": "object",
@@ -3412,7 +3053,7 @@
         "description",
         "verify_with"
       ],
-      "description": "v3.8/v3.9.5: One acceptance condition inside a Round Contract slice.\r\n`description` states what must be true, not an activity. `verify_with`\r\nmust name configured, enabled, after-capable evidence commands — the\r\ndeclaration is strict. A command may back several conditions, and one\r\ncondition may bind several commands."
+      "description": "v3.8/v3.9.5: One acceptance condition inside a Round Contract slice.\n`description` states what must be true, not an activity. `verify_with`\nmust name configured, enabled, after-capable evidence commands — the\ndeclaration is strict. A command may back several conditions, and one\ncondition may bind several commands."
     },
     "RoundContractProposal": {
       "type": "object",
@@ -3439,7 +3080,7 @@
       "required": [
         "items"
       ],
-      "description": "A contract PROPOSAL carried by one evaluation. Three related objects must\r\nnot be conflated:\r\n- the proposal: this object, for the NEXT round;\r\n- the ACTIVE contract: the proposal once its declaring round commits,\r\n  governing the round that follows;\r\n- `work_item`: the bounded deliverable for the slice governed by the\r\n  active contract. It becomes the prompt's `Current Task` only when\r\n  contract verification is available and the invocation has no explicit\r\n  `currentUserInstruction`; otherwise the contract remains a separate\r\n  committed fact and Current Task follows the invocation instruction or\r\n  working objective.\r\nThe proposal is never the contract of the round that declared it."
+      "description": "A contract PROPOSAL carried by one evaluation. Three related objects must\nnot be conflated:\n- the proposal: this object, for the NEXT round;\n- the ACTIVE contract: the proposal once its declaring round commits,\n  governing the round that follows;\n- `work_item`: the bounded deliverable for the slice governed by the\n  active contract. It becomes the prompt's `Current Task` only when\n  contract verification is available and the invocation has no explicit\n  `currentUserInstruction`; otherwise the contract remains a separate\n  committed fact and Current Task follows the invocation instruction or\n  working objective.\nThe proposal is never the contract of the round that declared it."
     },
     "ContractSupersede": {
       "type": "object",
@@ -3454,7 +3095,7 @@
       "required": [
         "contract_id"
       ],
-      "description": "v4.0.6: the redirect modifier of a Round Contract proposal. It replaces the\r\nformer standalone `contract_transition` field."
+      "description": "v4.0.6: the redirect modifier of a Round Contract proposal. It replaces the\nformer standalone `contract_transition` field."
     },
     "ContractBinding": {
       "type": "object",
@@ -3480,7 +3121,7 @@
         "item_ids",
         "config_hash_by_command"
       ],
-      "description": "v3.8: The machine's record of what a contract bound at its declaration\r\nround. Stamped by the runtime when the declaring round COMMITS (policy is\r\nnot part of the Vault, so the command configuration in force at\r\ndeclaration could not otherwise be recovered). It is machine-recomputed,\r\nnever agent-supplied, and adds no second truth."
+      "description": "v3.8: The machine's record of what a contract bound at its declaration\nround. Stamped by the runtime when the declaring round COMMITS (policy is\nnot part of the Vault, so the command configuration in force at\ndeclaration could not otherwise be recovered). It is machine-recomputed,\nnever agent-supplied, and adds no second truth."
     },
     "ContractItemStatus": {
       "type": "string",
@@ -3860,7 +3501,7 @@
         "interRoundDrift",
         "omitted"
       ],
-      "description": "v4.0.3: a compact, capped projection of one round's machine evidence.\r\n\r\nIt deliberately carries no stdout/stderr, no file fingerprints and no full\r\ncommand output: full observations stay in the committed transaction and are\r\nread through `explain`/`replay`. Array caps are code constants (never\r\npolicy); `omitted` records how many entries the cap hid, while `status` is\r\ncomputed from the COMPLETE data before any cap is applied."
+      "description": "v4.0.3: a compact, capped projection of one round's machine evidence.\n\nIt deliberately carries no stdout/stderr, no file fingerprints and no full\ncommand output: full observations stay in the committed transaction and are\nread through `explain`/`replay`. Array caps are code constants (never\npolicy); `omitted` records how many entries the cap hid, while `status` is\ncomputed from the COMPLETE data before any cap is applied."
     },
     "InterRoundDrift": {
       "anyOf": [
@@ -4131,7 +3772,7 @@
         "status",
         "files"
       ],
-      "description": "v3.8: Common machine-observation fields. Observations are the factual\r\nrecord of what the machine saw; they are persisted with the round and are\r\nthe only input that can create a `verified` fact."
+      "description": "v3.8: Common machine-observation fields. Observations are the factual\nrecord of what the machine saw; they are persisted with the round and are\nthe only input that can create a `verified` fact."
     },
     "GitObservationData": {
       "type": "object",
@@ -4315,7 +3956,7 @@
         "scope",
         "version"
       ],
-      "description": "v3.9.9: the normalized identity of the evidence range a progress fact\r\ncovers. `domain/object/scope` is a logical identity, not a file path:\r\nmatching is exact — no wildcards, no normalization, no subset inference —\r\nand `version` must be equal because a different version means the\r\nprovider's fingerprint semantics changed."
+      "description": "v3.9.9: the normalized identity of the evidence range a progress fact\ncovers. `domain/object/scope` is a logical identity, not a file path:\nmatching is exact — no wildcards, no normalization, no subset inference —\nand `version` must be equal because a different version means the\nprovider's fingerprint semantics changed."
     },
     "CustomObservation": {
       "allOf": [
@@ -4433,7 +4074,7 @@
         "observationConfigured",
         "verificationConfigured"
       ],
-      "description": "v3.8: Static, policy-derived verification capability. A pure function of\r\npolicy — no probing, no filesystem, no provider registry — so it can be\r\nhashed into stateHash and reproduced by replay/audit from committed facts.\r\nProvider REGISTRATION is code state and is deliberately excluded; it is\r\nreported as an unhashed readiness diagnostic instead."
+      "description": "v3.8: Static, policy-derived verification capability. A pure function of\npolicy — no probing, no filesystem, no provider registry — so it can be\nhashed into stateHash and reproduced by replay/audit from committed facts.\nProvider REGISTRATION is code state and is deliberately excluded; it is\nreported as an unhashed readiness diagnostic instead."
     },
     "ObservedCapability": {
       "type": "object",
@@ -4483,7 +4124,7 @@
         "providers",
         "commands"
       ],
-      "description": "v3.8: Live observation capability. Rendered only — never hashed, never\r\npersisted independently of the observations it is derived from."
+      "description": "v3.8: Live observation capability. Rendered only — never hashed, never\npersisted independently of the observations it is derived from."
     },
     "EvidenceCapability": {
       "type": "object",
@@ -4573,7 +4214,7 @@
         "verificationConfigured",
         "warnings"
       ],
-      "description": "v3.8: The single capability fact a prepared round returns — the union of\r\nthe two halves, split so that only the POLICY half is hashable.\r\n\r\n`ConfiguredCapability` is a pure function of policy and feeds\r\n`stateHash`/`promptHash`; `ObservedCapability` carries live statuses and is\r\nrendered only. `provider.available` is provider-REGISTRY state (code, not\r\npolicy) and therefore never enters the hash either — it is reported here and\r\nby `doctor`. Every surface that speaks about capability (MCP start / next /\r\nstatus, the warning list) calls this one function, so they cannot drift\r\napart — and none of them carries a second copy of the fact."
+      "description": "v3.8: The single capability fact a prepared round returns — the union of\nthe two halves, split so that only the POLICY half is hashable.\n\n`ConfiguredCapability` is a pure function of policy and feeds\n`stateHash`/`promptHash`; `ObservedCapability` carries live statuses and is\nrendered only. `provider.available` is provider-REGISTRY state (code, not\npolicy) and therefore never enters the hash either — it is reported here and\nby `doctor`. Every surface that speaks about capability (MCP start / next /\nstatus, the warning list) calls this one function, so they cannot drift\napart — and none of them carries a second copy of the fact."
     },
     "ToolErrorCode": {
       "type": "string",

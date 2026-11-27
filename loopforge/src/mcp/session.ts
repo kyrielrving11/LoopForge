@@ -24,7 +24,6 @@ import { makeGateDecision, makeLoopObjective } from "../protocol.js";
 import type { GateActionDescriptor } from "../protocol.js";
 import type {
   LoopTerminalSink,
-  SubmissionGuidance,
   SubmissionHandle,
   SubmissionReceipt,
 } from "../protocol.js";
@@ -824,22 +823,7 @@ export class SessionManager implements SessionRegistry {
       agentSuccessClaim: false,
       agentOutcome: null,
       warnings: [...startCriteria.warnings, ...(prepared.warnings ?? [])],
-      submission_guidance: this.lifecycle.guidanceFor(session, {}, context),
     };
-  }
-
-  /** v3.9.1: current-fact submission guidance for the session's held round.
-   *  Read-only projection; null when the session is unknown. */
-  getSubmissionGuidance(
-    sessionId: string,
-    context?: HistoryContext,
-  ): SubmissionGuidance | null {
-    const session = this.sessions.get(sessionId);
-    if (!session) return null;
-    const history = context?.history ??
-      loadCommittedHistory(this.loopStore, session.loopId);
-    if (!history.governance.valid || history.governance.terminal) return null;
-    return this.lifecycle.guidanceFor(session, {}, context);
   }
 
   /** v4.0.0: the current held handle, derived on demand. A read-only

@@ -150,9 +150,6 @@ describe("v4.0.3 — RetryContext survives resume", () => {
         ...checkpoint, transactionId: held.transactionId,
       });
       assert.match(resumed.prompt, /REJECTED/);
-      assert.ok(resumed.submission_guidance?.findings.some(
-        (finding) => finding.check === "success_with_remaining_criteria",
-      ));
       assert.equal(store.listEntries(loopId).filter(
         (entry) => entry.task_type === "feedback",
       ).length, 0, "recovery must not commit the rejected attempt");
@@ -217,10 +214,10 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     assert.equal(resumed!.contextMode, "same_round_retry");
     const resumedSession = restarted.getByLoopId("retry-continuity")!;
     assert.equal(resumedSession.roundSnapshot?.retryContext?.attempt, 2);
-    const guidance = restarted.getSubmissionGuidance(resumedSession.sessionId);
-    assert.ok(guidance?.findings.some(
-      (finding) => finding.check === "success_with_remaining_criteria"),
-      "the retry's own findings are the guidance basis",
+    assert.ok(
+      resumedSession.roundSnapshot?.retryContext?.verificationFlags.some(
+        (finding) => finding.check === "success_with_remaining_criteria"),
+      "the retry's own findings survive the restart",
     );
 
     const accepted = await advanceWithHeld(

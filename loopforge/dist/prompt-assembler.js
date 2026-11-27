@@ -668,7 +668,7 @@ export function assemblePromptArtifact(input) {
             "edit or reconstruct it. A rejection returns a new handle; an invalid " +
             "payload keeps the same one.",
         "3. Submit one `evaluation` using the template below; field details are " +
-            "in `submission_guidance`.",
+            "in the `loopforge_next` tool schema.",
         `   ${LOST_HANDLE_ROUTING}`,
         "",
         evaluation,

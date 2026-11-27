@@ -1,9 +1,8 @@
-/** v3.9.1: the field guide and submission_guidance projection. */
+/** v3.9.1: the field guide and the prompt's evaluation block. */
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   allFieldGuidePaths,
-  deriveSubmissionGuidance,
   fieldExample,
   fieldGuide,
   fieldGuideDescription,
@@ -16,7 +15,6 @@ import {
   unknownTopLevelFields,
 } from "../submission-guidance.js";
 import type {
-  GuidanceFacts,
   SelfEvalPromptContext,
 } from "../submission-guidance.js";
 import { TOOL_SCHEMAS } from "../mcp/tools.js";
@@ -183,125 +181,6 @@ describe("v3.9.1 — submitted-field manifest", () => {
   });
 });
 
-describe("v3.9.1 — submission_guidance", () => {
-  it("renders no submittable sg-/rci- reference when no contract or sub-goal exists", () => {
-    withVerifyCommand();
-    const guidance = deriveSubmissionGuidance(sessionView(), { rounds: [] });
-    assert.equal(guidance.active_contract, null);
-    assert.deepEqual(guidance.subgoals, []);
-    for (const field of guidance.fields) {
-      const serialized = JSON.stringify(field.example);
-      assert.ok(!/rci-[a-f0-9]{8}/.test(serialized),
-        `no fabricated rci id in ${field.path}`);
-      assert.ok(!/sg-[a-f0-9]{8}/.test(serialized),
-        `no fabricated sg id in ${field.path}`);
-    }
-    assert.ok(guidance.fields.some((field) => field.path === "round_contract"),
-      "a first contract declaration is offered when a command exists");
-  });
-
-  it("v4.0.6: projects the contract requirement from the shared rule", () => {
-    withVerifyCommand();
-    const first = deriveSubmissionGuidance(sessionView(), { rounds: [] });
-    assert.deepEqual(first.contract_requirement, {
-      required_on_continue: true,
-      successor_required_if_closed: false,
-      reason: "no_active_contract",
-      active_contract_id: null,
-    });
-
-    const view = decodeCommittedRound(committedFeedbackRound(1, {
-      loopId: "guidance-loop",
-      contract: CONTRACT,
-    }));
-    assert.ok(view, "committed round decodes");
-    const active = deriveSubmissionGuidance(sessionView(), { rounds: [view!] });
-    assert.equal(active.contract_requirement.required_on_continue, false);
-    assert.equal(active.contract_requirement.successor_required_if_closed, true);
-    assert.equal(active.contract_requirement.reason, "active_contract_continues");
-    assert.equal(
-      active.contract_requirement.active_contract_id,
-      active.active_contract?.id,
-    );
-
-    const blockedRound = decodeCommittedRound(committedFeedbackRound(2, {
-      loopId: "guidance-loop",
-      outcome: "blocked",
-      blocker: "waiting for operator input",
-      shouldContinue: false,
-      action: "stop",
-    }));
-    assert.ok(blockedRound, "blocked round decodes");
-    // A committed blocked round closes the old contract. The next-round
-    // projection therefore has no active contract; the same shared rule still
-    // requires a proposal when the next round can exist.
-    const afterClosed = deriveSubmissionGuidance(
-      sessionView({ currentRound: 3 }),
-      { rounds: [view!, blockedRound!] },
-    );
-    assert.equal(afterClosed.contract_requirement.required_on_continue, true);
-    assert.equal(afterClosed.contract_requirement.reason, "no_active_contract");
-    assert.equal(afterClosed.contract_requirement.active_contract_id, null);
-    assert.equal(afterClosed.active_contract, null);
-
-    const final = deriveSubmissionGuidance(
-      sessionView({ currentRound: 20, maxRounds: 20 }),
-      { rounds: [] },
-    );
-    assert.deepEqual(final.contract_requirement, {
-      required_on_continue: false,
-      successor_required_if_closed: false,
-      reason: "no_successor_round",
-      active_contract_id: null,
-    });
-
-    resetPolicy();
-    const noCapability = deriveSubmissionGuidance(sessionView(), { rounds: [] });
-    assert.deepEqual(noCapability.contract_requirement, {
-      required_on_continue: false,
-      successor_required_if_closed: false,
-      reason: "no_contract_capability",
-      active_contract_id: null,
-    });
-  });
-
-  it("renders real active-contract item ids and real sub-goal ids", () => {
-    withVerifyCommand();
-    const subGoalText = "a real sub-goal";
-    const entry = committedFeedbackRound(1, {
-      loopId: "guidance-loop",
-      contract: CONTRACT,
-      files: ["src/a.ts"],
-      emergedSubtasks: [subGoalText],
-    });
-    const view = decodeCommittedRound(entry);
-    assert.ok(view, "committed round decodes");
-    const itemIds = deriveContractItemIds(CONTRACT.items);
-    const subGoalId = deriveEmergedItems("guidance-loop", 1, [subGoalText])[0]!.id;
-    const guidance = deriveSubmissionGuidance(sessionView(), {
-      rounds: [view!],
-    });
-    assert.equal(guidance.active_contract?.id.startsWith("rc-"), true);
-    assert.deepEqual(guidance.active_contract?.items.map((item) => item.id), itemIds);
-    assert.deepEqual(guidance.subgoals.map((item) => item.id), [subGoalId]);
-    const claim = guidance.fields.find(
-      (field) => field.path === "execution_report.claims",
-    );
-    assert.ok(claim?.example, "claim example exists");
-    assert.ok(JSON.stringify(claim!.example).includes(itemIds[0]),
-      "claim example cites the real item id");
-    const update = guidance.fields.find((field) => field.path === "subgoal_updates");
-    assert.ok(JSON.stringify(update?.example).includes(subGoalId));
-  });
-
-  it("is deterministic for the same facts", () => {
-    withVerifyCommand();
-    const a = deriveSubmissionGuidance(sessionView(), { rounds: [] });
-    const b = deriveSubmissionGuidance(sessionView(), { rounds: [] });
-    assert.equal(JSON.stringify(a), JSON.stringify(b));
-  });
-});
-
 describe("3.9.3 — MCP requests carry current-round context only", () => {
   it("buildLoopRequest carries current-round context only", () => {
     const request = buildLoopRequest(sessionView());
@@ -360,7 +239,10 @@ describe("v3.9.2 — compact trigger guidance", () => {
   };
   const doneSubGoal: SubGoal = { ...activeSubGoal, status: "done" };
 
-  const facts = (overrides: Partial<GuidanceFacts> = {}): GuidanceFacts => ({
+  const facts = (
+    overrides: Partial<SelfEvalPromptContext> = {},
+  ): SelfEvalPromptContext => ({
+    round: 1,
     activeContract: null,
     itemStatuses: null,
     subGoals: [],
@@ -437,7 +319,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     );
   });
 
-  it("renders the minimal block with real claim ids and a guidance pointer", () => {
+  it("renders the minimal block with real claim ids and a tool-schema pointer", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       activeContract: null,
@@ -454,7 +336,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.doesNotMatch(block, /All tests pass/,
       "the prompt does not repeat the criterion list");
     assert.match(block, /objective_refinement/);
-    assert.match(block, /submission_guidance/);
+    assert.match(block, /`loopforge_next` tool schema/);
   });
 
   it("keeps the optional field interface discoverable at every density", () => {
@@ -516,11 +398,9 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.match(block, /only when the event happened/i);
   });
 
-  it("keeps the file observation scope visible in live guidance and the field description", () => {
-    const guidance = deriveSubmissionGuidance(sessionView(), { rounds: [] });
-    const files = guidance.fields.find((entry) => entry.path === "execution_report.files_changed");
-    assert.ok(files);
-    for (const text of [files.when, fieldGuideDescription(files.path)]) {
+  it("keeps the file observation scope visible in the field description", () => {
+    const guide = fieldGuide("execution_report.files_changed")!;
+    for (const text of [guide.when, fieldGuideDescription(guide.path)]) {
       assert.match(text, /net content\/type change from round start/i);
       assert.match(text, /including deletions/i);
       assert.match(text, /commit alone adds nothing/i);
@@ -528,19 +408,29 @@ describe("v3.9.2 — compact trigger guidance", () => {
     }
   });
 
-  it("gives live guidance and the prompt the same legal redirect object with the active id", () => {
-    withVerifyCommand();
-    const view = decodeCommittedRound(committedFeedbackRound(1, {
-      loopId: "guidance-loop",
-      contract: CONTRACT,
-    }));
-    assert.ok(view);
-    const guidance = deriveSubmissionGuidance(sessionView(), { rounds: [view] });
-    const example = guidance.fields.find((entry) => entry.path === "round_contract")
-      ?.example as Record<string, unknown>;
+  it("gives the prompt a legal redirect object with the active id", () => {
+    const activeContract = {
+      id: "rc-12345678",
+      declared_at_round: 1,
+      work_item: "Slice A",
+      scope: [],
+      items: [{
+        id: "rci-12345678",
+        description: "works",
+        criterion_refs: [],
+        verify_with: ["verify"],
+      }],
+      config_hash_by_command: {},
+    } as NonNullable<SelfEvalPromptContext["activeContract"]>;
+    const example = fieldExample("round_contract", {
+      activeContract,
+      activeSubGoals: [],
+      commands: ["verify"],
+      contractVerificationAvailable: true,
+    }) as Record<string, unknown>;
     assert.ok(example);
     const modifier = example.supersedes as { contract_id: string; reason?: string };
-    assert.equal(modifier.contract_id, guidance.active_contract?.id);
+    assert.equal(modifier.contract_id, activeContract.id);
     assert.equal(typeof modifier.reason, "string");
     assert.deepEqual(validateContractShape({
       outcome: "partial",
@@ -548,20 +438,20 @@ describe("v3.9.2 — compact trigger guidance", () => {
       round_contract: example,
     }, {
       observed: true,
-      activeContractId: guidance.active_contract!.id,
-      activeItemIdentities: new Set(CONTRACT.items.map(canonicalContractItemText)),
-      activeItemIds: new Set(guidance.active_contract!.items.map((item) => item.id)),
+      activeContractId: activeContract.id,
+      activeItemIdentities: new Set(activeContract.items.map(canonicalContractItemText)),
+      activeItemIds: new Set(activeContract.items.map((item) => item.id)),
       knownCriterionIds: new Set(),
-      isConfiguredCommand: (name) => guidance.contract_commands.includes(name),
+      isConfiguredCommand: (name) => name === "verify",
     }), [], "the advertised redirect example passes the real strict boundary");
     const block = renderSelfEvalBlock({
       round: 2,
-      activeContract: { ...activeContract, id: guidance.active_contract!.id },
+      activeContract,
       commands: ["verify"],
       contractVerificationAvailable: true,
       subGoals: [],
     });
-    const json = block.match(/`round_contract\.supersedes`: `([^`]+)`/);
+    const json = block.match(/`round_contract.supersedes`: `([^`]+)`/);
     assert.ok(json, "the prompt must show a JSON object, not just an id");
     assert.deepEqual(JSON.parse(json[1]), modifier);
     assert.match(block, /reason optional/);
@@ -672,25 +562,5 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.match(block, /cr-00000000/);
     assert.doesNotMatch(block, /cr-00000003/);
     assert.doesNotMatch(block, /Criterion 3/);
-  });
-
-  it("derives criteria from the operator objective and committed claims", () => {
-    const text = "All tests pass";
-    const id = deriveCriterionId(text);
-    const entry = committedFeedbackRound(1, {
-      loopId: "guidance-criteria",
-      remaining: [text],
-    });
-    const view = decodeCommittedRound(entry);
-    assert.ok(view, "committed round decodes");
-    const guidance = deriveSubmissionGuidance(
-      { loopId: "guidance-criteria", currentRound: 2 },
-      { rounds: [view!], objective: { success_criteria: [text] } },
-    );
-    assert.deepEqual(guidance.criteria, [{ id, text, status: "remaining" }]);
-    const field = guidance.fields.find(
-      (entry) => entry.path === "execution_report.claims");
-    assert.ok(field);
-    assert.deepEqual(field?.example, [{ id, outcome: "met" }]);
   });
 });

@@ -1,18 +1,14 @@
-/** The evaluation field guide and the submission-guidance projection.
+/** The evaluation field guide.
  *
  * This module is the ONE source for what an evaluation field means, when it
  * applies, what a legal example looks like, and where a submitted value goes.
- * The MCP tool schema, the round prompt's evaluation block, and
- * `submission_guidance` all read it; none of them owns a second copy.
+ * The MCP tool schema and the round prompt's evaluation block read it; none of
+ * them owns a second copy.
  *
  * It is an interface description, not state: it performs no I/O, persists
  * nothing, and makes no business decision. The runtime's submission boundary
  * remains the only validator.
  */
-import { deriveConfiguredCapability, getPolicy, } from "./policy.js";
-import { deriveRoundFacts, NO_IN_FLIGHT_ROUND } from "./round-facts.js";
-import { deriveCriterionStatuses } from "./criterion-status.js";
-import { deriveSubGoals } from "./subgoal-state.js";
 import { deriveContractRequirement } from "./contract-requirement.js";
 /** Field order used by the prompt, guidance and receipts. Core fields first,
  *  then the execution report, then contract/sub-goal state, then the
@@ -452,6 +448,9 @@ export function fieldExample(path, ctx) {
         default: return null;
     }
 }
+// ═══════════════════════════════════════════════════════════════════════════
+// Applicability
+// ═══════════════════════════════════════════════════════════════════════════
 /** Semantic applicability — the ONE rule, deliberately independent of prompt
  *  level. Core fields and the two baseline execution-report fields are always
  *  applicable; the rest depend on facts the runtime can actually observe.
@@ -478,7 +477,7 @@ export function isFieldApplicable(path, facts) {
             // redirect for the current facts.
             return facts.contractVerificationAvailable && facts.commands.length > 0;
         case "gate_ids":
-            return facts.gateEnabled;
+            return facts.gateEnabled === true;
         case "no_change_reason":
             return facts.commands.length === 0;
         default:
@@ -582,28 +581,20 @@ function renderSubGoalGuidance(ctx) {
 /** Render each optional event's existing `when` once beside its path. Full
  *  examples and effects stay in guidance; no second trigger text is maintained. */
 function renderOptionalTriggers(ctx) {
-    const facts = {
-        activeContract: ctx.activeContract,
-        itemStatuses: ctx.itemStatuses,
-        subGoals: ctx.subGoals,
-        commands: ctx.commands,
-        contractVerificationAvailable: ctx.contractVerificationAvailable,
-        gateEnabled: ctx.gateEnabled === true,
-        criteria: ctx.criteria ?? [],
-    };
-    const paths = promptedFieldPaths(facts)
+    const paths = promptedFieldPaths(ctx)
         .filter((path) => path !== "execution_report.claims");
     if (paths.length === 0)
         return [];
     return [
         "Optional event fields — only when the event happened; examples/effects " +
-            "are in `submission_guidance`:",
+            "are in the `loopforge_next` tool schema:",
         ...paths.map((path) => `- ${GUIDE_BY_PATH.get(path).when} → \`${path}\``),
     ];
 }
 /** Render the minimal evaluation block appended to every prompt. The full
- *  field interface (when/example/effect) stays in `submission_guidance`; this
- *  block is self-sufficient for the core fields and the execution report. */
+ *  field interface (when/example/effect) stays in the `loopforge_next` tool
+ *  schema; this block is self-sufficient for the core fields and the
+ *  execution report. */
 export function renderSelfEvalBlock(ctx) {
     const base = {
         outcome: "partial",
@@ -640,137 +631,8 @@ export function renderSelfEvalBlock(ctx) {
     lines.push(...renderOptionalTriggers(ctx));
     lines.push(...renderContractGuidance(ctx));
     lines.push(...renderSubGoalGuidance(ctx));
-    lines.push("Never invent an id; use only ids rendered here or in `submission_guidance`.");
+    lines.push("Never invent an id; use only ids rendered here or in the tool schema.");
     return lines.join("\n");
-}
-function activeSubGoals(subGoals) {
-    return subGoals.filter((item) => item.status !== "done" && item.status !== "canceled");
-}
-/** Derive `submission_guidance` from current facts. Pure: no I/O, no writes,
- *  no persistence. The same inputs produce the same object. */
-export function deriveSubmissionGuidance(session, options) {
-    const policy = getPolicy();
-    const commandsPolicy = policy.evidence?.commands ?? [];
-    const capability = deriveConfiguredCapability(policy);
-    const commandNames = capability.commands
-        .filter((command) => command.enabled)
-        .map((command) => command.commandId);
-    // Never invent a prompt level. If no held artifact is observable, the
-    // level is unknown; the prompt itself is derived from current facts.
-    const level = session.roundSnapshot?.promptArtifact?.level ?? null;
-    const subGoals = deriveSubGoals({
-        loopId: session.loopId,
-        currentRound: session.currentRound,
-        rounds: options.rounds,
-    });
-    const facts = deriveRoundFacts({
-        rounds: options.rounds,
-        currentRound: session.currentRound,
-        inFlight: NO_IN_FLIGHT_ROUND,
-        commands: commandsPolicy,
-    });
-    const activeContract = facts.activeContract;
-    const itemStatuses = facts.itemStatuses;
-    const criteria = options.objective
-        ? deriveCriterionStatuses({
-            rounds: options.rounds,
-            currentRound: session.currentRound,
-            objective: options.objective,
-            criterionFacts: facts.criterionFacts,
-        })
-        : [];
-    const guidanceFacts = {
-        activeContract,
-        itemStatuses,
-        subGoals,
-        commands: commandNames,
-        contractVerificationAvailable: capability.verificationConfigured,
-        gateEnabled: policy.gate?.enabled === true,
-        criteria,
-    };
-    const exampleCtx = {
-        activeContract,
-        activeSubGoals: activeSubGoals(subGoals),
-        commands: commandNames,
-        contractVerificationAvailable: capability.verificationConfigured,
-        criteria,
-    };
-    const artifact = session.roundSnapshot?.promptArtifact;
-    return {
-        contract_requirement: (() => {
-            const requirement = deriveContractRequirement({
-                shouldContinue: true,
-                blocked: false,
-                proposalPresent: false,
-                activeContract,
-                closure: itemStatuses.closure,
-                contractCapability: capability.verificationConfigured,
-                successorRoundAvailable: session.maxRounds === undefined || session.currentRound < session.maxRounds,
-            });
-            return {
-                required_on_continue: requirement.required,
-                successor_required_if_closed: activeContract !== null && capability.verificationConfigured &&
-                    session.currentRound < (session.maxRounds ?? Number.POSITIVE_INFINITY),
-                reason: requirement.reason === "active_contract_closed" ||
-                    requirement.reason === "active_contract_continues" ||
-                    requirement.reason === "no_contract_capability" ||
-                    requirement.reason === "no_successor_round"
-                    ? requirement.reason
-                    : "no_active_contract",
-                active_contract_id: activeContract?.id ?? null,
-            };
-        })(),
-        active_contract: activeContract
-            ? {
-                id: activeContract.id,
-                ...(activeContract.work_item ? { work_item: activeContract.work_item } : {}),
-                scope: [...activeContract.scope],
-                declared_at_round: activeContract.declared_at_round,
-                items: activeContract.items.map((item) => ({
-                    id: item.id,
-                    description: item.description,
-                    status: statusOfItem(item.id, itemStatuses),
-                    verify_with: [...item.verify_with],
-                })),
-            }
-            : null,
-        contract_commands: commandNames,
-        contract_verification_available: capability.verificationConfigured,
-        subgoals: activeSubGoals(subGoals).map((item) => ({
-            id: item.id,
-            description: item.description,
-            status: item.status,
-        })),
-        criteria: criteria.map((criterion) => ({
-            id: criterion.id,
-            text: criterion.text,
-            status: criterion.status,
-        })),
-        recovery: options.recovery ?? null,
-        prompt: {
-            level,
-            dropped_sections: [...(artifact?.droppedSections ?? [])],
-            protected_overflow: artifact?.protectedOverflow === true,
-        },
-        fields: FIELD_ORDER
-            .filter((path) => isFieldApplicable(path, guidanceFacts))
-            .map((path) => {
-            const guide = GUIDE_BY_PATH.get(path);
-            return {
-                path,
-                when: guide.when,
-                example: fieldExample(path, exampleCtx),
-                effect: guide.downstream,
-            };
-        }),
-        findings: (options.verificationFlags ?? []).map((flag) => ({
-            field: flag.field,
-            check: flag.check,
-            severity: flag.severity,
-            detail: flag.detail,
-            ...(flag.ref ? { ref: flag.ref } : {}),
-        })),
-    };
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // Submitted-field manifest (used by diagnostics/receipts)

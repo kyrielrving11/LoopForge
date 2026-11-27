@@ -10,7 +10,7 @@
  * session ownership, queues, and leases remain in SessionManager.
  */
 import { LoopForgeEngine } from "../engine.js";
-import type { CheckpointRef, EvidencePosture, LoopCompileRequest, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionGuidance, SubmissionHandle, SubmissionReceipt, VerificationFlag, LoopTerminalSink, StopReason } from "../protocol.js";
+import type { CheckpointRef, EvidencePosture, LoopCompileRequest, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
 import { type HistoryContext } from "../history-context.js";
@@ -240,9 +240,6 @@ export interface AdvanceResult {
         code: "projection_incomplete";
         details: Record<string, unknown>;
     };
-    /** v3.9.1: current-fact submission guidance for the held/prepared round.
-     *  Derived, never persisted; omitted on terminal results with no prompt. */
-    submission_guidance?: SubmissionGuidance;
     /** v3.9.1: what this submission actually did. Returned by loopforge_next
      *  only; rebuilt from the transaction on a lost-response replay. */
     submission_receipt?: SubmissionReceipt;
@@ -303,26 +300,6 @@ export declare class RoundLifecycle {
     /** Read-only governance gate for resume/unpause. An unsupported document or
      *  a self-contradictory event log must never be resumed silently. */
     private governanceGuard;
-    /** v3.9.1: the submission-guidance projection for a session's held round.
-     *  One history read and one compile window, no writes.
-     *  Findings from a rejected/retried attempt are supplied by the caller. */
-    guidanceFor(session: McpSession, extras?: {
-        verificationFlags?: ReadonlyArray<VerificationFlag>;
-        recovery?: {
-            pending: boolean;
-            redo_round: number;
-            checkpoint_id: string;
-            restore_verified: boolean;
-            reason?: string;
-        } | null;
-    },
-    /** v4.1.0: the request's history snapshot; one read per request. */
-    context?: HistoryContext): SubmissionGuidance;
-    /** The operator criteria the held prompt's reference space was built from.
-     *  The held acceptance wins; committed objective lineage is the fallback for
-     *  a session whose snapshot predates the acceptance field. Null when neither
-     *  is observable — callers fail open. */
-    private objectiveCriteriaFor;
     /** v3.9.1: the before facts of the round being submitted, from the SAME
      *  history window the compile uses. Works on a replay too: rounds below the
      *  logical round exclude the round itself. */
@@ -383,10 +360,6 @@ export declare class RoundLifecycle {
     private transactionFacts;
     /** v4.0.0: the transport handle for the current held snapshot, or absent. */
     private heldHandle;
-    /** v3.9.7: guidance facts for a redo whose restore is already verified.
-     *  They are derived from the still-pending committed directive, so a
-     *  restart returns the same surface as the original recovery response. */
-    private pendingRecoveryGuidance;
     /** v4.0.0: return the exact stored prompt plus the CURRENT handle. This is
      *  the ONE path that re-delivers a prompt without compiling. It fails closed
      *  unless the full held predicate holds (phase, round, attempt, rendered
@@ -395,7 +368,7 @@ export declare class RoundLifecycle {
      *  SessionManager can use it on its pre-queue stale-handle path. */
     heldPromptResult(session: McpSession, warning?: string,
     /** v4.1.0: when absent (the pre-queue stale-handle path), the redelivery
-     *  carries the prompt/handle only — no history read, no receipt/guidance. */
+     *  carries the prompt/handle only — no history read, no receipt. */
     context?: HistoryContext): AdvanceResult | null;
     /** Reconcile the crash window where feedback committed but session_state
      *  still points at the old prompt. Returns null when no commit is pending.

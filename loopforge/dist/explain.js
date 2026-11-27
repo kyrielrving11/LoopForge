@@ -239,7 +239,7 @@ export function renderExplain(result) {
     for (const round of result.rounds) {
         lines.push("", `Round ${round.round} (${round.roundId}, attempt ${round.attempt})`);
         if (round.context) {
-            lines.push(`  context: ${formatContextBoundaryLabel(round.context.mode, round.context.reason, { recoveryBoundary: round.restore_verified })}`);
+            lines.push(`  context: ${formatContextBoundaryLabel(round.context.mode, round.context.reason, { recoveryBoundary: round.restore_verified, attempt: round.attempt })}`);
             // v4.0.5: host input projected from the committed artifact. Bounded for
             // display; the full text stays in the artifact.
             if (round.context.userInstruction) {

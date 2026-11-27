@@ -19,7 +19,7 @@ import { deriveCriterionId, deriveFindingId, deriveItemId, normalizeText, } from
 import { verificationActionFor } from "./verification-actions.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { formatContextBoundaryLabel, renderInvocationLostCheck, renderRoundGuidance, } from "./round-guidance.js";
+import { formatContextBoundaryLabel, renderInvocationLostCheck, renderInvocationSpan, renderRoundGuidance, } from "./round-guidance.js";
 import { assertPromptCoverage, derivePromptCoverage, } from "./prompt-coverage.js";
 export const DEFAULT_PROMPT_BUDGETS = {
     // v4.1.1: aligned with the policy default. Density is decided by the context
@@ -522,10 +522,9 @@ export function assemblePromptArtifact(input) {
             `${invocationStartRound} is not legal for round ${input.state.round} ` +
             `under ${contextMode}`);
     }
-    const invocationDuration = input.state.round - invocationStartRound + 1;
     const recoveryBoundary = (input.state.recoveryBrief?.length ?? 0) > 0 ||
         (input.recoveryBrief?.length ?? 0) > 0;
-    const contextLabel = formatContextBoundaryLabel(contextMode, contextReason, { recoveryBoundary });
+    const contextLabel = formatContextBoundaryLabel(contextMode, contextReason, { recoveryBoundary, attempt });
     const stateFilePath = input.state.stateFilePath;
     // The header owns the ONE state-file pointer. It is a derived view, never a
     // second ledger; the hash-mismatch route stays beside the path so no other
@@ -566,8 +565,7 @@ export function assemblePromptArtifact(input) {
         `## LoopForge Round ${input.state.round}`,
         `State: ${stateHash.slice(0, 12)} | Level: ${input.level.toUpperCase()} | ` +
             `Attempt: ${attempt} | Context: ${contextLabel} | Guidance: ${GUIDANCE_ID}`,
-        `Invocation: started round ${invocationStartRound}; ` +
-            `${invocationDuration} round(s) so far`,
+        `Invocation: ${renderInvocationSpan(input.state.round, invocationStartRound)}`,
         // v4.1.1: an in-context prompt carries its own loss check; a fresh
         // invocation has no earlier prompt to expect.
         ...(contextMode === "fresh_invocation"

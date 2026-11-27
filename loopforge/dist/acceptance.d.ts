@@ -11,7 +11,7 @@
  *  A criterion without a binding stays an Agent claim; no binding silently
  *  becomes machine evidence.
  */
-import type { AcceptanceStatus, CriterionVerificationBinding, MachineObservation } from "./protocol.js";
+import type { AcceptanceStatus, ConfiguredCapability, CriterionVerificationBinding, MachineObservation } from "./protocol.js";
 import type { EntrypointDrift, ObservationDelta } from "./evidence-provider.js";
 import type { LoopPolicy } from "./policy.js";
 import type { CommittedRoundView } from "./committed-round.js";
@@ -43,6 +43,22 @@ export declare function validateCriterionBindings(raw: unknown, successCriteria:
  *  policy edit changes the live hash, which the evaluator reports as
  *  `insufficient` instead of silently evaluating a different command. */
 export declare function freezeBoundCommandHashes(bindings: ReadonlyArray<CriterionVerificationBinding>, policy?: LoopPolicy): Record<string, string>;
+/** How a bound command no longer runs as it was frozen at loop start. */
+export type BoundCommandDriftKind = "removed" | "disabled" | "reconfigured";
+export interface BoundCommandDrift {
+    commandId: string;
+    kind: BoundCommandDriftKind;
+}
+/** The ONE advisory derivation of binding drift: every bound command the
+ *  current policy removed, disabled, or reconfigured since its hash was frozen
+ *  at loop start. `enabled` is not part of the configuration hash, so
+ *  disabling is its own kind rather than invisible. The state file, compile
+ *  warnings and `doctor` render this; it is never a gate — the evaluator
+ *  labels the affected criteria from each round's own observations. Ordered
+ *  by first appearance in the bindings. */
+export declare function boundCommandDrift(bindings: ReadonlyArray<CriterionVerificationBinding> | undefined, frozenHashes: Readonly<Record<string, string>> | undefined, capability: Pick<ConfiguredCapability, "commands">): BoundCommandDrift[];
+/** The one sentence every advisory surface renders for a drifted command. */
+export declare function formatBoundCommandDrift(drift: BoundCommandDrift): string;
 export interface CriterionAcceptance {
     /** The criterion's cr- id. */
     id: string;
@@ -60,7 +76,8 @@ export interface AcceptanceEvaluation {
 }
 export interface AcceptanceInput {
     bindings: ReadonlyArray<CriterionVerificationBinding>;
-    /** The start-time frozen hashes; absent means "no hash to compare". */
+    /** The start-time frozen hashes. A bound command without one cannot be
+     *  shown to run the declared configuration, so it is `insufficient`. */
     boundCommandHashes?: Record<string, string>;
     afterEvidence: ReadonlyArray<MachineObservation>;
     deltas: ReadonlyArray<ObservationDelta>;
@@ -72,8 +89,8 @@ export interface AcceptanceInput {
  *  Deterministic labels, no gate:
  *  - `contradicted`: a bound command failed, or its entrypoint changed during
  *    the round;
- *  - `insufficient`: no observation, a reconfigured command, an
- *    indeterminate status, or an unobservable Git boundary;
+ *  - `insufficient`: no observation, a reconfigured command (or one with no
+ *    frozen hash), an indeterminate status, or an unobservable Git boundary;
  *  - `verified`: every bound command passed under an observable boundary
  *    (`not_applicable` Git still verifies; only `unknown` withholds it).
  *

@@ -45,6 +45,7 @@ import { promptContextPairIssue } from "./context-boundary.js";
 import {
   formatContextBoundaryLabel,
   renderInvocationLostCheck,
+  renderInvocationSpan,
   renderRoundGuidance,
 } from "./round-guidance.js";
 import {
@@ -680,14 +681,13 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
       `under ${contextMode}`,
     );
   }
-  const invocationDuration = input.state.round - invocationStartRound + 1;
   const recoveryBoundary =
     (input.state.recoveryBrief?.length ?? 0) > 0 ||
     (input.recoveryBrief?.length ?? 0) > 0;
   const contextLabel = formatContextBoundaryLabel(
     contextMode,
     contextReason,
-    { recoveryBoundary },
+    { recoveryBoundary, attempt },
   );
   const stateFilePath = input.state.stateFilePath;
   // The header owns the ONE state-file pointer. It is a derived view, never a
@@ -730,8 +730,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     `## LoopForge Round ${input.state.round}`,
     `State: ${stateHash.slice(0, 12)} | Level: ${input.level.toUpperCase()} | ` +
       `Attempt: ${attempt} | Context: ${contextLabel} | Guidance: ${GUIDANCE_ID}`,
-    `Invocation: started round ${invocationStartRound}; ` +
-      `${invocationDuration} round(s) so far`,
+    `Invocation: ${renderInvocationSpan(input.state.round, invocationStartRound)}`,
     // v4.1.1: an in-context prompt carries its own loss check; a fresh
     // invocation has no earlier prompt to expect.
     ...(contextMode === "fresh_invocation"

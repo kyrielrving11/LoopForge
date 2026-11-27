@@ -17,15 +17,21 @@ export declare const ROUND_BOUNDARY_PRINCIPLE: string;
 export declare const ROUND_BOUNDARY_SIZING = "Keep coupled work together; split when unsafe to verify.";
 export declare const ROUND_BOUNDARY_SUBMISSION: string;
 export declare const ROUND_BOUNDARY_NON_BOUNDARIES: string;
-/** The ONE routing sentence for a lost invocation. The prompt footer, the
- *  short retry guidance and the server instructions read it. LoopForge — not
- *  the Agent — recompiles the same round/attempt (or the next round whose
- *  invocation disappeared) in clean context. */
+/** The ONE routing instruction for a lost invocation. The L1/L0 self check
+ *  (`renderInvocationLostCheck`) and the server-density continuity rules
+ *  (`CONTEXT_CONTINUITY_RULES`) both append it after their own lead-in, so the
+ *  route cannot drift between the prompt and the server instructions.
+ *  LoopForge — not the Agent — recompiles the same round/attempt in clean
+ *  context. */
 export declare const ROUND_BOUNDARY_INVOCATION_LOST: string;
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss
  *  (D11); this prompt is the only place it can notice. */
 export declare function renderInvocationLostCheck(invocationStartRound: number): string;
+/** The ONE rendering of the invocation-duration fact (D5). The prompt header
+ *  and the state file both call it, so the two surfaces cannot count the same
+ *  invocation differently. */
+export declare function renderInvocationSpan(round: number, invocationStartRound: number): string;
 /** v4.0.7: the ONE host invocation contract. It separates the cleared model
  *  conversation from the warm host runtime and states what LoopForge does not
  *  manage. It is rendered at server density only; the per-round prompt footer
@@ -52,8 +58,11 @@ export declare function renderRoundGuidance(density: GuidanceDensity, contextMod
  *
  *  `recoveryBoundary` means a committed rollback directive governs this
  *  compile. A repeated rejection can escalate a retried redo; the label must
- *  keep the recovery-lesson fact instead of dropping it. */
+ *  keep the recovery-lesson fact instead of dropping it. `attempt` tells an
+ *  invocation recovery of a held retry (attempt > 1, retry lessons exist)
+ *  from the recovery of a lost same_invocation prompt (attempt 1, none). */
 export declare function formatContextBoundaryLabel(mode: PromptContextMode, reason: PromptContextReason, options?: {
     recoveryBoundary?: boolean;
+    attempt?: number;
 }): string;
 //# sourceMappingURL=round-guidance.d.ts.map

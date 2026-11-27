@@ -129,6 +129,28 @@ describe("v4.0.6 — objective_refinement", () => {
     assert.deepEqual(objective?.success_criteria, []);
   });
 
+  it("a refined objective still carries the Operator bindings and frozen hashes", () => {
+    // The refinement rewrites only the objective TEXT; the committed
+    // acceptance's bindings and start-time hashes are the same fact on every
+    // projection, never dropped by the history-only path.
+    const loopId = "refine-bindings";
+    const bindings = [{ criterion: "tests pass", verify_with: ["verify"] }];
+    const entries = [
+      committedFeedbackRound(1, {
+        loopId,
+        task: "Test task",
+        criteria: ["tests pass"],
+        criterionBindings: bindings,
+        boundCommandHashes: { verify: "frozen-hash" },
+        objectiveRefinement: "Refined objective",
+      }),
+    ];
+    const objective = latestObjective(loopId, { results: entries });
+    assert.equal(objective?.objective, "Refined objective");
+    assert.deepEqual(objective?.criterion_bindings, bindings);
+    assert.deepEqual(objective?.bound_command_hashes, { verify: "frozen-hash" });
+  });
+
   it("current_user_instruction never changes the working objective", async () => {
     const loopId = "refine-instruction";
     const started = await mgr.create({ task: "Instruction task", loopId });

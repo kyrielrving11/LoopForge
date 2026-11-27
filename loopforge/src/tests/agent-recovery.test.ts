@@ -520,6 +520,15 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       });
       assert.ok(redo.prompt, "the valid recovery returns a redo prompt");
       assert.match(String(redo.prompt), /- \[lesson\] the flaky test needs a clean HOME/);
+      // The committed directive view (`loopforge_status.last_submission`)
+      // reports the patch's real memory change, measured against the
+      // recovery base — not a no-op against a base that already contains it.
+      assert.deepEqual(mgr.getLastSubmissionReceiptByLoopId(loopId)?.effects.memory, {
+        upserted: 1,
+        removed: 0,
+        entries_after: 1,
+        chars_after: "the flaky test needs a clean HOME".length,
+      });
       const directive = readOnlyRollbacks(readEntries())[0]!;
       assert.deepEqual(directive.recovery?.memory_patch?.upsert, [
         { id: "lesson", text: "the flaky test needs a clean HOME" },

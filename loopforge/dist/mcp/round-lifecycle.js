@@ -28,7 +28,7 @@ import { boundaryResolverFor, boundaryStoreFor, checkRoundSequence, } from "../l
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
-import { deriveLoopMemory, loopMemoryEffect } from "../loop-memory.js";
+import { deriveLoopMemory, loopMemoryEffect, recoveryMemoryEffect, } from "../loop-memory.js";
 import { heldPromptSnapshot, makeSubmissionHandle, } from "./submission-handle.js";
 import { logEvent } from "../observability.js";
 import { policyMetrics } from "../policy-metrics.js";
@@ -59,8 +59,9 @@ function parseFingerprintMap(value) {
     return out;
 }
 /** Parse the session's operator-acceptance cursor leniently. A corrupt copy
- *  degrades to the committed root transaction; it never invents criteria. */
-function parseOperatorAcceptance(value) {
+ *  degrades to the committed root transaction; it never invents criteria.
+ *  Exported for `doctor`, which resolves a loop's acceptance the same way. */
+export function parseOperatorAcceptance(value) {
     if (!isRecord(value))
         return undefined;
     if (typeof value.task !== "string" ||
@@ -355,11 +356,14 @@ export class RoundLifecycle {
                     item.recovery.target.redo_round === base.snapshot.round &&
                     item.recovery.transaction_id === base.snapshot.branchId)?.recovery ?? null);
         // v4.1.1: the memory effect is the committed patch's real change against
-        // the entry set it was validated with. Non-committing dispositions have
-        // no effect.
+        // the entry set it was validated with. A recovery commits its directive's
+        // patch against the recovery base; non-committing dispositions have no
+        // effect.
         const memoryEffect = committed
             ? loopMemoryEffect(deriveLoopMemory(history, base.snapshot.round), base.selfEval.memory_patch)
-            : null;
+            : opts.disposition === "recovery" && base.pr.recovery
+                ? recoveryMemoryEffect(history, base.pr.recovery)
+                : null;
         return deriveSubmissionReceipt({
             snapshot: base.snapshot,
             selfEval: base.selfEval,

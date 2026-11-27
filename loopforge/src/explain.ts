@@ -453,7 +453,7 @@ export function renderExplain(result: ExplainResult): string {
         `  context: ${formatContextBoundaryLabel(
           round.context.mode,
           round.context.reason,
-          { recoveryBoundary: round.restore_verified },
+          { recoveryBoundary: round.restore_verified, attempt: round.attempt },
         )}`,
       );
       // v4.0.5: host input projected from the committed artifact. Bounded for

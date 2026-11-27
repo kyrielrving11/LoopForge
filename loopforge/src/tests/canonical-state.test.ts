@@ -172,6 +172,27 @@ describe("createCanonicalLoopState", () => {
   });
 
 
+  it("states the invocation span exactly as the prompt header does", () => {
+    const state = createCanonicalLoopState(request(), response(), "test.md");
+    // A recovered invocation starts at its own round: one round so far, not
+    // the round number.
+    const md = renderCanonicalStateMarkdown({
+      ...state,
+      round: 4,
+      context: {
+        round: 4,
+        attempt: 1,
+        mode: "fresh_invocation",
+        reason: "invocation_recovery",
+        invocationStartRound: 4,
+      },
+    });
+    assert.ok(md.includes("- started round 4; 1 round(s) so far"));
+    assert.ok(!md.includes("4 round(s) so far"));
+    assert.ok(!md.includes("retry lessons carried"),
+      "an attempt-1 invocation recovery has no retry lessons");
+  });
+
   it("renders the working objective under Governance and no round instruction", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md");
     const md = renderCanonicalStateMarkdown(state);

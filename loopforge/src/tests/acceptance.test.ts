@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 
 import {
   MAX_CRITERION_BINDINGS,
+  boundCommandDrift,
   evaluateAcceptance,
   freezeBoundCommandHashes,
   validateCriterionBindings,
@@ -119,6 +120,8 @@ function evaluate(overrides: Partial<Parameters<typeof evaluateAcceptance>[0]> =
   const observation = commandObservation("verify", "passed");
   return evaluateAcceptance({
     bindings: BINDINGS,
+    // What loop start freezes: the hash of the configuration that runs.
+    boundCommandHashes: { verify: "live-hash" },
     afterEvidence: [observation],
     deltas: [commandDelta(observation)],
     ...overrides,
@@ -239,6 +242,14 @@ describe("v4.1.1 — evaluateAcceptance", () => {
     assert.match(result.criteria[0]?.reasons[0] ?? "", /reconfigured after loop start/);
   });
 
+  it("is insufficient when no hash was frozen for a bound command — never a skipped check", () => {
+    for (const boundCommandHashes of [undefined, {}]) {
+      const result = evaluate({ boundCommandHashes });
+      assert.equal(result.criteria[0]?.status, "insufficient");
+      assert.match(result.criteria[0]?.reasons[0] ?? "", /no configuration hash frozen/);
+    }
+  });
+
   it("is insufficient when the Git boundary is unobservable", () => {
     const observation = commandObservation("verify", "passed");
     const result = evaluate({
@@ -259,6 +270,7 @@ describe("v4.1.1 — evaluateAcceptance", () => {
     const failed = commandObservation("verify-b", "failed");
     const result = evaluate({
       bindings: [{ criterion: "tests pass", verify_with: ["verify-a", "verify-b"] }],
+      boundCommandHashes: { "verify-a": "live-hash", "verify-b": "live-hash" },
       afterEvidence: [failed],
       deltas: [commandDelta(failed)],
     });
@@ -269,5 +281,42 @@ describe("v4.1.1 — evaluateAcceptance", () => {
     const result = evaluate();
     assert.equal(result.criteria.length, 1,
       "the Operator binding alone decides what is evaluated");
+  });
+});
+
+describe("v4.1.1 — boundCommandDrift", () => {
+  const capability = {
+    commands: [
+      { commandId: "same", enabled: true, phase: "after" as const, required: false, configHash: "h1" },
+      { commandId: "off", enabled: false, phase: "after" as const, required: false, configHash: "h2" },
+      { commandId: "changed", enabled: true, phase: "both" as const, required: true, configHash: "h3-new" },
+    ],
+  };
+
+  it("names each removed, disabled and reconfigured bound command once, in binding order", () => {
+    // `enabled` is not part of the configuration hash, so a disabled command
+    // must be its own kind or it would be invisible.
+    const drift = boundCommandDrift(
+      [
+        { criterion: "a", verify_with: ["gone", "same", "off"] },
+        { criterion: "b", verify_with: ["changed", "off"] },
+      ],
+      { gone: "h0", same: "h1", off: "h2", changed: "h3" },
+      capability,
+    );
+    assert.deepEqual(drift, [
+      { commandId: "gone", kind: "removed" },
+      { commandId: "off", kind: "disabled" },
+      { commandId: "changed", kind: "reconfigured" },
+    ]);
+  });
+
+  it("is empty without bindings or when every bound command runs as frozen", () => {
+    assert.deepEqual(boundCommandDrift(undefined, undefined, capability), []);
+    assert.deepEqual(boundCommandDrift(
+      [{ criterion: "a", verify_with: ["same"] }],
+      { same: "h1" },
+      capability,
+    ), []);
   });
 });

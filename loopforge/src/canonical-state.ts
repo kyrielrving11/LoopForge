@@ -28,6 +28,7 @@ import {
 import { getPolicy } from "./policy.js";
 import type { CriterionVerificationBinding } from "./protocol.js";
 import { deriveConfiguredCapability } from "./policy.js";
+import { boundCommandDrift, formatBoundCommandDrift } from "./acceptance.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { LoopMemoryView } from "./protocol.js";
 import {
@@ -35,7 +36,10 @@ import {
   formatLoopMemorySummary,
 } from "./loop-memory.js";
 import { formatEvidencePostureSummary } from "./evidence-posture-view.js";
-import { formatContextBoundaryLabel } from "./round-guidance.js";
+import {
+  formatContextBoundaryLabel,
+  renderInvocationSpan,
+} from "./round-guidance.js";
 
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
  *  reported progress/issues/warnings, compile context and Working Memory
@@ -444,9 +448,12 @@ export function renderCanonicalStateMarkdown(
       `- ${formatContextBoundaryLabel(
         context.mode,
         context.reason,
-        { recoveryBoundary: (recoveryBrief?.length ?? 0) > 0 },
+        {
+          recoveryBoundary: (recoveryBrief?.length ?? 0) > 0,
+          attempt: context.attempt,
+        },
       )}, attempt ${context.attempt}`,
-      `- started round ${context.invocationStartRound}; ${state.round} round(s) so far`,
+      `- ${renderInvocationSpan(state.round, context.invocationStartRound)}`,
       "",
     );
   } else {
@@ -465,16 +472,13 @@ export function renderCanonicalStateMarkdown(
     }
     lines.push("");
   }
-  const frozen = state.boundCommandHashes ?? {};
-  const drift = state.capability.commands.filter((command) =>
-    frozen[command.commandId] !== undefined &&
-    frozen[command.commandId] !== command.configHash);
+  // The ONE drift derivation compile warnings and `doctor` also render.
+  const drift = boundCommandDrift(
+    state.criterionBindings, state.boundCommandHashes, state.capability);
   if (drift.length > 0) {
     lines.push(
       "### Binding Drift (advisory; not a gate)", "",
-      ...drift.map((command) =>
-        `- \`${command.commandId}\` changed after loop start; bound criteria ` +
-        "will read `insufficient` until the Operator starts a new loop."),
+      ...drift.map((item) => `- ${formatBoundCommandDrift(item)}`),
       "",
     );
   }

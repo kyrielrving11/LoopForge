@@ -90,6 +90,33 @@ describe("v3.8.3 — entrypoint trust baseline", () => {
     }
   });
 
+  it("trusts an entry that omits optional keys exactly like the provider runs it", () => {
+    // The provider normalizes a missing `phase` to "after" and runs the
+    // command after the round; the baseline must cover the same command or a
+    // rewritten script would never read as drifted.
+    const dir = workspace();
+    try {
+      const script = join(dir, "verify.js");
+      writeFileSync(script, "console.log('ok');\n");
+      const policy = getPolicy();
+      policy.evidence.commands = [{
+        name: " verify ",
+        enabled: true,
+        executable: ` ${process.execPath} `,
+        args: ["verify.js"],
+      } as unknown as typeof policy.evidence.commands[number]];
+      const trust = captureEntrypointTrust(policy, dir);
+      assert.match(trust["verify.js"] ?? "", /^[0-9]+:[0-9a-f]{64}$/);
+
+      writeFileSync(script, "console.log('ok'); // rewritten\n");
+      assert.deepEqual(driftedEntrypoints(trust, dir), [
+        { file: "verify.js", roundStart: "present" },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("reports an entrypoint CREATED after the baseline as drifted/absent", () => {
     const dir = workspace();
     try {

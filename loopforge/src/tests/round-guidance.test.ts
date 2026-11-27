@@ -14,8 +14,11 @@ import {
   ROUND_BOUNDARY_NON_BOUNDARIES,
   ROUND_BOUNDARY_PRINCIPLE,
   ROUND_BOUNDARY_SIZING,
+  ROUND_BOUNDARY_INVOCATION_LOST,
   ROUND_BOUNDARY_SUBMISSION,
   formatContextBoundaryLabel,
+  renderInvocationLostCheck,
+  renderInvocationSpan,
   renderRoundGuidance,
 } from "../round-guidance.js";
 import { promptContextPairIssue } from "../context-boundary.js";
@@ -136,9 +139,15 @@ describe("v4.0.4 — runtime round guidance", () => {
       formatContextBoundaryLabel("fresh_invocation", "rejection_escalation", {
         recoveryBoundary: true,
       }),
-      formatContextBoundaryLabel("fresh_invocation", "invocation_recovery"),
+      formatContextBoundaryLabel("fresh_invocation", "invocation_recovery", {
+        attempt: 1,
+      }),
+      formatContextBoundaryLabel("fresh_invocation", "invocation_recovery", {
+        attempt: 2,
+      }),
       formatContextBoundaryLabel("fresh_invocation", "invocation_recovery", {
         recoveryBoundary: true,
+        attempt: 2,
       }),
       formatContextBoundaryLabel("same_invocation", "agent_continuation"),
       formatContextBoundaryLabel("same_round_retry", "enforcement_retry"),
@@ -149,6 +158,8 @@ describe("v4.0.4 — runtime round guidance", () => {
       "clean context after restore (fresh_invocation; recovery_redo; lessons carried)",
       "clean context repair (fresh_invocation; rejection_escalation; same logical round; rejected posture is attempt-time only)",
       "clean context repair + recovery retry (fresh_invocation; rejection_escalation; recovery lessons carried)",
+      // A lost same_invocation prompt (attempt 1) has no retry lessons.
+      "clean context — invocation recovery (fresh_invocation; invocation_recovery; same logical round; Loop Memory and governance carried)",
       "clean context repair + invocation recovery (fresh_invocation; invocation_recovery; same logical round; retry lessons carried)",
       "clean context repair + invocation recovery + recovery retry (fresh_invocation; invocation_recovery; same logical round; retry and recovery lessons carried)",
       "in-context continuation (same_invocation; agent_continuation)",
@@ -156,7 +167,24 @@ describe("v4.0.4 — runtime round guidance", () => {
     ]);
     for (const label of labels) {
       assert.ok(!label.includes("fresh_round"));
+      assert.ok(!label.includes("next round"), `stale next_round label: ${label}`);
     }
+  });
+
+  it("routes a lost invocation through ONE sentence in the prompt check and the server rules", () => {
+    const check = renderInvocationLostCheck(3);
+    assert.ok(check.includes("prompt for round 3"));
+    assert.ok(check.endsWith(ROUND_BOUNDARY_INVOCATION_LOST),
+      "the L1/L0 self check ends with the shared routing sentence");
+    assert.ok(CONTEXT_CONTINUITY_RULES.includes(ROUND_BOUNDARY_INVOCATION_LOST),
+      "the server continuity rules reuse the same routing sentence");
+    assert.ok(ROUND_BOUNDARY_INVOCATION_LOST.includes(
+      "loopforge_resume(loopId, invocationLost: true)"));
+  });
+
+  it("renders the invocation span from one function for prompt and state file", () => {
+    assert.equal(renderInvocationSpan(4, 4), "started round 4; 1 round(s) so far");
+    assert.equal(renderInvocationSpan(5, 3), "started round 3; 3 round(s) so far");
   });
 });
 

@@ -197,7 +197,13 @@ export function validateLoopMemoryPatch(raw, base, options) {
         }
         known.delete(id);
     }
+    // The limits judge the entry set the patch PRODUCES, so removals count
+    // before upserts: freeing room and filling it in one patch must be legal at
+    // the ceiling. Upsert and remove ids are disjoint (structural check), so the
+    // order matches `applyOperation`.
     const entries = new Map(base.entries.map((entry) => [entry.id, entry.text]));
+    for (const id of patch.remove ?? [])
+        entries.delete(id);
     for (const entry of patch.upsert ?? []) {
         entries.set(entry.id, entry.text);
     }
@@ -360,5 +366,19 @@ export function loopMemoryEffect(before, patch) {
         entries_after: entries.length,
         chars_after: entries.reduce((sum, entry) => sum + entry.text.length, 0),
     };
+}
+/** The memory effect of a rollback directive's patch, measured against the
+ *  entry set that patch was validated with: the fold at the directive's
+ *  `redo_round` over the rounds and ONLY the directives that precede it on the
+ *  chain. The directive itself (and anything after it) is excluded, or its
+ *  own upserts would read as no-ops. Before the directive is committed it is
+ *  simply absent from the chain, so the live recover path and every committed
+ *  read surface share this one baseline. */
+export function recoveryMemoryEffect(history, directive) {
+    const index = history.directives.findIndex((item) => item.recovery?.transaction_id === directive.transaction_id);
+    const prior = index === -1
+        ? history.directives
+        : history.directives.slice(0, index);
+    return loopMemoryEffect(deriveLoopMemory({ rounds: history.rounds, directives: prior }, directive.target.redo_round), directive.memory_patch);
 }
 //# sourceMappingURL=loop-memory.js.map

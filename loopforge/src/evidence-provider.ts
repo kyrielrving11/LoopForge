@@ -744,15 +744,19 @@ export function captureEntrypointTrust(
   platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   const trust: Record<string, string> = {};
-  for (const command of policy.evidence.commands ?? []) {
-    if (command.enabled !== true) continue;
+  const commands = Array.isArray(policy.evidence?.commands) ? policy.evidence.commands : [];
+  for (const raw of commands) {
+    // The ONE normalization the provider runs with: an entry that omits
+    // `phase` still runs after the round, so it must have a baseline too.
+    const command = normalizeCommandConfig(raw);
+    if (!command.enabled) continue;
     if (command.phase !== "after" && command.phase !== "both") continue;
     if (!command.executable) continue;
     const cwd = command.cwd ? resolve(workspace, command.cwd) : workspace;
     const launchPrefix = resolvedLaunchPrefix(
       command.executable, cwd, workspace, platform);
     for (const candidate of entrypointCandidates(
-      command.executable, command.args ?? [], launchPrefix)) {
+      command.executable, command.args, launchPrefix)) {
       try {
         const actual = containInWorkspace(workspace, resolve(cwd, candidate));
         const rel = relative(realpathSync(workspace), actual).split(sep).join("/");

@@ -172,6 +172,46 @@ export function freezeBoundCommandHashes(bindings, policy = getPolicy()) {
     }
     return hashes;
 }
+/** The ONE advisory derivation of binding drift: every bound command the
+ *  current policy removed, disabled, or reconfigured since its hash was frozen
+ *  at loop start. `enabled` is not part of the configuration hash, so
+ *  disabling is its own kind rather than invisible. The state file, compile
+ *  warnings and `doctor` render this; it is never a gate — the evaluator
+ *  labels the affected criteria from each round's own observations. Ordered
+ *  by first appearance in the bindings. */
+export function boundCommandDrift(bindings, frozenHashes, capability) {
+    const commands = new Map(capability.commands.map((command) => [command.commandId, command]));
+    const drift = [];
+    const seen = new Set();
+    for (const binding of bindings ?? []) {
+        for (const commandId of binding.verify_with) {
+            if (seen.has(commandId))
+                continue;
+            seen.add(commandId);
+            const command = commands.get(commandId);
+            const frozen = frozenHashes?.[commandId];
+            const kind = !command
+                ? "removed"
+                : !command.enabled
+                    ? "disabled"
+                    : frozen !== undefined && frozen !== command.configHash
+                        ? "reconfigured"
+                        : null;
+            if (kind)
+                drift.push({ commandId, kind });
+        }
+    }
+    return drift;
+}
+/** The one sentence every advisory surface renders for a drifted command. */
+export function formatBoundCommandDrift(drift) {
+    const change = drift.kind === "removed"
+        ? "was removed from the policy"
+        : drift.kind === "disabled" ? "was disabled" : "was reconfigured";
+    return `bound command \`${drift.commandId}\` ${change} after loop start; ` +
+        "criteria bound to it read `insufficient` until the frozen configuration " +
+        "is restored or the Operator starts a new loop";
+}
 function driftedSet(value) {
     if (!value)
         return new Set();
@@ -184,8 +224,8 @@ function driftedSet(value) {
  *  Deterministic labels, no gate:
  *  - `contradicted`: a bound command failed, or its entrypoint changed during
  *    the round;
- *  - `insufficient`: no observation, a reconfigured command, an
- *    indeterminate status, or an unobservable Git boundary;
+ *  - `insufficient`: no observation, a reconfigured command (or one with no
+ *    frozen hash), an indeterminate status, or an unobservable Git boundary;
  *  - `verified`: every bound command passed under an observable boundary
  *    (`not_applicable` Git still verifies; only `unknown` withholds it).
  *
@@ -207,8 +247,18 @@ export function evaluateAcceptance(input) {
                 reasons.push(`command "${commandId}" produced no after-phase observation`);
                 continue;
             }
+            // The start-time freeze is what makes an observation evidence for the
+            // binding the Operator declared. A missing frozen hash cannot prove the
+            // configuration is unchanged, so it withholds `verified` like a
+            // reconfiguration does — never a skipped comparison.
             const declared = input.boundCommandHashes?.[commandId];
-            if (declared && observation.data.configHash !== declared) {
+            if (!declared) {
+                statuses.push("insufficient");
+                reasons.push(`command "${commandId}" has no configuration hash frozen at loop ` +
+                    "start to compare against");
+                continue;
+            }
+            if (observation.data.configHash !== declared) {
                 statuses.push("insufficient");
                 reasons.push(`command "${commandId}" was reconfigured after loop start — the ` +
                     "binding no longer names the same configuration");

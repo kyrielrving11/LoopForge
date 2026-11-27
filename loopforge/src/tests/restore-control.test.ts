@@ -204,6 +204,7 @@ describe("v4.1.0 — stop during a destructive restore", () => {
       const recovering = loop.mgr.recover(loop.handle, {
         target_checkpoint_id: loop.checkpointId,
         reason: "control failure test",
+        memory_patch: { upsert: [{ id: "lesson", text: "restore needs a healthy store" }] },
       });
       assert.ok(await waitForCritical(loop.mgr, loop.loopId),
         "the restore reached its destructive region");
@@ -222,6 +223,14 @@ describe("v4.1.0 — stop during a destructive restore", () => {
       loop.store.sabotage = false;
       const resumed = await loop.mgr.resume(loop.loopId);
       assert.ok(resumed?.prompt, "resume retries the restore and prepares the redo");
+      // The resumed directive's receipt measures its patch against the
+      // recovery base: a real upsert, never `null` or a no-op.
+      assert.deepEqual(resumed?.submission_receipt?.effects.memory, {
+        upserted: 1,
+        removed: 0,
+        entries_after: 1,
+        chars_after: "restore needs a healthy store".length,
+      });
       assert.equal(loop.mgr.get(loop.sessionId)?.status, "running");
       assert.equal(readFileSync(join(workspace, "a.ts"), "utf8"),
         "export const a = 2;\n");

@@ -16,9 +16,11 @@ import {
   isLoopMemoryPatchStructure,
   loopMemoryEffect,
   loopMemoryView,
+  recoveryMemoryEffect,
   validateLoopMemoryPatch,
 } from "../loop-memory.js";
 import { buildCommittedHistory } from "../history.js";
+import { deriveCommittedSubmissionView } from "../submission-receipt.js";
 import { decodeCommittedRecord, type CommittedRoundView } from "../committed-round.js";
 import {
   committedBacktrackRound,
@@ -161,6 +163,38 @@ describe("Loop Memory — patch validation (D4)", () => {
     assert.ok(tooLarge.issues.some((issue) => issue.code === "total_too_large"));
   });
 
+  it("lets one patch free room and fill it at the entry and character ceilings", () => {
+    const atEntryCeiling = loopMemoryView(Array.from(
+      { length: LOOP_MEMORY_LIMITS.maxEntries },
+      (_, index) => ({ id: `e-${index}`, text: "x" }),
+    ));
+    assert.deepEqual(validateLoopMemoryPatch({
+      remove: ["e-0"],
+      upsert: [{ id: "fresh", text: "y" }],
+    }, atEntryCeiling, { allowRemove: true }).issues, []);
+    // Without the removal the same upsert still exceeds the ceiling.
+    assert.ok(validateLoopMemoryPatch({
+      upsert: [{ id: "fresh", text: "y" }],
+    }, atEntryCeiling, { allowRemove: true }).issues
+      .some((issue) => issue.code === "too_many_entries"));
+
+    const atCharCeiling = loopMemoryView(Array.from(
+      { length: LOOP_MEMORY_LIMITS.totalMaxChars / LOOP_MEMORY_LIMITS.entryMaxChars },
+      (_, index) => ({
+        id: `c-${index}`,
+        text: "x".repeat(LOOP_MEMORY_LIMITS.entryMaxChars),
+      }),
+    ));
+    assert.deepEqual(validateLoopMemoryPatch({
+      remove: ["c-0"],
+      upsert: [{ id: "fresh", text: "y".repeat(LOOP_MEMORY_LIMITS.entryMaxChars) }],
+    }, atCharCeiling, { allowRemove: true }).issues, []);
+    assert.ok(validateLoopMemoryPatch({
+      upsert: [{ id: "fresh", text: "y" }],
+    }, atCharCeiling, { allowRemove: true }).issues
+      .some((issue) => issue.code === "total_too_large"));
+  });
+
   it("structural checks are base-independent and reject unknown shapes", () => {
     assert.equal(isLoopMemoryPatchStructure({ upsert: [{ id: "a", text: "b" }] }), true);
     assert.equal(isLoopMemoryPatchStructure({ upsert: [{ id: "A", text: "b" }] }), false);
@@ -197,6 +231,31 @@ describe("Loop Memory — deterministic committed fold", () => {
       { id: "b", text: "B1" },
     ]);
     assert.deepEqual(deriveLoopMemory(history, 1).entries, []);
+  });
+
+  it("folds a committed swap made at the entry ceiling without failing closed", () => {
+    const full = Array.from(
+      { length: LOOP_MEMORY_LIMITS.maxEntries },
+      (_, index) => ({ id: `e-${index}`, text: "x" }),
+    );
+    const history = historyOf([
+      committedFeedbackRound(1, {
+        loopId: LOOP,
+        memoryPatch: { upsert: full.slice(0, 16) },
+      }),
+      committedFeedbackRound(2, {
+        loopId: LOOP,
+        memoryPatch: { upsert: full.slice(16) },
+      }),
+      committedFeedbackRound(3, {
+        loopId: LOOP,
+        memoryPatch: { remove: ["e-0"], upsert: [{ id: "fresh", text: "y" }] },
+      }),
+    ]);
+    const view = deriveLoopMemory(history, 4);
+    assert.equal(view.entries.length, LOOP_MEMORY_LIMITS.maxEntries);
+    assert.equal(view.entries.some((entry) => entry.id === "e-0"), false);
+    assert.deepEqual(view.entries.at(-1), { id: "fresh", text: "y" });
   });
 
   it("appends a re-added id at the end and removes ids", () => {
@@ -385,6 +444,28 @@ describe("Loop Memory — formatting and receipt effect", () => {
         remove: ["b"],
       }),
       { upserted: 2, removed: 1, entries_after: 2, chars_after: 3 },
+    );
+  });
+
+  it("measures a directive patch against its own recovery base", () => {
+    const history = historyOf([
+      committedFeedbackRound(1, {
+        loopId: LOOP,
+        memoryPatch: { upsert: [{ id: "plan", text: "P" }] },
+      }),
+      committedBacktrackRound(2, LOOP, 1, {
+        memoryPatch: { upsert: [{ id: "lesson", text: "L" }] },
+      }),
+    ]);
+    const directive = history.directives.at(-1)!;
+    const expected = { upserted: 1, removed: 0, entries_after: 2, chars_after: 2 };
+    assert.deepEqual(recoveryMemoryEffect(history, directive.recovery!), expected);
+    // The committed read surfaces (status, explain, audit) derive the same
+    // effect; the directive's own patch must not count as its baseline.
+    assert.deepEqual(
+      deriveCommittedSubmissionView(directive, history.rounds, history.directives)
+        .effects.memory,
+      expected,
     );
   });
 

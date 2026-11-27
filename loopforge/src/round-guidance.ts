@@ -33,24 +33,35 @@ export const ROUND_BOUNDARY_NON_BOUNDARIES =
   "Time, invocation/session/stage changes, redelivery, checkpoints, restores, " +
   "status, resume and unpause do not end rounds.";
 
-/** The ONE routing sentence for a lost invocation. The prompt footer, the
- *  short retry guidance and the server instructions read it. LoopForge — not
- *  the Agent — recompiles the same round/attempt (or the next round whose
- *  invocation disappeared) in clean context. */
+/** The ONE routing instruction for a lost invocation. The L1/L0 self check
+ *  (`renderInvocationLostCheck`) and the server-density continuity rules
+ *  (`CONTEXT_CONTINUITY_RULES`) both append it after their own lead-in, so the
+ *  route cannot drift between the prompt and the server instructions.
+ *  LoopForge — not the Agent — recompiles the same round/attempt in clean
+ *  context. */
 export const ROUND_BOUNDARY_INVOCATION_LOST =
-  "If the invocation that received the earlier prompt is gone, call " +
-  "loopforge_resume(loopId, invocationLost: true); LoopForge recompiles the " +
-  "same logical round and attempt in clean context. Never carry an " +
-  "in-context prompt into a new invocation.";
+  "call loopforge_resume(loopId, invocationLost: true): LoopForge recompiles " +
+  "the same logical round and attempt as a clean-context invocation_recovery " +
+  "prompt; never carry an in-context prompt into a new model conversation.";
 
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss
  *  (D11); this prompt is the only place it can notice. */
 export function renderInvocationLostCheck(invocationStartRound: number): string {
   return `This conversation should already contain the prompt for round ` +
-    `${invocationStartRound}. If it does not, the invocation is gone: call ` +
-    "loopforge_resume(loopId, invocationLost: true) instead of continuing " +
-    "from this prompt alone.";
+    `${invocationStartRound}. If it does not, the invocation is gone: ` +
+    ROUND_BOUNDARY_INVOCATION_LOST;
+}
+
+/** The ONE rendering of the invocation-duration fact (D5). The prompt header
+ *  and the state file both call it, so the two surfaces cannot count the same
+ *  invocation differently. */
+export function renderInvocationSpan(
+  round: number,
+  invocationStartRound: number,
+): string {
+  return `started round ${invocationStartRound}; ` +
+    `${round - invocationStartRound + 1} round(s) so far`;
 }
 
 /** v4.0.7: the ONE host invocation contract. It separates the cleared model
@@ -109,10 +120,9 @@ export const CONTEXT_CONTINUITY_RULES =
   "the next round start clean. Loop Memory and current governance carry over " +
   "either way; the transcript does not. Below the repeated same-check " +
   "rejection threshold, continue the original invocation and inject the " +
-  "rejection notice and findings. If that invocation is gone, call " +
-  "loopforge_resume(loopId, invocationLost: true): LoopForge recompiles the " +
-  "SAME round and attempt as a cold-context invocation_recovery prompt; " +
-  "never reuse the in-context prompt in a new model conversation. At the " +
+  "rejection notice and findings. If that invocation (or the conversation a " +
+  "same_invocation prompt continues) is gone, " +
+  ROUND_BOUNDARY_INVOCATION_LOST + " At the " +
   "rejection escalation threshold, start a clean model conversation with the " +
   "retry notice, findings, rejected-attempt posture and Loop Memory. That " +
   "posture describes the rejected attempt, not the current workspace; inspect " +
@@ -165,11 +175,13 @@ export function renderRoundGuidance(
  *
  *  `recoveryBoundary` means a committed rollback directive governs this
  *  compile. A repeated rejection can escalate a retried redo; the label must
- *  keep the recovery-lesson fact instead of dropping it. */
+ *  keep the recovery-lesson fact instead of dropping it. `attempt` tells an
+ *  invocation recovery of a held retry (attempt > 1, retry lessons exist)
+ *  from the recovery of a lost same_invocation prompt (attempt 1, none). */
 export function formatContextBoundaryLabel(
   mode: PromptContextMode,
   reason: PromptContextReason,
-  options: { recoveryBoundary?: boolean } = {},
+  options: { recoveryBoundary?: boolean; attempt?: number } = {},
 ): string {
   if (mode === "same_invocation") {
     return "in-context continuation (same_invocation; agent_continuation)";
@@ -190,6 +202,14 @@ export function formatContextBoundaryLabel(
           "logical round; rejected posture is attempt-time only)";
   }
   if (reason === "invocation_recovery") {
+    // A lost same_invocation prompt (attempt 1) has no rejected attempt, so
+    // there are no retry lessons to claim. Its base boundary is never a
+    // recovery redo (a redo is already clean context), so no recovery variant.
+    if ((options.attempt ?? 1) <= 1) {
+      return "clean context — invocation recovery (fresh_invocation; " +
+        "invocation_recovery; same logical round; Loop Memory and governance " +
+        "carried)";
+    }
     return options.recoveryBoundary
       ? "clean context repair + invocation recovery + recovery retry " +
           "(fresh_invocation; invocation_recovery; same logical round; " +
@@ -204,5 +224,7 @@ export function formatContextBoundaryLabel(
   if (reason === "first_round") {
     return "clean context — first round (fresh_invocation)";
   }
-  return "clean context — next round (fresh_invocation; workspace continues)";
+  // Unreachable for a legal tuple (promptContextPairIssue rejects the rest);
+  // name the raw pair rather than inventing a strategy.
+  return `clean context (${mode}; ${reason})`;
 }

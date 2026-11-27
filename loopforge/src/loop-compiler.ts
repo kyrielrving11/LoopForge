@@ -42,7 +42,11 @@ import {
   deriveProgressWindow,
 } from "./progress.js";
 import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./criterion-status.js";
-import { criterionMachineFacts } from "./acceptance.js";
+import {
+  boundCommandDrift,
+  criterionMachineFacts,
+  formatBoundCommandDrift,
+} from "./acceptance.js";
 import type { AcceptanceStatus } from "./protocol.js";
 import { recoveryBriefLines } from "./enforcement-gate.js";
 import {
@@ -175,10 +179,28 @@ export function latestObjective(
       objective = refinement;
     }
   }
+  return objectiveFromAcceptance(acceptance, objective, loopId);
+}
+
+/** The ONE projection of the immutable Operator acceptance onto a working
+ *  objective. Criteria, hard constraints, criterion bindings and the frozen
+ *  command hashes always come from the acceptance; only the objective TEXT
+ *  may be a refinement. */
+function objectiveFromAcceptance(
+  acceptance: OperatorAcceptance,
+  objective: string,
+  loopId: string,
+): LoopObjective {
   return makeLoopObjective({
     objective,
     success_criteria: [...acceptance.success_criteria],
     hard_constraints: [...acceptance.hard_constraints],
+    ...(acceptance.criterion_bindings
+      ? { criterion_bindings: structuredClone(acceptance.criterion_bindings) }
+      : {}),
+    ...(acceptance.bound_command_hashes
+      ? { bound_command_hashes: { ...acceptance.bound_command_hashes } }
+      : {}),
     created_at_round: 1,
     loop_id: loopId,
   });
@@ -201,26 +223,11 @@ function evolveObjective(
   // (committed refinement or acceptance task); criteria/hard constraints come
   // from the immutable acceptance. The refinement never rewrites acceptance.
   const accepted = operatorAcceptance
-    ? makeLoopObjective({
-        objective: committed?.objective || operatorAcceptance.task,
-        success_criteria: [...operatorAcceptance.success_criteria],
-        hard_constraints: [...operatorAcceptance.hard_constraints],
-        ...(operatorAcceptance.criterion_bindings
-          ? {
-              criterion_bindings: structuredClone(
-                operatorAcceptance.criterion_bindings),
-            }
-          : {}),
-        ...(operatorAcceptance.bound_command_hashes
-          ? {
-              bound_command_hashes: {
-                ...operatorAcceptance.bound_command_hashes,
-              },
-            }
-          : {}),
-        created_at_round: 1,
-        loop_id: request.loop_id,
-      })
+    ? objectiveFromAcceptance(
+        operatorAcceptance,
+        committed?.objective || operatorAcceptance.task,
+        request.loop_id,
+      )
     : null;
   const current = accepted ??
     (allowRequestObjective ? request.loop_objective : null) ??
@@ -693,6 +700,10 @@ export function compileLoop(
   // v3.8.1: the ONE recurring-fact derivation, over the shared window. The
   // prompt renders its recent tail; the state file renders the recurring set.
   const recurringFlags = deriveRecurringFlags(windowRounds);
+  const policy = getPolicy();
+  // ONE capability derivation for this compile: the binding-drift warnings
+  // and the evaluation block's command list read the same value.
+  const configuredCapability = deriveConfiguredCapability(policy);
   const warnings = unique([
     request.round > 1 && previous.view !== null && request.loop_objective !== null
       ? "uncommitted_objective_ignored: a committed objective exists; the request objective is ignored"
@@ -704,6 +715,13 @@ export function compileLoop(
       ? `discovery_cap: ${constraints.discoveryDropped} discovered constraint(s) exceeded ` +
         `max_discovered_constraints_per_round and were not expanded`
       : "",
+    // Advisory machine fact, never a gate: the Operator changed a bound
+    // command's policy entry after loop start.
+    ...boundCommandDrift(
+      objective.criterion_bindings,
+      objective.bound_command_hashes,
+      configuredCapability,
+    ).map((drift) => `binding_drift: ${formatBoundCommandDrift(drift)}`),
   ]);
 
   // v3.8.1: the agent trust score and trend are deleted. The score was
@@ -736,7 +754,6 @@ export function compileLoop(
     recurring_flags: recurringFlags,
     warnings,
   });
-  const policy = getPolicy();
   // L7 (v3.7.x): the state-file path is empty when the file is disabled —
   // prompts must never point at (or collapse content behind) a file that
   // writeStateFile will not create. An empty path propagates into the
@@ -786,7 +803,6 @@ export function compileLoop(
         .map((entry) => entry.id),
     })),
   });
-  const configuredCapability = deriveConfiguredCapability(policy);
   const commandNames = configuredCapability.commands
     .filter((command) => command.enabled)
     .map((command) => command.commandId);

@@ -69,6 +69,8 @@ function boundAcceptance(): OperatorAcceptance {
       criterion: "add unit tests",
       verify_with: ["verify"],
     }],
+    // Frozen at start from the configuration `commandSnap` observes.
+    bound_command_hashes: { verify: "0".repeat(64) },
   };
 }
 

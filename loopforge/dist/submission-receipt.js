@@ -11,7 +11,7 @@
  *   - verification: what the machine observed/verified.
  * A saved report is never a verified fact.
  */
-import { deriveLoopMemory, loopMemoryEffect, } from "./loop-memory.js";
+import { deriveLoopMemory, loopMemoryEffect, recoveryMemoryEffect, } from "./loop-memory.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, rootBranchId, } from "./round-transaction.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
@@ -323,9 +323,14 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         nextArtifact: next?.promptArtifact ?? null,
         evidenceDeltas: view.observationDelta,
         recoveryDirective,
-        memoryEffect: loopMemoryEffect(deriveLoopMemory({ rounds: beforeRounds, directives: rollbacks }, view.round), view.kind === "rollback"
-            ? view.recovery?.memory_patch
-            : view.evaluation?.memory_patch),
+        // A directive's patch is measured against its own recovery base (the fold
+        // at its redo round, before it existed); an evaluation's patch against the
+        // fold below its round.
+        memoryEffect: view.kind === "rollback"
+            ? view.recovery
+                ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
+                : null
+            : loopMemoryEffect(deriveLoopMemory({ rounds: beforeRounds, directives: rollbacks }, view.round), view.evaluation?.memory_patch),
     });
 }
 //# sourceMappingURL=submission-receipt.js.map

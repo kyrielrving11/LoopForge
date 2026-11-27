@@ -57,6 +57,28 @@ describe("v4.0.4 — result facts stay separate", () => {
     assert.ok(!rendered.includes("Task completed"));
   });
 
+  it("states each stop trigger in Operator-binding terms, never the removed contract", () => {
+    // The facts restate the coordinator's mapping: success + every bound
+    // criterion verified (or none bound) → completed; partial, or success
+    // with an unverified binding → incomplete; failed → failed.
+    const reasons = {
+      completed: /outcome=success and every Operator-bound criterion was machine-verified \(or none was bound\)/,
+      incomplete: /outcome=partial, or with outcome=success while an Operator-bound criterion was not machine-verified/,
+      failed: /outcome=failed/,
+    } as const;
+    for (const [reason, expected] of Object.entries(reasons)) {
+      const rendered = text(facts({
+        loopforge: {
+          action: "stop",
+          loopStopReason: reason as keyof typeof reasons,
+          enforcementReason: null,
+        },
+      }));
+      assert.match(rendered, expected, reason);
+      assert.ok(!/contract|effective outcome/.test(rendered), reason);
+    }
+  });
+
   it("renders the declared outcome without a derived/declared split", () => {
     const rendered = text(facts({
       agent: {

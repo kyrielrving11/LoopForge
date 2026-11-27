@@ -17,7 +17,7 @@
  *  Over-limit patches are REJECTED, never truncated.
  */
 import type { CommittedRoundView } from "./committed-round.js";
-import type { LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView } from "./protocol.js";
+import type { LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, RecoveryDirective } from "./protocol.js";
 export declare const LOOP_MEMORY_LIMITS: {
     readonly idPattern: RegExp;
     readonly entryMaxChars: 1000;
@@ -99,4 +99,15 @@ export interface LoopMemoryEffect {
 /** The receipt's memory effect: what the committed patch actually changed
  *  relative to the entry set it was validated against. */
 export declare function loopMemoryEffect(before: LoopMemoryView, patch: LoopMemoryPatch | undefined): LoopMemoryEffect | null;
+/** The memory effect of a rollback directive's patch, measured against the
+ *  entry set that patch was validated with: the fold at the directive's
+ *  `redo_round` over the rounds and ONLY the directives that precede it on the
+ *  chain. The directive itself (and anything after it) is excluded, or its
+ *  own upserts would read as no-ops. Before the directive is committed it is
+ *  simply absent from the chain, so the live recover path and every committed
+ *  read surface share this one baseline. */
+export declare function recoveryMemoryEffect(history: {
+    rounds: ReadonlyArray<CommittedRoundView>;
+    directives: ReadonlyArray<CommittedRoundView>;
+}, directive: RecoveryDirective): LoopMemoryEffect | null;
 //# sourceMappingURL=loop-memory.d.ts.map

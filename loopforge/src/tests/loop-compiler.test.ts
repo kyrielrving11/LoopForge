@@ -16,7 +16,13 @@ import {
   makeLoopObjective,
   makeLoopRoundResult,
 } from "../protocol.js";
-import { getPolicy, resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
+import {
+  commandConfigHash,
+  getPolicy,
+  resetPolicy,
+  setPolicyForTest,
+  DEFAULT_POLICY,
+} from "../policy.js";
 import {
   committedFeedbackRound,
   committedBacktrackRound,
@@ -1225,5 +1231,75 @@ describe("v4.0.1 — operator acceptance integrity", () => {
       ),
       (error: unknown) => error instanceof OperatorAcceptanceConflictError,
     );
+  });
+});
+
+describe("v4.1.1 — binding drift is one advisory fact", () => {
+  beforeEach(() => resetPolicy());
+  afterEach(() => resetPolicy());
+
+  const command = (name: string, overrides: Record<string, unknown> = {}) => ({
+    name,
+    enabled: true,
+    executable: "node",
+    args: ["-e", "0"],
+    phase: "after" as const,
+    required: false,
+    timeout_ms: 5000,
+    max_output_chars: 2000,
+    success_exit_codes: [0],
+    ...overrides,
+  });
+
+  it("renders removed, disabled and reconfigured bound commands in the prompt and the state file", () => {
+    // Frozen at start from the original configurations; the Operator then
+    // disabled `off`, changed `changed` and deleted `gone`.
+    const frozen = {
+      same: commandConfigHash(command("same")),
+      off: commandConfigHash(command("off")),
+      changed: commandConfigHash(command("changed")),
+      gone: commandConfigHash(command("gone")),
+    };
+    setPolicyForTest({
+      ...DEFAULT_POLICY,
+      evidence: {
+        ...DEFAULT_POLICY.evidence,
+        commands: [
+          command("same"),
+          command("off", { enabled: false }),
+          command("changed", { args: ["-e", "1"] }),
+        ],
+      },
+    });
+    const response = compileLoop(
+      makeLoopCompileRequest({ loop_id: "binding-drift", round: 1, task: "Test task" }),
+      null,
+      {
+        operatorAcceptance: {
+          task: "Test task",
+          success_criteria: ["tests pass"],
+          hard_constraints: [],
+          criterion_bindings: [{
+            criterion: "tests pass",
+            verify_with: ["same", "off", "changed", "gone"],
+          }],
+          bound_command_hashes: frozen,
+        },
+      },
+    );
+    const drift = response.warnings.filter((warning) =>
+      warning.startsWith("binding_drift:"));
+    assert.equal(drift.length, 3);
+    assert.match(drift[0] ?? "", /`off` was disabled after loop start/);
+    assert.match(drift[1] ?? "", /`changed` was reconfigured after loop start/);
+    assert.match(drift[2] ?? "", /`gone` was removed from the policy after loop start/);
+    assert.ok(!drift.some((warning) => warning.includes("`same`")),
+      "a command that still runs as frozen is not drift");
+    assert.match(response.prompt, /Compile Warnings[\s\S]*`gone` was removed/);
+    const state = response.state_file_content ?? "";
+    assert.match(state, /### Binding Drift \(advisory; not a gate\)/);
+    for (const id of ["off", "changed", "gone"]) {
+      assert.ok(state.includes(`bound command \`${id}\``), id);
+    }
   });
 });

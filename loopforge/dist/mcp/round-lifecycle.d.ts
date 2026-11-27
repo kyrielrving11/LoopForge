@@ -17,6 +17,10 @@ import { type HistoryContext } from "../history-context.js";
 import type { LoopStore, VaultEntry } from "../loop-store.js";
 import type { SessionSaveOptions, SessionStateStore } from "../storage.js";
 import { type OperationHooks } from "../operation.js";
+/** Parse the session's operator-acceptance cursor leniently. A corrupt copy
+ *  degrades to the committed root transaction; it never invents criteria.
+ *  Exported for `doctor`, which resolves a loop's acceptance the same way. */
+export declare function parseOperatorAcceptance(value: unknown): OperatorAcceptance | undefined;
 export interface McpSession {
     /** v4.0.4: a LIVE key inside this process. It is persisted and rebuilt by
      *  `loopforge_resume`/`autoResumeAll`, but it is not the durable identity:

@@ -50,13 +50,13 @@ export interface ResultFacts {
  *  restate "task success". */
 const LOOP_STOP_REASON_FACTS: Record<StopReason, string> = {
   completed:
-    "Agent declared should_continue=false and the active contract was closed or absent.",
-  failed:
-    "Agent declared should_continue=false and the effective outcome was not success.",
+    "Agent stopped with outcome=success and every Operator-bound criterion was " +
+    "machine-verified (or none was bound).",
+  failed: "Agent stopped with outcome=failed.",
   blocked: "Agent declared a blocked stop.",
   incomplete:
-    "Agent stopped, but machine verification did not close the active contract " +
-    "(or observations were insufficient).",
+    "Agent stopped with outcome=partial, or with outcome=success while an " +
+    "Operator-bound criterion was not machine-verified.",
   max_rounds: "The configured maximum number of rounds was reached.",
   enforcement_terminated: "The enforcement gate terminated the loop.",
   stalled: "The next prompt could not be compiled; call loopforge_resume to retry.",

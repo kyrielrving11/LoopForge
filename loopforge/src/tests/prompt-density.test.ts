@@ -58,7 +58,7 @@ function testCapability(): ConfiguredCapability {
       configHash: "hash-verify",
     }],
     observationConfigured: false,
-    contractVerificationAvailable: true,
+    verificationConfigured: true,
   };
 }
 
@@ -192,7 +192,7 @@ function assemble(
     itemStatuses: state.contractItemStatuses ?? null,
     commands: ["verify"],
     contractVerificationAvailable:
-      state.capability.contractVerificationAvailable,
+      state.capability.verificationConfigured,
     subGoals: state.subGoals,
     gateEnabled: false,
     criteria: state.criterionStatuses,

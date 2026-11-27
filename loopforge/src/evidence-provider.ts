@@ -53,7 +53,7 @@ export type {
   GitFileState,
   GitTrackedEntry,
 } from "./git-boundary.js";
-import { commandConfigHash, deriveConfiguredCapability, getPolicy, resolveStateDirectory } from "./policy.js";
+import { commandConfigHash, deriveConfiguredCapability, getPolicy, normalizeCommandConfig, resolveStateDirectory } from "./policy.js";
 import type { CommandEvidencePolicy, LoopPolicy } from "./policy.js";
 import { logEvent } from "./observability.js";
 import { policyMetrics } from "./policy-metrics.js";
@@ -252,11 +252,10 @@ export function capabilityWarnings(
       "this loop; success claims will be recorded as insufficient.",
     );
   }
-  if (!configured.contractVerificationAvailable) {
+  if (!configured.verificationConfigured) {
     warnings.push(
-      "No enabled verification command is configured — Round Contract items " +
-      "cannot be machine-verified; contract closure will require an explicit " +
-      "blocked outcome.",
+      "No enabled verification command is configured — machine verification " +
+      "is unavailable; success claims will be recorded as insufficient.",
     );
   }
   // v3.9.9: the stall rule selects Git workspace coverage explicitly. Without
@@ -333,7 +332,7 @@ export function deriveEvidenceCapability(
       configHash: command.configHash,
       ready: command.enabled && (command.phase === "after" || command.phase === "both"),
     })),
-    contractVerificationAvailable: configured.contractVerificationAvailable,
+    verificationConfigured: configured.verificationConfigured,
     warnings: capabilityWarnings(configured, policy, observed),
   };
 }
@@ -911,33 +910,13 @@ export class CommandEvidenceProvider implements EvidenceProvider {
   private readonly configHash: string;
 
   constructor(config: CommandEvidencePolicy) {
-    const name = typeof config.name === "string" && config.name.trim()
-      ? config.name.trim()
-      : "invalid-config";
-    const executable = typeof config.executable === "string"
-      ? config.executable.trim()
-      : "";
-    const args = Array.isArray(config.args)
-      ? config.args.filter((arg): arg is string => typeof arg === "string")
-      : [];
-    const successExitCodes = Array.isArray(config.success_exit_codes)
-      ? config.success_exit_codes.filter((code) => Number.isInteger(code))
-      : [0];
-    this.config = {
-      ...config,
-      name,
-      executable,
-      args,
-      phase: config.phase === "both" ? "both" : "after",
-      required: config.required === true,
-      timeout_ms: Number.isFinite(config.timeout_ms) ? config.timeout_ms : 120_000,
-      max_output_chars: Number.isFinite(config.max_output_chars)
-        ? config.max_output_chars
-        : 20_000,
-      success_exit_codes: successExitCodes,
-    };
+    // v4.1.1: the ONE normalization. The policy's hashed capability, command
+    // lookup and binding freeze read the same shape, so a policy entry that
+    // omits an optional key cannot hash differently from the config this
+    // provider actually runs.
+    this.config = normalizeCommandConfig(config);
     this.configHash = commandConfigHash(this.config);
-    this.name = `command:${name}`;
+    this.name = `command:${this.config.name}`;
   }
 
   capture(context?: EvidenceCaptureContext): Promise<CommandObservation | null> {

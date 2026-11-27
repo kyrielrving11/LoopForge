@@ -18,7 +18,7 @@ import type { WorkingMemory } from "./working-memory.js";
  *  the Current Task, and removes the Agent-reported test counts. The state
  *  file is regenerated every round; an older file is a stale view, not a
  *  legacy document to decode. */
-export declare const CANONICAL_STATE_SCHEMA_VERSION: 10;
+export declare const CANONICAL_STATE_SCHEMA_VERSION: 11;
 /** v4.0.5: the ONE wording for "the host supplied no instruction". Prompt and
  *  state file both render it; neither infers an instruction from the old task
  *  or transcript. */

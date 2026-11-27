@@ -1262,7 +1262,7 @@ export interface PromptWorkingMemoryProjection {
  *  are a HARD break — a round whose artifact does not parse is not committed
  *  history, and `legacyTransactionRounds` reports the loss rather than letting
  *  it vanish. There is no migration. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 12 as const;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 13 as const;
 
 export interface PromptArtifact {
   schemaVersion: typeof PROMPT_ARTIFACT_SCHEMA_VERSION;
@@ -2083,7 +2083,7 @@ export interface ConfiguredCapability {
   /** policy.evidence.providers is non-empty. */
   observationConfigured: boolean;
   /** At least one enabled, after-capable command. */
-  contractVerificationAvailable: boolean;
+  verificationConfigured: boolean;
 }
 
 /** v3.8: Live observation capability. Rendered only — never hashed, never
@@ -2120,10 +2120,10 @@ export interface EvidenceCapability {
     enabled: boolean;
     phase: "after" | "both";
     configHash: string;
-    /** Enabled and after-capable — i.e. usable as a contract item's evidence. */
+    /** Enabled and after-capable — i.e. usable as machine evidence. */
     ready: boolean;
   }>;
-  contractVerificationAvailable: boolean;
+  verificationConfigured: boolean;
   /** Human-readable capability gaps (the same text start/resume/status show). */
   warnings: string[];
 }

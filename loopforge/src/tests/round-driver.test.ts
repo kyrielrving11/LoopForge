@@ -66,7 +66,7 @@ describe("RoundDriver", () => {
       capability.commands.map((command) => [command.commandId, command.ready]),
       [["verify", true]],
     );
-    assert.equal(capability.contractVerificationAvailable, true);
+    assert.equal(capability.verificationConfigured, true);
     assert.deepEqual(
       capability.providers.map((provider) => provider.providerId),
       ["git"],

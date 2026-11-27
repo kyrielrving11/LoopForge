@@ -174,10 +174,10 @@ function doctor(json: boolean): number {
   const capability = deriveEvidenceCapability(policy);
   checks.push({
     name: "evidence",
-    ok: capability.contractVerificationAvailable,
+    ok: capability.verificationConfigured,
     required: false,
-    detail: capability.contractVerificationAvailable
-      ? `${capability.commands.filter((command) => command.ready).length} enabled after-capable command(s) can back a contract item`
+    detail: capability.verificationConfigured
+      ? `${capability.commands.filter((command) => command.ready).length} enabled after-capable command(s) can provide machine evidence`
       : capability.warnings[0] ??
         "no enabled verification command is configured — add one to evidence.commands",
   });

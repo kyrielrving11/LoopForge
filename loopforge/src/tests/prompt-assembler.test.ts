@@ -835,7 +835,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
     }
   });
 
-  it("keeps a real L0 enforcement retry inside the 5000-char ceiling", () => {
+  it("keeps a real L0 enforcement retry inside the L0 budget", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l0",
       attempt: 2,
@@ -843,7 +843,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       contextReason: "enforcement_retry",
       state: minimalState({ rejectionNotice: "fix the finding", reportedIssues: [] }),
     }));
-    assert.ok(artifact.renderedPrompt.length <= 5000,
+    assert.ok(artifact.renderedPrompt.length <= DEFAULT_PROMPT_BUDGETS.l0,
       `L0 retry prompt was ${artifact.renderedPrompt.length} chars`);
   });
 });

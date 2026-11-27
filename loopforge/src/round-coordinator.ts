@@ -58,7 +58,7 @@ import {
   buildRejectionPrompt,
 } from "./enforcement-gate.js";
 import { logEvent } from "./observability.js";
-import { getPolicy } from "./policy.js";
+import { getPolicy, isVerificationConfigured } from "./policy.js";
 import type { ContractItemStatusView } from "./contract-items.js";
 import { deriveRoundFacts } from "./round-facts.js";
 import {
@@ -364,10 +364,11 @@ export class RoundCoordinator {
     // v4.0.3: the evidence posture is derived ONCE here, from the same raw
     // facts every other branch reads. It is persisted with an accepted round;
     // a rejected/terminated attempt carries only the transient copy.
-    const verificationConfigured = commands.some(
-      (command) => command.enabled === true &&
-        (command.phase === "after" || command.phase === "both"),
-    );
+    // v4.1.1: the ONE predicate. The persisted posture fact, the hashed
+    // capability and the verification gate's no_change_reason escape read the
+    // same rule, so they cannot disagree about whether machine verification
+    // was possible this round.
+    const verificationConfigured = isVerificationConfigured();
     const filesReconciliation = deriveFilesReconciliation(
       selfEval.execution_report ?? null,
       evidenceDeltas ?? [],

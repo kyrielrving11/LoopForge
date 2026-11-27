@@ -274,8 +274,8 @@ describe("loopforge CLI", () => {
       const evidence = report.checks.find((check) => check.name === "evidence");
       assert.ok(evidence, "the evidence posture is reported");
       assert.equal(evidence!.ok, false);
-      assert.equal(evidence!.required, false, "a contract-less loop is legitimate");
-      assert.match(evidence!.detail, /Round Contract items cannot be machine-verified/);
+      assert.equal(evidence!.required, false, "a verification-less loop is legitimate");
+      assert.match(evidence!.detail, /machine verification is unavailable/);
 
       // With an after-capable command configured it flips to ready.
       writeFileSync(join(root, "loop_policy.json"), JSON.stringify({
@@ -293,7 +293,7 @@ describe("loopforge CLI", () => {
       };
       const ready = withCommand.checks.find((check) => check.name === "evidence");
       assert.equal(ready!.ok, true);
-      assert.match(ready!.detail, /can back a contract item/);
+      assert.match(ready!.detail, /can provide machine evidence/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

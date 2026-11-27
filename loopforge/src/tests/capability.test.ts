@@ -9,7 +9,15 @@ import {
   registerEvidenceProvider,
   unregisterEvidenceProvider,
 } from "../evidence-provider.js";
-import { commandConfigHash, deriveConfiguredCapability, DEFAULT_POLICY } from "../policy.js";
+import {
+  commandConfigHash,
+  deriveConfiguredCapability,
+  DEFAULT_POLICY,
+  getPolicy,
+  isConfiguredCommand,
+  resetPolicy,
+  setPolicyForTest,
+} from "../policy.js";
 import type { CommandObservation, MachineObservation } from "../protocol.js";
 import type { LoopPolicy } from "../policy.js";
 import { gitState } from "./_helpers.js";
@@ -75,7 +83,7 @@ describe("v3.8 — ConfiguredCapability", () => {
   it("reports observation and contract-verification availability", () => {
     const configured = deriveConfiguredCapability(policy({ providers: ["git"], commands: [command] }));
     assert.equal(configured.observationConfigured, true);
-    assert.equal(configured.contractVerificationAvailable, true);
+    assert.equal(configured.verificationConfigured, true);
     assert.equal(configured.providers[0].providerId, "git");
     assert.equal(configured.commands[0].commandId, "verify");
     assert.equal(configured.commands[0].configHash, commandConfigHash(command));
@@ -84,14 +92,58 @@ describe("v3.8 — ConfiguredCapability", () => {
   it("reports a loop with no providers or commands", () => {
     const configured = deriveConfiguredCapability(policy({ providers: [], commands: [] }));
     assert.equal(configured.observationConfigured, false);
-    assert.equal(configured.contractVerificationAvailable, false);
+    assert.equal(configured.verificationConfigured, false);
   });
 
   it("ignores disabled commands for verification availability", () => {
     const configured = deriveConfiguredCapability(
       policy({ providers: ["git"], commands: [{ ...command, enabled: false }] }),
     );
-    assert.equal(configured.contractVerificationAvailable, false);
+    assert.equal(configured.verificationConfigured, false);
+  });
+
+  it("v4.1.1: hashes a policy entry that omits optional keys like the provider config", () => {
+    // The policy file is JSON: an entry may omit `cwd`, `timeout_ms`,
+    // `max_output_chars` or `success_exit_codes`. Previously the capability
+    // hash read the RAW entry while the provider hashed its normalized
+    // config, so the two disagreed — and an omitted `success_exit_codes`
+    // threw outright. The hash is now normalization-first.
+    const { success_exit_codes: _codes, ...omitted } = command;
+    const raw = omitted as unknown as typeof command;
+    assert.equal(
+      commandConfigHash(raw),
+      commandConfigHash(command),
+      "an omitted `success_exit_codes` hashes as its normalized default [0]",
+    );
+    const { timeout_ms: _timeout, max_output_chars: _cap, ...sparse } = command;
+    assert.equal(
+      commandConfigHash(sparse as unknown as typeof command),
+      commandConfigHash({ ...command, timeout_ms: 120_000, max_output_chars: 20_000 }),
+      "omitted numeric keys hash as their normalized defaults",
+    );
+    const configured = deriveConfiguredCapability(
+      policy({ providers: ["git"], commands: [raw] }),
+    );
+    assert.equal(configured.commands[0].configHash, commandConfigHash(command));
+  });
+
+  it("v4.1.1: matches an enabled command by its normalized (trimmed) name", () => {
+    setPolicyForTest(policy({
+      providers: ["git"],
+      commands: [{ ...command, name: "  verify  " }],
+    }));
+    try {
+      assert.equal(isConfiguredCommand("verify"), true);
+      assert.equal(isConfiguredCommand(" verify "), true);
+      assert.equal(isConfiguredCommand("missing"), false);
+      assert.equal(
+        deriveConfiguredCapability(getPolicy()).commands[0].commandId,
+        "verify",
+        "the published capability carries the normalized command id",
+      );
+    } finally {
+      resetPolicy();
+    }
   });
 
   it("hashes equivalent configs equally and changed configs differently", () => {
@@ -187,9 +239,8 @@ describe("v3.8 — ObservedCapability and warnings", () => {
       !disabledWarnings.some((warning) => warning.includes("package manager")),
       "a disabled command cannot run — it states no hole");
     assert.deepEqual(disabledWarnings, [
-      "No enabled verification command is configured — Round Contract items " +
-      "cannot be machine-verified; contract closure will require an explicit " +
-      "blocked outcome.",
+      "No enabled verification command is configured — machine verification " +
+      "is unavailable; success claims will be recorded as insufficient.",
     ], "the absent-capability warning is the one that speaks here");
   });
 
@@ -263,7 +314,7 @@ describe("v3.8 — EvidenceCapability (the prepared round's single fact)", () =>
     assert.deepEqual(capability.providers.map((provider) => provider.status), ["unavailable", "unavailable"]);
     assert.equal(capability.commands[0].commandId, "verify");
     assert.equal(capability.commands[0].ready, true);
-    assert.equal(capability.contractVerificationAvailable, true);
+    assert.equal(capability.verificationConfigured, true);
   });
 
   it("reports the live provider status from the baseline observations", () => {

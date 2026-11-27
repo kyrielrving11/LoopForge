@@ -2654,7 +2654,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 12
+          "const": 13
         },
         "roundId": {
           "type": "string"
@@ -4422,7 +4422,7 @@
         "observationConfigured": {
           "type": "boolean"
         },
-        "contractVerificationAvailable": {
+        "verificationConfigured": {
           "type": "boolean"
         }
       },
@@ -4431,7 +4431,7 @@
         "providers",
         "commands",
         "observationConfigured",
-        "contractVerificationAvailable"
+        "verificationConfigured"
       ],
       "description": "v3.8: Static, policy-derived verification capability. A pure function of\r\npolicy — no probing, no filesystem, no provider registry — so it can be\r\nhashed into stateHash and reproduced by replay/audit from committed facts.\r\nProvider REGISTRATION is code state and is deliberately excluded; it is\r\nreported as an unhashed readiness diagnostic instead."
     },
@@ -4556,7 +4556,7 @@
             ]
           }
         },
-        "contractVerificationAvailable": {
+        "verificationConfigured": {
           "type": "boolean"
         },
         "warnings": {
@@ -4570,7 +4570,7 @@
         "schemaVersion",
         "providers",
         "commands",
-        "contractVerificationAvailable",
+        "verificationConfigured",
         "warnings"
       ],
       "description": "v3.8: The single capability fact a prepared round returns — the union of\r\nthe two halves, split so that only the POLICY half is hashable.\r\n\r\n`ConfiguredCapability` is a pure function of policy and feeds\r\n`stateHash`/`promptHash`; `ObservedCapability` carries live statuses and is\r\nrendered only. `provider.available` is provider-REGISTRY state (code, not\r\npolicy) and therefore never enters the hash either — it is reported here and\r\nby `doctor`. Every surface that speaks about capability (MCP start / next /\r\nstatus, the warning list) calls this one function, so they cannot drift\r\napart — and none of them carries a second copy of the fact."

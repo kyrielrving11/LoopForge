@@ -520,7 +520,7 @@ function contractShapeErrors(
     activeContract: active,
     closure: "open",
     contractCapability:
-      deriveConfiguredCapability(getPolicy()).contractVerificationAvailable,
+      deriveConfiguredCapability(getPolicy()).verificationConfigured,
     successorRoundAvailable:
       session.maxRounds === undefined || session.currentRound < session.maxRounds,
   });

@@ -684,7 +684,7 @@ export function deriveSubmissionGuidance(session, options) {
         itemStatuses,
         subGoals,
         commands: commandNames,
-        contractVerificationAvailable: capability.contractVerificationAvailable,
+        contractVerificationAvailable: capability.verificationConfigured,
         gateEnabled: policy.gate?.enabled === true,
         criteria,
     };
@@ -692,7 +692,7 @@ export function deriveSubmissionGuidance(session, options) {
         activeContract,
         activeSubGoals: activeSubGoals(subGoals),
         commands: commandNames,
-        contractVerificationAvailable: capability.contractVerificationAvailable,
+        contractVerificationAvailable: capability.verificationConfigured,
         criteria,
     };
     const artifact = session.roundSnapshot?.promptArtifact;
@@ -704,12 +704,12 @@ export function deriveSubmissionGuidance(session, options) {
                 proposalPresent: false,
                 activeContract,
                 closure: itemStatuses.closure,
-                contractCapability: capability.contractVerificationAvailable,
+                contractCapability: capability.verificationConfigured,
                 successorRoundAvailable: session.maxRounds === undefined || session.currentRound < session.maxRounds,
             });
             return {
                 required_on_continue: requirement.required,
-                successor_required_if_closed: activeContract !== null && capability.contractVerificationAvailable &&
+                successor_required_if_closed: activeContract !== null && capability.verificationConfigured &&
                     session.currentRound < (session.maxRounds ?? Number.POSITIVE_INFINITY),
                 reason: requirement.reason === "active_contract_closed" ||
                     requirement.reason === "active_contract_continues" ||
@@ -735,7 +735,7 @@ export function deriveSubmissionGuidance(session, options) {
             }
             : null,
         contract_commands: commandNames,
-        contract_verification_available: capability.contractVerificationAvailable,
+        contract_verification_available: capability.verificationConfigured,
         subgoals: activeSubGoals(subGoals).map((item) => ({
             id: item.id,
             description: item.description,

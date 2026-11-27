@@ -1,5 +1,5 @@
 {
-  "version": "11",
+  "version": "12",
   "engine": {
     "stall_lookback_rounds": 3,
     "max_rounds": 200,
@@ -9,7 +9,7 @@
     "unverified_claim_streak_limit": 3
   },
   "prompt": {
-    "l0_max_chars": 5000,
+    "l0_max_chars": 20000,
     "l1_max_chars": 50000,
     "l2_max_chars": 100000
   },

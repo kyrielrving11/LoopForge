@@ -13,7 +13,7 @@ import { logEvent } from "./observability.js";
 import { deriveContractId, deriveContractItemIds, isRecord } from "./token-utils.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { commandConfigHash, getPolicy } from "./policy.js";
+import { commandConfigHash, getPolicy, normalizeCommandConfig } from "./policy.js";
 import { policyMetrics } from "./policy-metrics.js";
 import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
@@ -35,7 +35,7 @@ import { lazyGitObservationData, runtimeFingerprintsOf, } from "./workspace-boun
  *  persist a content-addressed `boundaryHash` instead of the inline Git
  *  fingerprint map. Older transaction/observation versions are reported as
  *  legacy and never decoded. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 11;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 12;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -101,7 +101,11 @@ function resolveContractBinding(proposal, loopId) {
         return undefined;
     }
     const commands = getPolicy().evidence.commands ?? [];
-    const byName = new Map(commands.map((command) => [command.name, command]));
+    // v4.1.1: lookup and hash the SAME normalized shape the provider runs.
+    const byName = new Map(commands.map((command) => {
+        const normalized = normalizeCommandConfig(command);
+        return [normalized.name, normalized];
+    }));
     const configHashByCommand = {};
     for (const item of proposal.items) {
         for (const commandId of item.verify_with ?? []) {

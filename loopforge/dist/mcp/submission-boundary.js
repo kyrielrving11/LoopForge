@@ -375,7 +375,7 @@ function contractShapeErrors(session, submission, criteria, history) {
         proposalPresent,
         activeContract: active,
         closure: "open",
-        contractCapability: deriveConfiguredCapability(getPolicy()).contractVerificationAvailable,
+        contractCapability: deriveConfiguredCapability(getPolicy()).verificationConfigured,
         successorRoundAvailable: session.maxRounds === undefined || session.currentRound < session.maxRounds,
     });
     if (requirement.required) {

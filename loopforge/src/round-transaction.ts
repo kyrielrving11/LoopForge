@@ -43,7 +43,7 @@ import {
 } from "./protocol.js";
 import type { PromptContextMode, PromptContextReason } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { commandConfigHash, getPolicy } from "./policy.js";
+import { commandConfigHash, getPolicy, normalizeCommandConfig } from "./policy.js";
 import { policyMetrics } from "./policy-metrics.js";
 import type { LeaseToken } from "./lease.js";
 import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
@@ -72,7 +72,7 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  persist a content-addressed `boundaryHash` instead of the inline Git
  *  fingerprint map. Older transaction/observation versions are reported as
  *  legacy and never decoded. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 11 as const;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 12 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -321,7 +321,13 @@ function resolveContractBinding(
     return undefined;
   }
   const commands = getPolicy().evidence.commands ?? [];
-  const byName = new Map(commands.map((command) => [command.name, command]));
+  // v4.1.1: lookup and hash the SAME normalized shape the provider runs.
+  const byName = new Map(
+    commands.map((command) => {
+      const normalized = normalizeCommandConfig(command);
+      return [normalized.name, normalized] as const;
+    }),
+  );
   const configHashByCommand: Record<string, string> = {};
   for (const item of proposal.items) {
     for (const commandId of item.verify_with ?? []) {

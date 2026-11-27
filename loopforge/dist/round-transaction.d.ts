@@ -29,7 +29,7 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  persist a content-addressed `boundaryHash` instead of the inline Git
  *  fingerprint map. Older transaction/observation versions are reported as
  *  legacy and never decoded. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 11;
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 12;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */

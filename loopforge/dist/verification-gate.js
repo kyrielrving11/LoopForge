@@ -21,7 +21,7 @@
 import { afterObservations, gitDeltaState } from "./evidence-provider.js";
 import { deriveFilesReconciliation } from "./files-reconciliation.js";
 import { isPassedAfterObservation } from "./evidence-provider.js";
-import { deriveConfiguredCapability, getPolicy } from "./policy.js";
+import { deriveConfiguredCapability, getPolicy, isVerificationConfigured } from "./policy.js";
 import { makeVerificationFlag, makeVerificationResult } from "./protocol.js";
 import { isRecord, extractFilePathTokens, deriveConstraintId, deriveCriterionId, isCriterionId, normalizeText, } from "./token-utils.js";
 import { derivationRounds, } from "./committed-round.js";
@@ -378,7 +378,9 @@ function checkSuccessWithoutVerifiedEvidence(selfEval, status) {
     // dodge the configured verification by writing a sentence, even while git
     // observed real file changes). Verification-less policies (the default:
     // commands: []) keep the escape: there is genuinely nothing to run.
-    const verificationConfigured = getPolicy().evidence.commands.some((command) => command.enabled);
+    // v4.1.1: the ONE predicate (enabled + after-capable), shared with the
+    // hashed capability and the persisted posture fact.
+    const verificationConfigured = isVerificationConfigured();
     const noChange = !verificationConfigured &&
         typeof selfEval.no_change_reason === "string" &&
         selfEval.no_change_reason.trim().length > 0;
@@ -934,7 +936,7 @@ decodedRounds) {
         () => checkRoundScopeDrift(activeContract, evidenceDeltas),
         () => checkContractItemsUnverified(contractStatuses, selfEval.execution_report ?? null),
         () => checkContractPremature(activeContract, contractStatuses, selfEval),
-        () => checkContractRequired(activeContract, contractStatuses, selfEval, deriveConfiguredCapability(getPolicy()).contractVerificationAvailable, currentRound < maxRounds),
+        () => checkContractRequired(activeContract, contractStatuses, selfEval, deriveConfiguredCapability(getPolicy()).verificationConfigured, currentRound < maxRounds),
         () => checkContractSuccessorUnchanged(activeContract, contractStatuses, selfEval),
         // v3.7.1: opt-in gate-layer blocking (skipped when disabled)
         () => checkUserGateUnresolved(selfEval, gateEntries),

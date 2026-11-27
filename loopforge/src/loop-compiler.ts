@@ -956,7 +956,7 @@ export function compileLoop(
       activeContract,
       itemStatuses: roundFacts.itemStatuses,
       commands: contractCommands,
-      contractVerificationAvailable: configuredCapability.contractVerificationAvailable,
+      contractVerificationAvailable: configuredCapability.verificationConfigured,
       subGoals,
       gateEnabled: policy.gate.enabled === true,
       criteria: criterionStatuses,

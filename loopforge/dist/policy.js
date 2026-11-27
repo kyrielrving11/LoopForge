@@ -5,12 +5,12 @@ import { resolve } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 /** v3.8.1: the policy schema version. A policy file that does not declare
  *  exactly this version is REJECTED — see loadPolicy. */
-export const POLICY_SCHEMA_VERSION = "11";
+export const POLICY_SCHEMA_VERSION = "12";
 export const DEFAULT_POLICY = {
     version: POLICY_SCHEMA_VERSION,
     engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true, recovery_preserve_discoveries: true, unverified_claim_streak_limit: 3 },
     prompt: {
-        l0_max_chars: 5000,
+        l0_max_chars: 20000,
         // Fresh L1/L2 contexts receive the complete bounded projection. These
         // remain safety ceilings for the host, not routine memory budgets.
         l1_max_chars: 50000,
@@ -203,24 +203,59 @@ export function resetPolicy() {
 export function setPolicyForTest(next) {
     policy = next;
 }
-/** v3.8: Deterministic hash of a command's verification configuration. Used
- *  to prove that a contract's bound command did not change under the agent
- *  between declaration and closure. `args` order is preserved (semantically
- *  meaningful); `success_exit_codes` is sorted (an equivalent set must hash
- *  equal). Pure — no I/O, no probing. */
-export function commandConfigHash(config) {
-    const normalized = {
-        name: config.name,
-        executable: config.executable,
-        args: [...config.args],
-        cwd: config.cwd ?? ".",
-        phase: config.phase,
+/** v3.8/v4.1.1: The ONE normalization of a configured command. A policy file
+ *  is JSON, so an entry may omit optional keys (or carry a value the type says
+ *  cannot occur). Registration, the hashed capability, command lookup and
+ *  binding freeze all read this shape, so the hash can never disagree with the
+ *  configuration the provider actually runs. Pure — no I/O, no probing. */
+export function normalizeCommandConfig(config) {
+    const name = typeof config.name === "string" && config.name.trim()
+        ? config.name.trim()
+        : "invalid-config";
+    const executable = typeof config.executable === "string"
+        ? config.executable.trim()
+        : "";
+    const args = Array.isArray(config.args)
+        ? config.args.filter((arg) => typeof arg === "string")
+        : [];
+    const successExitCodes = Array.isArray(config.success_exit_codes)
+        ? config.success_exit_codes.filter((code) => Number.isInteger(code))
+        : [0];
+    return {
+        name,
+        enabled: config.enabled === true,
+        executable,
+        args,
+        ...(typeof config.cwd === "string" ? { cwd: config.cwd } : {}),
+        phase: config.phase === "both" ? "both" : "after",
         required: config.required === true,
-        timeout_ms: config.timeout_ms,
-        max_output_chars: config.max_output_chars,
-        success_exit_codes: [...config.success_exit_codes].sort((a, b) => a - b),
+        timeout_ms: Number.isFinite(config.timeout_ms) ? config.timeout_ms : 120_000,
+        max_output_chars: Number.isFinite(config.max_output_chars)
+            ? config.max_output_chars
+            : 20_000,
+        success_exit_codes: successExitCodes,
     };
-    return createHash("sha256").update(stableStringifyPolicy(normalized)).digest("hex");
+}
+/** v3.8: Deterministic hash of a command's verification configuration. Used
+ *  to prove that a criterion's bound command did not change under the agent
+ *  between loop start and evaluation. The input is normalized first
+ *  (`normalizeCommandConfig`), so a policy entry that omits an optional key
+ *  hashes exactly like the provider that fills the default in. `args` order is
+ *  preserved (semantically meaningful); `success_exit_codes` is sorted (an
+ *  equivalent set must hash equal). Pure — no I/O, no probing. */
+export function commandConfigHash(config) {
+    const normalized = normalizeCommandConfig(config);
+    return createHash("sha256").update(stableStringifyPolicy({
+        name: normalized.name,
+        executable: normalized.executable,
+        args: [...normalized.args],
+        cwd: normalized.cwd ?? ".",
+        phase: normalized.phase,
+        required: normalized.required === true,
+        timeout_ms: normalized.timeout_ms,
+        max_output_chars: normalized.max_output_chars,
+        success_exit_codes: [...normalized.success_exit_codes].sort((a, b) => a - b),
+    })).digest("hex");
 }
 /** Stable JSON: object keys sorted recursively, so a key-order change never
  *  changes the hash. Arrays keep their order. */
@@ -245,10 +280,11 @@ export function deriveConfiguredCapability(policy) {
         .filter((name) => typeof name === "string" && name.trim().length > 0)
         .map((providerId) => ({ providerId }));
     const commands = (Array.isArray(policy.evidence?.commands) ? policy.evidence.commands : [])
+        .map((command) => normalizeCommandConfig(command))
         .map((command) => ({
         commandId: command.name,
         enabled: command.enabled === true,
-        phase: command.phase === "both" ? "both" : "after",
+        phase: command.phase,
         required: command.required === true,
         configHash: commandConfigHash(command),
     }));
@@ -258,23 +294,39 @@ export function deriveConfiguredCapability(policy) {
         commands,
         observationConfigured: providers.length > 0,
         // Every configured command runs in the after phase ("after" or "both"),
-        // so an enabled command is exactly what makes contract verification
+        // so an enabled command is exactly what makes machine verification
         // possible.
-        contractVerificationAvailable: commands.some((command) => command.enabled),
+        verificationConfigured: isVerificationConfigured(policy),
     };
 }
-/** v3.3/v3.8: Whether a command name may back a Round Contract item. A
- *  contract item is verified by an AFTER-phase observation, so the predicate
- *  requires configured AND enabled AND after-capable — `verify_with` may only
- *  reference a command the runtime can actually observe at closure time.
- *
- *  `CommandEvidencePolicy.phase` is `"after" | "both"` today, so the phase arm
- *  is currently self-satisfying; it is stated explicitly because it is the
- *  boundary the contract declaration is judged against, not an accident of
- *  the current phase enum. */
+/** The ONE "verification is configured" predicate. A command is usable for
+ *  machine verification when it is enabled and after-capable. Capability
+ *  derivation, the coordinator's persisted posture fact and the verification
+ *  gate all read this, so none can disagree about whether the runtime had a
+ *  machine-verifiable path this round. */
+export function isVerificationConfigured(policy = getPolicy()) {
+    const commands = Array.isArray(policy.evidence?.commands) ? policy.evidence.commands : [];
+    return commands.some((command) => {
+        const normalized = normalizeCommandConfig(command);
+        return normalized.enabled &&
+            (normalized.phase === "after" || normalized.phase === "both");
+    });
+}
+/** v3.3/v3.8/v4.1.1: Whether a command name may back a criterion binding. The
+ *  comparison is on the normalized (trimmed) name, so a policy entry with
+ *  incidental whitespace is still the same command everywhere. An enabled
+ *  after-capable command is what the runtime can actually observe at
+ *  evaluation time. */
 export function isConfiguredCommand(name) {
+    const wanted = typeof name === "string" ? name.trim() : "";
+    if (!wanted)
+        return false;
     const commands = getPolicy().evidence?.commands ?? [];
-    return commands.some((c) => c.enabled && c.name === name && (c.phase === "after" || c.phase === "both"));
+    return commands.some((command) => {
+        const normalized = normalizeCommandConfig(command);
+        return normalized.enabled && normalized.name === wanted &&
+            (normalized.phase === "after" || normalized.phase === "both");
+    });
 }
 const LOOP_ID_RE = /^[a-zA-Z0-9][-a-zA-Z0-9_:.]{0,127}$/;
 export function validateLoopId(loopId) {

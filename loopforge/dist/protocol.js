@@ -195,7 +195,7 @@ export function isPromptContextReason(value) {
  *  are a HARD break — a round whose artifact does not parse is not committed
  *  history, and `legacyTransactionRounds` reports the loss rather than letting
  *  it vanish. There is no migration. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 12;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 13;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

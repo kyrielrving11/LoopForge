@@ -71,7 +71,9 @@ export interface PromptBudgets {
 }
 
 export const DEFAULT_PROMPT_BUDGETS: PromptBudgets = {
-  l0: 5000,
+  // v4.1.1: aligned with the policy default. Density is decided by the context
+  // boundary, never by a small character target.
+  l0: 20000,
   // L1/L2 normally start a clean-context Agent invocation and carry a bounded
   // projection. These are high safety ceilings, not targets for routine
   // memory omission.

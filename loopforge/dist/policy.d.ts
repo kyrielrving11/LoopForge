@@ -86,7 +86,7 @@ export interface GatePolicy {
 }
 /** v3.8.1: the policy schema version. A policy file that does not declare
  *  exactly this version is REJECTED — see loadPolicy. */
-export declare const POLICY_SCHEMA_VERSION = "11";
+export declare const POLICY_SCHEMA_VERSION = "12";
 export interface LoopPolicy {
     version: string;
     engine: EnginePolicy;
@@ -141,11 +141,19 @@ export declare function resetPolicy(): void;
 /** v3.2: Test-only injection — mirrors resetPolicy so tests can exercise a
  *  specific policy configuration (e.g. state_file.enabled=false). */
 export declare function setPolicyForTest(next: LoopPolicy): void;
+/** v3.8/v4.1.1: The ONE normalization of a configured command. A policy file
+ *  is JSON, so an entry may omit optional keys (or carry a value the type says
+ *  cannot occur). Registration, the hashed capability, command lookup and
+ *  binding freeze all read this shape, so the hash can never disagree with the
+ *  configuration the provider actually runs. Pure — no I/O, no probing. */
+export declare function normalizeCommandConfig(config: CommandEvidencePolicy): CommandEvidencePolicy;
 /** v3.8: Deterministic hash of a command's verification configuration. Used
- *  to prove that a contract's bound command did not change under the agent
- *  between declaration and closure. `args` order is preserved (semantically
- *  meaningful); `success_exit_codes` is sorted (an equivalent set must hash
- *  equal). Pure — no I/O, no probing. */
+ *  to prove that a criterion's bound command did not change under the agent
+ *  between loop start and evaluation. The input is normalized first
+ *  (`normalizeCommandConfig`), so a policy entry that omits an optional key
+ *  hashes exactly like the provider that fills the default in. `args` order is
+ *  preserved (semantically meaningful); `success_exit_codes` is sorted (an
+ *  equivalent set must hash equal). Pure — no I/O, no probing. */
 export declare function commandConfigHash(config: CommandEvidencePolicy): string;
 /** v3.8: Static verification capability — a pure function of policy, so it is
  *  byte-identical across retries of the same round and reproducible by
@@ -153,15 +161,17 @@ export declare function commandConfigHash(config: CommandEvidencePolicy): string
  *  access, and no provider-registry state; readiness of the runtime
  *  environment is a `doctor` concern, not a hashed fact. */
 export declare function deriveConfiguredCapability(policy: LoopPolicy): ConfiguredCapability;
-/** v3.3/v3.8: Whether a command name may back a Round Contract item. A
- *  contract item is verified by an AFTER-phase observation, so the predicate
- *  requires configured AND enabled AND after-capable — `verify_with` may only
- *  reference a command the runtime can actually observe at closure time.
- *
- *  `CommandEvidencePolicy.phase` is `"after" | "both"` today, so the phase arm
- *  is currently self-satisfying; it is stated explicitly because it is the
- *  boundary the contract declaration is judged against, not an accident of
- *  the current phase enum. */
+/** The ONE "verification is configured" predicate. A command is usable for
+ *  machine verification when it is enabled and after-capable. Capability
+ *  derivation, the coordinator's persisted posture fact and the verification
+ *  gate all read this, so none can disagree about whether the runtime had a
+ *  machine-verifiable path this round. */
+export declare function isVerificationConfigured(policy?: LoopPolicy): boolean;
+/** v3.3/v3.8/v4.1.1: Whether a command name may back a criterion binding. The
+ *  comparison is on the normalized (trimmed) name, so a policy entry with
+ *  incidental whitespace is still the same command everywhere. An enabled
+ *  after-capable command is what the runtime can actually observe at
+ *  evaluation time. */
 export declare function isConfiguredCommand(name: string): boolean;
 export declare function validateLoopId(loopId: string): void;
 export declare function resolveStateDirectory(workspaceRoot: string, configuredDirectory: string): string;

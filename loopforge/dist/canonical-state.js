@@ -21,7 +21,7 @@ import { formatContextBoundaryLabel } from "./round-guidance.js";
  *  the Current Task, and removes the Agent-reported test counts. The state
  *  file is regenerated every round; an older file is a stale view, not a
  *  legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 10;
+export const CANONICAL_STATE_SCHEMA_VERSION = 11;
 /** v4.0.5: the ONE wording for "the host supplied no instruction". Prompt and
  *  state file both render it; neither infers an instruction from the old task
  *  or transcript. */
@@ -143,7 +143,7 @@ export function formatActiveSubGoals(subGoals, round, cap = getPolicy().evolutio
 export function contractDrivesCurrentTask(state) {
     return state.roundContract !== undefined &&
         state.currentUserInstruction === undefined &&
-        state.capability.contractVerificationAvailable;
+        state.capability.verificationConfigured;
 }
 // unique() imported from token-utils.ts
 /** Deterministic JSON serialization used by state and prompt hashes. */
@@ -674,7 +674,7 @@ derived) {
         maxRounds: request.max_rounds ?? getPolicy().engine.max_rounds,
         goalId: response.goal_id,
         objective: objective?.objective || request.task,
-        currentTask: currentUserInstruction ?? (roundContract && capability.contractVerificationAvailable
+        currentTask: currentUserInstruction ?? (roundContract && capability.verificationConfigured
             ? formatRoundContract(roundContract, derived?.roundFacts?.itemStatuses ?? null)
             : objective?.objective ?? request.task),
         ...(currentUserInstruction ? { currentUserInstruction } : {}),

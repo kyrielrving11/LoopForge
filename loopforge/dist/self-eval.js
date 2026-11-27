@@ -5,7 +5,7 @@ import { makeExecutionReport, makeSelfEvaluation, } from "./protocol.js";
 import { loopMemoryStructureIssues, normalizeLoopMemoryPatch, } from "./loop-memory.js";
 import { submittedFieldPaths, unknownExecutionReportEntryFields, unknownTopLevelFields, } from "./submission-guidance.js";
 import { DIAG_ALL_ENTRIES_DROPPED, DIAG_EMPTY_VALUE, } from "./submission-diagnostics.js";
-import { criterionRefMatches, } from "./token-utils.js";
+import { criterionRefMatches } from "./token-utils.js";
 const DIAGNOSTICS_LIMIT = 100;
 class DiagnosticsCollector {
     entries = [];

@@ -63,10 +63,7 @@ import {
   evaluateAcceptance,
   type AcceptanceEvaluation,
 } from "./acceptance.js";
-import {
-  deriveEvidencePosture,
-  rollbackEvidencePosture,
-} from "./evidence-posture.js";
+import { deriveEvidencePosture } from "./evidence-posture.js";
 import { deriveFilesReconciliation } from "./files-reconciliation.js";
 
 
@@ -303,7 +300,6 @@ export class RoundCoordinator {
     const verifyResult: VerificationResult = verifySelfEvaluation(
       selfEval,
       currentRound,
-      vaultEntries,
       previousCommitted,
       evidenceDeltas ?? [],
       // v3.7.1: gate records live under the gate: prefix — outside the round
@@ -317,9 +313,6 @@ export class RoundCoordinator {
       input.submittedFields
         ? input.submittedFields.includes("execution_report.files_changed")
         : undefined,
-      maxRounds,
-      // v4.1.0: share the commit window's decoded branch rounds.
-      historyWindow(history, currentRound),
     );
     const verificationFlags = verifyResult.flags;
     const gateContradicted = verifyResult.verdict === "contradicted";
@@ -377,13 +370,6 @@ export class RoundCoordinator {
       ...result,
       evidencePosture: evaluationPosture,
       agentOutcome,
-    });
-    const rollbackResult = (
-      result: Omit<RoundProcessResult, "evidencePosture" | "agentOutcome">,
-    ): RoundProcessResult => ({
-      ...result,
-      evidencePosture: rollbackEvidencePosture(currentRound),
-      agentOutcome: null,
     });
 
     if (gateContradicted) {

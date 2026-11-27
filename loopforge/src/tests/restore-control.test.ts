@@ -226,8 +226,8 @@ describe("v4.1.0 — stop during a destructive restore", () => {
       // The resumed directive's receipt measures its patch against the
       // recovery base: a real upsert, never `null` or a no-op.
       assert.deepEqual(resumed?.submission_receipt?.effects.memory, {
-        upserted: 1,
-        removed: 0,
+        upserted: ["lesson"],
+        removed: [],
         entries_after: 1,
         chars_after: "restore needs a healthy store".length,
       });

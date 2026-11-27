@@ -407,7 +407,6 @@ export class SessionManager implements SessionRegistry {
   }
 
   private governanceInvalidResult(
-    loopId: string,
     history: ReturnType<typeof loadCommittedHistory>,
   ): AdvanceResult {
     const round = history.rounds.at(-1)?.round ?? 1;
@@ -1161,7 +1160,7 @@ export class SessionManager implements SessionRegistry {
         );
       }
       if (!terminalHistory.governance.valid) {
-        return this.governanceInvalidResult(loopId, terminalHistory);
+        return this.governanceInvalidResult(terminalHistory);
       }
       const persistedEntry = this.findSessionEntry(loopId);
       if (!persistedEntry) return null;
@@ -1253,7 +1252,7 @@ export class SessionManager implements SessionRegistry {
         );
       }
       if (!terminalHistory.governance.valid) {
-        return this.governanceInvalidResult(loopId, terminalHistory);
+        return this.governanceInvalidResult(terminalHistory);
       }
       const persistedEntry = this.findSessionEntry(loopId);
       if (!persistedEntry) return null;
@@ -1781,7 +1780,7 @@ export class SessionManager implements SessionRegistry {
     validateLoopId(loopId);
     const resolved = context ?? loadHistoryContext(this.loopStore, loopId);
     const history = resolved.history;
-    if (!history.governance.valid) return this.governanceInvalidResult(loopId, history);
+    if (!history.governance.valid) return this.governanceInvalidResult(history);
     const cause = resolveTerminalCause(history);
     const entry = this.findSessionEntry(loopId);
     const lineage = (entry?.loop_lineage ?? {}) as Record<string, unknown>;
@@ -1867,7 +1866,7 @@ export class SessionManager implements SessionRegistry {
       loadCommittedHistory(this.loopStore, session.loopId);
     if (!history.governance.valid) {
       return {
-        ...this.governanceInvalidResult(session.loopId, history),
+        ...this.governanceInvalidResult(history),
         sessionId: session.sessionId,
         round: session.currentRound,
       };

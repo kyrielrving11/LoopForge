@@ -25,9 +25,8 @@ import { afterObservations, gitDeltaState } from "./evidence-provider.js";
 import { deriveFilesReconciliation } from "./files-reconciliation.js";
 import { isPassedAfterObservation } from "./evidence-provider.js";
 import type { EntrypointDrift } from "./evidence-provider.js";
-import { deriveConfiguredCapability, getPolicy, isVerificationConfigured } from "./policy.js";
+import { getPolicy, isVerificationConfigured } from "./policy.js";
 import type {
-  ExecutionReport,
   SelfEvaluation,
   VerificationFlag,
   VerificationResult,
@@ -36,16 +35,9 @@ import { makeVerificationFlag, makeVerificationResult } from "./protocol.js";
 import {
   isRecord,
   deriveConstraintId,
-  deriveCriterionId,
-  isCriterionId,
   normalizeText,
 } from "./token-utils.js";
-import {
-  derivationRounds,
-  type CommittedRoundView,
-} from "./committed-round.js";
 import { claimedRemainingCriteria, effectiveSuccess } from "./self-eval.js";
-import { declaresBlocked } from "./round-outcome.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // v2.12: Check-name constants — single source of truth so the enforcement
@@ -185,7 +177,6 @@ function passedAfterCommand(
  *  of letting evidence-dependent checks silently disappear when snapshots are
  *  missing — the fix for the "weakest when it matters most" gap. */
 export function deriveEvidenceStatus(
-  selfEval: SelfEvaluation,
   evidenceDeltas: ReadonlyArray<ObservationDelta>,
   /** v4.1.0: the round-start entrypoint baseline drift. A passed command whose
    *  entrypoint was rewritten is not a machine observation, even when Git
@@ -548,11 +539,8 @@ function checkUserGateUnresolved(
 export function verifySelfEvaluation(
   selfEval: SelfEvaluation,
   currentRound: number,
-  vaultEntries: VaultEntry[],
   prevSelfEval: SelfEvaluation | null = null,
   evidenceDeltas: ReadonlyArray<ObservationDelta> = [],
-  /** v3.7.1: gate records (task_type gate_opened / gate_decision) live
-   *  outside the round prefix — the caller passes them in explicitly. */
   /** v3.7.1: gate records (task_type gate_opened / gate_decision) live
    *  outside the round prefix — the caller passes them in explicitly. */
   gateEntries: VaultEntry[] = [],
@@ -564,10 +552,6 @@ export function verifySelfEvaluation(
    *  `execution_report.files_changed` (from the persisted submittedFields
    *  manifest). Undefined falls back to "an execution report exists". */
   filesReported?: boolean,
-  maxRounds: number = Number.POSITIVE_INFINITY,
-  /** v4.1.0: the caller's already-decoded branch window. When absent, this
-   *  gate decodes once (library/test callers). */
-  decodedRounds?: ReadonlyArray<CommittedRoundView>,
 ): VerificationResult {
   const flags: VerificationFlag[] = [];
   const filesReportedForGate =
@@ -577,7 +561,6 @@ export function verifySelfEvaluation(
   // absent). v3.6: feeds the merged R8 check (providerStatus lens) that
   // never self-skips.
   const evidenceStatus = deriveEvidenceStatus(
-    selfEval,
     evidenceDeltas,
     new Set(entrypointDrift.map((entry) => entry.file)),
   );

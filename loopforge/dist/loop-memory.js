@@ -350,16 +350,12 @@ export function loopMemoryEffect(before, patch) {
     });
     const beforeMap = new Map(before.entries.map((entry) => [entry.id, entry.text]));
     const afterMap = new Map(entries.map((entry) => [entry.id, entry.text]));
-    let upserted = 0;
-    for (const [id, text] of afterMap) {
-        if (beforeMap.get(id) !== text)
-            upserted += 1;
-    }
-    let removed = 0;
-    for (const id of beforeMap.keys()) {
-        if (!afterMap.has(id))
-            removed += 1;
-    }
+    // The ids, not counts: the Agent sees exactly which of its entries changed.
+    const upserted = (patch.upsert ?? [])
+        .map((entry) => entry.id)
+        .filter((id) => afterMap.has(id) && beforeMap.get(id) !== afterMap.get(id));
+    const removed = (patch.remove ?? [])
+        .filter((id) => beforeMap.has(id) && !afterMap.has(id));
     return {
         upserted,
         removed,

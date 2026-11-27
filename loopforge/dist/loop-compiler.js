@@ -40,7 +40,7 @@ export function deriveGoalId(loopId, task) {
     // normalized objective; shared prefixes must not collapse distinct goals.
     return `${loopId}:${slug || "goal"}:${computeGoalTextHash(task)}`;
 }
-export function getPreviousRound(loopId, round, context, history) {
+export function getPreviousRound(round, context, history) {
     const decoded = history ?? buildCommittedHistory(contextEntries(context));
     return previousRoundFromWindow(historyWindow(decoded, Number.POSITIVE_INFINITY), round);
 }
@@ -135,7 +135,7 @@ function evolveObjective(request, context, operatorAcceptance, decodedHistory) {
         loop_id: request.loop_id,
     });
 }
-function evolveConstraints(request, objective, previous, windowRounds, roundOnePlan) {
+function evolveConstraints(objective, previous, windowRounds, roundOnePlan) {
     // The active set at the START of the round that produced the retraction:
     // the previous committed compile's stamped `constraints_active`. Its
     // provenance is judged as of that same moment — over the rounds BEFORE the
@@ -264,7 +264,7 @@ function deriveMachineStatus(rounds, currentRound) {
  *  v3.9.6: the derivation lives in `criterion-status.ts` so the submission
  *  boundary and guidance can read the same rows without importing this module
  *  (which would close the `loop-compiler → submission-guidance` cycle). */
-export function deriveCriterionStatuses(loopId, context, objective, currentRound, lastRoundResult,
+export function deriveCriterionStatuses(context, objective, currentRound,
 /** v4.1.1: the latest committed machine acceptance fact per criterion. */
 machineFacts,
 /** v4.1.0: an already-decoded history, so the compile's one decode is
@@ -308,7 +308,7 @@ export { deriveConstraintId, deriveCriterionId, isCriterionId, } from "./token-u
  * display metadata the v3 prompt surface needs: per-text source
  * classification (v3.3.1: criteria texts carry the cr-XXXXXXXX namespace).
  */
-function manageConstraintLifecycle(active, provenance, windowRounds) {
+function manageConstraintLifecycle(active, provenance) {
     const metadata = [];
     for (const text of active) {
         const source = provenance.get(text) ?? { source: "unrecorded" };
@@ -453,8 +453,8 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     const planInput = request.round === 1 || previous.view === null
         ? request.constraints_from_plan
         : [];
-    const constraints = evolveConstraints(request, objective, previous, windowRounds, planInput);
-    const constraintLifecycle = manageConstraintLifecycle(constraints.active, constraints.provenance, windowRounds);
+    const constraints = evolveConstraints(objective, previous, windowRounds, planInput);
+    const constraintLifecycle = manageConstraintLifecycle(constraints.active, constraints.provenance);
     // v3.9.4: the criterion reference space is the ACTIVE criterion set, not
     // every text the objective ever carried. A retracted criterion must not be
     // claimable while the prompt does not render it.
@@ -467,7 +467,7 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     };
     // v3.2/v4.1.1: Goal → criteria → evidence vertical view (derived, zero
     // persistence). The machine axis is the latest committed acceptance fact.
-    const criterionStatuses = deriveCriterionStatuses(request.loop_id, context, criterionObjective, request.round, previous.result, criterionMachineFacts(windowRounds), history, objective?.criterion_bindings);
+    const criterionStatuses = deriveCriterionStatuses(context, criterionObjective, request.round, criterionMachineFacts(windowRounds), history, objective?.criterion_bindings);
     // v3.8.1: the ONE recurring-fact derivation, over the shared window. The
     // prompt renders its recent tail; the state file renders the recurring set.
     const recurringFlags = deriveRecurringFlags(windowRounds);

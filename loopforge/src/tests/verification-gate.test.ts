@@ -127,7 +127,6 @@ function verifiedEvidence(files: string[] = ["src/a.ts"]): MachineObservation[] 
 function verifySelfEvaluation(
   selfEval: SelfEvaluation,
   currentRound: number,
-  vaultEntries: VaultEntry[] = [],
   prevSelfEval: SelfEvaluation | null = null,
   evidenceSnapshots: MachineObservation[] = [cmdSnap("passed")],
   gateEntries: VaultEntry[] = [],
@@ -137,7 +136,6 @@ function verifySelfEvaluation(
   return rawVerifySelfEvaluation(
     selfEval,
     currentRound,
-    vaultEntries,
     prevSelfEval,
     deltasFrom(evidenceSnapshots),
     gateEntries,
@@ -174,7 +172,7 @@ describe("verification-gate — happy path", () => {
     // A passed command with matching counts keeps the success-evidence checks
     // silent (v3.3: self-reported tests_reported alone are no longer machine
     // evidence).
-    const result = verifySelfEvaluation(curr, 2, [], prev,
+    const result = verifySelfEvaluation(curr, 2, prev,
       [cmdSnap("passed", { stdoutExcerpt: "Tests: 3 passed, 3 total" })]);
     assert.equal(result.verdict, "trusted");
     assert.equal(result.flags.length, 0);
@@ -188,7 +186,7 @@ describe("verification-gate — happy path", () => {
       }),
     });
 
-    const result = verifySelfEvaluation(curr, 1, [], null, [gitSnap(), cmdSnap("passed")]);
+    const result = verifySelfEvaluation(curr, 1, null, [gitSnap(), cmdSnap("passed")]);
     assert.equal(result.verdict, "trusted");
     assert.equal(result.flags.length, 0);
   });
@@ -207,7 +205,7 @@ describe("verification-gate — success with remaining criteria", () => {
       }),
     });
 
-    const result = verifySelfEvaluation(curr, 3, [], null);
+    const result = verifySelfEvaluation(curr, 3, null);
     assert.equal(result.verdict, "contradicted");
     const flag = result.flags.find((f) => f.check === "success_with_remaining_criteria");
     assert.ok(flag);
@@ -224,7 +222,7 @@ describe("verification-gate — success with remaining criteria", () => {
       }),
     });
 
-    const result = verifySelfEvaluation(curr, 3, [], null, [gitSnap([]), cmdSnap("passed")]);
+    const result = verifySelfEvaluation(curr, 3, null, [gitSnap([]), cmdSnap("passed")]);
     assert.equal(result.verdict, "trusted");
   });
 });
@@ -242,7 +240,7 @@ describe("verification-gate — duplicate constraint discovery", () => {
       discovered_constraints: ["must handle null"],
     });
 
-    const result = verifySelfEvaluation(curr, 2, [], prev);
+    const result = verifySelfEvaluation(curr, 2, prev);
     assert.equal(result.verdict, "suspect");
     const flag = result.flags.find((f) => f.check === "duplicate_constraint_discovery");
     assert.ok(flag);
@@ -257,7 +255,7 @@ describe("verification-gate — duplicate constraint discovery", () => {
       discovered_constraints: ["must handle null"],
     });
 
-    const result = verifySelfEvaluation(curr, 2, [], prev, [gitSnap(), cmdSnap("passed")]);
+    const result = verifySelfEvaluation(curr, 2, prev, [gitSnap(), cmdSnap("passed")]);
     assert.equal(result.verdict, "trusted");
   });
 });
@@ -276,7 +274,7 @@ describe("verification-gate — retract fresh constraint", () => {
       discovered_constraints: ["must use async", "must handle null"],
     });
 
-    const result = verifySelfEvaluation(curr, 3, [], prev);
+    const result = verifySelfEvaluation(curr, 3, prev);
     assert.equal(result.verdict, "suspect");
     const flag = result.flags.find((f) => f.check === "retract_fresh_constraint");
     assert.ok(flag);
@@ -292,7 +290,7 @@ describe("verification-gate — retract fresh constraint", () => {
       discovered_constraints: ["new constraint"],
     });
 
-    const result = verifySelfEvaluation(curr, 3, [], prev, [gitSnap(), cmdSnap("passed")]);
+    const result = verifySelfEvaluation(curr, 3, prev, [gitSnap(), cmdSnap("passed")]);
     assert.equal(result.verdict, "trusted");
   });
 
@@ -301,7 +299,7 @@ describe("verification-gate — retract fresh constraint", () => {
       retracted_constraints: ["some constraint"],
     });
 
-    const result = verifySelfEvaluation(curr, 1, [], null, [gitSnap(), cmdSnap("passed")]);
+    const result = verifySelfEvaluation(curr, 1, null, [gitSnap(), cmdSnap("passed")]);
     assert.equal(result.verdict, "trusted");
   });
 });
@@ -358,7 +356,7 @@ describe("verification-gate — v2.12 outcome consistency", () => {
         claims: criterionClaims([], ["tests pass"]),
       }),
     });
-    const result = verifySelfEvaluation(curr, 2, [], null);
+    const result = verifySelfEvaluation(curr, 2, null);
     assert.ok(!result.flags.some((f) => f.check === "success_with_remaining_criteria"));
     assert.equal(result.verdict, "trusted");
   });
@@ -369,7 +367,7 @@ describe("verification-gate — v2.12 outcome consistency", () => {
       blocker: "missing credentials",
       should_continue: false,
     });
-    const result = verifySelfEvaluation(curr, 2, [], null);
+    const result = verifySelfEvaluation(curr, 2, null);
     // The strict submission boundary owns blocker completeness; the gate
     // performs no second blocked-without-blocker judgment.
     assert.ok(!result.flags.some((f) => f.check === "blocked_without_blocker"));
@@ -383,20 +381,20 @@ describe("verification-gate — v2.12 outcome consistency", () => {
 
 describe("v3.2 — deriveEvidenceStatus", () => {
   it("git diff observed but no passed command → unavailable (v3.3)", () => {
-    const status = deriveEvidenceStatus(se(), deltasFrom([gitSnap(["src/a.ts"])]));
+    const status = deriveEvidenceStatus(deltasFrom([gitSnap(["src/a.ts"])]));
     assert.equal(status.providerStatus, "unavailable");
     assert.equal(status.gitChangeState, "observed");
   });
 
   it("git snapshot present but no changes → observed boundary, unavailable verification", () => {
-    const status = deriveEvidenceStatus(se(), deltasFrom([gitSnap([])]));
+    const status = deriveEvidenceStatus(deltasFrom([gitSnap([])]));
     assert.equal(status.providerStatus, "unavailable");
     assert.equal(status.gitChangeState, "observed",
       "an observed empty boundary is not the same as an unobservable one");
   });
 
   it("no snapshots → absent", () => {
-    const status = deriveEvidenceStatus(se(), []);
+    const status = deriveEvidenceStatus([]);
     assert.equal(status.providerStatus, "absent");
   });
 
@@ -407,13 +405,13 @@ describe("v3.2 — deriveEvidenceStatus", () => {
 
       }),
     });
-    const status = deriveEvidenceStatus(selfEval, deltasFrom([cmdSnap("passed")]));
+    const status = deriveEvidenceStatus(deltasFrom([cmdSnap("passed")]));
     assert.equal(status.providerStatus, "verified");
     assert.equal(status.commandVerified, true);
   });
 
   it("failed after-command → unavailable", () => {
-    const status = deriveEvidenceStatus(se(), deltasFrom([cmdSnap("failed")]));
+    const status = deriveEvidenceStatus(deltasFrom([cmdSnap("failed")]));
     assert.equal(status.providerStatus, "unavailable");
   });
 });
@@ -509,12 +507,12 @@ describe("v3.3 — verification domain integrity", () => {
   it("entrypoint changed this round → error + command no longer verified", () => {
     const git = gitSnap(["run-tests.sh"]);
     const cmd = cmdSnap("passed", { entrypointFiles: ["run-tests.sh"] });
-    const result = verifySelfEvaluation(se(), 2, [], null, [git, cmd]);
+    const result = verifySelfEvaluation(se(), 2, null, [git, cmd]);
     const flag = result.flags.find((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED);
     assert.ok(flag, "entrypoint modification must be flagged");
     assert.equal(flag!.severity, "error");
     // The tainted command must not count as machine verification.
-    const status = deriveEvidenceStatus(se(), deltasFrom([git, cmd]));
+    const status = deriveEvidenceStatus(deltasFrom([git, cmd]));
     assert.equal(status.providerStatus, "unavailable");
     assert.equal(status.commandVerified, false);
   });
@@ -525,7 +523,7 @@ describe("v3.3 — verification domain integrity", () => {
     // The trusted round-start baseline is the fact that answers it.
     const cmd = cmdSnap("passed", { entrypointFiles: ["verify.js"] });
     const result = verifySelfEvaluation(
-      se(), 2, [], null, [cmd], [],
+      se(), 2, null, [cmd], [],
       [{ file: "verify.js", roundStart: "present" }],
     );
     const flag = result.flags.find((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED);
@@ -543,7 +541,6 @@ describe("v3.3 — verification domain integrity", () => {
     const result = verifySelfEvaluation(
       se({ outcome: "success" }),
       2,
-      [],
       null,
       [cmd],
       [],
@@ -565,7 +562,7 @@ describe("v3.3 — verification domain integrity", () => {
     // an instruction the agent can act on for a file the round created.
     const cmd = cmdSnap("passed", { entrypointFiles: ["verify.js"] });
     const result = verifySelfEvaluation(
-      se(), 2, [], null, [cmd], [],
+      se(), 2, null, [cmd], [],
       [{ file: "verify.js", roundStart: "absent" }],
     );
     const flag = result.flags.find((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED);
@@ -575,7 +572,7 @@ describe("v3.3 — verification domain integrity", () => {
 
   it("no drift and no git observation stays silent", () => {
     const cmd = cmdSnap("passed", { entrypointFiles: ["verify.js"] });
-    const result = verifySelfEvaluation(se(), 2, [], null, [cmd]);
+    const result = verifySelfEvaluation(se(), 2, null, [cmd]);
     assert.equal(
       result.flags.some((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED),
       false,
@@ -585,12 +582,12 @@ describe("v3.3 — verification domain integrity", () => {
   it("test files changed in the same round → warn, command stays usable", () => {
     const git = gitSnap(["src/a.test.ts"]);
     const cmd = cmdSnap("passed");
-    const result = verifySelfEvaluation(se(), 2, [], null, [git, cmd]);
+    const result = verifySelfEvaluation(se(), 2, null, [git, cmd]);
     const flag = result.flags.find((f) => f.check === CHECK_TEST_FILES_MODIFIED);
     assert.ok(flag, "test-file change must be flagged");
     assert.equal(flag!.severity, "warn");
     // TDD flow: the passed command still backs the success.
-    const status = deriveEvidenceStatus(se(), deltasFrom([git, cmd]));
+    const status = deriveEvidenceStatus(deltasFrom([git, cmd]));
     assert.equal(status.providerStatus, "verified");
     assert.equal(status.commandVerified, true);
   });
@@ -598,7 +595,7 @@ describe("v3.3 — verification domain integrity", () => {
   it("entrypoint untouched with test files changed → only the warn", () => {
     const git = gitSnap(["src/a.test.ts", "src/impl.ts"]);
     const cmd = cmdSnap("passed", { entrypointFiles: ["run-tests.sh"] });
-    const result = verifySelfEvaluation(se(), 2, [], null, [git, cmd]);
+    const result = verifySelfEvaluation(se(), 2, null, [git, cmd]);
     assert.ok(!result.flags.some((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED));
     assert.ok(result.flags.some((f) => f.check === CHECK_TEST_FILES_MODIFIED));
   });
@@ -606,7 +603,7 @@ describe("v3.3 — verification domain integrity", () => {
   it("command without resolvable entrypoint → fail open", () => {
     const git = gitSnap(["src/impl.ts"]);
     const cmd = cmdSnap("passed", { entrypointFiles: [] });
-    const result = verifySelfEvaluation(se(), 2, [], null, [git, cmd]);
+    const result = verifySelfEvaluation(se(), 2, null, [git, cmd]);
     assert.ok(!result.flags.some((f) =>
       f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED ||
       f.check === CHECK_TEST_FILES_MODIFIED));
@@ -614,7 +611,7 @@ describe("v3.3 — verification domain integrity", () => {
 
   it("no git snapshot → fail open", () => {
     const cmd = cmdSnap("passed", { entrypointFiles: ["run-tests.sh"] });
-    const result = verifySelfEvaluation(se(), 2, [], null, [cmd]);
+    const result = verifySelfEvaluation(se(), 2, null, [cmd]);
     assert.ok(!result.flags.some((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED));
   });
 
@@ -629,13 +626,13 @@ describe("v3.3 — verification domain integrity", () => {
     const unitOnly = cmdSnap("passed", { commandId: "unit", entrypointFiles: ["other.sh"] });
     const tampered = cmdSnap("passed", { commandId: "e2e", entrypointFiles: ["run-tests.sh"] });
 
-    const result = verifySelfEvaluation(se(), 2, [], null, [git, unitOnly, tampered]);
+    const result = verifySelfEvaluation(se(), 2, null, [git, unitOnly, tampered]);
     const flag = result.flags.find((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED);
     assert.ok(flag, "the tampered entrypoint must be reported whatever the observation order");
     assert.equal(flag!.severity, "error");
 
     // The verdict cannot depend on which command the array happened to list first.
-    const reversed = verifySelfEvaluation(se(), 2, [], null, [git, tampered, unitOnly]);
+    const reversed = verifySelfEvaluation(se(), 2, null, [git, tampered, unitOnly]);
     assert.ok(reversed.flags.some((f) => f.check === CHECK_VERIFICATION_ENTRYPOINT_MODIFIED));
   });
 });
@@ -767,7 +764,7 @@ describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
   it("errors with not_user_gate for agent-classified gates", () => {
     setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
     const result = verifySelfEvaluation(
-      se({ gate_ids: [GATE_ID] }), 2, [], null, [cmdSnap("passed")],
+      se({ gate_ids: [GATE_ID] }), 2, null, [cmdSnap("passed")],
       [openedGate(GATE_ID, agentActionJson, "agent")]);
     const flag = flagFor(result);
     assert.ok(flag, "an agent gate cannot satisfy a user citation");
@@ -777,7 +774,7 @@ describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
   it("errors with not_approved when no approved decision exists", () => {
     setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
     const result = verifySelfEvaluation(
-      se({ gate_ids: [GATE_ID] }), 2, [], null, [cmdSnap("passed")], [
+      se({ gate_ids: [GATE_ID] }), 2, null, [cmdSnap("passed")], [
         openedGate(GATE_ID, userActionJson),
         decision(GATE_ID, false),
       ]);
@@ -789,7 +786,7 @@ describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
   it("stays silent when the cited user gate has an approved decision", () => {
     setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
     const result = verifySelfEvaluation(
-      se({ gate_ids: [GATE_ID] }), 2, [], null, [cmdSnap("passed")], [
+      se({ gate_ids: [GATE_ID] }), 2, null, [cmdSnap("passed")], [
         openedGate(GATE_ID, userActionJson),
         decision(GATE_ID, true),
       ]);
@@ -810,7 +807,7 @@ describe("verification-gate — v3.7.1 user_gate_unresolved", () => {
       loop_lineage: { round: 1, gate_id: legacyId },
     };
     const result = verifySelfEvaluation(
-      se({ gate_ids: [legacyId] }), 2, [], null, [cmdSnap("passed")], [
+      se({ gate_ids: [legacyId] }), 2, null, [cmdSnap("passed")], [
         flat,
         decision(legacyId, true),
       ]);
@@ -873,7 +870,7 @@ describe("verification-gate — v3.9.1 success-evidence report gap (empty arm)",
   });
 
   it("stays trusted when a machine command verified the round", () => {
-    const result = verifySelfEvaluation(successNoEvidence(), 2, [], null, [cmdSnap("passed")]);
+    const result = verifySelfEvaluation(successNoEvidence(), 2, null, [cmdSnap("passed")]);
     assert.equal(result.verdict, "trusted");
     assert.ok(!emptyArmFlag(result));
   });
@@ -892,8 +889,7 @@ describe("verification-gate — v3.9.1 success-evidence report gap (empty arm)",
 
         }),
       }),
-      2,
-      [], null, [cmdSnap("passed")],
+      2, null, [cmdSnap("passed")],
     );
     assert.ok(!emptyArmFlag(result));
     assert.equal(result.verdict, "trusted");
@@ -914,28 +910,28 @@ describe("v3.9.2 — evidence_integrity uses the shared reconciliation", () => {
 
   it("warns on a real mismatch", () => {
     const result = verifySelfEvaluation(
-      withFiles(["src/a.ts"]), 2, [], null, [gitSnap(["src/b.ts"])],
+      withFiles(["src/a.ts"]), 2, null, [gitSnap(["src/b.ts"])],
     );
     assert.ok(result.flags.some((flag) => flag.check === "evidence_integrity"));
   });
 
   it("stays silent on a match", () => {
     const result = verifySelfEvaluation(
-      withFiles(["src/a.ts"]), 2, [], null, [gitSnap(["src/a.ts"])],
+      withFiles(["src/a.ts"]), 2, null, [gitSnap(["src/a.ts"])],
     );
     assert.ok(!result.flags.some((flag) => flag.check === "evidence_integrity"));
   });
 
   it("stays silent on duplicate reported paths", () => {
     const result = verifySelfEvaluation(
-      withFiles(["src/a.ts", "src/a.ts"]), 2, [], null, [gitSnap(["src/a.ts"])],
+      withFiles(["src/a.ts", "src/a.ts"]), 2, null, [gitSnap(["src/a.ts"])],
     );
     assert.ok(!result.flags.some((flag) => flag.check === "evidence_integrity"));
   });
 
   it("stays silent when the Git boundary is unknown", () => {
     const result = rawVerifySelfEvaluation(
-      withFiles(["src/a.ts"]), 2, [], null, [{
+      withFiles(["src/a.ts"]), 2, null, [{
         providerId: "git", kind: "git", before: null, after: null,
         changedFiles: null, progress: null,
       }],
@@ -946,7 +942,7 @@ describe("v3.9.2 — evidence_integrity uses the shared reconciliation", () => {
   it("v3.9.4: an omitted report with observed changes is the SAME mismatch the receipt reports", () => {
     const selfEval = se({ execution_report: undefined });
     const result = verifySelfEvaluation(
-      selfEval, 2, [], null, [gitSnap(["src/a.ts"])],
+      selfEval, 2, null, [gitSnap(["src/a.ts"])],
     );
     const flag = result.flags.find((entry) => entry.check === "evidence_integrity");
     assert.ok(flag, "an omitted files_changed field is a reporting gap, not silence");
@@ -956,7 +952,7 @@ describe("v3.9.2 — evidence_integrity uses the shared reconciliation", () => {
   it("stays silent when the report is absent and the Git boundary observed no change", () => {
     const selfEval = se({ execution_report: undefined });
     const result = verifySelfEvaluation(
-      selfEval, 2, [], null, [gitSnap([])],
+      selfEval, 2, null, [gitSnap([])],
     );
     assert.ok(!result.flags.some((flag) => flag.check === "evidence_integrity"));
   });

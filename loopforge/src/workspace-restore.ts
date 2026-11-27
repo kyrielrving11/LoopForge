@@ -244,7 +244,7 @@ function assertSafeAncestors(abs: string, context: RestoreContext): void {
   }
 }
 
-function removePath(abs: string, context: RestoreContext, allowDir = false): boolean {
+function removePath(abs: string, allowDir = false): boolean {
   let stat;
   try {
     stat = lstatSync(abs);
@@ -608,13 +608,13 @@ function writeTarget(
   }
   assertSafeAncestors(abs, context);
   if (parsed.kind === "missing") {
-    removePath(abs, context, true);
+    removePath(abs, true);
     return "written";
   }
   if (parsed.kind === "gitlink" || parsed.kind === "dir") {
     try {
       const stat = lstatSync(abs);
-      if (stat.isSymbolicLink() || stat.isFile()) removePath(abs, context);
+      if (stat.isSymbolicLink() || stat.isFile()) removePath(abs);
       else if (!stat.isDirectory()) {
         throw new RestoreFailure("path_conflict", `${path} has an unsupported type`);
       }
@@ -633,7 +633,7 @@ function writeTarget(
     if (stat.isDirectory() && !stat.isSymbolicLink()) {
       // An empty directory may be replaced by a file/symlink; a non-empty one
       // was rejected by planDeletions.
-      removePath(abs, context, true);
+      removePath(abs, true);
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -641,7 +641,7 @@ function writeTarget(
     }
   }
   if (parsed.kind === "symlink") {
-    removePath(abs, context);
+    removePath(abs);
     const text = readFileSync(context.store.blobPath(parsed.hash), "utf8");
     try {
       symlinkSync(text, abs);
@@ -654,7 +654,7 @@ function writeTarget(
     return "written";
   }
   // Regular file: copy the verified blob to a temp sibling, then rename.
-  removePath(abs, context);
+  removePath(abs);
   const temp = `${abs}.lf-restore-${process.pid}-${Date.now()}`;
   try {
     copyFileSync(context.store.blobPath(parsed.hash), temp);
@@ -744,7 +744,7 @@ export async function executeRestore(input: {
     const abs = safeTargetPath(path, context);
     // Only boundary file/symlink paths are deleted here; a directory path
     // (gitlink) is out-of-boundary content and fails rather than recursing.
-    if (removePath(abs, context, fingerprintKind(
+    if (removePath(abs, fingerprintKind(
       currentBoundary.fingerprints[path],
     ).kind === "gitlink" || fingerprintKind(
       currentBoundary.fingerprints[path],

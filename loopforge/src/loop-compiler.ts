@@ -121,7 +121,6 @@ export function deriveGoalId(loopId: string, task: string): string {
 }
 
 export function getPreviousRound(
-  loopId: string,
   round: number,
   context: Record<string, unknown> | null,
   history?: CommittedHistory,
@@ -249,7 +248,6 @@ function evolveObjective(
 }
 
 function evolveConstraints(
-  request: LoopCompileRequest,
   objective: LoopObjective,
   previous: PreviousRoundFacts,
   windowRounds: ReadonlyArray<CommittedRoundView>,
@@ -412,11 +410,9 @@ function deriveMachineStatus(
  *  boundary and guidance can read the same rows without importing this module
  *  (which would close the `loop-compiler → submission-guidance` cycle). */
 export function deriveCriterionStatuses(
-  loopId: string,
   context: Record<string, unknown> | null,
   objective: LoopObjective | null,
   currentRound: number,
-  lastRoundResult?: LoopRoundResult | null,
   /** v4.1.1: the latest committed machine acceptance fact per criterion. */
   machineFacts?: ReadonlyMap<string, { status: AcceptanceStatus; round: number }>,
   /** v4.1.0: an already-decoded history, so the compile's one decode is
@@ -475,7 +471,6 @@ export {
 function manageConstraintLifecycle(
   active: string[],
   provenance: ReadonlyMap<string, ConstraintProvenance>,
-  windowRounds: ReadonlyArray<CommittedRoundView>,
 ): { active: string[]; metadata: ConstraintMeta[] } {
   const metadata: ConstraintMeta[] = [];
 
@@ -660,7 +655,6 @@ export function compileLoop(
     ? request.constraints_from_plan
     : [];
   const constraints = evolveConstraints(
-    request,
     objective,
     previous,
     windowRounds,
@@ -669,7 +663,6 @@ export function compileLoop(
   const constraintLifecycle = manageConstraintLifecycle(
     constraints.active,
     constraints.provenance,
-    windowRounds,
   );
   // v3.9.4: the criterion reference space is the ACTIVE criterion set, not
   // every text the objective ever carried. A retracted criterion must not be
@@ -686,11 +679,9 @@ export function compileLoop(
   // v3.2/v4.1.1: Goal → criteria → evidence vertical view (derived, zero
   // persistence). The machine axis is the latest committed acceptance fact.
   const criterionStatuses = deriveCriterionStatuses(
-    request.loop_id,
     context,
     criterionObjective,
     request.round,
-    previous.result,
     criterionMachineFacts(windowRounds),
     history,
     objective?.criterion_bindings,

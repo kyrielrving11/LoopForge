@@ -32,7 +32,7 @@ export declare function computeGoalTextHash(text: string): string;
  *  committed objective_refinement, else Operator Acceptance). There is no
  *  caller-supplied goal_id override. */
 export declare function deriveGoalId(loopId: string, task: string): string;
-export declare function getPreviousRound(loopId: string, round: number, context: Record<string, unknown> | null, history?: CommittedHistory): PreviousRound | null;
+export declare function getPreviousRound(round: number, context: Record<string, unknown> | null, history?: CommittedHistory): PreviousRound | null;
 /** v4.0.6: THE working objective.
  *
  *  - The immutable operator surface is the committed `OperatorAcceptance`.
@@ -72,7 +72,7 @@ export declare function deriveRecurringFlags(committedRounds: ReadonlyArray<Comm
  *  v3.9.6: the derivation lives in `criterion-status.ts` so the submission
  *  boundary and guidance can read the same rows without importing this module
  *  (which would close the `loop-compiler → submission-guidance` cycle). */
-export declare function deriveCriterionStatuses(loopId: string, context: Record<string, unknown> | null, objective: LoopObjective | null, currentRound: number, lastRoundResult?: LoopRoundResult | null,
+export declare function deriveCriterionStatuses(context: Record<string, unknown> | null, objective: LoopObjective | null, currentRound: number,
 /** v4.1.1: the latest committed machine acceptance fact per criterion. */
 machineFacts?: ReadonlyMap<string, {
     status: AcceptanceStatus;

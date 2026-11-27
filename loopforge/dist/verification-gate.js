@@ -111,7 +111,7 @@ function passedAfterCommand(deltas, drifted) {
  *  capability is modeled explicitly (verified / unavailable / absent) instead
  *  of letting evidence-dependent checks silently disappear when snapshots are
  *  missing — the fix for the "weakest when it matters most" gap. */
-export function deriveEvidenceStatus(selfEval, evidenceDeltas,
+export function deriveEvidenceStatus(evidenceDeltas,
 /** v4.1.0: the round-start entrypoint baseline drift. A passed command whose
  *  entrypoint was rewritten is not a machine observation, even when Git
  *  cannot see the file (gitignored workspace CLIs). */
@@ -430,9 +430,7 @@ function checkUserGateUnresolved(selfEval, gateEntries) {
  *  @param evidenceDeltas The derived per-provider before→after deltas.
  *                       Evidence checks read `after`; file checks read
  *                       `changedFiles`. Defaults to an empty array. */
-export function verifySelfEvaluation(selfEval, currentRound, vaultEntries, prevSelfEval = null, evidenceDeltas = [],
-/** v3.7.1: gate records (task_type gate_opened / gate_decision) live
- *  outside the round prefix — the caller passes them in explicitly. */
+export function verifySelfEvaluation(selfEval, currentRound, prevSelfEval = null, evidenceDeltas = [],
 /** v3.7.1: gate records (task_type gate_opened / gate_decision) live
  *  outside the round prefix — the caller passes them in explicitly. */
 gateEntries = [],
@@ -443,16 +441,13 @@ entrypointDrift = [],
 /** v3.9.4: whether the raw submission attempted
  *  `execution_report.files_changed` (from the persisted submittedFields
  *  manifest). Undefined falls back to "an execution report exists". */
-filesReported, maxRounds = Number.POSITIVE_INFINITY,
-/** v4.1.0: the caller's already-decoded branch window. When absent, this
- *  gate decodes once (library/test callers). */
-decodedRounds) {
+filesReported) {
     const flags = [];
     const filesReportedForGate = filesReported ?? (selfEval.execution_report != null);
     // v3.2: Runtime machine-verification status (git observed / command passed /
     // absent). v3.6: feeds the merged R8 check (providerStatus lens) that
     // never self-skips.
-    const evidenceStatus = deriveEvidenceStatus(selfEval, evidenceDeltas, new Set(entrypointDrift.map((entry) => entry.file)));
+    const evidenceStatus = deriveEvidenceStatus(evidenceDeltas, new Set(entrypointDrift.map((entry) => entry.file)));
     // Run all checks. A check may return several flags; the list is never
     // truncated at the first problem.
     const checks = [

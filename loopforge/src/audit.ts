@@ -30,7 +30,6 @@ import type {
   SubmissionDiagnostic,
 } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
-import { getPolicy } from "./policy.js";
 import type { CommittedHistory } from "./history.js";
 
 export interface AuditRound {

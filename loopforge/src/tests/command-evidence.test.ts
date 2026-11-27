@@ -186,7 +186,7 @@ describe("CommandEvidenceProvider", () => {
 describe("required command verification", () => {
   it("contradicts a success claim when a required command failed", () => {
     const evaluation = makeSelfEvaluation({ outcome: "success" });
-    const result = verifySelfEvaluation(evaluation, 1, [], null, deltasFrom([{
+    const result = verifySelfEvaluation(evaluation, 1, null, deltasFrom([{
       schemaVersion: 1,
       providerId: "command:test",
       kind: "command",
@@ -230,7 +230,7 @@ describe("required command verification", () => {
           claims: criterionClaims([], []),
         },
       });
-      const result = verifySelfEvaluation(evaluation, 1, [], null, deltasFrom([{
+      const result = verifySelfEvaluation(evaluation, 1, null, deltasFrom([{
         schemaVersion: 1,
         providerId: "command:optional",
         kind: "command",

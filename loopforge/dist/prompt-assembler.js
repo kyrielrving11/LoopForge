@@ -156,7 +156,7 @@ function idsInline(ids) {
  *  governance body once. A continuing invocation (L1/L0) renders the same
  *  active IDs as a list plus a pointer to the state file; hard constraints
  *  stay inline because they are short, immutable and binding. */
-function commonMandatorySections(state, level, contextMode, recoveryBrief) {
+function commonMandatorySections(state, level, recoveryBrief) {
     const partition = partitionActiveConstraints(state);
     const hard = partition.hard;
     const other = partition.other;
@@ -361,7 +361,7 @@ function optionalSections(state) {
  *  rejected attempt is stated. */
 function selectSections(input) {
     return [
-        ...commonMandatorySections(input.state, input.level, input.contextMode, input.recoveryBrief),
+        ...commonMandatorySections(input.state, input.level, input.recoveryBrief),
         ...optionalSections(input.state),
     ];
 }

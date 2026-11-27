@@ -26,7 +26,7 @@ import { enforceRound, buildRejectionPrompt, } from "./enforcement-gate.js";
 import { logEvent } from "./observability.js";
 import { getPolicy, isVerificationConfigured } from "./policy.js";
 import { evaluateAcceptance, } from "./acceptance.js";
-import { deriveEvidencePosture, rollbackEvidencePosture, } from "./evidence-posture.js";
+import { deriveEvidencePosture } from "./evidence-posture.js";
 import { deriveFilesReconciliation } from "./files-reconciliation.js";
 /** v3.2/v3.6/v4.0.3: Whether a round's success enters the success
  *  trajectory.
@@ -146,7 +146,7 @@ export class RoundCoordinator {
         // the Operator acceptance evaluation. It reads the filesystem, so a second
         // call could disagree with itself.
         const drifted = driftedEntrypoints(input.entrypointTrust);
-        const verifyResult = verifySelfEvaluation(selfEval, currentRound, vaultEntries, previousCommitted, evidenceDeltas ?? [],
+        const verifyResult = verifySelfEvaluation(selfEval, currentRound, previousCommitted, evidenceDeltas ?? [],
         // v3.7.1: gate records live under the gate: prefix — outside the round
         // entries above — and are passed separately to the gate check.
         history.entries.filter((entry) => String(entry.task_id ?? "").startsWith(`loop:${loopId}:gate:`)),
@@ -156,9 +156,7 @@ export class RoundCoordinator {
         // files_changed field is not silently treated as "a report exists".
         input.submittedFields
             ? input.submittedFields.includes("execution_report.files_changed")
-            : undefined, maxRounds,
-        // v4.1.0: share the commit window's decoded branch rounds.
-        historyWindow(history, currentRound));
+            : undefined);
         const verificationFlags = verifyResult.flags;
         const gateContradicted = verifyResult.verdict === "contradicted";
         // v4.1.1: the Operator bindings are evaluated UNCONDITIONALLY on every
@@ -207,11 +205,6 @@ export class RoundCoordinator {
             ...result,
             evidencePosture: evaluationPosture,
             agentOutcome,
-        });
-        const rollbackResult = (result) => ({
-            ...result,
-            evidencePosture: rollbackEvidencePosture(currentRound),
-            agentOutcome: null,
         });
         if (gateContradicted) {
             logEvent("gate_contradicted", {

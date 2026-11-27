@@ -25,10 +25,7 @@ import {
   DIAG_ALL_ENTRIES_DROPPED,
   DIAG_EMPTY_VALUE,
 } from "./submission-diagnostics.js";
-import {
-  criterionRefMatches,
-  isCriterionId,
-} from "./token-utils.js";
+import { criterionRefMatches } from "./token-utils.js";
 
 // ── Diagnostics ───────────────────────────────────────────────────────────
 

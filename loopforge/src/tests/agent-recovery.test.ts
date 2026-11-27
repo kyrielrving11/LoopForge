@@ -524,8 +524,8 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       // reports the patch's real memory change, measured against the
       // recovery base — not a no-op against a base that already contains it.
       assert.deepEqual(mgr.getLastSubmissionReceiptByLoopId(loopId)?.effects.memory, {
-        upserted: 1,
-        removed: 0,
+        upserted: ["lesson"],
+        removed: [],
         entries_after: 1,
         chars_after: "the flaky test needs a clean HOME".length,
       });

@@ -139,7 +139,7 @@ const GUIDES: FieldGuide[] = [
       "One claims channel. Each entry is { id, outcome } where id is a " +
       "cr-XXXXXXXX objective criterion id rendered in this prompt and outcome " +
       "is met | remaining. Claims are advisory: unknown or malformed entries " +
-      "(including a stale rci- id) are dropped with a diagnostic. A claim " +
+      "are dropped with a diagnostic. A claim " +
       "never verifies anything by itself — only the Operator's criterion " +
       "bindings produce machine facts.",
   },

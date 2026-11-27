@@ -546,8 +546,8 @@ describe("MCP — multi-round lifecycle", async () => {
       effects?: { memory?: unknown };
     } | undefined;
     assert.deepEqual(receipt?.effects?.memory, {
-      upserted: 1,
-      removed: 0,
+      upserted: ["plan"],
+      removed: [],
       entries_after: 1,
       chars_after: "keep the parser first".length,
     });
@@ -1832,7 +1832,8 @@ describe("MCP — input and output contract enforcement", () => {
     });
     assert.equal(result.error, "invalid_argument");
     assert.match(String(result.errorMessage), /domain/);
-    assert.match(String(result.errorMessage), /removed in 4\.0\.1/);
+    assert.doesNotMatch(String(result.errorMessage), /removed in/,
+      "a removed argument is diagnosed like any unknown one, without history");
     assert.equal(mgr.list().length, 0, "a rejected start creates no session");
 
     const unknown = await TOOL_HANDLERS.loopforge_start(mgr, {

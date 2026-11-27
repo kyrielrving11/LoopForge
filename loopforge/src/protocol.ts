@@ -538,11 +538,13 @@ export interface SubmissionReceipt {
     constraints_activation: "observed" | "not_observed";
     constraints_active_after: string[] | null;
     constraints_not_expanded: string[];
-    /** v4.1.1: what this submission's `memory_patch` actually changed, or
-     *  null when no patch was submitted or the submission did not commit. */
+    /** v4.1.1: what this submission's `memory_patch` actually changed — the
+     *  ids added or rewritten and the ids removed (a same-text upsert is not
+     *  listed) — or null when no patch was submitted or the submission did
+     *  not commit. */
     memory: {
-      upserted: number;
-      removed: number;
+      upserted: string[];
+      removed: string[];
       entries_after: number;
       chars_after: number;
     } | null;

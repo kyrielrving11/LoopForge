@@ -34,7 +34,7 @@ function wholeDrop(path, diagnostics) {
     }
     return true;
 }
-function hasValue(path, value) {
+function hasValue(value) {
     // An explicit empty array is a valid declaration. It is retained; only a
     // whole-field drop removes it (checked by the caller before this point).
     if (Array.isArray(value))
@@ -47,7 +47,7 @@ function hasValue(path, value) {
         return Number.isFinite(value);
     return value !== undefined && value !== null;
 }
-function positiveValue(path, value) {
+function positiveValue(value) {
     if (Array.isArray(value))
         return value.length > 0;
     if (typeof value === "string")
@@ -72,8 +72,8 @@ export function deriveFieldAccounting(source) {
         const value = fieldValue(source.evaluation, path);
         const dropped = wholeDrop(path, source.normalizationDiagnostics);
         const kept = truncated
-            ? positiveValue(path, value) && !dropped
-            : hasValue(path, value) && !dropped;
+            ? positiveValue(value) && !dropped
+            : hasValue(value) && !dropped;
         if (kept) {
             retained.push(path);
         }

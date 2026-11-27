@@ -592,9 +592,7 @@ export class RoundLifecycle {
      *  possibly modified workspace. */
     seedTrust = true,
     /** v4.1.0: control guard around the install + save. */
-    operation,
-    /** v4.1.0: the request's history snapshot for the guidance projection. */
-    context) {
+    operation) {
         operation?.guardSession(session);
         // v4.0.5: the shared compile → save → result tail is ATOMIC. If the save
         // fails, the in-memory session must not keep the new snapshot/trust: a
@@ -860,7 +858,7 @@ export class RoundLifecycle {
                 : {}),
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, pr.agentSuccessClaim, undefined, true, operation, context);
+        }, pr.agentSuccessClaim, undefined, true, operation);
     }
     /** v3.9.7: a committed directive with no verified redo snapshot must be
      *  completed BEFORE any ordinary compile/held-prompt path. The restore and
@@ -917,7 +915,6 @@ export class RoundLifecycle {
                 stopDetail: "The committed rollback directive is unreadable; its history must be repaired before the restore can continue.",
             };
         }
-        const beforeFacts = this.beforeFactsFor(session);
         return this.buildRecoveryResult(session.sessionId, session, pr, {
             snapshot,
             selfEval: {
@@ -1039,7 +1036,7 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation, context);
+        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation);
     }
     /** v4.0.5: compile the retry prompt for a rejected attempt that has no held
      *  prompt (its retry compile failed before). This is the one path that
@@ -1073,7 +1070,7 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, undefined, this.resumeWarnings(session, prepared.warnings), false, opts.operation, opts.context);
+        }, undefined, this.resumeWarnings(session, prepared.warnings), false, opts.operation);
     }
     /** v4.1.1: recompile the held prompt in cold context when the host declared
      *  the original invocation lost. A held fresh prompt is already clean
@@ -1238,7 +1235,7 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, false, this.resumeWarnings(session, prepared.warnings), false, operation, context);
+        }, false, this.resumeWarnings(session, prepared.warnings), false, operation);
     }
     /** Unpause tail: the session has been reconstructed and registered with
      *  status "running". Reconcile a committed round, restore the held prompt,
@@ -1301,7 +1298,7 @@ export class RoundLifecycle {
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation, context);
+        }, undefined, this.resumeWarnings(session, prepared.warnings), false, operation);
     }
     /** Undecided user gate descriptions for a loop (recorded but unresolved). */
     listOpenGateDescriptions(loopId) {
@@ -2020,7 +2017,7 @@ export class RoundLifecycle {
      *  Includes the commit fence (pause/delete race guard) and context provider.
      *  MUTATES: session.currentRound, session.currentPrompt, session.currentLevel,
      *           session.evidenceBaseline, session.roundSnapshot */
-    async advanceToNextRound(sessionId, session, selfEval, pr, actualEvidence, receiptBase, inputs, operation, context) {
+    async advanceToNextRound(sessionId, session, pr, receiptBase, inputs, operation, context) {
         const agentSuccessClaim = pr.agentSuccessClaim;
         // M4 (v3.7.x): replay guard. The counter may already point past the
         // committed round when this continue is a REPLAY — after a crash or an
@@ -2401,7 +2398,7 @@ export class RoundLifecycle {
             return this.buildStopResult(sessionId, session, tx.pr, finalized.reason, receiptBase, operation, postContext);
         }
         // ── 5. Continue — compile next round ─────────────────────────────────
-        return this.advanceToNextRound(sessionId, session, selfEval, tx.pr, tx.actualEvidence, receiptBase, inputs, operation, postContext);
+        return this.advanceToNextRound(sessionId, session, tx.pr, receiptBase, inputs, operation, postContext);
     }
     /** v3.9.6: Agent-initiated recovery. The Agent selects the target; this
      *  method only validates it against committed facts, records the rollback
@@ -2680,7 +2677,7 @@ export class RoundLifecycle {
                 : {}),
             snapshot: prepared.snapshot,
             warnings: prepared.warnings ?? [],
-        }, false, undefined, true, operation, context);
+        }, false, undefined, true, operation);
         return {
             ...result,
             recovery: {

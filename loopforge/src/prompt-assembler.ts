@@ -265,7 +265,6 @@ function idsInline(ids: ReadonlyArray<string>): string {
 function commonMandatorySections(
   state: CanonicalLoopState,
   level: "l0" | "l1" | "l2",
-  contextMode: PromptContextMode,
   recoveryBrief?: ReadonlyArray<string>,
 ): Section[] {
   const partition = partitionActiveConstraints(state);
@@ -491,7 +490,7 @@ function optionalSections(state: CanonicalLoopState): Section[] {
 function selectSections(input: PromptAssemblyInput): Section[] {
   return [
     ...commonMandatorySections(
-      input.state, input.level, input.contextMode, input.recoveryBrief),
+      input.state, input.level, input.recoveryBrief),
     ...optionalSections(input.state),
   ];
 }

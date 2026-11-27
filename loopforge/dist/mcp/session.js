@@ -257,7 +257,7 @@ export class SessionManager {
             }
         }
     }
-    governanceInvalidResult(loopId, history) {
+    governanceInvalidResult(history) {
         const round = history.rounds.at(-1)?.round ?? 1;
         const detail = history.governance.invalidReason ?? "unsupported governance state";
         return {
@@ -921,7 +921,7 @@ export class SessionManager {
                 return this.lifecycle.stoppedLoopResult(loopId, terminalHistory.governance.terminal.round, context);
             }
             if (!terminalHistory.governance.valid) {
-                return this.governanceInvalidResult(loopId, terminalHistory);
+                return this.governanceInvalidResult(terminalHistory);
             }
             const persistedEntry = this.findSessionEntry(loopId);
             if (!persistedEntry)
@@ -1006,7 +1006,7 @@ export class SessionManager {
                 return this.lifecycle.stoppedLoopResult(loopId, terminalHistory.governance.terminal.round, context);
             }
             if (!terminalHistory.governance.valid) {
-                return this.governanceInvalidResult(loopId, terminalHistory);
+                return this.governanceInvalidResult(terminalHistory);
             }
             const persistedEntry = this.findSessionEntry(loopId);
             if (!persistedEntry)
@@ -1493,7 +1493,7 @@ export class SessionManager {
         const resolved = context ?? loadHistoryContext(this.loopStore, loopId);
         const history = resolved.history;
         if (!history.governance.valid)
-            return this.governanceInvalidResult(loopId, history);
+            return this.governanceInvalidResult(history);
         const cause = resolveTerminalCause(history);
         const entry = this.findSessionEntry(loopId);
         const lineage = (entry?.loop_lineage ?? {});
@@ -1568,7 +1568,7 @@ export class SessionManager {
             loadCommittedHistory(this.loopStore, session.loopId);
         if (!history.governance.valid) {
             return {
-                ...this.governanceInvalidResult(session.loopId, history),
+                ...this.governanceInvalidResult(history),
                 sessionId: session.sessionId,
                 round: session.currentRound,
             };

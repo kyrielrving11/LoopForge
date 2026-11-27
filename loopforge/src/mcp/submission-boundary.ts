@@ -31,7 +31,6 @@ import {
   validateCoreSelfEvaluation,
 } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
-import { deriveConfiguredCapability, isConfiguredCommand } from "../policy.js";
 import {
   deriveLoopMemory,
   emptyLoopMemoryView,

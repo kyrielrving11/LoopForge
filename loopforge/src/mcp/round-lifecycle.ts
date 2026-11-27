@@ -81,10 +81,8 @@ import {
   checkRoundSequence,
 } from "../loop-store.js";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
-import { branchRounds } from "../committed-round.js";
 import {
   governanceRejectionAtOrAfterAttempt,
-  historyWindow,
   loadCommittedHistory,
   resolveTerminalCause,
   type CommittedHistory,
@@ -93,7 +91,6 @@ import {
   loadHistoryContext,
   refreshHistoryContext,
   type HistoryContext,
-  type PostWriteHistoryContext,
 } from "../history-context.js";
 import {
   deriveLoopMemory,
@@ -111,7 +108,6 @@ import { SessionLeaseConflictError } from "../storage.js";
 import type { SessionSaveOptions, SessionStateStore } from "../storage.js";
 import { leaseTokenOf, LeaseFenceError } from "../lease.js";
 import {
-  buildCancelledEvent,
   buildEnforcementRejectedEvent,
   buildEnforcementTerminatedEvent,
   type GovernanceAppendResult,
@@ -1067,8 +1063,6 @@ export class RoundLifecycle {
     seedTrust = true,
     /** v4.1.0: control guard around the install + save. */
     operation?: OperationContext,
-    /** v4.1.0: the request's history snapshot for the guidance projection. */
-    context?: HistoryContext,
   ): AdvanceResult {
     operation?.guardSession(session);
     // v4.0.5: the shared compile → save → result tail is ATOMIC. If the save
@@ -1381,7 +1375,6 @@ export class RoundLifecycle {
       undefined,
       true,
       operation,
-      context,
     );
   }
 
@@ -1449,7 +1442,6 @@ export class RoundLifecycle {
           "The committed rollback directive is unreadable; its history must be repaired before the restore can continue.",
       };
     }
-    const beforeFacts = this.beforeFactsFor(session);
     return this.buildRecoveryResult(session.sessionId, session, pr, {
       snapshot,
       selfEval: {
@@ -1613,7 +1605,6 @@ export class RoundLifecycle {
       this.resumeWarnings(session, prepared.warnings),
       false,
       operation,
-      context,
     );
   }
 
@@ -1670,7 +1661,6 @@ export class RoundLifecycle {
       this.resumeWarnings(session, prepared.warnings),
       false,
       opts.operation,
-      opts.context,
     );
   }
 
@@ -1902,7 +1892,6 @@ export class RoundLifecycle {
       this.resumeWarnings(session, prepared.warnings),
       false,
       operation,
-      context,
     );
   }
 
@@ -1998,7 +1987,6 @@ export class RoundLifecycle {
       this.resumeWarnings(session, prepared.warnings),
       false,
       operation,
-      context,
     );
   }
 
@@ -2916,9 +2904,7 @@ export class RoundLifecycle {
   private async advanceToNextRound(
     sessionId: string,
     session: McpSession,
-    selfEval: SelfEvaluation,
     pr: RoundProcessResult,
-    actualEvidence: MachineObservation[],
     receiptBase: ReceiptBase,
     inputs?: InvocationInputs,
     operation?: OperationContext,
@@ -3387,8 +3373,7 @@ export class RoundLifecycle {
 
     // ── 5. Continue — compile next round ─────────────────────────────────
     return this.advanceToNextRound(
-      sessionId, session, selfEval, tx.pr,
-      tx.actualEvidence, receiptBase, inputs, operation, postContext,
+      sessionId, session, tx.pr, receiptBase, inputs, operation, postContext,
     );
   }
 
@@ -3707,7 +3692,6 @@ export class RoundLifecycle {
       undefined,
       true,
       operation,
-      context,
     );
     return {
       ...result,

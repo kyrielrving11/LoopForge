@@ -8,7 +8,6 @@ import { transactionIdentityIssue } from "./transaction-identity.js";
 import { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import {
-  assertLeaseFence,
   leaseTokenOf,
   type LeaseToken,
 } from "./lease.js";

@@ -21,7 +21,6 @@ import type { VaultEntry } from "./loop-store.js";
 import type { GitDeltaState, ObservationDelta } from "./evidence-provider.js";
 import type { EntrypointDrift } from "./evidence-provider.js";
 import type { SelfEvaluation, VerificationResult } from "./protocol.js";
-import { type CommittedRoundView } from "./committed-round.js";
 export declare const CHECK_SUCCESS_WITH_REMAINING_CRITERIA = "success_with_remaining_criteria";
 export declare const CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE = "success_without_verified_evidence";
 export declare const CHECK_DUPLICATE_CONSTRAINT_DISCOVERY = "duplicate_constraint_discovery";
@@ -64,7 +63,7 @@ export interface EvidenceStatus {
  *  capability is modeled explicitly (verified / unavailable / absent) instead
  *  of letting evidence-dependent checks silently disappear when snapshots are
  *  missing — the fix for the "weakest when it matters most" gap. */
-export declare function deriveEvidenceStatus(selfEval: SelfEvaluation, evidenceDeltas: ReadonlyArray<ObservationDelta>,
+export declare function deriveEvidenceStatus(evidenceDeltas: ReadonlyArray<ObservationDelta>,
 /** v4.1.0: the round-start entrypoint baseline drift. A passed command whose
  *  entrypoint was rewritten is not a machine observation, even when Git
  *  cannot see the file (gitignored workspace CLIs). */
@@ -76,9 +75,7 @@ drifted?: ReadonlySet<string>): EvidenceStatus;
  *  @param evidenceDeltas The derived per-provider before→after deltas.
  *                       Evidence checks read `after`; file checks read
  *                       `changedFiles`. Defaults to an empty array. */
-export declare function verifySelfEvaluation(selfEval: SelfEvaluation, currentRound: number, vaultEntries: VaultEntry[], prevSelfEval?: SelfEvaluation | null, evidenceDeltas?: ReadonlyArray<ObservationDelta>,
-/** v3.7.1: gate records (task_type gate_opened / gate_decision) live
- *  outside the round prefix — the caller passes them in explicitly. */
+export declare function verifySelfEvaluation(selfEval: SelfEvaluation, currentRound: number, prevSelfEval?: SelfEvaluation | null, evidenceDeltas?: ReadonlyArray<ObservationDelta>,
 /** v3.7.1: gate records (task_type gate_opened / gate_decision) live
  *  outside the round prefix — the caller passes them in explicitly. */
 gateEntries?: VaultEntry[],
@@ -89,8 +86,5 @@ entrypointDrift?: EntrypointDrift[],
 /** v3.9.4: whether the raw submission attempted
  *  `execution_report.files_changed` (from the persisted submittedFields
  *  manifest). Undefined falls back to "an execution report exists". */
-filesReported?: boolean, maxRounds?: number,
-/** v4.1.0: the caller's already-decoded branch window. When absent, this
- *  gate decodes once (library/test callers). */
-decodedRounds?: ReadonlyArray<CommittedRoundView>): VerificationResult;
+filesReported?: boolean): VerificationResult;
 //# sourceMappingURL=verification-gate.d.ts.map

@@ -124,13 +124,11 @@ describe("v3.9.4 — the machine finding is the next prompt's repair fact", () =
     const result = verifySelfEvaluation(
       selfEval,
       2,
-      [],
       null,
       deltas,
       [],
       [],
-      false, // the submittedFields manifest did not name files_changed
-    );
+      false);
     const flag = result.flags.find((entry) => entry.check === "evidence_integrity");
     const reconciliation = deriveFilesReconciliation(null, deltas, {
       attempted: false,

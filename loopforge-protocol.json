@@ -1147,10 +1147,16 @@
                   "type": "object",
                   "properties": {
                     "upserted": {
-                      "type": "number"
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "removed": {
-                      "type": "number"
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "entries_after": {
                       "type": "number"

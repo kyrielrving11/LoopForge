@@ -33,7 +33,9 @@ rewritten.
 - Every prompt renders the FULL Loop Memory as its last protected section,
   L0/L1/L2 alike (empty is "0 entries"); the budget never cuts it. The state
   file carries only a summary line (entries/chars/hash). The receipt reports
-  `effects.memory = { upserted, removed, entries_after, chars_after }`; replay
+  `effects.memory = { upserted, removed, entries_after, chars_after }`, where
+  `upserted` and `removed` list the ids the patch actually changed (a
+  same-text upsert is not listed); replay
   shows ids, explain shows full text.
 - A recovery `memory_patch` is upsert-only and commits atomically with the
   directive; `remove` is rejected as `recovery_invalid`. A rejected attempt,
@@ -210,6 +212,22 @@ rewritten.
   now score Loop Memory maintenance, `context_request`, criterion claims and
   files reconciliation, and the runner recompiles non-fresh prompts through
   `invocationLost`.
+- Agent-facing text (tool and schema descriptions in `tools/list`) carries no
+  internal version prefixes (`v3.9.7:` …) or removed concepts (a stale `rci-`
+  id). An unknown `loopforge_start` argument is reported like any other,
+  without a per-field removal history.
+- The long-horizon MCP test is rewritten around the 4.1.1 lifecycle: the
+  default continuation, an agent-requested fresh invocation, the invocation
+  span, Loop Memory upsert / carry / remove with id-level receipts, a rejected
+  attempt whose patch never applies, discovery → retraction, objective
+  refinement and completion. Its fixture now writes the files it reports, so
+  the git provider observes the same work.
+- Dead imports, locals and parameters are removed across the runtime
+  (`npx tsc --noUnusedLocals --noUnusedParameters` is clean for `src/`).
+  `verifySelfEvaluation` drops its unused `vaultEntries`, `maxRounds` and
+  `decodedRounds`; `deriveEvidenceStatus` its unused `selfEval`;
+  `deriveCriterionStatuses` its unused `loopId` and `lastRoundResult`; the
+  public `getPreviousRound` its unused `loopId`.
 
 ## 4.1.0 (unreleased)
 

@@ -89,10 +89,11 @@ export declare function formatLoopMemoryPrompt(view: LoopMemoryView): string;
  *  one home in the prompt. */
 export declare function formatLoopMemorySummary(view: LoopMemoryView): string;
 export interface LoopMemoryEffect {
-    /** Entries added or whose text changed. */
-    upserted: number;
-    /** Entries removed. */
-    removed: number;
+    /** Ids added or whose text changed, in patch order. A same-text upsert is a
+     *  no-op and is not listed. */
+    upserted: string[];
+    /** Ids removed, in patch order. */
+    removed: string[];
     entries_after: number;
     chars_after: number;
 }

@@ -160,7 +160,7 @@ const TOOL_BASE_SCHEMAS = [
             additionalProperties: false,
           },
           description:
-            "v4.1.1: immutable Operator-owned machine checks. LoopForge evaluates " +
+            "Immutable Operator-owned machine checks. LoopForge evaluates " +
             "every binding on every round and records verified / insufficient / " +
             "contradicted facts; it never rejects on them. To make a failed " +
             "bound command reject a false success claim, set that command " +
@@ -186,7 +186,7 @@ const TOOL_BASE_SCHEMAS = [
         currentUserInstruction: {
           type: "string" as const,
           description:
-            "v4.0.5: the host's current user instruction for this invocation, " +
+            "The host's current user instruction for this invocation, " +
             "trimmed and non-empty. It is invocation input, not a task update: " +
             "it never rewrites session.task, the Objective, Success Criteria " +
             "or hard constraints. With evaluation/recovery " +
@@ -197,7 +197,7 @@ const TOOL_BASE_SCHEMAS = [
         recovery: {
           type: "object" as const,
           description:
-            "v3.9.7: Agent-initiated recovery. Abandon the current branch and " +
+            "Agent-initiated recovery. Abandon the current branch and " +
             "restore a visible workspace checkpoint (the held before-image, a " +
             "mid-round savepoint, or a committed round's before-image). " +
             "Mutually exclusive with evaluation. LoopForge records the directive, " +
@@ -323,7 +323,7 @@ const TOOL_BASE_SCHEMAS = [
   {
     name: "loopforge_checkpoint",
     description:
-      "v3.9.7: Create an explicit mid-round workspace checkpoint (savepoint). " +
+      "Create an explicit mid-round workspace checkpoint (savepoint). " +
       "The call itself is the Agent's decision that this state is worth " +
       "restoring to. It creates no round, no commit and no progress; the " +
       "checkpoint becomes a visible recovery target only through the held " +
@@ -369,7 +369,7 @@ const TOOL_BASE_SCHEMAS = [
         view: {
           type: "string" as const,
           enum: ["session", "loop", "all", "audit", "explain"],
-          description: "Which view to return. Defaults to session. explain (v3.8) is the read-only per-round \"why\" view over committed facts.",
+          description: "Which view to return. Defaults to session. explain is the read-only per-round \"why\" view over committed facts.",
         },
         round: {
           type: "number" as const,
@@ -459,7 +459,7 @@ const TOOL_BASE_SCHEMAS = [
       "terminal loop returns no prompt, the committed stopReason when one was " +
       "committed, and/or sessionStatus (paused/stopped/stalled); a stopped " +
       "loop without a committed stop round reports sessionStatus only. " +
-      "v4.1.1: pass invocationLost=true when the model invocation that " +
+      "Pass invocationLost=true when the model invocation that " +
       "received the held prompt no longer exists; LoopForge recompiles the " +
       "SAME logical round and attempt (or the next round whose invocation " +
       "disappeared) as a cold-context invocation_recovery prompt. " +
@@ -475,7 +475,7 @@ const TOOL_BASE_SCHEMAS = [
         invocationLost: {
           type: "boolean" as const,
           description:
-            "v4.1.1: set true when the model invocation that received the " +
+            "Set true when the model invocation that received the " +
             "held prompt is gone. A held same_round_retry or same_invocation " +
             "prompt is recompiled as fresh_invocation / invocation_recovery " +
             "for the SAME round and attempt (L2, with Machine Evidence, Loop " +
@@ -487,7 +487,7 @@ const TOOL_BASE_SCHEMAS = [
         currentUserInstruction: {
           type: "string" as const,
           description:
-            "v4.0.5: the host's current user instruction, trimmed and " +
+            "The host's current user instruction, trimmed and " +
             "non-empty. It is invocation input only; it never rewrites " +
             "session.task, the Objective, criteria or constraints. An " +
             "instruction identical (trimmed, case-sensitive) to " +
@@ -501,7 +501,7 @@ const TOOL_BASE_SCHEMAS = [
   {
     name: "loopforge_gate_check",
     description:
-      "v3.7.1: Structured preflight for a high-risk action. Classifies a " +
+      "Structured preflight for a high-risk action. Classifies a " +
       "GateActionDescriptor as user_required (needs human authorization — " +
       "persists a gate_opened record you must cite via evaluation.gate_ids " +
       "once approved) or agent_allowed (no record, no human needed). " +
@@ -553,7 +553,7 @@ const TOOL_BASE_SCHEMAS = [
   {
     name: "loopforge_gate_resolve",
     description:
-      "v3.7.1: Record a human decision for a previously opened user gate. " +
+      "Record a human decision for a previously opened user gate. " +
       "The caller is still the Agent — LoopForge cannot machine-verify that a " +
       "human is present; the decision is recorded and audited, and the gate's " +
       "approval binds to the canonical action (any change expires it). " +
@@ -589,8 +589,8 @@ type JsonSchema = Record<string, unknown>;
 const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
-    ok: { type: "boolean", description: "v3.8: uniform result envelope — false means the error object describes a rejected call." },
-    error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+    ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+    error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
     details: { type: "object", additionalProperties: true },
     sessionId: { type: "string" },
     loopId: {
@@ -609,13 +609,13 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
         "stalled", "enforcement_terminated", "paused", "incomplete", null,
       ],
       description:
-        "v4.0.4: LoopForge's terminal reason. Never a session status, a tool " +
+        "LoopForge's terminal reason. Never a session status, a tool " +
         "error or the Agent's round outcome.",
     },
     sessionStatus: {
       enum: ["running", "stopped", "paused", "stalled"],
       description:
-        "v4.0.4: the live session status when the result is not a committed " +
+        "The live session status when the result is not a committed " +
         "loop terminal reason.",
     },
     stopDetail: { type: ["string", "null"], description: "Human-readable context for why the loop stopped. Three fact blocks: Agent report, LoopForge decision, Machine evidence. Provides facts without prescribing a specific agent action." },
@@ -628,7 +628,7 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
       // v4.0.5: the ONE runtime whitelist; a new reason cannot drift between
       // the protocol, the decoder and this output schema.
       enum: [...PROMPT_CONTEXT_REASONS],
-      description: "v4.0.2: why the context boundary was selected.",
+      description: "Why the context boundary was selected.",
     },
     checkpoints: {
       type: ["array", "null"],
@@ -649,7 +649,7 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
     beforeCheckpointError: {
       type: ["object", "null"],
       additionalProperties: true,
-      description: "v3.9.7: explicit machine fact when the automatic before-image could not be captured.",
+      description: "Explicit machine fact when the automatic before-image could not be captured.",
     },
     enforcementAction: { enum: ["accept", "reject", "terminate", "recovery"] },
     enforcementReason: { type: ["string", "null"] },
@@ -657,7 +657,7 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
       type: ["object", "null"],
       additionalProperties: true,
       description:
-        "v3.9.7: committed rollback directive facts and the verified restore that produced the redo prompt.",
+        "Committed rollback directive facts and the verified restore that produced the redo prompt.",
     },
     submission_receipt: {
       type: ["object", "null"],
@@ -685,7 +685,7 @@ const CHECKPOINT_OUTPUT_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
     ok: { type: "boolean" },
-    error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+    error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
     sessionId: { type: "string" },
     submissionHandle: SUBMISSION_HANDLE_SCHEMA,
     checkpointId: { type: "string" },
@@ -709,8 +709,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_status: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "v3.8: uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
       sessionId: { type: "string" },
       loopId: { type: "string" },
       round: { type: "number" },
@@ -744,8 +744,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_stop: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "v3.8: uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
       success: { type: "boolean", description: "Tool-call success, not a task-success verdict." },
       sessionId: { type: "string" },
       loopId: { type: "string" },
@@ -760,8 +760,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_pause: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "v3.8: uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
       sessionId: { type: "string" },
       round: { type: "number" },
       status: { type: "string" },
@@ -771,8 +771,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_replay: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "v3.8: uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
       sessionId: { type: "string" },
       loopId: { type: "string" },
       timeline: { type: "array", items: { type: "object", additionalProperties: true } },
@@ -780,14 +780,14 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
         type: "object",
         additionalProperties: true,
         description:
-          "v4.0.2: the returned round window: { start, end, totalRounds, " +
+          "The returned round window: { start, end, totalRounds, " +
           "hasBefore, hasAfter }.",
       },
       legacyRounds: {
         type: "array",
         items: { type: "object", additionalProperties: true },
         description:
-          "v3.9.1: rounds whose persisted envelope version is unsupported. " +
+          "Rounds whose persisted envelope version is unsupported. " +
           "They are NOT history; the list makes the loss visible.",
       },
     },
@@ -796,8 +796,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_gate_check: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "v3.8: uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
       submissionHandle: SUBMISSION_HANDLE_SCHEMA,
       gateId: { type: "string" },
       risk: { type: "string", enum: ["low", "high", "unknown"] },
@@ -813,8 +813,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_gate_resolve: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "v3.8: uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "v3.8 ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
       sessionId: { type: "string" },
       loopId: { type: "string" },
       gateId: { type: "string" },
@@ -1123,14 +1123,12 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       (key) => !(START_INPUT_KEYS as readonly string[]).includes(key),
     );
     if (unknownStartArgs.length > 0) {
-      const retired = unknownStartArgs.includes("domain")
-        ? " `domain` was removed in 4.0.1."
-        : "";
+      // A removed argument is unknown like any other: no per-field history.
       return {
         error: "invalid_argument",
         errorMessage:
-          `unknown loopforge_start argument(s): ${unknownStartArgs.join(", ")}.` +
-          `${retired} Accepted: ${START_INPUT_KEYS.join(", ")}.`,
+          `unknown loopforge_start argument(s): ${unknownStartArgs.join(", ")}. ` +
+          `Accepted: ${START_INPUT_KEYS.join(", ")}.`,
         details: {
           unknown: unknownStartArgs,
           accepted: [...START_INPUT_KEYS],

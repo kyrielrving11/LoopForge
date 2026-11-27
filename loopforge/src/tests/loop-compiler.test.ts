@@ -411,7 +411,7 @@ describe("cognitive-state compiler", () => {
 
 describe("v3.2 — criterion status derivation", () => {
   it("derives claimed / remaining / unknown on independent axes", () => {
-    const statuses = deriveCriterionStatuses("cs-test", {
+    const statuses = deriveCriterionStatuses({
       results: [
         committedFeedbackRound(1, {
           loopId: "cs-test",

@@ -443,7 +443,12 @@ describe("Loop Memory — formatting and receipt effect", () => {
         ],
         remove: ["b"],
       }),
-      { upserted: 2, removed: 1, entries_after: 2, chars_after: 3 },
+      { upserted: ["a", "c"], removed: ["b"], entries_after: 2, chars_after: 3 },
+    );
+    // A same-text upsert changes nothing and is not listed.
+    assert.deepEqual(
+      loopMemoryEffect(base, { upsert: [{ id: "a", text: "A" }, { id: "d", text: "D" }] }),
+      { upserted: ["d"], removed: [], entries_after: 3, chars_after: 3 },
     );
   });
 
@@ -458,7 +463,7 @@ describe("Loop Memory — formatting and receipt effect", () => {
       }),
     ]);
     const directive = history.directives.at(-1)!;
-    const expected = { upserted: 1, removed: 0, entries_after: 2, chars_after: 2 };
+    const expected = { upserted: ["lesson"], removed: [], entries_after: 2, chars_after: 2 };
     assert.deepEqual(recoveryMemoryEffect(history, directive.recovery!), expected);
     // The committed read surfaces (status, explain, audit) derive the same
     // effect; the directive's own patch must not count as its baseline.

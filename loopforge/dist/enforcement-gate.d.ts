@@ -58,18 +58,20 @@ lastRejectionCheck?: string,
 inFlightProgress?: RoundProgress,
 /** v4.1.0: the caller's already-decoded branch window. */
 committedRounds?: ReadonlyArray<CommittedRoundView>): EnforcementResult;
-/** Build the protected retry notice for the agent.
+/** Build the retry notice: the rejection decision as plain lines, rendered by
+ *  the retry prompt at the top of its ONE rejection section, directly above
+ *  the attempt's findings.
  *
- *  v3.9.7: this is a protocol fact, not a second task narrative. It carries
- *  the enforcement reason, the required fix and the same-round instruction.
- *  Findings are rendered exactly once by the mandatory Verification Gate; the
- *  original task/contract is rendered by Objective/Current Task. The notice
- *  never promises that an explanation will re-evaluate a machine fact.
+ *  It is a protocol fact, not a second task narrative, and it never restates
+ *  a finding: when a finding triggered the rejection, that finding's detail is
+ *  the reason and its action is the fix, both rendered beside it. Only a
+ *  rejection without such a finding (a stall, the rejection counter) states
+ *  its reason, and only a rule with fix text of its own (or an escalation)
+ *  adds a required fix. The notice never promises that an explanation will
+ *  re-evaluate a machine fact.
  *
  * @param currentRound      The round number that was rejected (NOT incremented).
- * @param _task             Kept for the public signature; not rendered here.
- * @param enforceResult     The enforcement decision with reason and fix instructions.
- * @param _verificationFlags Kept for the public signature; findings render in
- *                          the mandatory Verification Gate. */
-export declare function buildRejectionPrompt(currentRound: number, _task: string, enforceResult: EnforcementResult, _verificationFlags?: VerificationFlag[]): string;
+ * @param enforceResult     The enforcement decision.
+ * @param verificationFlags The rejected attempt's findings. */
+export declare function buildRejectionPrompt(currentRound: number, enforceResult: EnforcementResult, verificationFlags?: ReadonlyArray<VerificationFlag>): string;
 //# sourceMappingURL=enforcement-gate.d.ts.map

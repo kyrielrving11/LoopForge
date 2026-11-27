@@ -110,10 +110,28 @@ describe("assemblePromptArtifact — L0", () => {
     assert.equal(artifact.level, "l0");
   });
 
-  it("includes retry requirements when a rejection notice is present", () => {
-    const state = minimalState({ rejectionNotice: "fix progress regression" });
+  it("states the rejected attempt once: notice, findings, memory line", () => {
+    const state = minimalState({
+      rejectionNotice: "fix progress regression",
+      verificationFlags: [{
+        severity: "error",
+        field: "outcome",
+        check: "success_with_remaining_criteria",
+        detail: "UNIQUE_FINDING_DETAIL",
+      }],
+    });
     const artifact = assemblePromptArtifact(input({ level: "l0", state }));
-    assert.ok(artifact.renderedPrompt.includes("Rejection Notice"));
+    const prompt = artifact.renderedPrompt;
+    assert.ok(artifact.sections.includes("rejected_attempt"));
+    assert.ok(!artifact.sections.includes("verification"),
+      "the findings render inside the rejected-attempt section, not twice");
+    const sectionText = prompt.slice(prompt.indexOf("### Rejected attempt"));
+    assert.ok(sectionText.indexOf("fix progress regression") <
+      sectionText.indexOf("UNIQUE_FINDING_DETAIL"), "decision first, then findings");
+    assert.equal(prompt.split("UNIQUE_FINDING_DETAIL").length - 1, 1);
+    assert.equal(prompt.split("→ Fix:").length - 1, 1, "one action per check");
+    assert.ok(prompt.includes("did not take effect"));
+    assert.ok(!prompt.includes("## ⛔"), "no nested top-level rejection heading");
   });
 
   it("keeps L0 prompts within the L0 budget", () => {
@@ -595,7 +613,7 @@ describe("assemblePromptArtifact — budget determinism", () => {
       budgets: { l2: 3000 },
     }));
     assert.ok(artifact.sections.includes("loop_memory"));
-    assert.ok(artifact.sections.includes("retry_requirements"));
+    assert.ok(artifact.sections.includes("rejected_attempt"));
     if (artifact.droppedSections.length > 0) {
       assert.ok(artifact.droppedSections.includes("compile_warnings"));
     }
@@ -638,18 +656,18 @@ describe("v3.9.7 — rejection notice is protected at every level", () => {
       const artifact = assemblePromptArtifact(input({
         level,
         state: minimalState({
-          rejectionNotice: "### Required Fix\n\nrestore the entrypoint",
+          rejectionNotice: "Required fix: restore the entrypoint",
         }),
         budgets: { l0: 1, l1: 1, l2: 1 },
       }));
       if (level === "l1") {
         // An in-context continuation has no rejected attempt; the notice is
         // not replayed there.
-        assert.ok(!artifact.sections.includes("retry_requirements"));
+        assert.ok(!artifact.sections.includes("rejected_attempt"));
         return;
       }
       assert.ok(artifact.renderedPrompt.includes("restore the entrypoint"));
-      assert.ok(artifact.sections.includes("retry_requirements"));
+      assert.ok(artifact.sections.includes("rejected_attempt"));
     });
   }
 });

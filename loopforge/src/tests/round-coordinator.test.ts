@@ -279,7 +279,7 @@ describe("RoundCoordinator — rejection", () => {
     }));
     assert.equal(result.action, "reject");
     assert.ok(result.rejectionPrompt);
-    assert.ok(result.rejectionPrompt.includes("REJECTED"));
+    assert.match(result.rejectionPrompt, /The enforcement gate rejected round \d+/);
     assert.equal(result.shouldPushSuccessTrajectory, false);
   });
 });

@@ -125,13 +125,11 @@ function enforceSuccessWithRemainingCriteria(
   );
   if (!flag) return null;
 
+  // The finding renders with its action (VERIFICATION_ACTIONS) beside the
+  // rejection; the rule adds no second fix text.
   return makeEnforcementResult({
     action: "reject",
     reason: flag.detail,
-    fix_instructions:
-      "You declared outcome=success but success criteria remain unmet. " +
-      "Either: (a) complete the remaining criteria and re-submit your self-evaluation, " +
-      "or (b) report outcome=partial or outcome=failed and honestly state what remains.",
     check: "success_with_remaining_criteria",
   });
 }
@@ -154,12 +152,6 @@ function enforceEvidenceContradiction(
   return makeEnforcementResult({
     action: "reject",
     reason: contradiction.detail,
-    fix_instructions:
-      "A required verification command failed or your claims contradict " +
-      "the evidence. You must: (a) run the required command and report its " +
-      "actual output, (b) reconcile your success claim with the evidence — " +
-      "do NOT report success when the evidence contradicts it, and " +
-      "(c) resubmit an honest SelfEvaluation for the SAME round.",
     check: contradiction.check,
   });
 }
@@ -205,20 +197,11 @@ function enforceVerificationEntrypointTampered(
     });
   }
 
+  // The finding's detail states each file's round-start state; its action
+  // (VERIFICATION_ACTIONS) is the one fix text.
   return makeEnforcementResult({
     action: "reject",
     reason: flag.detail,
-    fix_instructions:
-      "The verification command entrypoint changed in this round, so its " +
-      "result cannot be trusted as machine evidence — the runtime executed a " +
-      "script this round rewrote. To make this round verifiable again: restore " +
-      "each of those files to the state it had when the round started (for a " +
-      "file that did not exist then, that means removing it), then resubmit " +
-      "this same round's SelfEvaluation. Do NOT rewrite the verification " +
-      "script to make it pass. If the work genuinely needs that file, this " +
-      "round cannot verify it: make the file part of the committed workspace " +
-      "first — a script that is not an uncommitted change — and let a later " +
-      "round run it.",
     check,
   });
 }
@@ -306,12 +289,13 @@ function resolveStallDisposition(
   return makeEnforcementResult({
     action: "reject",
     reason: stalledReason,
-    fix_instructions:
+    fix_instructions: withEscalation(
       "This is a machine liveness fact, not a judgment about your plan. " +
       "You own the next action: submit a new evaluation, request recovery to " +
       "an earlier committed point, or declare outcome blocked with a blocker. " +
-      "LoopForge does not prescribe a technique or decomposition." +
-      (escalated ? buildEscalationNotice() : ""),
+      "LoopForge does not prescribe a technique or decomposition.",
+      escalated,
+    ),
     check,
   });
 }
@@ -368,12 +352,13 @@ function enforceMaxRejections(
         reason:
           `${consecutiveRejections} consecutive enforcement rejections for the ` +
           `same issue without resolution.`,
-        fix_instructions:
+        fix_instructions: withEscalation(
           "You have been rejected multiple times for the same issue. " +
-          "Address every concrete finding in the mandatory Verification Gate. " +
-          "If you need human input, submit outcome=blocked with a blocker; " +
-          "there is no semantic waiver for the findings." +
-          buildEscalationNotice(),
+          "Address every finding listed with this rejection. If you need " +
+          "human input, submit outcome=blocked with a blocker; there is no " +
+          "semantic waiver for the findings.",
+          true,
+        ),
         check: "max_rejections",
       });
     }
@@ -392,26 +377,21 @@ function enforceMaxRejections(
   });
 }
 
-/** Build an escalation notice urging the agent to seek human guidance.
- *
- *  Appended to fix_instructions when a rule would otherwise terminate.
- *  Gives the agent one final chance to correct course with human input
- *  before the loop is irreversibly stopped. */
-function buildEscalationNotice(): string {
-  return [
-    "",
-    "### 🆘 Escalation — Human Decision Required",
-    "",
-    "This check has rejected the same round more than once. Before retrying, " +
-      "ask the human whether to continue the current scope, change the " +
-      "operator-owned scope, or stop.",
-    "",
-    "1. State the machine fact and the attempt already made.",
-    "2. Ask the human for a decision (continue / change scope / stop).",
-    "3. Record the decision in the next evaluation, or stop.",
-    "",
-    "⚠️ If the same check rejects again, the loop will be **terminated**.",
-  ].join("\n");
+/** The escalation sentence: the agent's last chance to correct course with
+ *  human input before the loop is irreversibly stopped. Plain text — it is
+ *  rendered inside the retry prompt's one rejection section. */
+const ESCALATION_NOTICE =
+  "🆘 Escalation: this check already rejected this round. Before retrying, " +
+  "state the machine fact and the attempt already made, ask the human whether " +
+  "to continue the current scope, change the operator-owned scope or stop, " +
+  "and record the decision in the next evaluation. If the same check rejects " +
+  "again, the loop is terminated.";
+
+/** Append the escalation sentence to a rule's own fix text, if any. */
+function withEscalation(fix: string, escalated: boolean): string {
+  return [fix, escalated ? ESCALATION_NOTICE : ""]
+    .filter((part) => part.length > 0)
+    .join(" ");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -492,16 +472,10 @@ function enforceUserGateUnresolved(flags: VerificationFlag[]): EnforcementResult
     (f) => f.check === CHECK_USER_GATE_UNRESOLVED && f.severity === "error",
   );
   if (!flag) return null;
+  // The finding's action (VERIFICATION_ACTIONS) is the one fix text.
   return makeEnforcementResult({
     action: "reject",
     reason: flag.detail,
-    fix_instructions:
-      "The round depends on a high-risk action with no approved human " +
-      "decision. Run loopforge_gate_check with the action, present the " +
-      "approval question, and call loopforge_gate_resolve only after the " +
-      "human decides. Then resubmit with the approved gate id in " +
-      "evaluation.gate_ids. Do NOT claim the action is done while it is " +
-      "unapproved — safe preparation work never needs a gate.",
     check: CHECK_USER_GATE_UNRESOLVED,
   });
 }
@@ -602,7 +576,7 @@ export function enforceRound(
           getPolicy().engine.enforcement_escalation_enabled) {
         result = makeEnforcementResult({
           ...result,
-          fix_instructions: result.fix_instructions + buildEscalationNotice(),
+          fix_instructions: withEscalation(result.fix_instructions, true),
         });
       }
     }
@@ -617,56 +591,39 @@ export function enforceRound(
   });
 }
 
-/** Build the protected retry notice for the agent.
+/** Build the retry notice: the rejection decision as plain lines, rendered by
+ *  the retry prompt at the top of its ONE rejection section, directly above
+ *  the attempt's findings.
  *
- *  v3.9.7: this is a protocol fact, not a second task narrative. It carries
- *  the enforcement reason, the required fix and the same-round instruction.
- *  Findings are rendered exactly once by the mandatory Verification Gate; the
- *  original task/contract is rendered by Objective/Current Task. The notice
- *  never promises that an explanation will re-evaluate a machine fact.
+ *  It is a protocol fact, not a second task narrative, and it never restates
+ *  a finding: when a finding triggered the rejection, that finding's detail is
+ *  the reason and its action is the fix, both rendered beside it. Only a
+ *  rejection without such a finding (a stall, the rejection counter) states
+ *  its reason, and only a rule with fix text of its own (or an escalation)
+ *  adds a required fix. The notice never promises that an explanation will
+ *  re-evaluate a machine fact.
  *
  * @param currentRound      The round number that was rejected (NOT incremented).
- * @param _task             Kept for the public signature; not rendered here.
- * @param enforceResult     The enforcement decision with reason and fix instructions.
- * @param _verificationFlags Kept for the public signature; findings render in
- *                          the mandatory Verification Gate. */
+ * @param enforceResult     The enforcement decision.
+ * @param verificationFlags The rejected attempt's findings. */
 export function buildRejectionPrompt(
   currentRound: number,
-  _task: string,
   enforceResult: EnforcementResult,
-  _verificationFlags: VerificationFlag[] = [],
+  verificationFlags: ReadonlyArray<VerificationFlag> = [],
 ): string {
-  const lines: string[] = [
-    "## ⛔ Round " + currentRound + " — REJECTED",
-    "",
-    "The enforcement gate rejected this round. This is a machine/protocol",
-    "decision, not a judgment about your reasoning strategy.",
-    "",
-    "### Reason",
-    "",
-    enforceResult.reason,
-    "",
-  ];
-
-  if (enforceResult.fix_instructions) {
-    lines.push("### Required Fix");
-    lines.push("");
-    lines.push(enforceResult.fix_instructions);
-    lines.push("");
-  }
-
-  lines.push("### Instructions");
-  lines.push("");
-  lines.push(
-    "1. Read and address each issue in **Required Fix** above.",
-    "2. Re-execute **Round " + currentRound +
-    "** — do NOT advance to the next round.",
-    "3. Submit a corrected evaluation via `loopforge_next` using the current",
-    "   `submissionHandle` from the latest LoopForge response.",
-    "4. If you believe a finding is factually wrong, identify the specific",
-    "   machine fact you dispute and submit a corrected evaluation. The gate",
-    "   re-evaluates facts, not explanations.",
-  );
-
-  return lines.join("\n");
+  const reasonIsFinding = verificationFlags.some((flag) =>
+    flag.check === enforceResult.check && flag.detail === enforceResult.reason);
+  return [
+    `The enforcement gate rejected round ${currentRound}` +
+      (enforceResult.check ? ` (\`${enforceResult.check}\`)` : "") +
+      " — a machine/protocol decision, not a judgment of your reasoning. " +
+      `Redo round ${currentRound} without advancing and resubmit with the new ` +
+      "`submissionHandle`.",
+    ...(reasonIsFinding ? [] : [`Reason: ${enforceResult.reason}`]),
+    ...(enforceResult.fix_instructions
+      ? [`Required fix: ${enforceResult.fix_instructions}`]
+      : []),
+    "To dispute a finding, name the machine fact you dispute; the gate " +
+      "re-evaluates facts, not explanations.",
+  ].join("\n");
 }

@@ -147,7 +147,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
       assert.deepEqual(held.beforeCheckpoint, {
         ...checkpoint, transactionId: held.transactionId,
       });
-      assert.match(resumed.prompt, /REJECTED/);
+      assert.match(resumed.prompt, /### Rejected attempt/);
       assert.equal(store.listEntries(loopId).filter(
         (entry) => entry.task_type === "feedback",
       ).length, 0, "recovery must not commit the rejected attempt");
@@ -195,7 +195,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     assert.ok(retry);
     assert.equal(retry!.attempt, 2);
     assert.equal(retry!.rejectedAttempt, 1);
-    assert.match(retry!.rejectionNotice, /REJECTED/);
+    assert.match(retry!.rejectionNotice, /The enforcement gate rejected round/);
     assert.ok(retry!.verificationFlags.length > 0);
     assert.equal(retry!.evidencePosture.kind, "evaluation");
     assert.equal(

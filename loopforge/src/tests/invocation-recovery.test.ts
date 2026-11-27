@@ -245,7 +245,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       assert.equal(resumed!.contextMode, "fresh_invocation");
       assert.equal(resumed!.contextReason, "invocation_recovery");
       assert.equal(resumed!.level, "l2");
-      assert.match(resumed!.prompt!, /REJECTED/);
+      assert.match(resumed!.prompt!, /### Rejected attempt/);
       const held = restarted.getByLoopId(loopId)!.roundSnapshot!;
       assert.equal(held.round, 1);
       assert.equal(held.attempt, 2);

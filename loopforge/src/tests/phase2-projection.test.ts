@@ -139,7 +139,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.ok(!response.prompt.includes("### Machine Evidence"));
-    assert.match(response.prompt, /Rejection Notice/);
+    assert.match(response.prompt, /### Rejected attempt/);
     assert.match(response.prompt, /redo this round/);
     assert.match(response.prompt, /did not take effect/);
   });

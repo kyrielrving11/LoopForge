@@ -180,7 +180,7 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
     installTestCommandProvider();
   });
 
-  it("verification_flags are rendered as Verification Gate section in prompt", () => {
+  it("a retry renders its verification_flags inside the one Rejected attempt section", () => {
     const store = new MemoryLoopStore();
     store.appendEntry(committedFeedbackRound(1, { loopId: "vg-test" }));
     const engine = new LoopForgeEngine(store);
@@ -203,7 +203,9 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
     });
     assert.equal(result.status, AgentStatus.OK);
     const prompt = result.prompt;
-    assert.ok(prompt.includes("Verification Gate"), "Gate section missing");
+    assert.ok(prompt.includes("### Rejected attempt"), "rejected-attempt section missing");
+    assert.ok(!prompt.includes("### Verification Gate"),
+      "a retry states its findings once, inside the rejected-attempt section");
     assert.ok(prompt.includes("🚫"), "Error flag icon missing");
     assert.ok(prompt.includes("CONTRADICTED"), "Contradicted verdict message missing");
     assert.ok(prompt.includes("test_files_modified"), "Warn flag check name missing");

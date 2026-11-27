@@ -1,6 +1,8 @@
 /** The ONE actionable instruction table for verification checks.
  *
- *  Kept separate from the prompt assembler so the evaluation-field guidance
+ *  It is also the only fix text for a rejection that a finding triggered: the
+ *  enforcement rule names the check, and the retry prompt renders this action
+ *  beside the finding once. Kept separate from the prompt assembler so the evaluation-field guidance
  *  can quote the same action without depending on a renderer. Keys are the
  *  plain check-name strings (NOT imported from verification-gate.ts — it
  *  already imports loop-compiler, which imports the prompt layer, so
@@ -17,11 +19,11 @@ export const VERIFICATION_ACTIONS = {
     // already carries the `unreported` / `unconfirmed` path sets; this is the
     // action that turns the receipt's mismatch into a correct next report.
     evidence_integrity: "Report only the net boundary change: add every machine-observed path you omitted, remove every path the machine did not observe, and include deletions.",
-    required_command_failed: "Re-run the required verification command and report its actual output before claiming success.",
-    verification_entrypoint_modified: "Restore each entrypoint file to its round-start state (remove a file created this round), or use recovery/rollback so it is part of the starting state. Re-running on a rewritten entrypoint cannot verify this round.",
+    required_command_failed: "Re-run the required verification command and report its actual output; do not report success while the evidence contradicts it.",
+    verification_entrypoint_modified: "Restore each entrypoint file to its round-start state (remove a file created this round), or use recovery/rollback so it is part of the starting state. Re-running on a rewritten entrypoint cannot verify this round; never rewrite the verification script to make it pass.",
     test_files_modified: "Re-run the verification command after the test-file changes and report the fresh output.",
     // v3.7.1 — opt-in gate layer: cited gates need an approved human decision
-    user_gate_unresolved: "The round cites a high-risk action without an approved human decision. Run loopforge_gate_check, present the approval question, call loopforge_gate_resolve after the human decides, and resubmit with the approved gate id in evaluation.gate_ids.",
+    user_gate_unresolved: "The round cites a high-risk action without an approved human decision. Run loopforge_gate_check, present the approval question, call loopforge_gate_resolve after the human decides, and resubmit with the approved gate id in evaluation.gate_ids. Do not claim the action is done while it is unapproved.",
 };
 /** Fallback for unmapped check names (forward-compat with future checks). */
 const VERIFICATION_ACTION_FALLBACK = "Re-examine the flagged claim and correct your evaluation before resubmitting.";

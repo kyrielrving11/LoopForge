@@ -258,7 +258,7 @@ export class RoundCoordinator {
     input: RoundProcessInput,
   ): RoundProcessResult {
     const {
-      loopId, task, currentRound, maxRounds,
+      loopId, currentRound, maxRounds,
       selfEval,
       consecutiveRejections,
       evidenceDeltas,
@@ -417,7 +417,7 @@ export class RoundCoordinator {
     if (enforceResult.action === "reject") {
       const newRejections = consecutiveRejections + 1;
       const rejectionPrompt = buildRejectionPrompt(
-        currentRound, task, enforceResult, verificationFlags,
+        currentRound, enforceResult, verificationFlags,
       );
       logEvent("enforcement_reject", {
         loopId,

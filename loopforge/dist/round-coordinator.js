@@ -111,7 +111,7 @@ export class RoundCoordinator {
      *  - Transactional feedback commit (accepted rounds only)
      *  - State file I/O (both paths, after compiling) */
     processRound(input) {
-        const { loopId, task, currentRound, maxRounds, selfEval, consecutiveRejections, evidenceDeltas, } = input;
+        const { loopId, currentRound, maxRounds, selfEval, consecutiveRejections, evidenceDeltas, } = input;
         const agentSuccessClaim = effectiveSuccess(selfEval);
         const agentOutcome = effectiveOutcome(selfEval);
         // ── 1. Load committed history once ──────────────────────────────────
@@ -233,7 +233,7 @@ export class RoundCoordinator {
         deriveRoundProgress(evidenceDeltas ?? []), historyWindow(history, currentRound));
         if (enforceResult.action === "reject") {
             const newRejections = consecutiveRejections + 1;
-            const rejectionPrompt = buildRejectionPrompt(currentRound, task, enforceResult, verificationFlags);
+            const rejectionPrompt = buildRejectionPrompt(currentRound, enforceResult, verificationFlags);
             logEvent("enforcement_reject", {
                 loopId,
                 round: currentRound,

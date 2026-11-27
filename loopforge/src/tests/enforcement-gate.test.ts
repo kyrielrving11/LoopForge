@@ -189,7 +189,9 @@ describe("enforcement-gate — R1: fake success", () => {
     );
     assert.equal(result.action, "reject");
     assert.ok(result.reason.includes("criteria remain unmet"));
-    assert.ok(result.fix_instructions.length > 0);
+    // The finding's action (VERIFICATION_ACTIONS) is the one fix text; the
+    // rule never carries a second copy.
+    assert.equal(result.fix_instructions, "");
   });
 });
 
@@ -354,6 +356,8 @@ describe("enforcement-gate — R6: max rejections", () => {
     const result = enforceRound(curr, trusted(), 3, [], 2);
     assert.equal(result.action, "reject");
     assert.ok(result.fix_instructions.includes("Escalation"));
+    assert.ok(!result.fix_instructions.includes("#"),
+      "the escalation is plain text inside the one rejection section");
     assert.equal(result.check, "max_rejections");
   });
 
@@ -401,43 +405,48 @@ describe("enforcement-gate — rule priority", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("buildRejectionPrompt", () => {
-  it("produces a prompt containing REJECTED, reason, and retry instructions", () => {
-    const enforceResult = makeEnforcementResult({
+  const finding = {
+    severity: "error" as const,
+    field: "outcome",
+    check: "success_with_remaining_criteria",
+    detail: "outcome=success but 1 criteria remain unmet: cr-12345678",
+  };
+
+  it("states the decision once and never restates the finding that triggered it", () => {
+    const prompt = buildRejectionPrompt(5, makeEnforcementResult({
       action: "reject",
-      reason: "Agent claims success but 3 criteria remain unmet.",
-      fix_instructions: "Complete all criteria or set success=false.",
-    });
-    const prompt = buildRejectionPrompt(5, "Audit the ERC20 token", enforceResult);
-    assert.ok(prompt.includes("REJECTED"));
-    assert.ok(prompt.includes("Round 5"));
-    assert.ok(prompt.includes("criteria remain unmet"));
-    assert.ok(prompt.includes("Complete all criteria"));
-    assert.ok(!prompt.includes("Audit the ERC20 token"),
-      "the original task is rendered by Objective/Current Task, not repeated here");
-    assert.ok(prompt.includes("Re-execute"));
-    assert.ok(prompt.includes("do NOT advance"));
+      reason: finding.detail,
+      check: finding.check,
+    }), [finding]);
+    assert.match(prompt, /rejected round 5 \(`success_with_remaining_criteria`\)/);
+    assert.match(prompt, /Redo round 5 without advancing/);
+    assert.ok(!prompt.includes(finding.detail),
+      "the finding renders its own detail beside the notice");
+    assert.ok(!prompt.includes("Required fix"),
+      "the finding's action is the one fix text");
+    assert.ok(!/^#/m.test(prompt), "plain lines, no nested headings");
   });
 
-  it("does not repeat the task; Objective/Current Task own it", () => {
-    const enforceResult = makeEnforcementResult({
+  it("states the reason and fix of a rejection no finding carries", () => {
+    const prompt = buildRejectionPrompt(2, makeEnforcementResult({
+      action: "reject",
+      reason: "No workspace change was observed.",
+      fix_instructions: "Submit a new evaluation or request recovery.",
+      check: "progress_stall",
+    }));
+    assert.ok(prompt.includes("Reason: No workspace change was observed."));
+    assert.ok(prompt.includes("Required fix: Submit a new evaluation or request recovery."));
+  });
+
+  it("rejection copy names the new submissionHandle and no removed field", () => {
+    const prompt = buildRejectionPrompt(3, makeEnforcementResult({
       action: "reject",
       reason: "Test reason.",
       fix_instructions: "Test fix.",
-    });
-    const prompt = buildRejectionPrompt(2, "Fix bugs in auth module", enforceResult);
-    assert.ok(!prompt.includes("Fix bugs in auth module"));
-    assert.ok(prompt.includes("Test fix."));
-  });
-
-  it("rejection copy names the current submissionHandle and no removed field", () => {
-    const enforceResult = makeEnforcementResult({
-      action: "reject",
-      reason: "Test reason.",
-      fix_instructions: "Test fix.",
-    });
-    const prompt = buildRejectionPrompt(3, "Task", enforceResult);
+    }));
     assert.ok(prompt.includes("submissionHandle"),
-      "the retry instruction names the current handle");
+      "the retry instruction names the handle");
+    assert.match(prompt, /re-evaluates facts, not explanations/);
     for (const removed of ["roundId", "needs_human_input", "success=true", "success=false"]) {
       assert.ok(!prompt.includes(removed),
         `rejection copy must not name the removed token ${removed}`);

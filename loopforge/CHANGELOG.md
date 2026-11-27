@@ -105,8 +105,20 @@ rewritten.
   hard constraints stay inline every round. `state_file.enabled=false` falls
   back to inline bodies, never a dangling pointer.
 - L1 Machine Evidence is one delta line; L2 carries the compact previous-round
-  block plus any rejected-attempt summary; L0 renders none. The L0/L2 rejection
-  notice states that the rejected attempt's `memory_patch` did not take effect.
+  block plus any rejected-attempt summary; L0 renders none.
+- A retry prompt (L0, or an L2 escalation / invocation recovery of a retry)
+  states its rejected attempt in ONE `Rejected attempt` section: the decision
+  (check, redo the same round with the new handle, dispute only machine facts),
+  then the attempt's findings with one action per check, then that the
+  rejected attempt's `memory_patch` did not take effect. The separate
+  Rejection Notice with its nested `## ⛔ … REJECTED` / Reason / Required Fix /
+  Instructions headings is gone. The finding that triggered a rejection is
+  never restated: `VERIFICATION_ACTIONS` is the one fix text for
+  finding-triggered rejections, so those enforcement rules carry no second
+  `fix_instructions`; only stall and rejection-counter rejections state a
+  reason and required fix of their own. The escalation notice is one
+  plain-text sentence. On the reference probe the L0 retry prompt drops from
+  ~4,330 to ~2,310 characters.
 - The state file is a derived reference with fixed sections: Governance,
   Criteria (dual axis + bound commands/hashes), Evidence (last 5 postures),
   Recovery (directive lineage, machine skipped files, carried memory ids),

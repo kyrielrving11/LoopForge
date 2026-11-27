@@ -1748,7 +1748,7 @@ describe("MCP P0 lifecycle regressions", () => {
     assert.equal(rejected.submissionHandle?.roundId, started.submissionHandle?.roundId);
     assert.equal(rejected.level, "l0");
     assert.match(rejected.prompt ?? "", /Attempt: 2/);
-    assert.match(rejected.prompt ?? "", /Rejection Notice/);
+    assert.match(rejected.prompt ?? "", /### Rejected attempt/);
     const lineageBefore = queryLoopEntries(store, "rejected-round-recovery", {
       prefix: "loop:rejected-round-recovery:r1",
     }).filter((entry) => entry.task_id === "loop:rejected-round-recovery:r1").length;

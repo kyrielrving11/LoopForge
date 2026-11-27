@@ -390,8 +390,25 @@ function commonMandatorySections(
     }
   }
 
+  // A retry prompt (L0, or a fresh escalation / invocation recovery of a
+  // retry) states its rejected attempt ONCE: the decision, then the attempt's
+  // findings with one action per check. Otherwise the findings are the
+  // previous committed round's Verification Gate. An in-context continuation
+  // (L1) never carries a rejected attempt.
   const findings = state.verificationFlags;
-  if (findings.length > 0) {
+  const notice = state.rejectionNotice?.trim() ?? "";
+  if (level === "l0" || (level === "l2" && notice.length > 0)) {
+    sections.push({
+      id: "rejected_attempt",
+      text: section("Rejected attempt", [
+        ...(notice.length > 0 ? [notice] : []),
+        ...(findings.length > 0 ? [verificationText(state)] : []),
+        "- A `memory_patch` submitted with the rejected attempt did not take effect.",
+      ].join("\n")),
+      mandatory: true,
+      coverageIds: findings.map((flag) => deriveFindingId(flag)),
+    });
+  } else if (findings.length > 0) {
     sections.push({
       id: "verification",
       text: section("Verification Gate", verificationText(state)),
@@ -458,30 +475,6 @@ function commonMandatorySections(
   return sections;
 }
 
-/** The rejection notice is the same-round authority. A fresh escalation or a
- *  recovery redo shows it; an in-context continuation has no rejected attempt. */
-function retryRequirementsSection(
-  state: CanonicalLoopState,
-  level: "l0" | "l1" | "l2",
-): Section | null {
-  if (level === "l1") return null;
-  const parts: string[] = [];
-  if (state.rejectionNotice) parts.push(state.rejectionNotice.trim());
-  if (level === "l0") {
-    parts.push(
-      "- The previous attempt was rejected; fix the finding in this round. " +
-      "A `memory_patch` submitted with the rejected attempt did not take effect.",
-    );
-  }
-  if (parts.length === 0) return null;
-  return {
-    id: "retry_requirements",
-    text: section("Rejection Notice", parts.join("\n\n")),
-    mandatory: true,
-    coverageIds: [],
-  };
-}
-
 function optionalSections(state: CanonicalLoopState): Section[] {
   if (state.warnings.length === 0) return [];
   return [{
@@ -492,43 +485,15 @@ function optionalSections(state: CanonicalLoopState): Section[] {
   }];
 }
 
-function l0Sections(
-  state: CanonicalLoopState,
-  contextMode: PromptContextMode,
-  recoveryBrief?: ReadonlyArray<string>,
-): Section[] {
-  const sections = commonMandatorySections(
-    state, "l0", contextMode, recoveryBrief);
-  const retry = retryRequirementsSection(state, "l0");
-  if (retry) sections.push(retry);
-  sections.push(...optionalSections(state));
-  return sections;
-}
-
-/** L1 and L2 share one renderer; the level selects governance density,
- *  machine-evidence detail and whether fresh-context principles render. */
-function freshSections(
-  state: CanonicalLoopState,
-  level: "l1" | "l2",
-  contextMode: PromptContextMode,
-  recoveryBrief?: ReadonlyArray<string>,
-): Section[] {
-  const sections = commonMandatorySections(
-    state, level, contextMode, recoveryBrief);
-  const retry = retryRequirementsSection(state, level);
-  if (retry) sections.push(retry);
-  sections.push(...optionalSections(state));
-  return sections;
-}
-
-function selectSections(
-  input: PromptAssemblyInput,
-): Section[] {
-  if (input.level === "l0") {
-    return l0Sections(input.state, input.contextMode, input.recoveryBrief);
-  }
-  return freshSections(
-    input.state, input.level, input.contextMode, input.recoveryBrief);
+/** Every level renders the same section set; the level and the context
+ *  boundary select governance density, machine-evidence detail and whether a
+ *  rejected attempt is stated. */
+function selectSections(input: PromptAssemblyInput): Section[] {
+  return [
+    ...commonMandatorySections(
+      input.state, input.level, input.contextMode, input.recoveryBrief),
+    ...optionalSections(input.state),
+  ];
 }
 
 /** v3.8.1: render order, in ONE place.
@@ -556,11 +521,13 @@ const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   governance_ids: 5,
   recovery: 6,
   verification: 7,
+  // A retry prompt's rejected attempt takes the findings' slot: the two never
+  // render together.
+  rejected_attempt: 7,
   // v4.0.3: machine evidence sits with the verification authority, before the
   // retry notice; both evidence sections are protected.
   machine_evidence_previous: 8,
   machine_evidence_retry: 9,
-  retry_requirements: 10,
   // v4.1.1: Loop Memory is the LAST protected section: the Agent's own
   // cognition sits immediately beside the submission contract, after every
   // governance/evidence projection. It declares no normative ids.

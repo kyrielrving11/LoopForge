@@ -1,6 +1,8 @@
 /** The ONE actionable instruction table for verification checks.
  *
- *  Kept separate from the prompt assembler so the evaluation-field guidance
+ *  It is also the only fix text for a rejection that a finding triggered: the
+ *  enforcement rule names the check, and the retry prompt renders this action
+ *  beside the finding once. Kept separate from the prompt assembler so the evaluation-field guidance
  *  can quote the same action without depending on a renderer. Keys are the
  *  plain check-name strings (NOT imported from verification-gate.ts — it
  *  already imports loop-compiler, which imports the prompt layer, so

@@ -8,7 +8,7 @@ import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, u
 import { getPolicy } from "./policy.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
-import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, formatEvidencePostureSummary, } from "./evidence-posture-view.js";
+import { formatEvidencePostureSummary } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
  *  reported progress/issues/warnings, compile context and Working Memory
@@ -20,10 +20,6 @@ import { formatContextBoundaryLabel } from "./round-guidance.js";
  *  file is regenerated every round; an older file is a stale view, not a
  *  legacy document to decode. */
 export const CANONICAL_STATE_SCHEMA_VERSION = 11;
-/** v4.0.5: the ONE wording for "the host supplied no instruction". Prompt and
- *  state file both render it; neither infers an instruction from the old task
- *  or transcript. */
-export const CURRENT_USER_INSTRUCTION_NOT_PROVIDED = "not provided for this invocation (the Objective and Current Task remain operative).";
 /** v4.0.5: the protected section's fixed authority note. The instruction is
  *  invocation input; it never edits the loop's objective or acceptance. */
 export const CURRENT_USER_INSTRUCTION_AUTHORITY = "Host-provided current user instruction for this invocation. It does not " +
@@ -129,69 +125,6 @@ const RECURRING_RENDER_CAP = 8;
 function recurringOnly(flags) {
     return flags.filter((flag) => flag.rounds.length >= 2);
 }
-function addList(lines, title, values) {
-    if (values.length === 0)
-        return;
-    lines.push(`## ${title}`, "");
-    for (const value of values)
-        lines.push(`- ${value}`);
-    lines.push("");
-}
-/** v2.11: Derive a stable 8-char hex ID from text using SHA-256.
- *  Same hash strategy as computeGoalTextHash in loop-compiler.ts. */
-/** v2.11: Render a list with ID prefixes. Each item gets a
- *  [prefix-XXXXXXXX] tag derived from its text hash. Items that already look
- *  like IDs (e.g. "cr-a3f2b1c0") are rendered as-is.
- *  v3.8.1: IDs are always rendered — the `constraint_id_enabled` escape hatch
- *  was deleted (it never switched the MATCHING strategy, only the rendering,
- *  so it could only ever produce a prompt whose items the agent could not
- *  name). */
-function addListWithIds(lines, title, values, prefix) {
-    if (values.length === 0)
-        return;
-    lines.push(`## ${title}`, "");
-    for (const value of values) {
-        const trimmed = value.trim();
-        if (!trimmed)
-            continue;
-        // If the value is already an ID, render it as-is
-        if (STABLE_ID_RE.test(trimmed)) {
-            lines.push(`- [\`${trimmed}\`] ${trimmed}`);
-        }
-        else {
-            lines.push(`- [\`${prefix}-${deriveItemId(trimmed)}\`] ${trimmed}`);
-        }
-    }
-    lines.push("");
-}
-/** v3.3.1: Identity-aware variant of addListWithIds for the merged active
- *  constraint set (hard/plan/criteria/discovered texts together). Each
- *  item's ID comes from constraint metadata — criteria texts keep their
- *  cr-XXXXXXXX identity, matching the Success Criteria section and the
- *  verification gate's ID-first criterion matching. Keeps the state file in
- *  the same identity namespace as the prompts (module contract: both
- *  renderers cannot drift apart). */
-function addListWithIdentities(lines, title, values, metadata) {
-    if (values.length === 0)
-        return;
-    const metaByText = new Map(metadata.map((meta) => [meta.text, meta]));
-    lines.push(`## ${title}`, "");
-    for (const value of values) {
-        const trimmed = value.trim();
-        if (!trimmed)
-            continue;
-        const meta = metaByText.get(trimmed);
-        if (STABLE_ID_RE.test(trimmed)) {
-            lines.push(`- [\`${trimmed}\`] ${trimmed}`);
-        }
-        else {
-            const id = meta?.id ?? `c-${deriveItemId(trimmed)}`;
-            const provenance = constraintProvenanceLabel(meta);
-            lines.push(`- [\`${id}\`] ${trimmed}${provenance}`);
-        }
-    }
-    lines.push("");
-}
 /** v4.1.1: constraint rows for the state file's reference sections. */
 function constraintStateRows(values, metadata) {
     const metaByText = new Map(metadata.map((meta) => [meta.text, meta]));
@@ -231,34 +164,6 @@ export function constraintProvenanceLabel(meta) {
             return "";
     }
 }
-const STATE_SECTION_TIER = {
-    // Current — what the next round must hold in working memory.
-    "Loop Objective": "Current",
-    "Current Task": "Current",
-    "Current User Instruction": "Current",
-    "Success Criteria": "Current",
-    "Hard Constraints": "Current",
-    "Active Constraints": "Current",
-    // Recent — this round's boundary facts (and, in a recovery window, the
-    // derived Recovery Brief injected at the top of this tier).
-    Verification: "Recent",
-    // v4.0.3: the retry/governance facts and machine evidence live next to the
-    // round boundary they describe.
-    "Retry Requirements": "Recent",
-    "Compile Warnings": "Recent",
-    "Machine Evidence": "Recent",
-    "Rejected Attempt Evidence": "Recent",
-    // v4.0.2: bounded committed working memory. It replaces the former
-    // Corrections/Discoveries sections; discovered constraints remain visible
-    // through active-constraint provenance.
-    "Loop Memory": "Recent",
-    // Historical Summary — the loop's memory skeleton, kept under existing
-    // milestone/window caps.
-    "Goal → Criteria": "Historical Summary",
-    "Recurring Flags": "Historical Summary",
-    "Retired Constraints": "Historical Summary",
-};
-const STATE_TIER_ORDER = ["Current", "Recent", "Historical Summary"];
 /** Human/Agent-readable materialized view. It is always reproducible from the
  *  canonical state and is never consulted as transaction truth.
  *
@@ -328,7 +233,7 @@ export function renderCanonicalStateMarkdown(state, options) {
     }
     else {
         for (const posture of history.slice(-5)) {
-            lines.push(`- R${posture.round}: ${formatEvidencePostureSummary(posture)}`);
+            lines.push(`- ${formatEvidencePostureSummary(posture)}`);
         }
         lines.push("");
     }
@@ -414,132 +319,6 @@ export function renderCanonicalStateMarkdown(state, options) {
         lines.push("");
     }
     return lines.join("\n").trimEnd() + "\n";
-}
-/** Render the flat section list (title + body) that the tier wrapper
- *  groups. Each builder keeps its original heading text; only the heading
- *  level is demoted by the wrapper. */
-function flatStateSections(state) {
-    const lines = [];
-    lines.push("## Loop Objective", "", state.objective, "", "## Current Task", "", state.currentTask);
-    // The host's invocation instruction renders as its own section only when
-    // it is not already visible in Current Task or Objective.
-    if (state.currentUserInstruction &&
-        state.currentUserInstruction !== state.currentTask.trim() &&
-        state.currentUserInstruction !== state.objective.trim()) {
-        lines.push("## Current User Instruction", "", state.currentUserInstruction, "", `> ${CURRENT_USER_INSTRUCTION_AUTHORITY}`);
-    }
-    // v2.11: Success Criteria and Constraints render with stable IDs for exact
-    // agent matching. v3.9.4: the three groups are the SAME mutually exclusive
-    // partition the prompt uses, so one text never appears with two prefixes.
-    const constraintPartition = partitionActiveConstraints(state);
-    addListWithIds(lines, "Success Criteria", constraintPartition.criteria, "cr");
-    addListWithIdentities(lines, "Hard Constraints", constraintPartition.hard, state.constraintMetadata);
-    addListWithIdentities(lines, "Active Constraints", constraintPartition.other, state.constraintMetadata);
-    if (state.rejectionNotice) {
-        lines.push("## Retry Requirements", "", state.rejectionNotice.trim(), "");
-    }
-    addList(lines, "Compile Warnings", state.warnings);
-    if (state.previousEvidencePosture) {
-        lines.push("## Machine Evidence", "", ...formatEvidencePostureLines(state.previousEvidencePosture), "", `> ${MACHINE_EVIDENCE_AUTHORITY}`, "");
-    }
-    if (state.retryEvidencePosture) {
-        lines.push("## Rejected Attempt Evidence", "", "> Not committed; it exists only for the current retry.", "", ...formatEvidencePostureLines(state.retryEvidencePosture), "");
-    }
-    // v4.1.1: the state file is a derived reference, not the memory channel.
-    // It carries the Loop Memory SUMMARY only; the body belongs to the prompt.
-    lines.push("## Loop Memory", "", formatLoopMemorySummary(state.loopMemory), "");
-    // v3.2: Goal → criteria → evidence vertical view. IDs are always rendered.
-    if (state.criterionStatuses.length > 0) {
-        lines.push("## Goal → Criteria", "");
-        for (const cs of state.criterionStatuses) {
-            const icon = criterionIcon(cs);
-            const idTag = ` [\`${cs.id}\`]`;
-            // v4.1.1: BOTH axes are shown. A bound criterion names its commands
-            // and latest machine fact; an unbound one says so explicitly. The
-            // Agent claim axis is independent.
-            const machine = cs.verify_with.length === 0
-                ? "unbound"
-                : `bound: ${cs.verify_with.join(", ")}; ` +
-                    (cs.machine
-                        ? `machine: ${cs.machine.status} @R${cs.machine.round}`
-                        : "machine: not evaluated yet");
-            const claim = cs.agent_claim
-                ? `claim: ${cs.agent_claim.outcome} @R${cs.agent_claim.round}`
-                : "claim: none";
-            lines.push(`- ${icon}${idTag} ${cs.text} (${machine}; ${claim})`);
-        }
-        lines.push("");
-    }
-    const recurring = recurringOnly(state.recurringFlags);
-    // v3.8.1: ONE recurring-facts section. "Recurring Issues" (the last 5
-    // rounds' raw violations, no threshold) and "Lessons Learned" (the whole
-    // history, count >= 2) were two windows over one fact set rendered as two
-    // headings. The state file keeps the genuinely recurring set; the prompt
-    // shows the recent tail of the same derivation.
-    if (recurring.length > 0) {
-        lines.push("## Recurring Flags", "");
-        for (const flag of recurring.slice(0, RECURRING_RENDER_CAP)) {
-            const icon = flag.kind === "verification_error" ? "⚠️" : "ℹ️";
-            const subject = flag.ref ? `${flag.subject} [${flag.ref}]` : flag.subject;
-            lines.push(`- ${icon} ${subject} — ${flag.count}× (R${flag.rounds.join(", R")}) — ` +
-                "machine finding");
-        }
-        if (recurring.length > RECURRING_RENDER_CAP) {
-            lines.push(`- ... and ${recurring.length - RECURRING_RENDER_CAP} more`);
-        }
-        lines.push("");
-    }
-    if (state.retiredConstraints.length > 0) {
-        lines.push("## Retired Constraints", "");
-        for (const constraint of state.retiredConstraints) {
-            lines.push(`- ${constraint} (Agent report)`);
-        }
-        lines.push("");
-    }
-    if (state.verificationFlags.length > 0) {
-        lines.push("## Verification", "");
-        for (const flag of state.verificationFlags) {
-            lines.push(`- [${flag.severity}] [${flag.check}] \`${flag.field}\` — ${flag.detail}` +
-                (flag.ref ? ` [ref: \`${flag.ref}\`]` : ""));
-        }
-        lines.push("");
-    }
-    // Split the flat markdown into titled sections for tier grouping. Every
-    // builder above emits `## <Title>` headings over their content — but only
-    // the KNOWN section titles are headings. Free-text bodies (objective,
-    // external context, milestone outcomes) may contain their own markdown
-    // lines starting with "## "; splitting on any such line would cut the
-    // body into a phantom section and re-tier everything that follows.
-    const knownSectionTitles = new Set([
-        ...Object.keys(STATE_SECTION_TIER),
-        "Recovery Brief",
-    ]);
-    const sections = [];
-    let current = null;
-    let inBody = false;
-    for (const line of lines) {
-        const heading = /^## (.+)$/.exec(line);
-        if (heading && knownSectionTitles.has(heading[1])) {
-            current = { title: heading[1], body: [] };
-            sections.push(current);
-            inBody = false;
-            continue;
-        }
-        if (!current)
-            continue;
-        if (!inBody) {
-            if (line.trim() === "")
-                continue; // drop leading blanks after the heading
-            inBody = true;
-        }
-        current.body.push(line);
-    }
-    for (const section of sections) {
-        while (section.body.length > 0 && section.body[section.body.length - 1] === "") {
-            section.body.pop();
-        }
-    }
-    return sections;
 }
 export function createCanonicalLoopState(request, response, stateFilePath,
 /** v3.3: Display-only derived data. Optional 4th param — callers that

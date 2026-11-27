@@ -79,7 +79,7 @@ export interface RetryContext {
      *  committed history. */
     verificationFlags: VerificationFlag[];
     /** The rejected attempt's transient evidence posture. It is rendered only
-     *  as "not committed" and never enters the Vault, Working Memory or a gate. */
+     *  as "not committed" and never enters the Vault, Loop Memory or a gate. */
     evidencePosture: EvidencePosture;
     rejectedAt: number;
 }

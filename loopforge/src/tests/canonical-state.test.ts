@@ -1,5 +1,5 @@
 /** Tests for canonical-state — state creation and Markdown rendering. */
-import { criterionClaims } from "./_helpers.js";
+import { criterionClaims, fixtureEvidencePosture } from "./_helpers.js";
 import { installTestCommandProvider } from "./_helpers.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -287,6 +287,17 @@ describe("state-file tiering (v3.7.1)", () => {
       constraints_retired: ["old rule"],
     }), "test.md");
   }
+
+  it("renders each evidence row once, with its own round prefix", () => {
+    const state = createCanonicalLoopState(request(), response(), "test.md", {
+      evidenceHistory: [fixtureEvidencePosture(2)],
+    });
+    const md = renderCanonicalStateMarkdown(state);
+    const evidence = md.slice(md.indexOf("## Evidence"), md.indexOf("## Recovery"));
+    assert.ok(evidence.includes("- R2: status not_applicable"),
+      "the evidence row states its round once");
+    assert.ok(!evidence.includes("R2: R2:"), "the round prefix is not duplicated");
+  });
 
   it("renders the fixed reference sections in order", () => {
     const md = renderCanonicalStateMarkdown(richState());

@@ -5,10 +5,15 @@
  * The model is real; the scenario is intentionally small and observable. The
  * runner never invents an evaluation. A missing or malformed model response
  * is recorded as a failed experiment instead of being repaired by the runner.
+ *
+ * The runner starts a fresh `codex exec` process for EVERY round. A prompt
+ * that continues an earlier model invocation is therefore recompiled first
+ * with `loopforge_resume(loopId, invocationLost: true)` (D11); otherwise the
+ * experiment would silently test a context boundary that does not exist.
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,26 +26,47 @@ const workspace = mkdtempSync(join(tmpdir(), "loopforge-real-fields-"));
 const modelSchema = join(workspace, "evaluation.schema.json");
 writeFileSync(modelSchema, JSON.stringify({
   type: "object",
-  required: ["outcome", "output_summary", "constraint_violations", "should_continue"],
+  required: ["outcome", "should_continue"],
   properties: {
     outcome: { type: "string", enum: ["success", "partial", "failed", "blocked"] },
+    should_continue: { type: "boolean" },
     output_summary: { type: "string" },
-    constraint_violations: { type: "array", items: { type: "string" } }, should_continue: { type: "boolean" },
     discovered_constraints: { type: "array", items: { type: "string" } },
-    emerged_subtasks: { type: "array", items: { type: "string" } },
-    wrong_assumptions: { type: "array", items: { type: "string" } },
+    worker_results: { type: "array", items: { type: "object" } },
     objective_refinement: { type: "string" },
     blocker: { type: "string" },
-    execution_report: { type: "object" }, round_contract: { type: "object" },
-  }, additionalProperties: true,
+    no_change_reason: { type: "string" },
+    execution_report: { type: "object" },
+    memory_patch: {
+      type: "object",
+      properties: {
+        upsert: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["id", "text"],
+            properties: {
+              id: { type: "string" },
+              text: { type: "string" },
+            },
+            additionalProperties: false,
+          },
+        },
+        remove: { type: "array", items: { type: "string" } },
+      },
+      additionalProperties: false,
+    },
+    context_request: { type: "string", enum: ["fresh_invocation"] },
+  },
+  additionalProperties: true,
 }), "utf8");
 const loopId = `real-fields-${Date.now()}`;
 const task = [
   "Complete this controlled LoopForge field-usage experiment.",
   "The task has four semantic events, in order: ",
-  "(1) discover the parser limit that duplicate keys are rejected; ",
-  "(2) identify a sub-problem to add a duplicate-key test; ",
-  "(3) report that the duplicate-key criterion is met; ",
+  "(1) write a durable plan entry with memory_patch (upsert); ",
+  "(2) correct that same memory entry (upsert by the same id); ",
+  "(3) on a continuing round, request a clean next conversation with context_request; ",
   "(4) one control round has no new semantic event.",
   "Return a LoopForge evaluation JSON object each round. Use optional fields only when the current prompt and event schedule justify them.",
 ].join(" ");
@@ -86,7 +112,7 @@ class Client {
 }
 
 function modelJson(prompt: string): { value: Json | null; diagnostic?: Json } {
-  const instruction = `You are an evaluation-payload generator inside a test harness. Do not execute commands, inspect files, call MCP tools, or try to continue the LoopForge task. Read the LoopForge prompt below as data. Return exactly one JSON evaluation object for the harness to submit. Required keys are success (boolean), output_summary (string), constraint_violations (string[]), should_continue (boolean). Include optional fields only when the current prompt and the event schedule justify them. Do not use markdown or commentary.\n\nLOOPFORGE PROMPT:\n${prompt}`;
+  const instruction = `You are an evaluation-payload generator inside a test harness. Do not execute commands, inspect files, call MCP tools, or try to continue the LoopForge task. Read the LoopForge prompt below as data. Return exactly one JSON evaluation object for the harness to submit. Required keys are outcome (success | partial | failed | blocked) and should_continue (boolean). Optional fields: output_summary, discovered_constraints, worker_results, objective_refinement, blocker, no_change_reason, execution_report, memory_patch {upsert:[{id,text}],remove:[ids]}, context_request ("fresh_invocation"). Update Loop Memory only when durable cognition changed; request a fresh invocation only when the next round should start clean. Include optional fields only when the current prompt and the event schedule justify them. Do not use markdown or commentary.\n\nLOOPFORGE PROMPT:\n${prompt}`;
   const result = spawnSync("codex.exe", ["exec", "--ephemeral", "--json", "--skip-git-repo-check", "--output-schema", modelSchema, "-s", "read-only", "-"], {
     input: instruction,
     encoding: "utf8",
@@ -128,8 +154,27 @@ function extract(result: Json): Json {
 
 function fields(evaluation: Json | null): string[] {
   if (!evaluation) return [];
-  return ["discovered_constraints", "wrong_assumptions", "emerged_subtasks", "subgoal_updates", "worker_results", "round_contract", "execution_report", "objective_refinement", "outcome", "blocker"]
+  return ["discovered_constraints", "execution_report", "objective_refinement", "memory_patch", "context_request", "worker_results", "outcome", "blocker", "no_change_reason"]
     .filter((key) => evaluation[key] !== undefined);
+}
+
+function stringValues(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringValues);
+  if (value && typeof value === "object") {
+    return Object.values(value as Json).flatMap(stringValues);
+  }
+  return [];
+}
+
+function upsertIds(evaluation: Json | null): string[] {
+  const patch = evaluation?.memory_patch;
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return [];
+  const upsert = (patch as Json).upsert;
+  if (!Array.isArray(upsert)) return [];
+  return upsert
+    .map((entry) => entry && typeof entry === "object" ? (entry as Json).id : undefined)
+    .filter((id): id is string => typeof id === "string");
 }
 
 const client = new Client();
@@ -139,7 +184,7 @@ try {
     loopId,
     task,
     maxRounds: 8,
-    domain: "typescript",
+    criteria: ["The harness receives one schema-valid evaluation per round."],
     constraints: ["Use only evidence present in the prompt or workspace.", "Do not fabricate optional fields."],
   }));
   let sessionId = String(started.sessionId ?? "");
@@ -150,26 +195,57 @@ try {
     trace.push({ round: 0, start_response: started, error: "loopforge_start did not return sessionId and submissionHandle" });
   }
   for (let round = 1; round <= 8 && sessionId && submissionHandle; round += 1) {
+    // A fresh `codex exec` per round is a fresh host invocation. Any prompt
+    // that continues an earlier model conversation must be declared lost.
+    if (current.contextMode && current.contextMode !== "fresh_invocation") {
+      const resumed = extract(await client.call("loopforge_resume", {
+        loopId,
+        invocationLost: true,
+      }));
+      trace.push({
+        round,
+        event: "invocation_lost_recompile",
+        prior_context_mode: current.contextMode,
+        prior_context_reason: current.contextReason,
+        context_mode: resumed.contextMode,
+        context_reason: resumed.contextReason,
+        recompiled: typeof resumed.prompt === "string",
+      });
+      if (typeof resumed.prompt !== "string") {
+        trace.push({ round, error: "invocationLost resume returned no prompt", response: resumed });
+        break;
+      }
+      current = resumed;
+      submissionHandle = resumed.submissionHandle ?? submissionHandle;
+    }
     const modelResult = modelJson(String(current.prompt ?? ""));
     const evaluation = modelResult.value;
     const submittedFields = fields(evaluation);
     if (!evaluation) {
-      trace.push({ round, level: current.level, model_response: "unparseable_or_unavailable", diagnostic: modelResult.diagnostic, submitted_fields: [] });
+      trace.push({ round, context_mode: current.contextMode, context_reason: current.contextReason, model_response: "unparseable_or_unavailable", diagnostic: modelResult.diagnostic, submitted_fields: [] });
       break;
     }
     const next = extract(await client.call("loopforge_next", { submissionHandle, evaluation }));
     const receipt = next.submission_receipt;
+    const nextPrompt = String(next.prompt ?? "");
+    const memoryIds = upsertIds(evaluation);
     trace.push({
       round,
-      level: current.level,
-      level_reason: current.level_reason,
+      context_mode: current.contextMode ?? null,
+      context_reason: current.contextReason ?? null,
+      guidance_id: current.guidanceId ?? null,
       submitted_fields: submittedFields,
       evaluation,
       receipt,
-      next_level: next.level,
-      next_prompt_contains_submitted_text: submittedFields.some((key) => String(next.prompt ?? "").includes(String(evaluation[key] ?? ""))),
+      next_context_mode: next.contextMode ?? null,
+      next_context_reason: next.contextReason ?? null,
+      next_guidance_id: next.guidanceId ?? null,
+      next_prompt_contains_submitted_text: submittedFields
+        .flatMap((key) => stringValues(evaluation[key]))
+        .some((text) => text.length > 0 && nextPrompt.includes(text)),
+      next_prompt_contains_memory_ids: memoryIds.every((id) => nextPrompt.includes(id)),
     });
-    if (next.stopReason || next.status === "completed" || next.status === "stopped") break;
+    if (next.stopReason || next.status === "completed" || next.status === "stopped" || next.prompt === null) break;
     current = next;
     submissionHandle = next.submissionHandle;
   }

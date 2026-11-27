@@ -46,14 +46,23 @@ interface SchemaRoot extends SchemaNode {
 // JSDoc extraction
 // ═══════════════════════════════════════════════════════════════════════════
 
+/** The generated schema must be identical from an LF or CRLF checkout: a
+ *  JSDoc comment carries the source file's line endings, which must never
+ *  leak into the published JSON. */
+function normalizeDescription(text: string): string {
+  return text.replace(/\r\n?/g, "\n").trim();
+}
+
 function getNodeDescription(node: ts.Node): string | undefined {
   const jsDocs = ts.getJSDocCommentsAndTags(node);
   if (!jsDocs || jsDocs.length === 0) return undefined;
   const first = jsDocs[0];
   if (ts.isJSDoc(first)) {
-    if (typeof first.comment === "string") return first.comment.trim();
+    if (typeof first.comment === "string") {
+      return normalizeDescription(first.comment);
+    }
     if (Array.isArray(first.comment)) {
-      return first.comment.map((t) => t.text).join("").trim();
+      return normalizeDescription(first.comment.map((t) => t.text).join(""));
     }
   }
   return undefined;

@@ -1,7 +1,7 @@
-# Recovery, Prompt Levels, and Read-Only Views
+# Recovery, Context, and Read-Only Views
 
-This reference explains concepts and flows. The live prompt,
-`submission_guidance`, and the `tools/list` schema are authoritative for
+This reference explains concepts and flows. The live prompt, its `guidanceId`,
+the `tools/list` schema, and the MCP server instructions are authoritative for
 applicability, legal shapes, real ids, limits, and usable commands. This file
 is not a second rule set.
 
@@ -21,17 +21,24 @@ leaves the directive pending and the session stalled; `resume` retries the same
 directive. A restore is not round progress and never satisfies a redo-time
 verification check.
 
+A recovery request may carry an upsert-only `memory_patch`. It commits
+atomically with the directive and is visible only on the new child branch; a
+`remove` operation is rejected. The directive records the Agent's reason, the
+target, machine-observed skipped files, abandoned rounds, the carried memory
+entries, and the transaction binding. It does not copy approaches, assumptions,
+or reported discoveries: those were declarations, and the abandoned branch is
+fenced off.
+
 When a recovery occurs, read the protected Recovery Brief and the current
 prompt. Do not restore the workspace yourself: LoopForge already did, and
 running git reset/stash/checkout would move outside the verified target. The
-redo prompt is already compiled from the verified post-restore baseline; submit
-its work and evidence with the new `submissionHandle` returned with it. Do not
-repeat a failed approach without addressing its cause; carry valid discoveries
-into the redo evaluation.
-
-If the rolled-back work used an active contract, follow the Recovery Brief and
-live `submission_guidance` for that contract. Do not blindly restate or replace
-it; a successor proposal is subject to the same contract lifecycle.
+redo prompt is compiled from the verified post-restore baseline; submit its
+work and evidence with the new `submissionHandle` returned with it. Do not
+repeat a failed approach without addressing its cause. If a lesson from the
+abandoned branch still matters, write it into Loop Memory with `memory_patch`
+in the redo round; declared constraints can be stated again in that round's
+evaluation. Operator criterion bindings are unchanged by recovery and are
+evaluated again from the redo's observations.
 
 ## Workspace checkpoints
 
@@ -51,39 +58,42 @@ and blobs hold only what HEAD cannot reproduce.
 The live tool schema and migration rules own idempotence, caps, and manifest
 validation. Do not infer them from this concept page.
 
-## Prompt levels
+## Context boundary and prompt density
 
-L0, L1, and L2 select prompt density only; they never control which evaluation
-fields you may use. Each density can accompany a clean-context model
-conversation or an in-context retry. Read the prompt header's `contextMode`,
-`contextReason`, and strategy label, plus its `## Round Boundary` section and
-the MCP server instructions. This reference does not restate those rules.
+Every prompt's header declares `contextMode`, `contextReason`, and a strategy
+label. The context boundary decides density; density never decides the boundary.
+Read the live values; do not infer them from prompt size or an older transcript.
+
+- `fresh_invocation` (L2) starts a new model conversation. The first round, a
+  committed recovery redo, a repeated same-check rejection escalation, and a
+  host-declared lost invocation are fresh; the Agent can request it with
+  `context_request: "fresh_invocation"` on a continuing round. The prompt
+  inlines governance text once and carries 2–3 principles.
+- `same_invocation` (L1) continues the current conversation for the next
+  round. Governance renders as the complete set of active ids plus a pointer to
+  the state file; hard constraints stay inline.
+- `same_round_retry` (L0) is in-context repair after a rejection. It carries the
+  rejection notice and findings; governance stays id-and-pointer.
+
+LoopForge never reads token counts, compression events, provider summaries, or
+cache state. A fresh invocation is not a host-runtime restart and not a
+workspace reset. If the invocation that received an in-context prompt is gone,
+call `loopforge_resume(loopId, invocationLost: true)`; LoopForge recompiles the
+SAME round and attempt as a cold-context prompt.
+
+Loop Memory is rendered in full in every prompt, last and protected, and is
+never shortened by the prompt budget. The state file is a derived pull
+reference: its fixed sections cover governance, criteria and bindings,
+evidence, recovery, invocation, capability, and findings. It carries only a
+summary line for Loop Memory and never repeats field semantics, rule prose, or
+this round's instructions. A state hash that differs from the prompt header
+means the file is stale; re-align with status or resume.
 
 The optional `currentUserInstruction` on `loopforge_next` / `loopforge_resume`
 is invocation input: it is rendered in the prompt and recorded in that prompt's
-artifact, and never rewrites the task, Objective, criteria, constraints, or
-Round Contract. Omitting it makes the prompt say it was not provided; never
+artifact, and never rewrites the task, objective, criteria, constraints, or
+goal identity. Omitting it makes the prompt say it was not provided; never
 infer it from an old task or transcript.
-
-Every level renders the same protected normative set: active criteria, every
-active constraint, the active contract and its items, every active sub-goal id,
-every current verification finding, and the committed recovery brief. Display
-caps may shorten descriptions but never remove ids. If a protected active id is
-missing, LoopForge fails closed with `projection_incomplete` instead of
-delivering a partial prompt. The delivered prompt equals the compiled
-`renderedPrompt` on every path.
-
-A clean-context (`fresh_invocation`) prompt may render a bounded **Working
-Memory** section derived from committed history. Working Memory is optional but
-indivisible: if it cannot fit, it is dropped whole, and the artifact records
-`rendered:false` with source/rendered/omitted counts. Every omission has a
-deterministic abbreviation notice. It declares no normative ids and never
-changes coverage, level, freshness, gates, or success. A `same_round_retry`
-renders neither Working Memory nor Machine Evidence; it relies on the rejection
-notice and Verification Gate. A fresh retry may render the previous committed
-posture plus the rejected attempt's transient, explicitly `not committed`
-posture. The live prompt and artifact state which sections actually rendered;
-this reference does not restate windows, caps, or ceilings.
 
 ## Read-only views
 
@@ -91,23 +101,23 @@ Use these to inspect, never to advance:
 
 - `loopforge_status` `view: "session"`: live session status, current round, the
   current held `submissionHandle`, machine-backed success trajectory,
-  evidence posture, checkpoints, capability, current guidance, and the latest
-  committed receipt. Accepts the live `sessionId` or durable `loopId`. A
-  persisted STOPPED loop is readable by `loopId` without resuming. A
-  running/paused/stalled loop without a live session means call
+  evidence posture and acceptance facts, checkpoints, capability, the current
+  `guidanceId`, and the latest committed receipt. Accepts the live `sessionId`
+  or durable `loopId`. A persisted STOPPED loop is readable by `loopId` without
+  resuming. A running/paused/stalled loop without a live session means call
   `loopforge_resume`. It never returns the held prompt.
 - `loopforge_status` `view: "loop"`: committed health counts.
 - `loopforge_status` `view: "all"`: every persisted loop summary.
-- `loopforge_status` `view: "audit"`: end-of-loop verification completeness.
+- `loopforge_status` `view: "audit"`: end-of-loop verification completeness per
+  bound criterion; unbound criteria are `claim_only`.
 - `loopforge_status` `view: "explain"` (with `round`): the per-round "why" view
   over committed facts, including the committed report, context boundary,
-  assumptions, open questions, blocker, persisted evidence posture, command
-  observations, checkpoints and restore marker, and rollback digest facts.
+  persisted evidence posture, command observations, acceptance facts,
+  checkpoints and restore marker, and rollback digest facts.
 - `loopforge_replay`: committed round timeline and diffs. The live tool schema
   states the accepted window. Each round carries its attempt, context mode and
-  reason, outcome, bounded report, wrong assumptions, retracted constraints,
-  open questions, blocker, and contract redirect. Legacy envelope rows stay
-  visible instead of disappearing.
+  reason, outcome, report, retracted constraints, blocker, and memory effect.
+  Legacy envelope rows stay visible instead of disappearing.
 
 The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
 Read it when the prompt points to it, but never treat it as a second source of
@@ -130,5 +140,5 @@ self-contained subtask and hard constraints, then place the result in the
 evaluation's worker-results field. The result is saved with the committed
 transaction as an audit report. It does not enter the global constraint set by
 itself. If you accept a worker's finding, state it in top-level
-`discovered_constraints`; that is the only promotion channel. The live
-`submission_guidance` states the current legal shape.
+`discovered_constraints`; that is the only promotion channel. The live tool
+schema states the current legal shape.

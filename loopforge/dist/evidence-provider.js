@@ -1001,7 +1001,7 @@ function deltaProgressFact(observation, beforeObservation, afterObservation, cha
         };
     }
     // Custom observations are reports. They carry no progress fact, so they can
-    // never influence stall or prompt freshness.
+    // never influence stall or a context boundary.
     return null;
 }
 /** Stable display key for a coverage descriptor — derived only, never

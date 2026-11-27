@@ -34,7 +34,7 @@ LoopForge 收集观察、校验，并提交或拒绝
 
 一个轮次是具有前后证据边界的一段完整工作。Agent 判断这段工作是否完成，以及是否继续。被拒绝的尝试不会进入已提交轮次历史；无效提交不会推进轮次；被接受的结果与对应观察一起记录。
 
-例如，Agent 分多个切片实现一项功能时，每个被接受的切片都会留下类型化记录，以及同一边界上的机器观察。下一次模型对话从已提交状态开始，而不是沿用旧 transcript。如果 Agent 决定放弃当前方案，可以请求恢复；LoopForge 会先验证目标工作区，再让工作继续。
+例如，Agent 分多个切片实现一项功能时，每个被接受的切片都会留下类型化记录，以及同一边界上的机器观察。下一轮的 prompt 依据已提交状态派生，任何新的模型对话都从该投影开始，而不是沿用旧 transcript。如果 Agent 决定放弃当前方案，可以请求恢复；LoopForge 会先验证目标工作区，再让工作继续。
 
 ## LoopForge 的设计特点
 
@@ -46,27 +46,33 @@ LoopForge 将已提交轮次保存为 Vault 中的类型化记录。这些记录
 
 Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明保存。Git 工作区观察和明确配置的验证命令提供机器可见的证据。声明本身不能验证结果；观察不可用时，状态仍是未知。证据状态在提交时派生一次，之后由 prompt、receipt 和只读视图共同读取。
 
-适合分片的工作可以使用 Round Contract：由 Agent 提出一个交付物、验收条件和用于检查的已配置命令。LoopForge 校验契约结构和命令绑定；交付物及检查方式在语义上是否合适，仍由 Agent 和操作者判断。
+当操作者需要机器验收时，可以在 loop 启动时把成功标准绑定到已配置的 after 阶段命令。绑定不可变，每轮都会评估，并作为事实与确定性标签写入该轮证据状态；绑定本身不会拒绝轮次，严格度来自现有的 required 命令规则。成功停止时若绑定未全部 verified，只标记为 `incomplete`，不会被拒绝。
 
 当有效的成功声明由 after 阶段通过、且入口与配置未被篡改的命令支持时，verification gate 会将 `machineBackedSuccess` 持久化在该轮的证据状态中。只读视图直接读取这一事实，不会重新推导。`completed` 只表示 Agent 的停止声明通过了已配置的 gate，并不普遍证明任务正确。
 
-### 每个新轮次开启新的模型对话
+### 上下文边界由边界事实决定
 
-在轮次边界，`fresh_invocation` 会开启新的模型对话；上一轮的 transcript、工具输出和未提交推理不会带入。LoopForge 从当前已提交治理事实、Machine Evidence、有界 Working Memory，以及适用的恢复或重试教训中，明确构建连续性。每轮 prompt 是紧凑投影，只带最小提交模板；完整字段事实在实时 `submission_guidance` 中。Agent 报告始终标注为报告，不会变成机器事实。
+正常的下一轮会延续当前模型对话（`same_invocation`）。Agent 可以在继续轮提交 `context_request: "fresh_invocation"`，请求下一轮使用干净对话；首轮、已提交恢复的 redo、重复同类拒绝升级以及宿主声明 invocation 丢失时，无论请求与否都会使用干净上下文。上下文边界决定 prompt 密度（L2 / L1 / L0），而不是反过来；LoopForge 不读取 token 数量、压缩事件、provider 摘要或 cache 状态。
 
-这是模型对话边界，不是宿主重启或工作区重置。同一个 loop 身份和当前已修改的工作区继续；宿主进程仍可保持 MCP 连接、工具和已安装的 skill 文件可用。`same_round_retry` 可以在原 invocation 中继续，进行同一轮的上下文内修复；上下文策略会明确返回，并且独立于 prompt 密度。只有 rollback 或 recovery 才会恢复检查点。
+`fresh_invocation` 在 L2 开启新的模型对话，上一轮的 transcript、工具输出和未提交推理不会带入。它不是宿主重启或工作区重置：同一个 loop 身份和当前已修改的工作区继续；宿主进程仍可保持 MCP 连接、工具和已安装的 skill 文件可用。
+
+每类事实只有一个家。prompt 是本轮的行动面：位置、自上次行动以来的变化、hard constraints 红线、活跃 id、Agent 的 Loop Memory、2–3 行提交契约，以及指向派生 state 文件的指针。持续对话中未变的治理正文放在 `→ <statePath>#governance` 之后；state 文件被禁用时，prompt 自动回退为内联正文。字段语义在 `tools/list` schema 中，由 prompt header、artifact 和响应中的 `guidanceId` 标识。Agent 报告始终标注为报告，不会变成机器事实。
 
 ### 带有验证边界的恢复
 
 当 Agent 判断当前方向应当放弃时，可以请求恢复到可用的工作区检查点。LoopForge 记录 rollback directive，还原文件和 Git 状态，并在发出 redo prompt 前验证完整的恢复边界。LoopForge 不会自行选择目标或还原工作区：只有 Agent 显式发起的 recovery 才会执行 restore。
 
-恢复不会伪造成功评估，也不会把还原当成进展。Redo 会在已验证的工作区状态上继续，并携带恢复教训；被放弃的路径仍与当前工作明确区分。
+恢复不会伪造成功评估，也不会把还原当成进展。directive 只记录原因、目标、机器观察到的 skipped files、abandoned rounds，以及可选的仅 upsert 的 Loop Memory patch；它不会复制废弃分支上的 Agent 假设或自报发现。Redo 从已验证的工作区和当前分支的 Loop Memory 继续。
+
+### Loop Memory，而不是宿主记忆
+
+Loop Memory 是 Agent 属于单个 loop 当前分支的认知。它通过已提交的 `memory_patch` 维护，每个 prompt 都完整重现，并像分支上的其他事实一样受提交与回滚围栏约束。它是声明，不是指令或机器证据。LoopForge 从不读取、导入、导出或写入宿主原生记忆（`CLAUDE.md`、`AGENTS.md` 或 provider 记忆），loop 连续性也从不依赖它。
 
 ## 职责边界
 
 Agent 负责理解任务、制定计划、使用工具、实现方案，以及决定是否请求恢复。LoopForge 负责保存已提交轮次、收集已配置的观察、确定性地检查轮次边界，并验证恢复过程。
 
-LoopForge 不是编码 Agent 或规划器，也不保证任务必然正确。它不管理模型的私有记忆或 provider cache。它为外部 Agent 的工作提供持久的过程保障，同时把推理和决策留给 Agent。
+LoopForge 不是编码 Agent 或规划器，也不保证任务必然正确。它不管理宿主原生记忆或 provider cache；Loop Memory 属于 loop，绝不会镜像到其中。它为外部 Agent 的工作提供持久的过程保障，同时把推理和决策留给 Agent。
 
 ## 安装
 

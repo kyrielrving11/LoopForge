@@ -13,10 +13,9 @@
  *                 must respond in the next round.
  *
  * v3.7: every check belongs to one of four verification domains (CHECK_DOMAIN
- * below): evaluation consistency / evidence integrity / plan & contract /
+ * below): evaluation consistency / evidence integrity / governance /
  * progress & recovery. A domain describes a check's semantic job — it never
- * changes run order or verdict aggregation. Round Contract checks are further
- * framed as declaration / execution / closure stages in their doc comments.
+ * changes run order or verdict aggregation.
  */
 
 import type { VaultEntry } from "./loop-store.js";
@@ -53,7 +52,7 @@ import { declaresBlocked } from "./round-outcome.js";
 // gate and audit can reference checks without string-literal drift.
 //
 // v3.7: every check belongs to one of four verification domains (CHECK_DOMAIN
-// below). The flag set was converged from 27 to 24:
+// below). The flag set was converged:
 // - progress_regression removed — self-report-only decoration; machine-side
 //   progress policing lives in the enforcement gate's progress stall row.
 // - empty_change_with_passing removed — success without machine backing is
@@ -490,39 +489,6 @@ function checkVerificationDomainIntegrity(
   return null;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.8 — Round Contract checks (all silent when no contract is declared)
-//
-// The item model moved closure to the runtime: an item is verified only when
-// its bound commands were observed passing (untampered, same config) in the
-// claiming round. A claimed-but-unbacked item is therefore `insufficient`
-// (recorded, never a rejection), and a premature closure is structurally
-// impossible. The checks below only surface state the agent must see.
-// ═══════════════════════════════════════════════════════════════════════════
-
-/** v3.8.3: The round's out-of-scope files — the ONE derivation, shared by the
- *  drift check below and the blocked-waiver test in RoundCoordinator. The two
- *  must agree on the set, or a round could be waived for a drift the gate
- *  still reports (or the reverse).
- *
- *  Git diff files are the machine-authoritative "what actually changed" set.
- *  Empty when there is nothing to compare: no active contract, no declared
- *  scope, or no git observation (cannot observe → fail open). */
-// Main entry point
-// ═══════════════════════════════════════════════════════════════════════════
-
-/** Verify a SelfEvaluation against the loop's cross-round lineage.
- *
- * @param selfEval             The agent's self-evaluation for the current round.
- * @param currentRound         The current round number (1-based).
- * @param vaultEntries         Vault entries for this loop (committed lineage
- *                             entries AND :feedback entries — the feedback
- *                             entries feed the ACTIVE-contract derivation).
- * @param prevSelfEval         The agent's self-evaluation from the previous round
- *                             (null for round 1).
- * @param evidenceDeltas       The derived per-provider before→after deltas.
- *                             Evidence checks read `after`; file checks read
- *                             `changedFiles`. Defaults to an empty array. */
 /** v3.7.1: Opt-in round blocking for the gate layer. For every gate id the
  *  round cites (gate_ids), the gate_opened record must exist, must be a
  *  USER gate, and must have an approved gate_decision. Error flags list
@@ -572,6 +538,13 @@ function checkUserGateUnresolved(
   });
 }
 
+/** Verify a SelfEvaluation against the loop's cross-round lineage.
+ *
+ *  @param selfEval      The agent's self-evaluation for the current round.
+ *  @param currentRound  The current round number (1-based).
+ *  @param evidenceDeltas The derived per-provider before→after deltas.
+ *                       Evidence checks read `after`; file checks read
+ *                       `changedFiles`. Defaults to an empty array. */
 export function verifySelfEvaluation(
   selfEval: SelfEvaluation,
   currentRound: number,

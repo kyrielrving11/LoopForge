@@ -1368,7 +1368,7 @@ function deltaProgressFact(
   }
 
   // Custom observations are reports. They carry no progress fact, so they can
-  // never influence stall or prompt freshness.
+  // never influence stall or a context boundary.
   return null;
 }
 

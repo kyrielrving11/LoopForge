@@ -54,9 +54,10 @@ recorded together.
 
 For example, when an agent builds a feature over several slices, each accepted
 slice leaves a typed record and observations from the same boundary. The next
-model conversation starts from committed state rather than the old transcript.
-If the agent decides to abandon its approach, it can request a restore; LoopForge
-verifies the target workspace before work resumes.
+round's prompt is derived from committed state, and any new model conversation
+starts from that projection rather than the old transcript. If the agent
+decides to abandon its approach, it can request a restore; LoopForge verifies
+the target workspace before work resumes.
 
 ## What makes LoopForge different
 
@@ -84,28 +85,37 @@ posture. Read surfaces reuse this fact instead of re-deriving it. A loop
 reported as `completed` has passed its configured stop gates; that lifecycle
 result is not a universal proof that the task is correct.
 
-For work that benefits from a bounded slice, the agent can propose a Round
-Contract: a deliverable, acceptance conditions, and configured commands that
-can check them. LoopForge validates the structure and bindings. The agent and
-operator remain responsible for deciding whether the deliverable and checks
-make sense.
+When the operator wants machine-checked acceptance, loop start can bind success
+criteria to configured after-capable commands. Bindings are immutable,
+evaluated on every round, and recorded as facts and deterministic labels in the
+round's evidence posture; no binding rejects a round by itself. Strictness comes
+from the existing required-command rule. A success stop whose bindings are not
+all verified is labelled `incomplete`, not rejected.
 
-### A clean model conversation at each new round
+### Context is an explicit, boundary-owned decision
 
-At a round boundary, `fresh_invocation` starts a new model conversation. The
-previous transcript, tool outputs, and uncommitted reasoning do not carry into
-it. LoopForge prepares continuity explicitly from committed governance facts,
-Machine Evidence, bounded Working Memory, and any applicable recovery or retry
-lessons. The prompt is a compact projection with a minimal submission template;
-detailed field facts stay in the live `submission_guidance`. Agent reports
-remain labelled as reports; they do not become machine facts.
+A normal next round continues the current model conversation
+(`same_invocation`). The agent may ask for a clean conversation by submitting
+`context_request: "fresh_invocation"` on a continuing round; the first round, a
+committed recovery redo, a repeated same-check rejection escalation, and a
+host-declared lost invocation are fresh regardless. The context boundary
+decides prompt density (L2 / L1 / L0), never the reverse; LoopForge does not read
+token counts, compression events, provider summaries, or cache state.
 
-This is a model-conversation boundary, not a host restart or workspace reset.
-The same loop identity and current modified workspace continue, and a live host
-may keep its MCP connection, tools, and installed skill files warm. A
-`same_round_retry` can continue the original invocation for an in-context repair;
-context mode is reported explicitly and is independent of prompt density. Only
-rollback or recovery restores a checkpoint.
+`fresh_invocation` starts a new model conversation at L2; the previous
+transcript, tool outputs, and uncommitted reasoning do not carry into it. It is
+not a host restart or workspace reset: the same loop identity and current
+modified workspace continue, and a live host may keep its MCP connection, tools,
+and installed skill files warm.
+
+Each fact has one home. The prompt is the round's action surface: position,
+what changed, hard-constraint red lines, active ids, the agent's Loop Memory, a
+2–3 line submission contract, and pointers to the derived state file. In a
+continuing conversation, unchanged governance text moves behind
+`→ <statePath>#governance`; with the state file disabled, the prompt falls back
+to inline text. Field meaning lives in the `tools/list` schema, identified by a
+`guidanceId` carried in the prompt header, artifact, and responses. Agent
+reports remain labelled as reports; they do not become machine facts.
 
 ### Recovery with a verified restore boundary
 
@@ -117,8 +127,19 @@ restores the workspace on its own: only an explicit Agent recovery request
 executes a restore.
 
 Recovery does not fabricate a successful evaluation or treat a restore as
-progress. The redo continues with the recovery lessons and verified workspace
-state, while the abandoned path remains distinguishable from current work.
+progress. The directive records the reason, target, machine-observed skipped
+files, abandoned rounds, and any upsert-only Loop Memory patch; it copies no
+Agent assumptions or reported discoveries from the abandoned branch. The redo
+continues from the verified workspace and the current branch's Loop Memory.
+
+### Loop Memory, not host memory
+
+Loop Memory is the agent's own cognition for one loop's current branch. It is
+maintained through committed `memory_patch` operations, re-rendered in full in
+every prompt, and fenced by commit and rollback like the rest of the branch. It
+is a declaration, never an instruction or machine evidence. LoopForge never
+reads, imports, exports or writes host-native memory such as `CLAUDE.md`,
+`AGENTS.md`, or provider memory, and loop continuity never depends on it.
 
 ## Responsibility boundary
 
@@ -127,9 +148,10 @@ decision to request recovery. LoopForge owns committed round history, configured
 observations, deterministic boundary checks, and verified restore mechanics.
 
 LoopForge is not a coding agent, planner, or guarantee that a task is correct.
-It does not manage private model memory or provider caches. It gives an external
-agent a durable process around its work, while leaving the reasoning and
-decisions with that agent.
+It does not manage host-native memory or provider caches; Loop Memory belongs
+to the loop and is never mirrored into them. It gives an external agent a
+durable process around its work, while leaving the reasoning and decisions with
+that agent.
 
 ## Install
 

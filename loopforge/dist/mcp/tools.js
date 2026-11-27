@@ -102,7 +102,7 @@ const TOOL_BASE_SCHEMAS = [
                     items: { type: "string" },
                     description: "Initial success criteria — the operator's acceptance surface. Phrase " +
                         "each as an observable outcome; implementation detail belongs in " +
-                        "sub-goals or task text. Each becomes a stable cr-XXXXXXXX anchor " +
+                        "the task text. Each becomes a stable cr-XXXXXXXX anchor " +
                         "rendered in every prompt and usable by criterionBindings. Omit to " +
                         "keep the default criterion.",
                 },
@@ -373,8 +373,8 @@ const TOOL_BASE_SCHEMAS = [
             "live session, or loopId to replay straight from the vault (works after " +
             "a process restart). Returns the last 10 committed rounds by default; " +
             "pass start/end for an explicit window (at most 50 rounds). Each round " +
-            "carries its context boundary, committed report, assumptions, open " +
-            "questions, blocker and acceptance snapshot. Read-only projection.",
+            "carries its context boundary, committed report, retracted constraints, " +
+            "blocker, memory effect and acceptance facts. Read-only projection.",
         inputSchema: {
             type: "object",
             properties: {

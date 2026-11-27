@@ -1477,9 +1477,10 @@ export class SessionManager {
     /** The compile context for this round.
      *
      *  v3.8.1: delegates to the SHARED implementation in round-lifecycle.ts —
-     *  the runtime's submission boundary reads the same context (the sub-goal
-     *  reference space is exactly the compiled set the prompt carried), and two
-     *  copies would let the projection and the boundary disagree about it. */
+     *  the runtime's submission boundary reads the same context (the
+     *  criterion/constraint reference space is exactly the compiled set the
+     *  prompt carried), and two copies would let the projection and the
+     *  boundary disagree about it. */
     /** v4.0.4: read-only terminal summary of a persisted STOPPED loop.
      *
      *  Returns null unless the persisted session status is exactly "stopped":

@@ -228,7 +228,7 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
     for (const pointer of [
       "## Round Boundary",
       "MCP server instructions",
-      "`submission_guidance`",
+      "`guidanceId`",
       "`tools/list`",
       "`initialize`",
     ]) {
@@ -244,6 +244,10 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
       "must leave an active contract",
       "up to five reports",
       "5,000 / 50,000 / 100,000",
+      "20,000 / 50,000 / 100,000",
+      "Working Memory",
+      "Round Contract",
+      "sub-goal",
     ]) {
       assert.ok(!skill.includes(removed), `skill must not restate: ${removed}`);
     }
@@ -259,14 +263,16 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
     const labels = [
       formatContextBoundaryLabel("fresh_invocation", "first_round"),
       formatContextBoundaryLabel("fresh_invocation", "agent_requested"),
+      formatContextBoundaryLabel("fresh_invocation", "recovery_redo"),
       formatContextBoundaryLabel("fresh_invocation", "rejection_escalation"),
       formatContextBoundaryLabel("fresh_invocation", "invocation_recovery"),
+      formatContextBoundaryLabel("same_invocation", "agent_continuation"),
       formatContextBoundaryLabel("same_round_retry", "enforcement_retry"),
     ];
     for (const file of [
       "SKILL.md",
       "references/recovery-and-views.md",
-      "references/evidence-and-contracts.md",
+      "references/evidence-and-acceptance.md",
     ]) {
       const text = skillFile(file);
       for (const label of labels) {
@@ -289,7 +295,7 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
     ]) {
       assert.ok(!reference.includes(number), `reference still copies ${number}`);
     }
-    const evidence = skillFile("references/evidence-and-contracts.md");
+    const evidence = skillFile("references/evidence-and-acceptance.md");
     assert.ok(!evidence.includes("`stop_reason`"));
     assert.ok(!evidence.includes("agent_stop_reason"));
     assert.ok(!evidence.includes("at most 3, 300 chars"));

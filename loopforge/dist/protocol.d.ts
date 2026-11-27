@@ -663,7 +663,7 @@ export interface LoopCompileRequest {
      *  loop identity: it never rewrites `task`, the objective, criteria, hard
      *  constraints or goal identity. It projects into
      *  `CanonicalLoopState.currentUserInstruction` and the prompt/artifact; it
-     *  is not evaluation input, not Working Memory and not a gate fact. */
+     *  is not evaluation input, not Loop Memory and not a gate fact. */
     current_user_instruction?: string;
     /** v4.0.5: set only by the held-attempt recompile path when the host
      *  declares the original invocation is gone (`invocationLost`). It selects
@@ -697,7 +697,7 @@ export interface LoopCompileRequest {
     /** v4.0.3: the rejected attempt's transient evidence posture. Rendered only
      *  for a clean-context retry (`attempt > 1`,
      *  `contextMode === "fresh_invocation"`); it is never committed history,
-     *  never Working Memory and never a gate input. */
+     *  never Loop Memory and never a gate input. */
     retry_evidence_posture?: EvidencePosture;
     /** v4.0.3: compile-context fact — this prompt was compiled after a verified
      *  restore of the pending directive. Never Agent input, never persisted. */
@@ -1343,7 +1343,7 @@ export interface ProgressCoverage {
 export interface CustomObservation extends MachineObservationBase {
     kind: "custom";
     /** Provider-defined display data. It is a report, not a progress fact:
-     *  only Git workspace progress participates in stall/freshness rules. */
+     *  only Git workspace progress participates in stall rules. */
     data: Record<string, unknown>;
 }
 export type MachineObservation = GitObservation | CommandObservation | CustomObservation;

@@ -13,10 +13,9 @@
  *                 must respond in the next round.
  *
  * v3.7: every check belongs to one of four verification domains (CHECK_DOMAIN
- * below): evaluation consistency / evidence integrity / plan & contract /
+ * below): evaluation consistency / evidence integrity / governance /
  * progress & recovery. A domain describes a check's semantic job — it never
- * changes run order or verdict aggregation. Round Contract checks are further
- * framed as declaration / execution / closure stages in their doc comments.
+ * changes run order or verdict aggregation.
  */
 import type { VaultEntry } from "./loop-store.js";
 import type { GitDeltaState, ObservationDelta } from "./evidence-provider.js";
@@ -70,6 +69,13 @@ export declare function deriveEvidenceStatus(selfEval: SelfEvaluation, evidenceD
  *  entrypoint was rewritten is not a machine observation, even when Git
  *  cannot see the file (gitignored workspace CLIs). */
 drifted?: ReadonlySet<string>): EvidenceStatus;
+/** Verify a SelfEvaluation against the loop's cross-round lineage.
+ *
+ *  @param selfEval      The agent's self-evaluation for the current round.
+ *  @param currentRound  The current round number (1-based).
+ *  @param evidenceDeltas The derived per-provider before→after deltas.
+ *                       Evidence checks read `after`; file checks read
+ *                       `changedFiles`. Defaults to an empty array. */
 export declare function verifySelfEvaluation(selfEval: SelfEvaluation, currentRound: number, vaultEntries: VaultEntry[], prevSelfEval?: SelfEvaluation | null, evidenceDeltas?: ReadonlyArray<ObservationDelta>,
 /** v3.7.1: gate records (task_type gate_opened / gate_decision) live
  *  outside the round prefix — the caller passes them in explicitly. */

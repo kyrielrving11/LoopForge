@@ -2,11 +2,11 @@
  *
  * Progress is a Git workspace fact: a round either moved (file boundary or
  * HEAD), did not move, or could not be observed. Custom and command
- * observations are reports; they never participate in stall or prompt
- * freshness. A missing/unobservable signal is `unknown`, never "no progress".
+ * observations are reports; they never participate in stall or a context
+ * boundary. A missing/unobservable signal is `unknown`, never "no progress".
  *
- * Every consumer — stall, prompt freshness, machine-status display, replay —
- * reads these functions.
+ * Every consumer — stall, machine-status display, replay — reads these
+ * functions.
  */
 
 import type { ProgressState } from "./protocol.js";

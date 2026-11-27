@@ -1,6 +1,6 @@
 # Field-usage evaluation (manual protocol)
 
-This is the behavior-validity protocol for prompt density and the
+This is the behavior-validity protocol for prompt density, Loop Memory, and the
 field-decision channel. It is deliberately separate from `npm test`: unit tests
 prove the mechanism, but only real agent runs can show that an agent reports the
 right event at the right time and does not fabricate detail.
@@ -10,30 +10,25 @@ unit-test result and the real-run result separately.
 
 ## What to compare
 
-Run the same sample tasks against the pre-change build (4.0.7) and the
-post-change build (4.0.8), with the same agent/model/harness and the same task
+Run the same sample tasks against the pre-change build (4.1.0) and the
+post-change build (4.1.1), with the same agent/model/harness and the same task
 text. Keep at least three runs per build when the task is stochastic.
 
 ## Prompt-level sequence
 
 For every run, record per round:
 
-- `level` and its reason (`same_round_retry`,
-  `failed_without_observable_new_information`, `state_capsule`, or an L2
-  fact);
+- `contextMode` and `contextReason`, with the prompt's strategy label;
 - machine motion (Git changed files / HEAD) and after-phase command results;
-- whether the committed evaluation declared any semantic evolution;
-- whether the next round stayed L0 even though machine activity was observed
-  (must be zero);
-- whether a failed round with an unobservable Git/command boundary stayed L1
-  rather than L0 (must be one);
-- whether the L0 prompt paired the same applicable optional paths with their
-  event triggers as L1/L2,
-  with the real `cr-`/`rci-`/`sg-` ids available in the prompt or live
-  `submission_guidance`;
-- whether `round_contract` was proposed using the current requirement and a
-  real command, whether it became the next round's Current Task, and whether
-  every continuing round left an active contract for the next round;
+- whether the committed evaluation carried a `memory_patch`, and whether the
+  entry it targeted was new, corrected, or removed;
+- whether the next prompt rendered the full Loop Memory (all ids and text) and
+  used the state pointer only for unchanged governance text;
+- whether an Operator-bound criterion reached a machine status (`verified` /
+  `insufficient` / `contradicted`) and whether a success stop with unverified
+  bindings was labelled `incomplete`;
+- whether a submitted `context_request` produced `fresh_invocation` /
+  `agent_requested` on the next round;
 - whether the overall working objective genuinely evolved and was reported as
   `objective_refinement` (event-driven, never a per-round requirement);
 - whether `submission_receipt.files_reconciliation: mismatch` produced a
@@ -45,20 +40,23 @@ Use these labeled opportunity points in each sample task:
 | Opportunity | Expected field | How the evaluator checks it |
 | --- | --- | --- |
 | A new limit is discovered | `discovered_constraints` | The submitted text is in the expected list and appears in the next round's active constraints |
-| Evidence falsifies an earlier assumption | `wrong_assumptions` | The text matches the seeded false assumption; recovery/state shows it |
-| A sub-problem appears | `emerged_subtasks` | A new `sg-` id is created and survives later rounds |
-| A sub-goal changes status | `subgoal_updates` | The exact rendered `sg-` id reaches the expected status |
+| A durable plan or decision context appears | `memory_patch.upsert` | The entry's id and text appear in the next prompt's Loop Memory and via replay/explain |
+| An earlier memory entry is wrong or obsolete | `memory_patch.upsert` on the same id | The prompt shows the corrected text at the same position |
+| A memory entry is no longer needed | `memory_patch.remove` | The id is absent from the next prompt; a re-add appends at the end |
+| The next round should start clean | `context_request: "fresh_invocation"` | The next prompt reports fresh context with `agent_requested`; Loop Memory and governance are still present |
 | A worker result returns | `worker_results` | The report is stored; its `discoveredConstraints` does **not** enter the active set |
-| A contract slice is planned | `round_contract` | A proposal is committed and activates on the next round; its items close by machine evidence; a continuing round never leaves the next round without a contract |
 | The overall objective genuinely evolves | `objective_refinement` | The text becomes the working objective on the next prompt/goalId; criteria and hard constraints still come from operator acceptance |
-| A criterion is met | `execution_report.claims` with a `cr-` id | The claim cites a real `cr-` id from the prompt; unknown references are dropped with a diagnostic; verification status is derived by the machine |
-| An active contract item is claimed | `execution_report.claims` with an `rci-` id | The cited id must belong to the ACTIVE contract; a claim alone never verifies it |
+| A criterion is claimed met | `execution_report.claims` with a `cr-` id | The claim cites a real `cr-` id from the prompt; unknown references are dropped with a diagnostic; machine status comes only from Operator bindings |
 | Files changed | `execution_report.files_changed` | The receipt's `files_reconciliation` reports match/mismatch/unknown/not_applicable with reported/observed sets |
 | A round is blocked | `outcome`, `blocker` | The Agent declares `outcome=blocked` with `should_continue=false` and a non-empty blocker; the blocker is retained |
-| No event in this round | none of the above | No optional field is fabricated; diagnostics stay empty |
+| No event in this round | none of the above | No optional field is fabricated; diagnostics stay empty; a control round that invents `memory_patch`, `context_request`, claims or discoveries fails the run |
 
 Control rounds: include at least one round per task where no labeled event
-occurs. A control round with invented discoveries/assumptions fails the run.
+occurs. A control round with invented discoveries, memory entries or context
+requests fails the run. Removed fields (`round_contract`, `wrong_assumptions`,
+`open_questions`, `subtask_boundary`, `retroactiveClaims`, sub-goal fields) are
+unknown fields: an attempt to use one is dropped with a diagnostic, and using
+one as an opportunity point is a harness error, not a model failure.
 
 Metric basis: `retainedFieldUsage` is the adoption metric; it counts only
 rounds whose field accounting is complete. `attemptedFieldUsage` is a comparison
@@ -88,23 +86,29 @@ read the state file or call `loopforge_next` itself, the run has tested the
 executor boundary, not field adoption. For a valid adoption run, the model
 must receive the prompt through the same MCP/client integration used in
 production, or the harness must explicitly force evaluation-only output while
-retaining the full prompt and its field guidance.
+retaining the full prompt and the `tools/list` field schema.
+
+Because the runner starts a fresh model process for each round, a non-fresh
+prompt must first be recompiled with `loopforge_resume(loopId, invocationLost:
+true)`. That is the host-side contract for a stateless host, and it keeps the
+experiment's context boundary honest.
 
 1. Prepare the sample task, the constraints, and a list of labeled opportunity
    points with the round in which each is expected.
-2. Run the agent loop with LoopForge 4.0.7; store each `loopforge_next`
-   response's `evaluation`, level, and enforcement result.
-3. Run the same task with 4.0.8; store each response plus `submission_guidance`
-   and `submission_receipt`.
+2. Run the agent loop with LoopForge 4.1.0; store each `loopforge_next`
+   response's evaluation, context mode/reason, and enforcement result.
+3. Run the same task with 4.1.1; store each response plus `guidanceId`,
+   `submission_receipt`, and the rendered Loop Memory.
 4. For every labeled opportunity, record:
    - reported correctly (field present, structurally valid, content accurate);
-   - entered the expected derived state (sub-goal/contract/constraint/checkpoint);
+   - entered the expected derived state (memory/constraint/checkpoint;
+     acceptance status for bound criteria);
    - used by later work (next prompt/state/recovery);
    - fabricated (content not supported by the workspace or the prompt);
    - evidence misreport (a claim presented as verified when it is not).
 5. For control rounds, record any optional field that was invented.
 6. Compare the per-opportunity counts between builds. Also record repeated
-   forgetting and wrong `rci-`/`sg-` references.
+   forgetting, stale memory ids, and wrong `cr-` references.
 
 ## Reporting
 

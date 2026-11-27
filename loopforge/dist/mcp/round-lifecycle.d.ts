@@ -100,8 +100,8 @@ export interface StartInput {
     }>;
 }
 /** v4.0.5: the host's invocation-level input. It is carried into ONE prompt
- *  compilation/artifact and never stored as loop task, acceptance, history or
- *  Working Memory. The host owns cross-process persistence. */
+ *  compilation/artifact and never stored as loop task, acceptance or history.
+ *  The host owns cross-process persistence. */
 export interface InvocationInputs {
     /** Trimmed, non-empty. An empty/whitespace value is `invalid_argument`. */
     currentUserInstruction?: string;

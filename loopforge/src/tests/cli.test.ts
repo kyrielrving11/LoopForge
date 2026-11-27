@@ -361,7 +361,7 @@ describe("loopforge CLI", () => {
       assert.match(result.stdout, /"loopforge"/);
       const skillDir = join(target, "forge");
       assert.ok(existsSync(join(skillDir, "SKILL.md")));
-      assert.ok(existsSync(join(skillDir, "references", "evidence-and-contracts.md")));
+      assert.ok(existsSync(join(skillDir, "references", "evidence-and-acceptance.md")));
       assert.ok(existsSync(join(skillDir, "references", "recovery-and-views.md")));
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -393,7 +393,7 @@ describe("loopforge CLI", () => {
       assert.equal(forced.status, 0, forced.stderr);
       assert.match(forced.stdout, /Installed:/);
       assert.equal(existsSync(marker), false, "--force syncs the package-owned tree");
-      assert.ok(existsSync(join(target, "forge", "references", "evidence-and-contracts.md")));
+      assert.ok(existsSync(join(target, "forge", "references", "evidence-and-acceptance.md")));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -1,5 +1,172 @@
 # Changelog
 
+## 4.1.1 (unreleased)
+
+**The Agent-led Loop Memory, delta-first prompt and Operator acceptance release.**
+LoopForge stops deriving cognition from report fields and stops owning the
+context lifecycle. The Agent maintains one explicit Loop Memory, decides when
+the next round should start in a clean conversation, and works from a prompt
+that carries only this round's action surface. Machine acceptance moves from
+per-round Agent contracts to immutable Operator criterion bindings that produce
+facts and labels, never a new gate.
+
+This is a **breaking schema release with no migration**: old rounds, transition
+records and artifacts are reported as legacy/unavailable and are never silently
+rewritten.
+
+### Loop Memory — the one cognitive source
+
+- New committed `memory_patch` on `SelfEvaluation` and on `RecoveryRequest`
+  (`{ upsert: [{ id, text }], remove: [ids] }`). It is the ONLY cognitive
+  channel: LoopForge never reads host memory, never derives memory from reports,
+  tool logs or workspace content, and never summarizes, ranks or classifies
+  entries.
+- Limits are code constants, not policy: id `^[a-z0-9][a-z0-9._-]{0,63}$`, one
+  entry ≤ 1,000 chars, ≤ 32 entries, ≤ 12,000 total chars, ≤ 16 operations per
+  patch. Over-limit patches are rejected, never truncated.
+- `LoopMemoryView` is a deterministic fold over the current branch: evaluations
+  apply at `(round, 1)`, directive patches at `(redo_round, 0)`; a directive
+  patch survives only across a nested rollback that redoes at or after its redo
+  round. A redo's compile and submission both see the pending directive's
+  patch. A committed history whose operations do not compose fails closed with
+  `loop_memory_invalid`.
+- Every prompt renders the FULL Loop Memory as its last protected section,
+  L0/L1/L2 alike (empty is "0 entries"); the budget never cuts it. The state
+  file carries only a summary line (entries/chars/hash). The receipt reports
+  `effects.memory = { upserted, removed, entries_after, chars_after }`; replay
+  shows ids, explain shows full text.
+- A recovery `memory_patch` is upsert-only and commits atomically with the
+  directive; `remove` is rejected as `recovery_invalid`. A rejected attempt,
+  stale handle, lease conflict or termination changes no memory.
+
+### Agent-requested context; boundary-owned density
+
+- New `context_request?: "fresh_invocation"` on a continuing round. Omitted
+  means `same_invocation / agent_continuation`; present means the next round is
+  `fresh_invocation / agent_requested`. A stopping round that carries it is
+  `evaluation_invalid`.
+- New mode `same_invocation`; the old "every next round is fresh" default is
+  gone. The context boundary decides density: fresh → L2, same_invocation → L1,
+  same_round_retry → L0. Density never decides the boundary, and LoopForge does
+  not read token counts, compression events, provider summaries or cache state.
+- `PromptArtifact` (schema 13) and `CanonicalLoopState.context` record the
+  required `invocationStartRound`; the prompt header states the invocation's
+  start round and elapsed rounds. Fresh invocations start at the current round;
+  continuations and retries carry the earlier start.
+- `loopforge_resume(invocationLost: true)` now also covers an in-context
+  FIRST attempt and the reconcile/missing-prompt paths, recompiling the SAME
+  round and attempt as `fresh_invocation / invocation_recovery` at L2.
+- Removed `prompt-freshness.ts`, `PromptFreshness*`, `force_level`,
+  `plan_source`, `decidePromptLevel`/`decideLevel`, and the unreachable
+  fresh/enforcement_retry label.
+
+### Smaller SelfEvaluation and removed cognitive tables
+
+- Required fields are now only `outcome` and `should_continue`. `blocker`
+  remains required for `outcome=blocked`; `output_summary` and the other
+  reports are optional.
+- Removed `constraint_violations`, `wrong_assumptions`, `open_questions`,
+  `resolved_open_question_ids`, `subtask_boundary(_label)`, `retroactiveClaims`,
+  `emerged_subtasks`, `subgoal_updates`, the `sg-` namespace, `max_active_subgoals`,
+  `open-question.ts`, `subgoal-state.ts`, R2 (`recurring_violation`,
+  `last_violated_at_round`), and `LoopTerminalEvent.roundsCompleted`.
+- `RETIRED_FIELDS`/`retiredFieldDetail` are gone. Removed fields are ordinary
+  unknown fields: dropped with an `unknown_field` diagnostic, never migrated.
+
+### Operator criterion bindings replace the Round Contract
+
+- Deleted `round-contract.ts`, `contract-items.ts`, `contract-requirement.ts`,
+  `round-facts.ts`, `evidence-claims.ts`, the `rc-`/`rci-` identity and claim
+  paths, contract closure, scope drift, `contract_premature`/
+  `contract_required`/`contract_successor_unchanged`/`contract_items_unverified`/
+  `criteria_claims_unverified`, `unverified_claim_streak_limit`,
+  `recovery_preserve_discoveries`, and the `contract_invalid` error code.
+- `loopforge_start` accepts immutable `criterionBindings: [{ criterion,
+  verifyWith }]` (≤ 24). Each criterion must match one success criterion by
+  normalized exact text; each command must be configured, enabled and
+  after-capable. A start-time warning marks a bound command that is not
+  `required`. Command configuration hashes are frozen at start.
+- Every binding is evaluated on EVERY round from after observations, with no
+  Agent claim required, into `EvidencePosture.acceptance` (`verified` /
+  `insufficient` / `contradicted` plus reasons). Acceptance never rejects,
+  terminates or blocks a round; strictness comes only from the existing
+  `required: true` command rule. A success stop whose bindings are not all
+  verified is labelled `incomplete`.
+- `machineBackedSuccess` keeps its ONE definition and source. `CriterionStatus`
+  is dual-axis (machine fact + Agent claim); audit counts only bound criteria
+  and marks unbound ones `claim_only`; replay/explain/state read acceptance.
+- `ENFORCEMENT_RULE_CHECKS` exposes the pinned enforcement inventory; this
+  release adds no verification or enforcement rule and removes several.
+
+### Delta-first prompt and one home per fact
+
+- L2 inlines governance once with 2–3 fresh-context principles. L1/L0 render
+  the complete set of active governance ids plus `→ <statePath>#governance`;
+  hard constraints stay inline every round. `state_file.enabled=false` falls
+  back to inline bodies, never a dangling pointer.
+- L1 Machine Evidence is one delta line; L2 carries the compact previous-round
+  block plus any rejected-attempt summary; L0 renders none. The L0/L2 rejection
+  notice states that the rejected attempt's `memory_patch` did not take effect.
+- The state file is a derived reference with fixed sections: Governance,
+  Criteria (dual axis + bound commands/hashes), Evidence (last 5 postures),
+  Recovery (directive lineage, machine skipped files, carried memory ids),
+  Invocation, Capability (commands + binding drift), Findings. It no longer
+  renders retry requirements, the current user instruction, rejected-attempt
+  evidence, progress dashboards, sub-goals, Working Memory or the memory body.
+  Each Evidence row states its round prefix once.
+- Field meaning is delivered only through the `tools/list` schema. `GUIDANCE_ID`
+  (`g-` + hash of the path-sorted field table) appears in the MCP instructions,
+  `PromptArtifact.guidanceId`, prompt headers and prompt-bearing responses.
+  The per-round `submission_guidance` projection and its response fields are
+  gone. The prompt submission block is two required fields, the optional field
+  names, and one `context_request` sentence.
+- Prompt defaults are L0 20,000 / L1 50,000 / L2 100,000 characters. The L0
+  value aligns with the policy default (`l0_max_chars` 5,000 → 20,000).
+
+### Recovery carries memory, not copied cognition
+
+- `RecoveryDirective` now contains only `reason`, `target`, machine-observed
+  `skipped_files`, `abandoned_rounds`, the optional `memory_patch` and
+  `transaction_id`. `approaches`, `wrong_assumptions` and Agent-reported
+  discoveries no longer enter the directive; abandoned-branch discoveries are
+  not preserved automatically. The redo starts from the restored workspace and
+  the current branch's Loop Memory.
+- The Recovery Brief states the Agent reason, target, machine skipped-file count,
+  the real `abandoned_rounds` (fixing the old mislabelled `failed_rounds`) and
+  the carried memory ids. The file list lives in the state file's `#recovery`.
+
+### Command configuration and capability
+
+- One `normalizeCommandConfig()` now feeds the provider, capability derivation,
+  `isConfiguredCommand` and binding hashes; the start-time hash and the runtime
+  observation hash agree even when optional keys are omitted, and a missing
+  `success_exit_codes` no longer throws.
+- One `verificationConfigured` predicate replaces the three inline
+  computations; `contractVerificationAvailable` is renamed to
+  `verificationConfigured` in capability output and doctor text.
+
+### Schema versions and migration policy
+
+- `ROUND_TRANSACTION_SCHEMA_VERSION` 11 → **12**.
+- `PROMPT_ARTIFACT_SCHEMA_VERSION` 12 → **13**.
+- `CANONICAL_STATE_SCHEMA_VERSION` 10 → **11**.
+- `POLICY_SCHEMA_VERSION` "11" → **"12"** (removed policy keys).
+- **No migration or compatibility layer.** Older documents are reported as
+  legacy/unavailable, never decoded, migrated or silently dropped. Unknown
+  policy keys and version mismatches remain `policy_invalid`.
+
+### Documentation and tooling
+
+- `AGENTS.md`, both project READMEs and the package README describe the channel
+  split, three context modes, Operator acceptance and the host-memory boundary.
+- The Forge skill gains a "Memory boundaries" section and a channel table; its
+  `evidence-and-contracts.md` reference is renamed to
+  `evidence-and-acceptance.md` and the recovery/views reference is updated.
+- `scripts/FIELD-USAGE-EVAL.md` and `scripts/real-field-usage-experiment.ts`
+  now score Loop Memory maintenance, `context_request`, criterion claims and
+  files reconciliation, and the runner recompiles non-fresh prompts through
+  `invocationLost`.
+
 ## 4.1.0 (unreleased)
 
 **The concurrency, single-read and content-addressed-boundary release.**

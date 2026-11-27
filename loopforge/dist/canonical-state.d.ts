@@ -17,10 +17,6 @@ import type { LoopMemoryView } from "./protocol.js";
  *  file is regenerated every round; an older file is a stale view, not a
  *  legacy document to decode. */
 export declare const CANONICAL_STATE_SCHEMA_VERSION: 11;
-/** v4.0.5: the ONE wording for "the host supplied no instruction". Prompt and
- *  state file both render it; neither infers an instruction from the old task
- *  or transcript. */
-export declare const CURRENT_USER_INSTRUCTION_NOT_PROVIDED = "not provided for this invocation (the Objective and Current Task remain operative).";
 /** v4.0.5: the protected section's fixed authority note. The instruction is
  *  invocation input; it never edits the loop's objective or acceptance. */
 export declare const CURRENT_USER_INSTRUCTION_AUTHORITY: string;

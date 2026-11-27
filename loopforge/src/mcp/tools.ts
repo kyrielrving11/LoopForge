@@ -339,6 +339,13 @@ const TOOL_BASE_SCHEMAS = [
               type: "object" as const,
               description: fieldGuideDescription("round_contract"),
             },
+            // v4.1.1: the ONE cognitive channel. Legal shape is
+            // { upsert?: [{ id, text }], remove?: [id] }; the description
+            // carries the scope, host-memory boundary and limits.
+            memory_patch: {
+              type: "object" as const,
+              description: fieldGuideDescription("memory_patch"),
+            },
           },
         },
       },

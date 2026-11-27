@@ -536,6 +536,8 @@ export function committedFeedbackRound(
     subtaskBoundary?: boolean;
     subtaskBoundaryLabel?: string;
     subgoalUpdates?: import("../protocol.js").SubGoalUpdate[];
+    /** v4.1.1: the committed Loop Memory patch carried by this round. */
+    memoryPatch?: import("../protocol.js").LoopMemoryPatch;
     /** v4.0.3: committed checkpoints and the verified-restore marker. */
     beforeCheckpoint?: CheckpointRef;
     checkpoints?: CheckpointRef[];
@@ -579,6 +581,7 @@ export function committedFeedbackRound(
     resolved_open_question_ids: opts.resolvedOpenQuestionIds ?? [],
     blocker: fixtureBlocker,
     round_contract: fixtureContract,
+    memory_patch: opts.memoryPatch,
     emerged_subtasks: opts.emergedSubtasks ?? [],
     subgoal_updates: opts.subgoalUpdates ?? [],
     worker_results: opts.workerResults ?? [],
@@ -663,7 +666,12 @@ export function committedBacktrackRound(
   loopId = "test-loop",
   /** Restore point; defaults to the depth-1 target `round - 1`. */
   target = round - 1,
-  opts: { branchId?: string; transactionId?: string; task?: string } = {},
+  opts: {
+    branchId?: string;
+    transactionId?: string;
+    task?: string;
+    memoryPatch?: import("../protocol.js").LoopMemoryPatch;
+  } = {},
 ): VaultEntry {
   const transactionId = opts.transactionId ?? `tx-rollback-${loopId}-${round}`;
   const redoRound = target + 1;
@@ -683,6 +691,7 @@ export function committedBacktrackRound(
     failed_rounds: [round],
     approaches: [],
     wrong_assumptions: [],
+    ...(opts.memoryPatch ? { memory_patch: opts.memoryPatch } : {}),
     transaction_id: transactionId,
   };
   return {
@@ -787,6 +796,9 @@ export function withTransaction(
       : {}),
     ...(entry.round_contract !== undefined
       ? { round_contract: entry.round_contract }
+      : {}),
+    ...(entry.memory_patch !== undefined
+      ? { memory_patch: entry.memory_patch }
       : {}),
   } as unknown as SelfEvaluation;
   const result = {

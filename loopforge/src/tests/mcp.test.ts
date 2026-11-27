@@ -549,6 +549,67 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.equal(result.round, 2);
   });
 
+  it("v4.1.1: applies a committed memory_patch and reports its effect", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Loop memory" });
+    const sessionId = String(start.sessionId);
+    const result = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        ...evalParam({ outcome: "failed", shouldContinue: true }),
+        memory_patch: {
+          upsert: [{ id: "plan", text: "keep the parser first" }],
+        },
+      },
+    });
+    assert.equal(result.error, undefined);
+    assert.match(String(result.prompt), /- \[plan\] keep the parser first/);
+    assert.match(String(result.prompt), /1 entries · /);
+    const receipt = result.submission_receipt as {
+      effects?: { memory?: unknown };
+    } | undefined;
+    assert.deepEqual(receipt?.effects?.memory, {
+      upserted: 1,
+      removed: 0,
+      entries_after: 1,
+      chars_after: "keep the parser first".length,
+    });
+  });
+
+  it("v4.1.1: rejects a malformed memory_patch with zero side effects", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Bad memory" });
+    const sessionId = String(start.sessionId);
+    const roundBefore = mgr.get(sessionId)?.currentRound;
+    const entriesBefore = store.listEntries().length;
+    const rejected = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        ...evalParam({ outcome: "failed", shouldContinue: true }),
+        memory_patch: { upsert: [{ id: "BAD ID", text: "x" }] },
+      },
+    });
+    assert.equal(rejected.error, "evaluation_invalid");
+    const details = rejected.details as {
+      memory_errors?: Array<{ code: string }>;
+    } | undefined;
+    assert.equal(details?.memory_errors?.[0]?.code, "invalid_id");
+    assert.equal(mgr.get(sessionId)?.currentRound, roundBefore, "no round advance");
+    assert.equal(store.listEntries().length, entriesBefore, "no vault write");
+    // The same handle still submits a corrected patch.
+    const accepted = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        ...evalParam({ outcome: "failed", shouldContinue: true }),
+        memory_patch: { upsert: [{ id: "plan", text: "fixed" }] },
+      },
+    });
+    assert.equal(accepted.error, undefined);
+    assert.equal(accepted.round, 2);
+    assert.match(String(accepted.prompt), /- \[plan\] fixed/);
+  });
+
   it("3 consecutive success=false rounds continue normally (no false-positive circuit breaker)", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, {
       task: "Long task — not done yet",

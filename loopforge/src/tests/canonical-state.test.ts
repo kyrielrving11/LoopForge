@@ -12,6 +12,7 @@ import {
   CANONICAL_STATE_SCHEMA_VERSION,
 } from "../canonical-state.js";
 import { getPolicy, resetPolicy, setPolicyForTest } from "../policy.js";
+import { loopMemoryView } from "../loop-memory.js";
 import type { ActiveContractView } from "../round-contract.js";
 import type { ContractItemStatusView } from "../contract-items.js";
 import type { RoundFacts } from "../round-facts.js";
@@ -235,50 +236,24 @@ describe("createCanonicalLoopState", () => {
     assert.equal("tests" in state.reportedProgress, false);
   });
 
-  it("v4.0.2: renders the authority header and bounded Working Memory", () => {
-    const previous = makeLoopRoundResult({
-      round: 1,
-      agentSuccessClaim: false,
-      output_summary: "previous summary",
-      wrong_assumptions: ["old belief"],
-    });
+  it("v4.1.1: renders the authority header and the Loop Memory summary only", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md", {
-      previousRound: { result: previous, verificationFlags: [], committed: true },
-      workingMemory: {
-        reports: [{
-          roundId: "loop:test:round:1",
-          round: 1,
-          attempt: 1,
-          agentSuccessClaim: false,
-          agentOutcome: "failed",
-          outputSummary: "previous summary",
-          sourceChars: "previous summary".length,
-        }],
-        assumptions: [{
-          round: 1,
-          kind: "wrong_assumption",
-          text: "old belief",
-        }],
-        openQuestions: [],
-        recoveries: [],
-        redirects: [],
-        sourceCounts: {
-          windowRounds: 1, reports: 1, assumptions: 1,
-          openQuestions: 0, recoveries: 0, redirects: 0,
-        },
-      },
+      loopMemory: loopMemoryView([
+        { id: "plan", text: "previous summary" },
+      ]),
     });
     const md = renderCanonicalStateMarkdown(state);
     assert.ok(md.includes("**Authority**: committed typed rounds are the factual source"));
     assert.ok(md.includes("**Evidence**: machine evidence = providers"));
-    assert.ok(md.includes("**Working memory**: bounded"));
-    assert.ok(md.includes("### Working Memory"));
-    assert.ok(md.includes("Latest committed report (Agent report) — R1"));
-    assert.ok(md.includes("> old belief"));
+    assert.ok(md.includes("**Loop memory**: summary only"));
+    assert.ok(md.includes("### Loop Memory"));
+    assert.match(md, /1 entries · 16 chars · hash [a-f0-9]{12}/);
+    assert.ok(!md.includes("previous summary"),
+      "the memory body has its one home in the prompt, never the state file");
     assert.ok(!md.includes("### Corrections"));
     assert.ok(!md.includes("Changes Since Last Round"));
-    assert.ok(md.indexOf("## Recent") < md.indexOf("### Working Memory"),
-      "Working Memory belongs to the Recent tier");
+    assert.ok(md.indexOf("## Recent") < md.indexOf("### Loop Memory"),
+      "Loop Memory belongs to the Recent tier");
   });
 
   it("v4.0.2: discovered constraints stay visible through Active Constraints provenance", () => {
@@ -291,30 +266,13 @@ describe("createCanonicalLoopState", () => {
         source: "discovered" as const,
         source_round: 1,
       }],
-    }), "test.md", {
-      workingMemory: {
-        reports: [{
-          roundId: "loop:test:round:1",
-          round: 1, attempt: 1, agentSuccessClaim: true, agentOutcome: "success",
-          outputSummary: "done", sourceChars: 4,
-        }],
-        assumptions: [{ round: 1, kind: "wrong_assumption", text: "old belief" }],
-        openQuestions: [],
-        recoveries: [],
-        redirects: [],
-        sourceCounts: {
-          windowRounds: 1, reports: 1, assumptions: 1,
-          openQuestions: 0, recoveries: 0, redirects: 0,
-        },
-      },
-    });
+    }), "test.md");
     const md = renderCanonicalStateMarkdown(state);
     assert.ok(md.includes("### Active Constraints"));
     assert.ok(md.includes("discovered rule"));
     assert.ok(md.includes("Agent-declared R1; report, not machine-verified"));
     assert.ok(!md.includes("### Discoveries"));
-    assert.ok(md.includes("### Working Memory"));
-    assert.ok(md.includes("old belief"));
+    assert.ok(md.includes("### Loop Memory"));
   });
 
   it("renders sub-goal dashboard", () => {

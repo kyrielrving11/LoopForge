@@ -14,6 +14,7 @@
 import type { PromptArtifact, RecoveryDirective, SelfEvaluation, SubmissionDiagnostic, SubmissionReceipt, SubGoal } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
+import { type LoopMemoryEffect } from "./loop-memory.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedRoundView } from "./committed-round.js";
 export interface ReceiptFacts {
@@ -45,6 +46,9 @@ export interface ReceiptInput {
      *  It is the SAME verified-restore fact the top-level `recovery.restore`
      *  reports; a committed redo falls back to its snapshot marker. */
     recoveryRestoreVerified?: boolean;
+    /** v4.1.1: what the committed memory_patch changed, or null when none was
+     *  submitted or nothing committed. */
+    memoryEffect?: LoopMemoryEffect | null;
 }
 /** Build a receipt from explicitly supplied before/after facts. */
 export declare function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt;

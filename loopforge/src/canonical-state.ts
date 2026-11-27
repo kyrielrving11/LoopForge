@@ -33,11 +33,11 @@ import type { ContractItemStatusView } from "./contract-items.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { RoundFacts } from "./round-facts.js";
-import type { WorkingMemory } from "./working-memory.js";
+import type { LoopMemoryView } from "./protocol.js";
 import {
-  formatWorkingMemoryState,
-  hasWorkingMemoryContent,
-} from "./working-memory.js";
+  emptyLoopMemoryView,
+  formatLoopMemorySummary,
+} from "./loop-memory.js";
 import { isOpenQuestionId } from "./open-question.js";
 import {
   MACHINE_EVIDENCE_AUTHORITY,
@@ -245,10 +245,11 @@ export interface CanonicalLoopState {
   retiredConstraints: string[];
   /** v2.3: Per-constraint lifecycle metadata. */
   constraintMetadata: ConstraintMeta[];
-  /** v4.0.2: the bounded cognitive extension of this state. Present only when
-   *  committed history produced content; it is a derived projection, never a
-   *  second factual source and never persisted as its own store. */
-  workingMemory?: WorkingMemory;
+  /** v4.1.1: the committed Loop Memory projection. ALWAYS present (an empty
+   *  view on a first round), because every prompt renders it; it is a derived
+   *  projection, never a second factual source and never persisted as its own
+   *  store. */
+  loopMemory: LoopMemoryView;
   /** Current retry's enforcement notice. A protected protocol fact for the
    *  next prompt, not a committed history field. */
   rejectionNotice: string | null;
@@ -582,7 +583,7 @@ const STATE_SECTION_TIER: Record<string, StateTier> = {
   // v4.0.2: bounded committed working memory. It replaces the former
   // Corrections/Discoveries sections; discovered constraints remain visible
   // through active-constraint provenance.
-  "Working Memory": "Recent",
+  "Loop Memory": "Recent",
   // Historical Summary — the loop's memory skeleton, kept under existing
   // milestone/window caps.
   "Goal → Criteria": "Historical Summary",
@@ -637,7 +638,7 @@ export function renderCanonicalStateMarkdown(
     "**Authority**: committed typed rounds are the factual source; this file is a derived view.",
     "**Round commit**: a LoopForge round commit is not a Git commit; it does not verify every workspace change.",
     "**Evidence**: machine evidence = providers, command observations and verified contract items. Agent reports = outcome/files/claims.",
-    "**Working memory**: bounded; it may be abbreviated; full history via replay/explain or this file when enabled.",
+    "**Loop memory**: summary only in this derived reference; the body renders in every prompt.",
     `**State hash**: ${hashCanonicalState(state).slice(0, 12)}`,
     "",
   ];
@@ -721,10 +722,14 @@ function flatStateSections(state: CanonicalLoopState): Array<{ title: string; bo
       "",
     );
   }
-  if (hasWorkingMemoryContent(state.workingMemory)) {
-    const working = formatWorkingMemoryState(state.workingMemory);
-    lines.push("## Working Memory", "", ...working.lines, "");
-  }
+  // v4.1.1: the state file is a derived reference, not the memory channel.
+  // It carries the Loop Memory SUMMARY only; the body belongs to the prompt.
+  lines.push(
+    "## Loop Memory",
+    "",
+    formatLoopMemorySummary(state.loopMemory),
+    "",
+  );
   const reported = state.reportedProgress;
   const posture = state.previousEvidencePosture;
   if (
@@ -945,9 +950,9 @@ export function createCanonicalLoopState(
     /** v3.9.7: committed recovery brief, derived from the pending rollback
      *  directive. Conditional — absent outside a recovery window. */
     recoveryBrief?: string[];
-    /** v4.0.2: the compiler's ONE bounded Working Memory derivation. This
-     *  module never re-reads the Vault or re-interprets history. */
-    workingMemory?: WorkingMemory;
+    /** v4.1.1: the compiler's ONE Loop Memory derivation. This module never
+     *  re-reads the Vault or re-interprets history. */
+    loopMemory?: LoopMemoryView;
     /** v4.0.3: the compile context boundary (derived by the compiler). */
     context?: CanonicalLoopState["context"];
   },
@@ -1039,10 +1044,9 @@ export function createCanonicalLoopState(
     reportedIssues,
     warnings,
     verificationFlags,
-    // v4.0.2: conditional presence — no committed working memory, no key.
-    ...(hasWorkingMemoryContent(derived?.workingMemory)
-      ? { workingMemory: derived!.workingMemory! }
-      : {}),
+    // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
+    // fact, and every prompt renders it ("0 entries").
+    loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
     subGoals: response.sub_goals ?? [],
     criterionStatuses: response.criterion_statuses ?? [],
     recurringFlags: response.recurring_flags ?? [],

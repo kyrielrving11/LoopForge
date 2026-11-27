@@ -114,7 +114,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.prompt_artifact?.contextReason, "next_round");
   });
 
-  it("attempt 2 is same_round_retry and renders no Working Memory", () => {
+  it("attempt 2 is same_round_retry and still renders Loop Memory", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [committedFeedbackRound(1, {
@@ -125,20 +125,24 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
     assert.match(response.prompt, /Context: in-context repair \(same_round_retry; enforcement_retry; continue original invocation if alive; lessons injected\)/);
-    assert.ok(!response.prompt.includes("Working Memory (Agent reports are claims"));
+    assert.ok(response.prompt.includes("Loop Memory — yours"));
+    assert.ok(response.prompt_artifact?.sections.includes("loop_memory"));
+    // A committed report is not memory: only an explicit memory_patch is.
     assert.doesNotMatch(response.prompt, /COMMITTED_REPORT_TEXT/);
-    assert.equal(response.prompt_artifact?.workingMemory, undefined);
     // The first L0 retry is in-context repair: the failure lessons are IN the
     // original invocation's prompt.
     assert.ok(response.prompt.includes("fix the finding"));
     assert.ok(response.prompt.includes("## Round Boundary"));
   });
 
-  it("a pending rollback is a fresh recovery redo", () => {
+  it("a pending rollback is a fresh recovery redo that keeps surviving memory", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [
-        committedFeedbackRound(1, { loopId }),
+        committedFeedbackRound(1, {
+          loopId,
+          memoryPatch: { upsert: [{ id: "lesson", text: "the old branch was wrong" }] },
+        }),
         committedBacktrackRound(2, loopId, 1),
       ],
     }, { round: 2 });
@@ -147,24 +151,26 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     // The redo still renders the retained committed memory and the current
     // Recovery Brief; the pending directive is not duplicated as recovery
     // history.
-    assert.ok(response.prompt.includes("Working Memory (Agent reports are claims"));
+    assert.ok(response.prompt.includes("- [lesson] the old branch was wrong"));
     assert.match(response.prompt, /Recovery Brief/);
-    const memory = response.prompt_artifact?.workingMemory;
-    assert.deepEqual(memory?.reportRounds, [1]);
+    assert.ok(response.prompt_artifact?.sections.includes("loop_memory"));
   });
 
-  it("a recovery redo retry below the escalation threshold stays in context", () => {
+  it("a recovery redo retry below the escalation threshold keeps memory", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [
-        committedFeedbackRound(1, { loopId }),
+        committedFeedbackRound(1, {
+          loopId,
+          memoryPatch: { upsert: [{ id: "lesson", text: "the old branch was wrong" }] },
+        }),
         committedBacktrackRound(2, loopId, 1),
       ],
     }, { round: 2, attempt: 2, rejection_notice: "fix the finding" });
     assert.equal(response.recompile_level, "l2");
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
-    assert.ok(!response.prompt.includes("Working Memory (Agent reports are claims"));
+    assert.ok(response.prompt.includes("- [lesson] the old branch was wrong"));
     assert.match(response.prompt, /Context: in-context repair/);
     assert.match(response.prompt, /Recovery Brief/);
   });
@@ -175,6 +181,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
       results: [committedFeedbackRound(1, {
         loopId,
         outputSummary: "COMMITTED_REPORT_TEXT",
+        memoryPatch: { upsert: [{ id: "plan", text: "durable plan entry" }] },
       })],
     }, {
       round: 2,
@@ -185,10 +192,9 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.recompile_level, "l2");
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.equal(response.prompt_artifact?.contextReason, "rejection_escalation");
-    assert.match(response.prompt, /COMMITTED_REPORT_TEXT/);
+    assert.ok(response.prompt.includes("- [plan] durable plan entry"));
     assert.match(response.prompt, /not a current workspace snapshot/);
     assert.match(response.prompt, /Inspect the current workspace before acting/);
-    assert.deepEqual(response.prompt_artifact?.workingMemory?.reportRounds, [1]);
     assert.equal(response.prompt_artifact?.round, 2);
     assert.equal(response.prompt_artifact?.attempt, 2);
   });
@@ -257,6 +263,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       results: [committedFeedbackRound(1, {
         loopId,
         outputSummary: "COMMITTED_REPORT_TEXT",
+        memoryPatch: { upsert: [{ id: "plan", text: "SURVIVING_MEMORY_TEXT" }] },
       })],
     }, {
       round: 2,
@@ -268,8 +275,10 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.equal(response.prompt_artifact?.contextReason, "invocation_recovery");
     assert.match(response.prompt, /clean context repair \+ invocation recovery/);
-    assert.match(response.prompt, /COMMITTED_REPORT_TEXT/);
-    assert.match(response.prompt, /Working Memory \(Agent reports are claims\)/);
+    assert.match(response.prompt, /SURVIVING_MEMORY_TEXT/);
+    assert.doesNotMatch(response.prompt, /COMMITTED_REPORT_TEXT/,
+      "a committed report is not memory");
+    assert.match(response.prompt, /Loop Memory — yours/);
     assert.match(response.prompt, /Machine Evidence — previous committed round R1/);
     assert.doesNotMatch(response.prompt, /self-contained prompt/);
     assert.match(response.prompt, /SAME logical round and/);

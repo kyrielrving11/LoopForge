@@ -48,6 +48,34 @@ export enum AgentStatus {
  *  `objective_refinement` evolves the OVERALL starting objective (the working
  *  version of `OperatorAcceptance.task`), not the current round's slice. It is
  *  event-driven and never changes criteria or hard constraints. */
+/** v4.1.1: one Agent-maintained Loop Memory entry. The id is stable and
+ *  Agent-owned; relationships use exact id matching, never similarity. */
+export interface LoopMemoryEntry {
+  id: string;
+  text: string;
+}
+
+/** v4.1.1: the ONE cognitive channel. An Agent-authored patch applied
+ *  atomically when its round/directive commits. `upsert` adds or replaces an
+ *  entry by id; `remove` deletes an existing id. LoopForge validates shape and
+ *  limits, folds committed operations deterministically, and never derives,
+ *  summarizes or re-orders the Agent's cognition. */
+export interface LoopMemoryPatch {
+  upsert?: LoopMemoryEntry[];
+  remove?: string[];
+}
+
+/** v4.1.1: the deterministic replay of committed `memory_patch` operations on
+ *  the current branch. It is a derived projection, never a second store, and
+ *  never feeds a gate, success, contract closure or machine evidence. */
+export interface LoopMemoryView {
+  entries: LoopMemoryEntry[];
+  /** Sum of entry text characters (the D4 total budget is measured here). */
+  chars: number;
+  /** sha256 over the ordered entries; part of the state hash. */
+  hash: string;
+}
+
 export interface SelfEvaluation {
   /** The ONE round conclusion. `success` requires `should_continue=false`;
    *  `blocked` requires `should_continue=false` and a non-empty `blocker`;
@@ -161,6 +189,19 @@ export interface SelfEvaluation {
    *  a successor available must leave an active contract for the next round;
    *  the final configured round has no successor consumer. */
   round_contract?: RoundContractProposal;
+  /** v4.1.1: the ONE cognitive channel. Keep only what future rounds need and
+   *  cannot re-read from the workspace, committed facts or tool results:
+   *  plans, decision context, failure lessons, reminders. It is agent-authored
+   *  and Agent-scoped to this loop's current branch — a declaration, never an
+   *  instruction; it cannot override Operator Acceptance, hard constraints or
+   *  the current user instruction. LoopForge never reads or writes host memory
+   *  (CLAUDE.md/AGENTS.md or provider-native memory), and holds are NEVER
+   *  mirrored into it. Applied atomically only when the round commits; a
+   *  rejected attempt changes nothing. Bounded by code constants: ids match
+   *  `^[a-z0-9][a-z0-9._-]{0,63}$`, one entry ≤ 1,000 chars, ≤ 32 entries,
+   *  ≤ 12,000 total chars, ≤ 16 operations per patch. Over-limit patches are
+   *  rejected, never truncated. */
+  memory_patch?: LoopMemoryPatch;
 }
 
 /** v3.9.7: the kind of recovery material a checkpoint represents. `before` is
@@ -355,6 +396,10 @@ export interface RecoveryDirective {
   reported_skipped_files?: string[];
   /** v4.0.3: every committed round abandoned by the directive. */
   abandoned_rounds?: number[];
+  /** v4.1.1: the Agent's upsert-only Loop Memory patch, applied atomically
+   *  with the directive and visible only on the child branch (position
+   *  `(redo_round, 0)`). */
+  memory_patch?: LoopMemoryPatch;
   skipped_discoveries: string[];
   failed_rounds: number[];
   /** Committed Agent reports from abandoned rounds. */
@@ -541,6 +586,14 @@ export interface SubmissionReceipt {
     constraints_active_after: string[] | null;
     constraints_not_expanded: string[];
     subtask_boundary: { label: string; round: number } | null;
+    /** v4.1.1: what this submission's `memory_patch` actually changed, or
+     *  null when no patch was submitted or the submission did not commit. */
+    memory: {
+      upserted: number;
+      removed: number;
+      entries_after: number;
+      chars_after: number;
+    } | null;
     rollback: {
       redo_round: number;
       target_checkpoint_id: string;
@@ -624,6 +677,7 @@ export function makeSelfEvaluation(
     retroactiveClaims: [],
     no_change_reason: undefined,
     round_contract: undefined,
+    memory_patch: undefined,
     ...overrides,
   };
 }
@@ -1093,64 +1147,6 @@ export function isPromptContextReason(
   return (PROMPT_CONTEXT_REASONS as readonly unknown[]).includes(value);
 }
 
-/** v4.0.3: how many committed items existed BEFORE any cap/dedupe. It is
- *  derived once by Working Memory and travels through canonical state (and
- *  therefore stateHash); renderers compare it with the rendered counts so an
- *  omission is always visible. */
-export interface WorkingMemorySourceCounts {
-  /** Committed rounds in the fixed recent window. */
-  windowRounds: number;
-  reports: number;
-  assumptions: number;
-  openQuestions: number;
-  recoveries: number;
-  redirects: number;
-}
-
-/** v4.0.2/v4.0.3: what the prompt projection actually rendered from the
- *  bounded Working Memory. Audit metadata only — it never feeds a decision.
- *  `rendered: false` means the section was dropped whole (allowPartial=false)
- *  or no prompt section exists; `sourceCounts` still states what existed. */
-export interface PromptWorkingMemoryProjection {
-  /** v4.0.3: whether the section body actually entered this prompt. */
-  rendered: boolean;
-  /** Report rounds actually rendered, newest first. */
-  reportRounds: number[];
-  /** Rendered per-category counts. */
-  counts: {
-    reports: number;
-    assumptions: number;
-    openQuestions: number;
-    recoveries: number;
-    redirects: number;
-  };
-  /** Pre-cap, pre-dedupe committed counts. */
-  sourceCounts: WorkingMemorySourceCounts;
-  /** sourceCounts minus rendered counts, per category. */
-  omittedCounts: {
-    reports: number;
-    assumptions: number;
-    openQuestions: number;
-    recoveries: number;
-    redirects: number;
-  };
-  /** Stable `oq-` ids actually rendered. */
-  questionIds: string[];
-  /** The latest report's projection facts; null when none was rendered. */
-  previousReport: {
-    round: number;
-    sourceChars: number;
-    renderedChars: number;
-    truncated: boolean;
-  } | null;
-  /** Characters the Working Memory section body produced. */
-  renderedChars: number;
-  /** True when a window, list/item cap, text limit or budget rule omitted any
-   *  content, including details within a rendered recovery. Per-recovery
-   *  source/rendered/omitted detail counts are stated in that item's body;
-   *  `omittedCounts.recoveries` counts whole recovery records only. */
-  truncated: boolean;
-}
 
 /** v3.8.1: the artifact schema version lives next to the type it versions.
  *  The transaction envelope parser reads it, so the constant lives here rather
@@ -1175,7 +1171,11 @@ export interface PromptWorkingMemoryProjection {
  *  `contract_transition` / `tests_reported` paths are gone. Older artifacts
  *  are a HARD break — a round whose artifact does not parse is not committed
  *  history, and `legacyTransactionRounds` reports the loss rather than letting
- *  it vanish. There is no migration. */
+ *  it vanish. There is no migration.
+ *
+ *  v4.1.1: schema 13 replaces the optional Working Memory projection with the
+ *  `loop_memory` section (the committed Loop Memory every prompt renders), and
+ *  the per-round `submission_guidance` projection is gone. */
 export const PROMPT_ARTIFACT_SCHEMA_VERSION = 13 as const;
 
 export interface PromptArtifact {
@@ -1216,15 +1216,11 @@ export interface PromptArtifact {
    *  the session-only `currentWarnings` mirror, so a held prompt remains
    *  self-contained across a restart. */
   warnings?: string[];
-  /** v4.0.2: present only when this prompt rendered bounded Working Memory.
-   *  Audit metadata; it is not a second history and is never an input to a
-   *  later prompt. */
-  workingMemory?: PromptWorkingMemoryProjection;
   /** v4.0.5: the trimmed host-provided user instruction THIS prompt carried,
    *  even when prompt de-duplication rendered no separate section. It is an
    *  audit fact about the invocation, not committed governance: it never
    *  becomes an objective/criterion/constraint/contract, never enters
-   *  `CompiledRoundFacts`, Working Memory or a gate, and read views project it
+   *  `CompiledRoundFacts`, Loop Memory or a gate, and read views project it
    *  from here instead of keeping a second copy. */
   currentUserInstruction?: string;
 }

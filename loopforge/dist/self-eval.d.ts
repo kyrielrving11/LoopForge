@@ -1,7 +1,7 @@
 /** Structured self-evaluation parsing and normalization — pure functions.
  * The MCP boundary validates required fields before these helpers run.
  */
-import { type ContractSupersede, type ExecutionReport, type RoundContractProposal, type SelfEvaluation, type SubGoalUpdate, type SubmissionDiagnostic, type SubmissionDiagnosticHandling } from "./protocol.js";
+import { type ContractSupersede, type ExecutionReport, type LoopMemoryPatch, type RoundContractProposal, type SelfEvaluation, type SubGoalUpdate, type SubmissionDiagnostic, type SubmissionDiagnosticHandling } from "./protocol.js";
 /** A diagnostics sink. `buildSelfEvaluation` keeps working without one; the
  *  submission boundary always supplies one so dropped/normalized payload
  *  fields stay visible on the receipt. */
@@ -148,6 +148,12 @@ export interface ContractValidationContext {
  *  Claim strictness: item ids must be well formed, unique, and — when the
  *  active contract is known — reference an item of the ACTIVE contract. */
 export declare function validateContractShape(raw: Record<string, unknown>, context: ContractValidationContext): ContractValidationError[];
+/** Parse a Loop Memory patch from raw JSON input. The strict submission
+ *  boundary validates it against the current entry set BEFORE this runs; this
+ *  lenient parse preserves a structurally valid patch (texts trimmed) and
+ *  diagnoses/drops a malformed one so a rejected field never reaches the
+ *  commit. */
+export declare function parseLoopMemoryPatch(raw: unknown, sink?: DiagnosticSink): LoopMemoryPatch | undefined;
 /** Build a SelfEvaluation from a parsed JSON object.
  *  Lenient parsing: missing optional fields get sensible defaults. When a
  *  diagnostic sink is supplied, every drop/truncation/normalization is

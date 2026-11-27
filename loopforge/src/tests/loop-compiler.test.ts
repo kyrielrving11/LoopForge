@@ -1370,12 +1370,15 @@ describe("3.9.3 — committed-fact prompt level", () => {
     ...entry,
   }, "continue", noMotionEvidence());
 
-  it("v4.0.2: committed reports reach bounded Working Memory", () => {
+  it("v4.1.1: only an explicit memory_patch reaches Loop Memory", () => {
     const loopId = "committed-reports";
     const context = {
       results: [committed(loopId, 2, {
         output_summary: "a prior summary in the bounded report window",
         wrong_assumptions: ["old belief"],
+        memory_patch: {
+          upsert: [{ id: "lesson", text: "the flaky test needs a clean HOME" }],
+        },
       })],
     };
     const response = compileLoop(makeLoopCompileRequest({
@@ -1384,18 +1387,20 @@ describe("3.9.3 — committed-fact prompt level", () => {
       task: "Continue",
       force_level: "l2",
     }), context);
-    assert.ok(response.prompt.includes("Working Memory (Agent reports are claims"));
-    assert.match(response.prompt, /Latest committed report \(Agent report\) — R2/);
-    assert.match(response.prompt, /old belief/);
-    assert.match(response.prompt, /a prior summary in the bounded report window/);
+    assert.ok(response.prompt.includes("Loop Memory — yours · loop `committed-reports`"));
+    assert.match(response.prompt, /- \[lesson\] the flaky test needs a clean HOME/);
+    assert.doesNotMatch(response.prompt, /a prior summary in the bounded report window/,
+      "a committed report is not memory; only memory_patch is");
+    assert.doesNotMatch(response.prompt, /old belief/);
   });
 
-  it("v4.0.2: every fresh level renders the latest report, and retry renders none", () => {
+  it("v4.1.1: every level and the in-context retry render Loop Memory in full", () => {
     const loopId = "summary-every-level";
     const context = {
       results: [committed(loopId, 2, {
-        output_summary: "UNIQUE_COMMITTED_SUMMARY",
-        emerged_subtasks: [],
+        memory_patch: {
+          upsert: [{ id: "plan", text: "UNIQUE_MEMORY_ENTRY" }],
+        },
       })],
     };
     for (const level of ["l0", "l1", "l2"] as const) {
@@ -1406,23 +1411,8 @@ describe("3.9.3 — committed-fact prompt level", () => {
         force_level: level,
       }), context);
       assert.equal(response.prompt_artifact?.level, level);
-      assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
-      if (level === "l0") {
-        // L0 is the tight density: the optional, indivisible Working Memory may
-        // be dropped whole to keep the prompt inside its ceiling. The artifact
-        // must then SAY it was dropped, never omit it silently.
-        if (response.prompt.includes("UNIQUE_COMMITTED_SUMMARY")) {
-          assert.equal(response.prompt_artifact?.workingMemory?.rendered, true);
-        } else {
-          assert.equal(response.prompt_artifact?.workingMemory?.rendered, false,
-            "an omitted L0 Working Memory must be recorded as dropped whole");
-        }
-      } else {
-        assert.ok(response.prompt.includes("UNIQUE_COMMITTED_SUMMARY"),
-          `${level} renders the latest committed report in Working Memory`);
-      }
-      // v4.0.4: the runtime guidance is charged against the same budget, so
-      // the protected content must still fit beside the footer.
+      assert.ok(response.prompt.includes("- [plan] UNIQUE_MEMORY_ENTRY"),
+        `${level} renders the committed memory entry`);
       const artifact = response.prompt_artifact;
       assert.ok(artifact);
       assert.ok(artifact!.renderedChars <= artifact!.budget,
@@ -1430,9 +1420,6 @@ describe("3.9.3 — committed-fact prompt level", () => {
       assert.equal(artifact!.protectedOverflow, false,
         `${level} protected content must fit beside the guidance footer`);
       assert.ok(response.prompt.includes("## Round Boundary"));
-      assert.ok(!response.warnings.some((warning) =>
-        warning.includes("duplicate_declaration")),
-        "zero emerged_subtasks is not a warning");
     }
     const retry = compileLoop(makeLoopCompileRequest({
       loop_id: loopId,
@@ -1444,41 +1431,12 @@ describe("3.9.3 — committed-fact prompt level", () => {
     }), context);
     assert.equal(retry.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(retry.prompt_artifact?.contextReason, "enforcement_retry");
-    assert.ok(!retry.prompt.includes("Working Memory (Agent reports are claims"));
-    assert.doesNotMatch(retry.prompt, /UNIQUE_COMMITTED_SUMMARY/);
+    assert.ok(retry.prompt.includes("- [plan] UNIQUE_MEMORY_ENTRY"),
+      "an in-context retry still sees the Agent's full Loop Memory");
     assert.ok(retry.prompt.includes("## Round Boundary"));
-    assert.ok(retry.prompt.length <= 5000,
-      `a real L0 retry must stay <= 5000 chars, got ${retry.prompt.length}`);
+    assert.ok(retry.prompt.length <= DEFAULT_POLICY.prompt.l0_max_chars,
+      `a real L0 retry must stay inside the budget, got ${retry.prompt.length}`);
     assert.equal(retry.prompt_artifact?.protectedOverflow, false);
-  });
-
-  it("v4.0.2: prompt memory stays bounded and drops the oldest summaries", () => {
-    const loopId = "long-horizon-memory";
-    const context = {
-      results: Array.from({ length: 12 }, (_, index) =>
-        committed(loopId, index + 1, {
-          output_summary: `ROUND_${index + 1}_MARKER_${"x".repeat(80)}`,
-        })),
-    };
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: loopId,
-      round: 13,
-      task: "Continue",
-      force_level: "l2",
-    }), context);
-    // L2 keeps five reports: rounds 12..8.
-    assert.match(response.prompt, /ROUND_12_MARKER/);
-    assert.match(response.prompt, /ROUND_8_MARKER/);
-    assert.doesNotMatch(response.prompt, /ROUND_7_MARKER/);
-    assert.doesNotMatch(response.prompt, /ROUND_1_MARKER/);
-    assert.equal(response.prompt_artifact?.workingMemory?.reportRounds.length, 5);
-    assert.deepEqual(response.prompt_artifact?.workingMemory?.reportRounds,
-      [12, 11, 10, 9, 8]);
-    // The state file uses the same fixed five-report window; older history is
-    // retrieved through replay, not carried in every prompt.
-    assert.doesNotMatch(response.state_file_content ?? "", /ROUND_7_MARKER/);
-    assert.ok(response.prompt.length < 20_000,
-      "prompt length is bounded by fixed windows, not by round count");
   });
 
 

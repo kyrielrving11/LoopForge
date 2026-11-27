@@ -24,6 +24,11 @@ import type {
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import {
+  deriveLoopMemory,
+  loopMemoryEffect,
+  type LoopMemoryEffect,
+} from "./loop-memory.js";
+import {
   ROUND_TRANSACTION_SCHEMA_VERSION,
   rootBranchId,
 } from "./round-transaction.js";
@@ -72,6 +77,9 @@ export interface ReceiptInput {
    *  It is the SAME verified-restore fact the top-level `recovery.restore`
    *  reports; a committed redo falls back to its snapshot marker. */
   recoveryRestoreVerified?: boolean;
+  /** v4.1.1: what the committed memory_patch changed, or null when none was
+   *  submitted or nothing committed. */
+  memoryEffect?: LoopMemoryEffect | null;
 }
 
 const HANDLING_PRIORITY: Record<SubmissionReportHandling, number> = {
@@ -367,6 +375,7 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
       constraints_active_after: activationObserved ? activeAfter : null,
       constraints_not_expanded: notExpanded,
       subtask_boundary: subtaskBoundary,
+      memory: input.memoryEffect ?? null,
       rollback,
     },
     verification: {
@@ -515,5 +524,11 @@ export function deriveCommittedSubmissionView(
     nextArtifact: next?.promptArtifact ?? null,
     evidenceDeltas: view.observationDelta,
     recoveryDirective,
+    memoryEffect: loopMemoryEffect(
+      deriveLoopMemory({ rounds: beforeRounds, directives: rollbacks }, view.round),
+      view.kind === "rollback"
+        ? view.recovery?.memory_patch
+        : view.evaluation?.memory_patch,
+    ),
   });
 }

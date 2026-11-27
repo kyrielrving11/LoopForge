@@ -30,6 +30,7 @@ import { boundaryResolverFor, boundaryStoreFor, checkRoundSequence, } from "../l
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { governanceRejectionAtOrAfterAttempt, historyWindow, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
+import { deriveLoopMemory, loopMemoryEffect } from "../loop-memory.js";
 import { heldPromptSnapshot, makeSubmissionHandle, } from "./submission-handle.js";
 import { logEvent } from "../observability.js";
 import { policyMetrics } from "../policy-metrics.js";
@@ -363,6 +364,12 @@ export class RoundLifecycle {
                 : [...history.directives].reverse().find((item) => item.recovery !== null && item.recovery !== undefined &&
                     item.recovery.target.redo_round === base.snapshot.round &&
                     item.recovery.transaction_id === base.snapshot.branchId)?.recovery ?? null);
+        // v4.1.1: the memory effect is the committed patch's real change against
+        // the entry set it was validated with. Non-committing dispositions have
+        // no effect.
+        const memoryEffect = committed
+            ? loopMemoryEffect(deriveLoopMemory(history, base.snapshot.round), base.selfEval.memory_patch)
+            : null;
         return deriveSubmissionReceipt({
             snapshot: base.snapshot,
             selfEval: base.selfEval,
@@ -371,6 +378,7 @@ export class RoundLifecycle {
             diagnostics: base.diagnostics,
             submittedFields: base.submittedFields,
             recoveryDirective,
+            memoryEffect,
             ...(opts.restoreVerified !== undefined
                 ? { recoveryRestoreVerified: opts.restoreVerified }
                 : {}),

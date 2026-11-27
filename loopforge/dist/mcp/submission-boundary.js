@@ -27,6 +27,7 @@ import { historyWindow, loadCommittedHistory } from "../history.js";
 import { boundedEmergedSubtasks, normalizeSelfEvaluation, parseSubGoalUpdates, validateContractShape, validateCoreSelfEvaluation, validateSubGoalUpdatesShape, } from "../self-eval.js";
 import { deriveEmergedItems, deriveSubGoals, validateSubGoalUpdates, } from "../subgoal-state.js";
 import { deriveConfiguredCapability, isConfiguredCommand } from "../policy.js";
+import { deriveLoopMemory, emptyLoopMemoryView, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { canonicalContractItemText, deriveCriterionId, isRecord, uniqueNormalized, } from "../token-utils.js";
 import { latestObjective } from "../loop-compiler.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "../constraint-lifecycle.js";
@@ -233,6 +234,32 @@ history) {
     const facts = session && referenceHistory
         ? referenceFactsFor(referenceHistory, session)
         : null;
+    // v4.1.1: Loop Memory is validated against the same committed branch the
+    // prompt was compiled from. A malformed patch is a structural defect: the
+    // round is refused with zero side effects (no memory change, no Vault
+    // write, no round advance). Recovery requests validate their upsert-only
+    // patch the same way in the recovery action.
+    const memoryIssues = submission.memory_patch === undefined
+        ? []
+        : validateLoopMemoryPatch(submission.memory_patch, session && referenceHistory
+            ? deriveLoopMemory(referenceHistory, session.currentRound)
+            : emptyLoopMemoryView(), { allowRemove: true }).issues;
+    if (memoryIssues.length > 0) {
+        return {
+            ok: false,
+            stopDetail: "memory_patch is malformed or over its limits. Fix the entries and " +
+                "resubmit the same submissionHandle.",
+            submissionError: {
+                code: "evaluation_invalid",
+                details: {
+                    missing: [],
+                    invalid: [],
+                    memory_errors: memoryIssues,
+                    diagnostics: memoryIssues.map((issue) => rejectedDiagnostic(issue.path, issue.code, issue.detail)),
+                },
+            },
+        };
+    }
     const known = session ? knownSubGoalsFor(session, emerged, facts?.subGoals ?? null) : null;
     const updates = parseSubGoalUpdates(submission.subgoal_updates);
     if (updates.length > 0 && known) {

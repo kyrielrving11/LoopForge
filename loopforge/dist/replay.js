@@ -251,6 +251,11 @@ export class ReplayBackend {
                             emergedSubtasks.truncated,
                     }
                     : null,
+                // v4.1.1: the Loop Memory operations this round committed. Replay
+                // shows the id list; explain shows the full text.
+                memory_upserted_ids: (view.evaluation?.memory_patch?.upsert ?? [])
+                    .map((entry) => entry.id),
+                memory_removed_ids: [...(view.evaluation?.memory_patch?.remove ?? [])],
                 wrong_assumptions: wrongAssumptions.values,
                 retracted_constraints: retractedConstraints.values,
                 open_questions: openQuestions.values,

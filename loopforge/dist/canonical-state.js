@@ -8,7 +8,7 @@ import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, u
 import { claimedMetCriteria, claimedRemainingCriteria } from "./self-eval.js";
 import { getPolicy } from "./policy.js";
 import { deriveConfiguredCapability } from "./policy.js";
-import { formatWorkingMemoryState, hasWorkingMemoryContent, } from "./working-memory.js";
+import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
 import { isOpenQuestionId } from "./open-question.js";
 import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
@@ -336,7 +336,7 @@ const STATE_SECTION_TIER = {
     // v4.0.2: bounded committed working memory. It replaces the former
     // Corrections/Discoveries sections; discovered constraints remain visible
     // through active-constraint provenance.
-    "Working Memory": "Recent",
+    "Loop Memory": "Recent",
     // Historical Summary — the loop's memory skeleton, kept under existing
     // milestone/window caps.
     "Goal → Criteria": "Historical Summary",
@@ -371,7 +371,7 @@ export function renderCanonicalStateMarkdown(state, options) {
         "**Authority**: committed typed rounds are the factual source; this file is a derived view.",
         "**Round commit**: a LoopForge round commit is not a Git commit; it does not verify every workspace change.",
         "**Evidence**: machine evidence = providers, command observations and verified contract items. Agent reports = outcome/files/claims.",
-        "**Working memory**: bounded; it may be abbreviated; full history via replay/explain or this file when enabled.",
+        "**Loop memory**: summary only in this derived reference; the body renders in every prompt.",
         `**State hash**: ${hashCanonicalState(state).slice(0, 12)}`,
         "",
     ];
@@ -435,10 +435,9 @@ function flatStateSections(state) {
     if (state.retryEvidencePosture) {
         lines.push("## Rejected Attempt Evidence", "", "> Not committed; it exists only for the current retry.", "", ...formatEvidencePostureLines(state.retryEvidencePosture), "");
     }
-    if (hasWorkingMemoryContent(state.workingMemory)) {
-        const working = formatWorkingMemoryState(state.workingMemory);
-        lines.push("## Working Memory", "", ...working.lines, "");
-    }
+    // v4.1.1: the state file is a derived reference, not the memory channel.
+    // It carries the Loop Memory SUMMARY only; the body belongs to the prompt.
+    lines.push("## Loop Memory", "", formatLoopMemorySummary(state.loopMemory), "");
     const reported = state.reportedProgress;
     const posture = state.previousEvidencePosture;
     if (reported.criteriaMet.length > 0 ||
@@ -690,10 +689,9 @@ derived) {
         reportedIssues,
         warnings,
         verificationFlags,
-        // v4.0.2: conditional presence — no committed working memory, no key.
-        ...(hasWorkingMemoryContent(derived?.workingMemory)
-            ? { workingMemory: derived.workingMemory }
-            : {}),
+        // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
+        // fact, and every prompt renders it ("0 entries").
+        loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
         subGoals: response.sub_goals ?? [],
         criterionStatuses: response.criterion_statuses ?? [],
         recurringFlags: response.recurring_flags ?? [],

@@ -153,8 +153,9 @@ describe("Generated JSON Schema — top-level", () => {
     // v4.1.0: the content-addressed workspace boundary types joined
     // (77 → 81).
     // v4.1.1: the per-round SubmissionGuidance projection was deleted
-    // (81 → 80).
-    assert.equal(names.length, 80, `expected 80, got ${names.length}: ${names.join(", ")}`);
+    // (81 → 80); LoopMemoryEntry/Patch/View joined and the two Working
+    // Memory projection types were deleted in the same release (80 → 81).
+    assert.equal(names.length, 81, `expected 81, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("WorkspaceBoundaryObject"));
     assert.ok(names.includes("WorkspaceBoundaryHash"));
     assert.ok(names.includes("PersistedGitObservationDataV3"));
@@ -174,6 +175,12 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("EvidenceCapability"));
     assert.ok(!names.includes("SubmissionGuidance"),
       "v4.1.1 deleted the per-round guidance projection");
+    assert.ok(names.includes("LoopMemoryEntry"));
+    assert.ok(names.includes("LoopMemoryPatch"));
+    assert.ok(names.includes("LoopMemoryView"));
+    assert.ok(!names.includes("WorkingMemorySourceCounts"),
+      "v4.1.1 deleted the derived Working Memory projection");
+    assert.ok(!names.includes("PromptWorkingMemoryProjection"));
     assert.ok(names.includes("SubmissionReceipt"));
     assert.ok(names.includes("FilesReconciliation"));
     assert.ok(names.includes("SubmissionDiagnostic"));

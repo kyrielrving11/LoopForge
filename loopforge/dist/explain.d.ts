@@ -93,6 +93,15 @@ export interface ExplainRound {
         emerged_subtasks: string[];
         truncated: Record<string, boolean>;
     } | null;
+    /** v4.1.1: the Loop Memory operations this round committed, full text
+     *  (Explain is the full-history read surface; replay shows ids only). */
+    memoryPatch: {
+        upserted: Array<{
+            id: string;
+            text: string;
+        }>;
+        removed: string[];
+    } | null;
     /** v4.0.2: committed Agent reports, bounded for display. */
     wrongAssumptions: string[];
     retractedConstraints: string[];

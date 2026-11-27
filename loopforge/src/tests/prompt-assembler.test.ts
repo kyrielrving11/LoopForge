@@ -10,8 +10,8 @@ import {
   CURRENT_USER_INSTRUCTION_AUTHORITY,
   type CanonicalLoopState,
 } from "../canonical-state.js";
-import type { ConstraintMeta } from "../protocol.js";
-import type { WorkingMemory } from "../working-memory.js";
+import type { ConstraintMeta, LoopMemoryView } from "../protocol.js";
+import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
 import { deriveItemId } from "../token-utils.js";
 import { deriveConfiguredCapability, getPolicy, resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
 // Namespace import of the verification-gate CHECK_* constants: the coverage
@@ -29,27 +29,11 @@ import {
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-function memory(overrides: Partial<WorkingMemory> = {}): WorkingMemory {
-  return {
-    reports: [{
-      roundId: "loop:test-loop:round:1",
-      round: 1,
-      attempt: 1,
-      agentSuccessClaim: true,
-      agentOutcome: "success",
-      outputSummary: "implemented the parser and ran the suite",
-      sourceChars: 38,
-    }],
-    assumptions: [],
-    openQuestions: [],
-    recoveries: [],
-    redirects: [],
-    sourceCounts: {
-      windowRounds: 1, reports: 1, assumptions: 0,
-      openQuestions: 0, recoveries: 0, redirects: 0,
-    },
-    ...overrides,
-  };
+function memory(entries: ReadonlyArray<{ id: string; text: string }> = [{
+  id: "plan",
+  text: "implemented the parser and ran the suite",
+}]): LoopMemoryView {
+  return loopMemoryView(entries);
 }
 
 function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState {
@@ -74,6 +58,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     criterionStatuses: [],
     recurringFlags: [],
     stateFilePath: ".loopforge/state/test.md",
+    loopMemory: emptyLoopMemoryView(),
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
     reportedProgress: {
       criteriaMet: [],
@@ -86,15 +71,13 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
 }
 
 function input(overrides: Partial<PromptAssemblyInput> = {}): PromptAssemblyInput {
-  const state = overrides.state ?? minimalState();
   return {
-    state,
+    state: overrides.state ?? minimalState(),
     level: "l2",
     attempt: 1,
     contextMode: "fresh_invocation",
     contextReason: "next_round",
     selfEvaluationBlock: "",
-    workingMemory: state.workingMemory,
     ...overrides,
   };
 }
@@ -330,22 +313,34 @@ describe("assemblePromptArtifact — memory boundary", () => {
     assert.ok(!artifact.renderedPrompt.includes("the state file is the source of truth"));
   });
 
-  it("renders bounded Working Memory reports with explicit report labels", () => {
-    const artifact = assemblePromptArtifact(input({
-      level: "l1",
-      state: minimalState({
-        workingMemory: memory({
-          reports: [{
-            roundId: "loop:test-loop:round:1",
-            round: 1, attempt: 1, agentSuccessClaim: false, agentOutcome: "partial",
-            outputSummary: "Corrected assumption: old belief", sourceChars: 35,
-          }],
+  it("renders the Loop Memory section in full in every prompt level", () => {
+    for (const level of ["l0", "l1", "l2"] as const) {
+      const artifact = assemblePromptArtifact(input({
+        level,
+        state: minimalState({
+          loopMemory: memory([
+            { id: "plan", text: "Corrected assumption: old belief" },
+            { id: "danger", text: "never touch the migration path" },
+          ]),
         }),
-      }),
-    }));
-    assert.ok(artifact.renderedPrompt.includes("Working Memory (Agent reports are claims"));
-    assert.ok(artifact.renderedPrompt.includes("Latest committed report (Agent report) — R1"));
-    assert.ok(artifact.renderedPrompt.includes("> Corrected assumption: old belief"));
+      }));
+      assert.ok(artifact.renderedPrompt.includes(
+        "Loop Memory — yours · loop `test-loop` · current branch"),
+        `${level} renders the Loop Memory title`);
+      assert.ok(artifact.renderedPrompt.includes("2 entries · "),
+        `${level} states the entry count`);
+      assert.ok(artifact.renderedPrompt.includes("- [plan] Corrected assumption: old belief"),
+        `${level} renders every entry in full`);
+      assert.ok(artifact.renderedPrompt.includes("- [danger] never touch the migration path"));
+      assert.ok(artifact.sections.includes("loop_memory"),
+        `${level} records the section`);
+    }
+  });
+
+  it("renders an explicit empty Loop Memory rather than omitting it", () => {
+    const artifact = assemblePromptArtifact(input({ level: "l1" }));
+    assert.ok(artifact.renderedPrompt.includes("0 entries · 0/12000 chars"));
+    assert.ok(artifact.sections.includes("loop_memory"));
   });
 
   it("labels reported and agent-supplied optional sections", () => {
@@ -360,19 +355,19 @@ describe("assemblePromptArtifact — memory boundary", () => {
           count: 2,
           rounds: [1, 2],
         }],
-        workingMemory: memory(),
+        loopMemory: memory(),
       }),
     }));
     assert.ok(artifact.renderedPrompt.includes("Agent-Reported Blockers (Agent report)"));
     assert.ok(artifact.renderedPrompt.includes("Recurring Findings"));
-    assert.ok(artifact.renderedPrompt.includes("Working Memory (Agent reports are claims"));
+    assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours"));
   });
 
   it("records no removed narrative sections", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
       state: minimalState({
-        workingMemory: memory(),
+        loopMemory: memory(),
         retiredConstraints: ["old rule"],
       }),
     }));
@@ -655,7 +650,7 @@ describe("assemblePromptArtifact — budget determinism", () => {
       { id: "sg-1", description: "Task A", status: "in_progress", declared_at_round: 1, status_changed_at_round: 2, priority: 0 },
     ],
     reportedIssues: ["a blocker"],
-    workingMemory: memory(),
+    loopMemory: memory(),
     retiredConstraints: ["an old rule"],
     recurringFlags: [
       { subject: "test_files_modified", kind: "verification_warning", ref: "", count: 3, rounds: [1, 2, 3] },
@@ -700,7 +695,7 @@ describe("assemblePromptArtifact — budget determinism", () => {
     // low-priority section into room a larger high-priority one could not
     // use.)
     const order = [
-      "working_memory", "compile_warnings", "blockers", "active_warnings",
+      "compile_warnings", "blockers", "active_warnings",
     ];
     const rendered = order.filter((id) => artifact.sections.includes(id));
     const dropped = order.filter((id) => artifact.droppedSections.includes(id));

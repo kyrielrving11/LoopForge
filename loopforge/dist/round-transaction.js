@@ -14,6 +14,7 @@ import { deriveContractId, deriveContractItemIds, isRecord } from "./token-utils
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import { commandConfigHash, getPolicy, normalizeCommandConfig } from "./policy.js";
+import { isLoopMemoryPatchStructure } from "./loop-memory.js";
 import { policyMetrics } from "./policy-metrics.js";
 import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
@@ -626,6 +627,10 @@ function isRecoveryDirective(value) {
             !value.abandoned_rounds.every((item) => Number.isInteger(item)))) {
         return false;
     }
+    if (value.memory_patch !== undefined &&
+        !isLoopMemoryPatchStructure(value.memory_patch)) {
+        return false;
+    }
     return true;
 }
 function isBeforeCheckpointError(value) {
@@ -733,6 +738,17 @@ export function parseRoundTransactionSnapshot(value, resolver) {
         return null;
     if (value.compiled !== undefined && !isCompiledRoundFacts(value.compiled)) {
         return null;
+    }
+    // v4.1.1: a committed memory_patch is structure-checked even though the
+    // rest of the evaluation shape is accepted as-written. A malformed patch
+    // invalidates the document (reported as legacy), it is never folded.
+    if (value.evaluation !== undefined) {
+        if (!isRecord(value.evaluation))
+            return null;
+        const memoryPatch = value.evaluation.memory_patch;
+        if (memoryPatch !== undefined && !isLoopMemoryPatchStructure(memoryPatch)) {
+            return null;
+        }
     }
     if (value.kind === "rollback") {
         if (!isRecoveryDirective(value.recovery))
@@ -971,6 +987,14 @@ export class RoundTransactionCoordinator {
         const expectedRoundId = makeRoundId(snapshot.loopId, snapshot.round);
         if (snapshot.roundId !== expectedRoundId) {
             throw new Error(`Round snapshot identity mismatch: ${snapshot.roundId} !== ${expectedRoundId}`);
+        }
+        // v4.1.1: the commit store refuses to write a malformed Loop Memory
+        // patch. Direct/library callers bypass the MCP boundary; the persisted
+        // document still may not contain one.
+        if (input.selfEval.memory_patch !== undefined &&
+            !isLoopMemoryPatchStructure(input.selfEval.memory_patch)) {
+            throw new Error("Refusing a round with a malformed memory_patch: " +
+                "the patch does not satisfy the structural limits");
         }
         // v3.2.1: idempotency replay skips committed recovery decisions — a
         // recovery rolls the round back for a redo; the redo submission carries

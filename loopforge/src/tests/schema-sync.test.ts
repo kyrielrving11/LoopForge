@@ -187,13 +187,14 @@ describe("MCP schema ↔ protocol schema sync", () => {
     assert.ok(defs.InterRoundDrift, "the three-state drift fact is published");
   });
 
-  it("requires the context boundary and keeps the Working Memory projection optional", () => {
+  it("requires the context boundary and carries no per-prompt memory projection", () => {
     const defs = schema.$defs as SchemaNode;
     const artifact = defs.PromptArtifact as SchemaNode;
     const required = artifact.required as string[];
     assert.ok(required.includes("contextMode"));
     assert.ok(required.includes("contextReason"));
-    assert.ok(!required.includes("workingMemory"));
+    assert.ok(!("workingMemory" in (artifact.properties as SchemaNode)),
+      "v4.1.1: Loop Memory rides on the state and the loop_memory section");
   });
 
   it("v4.0.6: publishes outcome as the ONE conclusion and drops stop/transition fields", () => {

@@ -65,6 +65,7 @@ export function makeSelfEvaluation(overrides = {}) {
         retroactiveClaims: [],
         no_change_reason: undefined,
         round_contract: undefined,
+        memory_patch: undefined,
         ...overrides,
     };
 }
@@ -194,7 +195,11 @@ export function isPromptContextReason(value) {
  *  `contract_transition` / `tests_reported` paths are gone. Older artifacts
  *  are a HARD break — a round whose artifact does not parse is not committed
  *  history, and `legacyTransactionRounds` reports the loss rather than letting
- *  it vanish. There is no migration. */
+ *  it vanish. There is no migration.
+ *
+ *  v4.1.1: schema 13 replaces the optional Working Memory projection with the
+ *  `loop_memory` section (the committed Loop Memory every prompt renders), and
+ *  the per-round `submission_guidance` projection is gone. */
 export const PROMPT_ARTIFACT_SCHEMA_VERSION = 13;
 export function makeLoopCompileResponse(overrides = {}) {
     return {

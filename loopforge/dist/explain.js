@@ -164,6 +164,13 @@ export function buildExplain(loopId, history, round) {
                     },
                 }
                 : null,
+            memoryPatch: view.evaluation?.memory_patch
+                ? {
+                    upserted: (view.evaluation.memory_patch.upsert ?? [])
+                        .map((entry) => ({ id: entry.id, text: entry.text })),
+                    removed: [...(view.evaluation.memory_patch.remove ?? [])],
+                }
+                : null,
             wrongAssumptions: wrongAssumptions.values,
             retractedConstraints: retracted.values,
             openQuestions: questions.values,
@@ -380,6 +387,14 @@ export function renderExplain(result) {
             }
             for (const emerged of round.report.emerged_subtasks) {
                 lines.push(`    emerged subtask (Agent report): ${emerged.slice(0, 160)}`);
+            }
+        }
+        if (round.memoryPatch) {
+            for (const entry of round.memoryPatch.upserted) {
+                lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);
+            }
+            for (const id of round.memoryPatch.removed) {
+                lines.push(`  loop memory remove: ${id} (Agent memory)`);
             }
         }
         if (round.resolvedOpenQuestionIds.length > 0) {

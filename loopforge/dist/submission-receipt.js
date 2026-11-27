@@ -11,6 +11,7 @@
  *   - verification: what the machine observed/verified.
  * A saved report is never a verified fact.
  */
+import { deriveLoopMemory, loopMemoryEffect, } from "./loop-memory.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, rootBranchId, } from "./round-transaction.js";
 import { deriveActiveRoundContract } from "./round-contract.js";
 import { deriveSubGoals } from "./subgoal-state.js";
@@ -286,6 +287,7 @@ export function deriveSubmissionReceipt(input) {
             constraints_active_after: activationObserved ? activeAfter : null,
             constraints_not_expanded: notExpanded,
             subtask_boundary: subtaskBoundary,
+            memory: input.memoryEffect ?? null,
             rollback,
         },
         verification: {
@@ -425,6 +427,9 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         nextArtifact: next?.promptArtifact ?? null,
         evidenceDeltas: view.observationDelta,
         recoveryDirective,
+        memoryEffect: loopMemoryEffect(deriveLoopMemory({ rounds: beforeRounds, directives: rollbacks }, view.round), view.kind === "rollback"
+            ? view.recovery?.memory_patch
+            : view.evaluation?.memory_patch),
     });
 }
 //# sourceMappingURL=submission-receipt.js.map

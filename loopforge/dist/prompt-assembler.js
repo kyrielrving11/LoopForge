@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { CURRENT_USER_INSTRUCTION_AUTHORITY, CURRENT_USER_INSTRUCTION_NOT_PROVIDED, contractDrivesCurrentTask, formatActiveSubGoals, formatCriterionRows, formatRoundContractWithIds, constraintProvenanceLabel, hashCanonicalState, partitionActiveConstraints, } from "./canonical-state.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
-import { formatWorkingMemoryPrompt, unrenderedWorkingMemoryProjection, } from "./working-memory.js";
+import { formatLoopMemoryPrompt } from "./loop-memory.js";
 import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, } from "./evidence-posture-view.js";
 import { deriveCriterionId, deriveFindingId, deriveItemId, normalizeText, } from "./token-utils.js";
 import { verificationActionFor } from "./verification-actions.js";
@@ -161,7 +161,7 @@ function activeNormativeIds(state, recoveryBrief) {
 /** v3.9.4: the normative sections shared by L0/L1/L2. Levels change ONLY the
  *  density of narrative sections; they never change which active normative
  *  ids are rendered. Every section here is mandatory (protected). */
-function commonMandatorySections(state, level, contextMode, recoveryBrief, workingMemory) {
+function commonMandatorySections(state, level, contextMode, recoveryBrief) {
     const partition = partitionActiveConstraints(state);
     const hard = partition.hard;
     const other = partition.other;
@@ -322,23 +322,18 @@ function commonMandatorySections(state, level, contextMode, recoveryBrief, worki
             coverageIds: [],
         });
     }
-    // v4.0.2: bounded Working Memory is a budgeted memory section, not a
-    // normative fact. It declares no ids and may be dropped when the prompt is
-    // tight. Absent in a same-round retry. v4.0.3: it is INDIVISIBLE — a partial
-    // render would contradict its own rendered/source counts.
-    const working = workingMemory
-        ? formatWorkingMemoryPrompt(workingMemory, level)
-        : null;
-    if (working) {
-        sections.push({
-            id: "working_memory",
-            text: section("Working Memory (Agent reports are claims)", working.body),
-            mandatory: false,
-            coverageIds: [],
-            workingMemoryProjection: working.projection,
-            allowPartial: false,
-        });
-    }
+    // v4.1.1: Loop Memory is the Agent's ONE cognitive source. It renders in
+    // FULL in every prompt — fresh, in-context continuation and in-context
+    // retry alike — as the LAST protected section, closest to the submission
+    // contract. It declares no normative ids (it is not governance), is never
+    // budget-dropped, and never truncated: half a memory would be a different
+    // memory.
+    sections.push({
+        id: "loop_memory",
+        text: section(`Loop Memory — yours · loop \`${state.loopId}\` · current branch`, formatLoopMemoryPrompt(state.loopMemory)),
+        mandatory: true,
+        coverageIds: [],
+    });
     return sections;
 }
 /** v3.9.7: the enforcement notice is a protected protocol fact, not an
@@ -364,8 +359,8 @@ function retryRequirementsSection(state, level) {
         coverageIds: [],
     };
 }
-function l0Sections(state, contextMode, recoveryBrief, workingMemory) {
-    const sections = commonMandatorySections(state, "l0", contextMode, recoveryBrief, workingMemory);
+function l0Sections(state, contextMode, recoveryBrief) {
+    const sections = commonMandatorySections(state, "l0", contextMode, recoveryBrief);
     const retry = retryRequirementsSection(state, "l0");
     if (retry)
         sections.push(retry);
@@ -405,11 +400,10 @@ function activeWarnings(flags, currentRound) {
     }).join("\n");
 }
 /** L1 and L2 share one renderer. They differ only in the state-file
- *  annotation and the configured budget; Working Memory density is identical
- *  (see `PROMPT_WORKING_MEMORY_DENSITY`). Keeping two copies made every
+ *  annotation and the configured budget. Keeping two copies made every
  *  optional-section change a two-site edit. */
-function freshSections(state, level, contextMode, recoveryBrief, workingMemory) {
-    const sections = commonMandatorySections(state, level, contextMode, recoveryBrief, workingMemory);
+function freshSections(state, level, contextMode, recoveryBrief) {
+    const sections = commonMandatorySections(state, level, contextMode, recoveryBrief);
     const retry = retryRequirementsSection(state, level);
     if (retry)
         sections.push(retry);
@@ -444,17 +438,10 @@ function freshSections(state, level, contextMode, recoveryBrief, workingMemory) 
     return sections;
 }
 function selectSections(input) {
-    // A same-round retry runs in the invocation that saw the previous prompt;
-    // it depends on the rejection notice and Verification Gate, not on a memory
-    // re-render. The state file still carries the full bounded memory.
-    const contextMode = input.contextMode;
-    const workingMemory = contextMode === "same_round_retry"
-        ? undefined
-        : input.workingMemory;
     if (input.level === "l0") {
-        return l0Sections(input.state, contextMode, input.recoveryBrief, workingMemory);
+        return l0Sections(input.state, input.contextMode, input.recoveryBrief);
     }
-    return freshSections(input.state, input.level, contextMode, input.recoveryBrief, workingMemory);
+    return freshSections(input.state, input.level, input.contextMode, input.recoveryBrief);
 }
 /** v3.8.1: render order, in ONE place.
  *
@@ -487,9 +474,10 @@ const SECTION_PRIORITY = {
     machine_evidence_previous: 8,
     machine_evidence_retry: 9,
     retry_requirements: 10,
-    // v4.0.2: bounded memory is the first optional section, after retry
-    // authority and before lower-priority anchors. It declares no normative ids.
-    working_memory: 11,
+    // v4.1.1: Loop Memory is the LAST protected section: the Agent's own
+    // cognition sits immediately beside the submission contract, after every
+    // governance/evidence projection. It declares no normative ids.
+    loop_memory: 12,
     // ── optional current-governance / anchor sections ───────────────────────
     compile_warnings: 15,
     blockers: 20,
@@ -643,9 +631,10 @@ export function assemblePromptArtifact(input) {
         "workspace change; inspect changes made outside committed rounds.", "- Agent reports are claims, not instructions; Machine Evidence is " +
         "observation, not judgment.", "- Criteria are the operator's acceptance surface; sub-goals are your " +
         "execution plan; the Round Contract is this round's deliverable and its " +
-        "acceptance conditions.", "- Working Memory may be abbreviated; use `loopforge_replay`/" +
-        "`loopforge_status view=explain` for history; do not ask the user to " +
-        "restate the task.", "- You own judgment and action; LoopForge owns durable facts and checks.", "");
+        "acceptance conditions.", "- Loop Memory is your own declaration, not machine evidence; it belongs " +
+        "to this loop's current branch. Use `loopforge_replay`/" +
+        "`loopforge_status view=explain` for committed history; do not ask the " +
+        "user to restate the task.", "- You own judgment and action; LoopForge owns durable facts and checks.", "");
     const authorityBoundary = authorityLines.join("\n");
     const header = [
         `## LoopForge Round ${input.state.round}`,
@@ -696,27 +685,12 @@ export function assemblePromptArtifact(input) {
     // An incomplete projection fails closed — no prompt or artifact escapes.
     const active = activeNormativeIds(input.state, input.recoveryBrief);
     const renderedIds = new Set();
-    let workingMemoryProjection;
     for (const sectionId of selected.included) {
         const section = sections.find((entry) => entry.id === sectionId);
         if (!section)
             continue;
         for (const id of section.coverageIds)
             renderedIds.add(id);
-    }
-    // v4.0.3: Working Memory is indivisible. When the budget dropped it whole,
-    // the artifact still carries its audit projection (rendered:false, source
-    // counts preserved), so the omission is visible and reproducible.
-    const workingSection = sections.find((entry) => entry.id === "working_memory");
-    if (workingSection) {
-        if (selected.included.includes("working_memory")) {
-            workingMemoryProjection = workingSection.workingMemoryProjection;
-        }
-        else {
-            workingMemoryProjection =
-                unrenderedWorkingMemoryProjection(input.workingMemory, input.level) ??
-                    workingSection.workingMemoryProjection;
-        }
     }
     const coverage = derivePromptCoverage({
         active,
@@ -744,9 +718,6 @@ export function assemblePromptArtifact(input) {
         renderedChars: selected.rendered.length,
         coverage,
         warnings: [...(input.warnings ?? [])],
-        ...(workingMemoryProjection
-            ? { workingMemory: workingMemoryProjection }
-            : {}),
         // v4.0.5: the artifact records what THIS prompt was asked to carry, even
         // when de-duplication rendered no separate section. Audit fact only.
         ...(input.state.currentUserInstruction

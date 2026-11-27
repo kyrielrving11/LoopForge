@@ -11,7 +11,6 @@
  */
 import type { CanonicalLoopState } from "./canonical-state.js";
 import type { PromptArtifact, PromptContextMode, PromptContextReason } from "./protocol.js";
-import type { WorkingMemory } from "./working-memory.js";
 import type { PromptLevel } from "./prompt-policy.js";
 export interface PromptBudgets {
     l0: number;
@@ -34,9 +33,6 @@ export interface PromptAssemblyInput {
      *  point. Not Agent input. */
     contextMode: PromptContextMode;
     contextReason: PromptContextReason;
-    /** v4.0.2: the same bounded Working Memory the canonical state carries.
-     *  Rendered only for `fresh_invocation`. */
-    workingMemory?: WorkingMemory;
     /** v4.0.3: compile warnings recorded on the artifact by the assembler
      *  itself, so a direct `compileLoop` caller gets a complete artifact
      *  without a driver-side post-fix. */

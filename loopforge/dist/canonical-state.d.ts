@@ -8,7 +8,7 @@ import type { ActiveContractView } from "./round-contract.js";
 import type { ContractItemStatusView } from "./contract-items.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { RoundFacts } from "./round-facts.js";
-import type { WorkingMemory } from "./working-memory.js";
+import type { LoopMemoryView } from "./protocol.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
  *  reported progress/issues/warnings, compile context and Working Memory
  *  source counts. v4.0.4: schema 8 records the renamed context vocabulary
@@ -97,10 +97,11 @@ export interface CanonicalLoopState {
     retiredConstraints: string[];
     /** v2.3: Per-constraint lifecycle metadata. */
     constraintMetadata: ConstraintMeta[];
-    /** v4.0.2: the bounded cognitive extension of this state. Present only when
-     *  committed history produced content; it is a derived projection, never a
-     *  second factual source and never persisted as its own store. */
-    workingMemory?: WorkingMemory;
+    /** v4.1.1: the committed Loop Memory projection. ALWAYS present (an empty
+     *  view on a first round), because every prompt renders it; it is a derived
+     *  projection, never a second factual source and never persisted as its own
+     *  store. */
+    loopMemory: LoopMemoryView;
     /** Current retry's enforcement notice. A protected protocol fact for the
      *  next prompt, not a committed history field. */
     rejectionNotice: string | null;
@@ -259,9 +260,9 @@ derived?: {
     /** v3.9.7: committed recovery brief, derived from the pending rollback
      *  directive. Conditional — absent outside a recovery window. */
     recoveryBrief?: string[];
-    /** v4.0.2: the compiler's ONE bounded Working Memory derivation. This
-     *  module never re-reads the Vault or re-interprets history. */
-    workingMemory?: WorkingMemory;
+    /** v4.1.1: the compiler's ONE Loop Memory derivation. This module never
+     *  re-reads the Vault or re-interprets history. */
+    loopMemory?: LoopMemoryView;
     /** v4.0.3: the compile context boundary (derived by the compiler). */
     context?: CanonicalLoopState["context"];
 }): CanonicalLoopState;

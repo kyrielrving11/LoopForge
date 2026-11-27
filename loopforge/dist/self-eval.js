@@ -2,6 +2,7 @@
  * The MCP boundary validates required fields before these helpers run.
  */
 import { makeExecutionReport, makeSelfEvaluation, } from "./protocol.js";
+import { loopMemoryStructureIssues, normalizeLoopMemoryPatch, } from "./loop-memory.js";
 import { retiredFieldDetail, submittedFieldPaths, unknownExecutionReportEntryFields, unknownTopLevelFields, } from "./submission-guidance.js";
 import { DIAG_ALL_ENTRIES_DROPPED, DIAG_EMPTY_VALUE, } from "./submission-diagnostics.js";
 import { canonicalContractItemText, criterionRefMatches, isCriterionId, } from "./token-utils.js";
@@ -971,6 +972,23 @@ export function validateContractShape(raw, context) {
     }
     return errors;
 }
+/** Parse a Loop Memory patch from raw JSON input. The strict submission
+ *  boundary validates it against the current entry set BEFORE this runs; this
+ *  lenient parse preserves a structurally valid patch (texts trimmed) and
+ *  diagnoses/drops a malformed one so a rejected field never reaches the
+ *  commit. */
+export function parseLoopMemoryPatch(raw, sink) {
+    if (raw === undefined)
+        return undefined;
+    const issues = loopMemoryStructureIssues(raw);
+    if (issues.length > 0) {
+        sink?.push("memory_patch", issues[0].code, "dropped", "invalid memory_patch: " + issues
+            .map((issue) => `${issue.path} ${issue.detail}`)
+            .join("; "));
+        return undefined;
+    }
+    return normalizeLoopMemoryPatch(raw) ?? undefined;
+}
 /** Build a SelfEvaluation from a parsed JSON object.
  *  Lenient parsing: missing optional fields get sensible defaults. When a
  *  diagnostic sink is supplied, every drop/truncation/normalization is
@@ -1082,6 +1100,7 @@ export function buildSelfEvaluation(raw, sink, facts) {
         retroactiveClaims: parseRetroactiveClaims(raw.retroactiveClaims, sink),
         no_change_reason: noChangeReason || undefined,
         round_contract: parseRoundContract(raw.round_contract, sink),
+        memory_patch: parseLoopMemoryPatch(raw.memory_patch, sink),
     });
 }
 /** Normalize a raw submission and report every lossy decision. Unknown and

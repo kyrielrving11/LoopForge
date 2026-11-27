@@ -19,6 +19,7 @@ import type { ConstraintMeta, SubGoal } from "../protocol.js";
 import { makeConstraintMeta } from "../protocol.js";
 import { deriveCriterionId } from "../token-utils.js";
 import { DEFAULT_POLICY, deriveConfiguredCapability } from "../policy.js";
+import { emptyLoopMemoryView } from "../loop-memory.js";
 import { applyToolEnvelope } from "../mcp/server.js";
 
 const AUTH = "auth works";
@@ -98,6 +99,7 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     ],
     recurringFlags: [],
     stateFilePath: ".loopforge/state/coverage-state.md",
+    loopMemory: emptyLoopMemoryView(),
     reportedProgress: {
       criteriaMet: [], criteriaRemaining: [], agentReportedRemaining: [],
       filesChanged: [],

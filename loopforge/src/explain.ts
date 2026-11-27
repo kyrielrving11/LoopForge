@@ -107,6 +107,12 @@ export interface ExplainRound {
     emerged_subtasks: string[];
     truncated: Record<string, boolean>;
   } | null;
+  /** v4.1.1: the Loop Memory operations this round committed, full text
+   *  (Explain is the full-history read surface; replay shows ids only). */
+  memoryPatch: {
+    upserted: Array<{ id: string; text: string }>;
+    removed: string[];
+  } | null;
   /** v4.0.2: committed Agent reports, bounded for display. */
   wrongAssumptions: string[];
   retractedConstraints: string[];
@@ -381,6 +387,13 @@ export function buildExplain(
             },
           }
         : null,
+      memoryPatch: view.evaluation?.memory_patch
+        ? {
+            upserted: (view.evaluation.memory_patch.upsert ?? [])
+              .map((entry) => ({ id: entry.id, text: entry.text })),
+            removed: [...(view.evaluation.memory_patch.remove ?? [])],
+          }
+        : null,
       wrongAssumptions: wrongAssumptions.values,
       retractedConstraints: retracted.values,
       openQuestions: questions.values,
@@ -628,6 +641,14 @@ export function renderExplain(result: ExplainResult): string {
       }
       for (const emerged of round.report.emerged_subtasks) {
         lines.push(`    emerged subtask (Agent report): ${emerged.slice(0, 160)}`);
+      }
+    }
+    if (round.memoryPatch) {
+      for (const entry of round.memoryPatch.upserted) {
+        lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);
+      }
+      for (const id of round.memoryPatch.removed) {
+        lines.push(`  loop memory remove: ${id} (Agent memory)`);
       }
     }
     if (round.resolvedOpenQuestionIds.length > 0) {

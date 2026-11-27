@@ -47,7 +47,7 @@ export interface FieldGuide {
 /** v4.0.3: THE four structural evaluation fields. The MCP input schema, the
  *  prompt template and field accounting read this one set. */
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
-export declare const FIELD_ORDER: readonly ["outcome", "output_summary", "constraint_violations", "should_continue", "execution_report.files_changed", "execution_report.claims", "objective_refinement", "subgoal_updates", "emerged_subtasks", "discovered_constraints", "wrong_assumptions", "open_questions", "resolved_open_question_ids", "retracted_constraints", "round_contract", "worker_results", "subtask_boundary", "subtask_boundary_label", "retroactiveClaims", "gate_ids", "blocker", "no_change_reason"];
+export declare const FIELD_ORDER: readonly ["outcome", "output_summary", "constraint_violations", "should_continue", "execution_report.files_changed", "execution_report.claims", "objective_refinement", "subgoal_updates", "emerged_subtasks", "discovered_constraints", "wrong_assumptions", "open_questions", "resolved_open_question_ids", "retracted_constraints", "round_contract", "memory_patch", "worker_results", "subtask_boundary", "subtask_boundary_label", "retroactiveClaims", "gate_ids", "blocker", "no_change_reason"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses

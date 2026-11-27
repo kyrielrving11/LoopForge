@@ -14,6 +14,63 @@
       ],
       "description": "LoopForge-loop_compile — TypeScript protocol definitions.\n\nAll types exchanged between the Main Agent and LoopForge flow through\nthese interfaces. This is the contract layer — no implementation logic.\nThe generated JSON Schema in `loopforge-protocol.json` is the complete,\nmachine-readable wire contract; `$defs` is the authoritative type set."
     },
+    "LoopMemoryEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "description": "v4.1.1: one Agent-maintained Loop Memory entry. The id is stable and\nAgent-owned; relationships use exact id matching, never similarity."
+    },
+    "LoopMemoryPatch": {
+      "type": "object",
+      "properties": {
+        "upsert": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoopMemoryEntry"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "v4.1.1: the ONE cognitive channel. An Agent-authored patch applied\natomically when its round/directive commits. `upsert` adds or replaces an\nentry by id; `remove` deletes an existing id. LoopForge validates shape and\nlimits, folds committed operations deterministically, and never derives,\nsummarizes or re-orders the Agent's cognition."
+    },
+    "LoopMemoryView": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoopMemoryEntry"
+          }
+        },
+        "chars": {
+          "type": "number"
+        },
+        "hash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entries",
+        "chars",
+        "hash"
+      ],
+      "description": "v4.1.1: the deterministic replay of committed `memory_patch` operations on\nthe current branch. It is a derived projection, never a second store, and\nnever feeds a gate, success, contract closure or machine evidence."
+    },
     "SelfEvaluation": {
       "type": "object",
       "properties": {
@@ -124,6 +181,9 @@
         },
         "round_contract": {
           "$ref": "#/$defs/RoundContractProposal"
+        },
+        "memory_patch": {
+          "$ref": "#/$defs/LoopMemoryPatch"
         }
       },
       "required": [
@@ -131,8 +191,7 @@
         "output_summary",
         "constraint_violations",
         "should_continue"
-      ],
-      "description": "Structured self-evaluation submitted at the round boundary.\nThe agent outputs this after completing each round.\nEvery field is consumed by at least one downstream function.\n\nv1.4 (P0–P2): Three new optional fields enable cognitive evolution.\nv1.5 (P4–P5): Execution evidence, progress tracking, and self-correction.\n\nv4.0.6: `outcome` is the ONE round conclusion (it replaces `success` and\n`agent_stop_reason`); `execution_report.claims` is the ONE claims channel\n(it replaces `criterion_claims` + `contract_item_claims`); `round_contract`\nis the ONE contract channel (an optional `supersedes` modifier replaces\n`contract_transition`). The required field set is still exactly four:\n`outcome`, `output_summary`, `constraint_violations`, `should_continue`.\n\nOptional fields are normalized leniently and never dropped silently: the\nnormalizer returns stable diagnostics for every correction, and a committed\ntransaction persists them with the submitted-field manifest. Two fields are\nstructural exceptions validated BEFORE the round advances —\n`subgoal_updates` and `round_contract` (including its `supersedes` and the\n`rci-` entries of `execution_report.claims`) — because each references the\nexact derived set the Agent was shown. `scope` is deliberately not\nstructural: optional, report-only intent, normalized leniently and never\nrejected.\n\n`objective_refinement` evolves the OVERALL starting objective (the working\nversion of `OperatorAcceptance.task`), not the current round's slice. It is\nevent-driven and never changes criteria or hard constraints."
+      ]
     },
     "CheckpointRole": {
       "type": "string",
@@ -513,6 +572,9 @@
           "items": {
             "type": "number"
           }
+        },
+        "memory_patch": {
+          "$ref": "#/$defs/LoopMemoryPatch"
         },
         "skipped_discoveries": {
           "type": "array",
@@ -1223,6 +1285,36 @@
                   "required": [
                     "label",
                     "round"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "memory": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "upserted": {
+                      "type": "number"
+                    },
+                    "removed": {
+                      "type": "number"
+                    },
+                    "entries_after": {
+                      "type": "number"
+                    },
+                    "chars_after": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "upserted",
+                    "removed",
+                    "entries_after",
+                    "chars_after"
                   ]
                 },
                 {
@@ -2134,162 +2226,6 @@
         "invocation_recovery"
       ]
     },
-    "WorkingMemorySourceCounts": {
-      "type": "object",
-      "properties": {
-        "windowRounds": {
-          "type": "number"
-        },
-        "reports": {
-          "type": "number"
-        },
-        "assumptions": {
-          "type": "number"
-        },
-        "openQuestions": {
-          "type": "number"
-        },
-        "recoveries": {
-          "type": "number"
-        },
-        "redirects": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "windowRounds",
-        "reports",
-        "assumptions",
-        "openQuestions",
-        "recoveries",
-        "redirects"
-      ],
-      "description": "v4.0.3: how many committed items existed BEFORE any cap/dedupe. It is\nderived once by Working Memory and travels through canonical state (and\ntherefore stateHash); renderers compare it with the rendered counts so an\nomission is always visible."
-    },
-    "PromptWorkingMemoryProjection": {
-      "type": "object",
-      "properties": {
-        "rendered": {
-          "type": "boolean"
-        },
-        "reportRounds": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          }
-        },
-        "counts": {
-          "type": "object",
-          "properties": {
-            "reports": {
-              "type": "number"
-            },
-            "assumptions": {
-              "type": "number"
-            },
-            "openQuestions": {
-              "type": "number"
-            },
-            "recoveries": {
-              "type": "number"
-            },
-            "redirects": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "reports",
-            "assumptions",
-            "openQuestions",
-            "recoveries",
-            "redirects"
-          ]
-        },
-        "sourceCounts": {
-          "$ref": "#/$defs/WorkingMemorySourceCounts"
-        },
-        "omittedCounts": {
-          "type": "object",
-          "properties": {
-            "reports": {
-              "type": "number"
-            },
-            "assumptions": {
-              "type": "number"
-            },
-            "openQuestions": {
-              "type": "number"
-            },
-            "recoveries": {
-              "type": "number"
-            },
-            "redirects": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "reports",
-            "assumptions",
-            "openQuestions",
-            "recoveries",
-            "redirects"
-          ]
-        },
-        "questionIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "previousReport": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "round": {
-                  "type": "number"
-                },
-                "sourceChars": {
-                  "type": "number"
-                },
-                "renderedChars": {
-                  "type": "number"
-                },
-                "truncated": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "round",
-                "sourceChars",
-                "renderedChars",
-                "truncated"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "renderedChars": {
-          "type": "number"
-        },
-        "truncated": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "rendered",
-        "reportRounds",
-        "counts",
-        "sourceCounts",
-        "omittedCounts",
-        "questionIds",
-        "renderedChars",
-        "truncated"
-      ],
-      "description": "v4.0.2/v4.0.3: what the prompt projection actually rendered from the\nbounded Working Memory. Audit metadata only — it never feeds a decision.\n`rendered: false` means the section was dropped whole (allowPartial=false)\nor no prompt section exists; `sourceCounts` still states what existed."
-    },
     "PromptArtifact": {
       "type": "object",
       "properties": {
@@ -2372,9 +2308,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "workingMemory": {
-          "$ref": "#/$defs/PromptWorkingMemoryProjection"
         },
         "currentUserInstruction": {
           "type": "string"

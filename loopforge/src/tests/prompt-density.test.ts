@@ -21,7 +21,7 @@ import type {
 } from "../protocol.js";
 import type { ActiveContractView } from "../round-contract.js";
 import type { ContractItemStatusView } from "../contract-items.js";
-import type { WorkingMemory } from "../working-memory.js";
+import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
 import { renderSelfEvalBlock } from "../submission-guidance.js";
 import { deriveConfiguredCapability, DEFAULT_POLICY, resetPolicy } from "../policy.js";
 import { deriveCriterionId, deriveItemId } from "../token-utils.js";
@@ -95,26 +95,11 @@ function testItemStatuses(): ContractItemStatusView {
   };
 }
 
-function testMemory(): WorkingMemory {
-  return {
-    reports: [{
-      roundId: "loop:density:round:1",
-      round: 1,
-      attempt: 1,
-      agentSuccessClaim: true,
-      agentOutcome: "success",
-      outputSummary: "UNIQUE_WORKING_MEMORY_MARKER",
-      sourceChars: 30,
-    }],
-    assumptions: [],
-    openQuestions: [],
-    recoveries: [],
-    redirects: [],
-    sourceCounts: {
-      windowRounds: 1, reports: 1, assumptions: 0,
-      openQuestions: 0, recoveries: 0, redirects: 0,
-    },
-  };
+function testMemory() {
+  return loopMemoryView([{
+    id: "plan",
+    text: "UNIQUE_WORKING_MEMORY_MARKER",
+  }]);
 }
 
 function testSubGoal(): SubGoal {
@@ -158,6 +143,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     criterionStatuses: testCriteria(),
     recurringFlags: [],
     stateFilePath: ".loopforge/state/density-loop-state.md",
+    loopMemory: emptyLoopMemoryView(),
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
     reportedProgress: {
       criteriaMet: [],
@@ -202,12 +188,15 @@ function assemble(
     contextMode,
     contextReason,
     selfEvaluationBlock: renderSelfEvalBlock(ctx),
-    workingMemory: state.workingMemory,
   });
 }
 
 describe("v4.0.8 — prompt density budgets", () => {
-  it("keeps first-round decision cues under 4,500 chars and 35% smaller", () => {
+  // v4.1.1: every prompt now carries the mandatory Loop Memory section
+  // (title + counts + boundary line even when empty). The ceilings include it;
+  // WP7 re-pins the final prompt budget after the information-architecture
+  // rewrite.
+  it("keeps first-round decision cues under 4,900 chars and 30% smaller", () => {
     resetPolicy();
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "density-first",
@@ -222,13 +211,13 @@ describe("v4.0.8 — prompt density budgets", () => {
     }), null);
     assert.equal(response.prompt_artifact?.level, "l2");
     assert.equal(response.prompt_artifact?.contextReason, "first_round");
-    assert.ok(response.prompt.length <= 4_500,
+    assert.ok(response.prompt.length <= 4_900,
       `first-round prompt was ${response.prompt.length} chars`);
-    assert.ok(reduction(FIRST_ROUND_BASELINE, response.prompt.length) >= 0.35,
+    assert.ok(reduction(FIRST_ROUND_BASELINE, response.prompt.length) >= 0.30,
       `first-round reduction was ${reduction(FIRST_ROUND_BASELINE, response.prompt.length)}`);
   });
 
-  it("keeps second-round decision cues under 5,000 chars and 30% smaller", () => {
+  it("keeps second-round decision cues under 5,100 chars and 25% smaller", () => {
     resetPolicy();
     const loopId = "density-second";
     const response = compileLoop(makeLoopCompileRequest({
@@ -240,13 +229,13 @@ describe("v4.0.8 — prompt density budgets", () => {
       results: [committedFeedbackRound(1, { loopId, success: true })],
     });
     assert.equal(response.prompt_artifact?.level, "l1");
-    assert.ok(response.prompt.length <= 5_000,
+    assert.ok(response.prompt.length <= 5_100,
       `second-round prompt was ${response.prompt.length} chars`);
-    assert.ok(reduction(SECOND_ROUND_BASELINE, response.prompt.length) >= 0.30,
+    assert.ok(reduction(SECOND_ROUND_BASELINE, response.prompt.length) >= 0.25,
       `second-round reduction was ${reduction(SECOND_ROUND_BASELINE, response.prompt.length)}`);
   });
 
-  it("keeps the minimal L0 retry prompt under 4,500 chars", () => {
+  it("keeps the minimal L0 retry prompt under 4,800 chars", () => {
     resetPolicy();
     const loopId = "density-retry";
     const response = compileLoop(makeLoopCompileRequest({
@@ -260,9 +249,9 @@ describe("v4.0.8 — prompt density budgets", () => {
       results: [committedFeedbackRound(1, { loopId, success: true })],
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
-    assert.ok(response.prompt.length <= 4_500,
+    assert.ok(response.prompt.length <= 4_800,
       `L0 retry prompt was ${response.prompt.length} chars`);
-    assert.ok(reduction(L0_RETRY_BASELINE, response.prompt.length) >= 0.15,
+    assert.ok(reduction(L0_RETRY_BASELINE, response.prompt.length) >= 0.10,
       `L0 retry reduction was ${reduction(L0_RETRY_BASELINE, response.prompt.length)}`);
   });
 
@@ -314,7 +303,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       roundContract: contract,
       contractItemStatuses: testItemStatuses(),
       subGoals: [testSubGoal()],
-      workingMemory: testMemory(),
+      loopMemory: testMemory(),
       recoveryBrief: ["**Restored checkpoint**: ck-123456789012345678901234"],
       verificationFlags: [{
         severity: "error",

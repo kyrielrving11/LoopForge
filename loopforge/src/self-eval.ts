@@ -9,12 +9,17 @@ import {
   type ContractSupersede,
   type ExecutionClaim,
   type ExecutionReport,
+  type LoopMemoryPatch,
   type RoundContractProposal,
   type SelfEvaluation,
   type SubGoalUpdate,
   type SubmissionDiagnostic,
   type SubmissionDiagnosticHandling,
 } from "./protocol.js";
+import {
+  loopMemoryStructureIssues,
+  normalizeLoopMemoryPatch,
+} from "./loop-memory.js";
 import {
   retiredFieldDetail,
   submittedFieldPaths,
@@ -1181,6 +1186,27 @@ export function validateContractShape(
   return errors;
 }
 
+/** Parse a Loop Memory patch from raw JSON input. The strict submission
+ *  boundary validates it against the current entry set BEFORE this runs; this
+ *  lenient parse preserves a structurally valid patch (texts trimmed) and
+ *  diagnoses/drops a malformed one so a rejected field never reaches the
+ *  commit. */
+export function parseLoopMemoryPatch(
+  raw: unknown,
+  sink?: DiagnosticSink,
+): LoopMemoryPatch | undefined {
+  if (raw === undefined) return undefined;
+  const issues = loopMemoryStructureIssues(raw);
+  if (issues.length > 0) {
+    sink?.push("memory_patch", issues[0]!.code, "dropped",
+      "invalid memory_patch: " + issues
+        .map((issue) => `${issue.path} ${issue.detail}`)
+        .join("; "));
+    return undefined;
+  }
+  return normalizeLoopMemoryPatch(raw) ?? undefined;
+}
+
 /** Build a SelfEvaluation from a parsed JSON object.
  *  Lenient parsing: missing optional fields get sensible defaults. When a
  *  diagnostic sink is supplied, every drop/truncation/normalization is
@@ -1330,6 +1356,7 @@ export function buildSelfEvaluation(
     retroactiveClaims: parseRetroactiveClaims(raw.retroactiveClaims, sink),
     no_change_reason: noChangeReason || undefined,
     round_contract: parseRoundContract(raw.round_contract, sink),
+    memory_patch: parseLoopMemoryPatch(raw.memory_patch, sink),
   });
 }
 

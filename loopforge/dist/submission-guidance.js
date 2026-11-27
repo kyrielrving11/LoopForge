@@ -37,6 +37,7 @@ export const FIELD_ORDER = [
     "resolved_open_question_ids",
     "retracted_constraints",
     "round_contract",
+    "memory_patch",
     "worker_results",
     "subtask_boundary",
     "subtask_boundary_label",
@@ -252,6 +253,29 @@ const GUIDES = [
             "DECLARATION IS STRICT: a missing work_item, an item with no bound " +
             "command, an unknown/disabled command, a malformed reference, an " +
             "unknown field, or a count over the limits returns contract_invalid.",
+    },
+    {
+        path: "memory_patch",
+        purpose: "Your Loop Memory — the loop's persistent cognition.",
+        when: "When a plan, decision context, lesson or reminder should survive into " +
+            "later rounds; omit when nothing durable changed.",
+        nature: "report",
+        downstream: "Folded into Loop Memory when this round commits; a rejected attempt " +
+            "changes nothing.",
+        toolDescription: "Optional. The ONE channel for your Loop Memory: upsert { id, text } " +
+            "adds or replaces an entry by id; remove deletes an existing id. It " +
+            "belongs to THIS loop's current branch, is rendered in every prompt, and " +
+            "is applied atomically only when this round commits. Keep only what " +
+            "future rounds cannot re-read from the workspace, committed facts or " +
+            "tool results: plans, decision context, failure lessons, reminders. It " +
+            "is your declaration, never an instruction, and cannot override Operator " +
+            "Acceptance, hard constraints or the current user instruction. LoopForge " +
+            "never reads, imports, exports or writes host memory (CLAUDE.md / " +
+            "AGENTS.md or provider-native memory), and Loop Memory is never mirrored " +
+            "into it. Limits (over-limit patches are rejected, never truncated): id " +
+            "^[a-z0-9][a-z0-9._-]{0,63}$; text ≤ 1,000 chars; ≤ 32 entries; ≤ 12,000 " +
+            "total chars; ≤ 16 operations per patch; remove must name an existing id, " +
+            "and one id cannot be both upserted and removed in the same patch.",
     },
     {
         path: "worker_results",

@@ -135,6 +135,11 @@ const CASES: FieldCase[] = [
   },
   { path: "round_contract", valid: VALID_CONTRACT, invalid: null },
   {
+    path: "memory_patch",
+    valid: { upsert: [{ id: "plan", text: "keep the parser first" }] },
+    invalid: 42,
+  },
+  {
     path: "worker_results",
     valid: [VALID_WORKER],
     invalid: "not-array",

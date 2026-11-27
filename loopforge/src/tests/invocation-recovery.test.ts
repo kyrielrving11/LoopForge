@@ -164,7 +164,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       assert.equal(resumed!.contextMode, "fresh_invocation");
       assert.equal(resumed!.contextReason, "invocation_recovery");
       assert.equal(resumed!.level, "l2");
-      assert.match(resumed!.prompt!, /Working Memory \(Agent reports are claims\)/);
+      assert.match(resumed!.prompt!, /Loop Memory — yours/);
       assert.match(resumed!.prompt!, /Machine Evidence — previous committed round R1/);
       assert.match(resumed!.prompt!, /not committed/);
       assert.match(resumed!.prompt!, /Inspect the current workspace before acting/);
@@ -550,11 +550,17 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
       without.prompt_artifact?.contextReason,
     );
     assert.equal(withInstruction.operatorAcceptance?.task, "Original task text");
-    // The instruction never feeds Working Memory, findings or a gate input.
-    assert.deepEqual(
-      withInstruction.prompt_artifact?.workingMemory,
-      without.prompt_artifact?.workingMemory,
+    // The instruction never feeds Loop Memory, findings or a gate input.
+    const memorySection = (prompt: string): string => {
+      const start = prompt.indexOf("Loop Memory — yours");
+      const end = prompt.indexOf("## How to Complete This Round", start);
+      return prompt.slice(start, end);
+    };
+    assert.equal(
+      memorySection(withInstruction.prompt),
+      memorySection(without.prompt),
     );
+    assert.match(memorySection(withInstruction.prompt), /0 entries/);
     assert.deepEqual(
       withInstruction.criterion_statuses,
       without.criterion_statuses,
@@ -563,6 +569,46 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
       withInstruction.constraints_active,
       without.constraints_active,
     );
+  });
+});
+
+describe("v4.1.1 — Loop Memory across a rejection", () => {
+  it("a rejected attempt's patch has zero effect; the retry's patch applies atomically", async () => {
+    resetPolicy();
+    getPolicy().state_file.enabled = false;
+    installTestCommandProvider();
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({
+        task: "Rejected memory",
+        loopId: "rejected-memory",
+      });
+      const roundOne = await advanceWithHeld(
+        mgr, started.sessionId, "", continuingEvaluation(), started.submissionHandle);
+      assert.ok(roundOne.prompt);
+      const rejected = await advanceWithHeld(mgr, started.sessionId, "", {
+        ...rejectedEvaluation(),
+        memory_patch: {
+          upsert: [{ id: "plan", text: "REJECTED_MEMORY_MARKER" }],
+        },
+      });
+      assert.equal(rejected.enforcementAction, "reject");
+      assert.doesNotMatch(String(rejected.prompt), /REJECTED_MEMORY_MARKER/,
+        "a rejected attempt never changes Loop Memory");
+      assert.match(String(rejected.prompt), /0 entries/);
+      const accepted = await advanceWithHeld(mgr, started.sessionId, "", {
+        ...continuingEvaluation(),
+        memory_patch: {
+          upsert: [{ id: "plan", text: "ACCEPTED_MEMORY_MARKER" }],
+        },
+      });
+      assert.notEqual(accepted.enforcementAction, "reject");
+      assert.match(String(accepted.prompt), /- \[plan\] ACCEPTED_MEMORY_MARKER/);
+      assert.doesNotMatch(String(accepted.prompt), /REJECTED_MEMORY_MARKER/);
+    } finally {
+      mgr.close();
+    }
   });
 });
 
@@ -763,7 +809,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       assert.equal(recompiled.contextReason, "invocation_recovery");
       assert.equal(recompiled.level, "l2");
       assert.match(String(recompiled.prompt), /Keep the cold context, add this/);
-      assert.match(String(recompiled.prompt), /Working Memory \(Agent reports are claims\)/);
+      assert.match(String(recompiled.prompt), /Loop Memory — yours/);
     } finally {
       mgr.close();
       restarted.close();

@@ -157,6 +157,16 @@ rewritten.
   from ~6,040 to ~2,390 characters for L1 and from ~8,200 to ~3,040 for an
   L0 retry; an e2e test pins both on the wire.
 
+### Agent retraction resolves against its round start
+
+- An Agent retraction of its own discovered constraint now takes effect. The
+  compiler judged the target's provenance over a window that included the
+  retraction round itself, so that round's own retraction reset the target to
+  `unrecorded` and every retraction became a silent no-op (the receipt listed
+  it as `constraints_not_retracted`). It now resolves against the rounds before
+  the retraction round — the same window the submission boundary validated the
+  request against.
+
 ### Recovery carries memory, not copied cognition
 
 - `RecoveryDirective` now contains only `reason`, `target`, machine-observed

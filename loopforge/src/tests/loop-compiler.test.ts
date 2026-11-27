@@ -1235,6 +1235,39 @@ describe("v4.0.1 — operator acceptance integrity", () => {
   });
 });
 
+describe("v4.1.1 — an Agent retraction takes effect", () => {
+  it("retires a discovered constraint the Agent retracts in a later round", () => {
+    // The boundary resolved this retraction at submission time against the
+    // rounds before round 3; the compile must reach the same answer instead
+    // of letting round 3's own retraction erase the target's provenance.
+    const loopId = "retract-effective";
+    const rule = "Never log secrets";
+    const compiledWith = (active: string[]) => ({
+      task: "Test task",
+      goalId: "",
+      constraintsActive: active,
+      constraintsRetired: [],
+    });
+    const response = compileLoop(
+      makeLoopCompileRequest({ loop_id: loopId, round: 4, task: "Test task" }),
+      {
+        results: [
+          committedFeedbackRound(1, {
+            loopId, discoveredConstraints: [rule], compiled: compiledWith([]),
+          }),
+          committedFeedbackRound(2, { loopId, compiled: compiledWith([rule]) }),
+          committedFeedbackRound(3, {
+            loopId, retractedConstraints: [rule], compiled: compiledWith([rule]),
+          }),
+        ],
+      },
+    );
+    assert.ok(!response.constraints_active.includes(rule),
+      "the retracted discovery leaves the active set");
+    assert.deepEqual(response.constraints_retired, [rule]);
+  });
+});
+
 describe("v4.1.1 — binding drift is one advisory fact", () => {
   beforeEach(() => resetPolicy());
   afterEach(() => resetPolicy());

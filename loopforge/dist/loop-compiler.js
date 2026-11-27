@@ -137,14 +137,23 @@ function evolveObjective(request, context, operatorAcceptance, decodedHistory) {
 }
 function evolveConstraints(request, objective, previous, windowRounds, roundOnePlan) {
     // The active set at the START of the round that produced the retraction:
-    // the previous committed compile's stamped `constraints_active`.
+    // the previous committed compile's stamped `constraints_active`. Its
+    // provenance is judged as of that same moment — over the rounds BEFORE the
+    // retraction round, the window the submission boundary resolved the same
+    // targets against. Including the retraction round would let its own
+    // retraction reset the target's provenance to "unrecorded" and turn every
+    // Agent retraction into a no-op.
+    const retractionRound = previous.view?.round;
+    const windowAtRetraction = retractionRound === undefined
+        ? windowRounds
+        : windowRounds.filter((view) => view.round < retractionRound);
     const carried = uniqueNormalized(previous.view?.activeConstraints ?? []);
     const activeTargets = carried.map((text) => ({
         text,
         provenance: deriveConstraintProvenance({
             text,
             objective,
-            windowRounds,
+            windowRounds: windowAtRetraction,
             roundOnePlan,
         }),
     }));

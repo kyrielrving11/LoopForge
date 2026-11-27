@@ -142,6 +142,20 @@ rewritten.
   ~2,620 to ~1,390; L2 is unchanged.
 - Prompt defaults are L0 20,000 / L1 50,000 / L2 100,000 characters. The L0
   value aligns with the policy default (`l0_max_chars` 5,000 → 20,000).
+- The response JSON is model-sized. `loopforge_start` / `loopforge_next` /
+  `loopforge_resume` return identities, the handle, the structured context
+  boundary, decision facts, checkpoint ids (`checkpointId`, `role`, `round`)
+  and a new `SubmissionReceiptSummary` as `submission_receipt`: disposition,
+  `loop_stop_reason`, reports whose handling is not the disposition's default
+  (or carry a detail), and non-empty effects only. They no longer return
+  `evidencePosture`, `agentOutcome`, `agentSuccessClaim`,
+  `agentShouldContinue`, the receipt's `verification`, `files_reconciliation`,
+  `prompt` block, `record`/`entered_history`, Agent-report echoes or
+  `constraints_active_after`. The full receipt stays on `loopforge_status`
+  (`last_submission`) and explain/replay; the output schema declares the slim
+  shape. On the reference probe the per-round context (prompt + JSON) drops
+  from ~6,040 to ~2,390 characters for L1 and from ~8,200 to ~3,040 for an
+  L0 retry; an e2e test pins both on the wire.
 
 ### Recovery carries memory, not copied cognition
 

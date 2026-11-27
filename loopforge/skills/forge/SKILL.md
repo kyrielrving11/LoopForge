@@ -151,10 +151,14 @@ trigger a restore. Never restore the workspace yourself.
   returned handle.
 - Branch on the structured `error.code`, not message prose. `enforcementAction`,
   `recovery`, `stopReason`, and `sessionStatus` are live result facts.
-- `submission_receipt.verification.evidence_posture` carries persisted Machine
-  Evidence and the Operator `acceptance` facts; `machineBackedSuccess` is the
-  gate's single machine-backed success fact. Keep both separate from
-  `agentOutcome`/`agentSuccessClaim`.
+- `submission_receipt` is a summary: the disposition, the submitted fields
+  that were not simply saved, and the derived state the submission changed
+  (constraints, Loop Memory, rollback). It never echoes your own report.
+- Machine Evidence and the Operator `acceptance` facts are in the next prompt
+  (or a terminal `stopDetail`); `machineBackedSuccess` is the gate's single
+  machine-backed success fact. `loopforge_status` returns the full posture and
+  the full receipt (`last_submission`). Keep machine facts separate from your
+  own claims.
 - A success stop whose Operator bindings are not all verified is labelled
   `incomplete`; the label adds no rejection.
 - `completed` is a lifecycle result, not universal proof of correctness.

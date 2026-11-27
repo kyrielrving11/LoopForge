@@ -888,14 +888,9 @@ describe("v4.0.5 — instruction travels through submissions and resume", () => 
       assert.equal(accepted.error, undefined);
       assert.equal(accepted.round, 2);
       assert.match(String(accepted.prompt), /Carry me to the next round/);
-      assert.equal(
-        (accepted.submission_receipt as Record<string, unknown>)
-          .prompt &&
-          ((accepted.submission_receipt as Record<string, unknown>)
-            .prompt as Record<string, unknown>).current_user_instruction,
-        "Carry me to the next round",
-        "the receipt projects the instruction from the next artifact",
-      );
+      // The per-round receipt summary does not repeat what the prompt (above)
+      // and the held artifact (below) already carry.
+      assert.equal("prompt" in (accepted.submission_receipt as object), false);
       const sessionId = started.sessionId;
       assert.equal(
         mgr.get(sessionId)!.roundSnapshot?.promptArtifact?.currentUserInstruction,

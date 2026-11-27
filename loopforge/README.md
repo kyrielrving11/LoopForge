@@ -157,6 +157,15 @@ actually happened. Read surfaces keep Agent claims (`agentOutcome`,
 `agentSuccessClaim`) separate from machine facts (`evidencePosture`,
 `machineBackedSuccess`, `acceptance`); they are never merged.
 
+The model reads the response JSON beside the prompt every round, so
+`loopforge_start`, `loopforge_next` and `loopforge_resume` return only what the
+prompt does not already carry: identities, the handle, the context boundary in
+structured form, decision facts, checkpoint ids and a `submission_receipt`
+summary (disposition, the reports that were not simply saved, and the derived
+state the submission changed). They never echo the Agent's report or repeat
+the evidence posture; `loopforge_status` returns the full posture and the full
+receipt (`last_submission`), and explain/replay keep the committed history.
+
 The server also provides status, stop, pause, resume, and replay tools. Two gate
 tools are available only when `policy.gate.enabled` is true. See the MCP tool
 schemas for exact input and output shapes.

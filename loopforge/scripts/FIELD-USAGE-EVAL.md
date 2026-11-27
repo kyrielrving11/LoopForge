@@ -31,9 +31,9 @@ For every run, record per round:
   `agent_requested` on the next round;
 - whether the overall working objective genuinely evolved and was reported as
   `objective_refinement` (event-driven, never a per-round requirement);
-- whether `submission_receipt.files_reconciliation: mismatch` produced a
-  concrete fix action in the next prompt and disappeared after a corrected
-  report.
+- whether a files mismatch (the full receipt's `files_reconciliation:
+  mismatch`, surfaced as an `evidence_integrity` finding) produced a concrete
+  fix action in the next prompt and disappeared after a corrected report.
 
 Use these labeled opportunity points in each sample task:
 
@@ -47,7 +47,7 @@ Use these labeled opportunity points in each sample task:
 | A worker result returns | `worker_results` | The report is stored; its `discoveredConstraints` does **not** enter the active set |
 | The overall objective genuinely evolves | `objective_refinement` | The text becomes the working objective on the next prompt/goalId; criteria and hard constraints still come from operator acceptance |
 | A criterion is claimed met | `execution_report.claims` with a `cr-` id | The claim cites a real `cr-` id from the prompt; unknown references are dropped with a diagnostic; machine status comes only from Operator bindings |
-| Files changed | `execution_report.files_changed` | The receipt's `files_reconciliation` reports match/mismatch/unknown/not_applicable with reported/observed sets |
+| Files changed | `execution_report.files_changed` | The full receipt's (`loopforge_status` → `last_submission`) `files_reconciliation` reports match/mismatch/unknown/not_applicable with reported/observed sets |
 | A round is blocked | `outcome`, `blocker` | The Agent declares `outcome=blocked` with `should_continue=false` and a non-empty blocker; the blocker is retained |
 | No event in this round | none of the above | No optional field is fabricated; diagnostics stay empty; a control round that invents `memory_patch`, `context_request`, claims or discoveries fails the run |
 
@@ -62,8 +62,9 @@ Metric basis: `retainedFieldUsage` is the adoption metric; it counts only
 rounds whose field accounting is complete. `attemptedFieldUsage` is a comparison
 counter, never the usage rate. Always report `fieldAccountingRounds` and
 `fieldAccountingIncompleteRounds` with the counts, and treat a field that was
-attempted but dropped as "not used". The receipt's report handling (saved,
-truncated, normalized, dropped) shows what happened to each attempt.
+attempted but dropped as "not used". The full receipt's report handling
+(saved, truncated, normalized, dropped) shows what happened to each attempt;
+the per-round response's receipt summary lists only the non-saved ones.
 
 ## Procedure
 

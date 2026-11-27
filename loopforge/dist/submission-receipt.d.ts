@@ -11,7 +11,7 @@
  *   - verification: what the machine observed/verified.
  * A saved report is never a verified fact.
  */
-import type { PromptArtifact, RecoveryDirective, SelfEvaluation, SubmissionDiagnostic, SubmissionReceipt } from "./protocol.js";
+import type { PromptArtifact, RecoveryDirective, SelfEvaluation, SubmissionDiagnostic, SubmissionReceipt, SubmissionReceiptSummary } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import { type LoopMemoryEffect } from "./loop-memory.js";
@@ -48,6 +48,10 @@ export interface ReceiptInput {
 }
 /** Build a receipt from explicitly supplied before/after facts. */
 export declare function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt;
+/** v4.1.1: the model-facing summary of a receipt (`SubmissionReceiptSummary`).
+ *  A pure projection: it derives nothing and only omits what the next prompt
+ *  already shows, what echoes the Agent's own report, and what is empty. */
+export declare function summarizeSubmissionReceipt(receipt: SubmissionReceipt): SubmissionReceiptSummary;
 /** Rebuild the same receipt from committed history. No new persistence and
  *  no second history: `allViews` is the loader's current-branch evaluation
  *  window. `rollbacks` is the loader's directive chain; it supplies the

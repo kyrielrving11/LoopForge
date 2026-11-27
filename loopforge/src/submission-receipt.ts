@@ -18,6 +18,7 @@ import type {
   SelfEvaluation,
   SubmissionDiagnostic,
   SubmissionReceipt,
+  SubmissionReceiptSummary,
   SubmissionReportHandling,
 } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
@@ -310,6 +311,49 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
         }
       : null,
     diagnostics: input.diagnostics,
+  };
+}
+
+/** v4.1.1: the model-facing summary of a receipt (`SubmissionReceiptSummary`).
+ *  A pure projection: it derives nothing and only omits what the next prompt
+ *  already shows, what echoes the Agent's own report, and what is empty. */
+export function summarizeSubmissionReceipt(
+  receipt: SubmissionReceipt,
+): SubmissionReceiptSummary {
+  const reports = receipt.reports.filter((report) =>
+    report.detail !== undefined ||
+    (report.handling !== "saved" && report.handling !== "not_applied"));
+  const effects = receipt.effects;
+  const changed: NonNullable<SubmissionReceiptSummary["effects"]> = {
+    ...(effects.constraints_declared.length > 0
+      ? { constraints_declared: [...effects.constraints_declared] }
+      : {}),
+    ...(effects.constraints_retracted.length > 0
+      ? { constraints_retracted: [...effects.constraints_retracted] }
+      : {}),
+    ...(effects.constraints_not_retracted.length > 0
+      ? { constraints_not_retracted: [...effects.constraints_not_retracted] }
+      : {}),
+    ...(effects.constraints_not_expanded.length > 0
+      ? { constraints_not_expanded: [...effects.constraints_not_expanded] }
+      : {}),
+    ...(effects.memory ? { memory: structuredClone(effects.memory) } : {}),
+    ...(effects.rollback ? { rollback: structuredClone(effects.rollback) } : {}),
+  };
+  return {
+    round_id: receipt.round_id,
+    attempt: receipt.attempt,
+    disposition: receipt.disposition,
+    ...(receipt.loop_stop_reason
+      ? { loop_stop_reason: receipt.loop_stop_reason }
+      : {}),
+    ...(receipt.recovery_checkpoint
+      ? { recovery_checkpoint: { ...receipt.recovery_checkpoint } }
+      : {}),
+    ...(reports.length > 0
+      ? { reports: reports.map((report) => ({ ...report })) }
+      : {}),
+    ...(Object.keys(changed).length > 0 ? { effects: changed } : {}),
   };
 }
 

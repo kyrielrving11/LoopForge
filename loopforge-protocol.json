@@ -1342,6 +1342,70 @@
       ],
       "description": "v3.9.1: The machine's report of what one submission DID. It is derived\nfrom the transaction + the shared read model; it is never a second ledger."
     },
+    "SubmissionReceiptSummary": {
+      "type": "object",
+      "properties": {
+        "round_id": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "number"
+        },
+        "disposition": {
+          "description": "Not representable in JSON Schema: IndexedAccessType"
+        },
+        "loop_stop_reason": {
+          "$ref": "#/$defs/StopReason"
+        },
+        "recovery_checkpoint": {
+          "$ref": "#/$defs/NonNullable"
+        },
+        "reports": {
+          "description": "Not representable in JSON Schema: IndexedAccessType"
+        },
+        "effects": {
+          "type": "object",
+          "properties": {
+            "constraints_declared": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "constraints_retracted": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "constraints_not_retracted": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "constraints_not_expanded": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "memory": {
+              "$ref": "#/$defs/NonNullable"
+            },
+            "rollback": {
+              "$ref": "#/$defs/NonNullable"
+            }
+          }
+        }
+      },
+      "required": [
+        "round_id",
+        "attempt",
+        "disposition"
+      ],
+      "description": "v4.1.1: the model-facing summary of a `SubmissionReceipt`, returned by\n`loopforge_start` / `loopforge_next` / `loopforge_resume`.\n\nThe model reads it beside the next prompt every round, so it keeps only\nwhat the submission did that the prompt does not already show: the\ndisposition, the reports that were not simply saved, and the derived state\nit changed. Machine evidence and findings are in the next prompt (or a\nterminal `stopDetail`); the Agent's own report is not echoed back. The full\nreceipt stays available through `loopforge_status` (`last_submission`) and\nexplain/replay. Optional keys are present only when they carry something."
+    },
     "WorkerResult": {
       "type": "object",
       "properties": {

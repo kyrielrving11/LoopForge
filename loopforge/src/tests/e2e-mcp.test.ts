@@ -277,17 +277,30 @@ describe("E2E MCP lifecycle", () => {
     assert.equal(String(result.level).toUpperCase(), "L1");
     // v4.1.1: the continue result carries no per-round guidance projection.
     assert.equal("submission_guidance" in result, false);
-    // v3.9.1: the receipt separates saved reports from effects/verification.
+    // v4.1.1: the model-facing receipt summary names the disposition and only
+    // the reports that were not simply saved; machine evidence is in the
+    // prompt and the Agent's own report is not echoed back.
     const receipt = result.submission_receipt as Record<string, unknown> | undefined;
     assert.ok(receipt, "continue returns submission_receipt");
-    assert.equal(receipt.entered_history, true);
-    assert.equal(receipt.record, "committed");
+    assert.equal(receipt.disposition, "accepted");
     const reports = receipt.reports as Array<{ path: string; handling: string }>;
-    assert.ok(reports.some((report) =>
-      report.path === "execution_report.files_changed" && report.handling === "saved"));
+    assert.ok(!reports.some((report) => report.handling === "saved"),
+      "a plainly saved report is the default and is not listed");
     assert.ok(reports.some((report) =>
       report.path === "progress_estimate" && report.handling === "dropped"),
     "the retired field is diagnosed, not silently accepted");
+    for (const echoed of ["evidencePosture", "agentOutcome", "agentSuccessClaim"]) {
+      assert.equal(echoed in result, false, `${echoed} is not repeated per round`);
+    }
+    for (const full of ["verification", "files_reconciliation", "record", "prompt"]) {
+      assert.equal(full in receipt, false, `${full} stays on the full receipt`);
+    }
+    // The full receipt remains one call away.
+    const status = await client.tool("loopforge_status", { sessionId });
+    const full = status.last_submission as Record<string, unknown> | undefined;
+    assert.equal(full?.record, "committed");
+    assert.ok((full?.reports as Array<{ path: string; handling: string }>).some((report) =>
+      report.path === "execution_report.files_changed" && report.handling === "saved"));
     // enforcementAction is only present on reject/terminate; accept is the default.
     if (result.enforcementAction) {
       assert.notEqual(result.enforcementAction, "reject");
@@ -322,15 +335,14 @@ describe("E2E MCP lifecycle", () => {
     assert.ok(typeof result.prompt === "string" && result.prompt.length > 20);
     assert.equal(result.enforcementAction, "reject");
     assert.ok(typeof result.enforcementReason === "string");
-    // v3.9.1: a rejected attempt never reports an applied effect.
+    // A rejected attempt applies nothing: the disposition says so, and no
+    // effect is reported.
     const receipt = result.submission_receipt as Record<string, unknown> | undefined;
     assert.ok(receipt, "reject returns submission_receipt");
-    assert.equal(receipt.entered_history, false);
-    assert.equal(receipt.record, "none");
-    const reports = receipt.reports as Array<{ handling: string }>;
-    assert.ok(reports.length > 0);
-    assert.ok(reports.every((report) => report.handling === "not_applied"),
-      "a rejected attempt is never shown as applied");
+    assert.equal(receipt.disposition, "rejected");
+    assert.equal(receipt.effects, undefined, "a rejected attempt changes nothing");
+    assert.equal(receipt.reports, undefined,
+      "not_applied is the rejected default and is not listed");
     // Rejection keeps the logical round but rebinds the attempt.
     assert.equal(
       (result.submissionHandle as { roundId?: string } | undefined)?.roundId,
@@ -492,5 +504,80 @@ describe("E2E MCP lifecycle", () => {
     assert.ok(Array.isArray(sessions), "sessions must be an array");
     const found = sessions.find((s) => s.loopId === loopId || s.sessionId === sessionId);
     assert.ok(found, "completed loop must appear in list");
+  });
+});
+
+// ── v4.1.1: per-round context on the wire ─────────────────────────────────────
+
+describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
+  let client: McpClient;
+  let storeDir: string;
+
+  before(() => {
+    storeDir = join(tmpdir(), `loopforge-budget-${randomUUID()}`);
+    writeMachineBackedPolicy(storeDir, { commands: [] });
+    client = new McpClient(storeDir);
+  });
+
+  after(() => {
+    client.close();
+    try { rmSync(storeDir, { recursive: true }); } catch { /* best effort */ }
+  });
+
+  /** Everything the model reads from one tool call: every content item. */
+  async function onWire(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<{ chars: number; meta: Record<string, unknown> }> {
+    const result = await client.call("tools/call", { name, arguments: args });
+    const texts = (result.content as Array<{ text?: string }>)
+      .map((item) => item.text ?? "");
+    return {
+      chars: texts.reduce((sum, text) => sum + text.length, 0),
+      meta: JSON.parse(texts[texts.length - 1]!) as Record<string, unknown>,
+    };
+  }
+
+  it("keeps a continuing round and an in-context retry small on the wire", async (t) => {
+    await client.call("initialize", { protocolVersion: "2024-11-05" });
+    const started = await onWire("loopforge_start", {
+      task: "Ship the parser and keep the public API stable",
+      maxRounds: 10,
+      constraints: ["Do not change the public API"],
+    });
+    // A continuing round: the model reads the L1 prompt plus the response.
+    const continuing = await onWire("loopforge_next", {
+      submissionHandle: started.meta.submissionHandle,
+      evaluation: {
+        outcome: "partial",
+        should_continue: true,
+        memory_patch: { upsert: [{ id: "plan", text: "parse, then test, then stop" }] },
+      },
+    });
+    assert.equal(continuing.meta.level, "l1");
+    t.diagnostic(`L1 round on the wire: ${continuing.chars} chars`);
+    // Measured at ~2,190 with a one-entry memory (~6,000 before the 4.1.1
+    // prompt and receipt slimming); the ceiling fails any return of repeated
+    // prose, a full receipt or the evidence posture.
+    assert.ok(continuing.chars <= 2_400,
+      `an L1 round put ${continuing.chars} chars on the wire`);
+    // An in-context retry: the L0 prompt plus the rejection response.
+    const rejected = await onWire("loopforge_next", {
+      submissionHandle: continuing.meta.submissionHandle,
+      evaluation: {
+        outcome: "success",
+        should_continue: false,
+        execution_report: {
+          claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION]),
+        },
+      },
+    });
+    assert.equal(rejected.meta.level, "l0");
+    assert.equal(rejected.meta.enforcementAction, "reject");
+    t.diagnostic(`L0 retry on the wire: ${rejected.chars} chars`);
+    // Measured at ~3,220 (~8,200 before): one rejected-attempt section and a
+    // receipt summary.
+    assert.ok(rejected.chars <= 3_500,
+      `an L0 retry put ${rejected.chars} chars on the wire`);
   });
 });

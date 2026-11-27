@@ -226,7 +226,11 @@ try {
       break;
     }
     const next = extract(await client.call("loopforge_next", { submissionHandle, evaluation }));
-    const receipt = next.submission_receipt;
+    // The per-round response carries the receipt SUMMARY (non-saved reports
+    // only); the field-usage metrics need every report's handling, which the
+    // full receipt on loopforge_status keeps.
+    const status = extract(await client.call("loopforge_status", { loopId }));
+    const receipt = status.last_submission ?? next.submission_receipt;
     const nextPrompt = String(next.prompt ?? "");
     const memoryIds = upsertIds(evaluation);
     trace.push({

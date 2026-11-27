@@ -516,6 +516,35 @@ export interface SubmissionReceipt {
     } | null;
     diagnostics: SubmissionDiagnostic[];
 }
+/** v4.1.1: the model-facing summary of a `SubmissionReceipt`, returned by
+ *  `loopforge_start` / `loopforge_next` / `loopforge_resume`.
+ *
+ *  The model reads it beside the next prompt every round, so it keeps only
+ *  what the submission did that the prompt does not already show: the
+ *  disposition, the reports that were not simply saved, and the derived state
+ *  it changed. Machine evidence and findings are in the next prompt (or a
+ *  terminal `stopDetail`); the Agent's own report is not echoed back. The full
+ *  receipt stays available through `loopforge_status` (`last_submission`) and
+ *  explain/replay. Optional keys are present only when they carry something. */
+export interface SubmissionReceiptSummary {
+    round_id: string;
+    attempt: number;
+    disposition: SubmissionReceipt["disposition"];
+    loop_stop_reason?: StopReason;
+    recovery_checkpoint?: NonNullable<SubmissionReceipt["recovery_checkpoint"]>;
+    /** Submitted paths whose handling is not the disposition's default (saved
+     *  when it applied, not_applied when it did not) or that carry a detail. */
+    reports?: SubmissionReceipt["reports"];
+    /** Non-empty derived-state changes only. */
+    effects?: {
+        constraints_declared?: string[];
+        constraints_retracted?: string[];
+        constraints_not_retracted?: string[];
+        constraints_not_expanded?: string[];
+        memory?: NonNullable<SubmissionReceipt["effects"]["memory"]>;
+        rollback?: NonNullable<SubmissionReceipt["effects"]["rollback"]>;
+    };
+}
 /** A single sub-agent / Worker delegation result (v1.9 — multi-agent).
  *  v3.7.1: `outcome` is the single reported fact. `success` is deleted —
  *  entries without a valid outcome are dropped by the parser, never

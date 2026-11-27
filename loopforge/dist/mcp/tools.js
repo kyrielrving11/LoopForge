@@ -20,6 +20,7 @@ import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { CONTEXT_MODE_DESCRIPTION } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
+import { summarizeSubmissionReceipt } from "../submission-receipt.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // Tool schemas (MCP JSON Schema format)
 // ═══════════════════════════════════════════════════════════════════════════
@@ -575,20 +576,20 @@ const ADVANCE_OUTPUT_SCHEMA = {
             enum: [...PROMPT_CONTEXT_REASONS],
             description: "v4.0.2: why the context boundary was selected.",
         },
-        agentSuccessClaim: { type: ["boolean", "null"] },
-        agentOutcome: {
-            type: ["string", "null"],
-            enum: ["success", "partial", "failed", "blocked", null],
-            description: "v4.0.6: the Agent-declared round outcome.",
-        },
-        agentShouldContinue: {
-            type: ["boolean", "null"],
-            description: "v4.0.4: the Agent's declared should_continue for that same round.",
-        },
         checkpoints: {
             type: ["array", "null"],
-            items: { type: "object", additionalProperties: true },
-            description: "v3.9.7: the held transaction's checkpoint refs (before-image + explicit mid savepoints).",
+            items: {
+                type: "object",
+                properties: {
+                    checkpointId: { type: "string" },
+                    role: { enum: ["before", "mid"] },
+                    round: { type: "number" },
+                },
+                required: ["checkpointId", "role", "round"],
+                additionalProperties: false,
+            },
+            description: "The held round's recovery targets: its before-image and any explicit " +
+                "mid savepoints. Pass a checkpointId as recovery.target_checkpoint_id.",
         },
         beforeCheckpointError: {
             type: ["object", "null"],
@@ -602,21 +603,17 @@ const ADVANCE_OUTPUT_SCHEMA = {
             additionalProperties: true,
             description: "v3.9.7: committed rollback directive facts and the verified restore that produced the redo prompt.",
         },
-        evidencePosture: {
-            type: ["object", "null"],
-            additionalProperties: true,
-            description: "v4.0.3: the ONE evidence posture of the round this result is about " +
-                "(status, machineBackedSuccess, verificationConfigured, workspace, " +
-                "files reconciliation, providers, commands, acceptance snapshot, " +
-                "findings and omitted counts). Accepted rounds carry the persisted " +
-                "posture; a rejection carries its transient copy.",
-        },
         submission_receipt: {
             type: ["object", "null"],
             additionalProperties: true,
-            description: "v3.9.1: what this submission did — saved/not-applied reports, " +
-                "derived-state effects, and machine verification, kept separate. " +
-                "Returned by loopforge_next only.",
+            description: "What this submission did that the next prompt does not show: " +
+                "disposition (accepted / rejected / terminated / recovery / stopped), " +
+                "loop_stop_reason when it stopped the loop, reports for submitted " +
+                "fields not simply saved (dropped, truncated, normalized, saved without " +
+                "effect), and effects for derived state it changed (constraints, Loop " +
+                "Memory, rollback). Keys appear only when they carry something; a saved " +
+                "report is never a verified fact. Machine evidence is in the prompt; " +
+                "loopforge_status returns the full receipt as last_submission.",
         },
         warnings: { type: "array", items: { type: "string" } },
     },
@@ -950,6 +947,26 @@ function capabilityWarningList(existing) {
             ...deriveEvidenceCapability(getPolicy()).warnings,
         ])];
 }
+/** v4.1.1: the model-facing result of a prompt-bearing tool (start / next /
+ *  resume). The model reads it beside the prompt every round, so it carries
+ *  only what the prompt does not: identities, the handle, the context boundary
+ *  in structured form, decision facts and the receipt SUMMARY. The evidence
+ *  posture is in the prompt (or `stopDetail`), the Agent's own report is not
+ *  echoed back, and a checkpoint keeps what a recovery target needs.
+ *  `loopforge_status` returns the full posture and receipt on demand. */
+function advanceOutput(result) {
+    const { evidencePosture: _evidencePosture, agentSuccessClaim: _agentSuccessClaim, agentOutcome: _agentOutcome, agentShouldContinue: _agentShouldContinue, submission_receipt: receipt, checkpoints, warnings, ...rest } = result;
+    return {
+        ...rest,
+        ...(checkpoints
+            ? {
+                checkpoints: checkpoints.map(({ checkpointId, role, round }) => ({ checkpointId, role, round })),
+            }
+            : {}),
+        ...(warnings && warnings.length > 0 ? { warnings: [...warnings] } : {}),
+        ...(receipt ? { submission_receipt: summarizeSubmissionReceipt(receipt) } : {}),
+    };
+}
 /** v3.9.4: the stable envelope for a prompt-projection code defect. */
 function projectionErrorResult(error) {
     if (error instanceof ProjectionCoverageError) {
@@ -1112,10 +1129,10 @@ export const TOOL_HANDLERS = {
         // v3.8: the static capability warning — a loop with no provider or no
         // enabled command can still run; its success claims are recorded as
         // insufficient instead of verified, and the agent is told so up front.
-        const capabilityWarnings = capabilityWarningList(result.warnings);
-        return capabilityWarnings.length > 0
-            ? { ...result, warnings: capabilityWarnings }
-            : { ...result };
+        return advanceOutput({
+            ...result,
+            warnings: capabilityWarningList(result.warnings),
+        });
     },
     async loopforge_next(mgr, input) {
         const output = String(input.output ?? "");
@@ -1185,7 +1202,7 @@ export const TOOL_HANDLERS = {
                 ...(result.submissionHandle ? { submissionHandle: result.submissionHandle } : {}),
             };
         }
-        return { ...result, ...(loopId ? { loopId } : {}) };
+        return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
     },
     async loopforge_checkpoint(mgr, input) {
         const result = await mgr.checkpoint(input.submissionHandle);
@@ -1612,7 +1629,7 @@ export const TOOL_HANDLERS = {
                 loopId,
             };
         }
-        return { ...result, loopId };
+        return advanceOutput({ ...result, loopId });
     },
     async loopforge_gate_check(mgr, input) {
         // v3.7.1: hidden when disabled — direct calls get a stable error.

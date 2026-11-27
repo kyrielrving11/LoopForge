@@ -123,8 +123,9 @@ export const SERVER_INSTRUCTIONS = [
   // `in-context repair`, `clean context after restore`); the host must honor
   // it. A re-delivered held prompt is not a new boundary.
   renderRoundGuidance("server"), " ",
-  "Each submission returns `submission_receipt`, which separates reports that were ",
-  "saved, derived state that actually changed, and machine verification results. ",
+  "Each submission returns `submission_receipt`: its disposition, the reports that ",
+  "were not simply saved, and the derived state it actually changed. Machine ",
+  "evidence is in the next prompt; loopforge_status returns the full receipt. ",
   "A saved report is never a verified fact. ",
   "Claims never verify themselves: only machine observations do. ",
   "Follow reject or recovery prompts and retry loopforge_next with the ",

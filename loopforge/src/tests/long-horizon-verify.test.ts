@@ -233,7 +233,7 @@ describe("Long-Horizon Verification", () => {
       "R3's fresh prompt must carry R2's committed posture",
     );
     assert.ok(p.length > 200, `L2 prompt too small: ${p.length}`);
-    assert.strictEqual(r.agentSuccessClaim, false);
+    assert.equal((r.submission_receipt as { disposition?: string })?.disposition, "accepted");
     submissionHandle = r.submissionHandle;
     LL.push("R3:L2");
   });

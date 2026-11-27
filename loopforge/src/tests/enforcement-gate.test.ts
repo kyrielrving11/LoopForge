@@ -35,7 +35,6 @@ describe("v4.1.1 — enforcement rule checklist", () => {
   it("pins the surviving enforcement rules (the set may only shrink deliberately)", () => {
     assert.deepEqual(ENFORCEMENT_RULE_CHECKS, [
       "success_with_remaining_criteria",
-      "recurring_violation",
       "required_command_failed",
       "verification_entrypoint_modified",
       "progress_stall",
@@ -50,7 +49,6 @@ function se(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
   return makeSelfEvaluation({
     outcome: "partial",
     output_summary: "Task completed.",
-    constraint_violations: [],
     should_continue: true,
     ...overrides,
   });
@@ -71,21 +69,6 @@ function contradictedSuccessWithRemaining(criteria: string[]): VerificationResul
         field: "success",
         check: "success_with_remaining_criteria",
         detail: `Agent claims success but ${criteria.length} criteria remain unmet: ${criteria.join("; ")}`,
-      }),
-    ],
-  });
-}
-
-/** Build a VerificationResult with a "recurring_violation" error flag. */
-function contradictedRecurringViolation(violation: string): VerificationResult {
-  return makeVerificationResult({
-    verdict: "contradicted",
-    flags: [
-      makeVerificationFlag({
-        severity: "error",
-        field: "constraint_violations",
-        check: "recurring_violation",
-        detail: `Constraint violation "${violation}" has appeared in 3 consecutive rounds without resolution`,
       }),
     ],
   });
@@ -207,28 +190,6 @@ describe("enforcement-gate — R1: fake success", () => {
     assert.equal(result.action, "reject");
     assert.ok(result.reason.includes("criteria remain unmet"));
     assert.ok(result.fix_instructions.length > 0);
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// R2: recurring violation
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("enforcement-gate — R2: recurring violation", () => {
-  it("rejects when same violation appears in 3 consecutive rounds", () => {
-    const curr = se({
-      outcome: "failed",
-      constraint_violations: ["missing docs"],
-    });
-    const result = enforceRound(
-      curr,
-      contradictedRecurringViolation("missing docs"),
-      4, [], 0,
-    );
-    assert.equal(result.action, "reject");
-    assert.ok(result.reason.includes("3 consecutive rounds"));
-    assert.ok(!result.fix_instructions.includes("DIFFERENT approach"));
-    assert.ok(result.fix_instructions.includes("does not prescribe a technique"));
   });
 });
 
@@ -503,7 +464,6 @@ describe("enforcement-gate — v2.12 effective success", () => {
     const selfEval = makeSelfEvaluation({
       outcome: "partial",
       output_summary: "partial progress",
-      constraint_violations: [],
       should_continue: true,
     });
     const result = enforceRound(selfEval, makeVerificationResult({ verdict: "trusted" }), 2, [], 0);
@@ -900,10 +860,6 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
     { name: "R1 first strike rejects", flags: [flag("error", "success_with_remaining_criteria")], expected: "reject", check: "success_with_remaining_criteria" },
     { name: "R1 second strike rejects", flags: [flag("error", "success_with_remaining_criteria")], strikes: 1, expected: "reject" },
     { name: "R1 third strike terminates", flags: [flag("error", "success_with_remaining_criteria")], strikes: 2, expected: "terminate" },
-
-    // ── recurring_violation (uniform ladder) ─────────────────────────────────
-    { name: "R2 first strike rejects", flags: [flag("error", "recurring_violation")], expected: "reject" },
-    { name: "R2 third strike terminates", flags: [flag("error", "recurring_violation")], strikes: 2, expected: "terminate" },
 
     // ── evidence contradiction family (uniform ladder) ──────────────────────
     { name: "required command failed rejects", flags: [flag("error", "required_command_failed")], expected: "reject", check: "required_command_failed" },

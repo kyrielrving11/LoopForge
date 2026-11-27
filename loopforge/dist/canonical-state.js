@@ -5,11 +5,9 @@
  */
 import { createHash } from "node:crypto";
 import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, uniqueNormalized, } from "./token-utils.js";
-import { claimedMetCriteria, claimedRemainingCriteria } from "./self-eval.js";
 import { getPolicy } from "./policy.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
-import { isOpenQuestionId } from "./open-question.js";
 import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
@@ -32,28 +30,6 @@ export const CURRENT_USER_INSTRUCTION_AUTHORITY = "Host-provided current user in
     "rewrite the working Objective, Success Criteria or hard constraints. The " +
     "working Objective changes only through a committed `objective_refinement`; " +
     "changing Operator Acceptance requires a new loop.";
-/** v3.7.1: Presentation view of sub-goals shared by prompts and the state
- *  file (one derivation, no second copy). Only ACTIVE items render as rows
- *  — pending/in_progress/blocked — ordered blocked → in_progress → pending
- *  (priority ascending, then most recently changed first) and trimmed to
- *  `cap`. done/canceled never render as items: they stay in the vault, in
- *  replay, and in these counts. */
-export function activeSubGoalView(subGoals, cap) {
-    const rank = (s) => s.status === "blocked" ? 0 : s.status === "in_progress" ? 1 : 2;
-    const active = subGoals
-        .filter((s) => s.status !== "done" && s.status !== "canceled")
-        .sort((a, b) => rank(a) - rank(b) ||
-        a.priority - b.priority ||
-        b.status_changed_at_round - a.status_changed_at_round ||
-        (a.id < b.id ? -1 : 1));
-    return {
-        active: active.slice(0, cap),
-        activeTotal: active.length,
-        done: subGoals.filter((s) => s.status === "done").length,
-        canceled: subGoals.filter((s) => s.status === "canceled").length,
-        total: subGoals.length,
-    };
-}
 export function partitionActiveConstraints(state) {
     const criteriaKeys = new Set(state.successCriteria.map((text) => normalizeText(text)));
     const hardKeys = new Set(state.hardConstraints.map((text) => normalizeText(text)));
@@ -126,34 +102,6 @@ export function formatCriterionRows(statuses, successCriteria) {
             "⬜ Agent-reported remaining · ❔ unknown/unbound");
     }
     return { lines, ids };
-}
-/** v3.9.4: the ONE active-sub-goal formatter shared by the prompt and the
- *  state file. Rows past `cap` lose their descriptions but NEVER their ids:
- *  the overflow line lists every remaining `sg-*`. */
-export function formatActiveSubGoals(subGoals, round, cap = getPolicy().evolution.max_active_subgoals) {
-    const view = activeSubGoalView([...subGoals], Number.POSITIVE_INFINITY);
-    const visible = view.active;
-    const shown = visible.slice(0, Math.max(0, cap));
-    const hidden = visible.slice(shown.length);
-    const lines = [];
-    for (const sg of shown) {
-        const statusIcon = sg.status === "in_progress" ? "🔄" :
-            sg.status === "blocked" ? "🚫" : "⏳";
-        const stale = sg.status === "pending" &&
-            round - sg.declared_at_round >= 10 ? " ⚠️ stale" : "";
-        const detail = sg.status === "in_progress"
-            ? ` (since R${sg.status_changed_at_round})`
-            : sg.status === "pending"
-                ? ` (since R${sg.declared_at_round})`
-                : ` (blocked R${sg.status_changed_at_round})`;
-        lines.push(`- ${statusIcon} [\`${sg.id}\`] ${sg.description}${detail}${stale}`);
-    }
-    if (hidden.length > 0) {
-        lines.push(`- also active (ids only): ${hidden.map((sg) => `\`${sg.id}\``).join(", ")}`);
-    }
-    lines.push(`> ${view.total} total · ${view.activeTotal} active · ` +
-        `${view.done} done · ${view.canceled} canceled`);
-    return { lines, ids: visible.map((sg) => sg.id) };
 }
 // unique() imported from token-utils.ts
 /** Deterministic JSON serialization used by state and prompt hashes. */
@@ -274,21 +222,8 @@ const STATE_SECTION_TIER = {
     "Success Criteria": "Current",
     "Hard Constraints": "Current",
     "Active Constraints": "Current",
-    // v4.0.3: Agent-reported blockers and remaining claims are one report
-    // surface; compile warnings are a separate machine/compile surface.
-    "Agent-Reported Blockers": "Current",
-    "Agent-Reported Remaining Criteria": "Current",
-    "Agent-Reported Resolutions": "Recent",
-    "Sub-Goal Dashboard": "Current",
-    // v3.8.1: the one-line phase position (the only fact the deleted Roadmap
-    // section carried that no other section renders). It is orientation for the
-    // NEXT round, so it belongs with the working-memory tier — and it must be
-    // listed here at all: an unlisted title is not a heading, so `## Phase` was
-    // absorbed into whatever section happened to precede it (its body even kept
-    // a raw `## ` line) and inherited that section's tier.
     // Recent — this round's boundary facts (and, in a recovery window, the
     // derived Recovery Brief injected at the top of this tier).
-    "Progress Dashboard": "Recent",
     Verification: "Recent",
     // v4.0.3: the retry/governance facts and machine evidence live next to the
     // round boundary they describe.
@@ -398,52 +333,6 @@ function flatStateSections(state) {
     // v4.1.1: the state file is a derived reference, not the memory channel.
     // It carries the Loop Memory SUMMARY only; the body belongs to the prompt.
     lines.push("## Loop Memory", "", formatLoopMemorySummary(state.loopMemory), "");
-    const reported = state.reportedProgress;
-    const posture = state.previousEvidencePosture;
-    if (reported.criteriaMet.length > 0 ||
-        reported.criteriaRemaining.length > 0 ||
-        reported.filesChanged.length > 0 ||
-        state.machineStatus !== undefined ||
-        posture !== undefined) {
-        const total = reported.criteriaMet.length + reported.criteriaRemaining.length;
-        lines.push("## Progress Dashboard", "");
-        if (total > 0) {
-            lines.push(`**Agent-reported criteria**: ${reported.criteriaMet.length}/${total}`);
-        }
-        if (state.criterionStatuses.length > 0) {
-            const bound = state.criterionStatuses.filter((criterion) => criterion.verify_with.length > 0);
-            const verifiedCount = bound.filter((criterion) => criterion.machine?.status === "verified").length;
-            lines.push(`**Machine-verified bound criteria**: ${verifiedCount}/${bound.length}` +
-                ` (${state.criterionStatuses.length} criteria total)`);
-        }
-        if (reported.filesChanged.length > 0) {
-            lines.push("", "**Agent-reported files**:");
-            for (const file of reported.filesChanged)
-                lines.push(`- ${file}`);
-        }
-        if (posture) {
-            const observed = posture.workspace.status === "observed"
-                ? `${posture.workspace.changedPathCount}`
-                : posture.workspace.status === "unknown" ? "unknown" : "not applicable";
-            lines.push(`**Observed changes (last committed round)**: ${observed}`);
-            lines.push(`**Files reconciliation**: ${posture.files?.reconciliation ?? "not_applicable"}`);
-        }
-        // v3.3: machine side of the comparison — git motion over committed rounds
-        // (v3.6: the object always carries definite values — no "unavailable" arm).
-        if (state.machineStatus) {
-            const ms = state.machineStatus;
-            const providers = ms.providers.length > 0
-                ? ` (providers: ${ms.providers.join(", ")})`
-                : "";
-            const progress = ms.machineProgress === "changed"
-                ? `changes observed in ${ms.changedRounds}/${ms.windowRounds} recent committed rounds${providers}`
-                : ms.machineProgress === "unknown"
-                    ? `not observable in the last ${ms.windowRounds} committed rounds${providers}`
-                    : `no machine-observed progress in the last ${ms.windowRounds} committed rounds${providers}`;
-            lines.push(`**Machine progress**: ${progress}`);
-        }
-        lines.push("");
-    }
     // v3.2: Goal → criteria → evidence vertical view. IDs are always rendered.
     if (state.criterionStatuses.length > 0) {
         lines.push("## Goal → Criteria", "");
@@ -466,20 +355,6 @@ function flatStateSections(state) {
         }
         lines.push("");
     }
-    if (reported.agentReportedRemaining.length > 0) {
-        addListWithIds(lines, "Agent-Reported Remaining Criteria", reported.agentReportedRemaining, "cr");
-    }
-    addList(lines, "Agent-Reported Blockers", state.reportedIssues);
-    if (state.resolvedOpenQuestionIds && state.resolvedOpenQuestionIds.length > 0) {
-        const shown = state.resolvedOpenQuestionIds.slice(0, 6);
-        lines.push("## Agent-Reported Resolutions", "", `- ${state.resolvedOpenQuestionIds.length} open question(s) resolved in the ` +
-            "last committed round (Agent report):", ...shown.map((id) => `  - \`${id}\``));
-        if (state.resolvedOpenQuestionIds.length > shown.length) {
-            lines.push(`  - ... and ${state.resolvedOpenQuestionIds.length - shown.length} more ` +
-                "(replay/explain shows every id)");
-        }
-        lines.push("");
-    }
     const recurring = recurringOnly(state.recurringFlags);
     // v3.8.1: ONE recurring-facts section. "Recurring Issues" (the last 5
     // rounds' raw violations, no threshold) and "Lessons Learned" (the whole
@@ -489,14 +364,10 @@ function flatStateSections(state) {
     if (recurring.length > 0) {
         lines.push("## Recurring Flags", "");
         for (const flag of recurring.slice(0, RECURRING_RENDER_CAP)) {
-            const icon = flag.kind === "constraint_violation"
-                ? "🚫"
-                : flag.kind === "verification_error" ? "⚠️" : "ℹ️";
+            const icon = flag.kind === "verification_error" ? "⚠️" : "ℹ️";
             const subject = flag.ref ? `${flag.subject} [${flag.ref}]` : flag.subject;
-            const source = flag.kind === "constraint_violation"
-                ? "Agent-reported violation"
-                : "machine finding";
-            lines.push(`- ${icon} ${subject} — ${flag.count}× (R${flag.rounds.join(", R")}) — ${source}`);
+            lines.push(`- ${icon} ${subject} — ${flag.count}× (R${flag.rounds.join(", R")}) — ` +
+                "machine finding");
         }
         if (recurring.length > RECURRING_RENDER_CAP) {
             lines.push(`- ... and ${recurring.length - RECURRING_RENDER_CAP} more`);
@@ -517,16 +388,6 @@ function flatStateSections(state) {
                 (flag.ref ? ` [ref: \`${flag.ref}\`]` : ""));
         }
         lines.push("");
-    }
-    if (state.subGoals.length > 0) {
-        // v3.9.4: the SAME formatter the prompt uses. Rows past the display cap
-        // keep their ids in an overflow line, so the state file's active id set
-        // can never be narrower than the prompt's.
-        // L8: the heading is emitted whenever sub-goals exist — with every
-        // sub-goal terminal (0 active rows) the counts line must still live
-        // under its own section instead of leaking into the previous one.
-        lines.push("## Sub-Goal Dashboard", "");
-        lines.push(...formatActiveSubGoals(state.subGoals, state.round).lines, "");
     }
     // Split the flat markdown into titled sections for tier grouping. Every
     // builder above emits `## <Title>` headings over their content — but only
@@ -569,34 +430,15 @@ export function createCanonicalLoopState(request, response, stateFilePath,
 /** v3.3: Display-only derived data. Optional 4th param — callers that
  *  predate v3.3 stay on 3-arg calls. */
 derived) {
-    const last = derived?.previousRound?.result ?? null;
     const objective = response.loop_objective;
     const verificationFlags = derived?.previousRound?.verificationFlags ??
         request.verification_flags ?? [];
     // v3.9.5: only committed previous-round reports enter the projection. The
     // compiler no longer has an uncommitted fallback at all.
     const committed = derived?.previousRound?.committed === true;
-    // Keep the report projection behind the same boundary as corrections and
-    // blockers.  The fallback result may still be consumed by compiler
-    // evolution, but an uncommitted/rejected attempt cannot become durable
-    // progress, discovery, or criterion state.
-    const executionReport = committed ? last?.execution_report : undefined;
-    // v4.0.3: blockers are Agent reports; warnings are compiler facts. They
-    // were previously merged into one `blockers` list.
-    const reportedIssues = unique([
-        ...(committed ? (last?.constraint_violations ?? []) : []),
-        ...(committed && last?.blocker ? [last.blocker] : []),
-    ]);
     const warnings = unique(response.warnings);
     const committedPosture = committed ? derived?.previousRound?.view?.evidencePosture ?? null : null;
     const retryPosture = request.retry_evidence_posture ?? null;
-    // v4.0.3: the Agent's resolved-question report is bounded and rendered as a
-    // separate provenance line; it never silently disappears into Working
-    // Memory's active-set filtering.
-    const resolvedOpenQuestionIds = committed
-        ? unique(last?.resolved_open_question_ids ?? [])
-            .filter(isOpenQuestionId)
-        : [];
     // v4.1.1: the Current Task is the host's explicit invocation instruction,
     // otherwise the working objective. Operator bindings never rename it.
     const capability = deriveConfiguredCapability(getPolicy());
@@ -642,25 +484,14 @@ derived) {
         // v4.0.3: conditional presence keeps hashes stable for a first round.
         ...(committedPosture ? { previousEvidencePosture: committedPosture } : {}),
         ...(retryPosture ? { retryEvidencePosture: retryPosture } : {}),
-        reportedIssues,
         warnings,
         verificationFlags,
         // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
         // fact, and every prompt renders it ("0 entries").
         loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
-        subGoals: response.sub_goals ?? [],
         criterionStatuses: response.criterion_statuses ?? [],
         recurringFlags: response.recurring_flags ?? [],
         stateFilePath,
-        reportedProgress: {
-            criteriaMet: unique(claimedMetCriteria(executionReport)),
-            criteriaRemaining: unique(claimedRemainingCriteria(executionReport)),
-            agentReportedRemaining: unique(claimedRemainingCriteria(executionReport)),
-            filesChanged: unique(executionReport?.files_changed ?? []),
-        },
-        ...(resolvedOpenQuestionIds.length > 0
-            ? { resolvedOpenQuestionIds }
-            : {}),
         ...(derived?.context ? { context: derived.context } : {}),
         // v3.3: Conditional presence — empty/absent derived data must not add
         // keys, or every state hash would change for rounds without it.

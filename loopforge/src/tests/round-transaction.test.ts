@@ -57,7 +57,6 @@ function continuingEvaluation(): SelfEvaluation {
   return {
     outcome: "failed",
     output_summary: "partial progress",
-    constraint_violations: [],
     should_continue: true,
     execution_report: {
       files_changed: [],
@@ -73,7 +72,6 @@ function rejectedEvaluation(): SelfEvaluation {
   return {
     outcome: "success",
     output_summary: "claimed completion",
-    constraint_violations: [],
     should_continue: false,
     execution_report: {
       files_changed: ["src/change.ts"],
@@ -90,7 +88,7 @@ describe("schema 6 structural invariants", () => {
       afterEvidence: [],
       evaluation: continuingEvaluation(),
       submittedFields: [
-        "outcome", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "output_summary", "should_continue",
       ],
       result: {
         action: "continue",
@@ -287,11 +285,10 @@ describe("backtrack commit replay", () => {
       evaluation: {
         outcome: "failed",
         output_summary: "stalled",
-        constraint_violations: [],
         should_continue: true,
       },
       submittedFields: [
-        "outcome", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "output_summary", "should_continue",
       ],
       result: {
         action: "recovery",
@@ -327,7 +324,7 @@ describe("backtrack commit replay", () => {
       afterEvidence: [],
       evaluation: continuingEvaluation(),
       submittedFields: [
-        "outcome", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "output_summary", "should_continue",
       ],
       result: {
         action: "recovery",

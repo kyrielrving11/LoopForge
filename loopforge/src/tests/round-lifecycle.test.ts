@@ -106,7 +106,6 @@ function evalFor(opts: {
   return {
     outcome,
     output_summary: "Completed the task successfully.",
-    constraint_violations: [],
     should_continue: shouldContinue,
     execution_report: success
       ? {

@@ -181,7 +181,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R2 L1 — isPalindrome + capitalize, discovers ESM constraint", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Implemented isPalindrome and capitalize. Discovered the package needs type:module for ESM.",
       discovered_constraints: ["the package must declare type:module for ESM resolution"],
       // The fixture's agent reports the files it actually wrote (the client
@@ -206,7 +206,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R3 L2 — agent_requested: prompt carries the declared boundary label", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Wrote tests for isPalindrome and capitalize. isPalindrome passes (3/3), capitalize fails on empty string. Declaring checkpoint.",
       discovered_constraints: ["All functions must handle empty string input gracefully"],
       // v4.1.1: the Agent opts into a clean invocation for the next round.
@@ -242,7 +242,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R4 L1 — fixes tests, discovers return-type constraint", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Fixed capitalize empty-string. All tests pass (6/6). Return types must be consistent.",
       discovered_constraints: ["Function return types must be consistent — always return string"],
       execution_report: { files_changed: ["src/strkit.ts", "src/strkit.test.ts"], claims: criterionClaims(["isPalindrome + capitalize tested"], ["Implement truncate + toCamelCase"])},
@@ -258,7 +258,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R5 L1 — truncate implemented, steady progress", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Implemented truncate with tests (9/9 pass). Unicode edge cases handled.",
       discovered_constraints: ["truncate must handle unicode multi-byte characters"],
       execution_report: { files_changed: ["src/strkit.ts", "src/strkit.test.ts"], claims: criterionClaims(["truncate done"], ["Implement toCamelCase", "Write toCamelCase tests"])},
@@ -272,7 +272,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R6 L1 — toCamelCase done, retracts R3 wrong assumption", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Implemented toCamelCase (13/13 pass). R3 empty-string constraint was wrong — each function handles edges naturally.",
       retracted_constraints: ["All functions must handle empty string input gracefully"],
       wrong_assumptions: ["Assumed empty strings needed per-function special-case handling"],
@@ -287,7 +287,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R7 L1 — objective refined, pipeline subtask emerged", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Integration tests pass (13/13). Refined objective: add validateAndTransform pipeline.",
       emerged_subtasks: ["Implement validateAndTransform pipeline", "Add pipeline integration tests"],
       execution_report: { files_changed: ["src/strkit.ts"], claims: criterionClaims(["Core functions done"], ["Implement pipeline", "Verify no runtime deps", "Final polish"])},
@@ -299,7 +299,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R8 REJECT(L0) — enforcement catches success=true with remaining criteria", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "success", should_continue: false, constraint_violations: [],
+      outcome: "success", should_continue: false,
       output_summary: "Implemented validateAndTransform. Everything works!",
       execution_report: { files_changed: ["src/pipeline.ts"], claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION])},
     }});
@@ -324,7 +324,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R8-retry L1 — retry accepted, normal continuation for round 8", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Reverted false claim. Implemented pipeline with full tests. Verified no runtime deps. 17/17 pass.",
       discovered_constraints: ["validateAndTransform pipeline pattern confirmed correct"],
       execution_report: { files_changed: ["src/strkit.ts", "src/pipeline.ts", "src/pipeline.test.ts"], claims: criterionClaims(["pipeline done", "no runtime deps"], ["Final polish"])},
@@ -348,7 +348,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R9 L1 — machine activity keeps a failed round at normal density", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "failed", should_continue: true, constraint_violations: [],
+      outcome: "failed", should_continue: true,
       output_summary: "Ran linter, added JSDoc, updated README. All 17 tests pass. Ready to ship.",
       execution_report: { files_changed: ["src/strkit.ts", "src/pipeline.ts", "README.md"], claims: criterionClaims(["Final polish"], [])},
     }});
@@ -363,7 +363,7 @@ describe("Long-Horizon Verification", () => {
 
   it("R10 COMPLETE — should_continue=false, loop stops", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
-      outcome: "success", should_continue: false, constraint_violations: [],
+      outcome: "success", should_continue: false,
       output_summary: "All functions implemented, tested (17/17), documented. No runtime deps. ESM confirmed. Task complete.",
       execution_report: { files_changed: [], claims: criterionClaims(["All functions", "Pipeline", "No runtime deps", "Final polish"])},
     }});

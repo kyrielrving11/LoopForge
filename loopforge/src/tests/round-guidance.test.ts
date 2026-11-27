@@ -277,12 +277,6 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
     assert.ok(skillFile("references/recovery-and-views.md").includes("contextReason"));
   });
 
-  it("calls subtask_boundary a subtask boundary, never a workspace checkpoint", () => {
-    const description = fieldGuideDescription("subtask_boundary");
-    assert.ok(description.includes("subtask boundary"));
-    assert.ok(!description.toLowerCase().includes("checkpoint"));
-  });
-
   it("the references do not define a second context/L0 rule set", () => {
     const reference = skillFile("references/recovery-and-views.md");
     assert.ok(reference.includes("contextMode"));

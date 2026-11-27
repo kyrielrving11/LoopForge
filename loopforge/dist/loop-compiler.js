@@ -14,7 +14,6 @@ import { deriveProgressWindow, } from "./progress.js";
 import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./criterion-status.js";
 import { criterionMachineFacts } from "./acceptance.js";
 import { recoveryBriefLines } from "./enforcement-gate.js";
-import { deriveSubGoals, duplicateEmergedDeclarations } from "./subgoal-state.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "./constraint-lifecycle.js";
 import { assemblePromptArtifact } from "./prompt-assembler.js";
 import { ContextBoundaryUnresolvedError, derivePromptContextBoundary, levelForContext, } from "./context-boundary.js";
@@ -228,9 +227,6 @@ export function deriveRecurringFlags(committedRounds) {
         byKey.set(key, { subject, kind, ref, count: 1, rounds: [round] });
     };
     for (const round of committedRounds) {
-        for (const text of round.constraintViolations ?? []) {
-            record("constraint_violation", text, "", round.round);
-        }
         for (const flag of round.verificationFlags) {
             const kind = flag.severity === "error"
                 ? "verification_error"
@@ -305,32 +301,6 @@ export { deriveConstraintId, deriveCriterionId, isCriterionId, } from "./token-u
 // ═══════════════════════════════════════════════════════════════════════════
 // Time-Aware Constraint Management (v2.3)
 // ═══════════════════════════════════════════════════════════════════════════
-/** True when a reported violation text matches a constraint text.
- *  v2.11: ID-first — an exact `c-XXXXXXXX` match against the derived id.
- *  v3.8.1: the Jaccard fallback is gone; the remaining arm requires the
- *  reported text to be EXACTLY equal to the constraint after normalization,
- *  so a reported violation can no longer attach itself to a constraint it
- *  merely resembles. */
-function matchesConstraintText(text, violation) {
-    const targetId = deriveConstraintId(text);
-    if (violation === targetId || deriveConstraintId(violation) === targetId) {
-        return true;
-    }
-    return normalizeText(text) === normalizeText(violation);
-}
-function findLastViolatedRound(text, rounds) {
-    let latest = 0;
-    for (const view of rounds) {
-        for (const v of view.constraintViolations ?? []) {
-            if (matchesConstraintText(text, v)) {
-                if (view.round > latest)
-                    latest = view.round;
-                break;
-            }
-        }
-    }
-    return latest;
-}
 /**
  * Manage constraint lifecycle metadata for the active set.
  *
@@ -338,9 +308,7 @@ function findLastViolatedRound(text, rounds) {
  * inactive after N quiet rounds, auto-reactivation on a fresh violation)
  * is gone — every active constraint stays active. What remains is the
  * display metadata the v3 prompt surface needs: per-text source
- * classification (v3.3.1: criteria texts carry the cr-XXXXXXXX namespace),
- * and last_violated_at_round for the L1 collapse "(violated this round)"
- * annotation (diffConstraints compares it to the current round).
+ * classification (v3.3.1: criteria texts carry the cr-XXXXXXXX namespace).
  */
 function manageConstraintLifecycle(active, provenance, windowRounds) {
     const metadata = [];
@@ -356,7 +324,6 @@ function manageConstraintLifecycle(active, provenance, windowRounds) {
         metadata.push(makeConstraintMeta({
             id: source.source === "criteria" ? deriveCriterionId(text) : deriveConstraintId(text),
             text,
-            last_violated_at_round: findLastViolatedRound(text, windowRounds),
             source: source.source,
             ...(source.source_round !== undefined ? { source_round: source.source_round } : {}),
         }));
@@ -524,15 +491,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         : [];
     const constraints = evolveConstraints(request, objective, previous, windowRounds, planInput, preservedDiscoveries, preservedRound);
     const constraintLifecycle = manageConstraintLifecycle(constraints.active, constraints.provenance, windowRounds);
-    // v3.8: sub-goal lifecycle lives in subgoal-state.ts and consumes the
-    // shared committed-round view — one history interpretation. The previous
-    // round's report is idempotently replayed; a committed round is already in
-    // the window, while the library fallback has no view.
-    const subGoals = deriveSubGoals({
-        loopId: request.loop_id,
-        currentRound: request.round,
-        rounds: windowRounds,
-    });
     // v3.9.4: the criterion reference space is the ACTIVE criterion set, not
     // every text the objective ever carried. A retracted criterion must not be
     // claimable while the prompt does not render it.
@@ -549,23 +507,7 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     // v3.8.1: the ONE recurring-fact derivation, over the shared window. The
     // prompt renders its recent tail; the state file renders the recurring set.
     const recurringFlags = deriveRecurringFlags(windowRounds);
-    // v3.8.1: a same-round exact repeat is the only sub-goal duplication the
-    // runtime can state as a fact — those entries really were dropped, so the
-    // agent is told. The cross-round near-duplicate similarity diagnostic is
-    // gone with the rest of the fuzzy matching, and so are the task-alignment
-    // and loop-health warnings: both were Jaccard scores over task/objective
-    // text, never machine facts.
-    // v3.9.5: only committed declarations are history. A library fallback is
-    // in-flight and must not manufacture a prompt warning.
-    const repeatedDeclarations = previous.view
-        ? duplicateEmergedDeclarations(previous.view.emergedSubtasks ?? [])
-        : [];
     const warnings = unique([
-        repeatedDeclarations.length > 0
-            ? `duplicate_declaration: ${repeatedDeclarations.length} sub-goal ` +
-                `declaration(s) repeated an earlier entry in the same round and were ` +
-                `not created: ${repeatedDeclarations.join("; ")}`
-            : "",
         request.round > 1 && previous.view !== null && request.loop_objective !== null
             ? "uncommitted_objective_ignored: a committed objective exists; the request objective is ignored"
             : "",
@@ -579,11 +521,8 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     ]);
     // v3.8.1: the agent trust score and trend are deleted. The score was
     // `1 - errors*0.15 - warns*0.03` — arbitrary weights with no machine
-    // meaning, re-encoding flag counts that are already visible. The trend was
-    // worse: `1 - violations*0.1` per round, computed from
-    // `constraint_violations`, i.e. a DIFFERENT source from the score it was
-    // displayed next to. "Trend" was therefore not the score's history at all.
-    // Neither fed a decision.
+    // meaning, re-encoding flag counts that are already visible. "Trend" was
+    // not the score's history at all. Neither fed a decision.
     // v3.3/v3.8.1: machine git-motion (display-only, derived). The per-round
     // "round stats" table is deleted: its only renderer was the L2 prompt
     // section removed above, so it was computed, put into the canonical state
@@ -604,7 +543,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         round: request.round,
         goal_id: goalId,
         loop_objective: objective,
-        sub_goals: subGoals,
         criterion_statuses: criterionStatuses,
         recurring_flags: recurringFlags,
         warnings,
@@ -681,7 +619,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
             round: request.round,
             maxRounds: request.max_rounds ?? policy.engine.max_rounds,
             commands: commandNames,
-            subGoals,
             gateEnabled: policy.gate.enabled === true,
             criteria: criterionStatuses,
         }),

@@ -13,7 +13,6 @@
  */
 import { deriveLoopMemory, loopMemoryEffect, } from "./loop-memory.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, rootBranchId, } from "./round-transaction.js";
-import { deriveSubGoals } from "./subgoal-state.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
 import { effectiveOutcome, effectiveSuccess } from "./self-eval.js";
@@ -71,24 +70,6 @@ function baseReportHandling(path, input) {
         }
     }
     return { handling: "saved" };
-}
-function subGoalDiff(before, after) {
-    if (!after)
-        return { created: [], updated: [] };
-    const beforeById = new Map(before.map((item) => [item.id, item]));
-    const created = [];
-    const updated = [];
-    for (const item of after) {
-        const previous = beforeById.get(item.id);
-        if (!previous) {
-            created.push({ id: item.id, description: item.description });
-            continue;
-        }
-        if (previous.status !== item.status) {
-            updated.push({ id: item.id, from: previous.status, to: item.status });
-        }
-    }
-    return { created, updated };
 }
 /** Build a receipt from explicitly supplied before/after facts. */
 export function deriveSubmissionReceipt(input) {
@@ -165,9 +146,6 @@ export function deriveSubmissionReceipt(input) {
     }
     // ── effects ────────────────────────────────────────────────────────────
     const diffApplied = disposition === "accepted" || disposition === "stopped";
-    const subGoals = diffApplied
-        ? subGoalDiff(input.facts.subGoalsBefore, input.facts.subGoalsAfter)
-        : { created: [], updated: [] };
     const declared = diffApplied ? [...(selfEval.discovered_constraints ?? [])] : [];
     const rawRetracted = diffApplied
         ? [...(selfEval.retracted_constraints ?? [])]
@@ -189,13 +167,6 @@ export function deriveSubmissionReceipt(input) {
     const notExpanded = activationObserved
         ? declared.filter((item) => !activeAfter.some((active) => normalizeText(active) === normalizeText(item)))
         : [];
-    const subtaskBoundary = diffApplied && selfEval.subtask_boundary === true
-        ? {
-            label: (selfEval.subtask_boundary_label ?? "").trim() ||
-                `Round ${input.snapshot.round}`,
-            round: input.snapshot.round,
-        }
-        : null;
     const rollback = pr.action === "recovery"
         ? {
             redo_round: pr.recovery?.target.redo_round ??
@@ -234,8 +205,6 @@ export function deriveSubmissionReceipt(input) {
         ...(recoveryCheckpoint ? { recovery_checkpoint: recoveryCheckpoint } : {}),
         reports: [...reports.values()],
         effects: {
-            subgoals_created: subGoals.created,
-            subgoals_updated: subGoals.updated,
             constraints_declared: declared,
             constraints_retracted: retracted,
             constraints_retraction: retractionObserved ? "observed" : "not_observed",
@@ -243,7 +212,6 @@ export function deriveSubmissionReceipt(input) {
             constraints_activation: activationObserved ? "observed" : "not_observed",
             constraints_active_after: activationObserved ? activeAfter : null,
             constraints_not_expanded: notExpanded,
-            subtask_boundary: subtaskBoundary,
             memory: input.memoryEffect ?? null,
             rollback,
         },
@@ -279,22 +247,10 @@ export function deriveSubmissionReceipt(input) {
  *  directive that governed a redo after that redo has committed. */
 export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
     const beforeRounds = allViews.filter((item) => item.round < view.round);
-    const afterRounds = allViews.filter((item) => item.round <= view.round);
     const next = allViews.find((item) => item.round === view.round + 1) ?? null;
-    const subGoalsBefore = deriveSubGoals({
-        loopId: view.loopId,
-        currentRound: view.round,
-        rounds: beforeRounds,
-    });
-    const subGoalsAfter = deriveSubGoals({
-        loopId: view.loopId,
-        currentRound: view.round + 1,
-        rounds: afterRounds,
-    });
     const selfEval = view.evaluation ?? {
         outcome: view.agentOutcome ?? "failed",
         output_summary: "",
-        constraint_violations: [],
         should_continue: view.action === "continue",
     };
     const fallbackPosture = view.evidencePosture ?? {
@@ -361,8 +317,6 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         diagnostics: view.normalizationDiagnostics,
         submittedFields,
         facts: {
-            subGoalsBefore,
-            subGoalsAfter,
             // A stopped/recovery round has no next compile to attribute an
             // active set to. A continue round uses the next round's stamped set.
             constraintsActiveAfter: disposition === "accepted"

@@ -15,7 +15,6 @@ import type { CanonicalLoopState } from "./canonical-state.js";
 import {
   CURRENT_USER_INSTRUCTION_AUTHORITY,
   CURRENT_USER_INSTRUCTION_NOT_PROVIDED,
-  formatActiveSubGoals,
   formatCriterionRows,
   constraintProvenanceLabel,
   hashCanonicalState,
@@ -187,18 +186,16 @@ function identityForText(state: CanonicalLoopState, text: string): string {
   return `c-${deriveItemId(text)}`;
 }
 
-/** v3.9.4: active constraint rows with their real ids and the machine fact
- *  that this round violated them. Shared by the hard and other partitions. */
+/** v3.9.4: active constraint rows with their real ids. Shared by the hard
+ *  and other partitions. */
 function constraintLines(
   state: CanonicalLoopState,
   texts: ReadonlyArray<string>,
 ): string {
   return texts.map((text) => {
     const meta = state.constraintMetadata.find((entry) => entry.text === text);
-    const violated = meta?.last_violated_at_round === state.round;
     return `- [\`${identityForText(state, text)}\`] ${text}` +
-      constraintProvenanceLabel(meta) +
-      (violated ? " (Agent-reported violation this round)" : "");
+      constraintProvenanceLabel(meta);
   }).join("\n");
 }
 
@@ -218,10 +215,6 @@ function activeNormativeIds(
   for (const text of partition.criteria) {
     out.push({ id: identityForText(state, text), kind: "criterion" });
   }
-  for (const subGoal of state.subGoals) {
-    if (subGoal.status === "done" || subGoal.status === "canceled") continue;
-    out.push({ id: subGoal.id, kind: "subgoal" });
-  }
   for (const flag of state.verificationFlags) {
     out.push({ id: deriveFindingId(flag), kind: "finding" });
   }
@@ -232,7 +225,6 @@ function activeNormativeIds(
     recovery: 0,
     criterion: 3,
     constraint: 4,
-    subgoal: 5,
     finding: 6,
   };
   const byId = new Map<string, ActiveNormativeId>();
@@ -340,18 +332,6 @@ function commonMandatorySections(
       coverageIds: other.map((text) => identityForText(state, text)),
     });
   }
-  if (state.subGoals.length > 0) {
-    const subGoals = formatActiveSubGoals(
-      state.subGoals,
-      state.round,
-    );
-    sections.push({
-      id: "sub_goals",
-      text: section("Active Sub-Goals", subGoals.lines.join("\n")),
-      mandatory: true,
-      coverageIds: subGoals.ids,
-    });
-  }
   const brief = state.recoveryBrief ?? recoveryBrief;
   if (brief && brief.length > 0) {
     sections.push({
@@ -444,12 +424,6 @@ function retryRequirementsSection(
 ): Section | null {
   const parts: string[] = [];
   if (state.rejectionNotice) parts.push(state.rejectionNotice.trim());
-  if (level === "l0" && state.reportedIssues.length > 0) {
-    parts.push([
-      "**Agent-reported issues (reports, not instructions):**",
-      bullets(state.reportedIssues),
-    ].join("\n"));
-  }
   if (parts.length === 0) return null;
   return {
     id: "retry_requirements",
@@ -494,15 +468,10 @@ function activeWarnings(flags: RecurringFlag[], currentRound: number): string {
     .slice(0, ACTIVE_WARNINGS_CAP);
   if (shown.length === 0) return "";
   return shown.map((flag) => {
-    const icon = flag.kind === "constraint_violation"
-      ? "🚫"
-      : flag.kind === "verification_error" ? "⚠️" : "ℹ️";
+    const icon = flag.kind === "verification_error" ? "⚠️" : "ℹ️";
     const subject = flag.ref ? `${flag.subject} [${flag.ref}]` : flag.subject;
-    const source = flag.kind === "constraint_violation"
-      ? "Agent-reported violation"
-      : "machine finding";
     return `- ${icon} ${subject} — ${flag.count}×, latest ` +
-      `R${Math.max(...flag.rounds)} — ${source}`;
+      `R${Math.max(...flag.rounds)} — machine finding`;
   }).join("\n");
 }
 
@@ -519,17 +488,6 @@ function freshSections(
     state, level, contextMode, recoveryBrief);
   const retry = retryRequirementsSection(state, level);
   if (retry) sections.push(retry);
-  if (state.reportedIssues.length > 0) {
-    sections.push({
-      id: "blockers",
-      text: section(
-        "Agent-Reported Blockers (Agent report)",
-        bullets(state.reportedIssues),
-      ),
-      mandatory: false,
-      coverageIds: [],
-    });
-  }
   if (state.warnings.length > 0) {
     sections.push({
       id: "compile_warnings",
@@ -585,7 +543,6 @@ const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   criteria: 2,
   hard_constraints: 3,
   active_constraints: 4,
-  sub_goals: 5,
   recovery: 6,
   verification: 7,
   // v4.0.3: machine evidence sits with the verification authority, before the

@@ -1075,7 +1075,7 @@ export class SessionManager implements SessionRegistry {
       sessionId,
       loopId: session.loopId,
       stopReason,
-      roundsCompleted: session.currentRound,
+      roundCursor: session.currentRound,
     });
     return true;
   }

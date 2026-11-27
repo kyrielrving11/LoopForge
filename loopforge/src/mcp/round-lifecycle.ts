@@ -32,7 +32,6 @@ import type {
   SubmissionDiagnostic,
   SubmissionHandle,
   SubmissionReceipt,
-  SubGoal,
   VerificationFlag,
   LoopTerminalEvent,
   LoopTerminalSink,
@@ -46,7 +45,6 @@ import {
   parseRoundTransactionSnapshot,
   rootBranchId,
 } from "../round-transaction.js";
-import { deriveSubGoals } from "../subgoal-state.js";
 import { effectiveOutcome, effectiveSuccess } from "../round-outcome.js";
 import {
   deriveCommittedSubmissionView,
@@ -515,7 +513,6 @@ interface ReceiptBase {
   actualEvidence: MachineObservation[];
   diagnostics: SubmissionDiagnostic[];
   submittedFields: string[];
-  beforeSubGoals: ReadonlyArray<SubGoal>;
   /** The directive that made this submission a redo checkpoint. Captured
    *  BEFORE the commit: once the child round commits it is no longer pending. */
   recoveryDirective: RecoveryDirective | null;
@@ -727,21 +724,14 @@ export class RoundLifecycle {
     session: McpSession,
     loaded?: CommittedHistory,
   ): {
-    subGoals: SubGoal[];
     recoveryDirective: RecoveryDirective | null;
   } {
     const history = loaded ?? loadCommittedHistory(this.store, session.loopId);
-    const rounds = historyWindow(history, session.currentRound);
     const pending = history.pendingDirective?.recovery?.target.redo_round ===
         session.currentRound
       ? history.pendingDirective
       : null;
     return {
-      subGoals: deriveSubGoals({
-        loopId: session.loopId,
-        currentRound: session.currentRound,
-        rounds,
-      }),
       // Captured before the transaction commits. A redo commit consumes the
       // pending directive, so reading it afterwards would lose the fact.
       recoveryDirective: pending?.recovery ?? null,
@@ -755,7 +745,6 @@ export class RoundLifecycle {
     opts: {
       disposition: SubmissionReceipt["disposition"];
       nextArtifact?: PromptArtifact | null;
-      afterSubGoals?: ReadonlyArray<SubGoal> | null;
       constraintsActiveAfter?: string[] | null;
       constraintsRetiredAfter?: string[] | null;
       /** v4.0.3: the verified-restore fact that produced a redo prompt. */
@@ -768,23 +757,10 @@ export class RoundLifecycle {
       loadCommittedHistory(this.store, base.snapshot.loopId);
     const committed =
       opts.disposition === "accepted" || opts.disposition === "stopped";
-    const rounds = historyWindow(
-      history,
-      committed ? base.snapshot.round + 1 : base.snapshot.round,
-    );
     const roundDeltas = deriveRoundObservationDelta(
       base.snapshot.beforeEvidence,
       base.actualEvidence,
     );
-    const afterSubGoals = opts.afterSubGoals !== undefined
-      ? opts.afterSubGoals
-      : committed
-        ? deriveSubGoals({
-            loopId: base.snapshot.loopId,
-            currentRound: base.snapshot.round + 1,
-            rounds,
-          })
-        : base.beforeSubGoals;
     // The pre-commit capture is authoritative. The committed-directive
     // fallback covers a replayed transaction whose pending directive was
     // consumed by a commit this process never observed.
@@ -818,8 +794,6 @@ export class RoundLifecycle {
         ? { recoveryRestoreVerified: opts.restoreVerified }
         : {}),
       facts: {
-        subGoalsBefore: base.beforeSubGoals,
-        subGoalsAfter: afterSubGoals,
         constraintsActiveAfter: opts.constraintsActiveAfter ?? null,
         constraintsRetiredAfter: opts.constraintsRetiredAfter ?? null,
       },
@@ -1470,14 +1444,12 @@ export class RoundLifecycle {
       selfEval: {
         outcome: "failed",
         output_summary: "",
-        constraint_violations: [],
         should_continue: true,
       },
       pr,
       actualEvidence: [],
       diagnostics: [],
       submittedFields: [],
-      beforeSubGoals: beforeFacts.subGoals,
       recoveryDirective: directive,
       replayed: true,
     }, inputs, operation, context);
@@ -2284,7 +2256,6 @@ export class RoundLifecycle {
       submission_receipt: this.buildReceipt(receiptBase, {
         disposition: "rejected",
         nextArtifact: retryArtifact,
-        afterSubGoals: null,
         constraintsActiveAfter: null,
       }, context),
     };
@@ -2679,7 +2650,6 @@ export class RoundLifecycle {
       submission_receipt: this.buildReceipt(receiptBase, {
         disposition: "recovery",
         nextArtifact,
-        afterSubGoals: null,
         constraintsActiveAfter: null,
         // The SAME verified-restore fact the top-level recovery reports.
         restoreVerified: true,
@@ -2876,7 +2846,6 @@ export class RoundLifecycle {
       submission_receipt: this.buildReceipt(receiptBase, {
         disposition: "terminated",
         nextArtifact: null,
-        afterSubGoals: null,
         constraintsActiveAfter: null,
       }, context),
     };
@@ -3081,7 +3050,6 @@ export class RoundLifecycle {
       submission_receipt: this.buildReceipt(receiptBase, {
         disposition: "accepted",
         nextArtifact,
-        afterSubGoals: compiled?.sub_goals ?? null,
         constraintsActiveAfter: compiled?.constraints_active ?? null,
         constraintsRetiredAfter: compiled?.constraints_retired ?? null,
       }, context),
@@ -3271,14 +3239,12 @@ export class RoundLifecycle {
           details: {
             detail:
               "A structured evaluation object is required. Resubmit the same " +
-              "submissionHandle with outcome, output_summary, " +
-              "constraint_violations, and should_continue.",
+              "submissionHandle with outcome and should_continue.",
           },
         },
         stopDetail:
           "A structured evaluation object is required. Resubmit the same " +
-          "submissionHandle with outcome, output_summary, " +
-          "constraint_violations, and should_continue.",
+          "submissionHandle with outcome and should_continue.",
       };
     }
     const selfEval = extracted;
@@ -3350,7 +3316,7 @@ export class RoundLifecycle {
       submittedFields: tx.replayed
         ? (receiptSnapshot.submittedFields ?? [])
         : (receiptSnapshot.submittedFields ?? submittedFields ?? []),
-      beforeSubGoals: beforeFacts.subGoals,
+
       recoveryDirective: beforeFacts.recoveryDirective,
       replayed: tx.replayed,
     };
@@ -3832,8 +3798,6 @@ export class RoundLifecycle {
         lastView?.evidencePosture?.machineBackedSuccess ?? null,
       evidencePosture: lastView?.evidencePosture ?? null,
       stopReason: stopReason as LoopTerminalEvent["stopReason"],
-      // v4.0.4: keep the historical alias, but state the two facts separately.
-      roundsCompleted: session.currentRound,
       roundCursor: session.currentRound,
       committedRounds: views.length,
       machineBackedSuccessTrajectory,

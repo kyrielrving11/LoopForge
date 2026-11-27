@@ -91,7 +91,7 @@ function committedFeedback(
           },
           evaluation,
           submittedFields: [
-            "outcome", "output_summary", "constraint_violations", "should_continue",
+            "outcome", "output_summary", "should_continue",
           ],
           result: {
             action,
@@ -207,8 +207,8 @@ describe("buildAudit", () => {
 
   it("aggregates rounds with outcomes and checks from committed snapshots", () => {
     const entries = [
-      committedFeedback(1, { outcome: "success", output_summary: "r1", constraint_violations: [], should_continue: true }),
-      committedFeedback(2, { outcome: "failed", output_summary: "r2", constraint_violations: [], should_continue: true }, [
+      committedFeedback(1, { outcome: "success", output_summary: "r1", should_continue: true }),
+      committedFeedback(2, { outcome: "failed", output_summary: "r2", should_continue: true }, [
         { severity: "error", field: "success", check: "required_command_failed", detail: "npm test failed" },
       ]),
     ];
@@ -228,7 +228,6 @@ describe("buildAudit", () => {
       committedFeedback(1, {
         outcome: "blocked",
         output_summary: "blocked",
-        constraint_violations: [],
         should_continue: false,
         blocker: "needs the operator to choose the target database",
         objective_refinement: "Deliver the portal with migration tooling",
@@ -246,7 +245,6 @@ describe("buildAudit", () => {
       committedFeedback(1, {
         outcome: "success",
         output_summary: "r1",
-        constraint_violations: [],
         should_continue: false,
         execution_report: {
           files_changed: ["src/a.ts"],
@@ -277,7 +275,7 @@ describe("buildAudit", () => {
     };
     const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "failed", output_summary: "r1", constraint_violations: [], should_continue: true,
+        outcome: "failed", output_summary: "r1", should_continue: true,
       }, [], "continue", [], ["Ship it"], {
         acceptance: verifiedAcceptance,
         status: "verified",
@@ -306,7 +304,7 @@ describe("buildAudit", () => {
     };
     const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "success", output_summary: "r1", constraint_violations: [], should_continue: false,
+        outcome: "success", output_summary: "r1", should_continue: false,
       }, [], "stop", [], ["Ship it"], {
         acceptance: insufficientAcceptance,
         status: "insufficient",
@@ -331,7 +329,7 @@ describe("buildAudit", () => {
     };
     const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "success", output_summary: "r1", constraint_violations: [], should_continue: false,
+        outcome: "success", output_summary: "r1", should_continue: false,
       }, [], "stop", [], ["Ship it"], {
         acceptance: contradictedAcceptance,
         status: "contradicted",
@@ -346,7 +344,6 @@ describe("buildAudit", () => {
     const claim = (text: string) => ({
       outcome: "failed",
       output_summary: `round ${text}`,
-      constraint_violations: [],
       should_continue: true,
       execution_report: {
         files_changed: ["src/a.ts"],
@@ -397,7 +394,7 @@ describe("buildAudit", () => {
     try {
       const store = new FileLoopStore(dir);
       for (const round of [1, 2, 3]) {
-        store.appendEntry(committedFeedback(round, { outcome: "success", output_summary: `r${round}`, constraint_violations: [], should_continue: true }));
+        store.appendEntry(committedFeedback(round, { outcome: "success", output_summary: `r${round}`, should_continue: true }));
       }
       // Simulate a manual file deletion: round 2's document disappears.
       const hash = createHash("sha256").update("audit-loop").digest("hex");
@@ -413,7 +410,7 @@ describe("buildAudit", () => {
 
   it("is read-only: never mutates the entries array", () => {
     const entries = [
-      committedFeedback(1, { outcome: "success", output_summary: "r1", constraint_violations: [], should_continue: true }),
+      committedFeedback(1, { outcome: "success", output_summary: "r1", should_continue: true }),
       gateOpened("gate-abc", "Deploy to production"),
     ];
     const before = JSON.stringify(entries);
@@ -427,11 +424,11 @@ describe("buildAudit", () => {
     const entries = [
       committedFeedback(
         1,
-        { outcome: "success", output_summary: "clean round", constraint_violations: [], should_continue: true },
+        { outcome: "success", output_summary: "clean round", should_continue: true },
       ),
       committedFeedback(
         2,
-        { outcome: "success", output_summary: "stalled work", constraint_violations: [], should_continue: true },
+        { outcome: "success", output_summary: "stalled work", should_continue: true },
         [{ severity: "error", check: "success_with_remaining_criteria", field: "success", detail: "stalled" }],
       ),
       committedBacktrackRound(2, "audit-loop", 1, { task: "Audit task" }),
@@ -451,7 +448,7 @@ describe("buildAudit", () => {
     // flag on the superseded record could still flip the verdict — an audit
     // verdict of `contradicted` for a record that is not committed history,
     // while explain (which reads only the window) reported the opposite.
-    const clean = { outcome: "failed", output_summary: "clean", constraint_violations: [], should_continue: true };
+    const clean = { outcome: "failed", output_summary: "clean", should_continue: true };
     const entries = [
       committedFeedback(1, clean, [
         { severity: "error", check: "required_command_failed", field: "execution_report", detail: "superseded" },

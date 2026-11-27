@@ -12,27 +12,23 @@ export declare enum AgentStatus {
 }
 /** Structured self-evaluation submitted at the round boundary.
  *  The agent outputs this after completing each round.
- *  Every field is consumed by at least one downstream function.
  *
- *  v1.4 (P0–P2): Three new optional fields enable cognitive evolution.
- *  v1.5 (P4–P5): Execution evidence, progress tracking, and self-correction.
- *
- *  v4.1.1: `execution_report.claims` is the ONE claims channel (`cr-` only);
- *  `memory_patch` is the ONE cognitive channel; `context_request` is the
- *  Agent's opt-in to a fresh next invocation. The Round Contract channel is
- *  deleted — machine acceptance belongs to the Operator's immutable
- *  `criterion_bindings`. The required field set is still exactly four:
- *  `outcome`, `output_summary`, `constraint_violations`, `should_continue`.
+ *  v4.1.1: the required set is exactly two fields — `outcome` and
+ *  `should_continue`. `output_summary` is a genuinely optional report, not a
+ *  checklist item. `execution_report.claims` is the ONE claims channel
+ *  (`cr-` only); `memory_patch` is the ONE cognitive channel;
+ *  `context_request` is the Agent's opt-in to a fresh next invocation. The
+ *  Round Contract channel and the old cognitive forms (`wrong_assumptions`,
+ *  `open_questions`, `subtask_boundary`, `retroactiveClaims`, sub-goals) are
+ *  deleted — Loop Memory carries plans, lessons and reminders.
  *
  *  Optional fields are normalized leniently and never dropped silently: the
  *  normalizer returns stable diagnostics for every correction, and a committed
- *  transaction persists them with the submitted-field manifest.
- *  `subgoal_updates` is the remaining structural exception validated BEFORE
- *  the round advances, because it references the exact derived set the Agent
- *  was shown.
+ *  transaction persists them with the submitted-field manifest. Unknown
+ *  fields (including every deleted field) are dropped with `unknown_field`.
  *
  *  `objective_refinement` evolves the OVERALL starting objective (the working
- *  version of `OperatorAcceptance.task`), not the current round's slice. It is
+ *  version of `OperatorAcceptance.task`), not the current round's task. It is
  *  event-driven and never changes criteria or hard constraints. */
 /** v4.1.1: one Agent-maintained Loop Memory entry. The id is stable and
  *  Agent-owned; relationships use exact id matching, never similarity. */
@@ -64,16 +60,11 @@ export interface SelfEvaluation {
      *  `blocked` requires `should_continue=false` and a non-empty `blocker`;
      *  `partial` and `failed` may continue or stop. */
     outcome: RoundOutcome;
-    /** Specific, actionable summary of what was DONE this round.
-     *  Feeds: committed record, state file, audit/replay/explain, recovery
-     *  facts, and the BOUNDED fresh-prompt Working Memory. It is always an
-     *  Agent report — never machine evidence, never current governance, and
-     *  never an independent history. */
-    output_summary: string;
-    /** Constraints the agent actually violated this round.
-     *  Feeds: deriveRecurringFlags (the constraint_violation kind) and
-     *  computeConstraintRetirement. */
-    constraint_violations: string[];
+    /** Optional, specific summary of what was DONE this round. It is always an
+     *  Agent report — never machine evidence, never current governance and
+     *  never a completion requirement. Omit when there is nothing useful to
+     *  report. */
+    output_summary?: string;
     /** The Agent's logical round-boundary decision: false stops the loop after
      *  this accepted round; true asks the runner to prepare a successor round.
      *  `context_request` may ask for that successor to start clean.
@@ -83,50 +74,14 @@ export interface SelfEvaluation {
      *  known before. Merged into the active constraint set by the compiler.
      *  Omit or leave empty if none discovered. */
     discovered_constraints?: string[];
-    /** Sub-problems that surfaced during execution. This is the ONLY
-     *  sub-goal creation channel; the runtime derives stable sg- ids and tracks
-     *  their lifecycle. Omit or leave empty if none emerged.
-     *  v3.7.1: a text matching the sg-XXXXXXXX ID pattern is rejected —
-     *  creation never accepts an ID reference. */
-    emerged_subtasks?: string[];
-    /** v3.7.1: Explicit status transitions for EXISTING sub-goals. Each
-     *  entry must reference a committed sub-goal ID (sg-XXXXXXXX) and a
-     *  legal target status; unknown IDs, terminal (done/canceled)
-     *  references, and illegal migrations are evaluation_invalid before
-     *  the round advances. in_progress is only reachable through this
-     *  field — the runtime no longer infers it. */
-    subgoal_updates?: SubGoalUpdate[];
     /** P4: Structured claims about what was executed this round.
-     *  Files changed, test results, and criteria met/remaining are checked
-     *  against independent evidence where available. */
+     *  Files changed and criteria met/remaining are checked against independent
+     *  evidence where available. */
     execution_report?: ExecutionReport;
     /** P5: Constraints that the agent now believes are wrong or irrelevant.
      *  Removed from the active constraint set by the compiler.
      *  Omit or leave empty if none. */
     retracted_constraints?: string[];
-    /** Assumptions the agent made in earlier rounds that turned out to be
-     *  wrong. A committed Agent report; it surfaces in bounded Working Memory
-     *  and recovery brief facts, never as a LoopForge conclusion or machine
-     *  evidence. Omit or leave empty if none. */
-    wrong_assumptions?: string[];
-    /** v4.0.2: unresolved questions that still affect later slices. Strictly
-     *  report-only: it feeds Working Memory, replay and explain, never the
-     *  verification gate, success, contract closure or machine evidence.
-     *  At most 3 entries, 300 chars each. It is a question list, not a todo
-     *  list and not a completion checklist. */
-    open_questions?: string[];
-    /** v4.0.2: stable ids of questions resolved in this round. IDs are derived
-     *  from normalized open-question text and are report-only. */
-    resolved_open_question_ids?: string[];
-    /** v4.0.3 (renamed from compression_checkpoint): the Agent declares a
-     *  subtask boundary. When true, the next compile uses an L2 rehydration
-     *  boundary; no milestone or phase narrative is generated. It is not a
-     *  workspace checkpoint. */
-    subtask_boundary?: boolean;
-    /** v4.0.3 (renamed from checkpoint_label): a label stored on the committed
-     *  report. It does not create a later prompt heading and is not a real
-     *  checkpoint reference. */
-    subtask_boundary_label?: string;
     /** Multi-agent: Results of sub-agent / Worker delegations this round.
      *  The main agent reports what it delegated; the report is saved inside the
      *  committed transaction for audit. Omit or leave empty if none occurred. */
@@ -144,13 +99,6 @@ export interface SelfEvaluation {
      *  is declared it is dropped with a diagnostic and never rejects the round.
      *  Also feeds the user/agent gate classification (P2). */
     blocker?: string;
-    /** v2.12: Retroactive claims that a PRIOR round satisfied a criterion.
-     *  The runtime verifies these against the prior round's git evidence.
-     *  Max 20 entries. */
-    retroactiveClaims?: {
-        round: number;
-        claim: string;
-    }[];
     /** v2.12: Declared reason for claiming success with no machine-verifiable
      *  evidence (e.g. "no code changes required — documentation-only round").
      *  Downgrades the success_without_verified_evidence check from error to
@@ -303,8 +251,8 @@ export interface WorkspaceCheckpointManifest {
 }
 /** v3.9.7: The Agent's request to abandon the current branch and restore a
  *  checkpoint it selected. This is an ACTION, not an evaluation: it never
- *  carries success/output_summary/constraint_violations/should_continue and
- *  never fabricates a SelfEvaluation. The checkpoint must be visible in the
+ *  carries outcome/output_summary/should_continue and never fabricates a
+ *  SelfEvaluation. The checkpoint must be visible in the
  *  current held transaction or a committed evaluation transaction on the
  *  current branch. LoopForge records the directive, executes and verifies the
  *  restore, and only then issues the redo prompt. The reason is the Agent's
@@ -510,15 +458,6 @@ export interface SubmissionReceipt {
         detail?: string;
     }>;
     effects: {
-        subgoals_created: Array<{
-            id: string;
-            description: string;
-        }>;
-        subgoals_updated: Array<{
-            id: string;
-            from: string;
-            to: string;
-        }>;
         constraints_declared: string[];
         /** Effective retractions only, from the next compile's retired set. */
         constraints_retracted: string[];
@@ -532,10 +471,6 @@ export interface SubmissionReceipt {
         constraints_activation: "observed" | "not_observed";
         constraints_active_after: string[] | null;
         constraints_not_expanded: string[];
-        subtask_boundary: {
-            label: string;
-            round: number;
-        } | null;
         /** v4.1.1: what this submission's `memory_patch` actually changed, or
          *  null when no patch was submitted or the submission did not commit. */
         memory: {
@@ -653,11 +588,12 @@ export interface CriterionStatus {
  *  this list — the state file renders the genuinely recurring set, the prompt
  *  renders the recent tail. */
 export interface RecurringFlag {
-    /** Constraint text (for a violation) or the verification check id. */
+    /** The verification check id (v4.1.1 removed the constraint_violation kind
+     *  with `constraint_violations`). */
     subject: string;
-    kind: "constraint_violation" | "verification_error" | "verification_warning";
-    /** `VerificationFlag.ref` — the command id, `sg-`/`cr-` id or path the flag
-     *  was about. Empty when the check recorded no subject. */
+    kind: "verification_error" | "verification_warning";
+    /** `VerificationFlag.ref` — the command id, `cr-` id or path the flag was
+     *  about. Empty when the check recorded no subject. */
     ref: string;
     /** Occurrences across the whole committed history. */
     count: number;
@@ -668,44 +604,6 @@ export declare function makeLoopObjective(overrides?: Partial<LoopObjective>): L
 /** The operator acceptance carried by a committed transaction is the same
  *  immutable surface the compiler used to derive the objective. */
 export declare function operatorAcceptanceFromObjective(objective: LoopObjective): OperatorAcceptance;
-/** v3.7.1: One explicit sub-goal status transition. The closed migration
- *  matrix (loop-compiler.ts, single source) governs legality:
- *  in_progress from pending|blocked; done from pending|in_progress|blocked;
- *  blocked|canceled from pending|in_progress; blocked → canceled. done and
- *  canceled are terminal — re-opening requires a NEW emerged_subtasks item. */
-export interface SubGoalUpdate {
-    /** The sub-goal to transition (sg-XXXXXXXX). Unknown IDs are invalid. */
-    id: string;
-    status: "in_progress" | "done" | "blocked" | "canceled";
-    /** Optional free-text note (≤ 300 chars). Lenient — never validated. */
-    note?: string;
-}
-/** v2.2: A structured sub-goal tracked by the compiler across rounds.
- *  Declared by the agent via emerged_subtasks (creation) and
- *  subgoal_updates (explicit transitions); statuses are compiler-derived
- *  from committed round facts. Never creates sub-loops — the agent still
- *  owns execution; the compiler only tracks state. */
-export interface SubGoal {
-    /** Stable identifier derived from description hash (sg-XXXXXXXX). */
-    id: string;
-    /** Agent-declared description. Exact repeats within one declaration round
-     *  keep only the first entry (v3.8.1 — no similarity dedup). */
-    description: string;
-    /** Compiler-derived status. */
-    status: "pending" | "in_progress" | "done" | "blocked" | "canceled";
-    /** Round when the agent first declared this sub-goal. */
-    declared_at_round: number;
-    /** Round of the last status change. */
-    status_changed_at_round: number;
-    /** Round when completed (only for done status). */
-    completed_at_round?: number;
-    /** Priority hint: 0 = highest. Derived from declaration order. */
-    priority: number;
-    /** v3.8: The agent's note from the transition that set the current status.
-     *  Lenient — it never affects validation, only what the agent reads back. */
-    status_note?: string;
-}
-export declare function makeSubGoal(overrides?: Partial<SubGoal>): SubGoal;
 /** v2.3: Per-constraint lifecycle metadata for the active constraint set.
  *  Reconstructed each round from vault entries — no new persistence.
  *  v3.7: the time-aware decay arm (status inactive / discovered_at_round)
@@ -718,9 +616,6 @@ export interface ConstraintMeta {
     id: string;
     /** Normalized constraint text (the key). */
     text: string;
-    /** Which round this constraint was last violated by the agent.
-     *  0 if never violated. */
-    last_violated_at_round: number;
     /** Origin — criteria texts carry the cr-XXXXXXXX namespace (v3.3.1).
      *  `discovered`/`preserved` are Agent declarations, never machine facts;
      *  `unrecorded` means committed facts cannot establish an origin. */
@@ -739,39 +634,18 @@ export interface LoopRoundResult {
     /** v4.0.6: the Agent-declared outcome. Always present on an evaluation;
      *  rollback directives use `RoundProcessResult.agentOutcome = null`. */
     agentOutcome: RoundOutcome;
-    output_summary: string;
-    constraint_violations: string[];
+    output_summary?: string;
     /** P0: Constraints discovered during this round. */
     discovered_constraints?: string[];
-    /** P2: Sub-problems that emerged during this round. */
-    emerged_subtasks?: string[];
-    /** v3.7.1: Explicit sub-goal transitions declared this round.
-     *  Set from SelfEvaluation.subgoal_updates during buildLoopRequest. */
-    subgoal_updates?: SubGoalUpdate[];
     /** P4: Execution evidence from this round. */
     execution_report?: ExecutionReport;
     /** P5: Constraints retracted this round. */
     retracted_constraints?: string[];
-    /** P5: Wrong assumptions identified this round. */
-    wrong_assumptions?: string[];
-    /** v4.0.2: unresolved questions reported this round (report-only). */
-    open_questions?: string[];
-    /** v4.0.2: stable ids of questions resolved this round (report-only). */
-    resolved_open_question_ids?: string[];
     /** Multi-agent: Delegation results from this round.
      *  Set from SelfEvaluation.worker_results during buildLoopRequest. */
     worker_results?: WorkerResult[];
-    /** v4.0.3: Agent declared a subtask boundary in this round. */
-    subtask_boundary?: boolean;
-    /** v4.0.3: Human-readable label for the subtask boundary. */
-    subtask_boundary_label?: string;
     /** v2.12: Flat blocker description (outcome==="blocked" only). */
     blocker?: string;
-    /** v2.12: Retroactive claims against prior rounds. */
-    retroactiveClaims?: {
-        round: number;
-        claim: string;
-    }[];
     /** v2.12: Declared reason for success without machine evidence.
      *  Carried forward from SelfEvaluation. */
     no_change_reason?: string;
@@ -849,7 +723,7 @@ export declare function makeLoopCompileRequest(overrides?: Partial<LoopCompileRe
 export interface PromptCoverage {
     active: Array<{
         id: string;
-        kind: "constraint" | "criterion" | "subgoal" | "finding" | "recovery";
+        kind: "constraint" | "criterion" | "finding" | "recovery";
     }>;
     rendered: string[];
     omitted: Array<{
@@ -1017,9 +891,6 @@ export interface LoopCompileResponse {
     round: number;
     goal_id: string;
     loop_objective: LoopObjective | null;
-    /** v2.2: Structured sub-goals tracked across rounds. Compiler-managed
-     *  lifecycle with derived status. Rendered as Sub-Goal Dashboard. */
-    sub_goals?: SubGoal[];
     /** v2.3: Per-constraint lifecycle metadata for state file rendering. */
     constraint_metadata?: ConstraintMeta[];
     /** v2.5: Current round's agent trust score [0, 1]. Derived from verification
@@ -1103,10 +974,6 @@ export interface LoopTerminalEvent {
     /** v4.0.3: the last committed round's evidence posture. */
     evidencePosture: EvidencePosture | null;
     stopReason: StopReason;
-    /** @deprecated v4.0.4: the historical name for `roundCursor`. It is NOT a
-     *  committed-round count. Kept for wire compatibility; new consumers should
-     *  read `roundCursor` / `committedRounds`. */
-    roundsCompleted: number;
     /** v4.0.4: the session's current round cursor (the round it is on or just
      *  finished). It is not a count of committed rounds. */
     roundCursor: number;
@@ -1199,7 +1066,7 @@ export interface VerificationFlag {
     /** Human-readable description of the inconsistency found. */
     detail: string;
     /** v3.8.1: the id this flag is ABOUT — a configured command id, an
-     *  `sg-` / `cr-` id, or a workspace path. Optional: only checks with
+     *  `cr-` id, or a workspace path. Optional: only checks with
      *  a concrete subject set it. Recurring-warning grouping keys on
      *  `(check, ref)` so it reports WHICH item keeps failing rather than
      *  re-parsing `detail` prose. */

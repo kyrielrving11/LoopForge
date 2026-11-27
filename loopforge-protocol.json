@@ -80,12 +80,6 @@
         "output_summary": {
           "type": "string"
         },
-        "constraint_violations": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "should_continue": {
           "type": "boolean"
         },
@@ -93,18 +87,6 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
-        },
-        "emerged_subtasks": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "subgoal_updates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SubGoalUpdate"
           }
         },
         "execution_report": {
@@ -115,30 +97,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "wrong_assumptions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "open_questions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "resolved_open_question_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "subtask_boundary": {
-          "type": "boolean"
-        },
-        "subtask_boundary_label": {
-          "type": "string"
         },
         "worker_results": {
           "type": "array",
@@ -151,24 +109,6 @@
         },
         "blocker": {
           "type": "string"
-        },
-        "retroactiveClaims": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "round": {
-                "type": "number"
-              },
-              "claim": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "round",
-              "claim"
-            ]
-          }
         },
         "no_change_reason": {
           "type": "string"
@@ -191,8 +131,6 @@
       },
       "required": [
         "outcome",
-        "output_summary",
-        "constraint_violations",
         "should_continue"
       ]
     },
@@ -449,7 +387,7 @@
         "target_checkpoint_id",
         "reason"
       ],
-      "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries success/output_summary/constraint_violations/should_continue and\nnever fabricates a SelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
+      "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries outcome/output_summary/should_continue and never fabricates a\nSelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
     },
     "CriterionVerificationBinding": {
       "type": "object",
@@ -1170,46 +1108,6 @@
         "effects": {
           "type": "object",
           "properties": {
-            "subgoals_created": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "description": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "description"
-                ]
-              }
-            },
-            "subgoals_updated": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "from": {
-                    "type": "string"
-                  },
-                  "to": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "from",
-                  "to"
-                ]
-              }
-            },
             "constraints_declared": {
               "type": "array",
               "items": {
@@ -1278,28 +1176,6 @@
               "items": {
                 "type": "string"
               }
-            },
-            "subtask_boundary": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "label": {
-                      "type": "string"
-                    },
-                    "round": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "label",
-                    "round"
-                  ]
-                },
-                {
-                  "type": "null"
-                }
-              ]
             },
             "memory": {
               "anyOf": [
@@ -1393,8 +1269,6 @@
             }
           },
           "required": [
-            "subgoals_created",
-            "subgoals_updated",
             "constraints_declared",
             "constraints_retracted",
             "constraints_retraction",
@@ -1704,12 +1578,6 @@
             {
               "type": "string",
               "enum": [
-                "constraint_violation"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
                 "verification_error"
               ]
             },
@@ -1743,119 +1611,6 @@
       ],
       "description": "v3.8.1: a repeated machine fact, keyed by what it is ABOUT.\n\nOne derivation over the whole committed history replaces the three\nseparate views of \"what keeps going wrong\" this release removed:\n`Lesson` (whole history, count >= 2), `rolling_summary.recurring_issues`\n(the last 5 rounds' raw violation texts, no threshold at all despite the\nname), and the L1/L2 prompt sections built on top of each. Callers FILTER\nthis list — the state file renders the genuinely recurring set, the prompt\nrenders the recent tail."
     },
-    "SubGoalUpdate": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "status": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "in_progress"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "done"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "blocked"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "canceled"
-              ]
-            }
-          ]
-        },
-        "note": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "status"
-      ],
-      "description": "v3.7.1: One explicit sub-goal status transition. The closed migration\nmatrix (loop-compiler.ts, single source) governs legality:\nin_progress from pending|blocked; done from pending|in_progress|blocked;\nblocked|canceled from pending|in_progress; blocked → canceled. done and\ncanceled are terminal — re-opening requires a NEW emerged_subtasks item."
-    },
-    "SubGoal": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "status": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "pending"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "in_progress"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "done"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "blocked"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "canceled"
-              ]
-            }
-          ]
-        },
-        "declared_at_round": {
-          "type": "number"
-        },
-        "status_changed_at_round": {
-          "type": "number"
-        },
-        "completed_at_round": {
-          "type": "number"
-        },
-        "priority": {
-          "type": "number"
-        },
-        "status_note": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "description",
-        "status",
-        "declared_at_round",
-        "status_changed_at_round",
-        "priority"
-      ],
-      "description": "v2.2: A structured sub-goal tracked by the compiler across rounds.\nDeclared by the agent via emerged_subtasks (creation) and\nsubgoal_updates (explicit transitions); statuses are compiler-derived\nfrom committed round facts. Never creates sub-loops — the agent still\nowns execution; the compiler only tracks state."
-    },
     "ConstraintMeta": {
       "type": "object",
       "properties": {
@@ -1864,9 +1619,6 @@
         },
         "text": {
           "type": "string"
-        },
-        "last_violated_at_round": {
-          "type": "number"
         },
         "source": {
           "anyOf": [
@@ -1915,7 +1667,6 @@
       "required": [
         "id",
         "text",
-        "last_violated_at_round",
         "source"
       ],
       "description": "v2.3: Per-constraint lifecycle metadata for the active constraint set.\nReconstructed each round from vault entries — no new persistence.\nv3.7: the time-aware decay arm (status inactive / discovered_at_round)\nwas removed — active constraints never auto-demote."
@@ -1935,28 +1686,10 @@
         "output_summary": {
           "type": "string"
         },
-        "constraint_violations": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "discovered_constraints": {
           "type": "array",
           "items": {
             "type": "string"
-          }
-        },
-        "emerged_subtasks": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "subgoal_updates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SubGoalUpdate"
           }
         },
         "execution_report": {
@@ -1968,56 +1701,14 @@
             "type": "string"
           }
         },
-        "wrong_assumptions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "open_questions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "resolved_open_question_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "worker_results": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/WorkerResult"
           }
         },
-        "subtask_boundary": {
-          "type": "boolean"
-        },
-        "subtask_boundary_label": {
-          "type": "string"
-        },
         "blocker": {
           "type": "string"
-        },
-        "retroactiveClaims": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "round": {
-                "type": "number"
-              },
-              "claim": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "round",
-              "claim"
-            ]
-          }
         },
         "no_change_reason": {
           "type": "string"
@@ -2026,9 +1717,7 @@
       "required": [
         "round",
         "agentSuccessClaim",
-        "agentOutcome",
-        "output_summary",
-        "constraint_violations"
+        "agentOutcome"
       ]
     },
     "LoopCompileRequest": {
@@ -2126,12 +1815,6 @@
                     "type": "string",
                     "enum": [
                       "criterion"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "subgoal"
                     ]
                   },
                   {
@@ -2367,12 +2050,6 @@
             }
           ]
         },
-        "sub_goals": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SubGoal"
-          }
-        },
         "constraint_metadata": {
           "type": "array",
           "items": {
@@ -2507,9 +2184,6 @@
         "stopReason": {
           "$ref": "#/$defs/StopReason"
         },
-        "roundsCompleted": {
-          "type": "number"
-        },
         "roundCursor": {
           "type": "number"
         },
@@ -2535,7 +2209,6 @@
       "required": [
         "completed",
         "stopReason",
-        "roundsCompleted",
         "roundCursor",
         "committedRounds",
         "machineBackedSuccessTrajectory",

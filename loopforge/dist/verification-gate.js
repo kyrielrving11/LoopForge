@@ -24,7 +24,6 @@ import { isPassedAfterObservation } from "./evidence-provider.js";
 import { getPolicy, isVerificationConfigured } from "./policy.js";
 import { makeVerificationFlag, makeVerificationResult } from "./protocol.js";
 import { isRecord, deriveConstraintId, normalizeText, } from "./token-utils.js";
-import { derivationRounds, } from "./committed-round.js";
 import { claimedRemainingCriteria, effectiveSuccess } from "./self-eval.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // v2.12: Check-name constants — single source of truth so the enforcement
@@ -41,7 +40,6 @@ import { claimedRemainingCriteria, effectiveSuccess } from "./self-eval.js";
 export const CHECK_SUCCESS_WITH_REMAINING_CRITERIA = "success_with_remaining_criteria";
 export const CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE = "success_without_verified_evidence";
 export const CHECK_DUPLICATE_CONSTRAINT_DISCOVERY = "duplicate_constraint_discovery";
-export const CHECK_RECURRING_VIOLATION = "recurring_violation";
 export const CHECK_RETRACT_FRESH_CONSTRAINT = "retract_fresh_constraint";
 export const CHECK_EVIDENCE_INTEGRITY = "evidence_integrity";
 export const CHECK_REQUIRED_COMMAND_FAILED = "required_command_failed";
@@ -62,7 +60,6 @@ export const CHECK_DOMAIN = {
     // ── evaluation_consistency ────────────────────────────────────────────────
     [CHECK_SUCCESS_WITH_REMAINING_CRITERIA]: "evaluation_consistency",
     [CHECK_DUPLICATE_CONSTRAINT_DISCOVERY]: "evaluation_consistency",
-    [CHECK_RECURRING_VIOLATION]: "evaluation_consistency",
     [CHECK_RETRACT_FRESH_CONSTRAINT]: "evaluation_consistency",
     // ── evidence_integrity ────────────────────────────────────────────────────
     [CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE]: "evidence_integrity",
@@ -216,21 +213,15 @@ function checkSuccessWithoutVerifiedEvidence(selfEval, status) {
             : `success declared but no machine-verified observation this round (providerStatus: ${status.providerStatus})`,
     });
 }
-function checkDuplicateConstraintDiscovery(selfEval, prevSelfEval, olderViolations) {
+function checkDuplicateConstraintDiscovery(selfEval, prevSelfEval) {
     const discovered = selfEval.discovered_constraints;
     if (!discovered || discovered.length === 0)
         return null;
     // Collect all previously-known constraints
     const known = new Set();
-    for (const v of olderViolations)
-        known.add(normalizeText(v));
     if (prevSelfEval) {
         for (const d of prevSelfEval.discovered_constraints ?? []) {
             known.add(normalizeText(d));
-        }
-        // Also treat previous violations as implicitly discovered
-        for (const v of prevSelfEval.constraint_violations) {
-            known.add(normalizeText(v));
         }
     }
     for (const d of discovered) {
@@ -240,45 +231,6 @@ function checkDuplicateConstraintDiscovery(selfEval, prevSelfEval, olderViolatio
                 field: "discovered_constraints",
                 check: CHECK_DUPLICATE_CONSTRAINT_DISCOVERY,
                 detail: `Constraint "${d}" was already known from a previous round`,
-            });
-        }
-    }
-    return null;
-}
-function checkRecurringViolation(selfEval, prevSelfEval, committedRounds, currentRound) {
-    const currViols = selfEval.constraint_violations;
-    if (!currViols || currViols.length === 0)
-        return null;
-    // Build the violation history: [round N-2, round N-1, round N]
-    const violationsByRound = [];
-    // Round N-2 violations come from the committed round's own evaluation.
-    if (currentRound >= 3) {
-        const nMinus2 = committedRounds.find((view) => view.round === currentRound - 2);
-        const viols = nMinus2?.constraintViolations ?? [];
-        if (viols.length) {
-            violationsByRound.push(viols.map((v) => normalizeText(v)));
-        }
-    }
-    // Round N-1 violations from prevSelfEval
-    if (prevSelfEval) {
-        const prevViols = prevSelfEval.constraint_violations;
-        violationsByRound.push(prevViols.map((v) => normalizeText(v)));
-    }
-    // Round N violations from current selfEval
-    violationsByRound.push(currViols.map((v) => normalizeText(v)));
-    // Need at least 3 rounds of data
-    if (violationsByRound.length < 3)
-        return null;
-    // Check each current violation against the previous 2 rounds
-    const [rNMinus2, rNMinus1, rN] = violationsByRound.slice(-3);
-    for (const v of rN) {
-        if (rNMinus1.includes(v) && rNMinus2.includes(v)) {
-            return makeVerificationFlag({
-                severity: "error",
-                field: "constraint_violations",
-                check: CHECK_RECURRING_VIOLATION,
-                detail: `Constraint violation "${v}" has appeared in 3 consecutive rounds ` +
-                    `(rounds ${currentRound - 2}–${currentRound}) without resolution`,
             });
         }
     }
@@ -522,12 +474,6 @@ filesReported, maxRounds = Number.POSITIVE_INFINITY,
 decodedRounds) {
     const flags = [];
     const filesReportedForGate = filesReported ?? (selfEval.execution_report != null);
-    const committedRounds = decodedRounds ?? derivationRounds(vaultEntries, currentRound);
-    const olderViolations = [];
-    for (const view of committedRounds) {
-        for (const v of view.constraintViolations ?? [])
-            olderViolations.push(v);
-    }
     // v3.2: Runtime machine-verification status (git observed / command passed /
     // absent). v3.6: feeds the merged R8 check (providerStatus lens) that
     // never self-skips.
@@ -539,8 +485,7 @@ decodedRounds) {
         // v2.12/v3.6/v3.7: the single success-evidence semantic — empty/missing-
         // evidence arm (ex-R3) + claims arm (providerStatus lens, tamper-aware)
         () => checkSuccessWithoutVerifiedEvidence(selfEval, evidenceStatus),
-        () => checkDuplicateConstraintDiscovery(selfEval, prevSelfEval, olderViolations),
-        () => checkRecurringViolation(selfEval, prevSelfEval, committedRounds, currentRound),
+        () => checkDuplicateConstraintDiscovery(selfEval, prevSelfEval),
         () => checkRetractFreshConstraint(selfEval, prevSelfEval, currentRound),
         // v1.18: Cross-validate agent-reported files_changed against git evidence
         () => checkEvidenceIntegrity(selfEval, evidenceDeltas, filesReportedForGate),

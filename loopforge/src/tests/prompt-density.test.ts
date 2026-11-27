@@ -14,7 +14,7 @@ import {
 } from "../canonical-state.js";
 import { compileLoop } from "../loop-compiler.js";
 import { makeLoopCompileRequest, makeLoopObjective } from "../protocol.js";
-import type { CriterionStatus, SubGoal } from "../protocol.js";
+import type { CriterionStatus } from "../protocol.js";
 import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
 import { renderSelfEvalBlock } from "../submission-guidance.js";
 import { deriveConfiguredCapability, DEFAULT_POLICY, resetPolicy } from "../policy.js";
@@ -45,17 +45,6 @@ function testMemory() {
   }]);
 }
 
-function testSubGoal(): SubGoal {
-  return {
-    id: "sg-12345678",
-    description: "sub-goal under test",
-    status: "in_progress",
-    declared_at_round: 1,
-    status_changed_at_round: 1,
-    priority: 0,
-  };
-}
-
 function testCriteria(): CriterionStatus[] {
   return [{
     id: deriveCriterionId("all tests pass"),
@@ -81,21 +70,13 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     activeConstraints: ["no runtime deps", "all tests pass"],
     retiredConstraints: [],
     constraintMetadata: [],
-    reportedIssues: [],
     warnings: [],
     verificationFlags: [],
-    subGoals: [],
     criterionStatuses: testCriteria(),
     recurringFlags: [],
     stateFilePath: ".loopforge/state/density-loop-state.md",
     loopMemory: emptyLoopMemoryView(),
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
-    reportedProgress: {
-      criteriaMet: [],
-      criteriaRemaining: [],
-      agentReportedRemaining: [],
-      filesChanged: [],
-    },
     ...overrides,
   };
 }
@@ -126,7 +107,6 @@ function assemble(
     round: state.round,
     maxRounds: state.maxRounds,
     commands: ["verify"],
-    subGoals: state.subGoals,
     gateEnabled: false,
     criteria: state.criterionStatuses,
   };
@@ -248,7 +228,6 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
   it("names every active fact exactly where it belongs", () => {
     const state = minimalState({
       round: 2,
-      subGoals: [testSubGoal()],
       loopMemory: testMemory(),
       recoveryBrief: ["**Restored checkpoint**: ck-123456789012345678901234"],
       verificationFlags: [{
@@ -266,7 +245,6 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     // A bound criterion names its command exactly once in the current facts.
     assert.equal(occurrences(currentFacts, "bound: verify"), 1,
       "bound criterion appears once in the current-fact region");
-    assert.ok(prompt.includes("sg-12345678"));
     assert.ok(prompt.includes("Recovery Brief"));
     assert.ok(prompt.includes("UNIQUE_FINDING_DETAIL"));
     assert.ok(prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
@@ -276,11 +254,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     for (const path of [
       "objective_refinement",
       "discovered_constraints",
-      "wrong_assumptions",
-      "open_questions",
-      "emerged_subtasks",
       "worker_results",
-      "subtask_boundary",
     ]) {
       assert.ok(prompt.includes(path), `optional field ${path} stays discoverable`);
     }
@@ -366,7 +340,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       const base = prompt.match(/```json\n([^\n]+)\n```/);
       assert.ok(base);
       assert.deepEqual(Object.keys(JSON.parse(base[1])), [
-        "outcome", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "should_continue",
       ]);
       assert.match(prompt, /success \| partial \| failed \| blocked/);
       assert.match(prompt, /success\/blocked require should_continue=false/);
@@ -374,8 +348,8 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       assert.match(prompt, /partial\/failed may continue or stop/);
       assert.match(prompt, /net content\/type change from round start, including deletions/i);
       assert.match(prompt, /only tracked and non-ignored untracked paths/i);
-      assert.match(prompt, /evidence falsified an earlier assumption[^\n]+`wrong_assumptions`/i);
-      assert.match(prompt, /question affects later work[^\n]+`open_questions`/i);
+      assert.match(prompt, /found a limit not known before[^\n]+`discovered_constraints`/i);
+      assert.match(prompt, /work was actually delegated[^\n]+`worker_results`/i);
     });
   }
 });

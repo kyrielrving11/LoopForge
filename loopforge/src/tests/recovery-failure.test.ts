@@ -38,7 +38,6 @@ function flatEvaluation() {
   return {
     outcome: "failed",
     output_summary: "no change",
-    constraint_violations: [],
     should_continue: true,
     execution_report: {
       files_changed: [] as string[],

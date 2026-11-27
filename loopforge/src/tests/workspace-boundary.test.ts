@@ -73,7 +73,6 @@ const GIT_ENV = {
 const CONTINUE_EVALUATION = {
   outcome: "failed",
   output_summary: "still working",
-  constraint_violations: [],
   should_continue: true,
 };
 

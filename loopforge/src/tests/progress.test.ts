@@ -164,7 +164,6 @@ describe("Git workspace progress", () => {
     const normalized = normalizeSelfEvaluation({
       outcome: "failed",
       output_summary: "nothing",
-      constraint_violations: [],
       should_continue: true,
       progress: "changed",
     });

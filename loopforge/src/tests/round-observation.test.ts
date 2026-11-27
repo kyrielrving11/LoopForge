@@ -125,11 +125,10 @@ function feedbackEntry(
           evaluation: {
             outcome: "partial",
             output_summary: `round ${round}`,
-            constraint_violations: [],
             should_continue: true,
           },
           submittedFields: [
-            "outcome", "output_summary", "constraint_violations", "should_continue",
+            "outcome", "output_summary", "should_continue",
           ],
           createdAt: 0,
           updatedAt: 0,

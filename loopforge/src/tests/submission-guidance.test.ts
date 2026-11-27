@@ -20,12 +20,8 @@ import type {
 import { TOOL_SCHEMAS } from "../mcp/tools.js";
 import { buildLoopRequest } from "../mcp/round-lifecycle.js";
 import type { McpSession } from "../mcp/round-lifecycle.js";
-import type {
-  CriterionStatus,
-  SubGoal,
-} from "../protocol.js";
+import type { CriterionStatus } from "../protocol.js";
 import { deriveCriterionId } from "../token-utils.js";
-import { deriveEmergedItems } from "../subgoal-state.js";
 import { committedFeedbackRound } from "./_helpers.js";
 import { decodeCommittedRound } from "../committed-round.js";
 import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
@@ -134,7 +130,6 @@ describe("v3.9.1 — submitted-field manifest", () => {
     const paths = submittedFieldPaths({
       outcome: "success",
       output_summary: "done",
-      constraint_violations: [],
       should_continue: false,
       execution_report: { files_changed: ["src/a.ts"], bogus: 1 },
       progress_estimate: 0.5,
@@ -193,21 +188,10 @@ describe("v3.9.2 — compact trigger guidance", () => {
     machine: null,
     agent_claim: { outcome: "remaining", round: 1 },
   };
-  const activeSubGoal: SubGoal = {
-    id: "sg-12345678",
-    description: "login works",
-    status: "in_progress",
-    declared_at_round: 1,
-    status_changed_at_round: 1,
-    priority: 0,
-  };
-  const doneSubGoal: SubGoal = { ...activeSubGoal, status: "done" };
-
   const facts = (
     overrides: Partial<SelfEvalPromptContext> = {},
   ): SelfEvalPromptContext => ({
     round: 1,
-    subGoals: [],
     commands: ["verify"],
     gateEnabled: false,
     criteria: [],
@@ -222,9 +206,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     );
     assert.equal(isFieldApplicable("no_change_reason", facts()), false);
     assert.equal(isFieldApplicable("no_change_reason", facts({ commands: [] })), true);
-
-    assert.equal(isFieldApplicable("subgoal_updates", facts({ subGoals: [doneSubGoal] })), false);
-    assert.equal(isFieldApplicable("subgoal_updates", facts({ subGoals: [activeSubGoal] })), true);
     assert.equal(isFieldApplicable("gate_ids", facts({ gateEnabled: true })), true);
     assert.equal(isFieldApplicable("gate_ids", facts()), false);
   });
@@ -235,21 +216,13 @@ describe("v3.9.2 — compact trigger guidance", () => {
       "execution_report.claims",
       "objective_refinement",
       "discovered_constraints",
-      "wrong_assumptions",
-      "open_questions",
-      "resolved_open_question_ids",
-      "emerged_subtasks",
       "worker_results",
-      "subtask_boundary",
     ]);
     assert.ok(compact.length <= 9, "the compact checklist is structurally max nine");
-    assert.equal(isFieldPrompted("subgoal_updates", facts({ subGoals: [activeSubGoal] })), false,
-      "the dedicated sub-goal renderer owns this field");
   });
 
   it("uses a real criterion id and text, never the old placeholder", () => {
     const ctx = {
-      activeSubGoals: [],
       commands: [],
       criteria: [criterion],
     };
@@ -267,7 +240,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      subGoals: [],
       gateEnabled: false,
       criteria: [criterion],
     };
@@ -284,18 +256,13 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      subGoals: [],
       gateEnabled: false,
       criteria: [criterion],
     };
     const block = renderSelfEvalBlock(ctx);
     for (const path of [
       "discovered_constraints",
-      "wrong_assumptions",
-      "open_questions",
-      "emerged_subtasks",
       "worker_results",
-      "subtask_boundary",
     ]) {
       assert.match(block, new RegExp(path.replace(/\./g, "\\.")),
         `the prompt must name the applicable field ${path}`);
@@ -307,7 +274,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      subGoals: [],
       criteria: [criterion],
     };
     const block = renderSelfEvalBlock(ctx);
@@ -315,12 +281,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const events: ReadonlyArray<[string, RegExp]> = [
       ["objective_refinement", /overall objective.*evolved/i],
       ["discovered_constraints", /limit.*not known before/i],
-      ["wrong_assumptions", /evidence.*falsified.*earlier assumption/i],
-      ["open_questions", /question.*affects later work/i],
-      ["resolved_open_question_ids", /rendered open question.*resolved/i],
-      ["emerged_subtasks", /new work.*work item.*split/i],
       ["worker_results", /work.*actually delegated/i],
-      ["subtask_boundary", /subtask boundary.*L2/i],
     ];
     for (const [path, trigger] of events) {
       const line = lines.find((candidate) => candidate.endsWith(`→ \`${path}\``));
@@ -347,7 +308,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      subGoals: [],
       gateEnabled: false,
       criteria: [criterion],
     };
@@ -365,7 +325,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      subGoals: [],
       gateEnabled: false,
       criteria,
     };

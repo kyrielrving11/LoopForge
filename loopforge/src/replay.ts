@@ -10,7 +10,6 @@ import type { LoopStore } from "./loop-store.js";
 import type { CommittedRoundView, LegacyRound } from "./committed-round.js";
 import { loadCommittedHistory } from "./history.js";
 import { deriveRoundProgress } from "./progress.js";
-import { deriveOpenQuestionId } from "./open-question.js";
 import { gitRoundFacts } from "./git-facts.js";
 import { deriveFindingId } from "./token-utils.js";
 
@@ -19,11 +18,9 @@ export const REPLAY_MAX_WINDOW_ROUNDS = 50;
 
 const REPORT_DISPLAY_CHARS = 4000;
 const ASSUMPTION_DISPLAY_CHARS = 500;
-const QUESTION_DISPLAY_CHARS = 300;
 const BLOCKER_DISPLAY_CHARS = 500;
 const WORKER_DISPLAY_CHARS = 500;
-const RETROACTIVE_DISPLAY_CHARS = 500;
-const SUBTASK_LABEL_DISPLAY_CHARS = 200;
+const AGENT_ID_DISPLAY_CHARS = 200;
 
 
 /** Invalid explicit replay window. The MCP boundary maps this to
@@ -228,42 +225,20 @@ export class ReplayBackend {
           complete: delta.progress!.complete,
         }));
       const report = displayed(view.evaluation?.output_summary, REPORT_DISPLAY_CHARS);
-      const wrongAssumptions = displayedList(
-        view.evaluation?.wrong_assumptions, ASSUMPTION_DISPLAY_CHARS);
       const retractedConstraints = displayedList(
         view.retractedConstraints, ASSUMPTION_DISPLAY_CHARS);
-      const openQuestions = displayedList(
-        view.openQuestions, QUESTION_DISPLAY_CHARS);
       const blocker = displayed(view.evaluation?.blocker, BLOCKER_DISPLAY_CHARS);
       const objectiveRefinement = displayed(
         view.objectiveRefinement, REPORT_DISPLAY_CHARS);
       const noChangeReason = displayed(
         view.evaluation?.no_change_reason, BLOCKER_DISPLAY_CHARS);
-      const subtaskLabel = displayed(
-        view.evaluation?.subtask_boundary_label, SUBTASK_LABEL_DISPLAY_CHARS);
-      const constraintViolations = displayedList(
-        view.constraintViolations, ASSUMPTION_DISPLAY_CHARS);
       const discoveredConstraints = displayedList(
         view.discoveredConstraints, ASSUMPTION_DISPLAY_CHARS);
-      const emergedSubtasks = displayedList(
-        view.emergedSubtasks, ASSUMPTION_DISPLAY_CHARS);
       const workerResults = (view.evaluation?.worker_results ?? []).map((worker) => ({
-        agent_id: worker.agentId.slice(0, SUBTASK_LABEL_DISPLAY_CHARS),
+        agent_id: worker.agentId.slice(0, AGENT_ID_DISPLAY_CHARS),
         sub_task: displayed(worker.subTask, WORKER_DISPLAY_CHARS).text,
         result_summary: displayed(worker.resultSummary, WORKER_DISPLAY_CHARS).text,
         outcome: worker.outcome,
-      }));
-      const retroactiveClaims = (view.evaluation?.retroactiveClaims ?? [])
-        .map((claim) => ({
-          round: claim.round,
-          claim: displayed(claim.claim, RETROACTIVE_DISPLAY_CHARS).text,
-        }));
-      const subgoalUpdates = (view.subgoalUpdates ?? []).map((update) => ({
-        id: update.id,
-        status: update.status,
-        ...(update.note !== undefined
-          ? { status_note: update.note.slice(0, 300) }
-          : {}),
       }));
       const commandStatuses = view.observationDelta
         .filter((delta) => delta.kind === "command")
@@ -314,21 +289,13 @@ export class ReplayBackend {
               output_summary: report.text,
               no_change_reason: noChangeReason.text || null,
               blocker: view.evaluation.blocker ? blocker.text : null,
-              subtask_boundary_label: subtaskLabel.text || null,
               worker_results: workerResults,
-              retroactive_claims: retroactiveClaims,
               gate_ids: [...(view.evaluation.gate_ids ?? [])],
-              subgoal_updates: subgoalUpdates,
-              constraint_violations: constraintViolations.values,
               discovered_constraints: discoveredConstraints.values,
-              emerged_subtasks: emergedSubtasks.values,
               truncated: report.truncated ||
                 noChangeReason.truncated ||
                 blocker.truncated ||
-                subtaskLabel.truncated ||
-                constraintViolations.truncated ||
-                discoveredConstraints.truncated ||
-                emergedSubtasks.truncated,
+                discoveredConstraints.truncated,
             }
           : null,
         // v4.1.1: the Loop Memory operations this round committed. Replay
@@ -336,11 +303,7 @@ export class ReplayBackend {
         memory_upserted_ids: (view.evaluation?.memory_patch?.upsert ?? [])
           .map((entry) => entry.id),
         memory_removed_ids: [...(view.evaluation?.memory_patch?.remove ?? [])],
-        wrong_assumptions: wrongAssumptions.values,
         retracted_constraints: retractedConstraints.values,
-        open_questions: openQuestions.values,
-        open_question_ids: (view.openQuestions ?? []).map(deriveOpenQuestionId),
-        resolved_open_question_ids: view.resolvedOpenQuestionIds ?? [],
         blocker: view.evaluation?.blocker ? blocker.text : null,
         // v3.9.1/v4.0.3: the shared round delta and Git boundary facts, from
         // the union selector (never the first Git delta).
@@ -377,27 +340,17 @@ export class ReplayBackend {
         acceptance: view.evidencePosture?.acceptance ?? null,
         // Display-only truncation facts for the bounded report lists.
         report_truncated: report.truncated ||
-          wrongAssumptions.truncated ||
           retractedConstraints.truncated ||
-          openQuestions.truncated ||
           blocker.truncated ||
           objectiveRefinement.truncated ||
           noChangeReason.truncated ||
-          subtaskLabel.truncated ||
-          constraintViolations.truncated ||
-          discoveredConstraints.truncated ||
-          emergedSubtasks.truncated,
+          discoveredConstraints.truncated,
         truncation: {
           output_summary: report.truncated,
-          wrong_assumptions: wrongAssumptions.truncated,
           retracted_constraints: retractedConstraints.truncated,
-          open_questions: openQuestions.truncated,
           blocker: blocker.truncated,
           no_change_reason: noChangeReason.truncated,
-          subtask_boundary_label: subtaskLabel.truncated,
-          constraint_violations: constraintViolations.truncated,
           discovered_constraints: discoveredConstraints.truncated,
-          emerged_subtasks: emergedSubtasks.truncated,
         },
       });
     }

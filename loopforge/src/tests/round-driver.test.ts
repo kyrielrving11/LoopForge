@@ -10,7 +10,6 @@ import {
   makeSelfEvaluation,
 } from "../protocol.js";
 import type { LoopCompileRequest } from "../protocol.js";
-import { deriveSubGoalId } from "../subgoal-state.js";
 import { MemoryLoopStore, installTestCommandProvider, criterionClaims } from "./_helpers.js";
 import { queryLoopEntries } from "../loop-store.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
@@ -119,11 +118,10 @@ describe("RoundDriver", () => {
     const engine = new LoopForgeEngine(store);
     const driver = new RoundDriver(engine, store);
 
-    // Round 1: the agent reports a checkpoint, discovered constraint,
-    // sub-goals, and execution evidence — everything the cross-round
-    // compiler features depend on. Regression: the round-2 compile used to
-    // see only the 8 compile-time lineage fields, silently disabling
-    // milestones, constraint decay, and sub-goal accumulation.
+    // Round 1: the agent reports a discovered constraint and execution
+    // evidence — everything the cross-round compiler features depend on.
+    // Regression: the round-2 compile used to see only the 8 compile-time
+    // lineage fields, silently disabling the cross-round arms.
     const p1 = await driver.prepare(
       request("driver-cross-round"),
       "driver-cross-round",
@@ -132,15 +130,8 @@ describe("RoundDriver", () => {
     const eval1 = makeSelfEvaluation({
       outcome: "partial",
       output_summary: "Implemented the parser.",
-      constraint_violations: [],
       should_continue: true,
-      subtask_boundary: true,
-      subtask_boundary_label: "Phase 1 done",
       discovered_constraints: ["Never log secrets"],
-      subgoal_updates: [
-        { id: deriveSubGoalId("driver-cross-round", 1, 0, "Add error handling"), status: "done" },
-        { id: deriveSubGoalId("driver-cross-round", 1, 1, "Wire config"), status: "done" },
-      ],
       execution_report: makeExecutionReport({
         files_changed: ["src/a.ts"],
         claims: criterionClaims(["cr-11111111", "Parser handles edge cases"], []),
@@ -162,15 +153,8 @@ describe("RoundDriver", () => {
     assert.equal(history.rounds.length, 1);
     const view = history.rounds[0]!;
     assert.equal(view.evaluation?.output_summary, "Implemented the parser.");
-    assert.equal(view.evaluation?.subtask_boundary, true);
-    assert.equal(view.evaluation?.subtask_boundary_label, "Phase 1 done");
     assert.deepEqual(view.executionReport, eval1.execution_report);
     assert.deepEqual(view.evaluation?.discovered_constraints, ["Never log secrets"]);
-    assert.deepEqual(view.evaluation?.subgoal_updates, [
-      { id: deriveSubGoalId("driver-cross-round", 1, 0, "Add error handling"), status: "done" },
-      { id: deriveSubGoalId("driver-cross-round", 1, 1, "Wire config"), status: "done" },
-    ]);
-
   });
 
   it("rebuilds an equivalent state file from the vault after deletion", async () => {
@@ -196,7 +180,6 @@ describe("RoundDriver", () => {
         selfEval: makeSelfEvaluation({
           outcome: "failed",
           output_summary: "Implemented the durable boundary.",
-          constraint_violations: [],
           should_continue: true,
           execution_report: makeExecutionReport({
             files_changed: ["src/store.ts"],

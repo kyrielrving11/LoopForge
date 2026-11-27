@@ -101,7 +101,6 @@ export interface VaultEntry {
   execution_feedback?: string;
   task?: string;
   output_summary?: string;
-  constraint_violations?: string[];
   tags?: string[];
   full_prompt?: string;
   [key: string]: unknown;

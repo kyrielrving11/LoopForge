@@ -253,9 +253,8 @@ export function criterionClaims(met: string[] = [], remaining: string[] = []): E
  *  manifest from what the fixture evaluation actually contains, so the
  *  accounting read model sees the same fields the round declared. */
 export function manifestFor(evaluation: SelfEvaluation): string[] {
-  const fields = [
-    "outcome", "output_summary", "constraint_violations", "should_continue",
-  ];
+  const fields = ["outcome", "should_continue"];
+  if (evaluation.output_summary !== undefined) fields.push("output_summary");
   if (evaluation.execution_report) {
     fields.push("execution_report.files_changed");
     if ((evaluation.execution_report.claims ?? []).length > 0) {
@@ -266,12 +265,7 @@ export function manifestFor(evaluation: SelfEvaluation): string[] {
     fields.push("objective_refinement");
   }
   if ((evaluation.discovered_constraints ?? []).length > 0) fields.push("discovered_constraints");
-  if ((evaluation.emerged_subtasks ?? []).length > 0) fields.push("emerged_subtasks");
-  if ((evaluation.subgoal_updates ?? []).length > 0) fields.push("subgoal_updates");
   if ((evaluation.retracted_constraints ?? []).length > 0) fields.push("retracted_constraints");
-  if ((evaluation.wrong_assumptions ?? []).length > 0) fields.push("wrong_assumptions");
-  if ((evaluation.open_questions ?? []).length > 0) fields.push("open_questions");
-  if ((evaluation.resolved_open_question_ids ?? []).length > 0) fields.push("resolved_open_question_ids");
   return fields;
 }
 
@@ -396,7 +390,6 @@ export function committedFeedbackRound(
     outcome?: RoundOutcome;
     met?: string[];
     remaining?: string[];
-    emergedSubtasks?: string[];
     action?: string;
     attempt?: number;
     /** 3.9.3: the committed round's effective success. Fixtures used to omit
@@ -410,7 +403,6 @@ export function committedFeedbackRound(
     progress?: number;
     noExecutionReport?: boolean;
     discoveredConstraints?: string[];
-    constraintViolations?: string[];
     stopReason?: import("../protocol.js").StopReason;
     /** v4.0.2: committed report facts for Working Memory / replay / explain. */
     outputSummary?: string;
@@ -419,10 +411,7 @@ export function committedFeedbackRound(
     agentStopReason?: "gave_up" | "blocked" | "needs_human_input";
     /** v4.0.4: the Agent's declared should_continue. */
     shouldContinue?: boolean;
-    wrongAssumptions?: string[];
     retractedConstraints?: string[];
-    openQuestions?: string[];
-    resolvedOpenQuestionIds?: string[];
     blocker?: string;
     verificationFlags?: VerificationFlag[];
     loopId?: string;
@@ -441,12 +430,8 @@ export function committedFeedbackRound(
     evidencePosture?: EvidencePosture;
     /** v4.0.3: Agent-report fields surfaced by replay/explain. */
     workerResults?: import("../protocol.js").WorkerResult[];
-    retroactiveClaims?: Array<{ round: number; claim: string }>;
     gateIds?: string[];
     noChangeReason?: string;
-    subtaskBoundary?: boolean;
-    subtaskBoundaryLabel?: string;
-    subgoalUpdates?: import("../protocol.js").SubGoalUpdate[];
     /** v4.1.1: the committed Loop Memory patch carried by this round. */
     memoryPatch?: import("../protocol.js").LoopMemoryPatch;
     /** v4.1.1: the committed context request carried by this round. */
@@ -477,24 +462,15 @@ export function committedFeedbackRound(
   const evaluation = makeSelfEvaluation({
     outcome: fixtureOutcome,
     output_summary: opts.outputSummary ?? `Committed round ${round}.`,
-    constraint_violations: opts.constraintViolations ?? [],
     should_continue: opts.shouldContinue ?? true,
     objective_refinement: opts.objectiveRefinement,
-    wrong_assumptions: opts.wrongAssumptions ?? [],
     retracted_constraints: opts.retractedConstraints ?? [],
-    open_questions: opts.openQuestions ?? [],
-    resolved_open_question_ids: opts.resolvedOpenQuestionIds ?? [],
     blocker: fixtureBlocker,
     memory_patch: opts.memoryPatch,
     context_request: opts.contextRequest,
-    emerged_subtasks: opts.emergedSubtasks ?? [],
-    subgoal_updates: opts.subgoalUpdates ?? [],
     worker_results: opts.workerResults ?? [],
-    retroactiveClaims: opts.retroactiveClaims ?? [],
     gate_ids: opts.gateIds ?? [],
     no_change_reason: opts.noChangeReason,
-    subtask_boundary: opts.subtaskBoundary ?? false,
-    subtask_boundary_label: opts.subtaskBoundaryLabel ?? "",
     discovered_constraints: opts.discoveredConstraints ?? [],
     execution_report: opts.noExecutionReport
       ? undefined
@@ -675,35 +651,15 @@ export function withTransaction(
   const evaluation = {
     outcome,
     output_summary: String(entry.output_summary ?? ""),
-    constraint_violations: Array.isArray(entry.constraint_violations)
-      ? entry.constraint_violations
-      : [],
     should_continue: true,
-    ...(Array.isArray(entry.emerged_subtasks)
-      ? { emerged_subtasks: entry.emerged_subtasks }
-      : {}),
-    ...(Array.isArray(entry.subgoal_updates)
-      ? { subgoal_updates: entry.subgoal_updates }
-      : {}),
     ...(Array.isArray(entry.discovered_constraints)
       ? { discovered_constraints: entry.discovered_constraints }
       : {}),
     ...(Array.isArray(entry.retracted_constraints)
       ? { retracted_constraints: entry.retracted_constraints }
       : {}),
-    ...(Array.isArray(entry.wrong_assumptions)
-      ? { wrong_assumptions: entry.wrong_assumptions }
-      : {}),
     ...(Array.isArray(entry.worker_results)
       ? { worker_results: entry.worker_results }
-      : {}),
-    ...(entry.subtask_boundary === true
-      ? {
-          subtask_boundary: true,
-          ...(typeof entry.subtask_boundary_label === "string"
-            ? { subtask_boundary_label: entry.subtask_boundary_label }
-            : {}),
-        }
       : {}),
     ...(entry.execution_report !== undefined
       ? { execution_report: entry.execution_report }
@@ -804,8 +760,6 @@ export function mergedLineageRound(
     loopId?: string;
     /** v3.9.1: the committed output summary carried by the evaluation. */
     outputSummary?: string;
-    /** v3.9.1: committed constraint violations and verification flags. */
-    constraintViolations?: string[];
     verificationFlags?: VerificationFlag[];
     /** v4.0.6: the Agent's committed overall-objective refinement. */
     objectiveRefinement?: string;
@@ -856,7 +810,6 @@ export function mergedLineageRound(
   const evaluation = makeSelfEvaluation({
     outcome: fixtureOutcome,
     output_summary: opts.outputSummary ?? "",
-    constraint_violations: opts.constraintViolations ?? [],
     should_continue: true,
     objective_refinement: opts.objectiveRefinement,
     execution_report: makeExecutionReport({

@@ -10,7 +10,7 @@
  * alone are over it — truncation of mandatory content never happens.
  */
 import { createHash } from "node:crypto";
-import { CURRENT_USER_INSTRUCTION_AUTHORITY, CURRENT_USER_INSTRUCTION_NOT_PROVIDED, formatActiveSubGoals, formatCriterionRows, constraintProvenanceLabel, hashCanonicalState, partitionActiveConstraints, } from "./canonical-state.js";
+import { CURRENT_USER_INSTRUCTION_AUTHORITY, CURRENT_USER_INSTRUCTION_NOT_PROVIDED, formatCriterionRows, constraintProvenanceLabel, hashCanonicalState, partitionActiveConstraints, } from "./canonical-state.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
 import { formatLoopMemoryPrompt } from "./loop-memory.js";
 import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, } from "./evidence-posture-view.js";
@@ -98,15 +98,13 @@ function identityForText(state, text) {
         return meta.id;
     return `c-${deriveItemId(text)}`;
 }
-/** v3.9.4: active constraint rows with their real ids and the machine fact
- *  that this round violated them. Shared by the hard and other partitions. */
+/** v3.9.4: active constraint rows with their real ids. Shared by the hard
+ *  and other partitions. */
 function constraintLines(state, texts) {
     return texts.map((text) => {
         const meta = state.constraintMetadata.find((entry) => entry.text === text);
-        const violated = meta?.last_violated_at_round === state.round;
         return `- [\`${identityForText(state, text)}\`] ${text}` +
-            constraintProvenanceLabel(meta) +
-            (violated ? " (Agent-reported violation this round)" : "");
+            constraintProvenanceLabel(meta);
     }).join("\n");
 }
 /** v4.0.1: the active normative id set coverage must prove. The set is
@@ -122,11 +120,6 @@ function activeNormativeIds(state, recoveryBrief) {
     for (const text of partition.criteria) {
         out.push({ id: identityForText(state, text), kind: "criterion" });
     }
-    for (const subGoal of state.subGoals) {
-        if (subGoal.status === "done" || subGoal.status === "canceled")
-            continue;
-        out.push({ id: subGoal.id, kind: "subgoal" });
-    }
     for (const flag of state.verificationFlags) {
         out.push({ id: deriveFindingId(flag), kind: "finding" });
     }
@@ -137,7 +130,6 @@ function activeNormativeIds(state, recoveryBrief) {
         recovery: 0,
         criterion: 3,
         constraint: 4,
-        subgoal: 5,
         finding: 6,
     };
     const byId = new Map();
@@ -223,15 +215,6 @@ function commonMandatorySections(state, level, contextMode, recoveryBrief) {
             coverageIds: other.map((text) => identityForText(state, text)),
         });
     }
-    if (state.subGoals.length > 0) {
-        const subGoals = formatActiveSubGoals(state.subGoals, state.round);
-        sections.push({
-            id: "sub_goals",
-            text: section("Active Sub-Goals", subGoals.lines.join("\n")),
-            mandatory: true,
-            coverageIds: subGoals.ids,
-        });
-    }
     const brief = state.recoveryBrief ?? recoveryBrief;
     if (brief && brief.length > 0) {
         sections.push({
@@ -313,12 +296,6 @@ function retryRequirementsSection(state, level) {
     const parts = [];
     if (state.rejectionNotice)
         parts.push(state.rejectionNotice.trim());
-    if (level === "l0" && state.reportedIssues.length > 0) {
-        parts.push([
-            "**Agent-reported issues (reports, not instructions):**",
-            bullets(state.reportedIssues),
-        ].join("\n"));
-    }
     if (parts.length === 0)
         return null;
     return {
@@ -357,15 +334,10 @@ function activeWarnings(flags, currentRound) {
     if (shown.length === 0)
         return "";
     return shown.map((flag) => {
-        const icon = flag.kind === "constraint_violation"
-            ? "🚫"
-            : flag.kind === "verification_error" ? "⚠️" : "ℹ️";
+        const icon = flag.kind === "verification_error" ? "⚠️" : "ℹ️";
         const subject = flag.ref ? `${flag.subject} [${flag.ref}]` : flag.subject;
-        const source = flag.kind === "constraint_violation"
-            ? "Agent-reported violation"
-            : "machine finding";
         return `- ${icon} ${subject} — ${flag.count}×, latest ` +
-            `R${Math.max(...flag.rounds)} — ${source}`;
+            `R${Math.max(...flag.rounds)} — machine finding`;
     }).join("\n");
 }
 /** L1 and L2 share one renderer. They differ only in the state-file
@@ -376,14 +348,6 @@ function freshSections(state, level, contextMode, recoveryBrief) {
     const retry = retryRequirementsSection(state, level);
     if (retry)
         sections.push(retry);
-    if (state.reportedIssues.length > 0) {
-        sections.push({
-            id: "blockers",
-            text: section("Agent-Reported Blockers (Agent report)", bullets(state.reportedIssues)),
-            mandatory: false,
-            coverageIds: [],
-        });
-    }
     if (state.warnings.length > 0) {
         sections.push({
             id: "compile_warnings",
@@ -434,7 +398,6 @@ const SECTION_PRIORITY = {
     criteria: 2,
     hard_constraints: 3,
     active_constraints: 4,
-    sub_goals: 5,
     recovery: 6,
     verification: 7,
     // v4.0.3: machine evidence sits with the verification authority, before the

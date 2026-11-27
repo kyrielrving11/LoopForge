@@ -63,7 +63,6 @@ export interface ExplainRound {
     report: {
         output_summary: string;
         no_change_reason: string | null;
-        subtask_boundary_label: string | null;
         /** v4.0.6: the working objective the Agent refined this round, verbatim. */
         objective_refinement: string | null;
         /** v4.1.1: the ONE claims channel (`cr-` only). */
@@ -77,20 +76,9 @@ export interface ExplainRound {
             result_summary: string;
             outcome: string;
         }>;
-        retroactive_claims: Array<{
-            round: number;
-            claim: string;
-        }>;
         gate_ids: string[];
-        subgoal_updates: Array<{
-            id: string;
-            status: string;
-            status_note?: string;
-        }>;
         /** v4.0.3: the remaining Agent report fields, bounded for display. */
-        constraint_violations: string[];
         discovered_constraints: string[];
-        emerged_subtasks: string[];
         truncated: Record<string, boolean>;
     } | null;
     /** v4.1.1: the Loop Memory operations this round committed, full text
@@ -103,11 +91,7 @@ export interface ExplainRound {
         removed: string[];
     } | null;
     /** v4.0.2: committed Agent reports, bounded for display. */
-    wrongAssumptions: string[];
     retractedConstraints: string[];
-    openQuestions: string[];
-    openQuestionIds: string[];
-    resolvedOpenQuestionIds: string[];
     blocker: string | null;
     /** v4.0.3: BOTH sides of the round boundary, with full command data. */
     observations: {

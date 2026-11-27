@@ -10,37 +10,26 @@
  * remains the only validator.
  */
 /** Field order used by the prompt, guidance and receipts. Core fields first,
- *  then the execution report, then sub-goal state, then the
- *  cognitive/report fields, then terminal fields. Deterministic by design. */
-/** v4.0.3: THE four structural evaluation fields. The MCP input schema, the
+ *  then the execution report, then the report/control fields, then terminal
+ *  fields. Deterministic by design. */
+/** v4.1.1: THE two required evaluation fields. The MCP input schema, the
  *  prompt template and field accounting read this one set. */
 export const CORE_SELF_EVALUATION_FIELDS = new Set([
     "outcome",
-    "output_summary",
-    "constraint_violations",
     "should_continue",
 ]);
 export const FIELD_ORDER = [
     "outcome",
-    "output_summary",
-    "constraint_violations",
     "should_continue",
+    "output_summary",
     "execution_report.files_changed",
     "execution_report.claims",
     "objective_refinement",
-    "subgoal_updates",
-    "emerged_subtasks",
     "discovered_constraints",
-    "wrong_assumptions",
-    "open_questions",
-    "resolved_open_question_ids",
     "retracted_constraints",
     "memory_patch",
     "context_request",
     "worker_results",
-    "subtask_boundary",
-    "subtask_boundary_label",
-    "retroactiveClaims",
     "gate_ids",
     "blocker",
     "no_change_reason",
@@ -62,34 +51,23 @@ const GUIDES = [
         core: true,
     },
     {
-        path: "output_summary",
-        purpose: "What was actually done this round, not what was attempted.",
-        when: "Every round.",
-        nature: "report",
-        downstream: "Committed record; never machine evidence.",
-        toolDescription: "Specific, actionable summary of what was DONE this round — not what was " +
-            "attempted. Do not restate the plan.",
-        core: true,
-    },
-    {
-        path: "constraint_violations",
-        array: true,
-        purpose: "Hard constraints actually violated this round.",
-        when: "Every round; empty when none.",
-        nature: "report",
-        downstream: "Recurring detection/retirement.",
-        toolDescription: "Constraints the agent actually violated this round, preferably by the " +
-            "c-XXXXXXXX id the prompt rendered. Empty when none. Be honest.",
-        core: true,
-    },
-    {
         path: "should_continue",
         purpose: "Whether the loop should advance to another round.",
         when: "Every round; false only when the whole task is complete or a stop is required.",
         nature: "control",
         downstream: "Controls the next round; partial progress is true.",
-        toolDescription: "false ONLY when the ENTIRE task is complete or a stop is required. " +
-            "Partial progress = true.",
+        toolDescription: "Required. false ONLY when the ENTIRE task is complete or a stop is " +
+            "required. Partial progress = true.",
+        core: true,
+    },
+    {
+        path: "output_summary",
+        purpose: "What was actually done this round, not what was attempted.",
+        when: "Optional; omit when there is nothing useful to report.",
+        nature: "report",
+        downstream: "Committed record; never machine evidence.",
+        toolDescription: "Optional. Specific, actionable summary of what was DONE this round — " +
+            "not what was attempted. Do not restate the plan.",
         core: true,
     },
     {
@@ -134,33 +112,6 @@ const GUIDES = [
             "is not the round task. Omit when the objective is unchanged.",
     },
     {
-        path: "subgoal_updates",
-        array: true,
-        purpose: "Explicit status transitions for existing sub-goals.",
-        when: "When an active sg- id starts, blocks, completes or is canceled.",
-        nature: "transition",
-        downstream: "Derived sub-goal state; done/canceled are terminal.",
-        toolDescription: "Explicit status transitions for EXISTING sub-goals. Each entry references " +
-            "an ACTIVE sg-XXXXXXXX id from the prompt. Unknown ids, done/canceled " +
-            "(terminal) references, and illegal migrations are evaluation_invalid. " +
-            "Re-open work through a NEW emerged_subtasks declaration, never by " +
-            "referencing a terminal id.",
-    },
-    {
-        path: "emerged_subtasks",
-        array: true,
-        purpose: "New execution-plan work that the active criteria do not already cover.",
-        when: "Only when new work appears or a work item must split; zero is valid.",
-        nature: "transition",
-        compact: true,
-        promptRank: 40,
-        downstream: "Only sub-goal creation channel; ids derived.",
-        toolDescription: "New work that surfaced during execution and was not already covered by " +
-            "the active criteria. The ONLY sub-goal creation " +
-            "channel. Plain descriptions, never sg-XXXXXXXX ids. Do not restate the " +
-            "criteria as sub-goals; zero entries is a valid result.",
-    },
-    {
         path: "discovered_constraints",
         array: true,
         purpose: "New constraints that later rounds must respect.",
@@ -172,49 +123,6 @@ const GUIDES = [
         toolDescription: "New constraints that must apply to later rounds. This is the ONLY " +
             "promotion channel for a worker-discovered constraint: a worker result " +
             "stays a report until the main agent states the constraint here.",
-    },
-    {
-        path: "wrong_assumptions",
-        array: true,
-        purpose: "Assumptions from earlier rounds that this round falsified.",
-        when: "When evidence falsified an earlier assumption; omit when none.",
-        nature: "report",
-        compact: true,
-        promptRank: 30,
-        downstream: "Working Memory/replay; only committed reports reach later prompts.",
-        toolDescription: "Assumptions from earlier rounds that turned out to be wrong. Record one " +
-            "only when this round actually falsified it; otherwise omit. This is not " +
-            "a reflection quota.",
-    },
-    {
-        path: "open_questions",
-        array: true,
-        purpose: "Unresolved questions that still affect later slices (a question list, " +
-            "not a todo list).",
-        when: "Only when a real question affects later work; omit when none.",
-        nature: "report",
-        reportOnly: true,
-        compact: true,
-        promptRank: 35,
-        downstream: "Report-only; Working Memory/replay, never a gate.",
-        toolDescription: "Optional. At most 3 unresolved questions, 300 chars each. Record only " +
-            "questions that still affect later slices — not a todo list, not a " +
-            "completion checklist, and not a substitute for a blocker or decision. " +
-            "Report-only: LoopForge never acts on these entries.",
-    },
-    {
-        path: "resolved_open_question_ids",
-        array: true,
-        purpose: "Open-question ids that this round resolved.",
-        when: "When a rendered open question is resolved.",
-        nature: "report",
-        reportOnly: true,
-        compact: true,
-        promptRank: 36,
-        downstream: "Removes question from Working Memory.",
-        toolDescription: "Optional. Use only stable oq-... ids rendered beside open questions in " +
-            "Working Memory or the state file. Report-only; it never changes the " +
-            "verification gate or acceptance criteria.",
     },
     {
         path: "retracted_constraints",
@@ -283,37 +191,6 @@ const GUIDES = [
         reportOnly: true,
     },
     {
-        path: "subtask_boundary",
-        purpose: "Mark a meaningful work boundary.",
-        when: "At a subtask boundary that warrants an L2 rehydration.",
-        nature: "report",
-        compact: true,
-        promptRank: 60,
-        downstream: "Forces L2 rehydration.",
-        toolDescription: "Optional. true at a subtask boundary to force an L2 rehydration boundary. " +
-            "Pair with subtask_boundary_label.",
-    },
-    {
-        path: "subtask_boundary_label",
-        purpose: "A human-readable label for the subtask boundary.",
-        when: "Only together with subtask_boundary=true.",
-        nature: "report",
-        downstream: "Stored on the report.",
-        toolDescription: "Optional. Short label for the subtask boundary (for example " +
-            "'core-model-complete'). Meaningful only when subtask_boundary=true.",
-    },
-    {
-        path: "retroactiveClaims",
-        array: true,
-        purpose: "A claim that an earlier round satisfied a criterion.",
-        when: "When you can point at an earlier round's evidence.",
-        nature: "claim",
-        downstream: "Advisory check; never upgrades a criterion.",
-        toolDescription: "Optional. Claims that a PRIOR round satisfied a criterion. The runtime " +
-            "checks them against that round's committed evidence and warns when the " +
-            "claim is unbacked. Advisory: it never upgrades a criterion by itself.",
-    },
-    {
         path: "gate_ids",
         array: true,
         purpose: "Approved gate ids this round's work depended on.",
@@ -350,50 +227,24 @@ const GUIDE_BY_PATH = new Map(GUIDES.map((guide) => [guide.path, guide]));
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
 export const ARRAY_SELF_EVALUATION_FIELDS = new Set(GUIDES.filter((guide) => guide.array === true).map((guide) => guide.path));
-/** Fields that existed in earlier releases and are now unknown. A diagnostic
- *  for one of these names explains the removal instead of silently dropping. */
-const RETIRED_FIELDS = {
-    progress_estimate: "removed in 3.9.0 — progress is machine-derived; remove this field",
-    progress_at_boundary: "removed in 3.9.0 — milestones render a round range, not a percentage",
-    success_criteria_remaining: "removed in 3.8 — report criterion claims under execution_report.claims",
-    next_action: "removed in 3.8 — the agent plans; LoopForge does not accept a next-action field",
-    revised_success_criteria: "removed in 3.9.6 — operator acceptance is immutable; report a conflict in " +
-        "wrong_assumptions or submit outcome=blocked with a blocker",
-    prompt_requests: "removed in 4.0.1 — the next prompt is compiled from committed facts; " +
-        "there is no per-round prompt-steering channel",
-    success: "removed in 4.0.6 — use `outcome` (success | partial | failed | blocked)",
-    agent_stop_reason: "removed in 4.0.6 — use outcome=blocked with `blocker`; stop with " +
-        "outcome=failed and should_continue=false",
-    tests_reported: "removed in 4.0.6 — command observations are the test fact; do not report counts",
-    criterion_claims: "removed in 4.0.6 — use execution_report.claims with cr- ids",
-    "execution_report.tests_reported": "removed in 4.0.6 — command observations are the test fact; remove tests_reported",
-    "execution_report.criterion_claims": "removed in 4.0.6 — move these claims into execution_report.claims with cr- ids",
-};
 export function fieldGuide(path) {
     return GUIDE_BY_PATH.get(path);
 }
 export function fieldGuideDescription(path) {
     return GUIDE_BY_PATH.get(path)?.toolDescription ?? "";
 }
-export function retiredFieldDetail(path) {
-    return RETIRED_FIELDS[path];
-}
 /** The current SelfEvaluation + ExecutionReport paths, for a schema-sync test. */
 export function allFieldGuidePaths() {
     return GUIDES.map((guide) => guide.path);
 }
-function firstActiveSubGoal(subGoals) {
-    return subGoals.find((item) => item.status !== "done" && item.status !== "canceled") ?? null;
-}
 /** A legal minimal example for a field, or null when the current facts make the
  *  field unusable (no real id/command to cite). The renderer omits nulls; it
- *  never invents an sg- reference. */
+ *  never invents an id. */
 export function fieldExample(path, ctx) {
     switch (path) {
         case "outcome": return "partial";
-        case "output_summary": return "<what was done and verified>";
-        case "constraint_violations": return [];
         case "should_continue": return true;
+        case "output_summary": return "<what was done and verified>";
         case "execution_report.files_changed": return ["<path>"];
         case "execution_report.claims": {
             const criterion = ctx.criteria?.[0];
@@ -401,20 +252,8 @@ export function fieldExample(path, ctx) {
         }
         case "objective_refinement":
             return "<refined objective>";
-        case "subgoal_updates": {
-            const subGoal = firstActiveSubGoal(ctx.activeSubGoals);
-            return subGoal ? [{ id: subGoal.id, status: "done" }] : null;
-        }
-        case "emerged_subtasks":
-            return ["<new sub-problem>"];
         case "discovered_constraints":
             return ["<new constraint>"];
-        case "wrong_assumptions":
-            return ["<falsified assumption>"];
-        case "open_questions":
-            return ["<open question>"];
-        case "resolved_open_question_ids":
-            return ["oq-<rendered id>"];
         case "retracted_constraints":
             return ["<c- id or exact text>"];
         case "worker_results":
@@ -424,10 +263,6 @@ export function fieldExample(path, ctx) {
                     resultSummary: "<worker report>",
                     outcome: "success",
                 }];
-        case "subtask_boundary": return false;
-        case "subtask_boundary_label": return "<short phase label>";
-        case "retroactiveClaims":
-            return [{ round: 1, claim: "<satisfied condition>" }];
         case "gate_ids":
             return ["<approved gateId>"];
         case "blocker": return "<what cannot proceed and why>";
@@ -456,8 +291,6 @@ export function isFieldApplicable(path, facts) {
             return (facts.criteria ?? []).length > 0;
         case "objective_refinement":
             return true;
-        case "subgoal_updates":
-            return firstActiveSubGoal(facts.subGoals) !== null;
         case "gate_ids":
             return facts.gateEnabled === true;
         case "no_change_reason":
@@ -468,9 +301,7 @@ export function isFieldApplicable(path, facts) {
 }
 /** Compact-checklist membership: the explicit `compact` marker plus semantic
  *  applicability. The level is deliberately absent — L0/L1/L2 offer the same
- *  evaluation fields; only state density changes. Dedicated renderer fields
- *  (`subgoal_updates`) are never compact members, so they cannot duplicate
- *  their own blocks. */
+ *  evaluation fields; only state density changes. */
 export function isFieldPrompted(path, facts) {
     const guide = GUIDE_BY_PATH.get(path);
     if (!guide?.compact)
@@ -483,14 +314,6 @@ export function promptedFieldPaths(facts) {
         .filter((path) => isFieldPrompted(path, facts))
         .sort((left, right) => (GUIDE_BY_PATH.get(left)?.promptRank ?? Number.MAX_SAFE_INTEGER) -
         (GUIDE_BY_PATH.get(right)?.promptRank ?? Number.MAX_SAFE_INTEGER));
-}
-function renderSubGoalGuidance(ctx) {
-    if (!firstActiveSubGoal(ctx.subGoals))
-        return [];
-    return [
-        "Update sub-goal status only with a real `sg-` id via `subgoal_updates`; " +
-            "done/canceled are terminal.",
-    ];
 }
 /** Render each optional event's existing `when` once beside its path. Full
  *  examples and effects stay in guidance; no second trigger text is maintained. */
@@ -512,12 +335,9 @@ function renderOptionalTriggers(ctx) {
 export function renderSelfEvalBlock(ctx) {
     const base = {
         outcome: "partial",
-        output_summary: "<what was done and how it was verified>",
-        constraint_violations: [],
         should_continue: true,
     };
     const reportCtx = {
-        activeSubGoals: ctx.subGoals,
         commands: ctx.commands,
         criteria: ctx.criteria ?? [],
     };
@@ -541,7 +361,6 @@ export function renderSelfEvalBlock(ctx) {
         `\`files_changed\`: ${fieldGuideDescription("execution_report.files_changed")}`,
     ];
     lines.push(...renderOptionalTriggers(ctx));
-    lines.push(...renderSubGoalGuidance(ctx));
     lines.push("Never invent an id; use only ids rendered here or in the tool schema.");
     return lines.join("\n");
 }

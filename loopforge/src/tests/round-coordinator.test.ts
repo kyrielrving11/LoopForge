@@ -17,7 +17,6 @@ function se(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
   return makeSelfEvaluation({
     outcome: "failed",
     output_summary: "Fixed 3 bugs in auth module.",
-    constraint_violations: [],
     should_continue: true,
     execution_report: makeExecutionReport({
       files_changed: ["auth.ts"],
@@ -290,18 +289,6 @@ describe("RoundCoordinator — rejection", () => {
 describe("RoundCoordinator — termination", () => {
   const coordinator = new RoundCoordinator();
 
-  it("terminates on recurring violation (error flag)", () => {
-    // Self-evaluation with a constraint violation
-    const selfEval = se({
-      constraint_violations: ["repeated rule X violation"],
-    });
-    // Need 3 consecutive rounds of same violation for R2 to trigger
-    // verification gate needs vault entries to build 3-round history
-    // Without vault entries, the verification check returns null.
-    // The enforcement rule only fires when the flag is present.
-    // Since we have no vault entries in a fresh coordinator, R2 won't fire.
-  });
-
   it("does not terminate on clean round", () => {
     const result = coordinator.processRound(minimalInput());
     assert.notEqual(result.action, "terminate");
@@ -362,7 +349,6 @@ describe("round-coordinator — v2.12 outcome stop mapping", () => {
     return makeSelfEvaluation({
       outcome,
       output_summary: "round done",
-      constraint_violations: [],
       should_continue: false,
       execution_report: {
         files_changed: ["src/a.ts"],

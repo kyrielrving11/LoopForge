@@ -51,7 +51,6 @@ function firstToolPayload(response: Record<string, unknown>): Record<string, unk
 const STOP_EVALUATION = {
   outcome: "failed",
   output_summary: "no more work",
-  constraint_violations: [],
   should_continue: false,
 };
 
@@ -196,7 +195,6 @@ describe("MCP stdio input boundary", () => {
             outcome: "nope",
             output_summary: "done",
             should_continue: false,
-            constraint_violations: [],
           },
         },
       });
@@ -232,7 +230,6 @@ describe("MCP stdio input boundary", () => {
             outcome: "success",
             output_summary: "done",
             should_continue: false,
-            constraint_violations: [],
           },
         },
       });

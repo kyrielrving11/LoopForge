@@ -16,7 +16,6 @@ const KIND_RANK = {
     recovery: 0,
     criterion: 3,
     constraint: 4,
-    subgoal: 5,
     finding: 6,
 };
 /** The stable error raised when coverage is incomplete. The structured `code`

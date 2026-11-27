@@ -25,7 +25,7 @@ import type {
   VerificationResult,
 } from "./protocol.js";
 import { makeEnforcementResult } from "./protocol.js";
-import { CHECK_SUCCESS_WITH_REMAINING_CRITERIA, CHECK_RECURRING_VIOLATION, CHECK_REQUIRED_COMMAND_FAILED, CHECK_VERIFICATION_ENTRYPOINT_MODIFIED, CHECK_USER_GATE_UNRESOLVED } from "./verification-gate.js";
+import { CHECK_SUCCESS_WITH_REMAINING_CRITERIA, CHECK_REQUIRED_COMMAND_FAILED, CHECK_VERIFICATION_ENTRYPOINT_MODIFIED, CHECK_USER_GATE_UNRESOLVED } from "./verification-gate.js";
 import {
   deriveProgressWindow,
   type RoundProgress,
@@ -144,30 +144,6 @@ function enforceSuccessWithRemainingCriteria(
       "Either: (a) complete the remaining criteria and re-submit your self-evaluation, " +
       "or (b) report outcome=partial or outcome=failed and honestly state what remains.",
     check: "success_with_remaining_criteria",
-  });
-}
-
-/** R2: Same constraint violation appears in 3 consecutive rounds.
- *  The agent is repeating the same mistake. Triggered by the verification
- *  gate's "recurring_violation" error flag. */
-function enforceRecurringViolation(
-  flags: VerificationFlag[],
-): EnforcementResult | null {
-  const flag = flags.find(
-    (f) => f.check === CHECK_RECURRING_VIOLATION && f.severity === "error",
-  );
-  if (!flag) return null;
-
-  return makeEnforcementResult({
-    action: "reject",
-    reason: flag.detail,
-    fix_instructions:
-      "The same constraint violation has been reported in three consecutive " +
-      "committed rounds. This is a record of your own reports. The finding " +
-      "clears when a committed evaluation no longer reports the same " +
-      "violation, or when you declare outcome blocked with a blocker. " +
-      "LoopForge does not prescribe a technique or decomposition.",
-    check: "recurring_violation",
   });
 }
 
@@ -479,7 +455,6 @@ interface RuleRow {
 
 const RULE_TABLE: readonly RuleRow[] = [
   { checks: ["success_with_remaining_criteria"], ladder: "uniform", terminalAfter: 2, noticeOnRepeat: true },
-  { checks: ["recurring_violation"], ladder: "uniform", terminalAfter: 2, noticeOnRepeat: true },
   { checks: ["required_command_failed"], ladder: "uniform", terminalAfter: 2, noticeOnRepeat: true },
   // v4.0.9: own ladder — reject → terminate. A rewritten entrypoint is not
   // fixed by asking again (the round's baseline is frozen on purpose), so the
@@ -574,7 +549,6 @@ export function enforceRound(
   // the semantic description). The first rule that fires wins.
   const rules: Array<() => EnforcementResult | null> = [
     () => enforceSuccessWithRemainingCriteria(flags),
-    () => enforceRecurringViolation(flags),
     // v2.14: R-EVID — a required command failure, hidden test failures, or
     // a self-contradictory outcome claim contradicts the success claim
     () => enforceEvidenceContradiction(flags),

@@ -32,7 +32,6 @@ import { loadCommittedHistory } from "../history.js";
 const CONTINUE_EVALUATION = {
   outcome: "failed",
   output_summary: "still working",
-  constraint_violations: [],
   should_continue: true,
 };
 
@@ -118,7 +117,6 @@ describe("v4.1.0 — history read budget", () => {
         {
           outcome: "success",
           output_summary: "premature",
-          constraint_violations: [],
           should_continue: false,
         },
       );
@@ -158,7 +156,6 @@ describe("v4.1.0 — history read budget", () => {
         result = await mgr.advance(handle, "", {
           outcome: "success",
           output_summary: "premature",
-          constraint_violations: [],
           should_continue: false,
         });
         if (result.enforcementAction === "terminate") break;
@@ -214,7 +211,7 @@ describe("v4.1.0 — history read budget", () => {
       const result = await mgr.advance(
         handle,
         "",
-        { outcome: "not-an-outcome", output_summary: "x", should_continue: true, constraint_violations: [] },
+        { outcome: "not-an-outcome", output_summary: "x", should_continue: true },
       );
       assert.equal(result.submissionError?.code, "evaluation_invalid");
       assert.equal(store.countListEntries("read-invalid"), 1);

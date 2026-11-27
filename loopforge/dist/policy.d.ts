@@ -37,10 +37,6 @@ export interface EvolutionPolicy {
      *  dropped with a warning; there is no silent truncation anywhere in the
      *  active constraint set. */
     max_start_criteria: number;
-    /** v3.7.1: Max ACTIVE sub-goals (pending/in_progress/blocked) shown in
-     *  prompts and the state file. done/canceled never render as items —
-     *  they survive in the vault, replay, and counts. */
-    max_active_subgoals: number;
 }
 /** Human-readable derived state view. JSON LoopStore documents remain truth. */
 export interface StateFilePolicy {

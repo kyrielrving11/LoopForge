@@ -64,7 +64,6 @@ function rejectedEvaluation(): SelfEvaluation {
   return makeSelfEvaluation({
     outcome: "success",
     output_summary: "claimed completion",
-    constraint_violations: [],
     should_continue: false,
     execution_report: makeExecutionReport({
       files_changed: [],
@@ -79,7 +78,6 @@ function continuingEvaluation(): SelfEvaluation {
   return makeSelfEvaluation({
     outcome: "failed",
     output_summary: "partial progress",
-    constraint_violations: [],
     should_continue: true,
     execution_report: makeExecutionReport({
       files_changed: [],

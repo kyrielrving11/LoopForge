@@ -63,32 +63,26 @@ describe("buildSelfEvaluation", () => {
     const raw: Record<string, unknown> = {
       outcome: "partial",
       output_summary: "Fixed 3 bugs",
-      constraint_violations: [],
       should_continue: true,
       discovered_constraints: ["use SafeERC20"],
-      emerged_subtasks: ["audit timelock"],
       execution_report: {
         files_changed: ["token.sol"],
 
         claims: criterionClaims(["no reentrancy"], []),
       },
-      subgoal_updates: [{ id: "sg-aabbccdd", status: "done", note: "ship it" }],
     };
     const result = buildSelfEvaluation(raw);
     assert.equal(result.outcome, "partial");
     assert.equal(result.output_summary, "Fixed 3 bugs");
     assert.deepEqual(result.discovered_constraints, ["use SafeERC20"]);
-    assert.deepEqual(result.emerged_subtasks, ["audit timelock"]);
     assert.ok(result.execution_report);
     assert.equal("progress_estimate" in result.execution_report!, false);
-    assert.deepEqual(result.subgoal_updates, [{ id: "sg-aabbccdd", status: "done", note: "ship it" }]);
   });
 
   it("uses sensible defaults for missing fields", () => {
     const result = buildSelfEvaluation({
       outcome: "failed",
       output_summary: "",
-      constraint_violations: [],
       should_continue: true,
     });
     assert.equal(result.outcome, "failed");
@@ -98,25 +92,30 @@ describe("buildSelfEvaluation", () => {
   it("defaults a missing outcome to failed, never success", () => {
     const result = buildSelfEvaluation({
       output_summary: "done",
-      constraint_violations: [],
       should_continue: false,
     });
     assert.equal(result.outcome, "failed");
   });
 
-  it("handles non-string output_summary gracefully", () => {
-    const result = buildSelfEvaluation({
-      constraint_violations: [],
-      should_continue: true,
-    });
-    assert.equal(result.output_summary, "");
+  it("keeps an absent or invalid optional output_summary undefined", () => {
+    assert.equal(
+      buildSelfEvaluation({ outcome: "failed", should_continue: true }).output_summary,
+      undefined,
+    );
+    assert.equal(
+      buildSelfEvaluation({
+        outcome: "failed",
+        should_continue: true,
+        output_summary: 42,
+      }).output_summary,
+      undefined,
+    );
   });
 
   it("parses a valid objective_refinement", () => {
     const result = buildSelfEvaluation({
       outcome: "failed",
       output_summary: "done",
-      constraint_violations: [],
       should_continue: false,
       objective_refinement: "  the overall objective now covers migration  ",
     });
@@ -127,7 +126,6 @@ describe("buildSelfEvaluation", () => {
     const result = normalizeSelfEvaluation({
       outcome: "failed",
       output_summary: "done",
-      constraint_violations: [],
       should_continue: false,
       blocker: "not blocked",
     });
@@ -141,7 +139,7 @@ describe("buildSelfEvaluation", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// v2.12: Tri-state outcome / blocker / retroactive claims
+// v2.12: Tri-state outcome / blocker
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v2.12 outcome parsing", () => {
@@ -172,16 +170,6 @@ describe("v2.12 outcome parsing", () => {
     );
   });
 
-  it("filters retroactive claims (bad round / empty claim / cap 20)", () => {
-    const claims = buildSelfEvaluation({
-      retroactiveClaims: [
-        { round: 0, claim: "bad round" },
-        { round: 3, claim: "" },
-        { round: 2, claim: "valid" },
-      ],
-    }).retroactiveClaims;
-    assert.deepEqual(claims, [{ round: 2, claim: "valid" }]);
-  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -189,16 +177,13 @@ describe("v2.12 outcome parsing", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("core evaluation validation", () => {
-  it("reports only required field gaps", () => {
+  it("reports only the two required field gaps", () => {
     const validation = validateCoreSelfEvaluation({
-      success: "yes", // wrong type
       output_summary: "ok",
-      constraint_violations: "not-array",
-      should_continue: true,
       outcome: 42, // wrong type
     });
-    assert.deepEqual(validation.missing, []);
-    assert.deepEqual(validation.invalid.map((g) => g.field).sort(), ["constraint_violations", "outcome"]);
+    assert.deepEqual(validation.missing, ["should_continue"]);
+    assert.deepEqual(validation.invalid.map((g) => g.field), ["outcome"]);
   });
 });
 
@@ -211,7 +196,6 @@ describe("v3.7.1 — worker_results parsing (outcome is the single fact)", () =>
     return buildSelfEvaluation({
       outcome: "failed",
       output_summary: "x",
-      constraint_violations: [],
       should_continue: true,
       worker_results,
     });
@@ -282,7 +266,6 @@ describe("v3.9.1 — normalization diagnostics", () => {
   const base = {
     outcome: "success",
     output_summary: "done",
-    constraint_violations: [],
     should_continue: false,
   };
 
@@ -302,7 +285,7 @@ describe("v3.9.1 — normalization diagnostics", () => {
       assert.equal(diagnostic.handling, "dropped");
     }
     assert.ok(result.diagnostics.find((item) => item.path === "progress_estimate")
-      ?.detail.includes("removed in 3.9.0"));
+      ?.detail.includes("not a declared evaluation field"));
     assert.ok(!result.submittedFields.includes("progress_estimate"));
   });
 
@@ -317,8 +300,8 @@ describe("v3.9.1 — normalization diagnostics", () => {
     const byPath = new Map(
       result.diagnostics.map((item) => [item.path, item.detail]),
     );
-    assert.match(byPath.get("success") ?? "", /removed in 4\.0\.6/);
-    assert.match(byPath.get("agent_stop_reason") ?? "", /removed in 4\.0\.6/);
+    assert.match(byPath.get("success") ?? "", /not a declared evaluation field/);
+    assert.match(byPath.get("agent_stop_reason") ?? "", /not a declared evaluation field/);
     assert.ok(!result.submittedFields.includes("success"));
     assert.ok(!result.submittedFields.includes("agent_stop_reason"));
   });
@@ -336,16 +319,15 @@ describe("v3.9.1 — normalization diagnostics", () => {
     const details = new Map(
       result.diagnostics.map((item) => [item.path, item.detail]),
     );
-    assert.match(details.get("prompt_requests") ?? "", /removed in 4\.0\.1/);
+    assert.match(details.get("prompt_requests") ?? "", /not a declared evaluation field/);
   });
 
   it("diagnoses wrong types, caps, truncation and invalid enums", () => {
     const result = normalizeSelfEvaluation({
       ...base,
       discovered_constraints: "not an array",
-      emerged_subtasks: [1, "ok"],
       retracted_constraints: Array.from({ length: 55 }, (_, index) => `c${index}`),
-      wrong_assumptions: ["x".repeat(600)],
+      wrong_assumptions: ["a deleted field"],
       outcome: "maybe",
       execution_report: {
         files_changed: "not an array",
@@ -359,9 +341,8 @@ describe("v3.9.1 — normalization diagnostics", () => {
     });
     const byPath = new Map(result.diagnostics.map((item) => [item.path, item]));
     assert.equal(byPath.get("discovered_constraints")?.code, "not_array");
-    assert.equal(byPath.get("emerged_subtasks")?.code, "invalid_entry");
     assert.equal(byPath.get("retracted_constraints")?.code, "too_many");
-    assert.equal(byPath.get("wrong_assumptions")?.code, "truncated");
+    assert.equal(byPath.get("wrong_assumptions")?.code, "unknown_field");
     assert.equal(byPath.get("outcome")?.code, "invalid_enum");
     assert.equal(byPath.get("execution_report.files_changed")?.code, "not_array");
     assert.equal(byPath.get("execution_report.claims")?.code, "not_array");
@@ -402,7 +383,6 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
   const core = {
     outcome: "failed",
     output_summary: "made progress",
-    constraint_violations: [],
     should_continue: true,
   };
   const known = { id: "cr-12345678", text: "All tests pass" };

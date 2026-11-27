@@ -3,7 +3,7 @@
  * The canonical state is data, not Markdown. Prompt and state-file renderers
  * consume the same value so they cannot silently drift apart.
  */
-import type { ConstraintMeta, CriterionStatus, EvidencePosture, RecurringFlag, LoopCompileRequest, LoopCompileResponse, LoopRoundResult, PromptContextMode, PromptContextReason, SubGoal, VerificationFlag } from "./protocol.js";
+import type { ConstraintMeta, CriterionStatus, EvidencePosture, RecurringFlag, LoopCompileRequest, LoopCompileResponse, LoopRoundResult, PromptContextMode, PromptContextReason, VerificationFlag } from "./protocol.js";
 import type { CriterionVerificationBinding } from "./protocol.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { LoopMemoryView } from "./protocol.js";
@@ -24,19 +24,6 @@ export declare const CURRENT_USER_INSTRUCTION_NOT_PROVIDED = "not provided for t
 /** v4.0.5: the protected section's fixed authority note. The instruction is
  *  invocation input; it never edits the loop's objective or acceptance. */
 export declare const CURRENT_USER_INSTRUCTION_AUTHORITY: string;
-/** v3.7.1: Presentation view of sub-goals shared by prompts and the state
- *  file (one derivation, no second copy). Only ACTIVE items render as rows
- *  — pending/in_progress/blocked — ordered blocked → in_progress → pending
- *  (priority ascending, then most recently changed first) and trimmed to
- *  `cap`. done/canceled never render as items: they stay in the vault, in
- *  replay, and in these counts. */
-export declare function activeSubGoalView(subGoals: SubGoal[], cap: number): {
-    active: SubGoal[];
-    activeTotal: number;
-    done: number;
-    canceled: number;
-    total: number;
-};
 /** v3.9.4: the ONE active-constraint partition. `criteria` is the active
  *  success-criteria set; `hard` is the active hard set minus criteria;
  *  `other` is every remaining active constraint. The three groups are
@@ -57,13 +44,6 @@ export declare function partitionActiveConstraints(state: {
  *  the state file uses and reports the exact ids it emitted so prompt
  *  coverage can prove them. */
 export declare function formatCriterionRows(statuses: ReadonlyArray<CriterionStatus>, successCriteria: ReadonlyArray<string>): {
-    lines: string[];
-    ids: string[];
-};
-/** v3.9.4: the ONE active-sub-goal formatter shared by the prompt and the
- *  state file. Rows past `cap` lose their descriptions but NEVER their ids:
- *  the overflow line lists every remaining `sg-*`. */
-export declare function formatActiveSubGoals(subGoals: ReadonlyArray<SubGoal>, round: number, cap?: number): {
     lines: string[];
     ids: string[];
 };
@@ -112,14 +92,9 @@ export interface CanonicalLoopState {
     /** v4.0.3: a fresh retry's transient posture (not committed). Rendered only
      *  as "rejected attempt (not committed)". */
     retryEvidencePosture?: EvidencePosture;
-    /** v4.0.3: Agent-reported blockers (`blocker` + constraint violations).
-     *  Explicitly distinct from compiler warnings. */
-    reportedIssues: string[];
     /** v4.0.3: compiler warnings — machine/compile facts, not Agent reports. */
     warnings: string[];
     verificationFlags: VerificationFlag[];
-    /** v2.2: Structured sub-goals with compiler-managed lifecycle. */
-    subGoals: SubGoal[];
     /** v3.2: Derived per-criterion status (goal → criteria → evidence view). */
     criterionStatuses: CriterionStatus[];
     /** v3.8.1: THE repeated-fact list (see RecurringFlag). One derivation
@@ -127,19 +102,6 @@ export interface CanonicalLoopState {
      *  "recurring_issues" window; renderers filter it. */
     recurringFlags: RecurringFlag[];
     stateFilePath: string;
-    /** v4.0.3: Agent-reported progress. Every field is a claim; the Machine
-     *  Evidence section is the machine side. */
-    reportedProgress: {
-        criteriaMet: string[];
-        criteriaRemaining: string[];
-        /** The same claim set, named for the state-file "remaining" section. */
-        agentReportedRemaining: string[];
-        filesChanged: string[];
-    };
-    /** v4.0.3: stable `oq-` ids the last committed round reported as resolved.
-     *  Agent report — display only; Working Memory removes the matching open
-     *  questions. Bounded at render time. */
-    resolvedOpenQuestionIds?: string[];
     /** v4.0.3: the compile/transport context. Attempt is derived context, not a
      *  committed fact. */
     context?: {

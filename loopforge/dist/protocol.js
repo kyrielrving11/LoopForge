@@ -47,22 +47,13 @@ export function makeSelfEvaluation(overrides = {}) {
     return {
         outcome: "failed",
         output_summary: "",
-        constraint_violations: [],
         should_continue: true,
         discovered_constraints: [],
-        emerged_subtasks: [],
-        subgoal_updates: [],
         execution_report: undefined,
         retracted_constraints: [],
-        wrong_assumptions: [],
-        open_questions: [],
-        resolved_open_question_ids: [],
         worker_results: [],
-        subtask_boundary: false,
-        subtask_boundary_label: "",
         objective_refinement: undefined,
         blocker: undefined,
-        retroactiveClaims: [],
         no_change_reason: undefined,
         memory_patch: undefined,
         context_request: undefined,
@@ -94,22 +85,10 @@ export function operatorAcceptanceFromObjective(objective) {
             : {}),
     };
 }
-export function makeSubGoal(overrides = {}) {
-    return {
-        id: "",
-        description: "",
-        status: "pending",
-        declared_at_round: 0,
-        status_changed_at_round: 0,
-        priority: 0,
-        ...overrides,
-    };
-}
 export function makeConstraintMeta(overrides = {}) {
     return {
         id: "",
         text: "",
-        last_violated_at_round: 0,
         source: "discovered",
         ...overrides,
     };
@@ -119,21 +98,12 @@ export function makeLoopRoundResult(overrides = {}) {
         round: 0,
         agentSuccessClaim: false,
         output_summary: "",
-        constraint_violations: [],
         discovered_constraints: [],
-        emerged_subtasks: [],
-        subgoal_updates: [],
         execution_report: undefined,
         retracted_constraints: [],
-        wrong_assumptions: [],
-        open_questions: [],
-        resolved_open_question_ids: [],
         worker_results: [],
-        subtask_boundary: false,
-        subtask_boundary_label: "",
         agentOutcome: "failed",
         blocker: undefined,
-        retroactiveClaims: [],
         no_change_reason: undefined,
         ...overrides,
     };
@@ -219,7 +189,6 @@ export function makeLoopCompileResponse(overrides = {}) {
         round: 0,
         goal_id: "",
         loop_objective: null,
-        sub_goals: [],
         constraint_metadata: [],
         warnings: [],
         error: "",

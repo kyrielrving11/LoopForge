@@ -23,25 +23,14 @@
  */
 
 import type { LoopStore } from "../loop-store.js";
-import type {
-  OperatorAcceptance,
-  SubGoal,
-} from "../protocol.js";
+import type { OperatorAcceptance } from "../protocol.js";
 import type { CommittedHistory } from "../history.js";
 import { historyWindow, loadCommittedHistory } from "../history.js";
 import {
-  boundedEmergedSubtasks,
   normalizeSelfEvaluation,
-  parseSubGoalUpdates,
   validateCoreSelfEvaluation,
-  validateSubGoalUpdatesShape,
 } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
-import {
-  deriveEmergedItems,
-  deriveSubGoals,
-  validateSubGoalUpdates,
-} from "../subgoal-state.js";
 import { deriveConfiguredCapability, isConfiguredCommand } from "../policy.js";
 import {
   deriveLoopMemory,
@@ -79,7 +68,6 @@ export interface CompileContextSession {
  *  committed history window the prompt was compiled from. One store read and
  *  one derivation; a space is `null` only when it cannot be observed. */
 interface SubmissionReferenceFacts {
-  subGoals: SubGoal[] | null;
   criteria: ReadonlyArray<{ id: string; text: string }> | null;
   /** The current prompt's active constraints with derived provenance. */
   constraints: ReadonlyArray<{ text: string; provenance: ConstraintProvenance }> | null;
@@ -94,11 +82,6 @@ function referenceFactsFor(
   try {
     const entries = history.entries;
     const windowRounds = historyWindow(history, session.currentRound);
-    const subGoals = deriveSubGoals({
-      loopId: session.loopId,
-      currentRound: session.currentRound,
-      rounds: windowRounds,
-    });
     // v3.9.6: the held acceptance is the operator fact. Committed objective
     // lineage is the fallback for a snapshot that predates it — never a
     // second compile of mutable session state.
@@ -156,10 +139,9 @@ function referenceFactsFor(
       windowRounds.flatMap((round) =>
         round.compiledRetirements ?? round.retractedConstraints ?? []),
     );
-    return { subGoals, criteria, constraints, previouslyRetired };
+    return { criteria, constraints, previouslyRetired };
   } catch {
     return {
-      subGoals: null,
       criteria: null,
       constraints: null,
       previouslyRetired: [],
@@ -167,31 +149,6 @@ function referenceFactsFor(
   }
 }
 
-/** The sub-goal set an agent may legitimately reference: the committed set the
- *  prompt carried, PLUS this submission's own `emerged_subtasks` — a sub-goal
- *  may be created and referenced (or transitioned) in one round. Null when it
- *  cannot be observed. */
-export function knownSubGoalsFor(
-  session: CompileContextSession,
-  emerged: string[],
-  knownSubGoals: ReadonlyArray<SubGoal> | null,
-): SubGoal[] | null {
-  if (!knownSubGoals) return null;
-  const known = [...knownSubGoals];
-  for (const item of deriveEmergedItems(session.loopId, session.currentRound, emerged)) {
-    if (!known.some((subGoal) => subGoal.id === item.id)) {
-      known.push({
-        id: item.id,
-        description: item.description,
-        status: "pending",
-        declared_at_round: session.currentRound,
-        status_changed_at_round: session.currentRound,
-        priority: known.length,
-      });
-    }
-  }
-  return known;
-}
 /** The boundary's outcome. `submissionError` is shaped for `AdvanceResult` so
  *  a caller maps it straight onto its error envelope. */
 export type SubmissionBoundary =
@@ -219,18 +176,15 @@ function rejectedDiagnostic(
 
 const EVALUATION_REQUIRED =
   "A structured evaluation object is required. Resubmit the same submissionHandle " +
-  "with outcome, output_summary, constraint_violations, and should_continue.";
+  "with outcome and should_continue.";
 /** THE submission boundary. Every check runs before anything durable happens.
  *
- *  `subgoal_updates` is the STRUCTURAL boundary that REJECTS rather than
- *  normalizes (machine-processable state transitions). `memory_patch` is
- *  validated against the current branch and rejected whole on any defect. An
- *  evaluation is otherwise normalized leniently by `buildSelfEvaluation`
- *  instead of rejecting a round over a reporting detail.
+ *  `memory_patch` is validated against the current branch and rejected whole
+ *  on any defect. An evaluation is otherwise normalized leniently by
+ *  `buildSelfEvaluation` instead of rejecting a round over a reporting detail.
  *
- *  The reference spaces (known sub-goal ids) are facts about the loop, not
- *  properties of the payload, so they are `null` — fail open, shape checks
- *  still strict — when they cannot be observed. */
+ *  The criterion reference space is a fact about the loop, not a property of
+ *  the payload, so it is `null` — fail open — when it cannot be observed. */
 export function validateSubmission(
   store: LoopStore,
   session: CompileContextSession | undefined,
@@ -276,28 +230,6 @@ export function validateSubmission(
       },
     };
   }
-  // The emerged set is part of BOTH referential spaces below. It goes through
-  // the SAME normalization the committed evaluation uses: the sub-goal ids are
-  // derived by ORDINAL over this list, so bounding it differently here let the
-  // boundary accept a transition to a sub-goal the prompt never carried.
-  const emerged = boundedEmergedSubtasks(submission.emerged_subtasks);
-  const subgoalShapeErrors = validateSubGoalUpdatesShape(submission);
-  if (subgoalShapeErrors.length > 0) {
-    return {
-      ok: false,
-      stopDetail: "subgoal_updates is malformed. Fix the entries and resubmit the same submissionHandle.",
-      submissionError: {
-        code: "evaluation_invalid",
-        details: {
-          missing: [],
-          invalid: [],
-          subgoal_errors: subgoalShapeErrors,
-          diagnostics: subgoalShapeErrors.map((error) =>
-            rejectedDiagnostic(error.field, error.reason, error.detail)),
-        },
-      },
-    };
-  }
   const referenceHistory = session
     ? history ?? loadCommittedHistory(store, session.loopId)
     : undefined;
@@ -335,34 +267,6 @@ export function validateSubmission(
         },
       },
     };
-  }
-  const known = session ? knownSubGoalsFor(session, emerged, facts?.subGoals ?? null) : null;
-  const updates = parseSubGoalUpdates(submission.subgoal_updates);
-  if (updates.length > 0 && known) {
-    const referentialErrors = validateSubGoalUpdates(known, updates).map((error) => ({
-      field: "subgoal_updates",
-      reason: error.reason,
-      detail: `${error.reason.replace(/_/g, " ")}: ${error.id}`,
-    }));
-    if (referentialErrors.length > 0) {
-      return {
-        ok: false,
-        stopDetail:
-          "subgoal_updates references a sub-goal this loop does not have, a " +
-          "terminal one, or an illegal transition. Fix the entries and " +
-          "resubmit the same submissionHandle.",
-        submissionError: {
-          code: "evaluation_invalid",
-          details: {
-            missing: [],
-            invalid: [],
-            subgoal_errors: referentialErrors,
-            diagnostics: referentialErrors.map((error) =>
-              rejectedDiagnostic(error.field, error.reason, error.detail)),
-          },
-        },
-      };
-    }
   }
   const retraction = resolveSubmissionRetractions(facts, submission);
   if (retraction.errors.length > 0) {

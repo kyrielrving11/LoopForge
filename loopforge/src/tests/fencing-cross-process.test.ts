@@ -30,7 +30,6 @@ function continuingEvaluation(): SelfEvaluation {
   return {
     outcome: "failed",
     output_summary: "partial progress",
-    constraint_violations: [],
     should_continue: true,
     execution_report: { files_changed: [], claims: [] },
   };

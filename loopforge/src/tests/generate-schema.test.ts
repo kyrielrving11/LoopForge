@@ -157,8 +157,9 @@ describe("Generated JSON Schema — top-level", () => {
     // Memory projection types were deleted in the same release (80 → 81);
     // the two PromptFreshness types were deleted with the density triggers
     // (81 → 79). v4.1.1 WP4: the Round Contract types were deleted and the
-    // Operator binding types joined (79 → 76).
-    assert.equal(names.length, 76, `expected 76, got ${names.length}: ${names.join(", ")}`);
+    // Operator binding types joined (79 → 76). v4.1.1 WP5: SubGoal and
+    // SubGoalUpdate were deleted with the sub-goal channel (76 → 74).
+    assert.equal(names.length, 74, `expected 74, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("WorkspaceBoundaryObject"));
     assert.ok(names.includes("WorkspaceBoundaryHash"));
     assert.ok(names.includes("PersistedGitObservationDataV3"));

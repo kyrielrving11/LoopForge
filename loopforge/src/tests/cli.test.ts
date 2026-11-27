@@ -131,7 +131,7 @@ describe("loopforge CLI", () => {
                 constraintsRetired: [],
               },
               submittedFields: [
-                "success", "output_summary", "constraint_violations", "should_continue",
+                "outcome", "output_summary", "should_continue",
               ],
               promptArtifact: {
                 schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
@@ -218,11 +218,10 @@ describe("loopforge CLI", () => {
               evaluation: {
                 outcome: "failed",
                 output_summary: "Scaffolded the module.",
-                constraint_violations: [],
                 should_continue: true,
               },
               submittedFields: [
-                "outcome", "output_summary", "constraint_violations", "should_continue",
+                "outcome", "output_summary", "should_continue",
               ],
               createdAt: 0,
               updatedAt: 0,

@@ -57,7 +57,6 @@ function useProvider(provider: EvidenceProvider): void {
 const STOP_EVALUATION = {
   outcome: "failed",
   output_summary: "no more work",
-  constraint_violations: [],
   should_continue: false,
 };
 

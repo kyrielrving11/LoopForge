@@ -21,7 +21,6 @@ const KIND_RANK: Readonly<Record<CoverageKind, number>> = {
   recovery: 0,
   criterion: 3,
   constraint: 4,
-  subgoal: 5,
   finding: 6,
 };
 

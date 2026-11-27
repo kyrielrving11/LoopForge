@@ -137,7 +137,6 @@ describe("CommittedRoundView", () => {
     assert.deepEqual(result.discovered_constraints, ["a limit"]);
     assert.equal(result.agentOutcome, "partial");
     assert.deepEqual(result.execution_report, view.executionReport);
-    assert.deepEqual(result.constraint_violations, []);
   });
 
   it("finds a deep-restore backtrack by target + 1", () => {

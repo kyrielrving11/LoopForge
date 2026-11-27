@@ -204,15 +204,9 @@ export function deriveRecoveryDirective(input: {
   const skippedDiscoveries: string[] = [];
   const machineFailedRounds: number[] = [];
   const approaches: string[] = [];
-  const wrongAssumptions: string[] = [];
 
   const addDiscovery = (text: string): void => {
     if (text && !skippedDiscoveries.includes(text)) skippedDiscoveries.push(text);
-  };
-  const addAssumption = (text: string): void => {
-    if (text && !wrongAssumptions.includes(text)) {
-      wrongAssumptions.push(text.slice(0, 500));
-    }
   };
 
   for (const view of input.abandonedRounds) {
@@ -232,16 +226,13 @@ export function deriveRecoveryDirective(input: {
     if (view.outputSummary?.trim()) {
       approaches.push(view.outputSummary.trim().slice(0, 200));
     }
-    for (const assumption of arrayStrings(view.evaluation?.wrong_assumptions)) {
-      addAssumption(assumption);
-    }
     for (const discovery of arrayStrings(view.evaluation?.discovered_constraints)) {
       addDiscovery(discovery);
     }
   }
 
   // The current in-flight transaction is not committed history: it can
-  // contribute its machine net-diff and its trigger assumptions, but never a
+  // contribute its machine net-diff and its trigger report, but never a
   // discovery that would become an active constraint.
   addBoundaryDiff(
     targetFingerprints,
@@ -249,9 +240,6 @@ export function deriveRecoveryDirective(input: {
     observedSkippedFiles,
   );
   if (input.triggerEvaluation) {
-    for (const assumption of arrayStrings(input.triggerEvaluation.wrong_assumptions)) {
-      addAssumption(assumption);
-    }
     const summary = input.triggerEvaluation.output_summary?.trim() ?? "";
     if (summary && input.triggerRound !== undefined) {
       const approach = summary.slice(0, 200);
@@ -282,7 +270,7 @@ export function deriveRecoveryDirective(input: {
     skipped_discoveries: skippedDiscoveries,
     failed_rounds: machineFailedRounds,
     approaches,
-    wrong_assumptions: wrongAssumptions,
+    wrong_assumptions: [],
     transaction_id: input.transactionId,
   };
 }

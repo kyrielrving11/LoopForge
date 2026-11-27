@@ -24,7 +24,6 @@ import type {
 } from "./protocol.js";
 import { renderResultFacts } from "./result-facts.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
-import { deriveOpenQuestionId } from "./open-question.js";
 import type { CommittedHistory } from "./history.js";
 
 export interface ExplainObservation {
@@ -81,7 +80,6 @@ export interface ExplainRound {
   report: {
     output_summary: string;
     no_change_reason: string | null;
-    subtask_boundary_label: string | null;
     /** v4.0.6: the working objective the Agent refined this round, verbatim. */
     objective_refinement: string | null;
     /** v4.1.1: the ONE claims channel (`cr-` only). */
@@ -92,13 +90,9 @@ export interface ExplainRound {
       result_summary: string;
       outcome: string;
     }>;
-    retroactive_claims: Array<{ round: number; claim: string }>;
     gate_ids: string[];
-    subgoal_updates: Array<{ id: string; status: string; status_note?: string }>;
     /** v4.0.3: the remaining Agent report fields, bounded for display. */
-    constraint_violations: string[];
     discovered_constraints: string[];
-    emerged_subtasks: string[];
     truncated: Record<string, boolean>;
   } | null;
   /** v4.1.1: the Loop Memory operations this round committed, full text
@@ -108,11 +102,7 @@ export interface ExplainRound {
     removed: string[];
   } | null;
   /** v4.0.2: committed Agent reports, bounded for display. */
-  wrongAssumptions: string[];
   retractedConstraints: string[];
-  openQuestions: string[];
-  openQuestionIds: string[];
-  resolvedOpenQuestionIds: string[];
   blocker: string | null;
   /** v4.0.3: BOTH sides of the round boundary, with full command data. */
   observations: {
@@ -262,15 +252,10 @@ export function buildExplain(
 
     const reportText = clip(view.evaluation?.output_summary, 4000);
     const noChange = clip(view.evaluation?.no_change_reason, 500);
-    const subtaskLabel = clip(view.evaluation?.subtask_boundary_label, 200);
-    const wrongAssumptions = clipList(view.evaluation?.wrong_assumptions, 500);
     const retracted = clipList(view.retractedConstraints, 500);
-    const questions = clipList(view.openQuestions, 300);
     const blocker = clip(view.evaluation?.blocker, 500);
     const objectiveRefinement = clip(view.objectiveRefinement, 1000);
-    const constraintViolations = clipList(view.constraintViolations, 500);
     const discoveredConstraints = clipList(view.discoveredConstraints, 500);
-    const emergedSubtasks = clipList(view.emergedSubtasks, 500);
     let workerTruncated = false;
     const workerResults = (view.evaluation?.worker_results ?? []).map((worker) => {
       const summary = clip(worker.resultSummary, 1000);
@@ -282,20 +267,6 @@ export function buildExplain(
         outcome: worker.outcome,
       };
     });
-    let retroTruncated = false;
-    const retroactiveClaims = (view.evaluation?.retroactiveClaims ?? [])
-      .map((claim) => {
-        const text = clip(claim.claim, 500);
-        retroTruncated ||= text.truncated;
-        return { round: claim.round, claim: text.text };
-      });
-    const subgoalUpdates = (view.subgoalUpdates ?? []).map((update) => ({
-      id: update.id,
-      status: update.status,
-      ...(update.note !== undefined
-        ? { status_note: clip(update.note, 300).text }
-        : {}),
-    }));
     const checkpoints: ExplainCheckpoint[] = [
       ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
       ...view.checkpoints,
@@ -333,7 +304,6 @@ export function buildExplain(
         ? {
             output_summary: reportText.text,
             no_change_reason: noChange.text || null,
-            subtask_boundary_label: subtaskLabel.text || null,
             objective_refinement: objectiveRefinement.text || null,
             claims: (view.executionReport?.claims ?? [])
               .map((claim) => ({
@@ -341,21 +311,13 @@ export function buildExplain(
                 outcome: claim.outcome,
               })),
             worker_results: workerResults,
-            retroactive_claims: retroactiveClaims,
             gate_ids: [...(view.evaluation.gate_ids ?? [])],
-            subgoal_updates: subgoalUpdates,
-            constraint_violations: constraintViolations.values,
             discovered_constraints: discoveredConstraints.values,
-            emerged_subtasks: emergedSubtasks.values,
             truncated: {
               output_summary: reportText.truncated,
               no_change_reason: noChange.truncated,
-              subtask_boundary_label: subtaskLabel.truncated,
               worker_results: workerTruncated,
-              retroactive_claims: retroTruncated,
-              constraint_violations: constraintViolations.truncated,
               discovered_constraints: discoveredConstraints.truncated,
-              emerged_subtasks: emergedSubtasks.truncated,
             },
           }
         : null,
@@ -366,11 +328,7 @@ export function buildExplain(
             removed: [...(view.evaluation.memory_patch.remove ?? [])],
           }
         : null,
-      wrongAssumptions: wrongAssumptions.values,
       retractedConstraints: retracted.values,
-      openQuestions: questions.values,
-      openQuestionIds: (view.openQuestions ?? []).map(deriveOpenQuestionId),
-      resolvedOpenQuestionIds: [...(view.resolvedOpenQuestionIds ?? [])],
       blocker: view.evaluation?.blocker ? blocker.text : null,
       observations: {
         before: view.beforeEvidence.map(observationView),
@@ -419,9 +377,7 @@ export function buildExplain(
       })),
       acceptance: view.evidencePosture?.acceptance ?? null,
       truncated: {
-        wrong_assumptions: wrongAssumptions.truncated,
         retracted_constraints: retracted.truncated,
-        open_questions: questions.truncated,
         blocker: blocker.truncated,
       },
     };
@@ -549,9 +505,6 @@ export function renderExplain(result: ExplainResult): string {
       if (round.report.no_change_reason) {
         lines.push(`    no_change_reason (Agent report): ${round.report.no_change_reason.slice(0, 160)}`);
       }
-      if (round.report.subtask_boundary_label) {
-        lines.push(`    subtask boundary (Agent report): ${round.report.subtask_boundary_label}`);
-      }
       for (const claim of round.report.claims) {
         lines.push(
           `    criterion claim (Agent report): ${claim.id} → ${claim.outcome}`);
@@ -562,24 +515,11 @@ export function renderExplain(result: ExplainResult): string {
       for (const worker of round.report.worker_results) {
         lines.push(`    worker ${worker.agent_id} (${worker.outcome}): ${worker.result_summary.slice(0, 160)}`);
       }
-      for (const retro of round.report.retroactive_claims) {
-        lines.push(`    retroactive claim R${retro.round}: ${retro.claim.slice(0, 160)}`);
-      }
       if (round.report.gate_ids.length > 0) {
         lines.push(`    gate ids: ${round.report.gate_ids.join(", ")}`);
       }
-      for (const update of round.report.subgoal_updates) {
-        lines.push(`    sub-goal ${update.id} → ${update.status}` +
-          (update.status_note ? ` — ${update.status_note.slice(0, 160)}` : ""));
-      }
-      for (const violation of round.report.constraint_violations) {
-        lines.push(`    constraint violation (Agent report): ${violation.slice(0, 160)}`);
-      }
       for (const discovered of round.report.discovered_constraints) {
         lines.push(`    discovered constraint (Agent report): ${discovered.slice(0, 160)}`);
-      }
-      for (const emerged of round.report.emerged_subtasks) {
-        lines.push(`    emerged subtask (Agent report): ${emerged.slice(0, 160)}`);
       }
     }
     if (round.memoryPatch) {
@@ -590,20 +530,8 @@ export function renderExplain(result: ExplainResult): string {
         lines.push(`  loop memory remove: ${id} (Agent memory)`);
       }
     }
-    if (round.resolvedOpenQuestionIds.length > 0) {
-      lines.push(
-        `  resolved open questions (Agent report): ` +
-        round.resolvedOpenQuestionIds.slice(0, 20).join(", "),
-      );
-    }
-    for (const assumption of round.wrongAssumptions) {
-      lines.push(`  wrong assumption (Agent report): ${assumption.slice(0, 160)}`);
-    }
     for (const retraction of round.retractedConstraints) {
       lines.push(`  retracted constraint (Agent report): ${retraction.slice(0, 160)}`);
-    }
-    for (const question of round.openQuestions) {
-      lines.push(`  open question (Agent report): ${question.slice(0, 160)}`);
     }
     for (const observation of round.observations.after) {
       lines.push(`  observation: ${observation.providerId} [${observation.status}] ${observation.files.length} file(s)`);

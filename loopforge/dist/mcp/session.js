@@ -845,7 +845,7 @@ export class SessionManager {
             sessionId,
             loopId: session.loopId,
             stopReason,
-            roundsCompleted: session.currentRound,
+            roundCursor: session.currentRound,
         });
         return true;
     }

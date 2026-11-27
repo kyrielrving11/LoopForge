@@ -27,7 +27,6 @@ export {
   makeVerificationFlag,
   makeVerificationResult,
   makeEnforcementResult,
-  makeSubGoal,
   makeConstraintMeta,
 } from "./protocol.js";
 
@@ -41,7 +40,6 @@ export type {
   VerificationFlag,
   VerificationResult,
   EnforcementResult,
-  SubGoal,
   ConstraintMeta,
   PromptArtifact,
   PromptContextMode,

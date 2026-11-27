@@ -251,7 +251,6 @@ describe("E2E MCP lifecycle", () => {
           "Inspected verification-gate.ts. Found no correctness bugs in the main check functions. " +
           "Added cross-validation note for command evidence output.",
         should_continue: true,
-        constraint_violations: [],
         discovered_constraints: [
           "CommandEvidenceProvider stdout may be truncated at 20k chars",
         ],
@@ -309,7 +308,6 @@ describe("E2E MCP lifecycle", () => {
         outcome: "success",
         output_summary: "Changed internal function signature.",
         should_continue: false,
-        constraint_violations: ["Do not change the public API"],
         execution_report: {
           files_changed: [],
 
@@ -351,7 +349,6 @@ describe("E2E MCP lifecycle", () => {
         output_summary:
           "Reverted the accidental public API change. Restored original signatures. Tests pass.",
         should_continue: true,
-        constraint_violations: [],
         discovered_constraints: [],
         execution_report: {
           files_changed: ["src/verification-gate.ts"],
@@ -415,7 +412,6 @@ describe("E2E MCP lifecycle", () => {
           "Completed audit of verification-gate.ts. All checks verified, no " +
           "correctness bugs found. All constraints preserved. All tests pass.",
         should_continue: false,
-        constraint_violations: [],
         execution_report: {
           files_changed: ["src/verification-gate.ts"],
 

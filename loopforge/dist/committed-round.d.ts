@@ -7,7 +7,7 @@
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { VaultEntry } from "./loop-store.js";
-import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, ExecutionReport, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubGoalUpdate, VerificationFlag } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, ExecutionReport, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, VerificationFlag } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -72,19 +72,11 @@ export interface CommittedRoundView {
     readonly evidenceIncomplete: boolean;
     /** Normalized round-level declarations used by compiler projections. */
     readonly outputSummary?: string;
-    readonly constraintViolations?: string[];
     readonly discoveredConstraints?: string[];
     readonly activeConstraints?: string[];
     /** Effective retirements from the compile that produced this round. */
     readonly compiledRetirements?: string[];
     readonly retractedConstraints?: string[];
-    /** v4.0.2: committed Agent-reported unresolved questions (report-only).
-     *  Read by bounded Working Memory, replay and explain; never by a gate. */
-    readonly openQuestions?: string[];
-    /** v4.0.3: stable ids of questions resolved in this committed round. */
-    readonly resolvedOpenQuestionIds?: string[];
-    readonly emergedSubtasks?: string[];
-    readonly subgoalUpdates?: SubGoalUpdate[];
 }
 export declare function decodeCommittedRound(entry: VaultEntry, resolver?: BoundaryResolver): CommittedRoundView | null;
 /** v3.9.6: decode a committed rollback directive event. It is a typed event

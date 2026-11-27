@@ -145,16 +145,6 @@ describe("createCanonicalLoopState", () => {
     assert.deepEqual(state.retiredConstraints, ["old"]);
   });
 
-  it("propagates sub-goals", () => {
-    const state = createCanonicalLoopState(request(), response({
-      sub_goals: [
-        { id: "sg-1", description: "Task A", status: "pending", declared_at_round: 1, status_changed_at_round: 1, priority: 0 },
-      ],
-    }), "test.md");
-    assert.equal(state.subGoals.length, 1);
-    assert.equal(state.subGoals[0].description, "Task A");
-  });
-
   it("uses maxRounds from request when provided", () => {
     const state = createCanonicalLoopState(request({ max_rounds: 50 }), response(), "test.md");
     assert.equal(state.maxRounds, 50);
@@ -179,7 +169,6 @@ describe("createCanonicalLoopState", () => {
       loop_objective: null,
     }), "test.md");
     assert.ok(state.objective);
-    assert.equal("estimate" in state.reportedProgress, false);
   });
 
 
@@ -211,7 +200,6 @@ describe("createCanonicalLoopState", () => {
       round: 1,
       agentSuccessClaim: true,
       output_summary: "done",
-      constraint_violations: [],
       execution_report: {
         files_changed: ["a.ts"],
 
@@ -222,14 +210,12 @@ describe("createCanonicalLoopState", () => {
       previousRound: { result: previous, verificationFlags: [], committed: true },
     });
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("Progress Dashboard"));
-    assert.ok(md.includes("**Agent-reported criteria**: 1/2"));
-    assert.ok(!md.includes("Estimated Completion"));
-    assert.ok(md.includes("**Agent-reported files**"));
+    assert.ok(!md.includes("Progress Dashboard"),
+      "v4.1.1: the claim-derived dashboard is deleted");
+    assert.ok(!md.includes("Agent-reported criteria"));
     assert.ok(!md.includes("Tests (Agent report)"),
       "v4.0.6: no Agent-reported test counts");
     assert.ok(!md.includes("tests_reported"));
-    assert.equal("tests" in state.reportedProgress, false);
   });
 
   it("v4.1.1: renders the authority header and the Loop Memory summary only", () => {
@@ -258,7 +244,6 @@ describe("createCanonicalLoopState", () => {
       constraint_metadata: [{
         id: "c-22222222",
         text: "discovered rule",
-        last_violated_at_round: 0,
         source: "discovered" as const,
         source_round: 1,
       }],
@@ -269,22 +254,6 @@ describe("createCanonicalLoopState", () => {
     assert.ok(md.includes("Agent-declared R1; report, not machine-verified"));
     assert.ok(!md.includes("### Discoveries"));
     assert.ok(md.includes("### Loop Memory"));
-  });
-
-  it("renders sub-goal dashboard", () => {
-    const state = createCanonicalLoopState(request(), response({
-      sub_goals: [
-        { id: "sg-1", description: "Task A", status: "done", declared_at_round: 1, status_changed_at_round: 3, completed_at_round: 3, priority: 0 },
-        { id: "sg-2", description: "Task B", status: "pending", declared_at_round: 2, status_changed_at_round: 2, priority: 1 },
-      ],
-    }), "test.md");
-    const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("Sub-Goal Dashboard"));
-    // v2.8/v3.7.1: active sub-goal IDs render as rows; done/canceled only
-    // survive in the counts line.
-    assert.ok(md.includes("`sg-2`"), "should render active sub-goal ID in state file");
-    assert.ok(!md.includes("`sg-1`"), "done sub-goal rows no longer render in the state file");
-    assert.ok(md.includes("1 done"), "done count survives in the dashboard totals line");
   });
 
   it("renders verification flags", () => {
@@ -385,8 +354,8 @@ describe("state-file tiering (v3.7.1)", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v3.3 — Roadmap and derived state", () => {
-  /** Response carrying milestones, per-criterion statuses and sub-goals so
-   *  the Roadmap has real forward-looking content to render. */
+  /** Response carrying per-criterion statuses so the Roadmap has real
+   *  forward-looking content to render. */
   const fullResponse = (): LoopCompileResponse => response({
     round: 7,
     criterion_statuses: [
@@ -394,14 +363,6 @@ describe("v3.3 — Roadmap and derived state", () => {
       { id: "cr-22222222", text: "no regressions", verify_with: [], machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
       { id: "cr-33333333", text: "clean lint", verify_with: [], machine: null, agent_claim: null },
     ],
-    sub_goals: [{
-      id: "sg-1",
-      description: "write auth tests",
-      status: "in_progress" as const,
-      declared_at_round: 2,
-      status_changed_at_round: 4,
-      priority: 0,
-    }],
   });
 
   it("omits Roadmap when milestones and criteria are empty", () => {

@@ -20,7 +20,6 @@ export const DEFAULT_POLICY = {
     evolution: {
         max_discovered_constraints_per_round: 5,
         max_start_criteria: 12,
-        max_active_subgoals: 12,
     },
     state_file: {
         enabled: true,

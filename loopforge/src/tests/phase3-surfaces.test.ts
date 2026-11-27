@@ -117,26 +117,17 @@ describe("v4.0.3 — replay surfaces", () => {
       loopId,
       outcome: "success",
       outputSummary: "x".repeat(4200),
-      wrongAssumptions: ["old belief"],
-      openQuestions: ["still open?"],
-      constraintViolations: ["missed hard constraint"],
       discoveredConstraints: ["new limit discovered"],
-      emergedSubtasks: ["extra work surfaced"],
-      resolvedOpenQuestionIds: ["oq-0123456789ab"],
       stopReason: "completed",
       blocker: "needs input",
       noChangeReason: "no code change needed",
-      subtaskBoundary: true,
-      subtaskBoundaryLabel: "parser complete",
       workerResults: [{
         agentId: "w1",
         subTask: "scan",
         resultSummary: "found the seam",
         outcome: "success",
       }],
-      retroactiveClaims: [{ round: 1, claim: "earlier work" }],
       gateIds: ["gate-1"],
-      subgoalUpdates: [{ id: "sg-1", status: "done", note: "finished" }],
       roundEvidence: [commandObservation("verify", "passed")],
       beforeCheckpoint: before,
       checkpoints: [mid],
@@ -172,17 +163,9 @@ describe("v4.0.3 — replay surfaces", () => {
     assert.equal((row.truncation as Record<string, boolean>).output_summary, true);
     const report = row.report as Record<string, unknown>;
     assert.equal(report.no_change_reason, "no code change needed");
-    assert.equal(report.subtask_boundary_label, "parser complete");
     assert.deepEqual(report.gate_ids, ["gate-1"]);
     assert.equal((report.worker_results as unknown[]).length, 1);
-    assert.equal((report.retroactive_claims as unknown[]).length, 1);
-    assert.deepEqual(report.subgoal_updates, [
-      { id: "sg-1", status: "done", status_note: "finished" },
-    ]);
-    assert.deepEqual(report.constraint_violations, ["missed hard constraint"]);
     assert.deepEqual(report.discovered_constraints, ["new limit discovered"]);
-    assert.deepEqual(report.emerged_subtasks, ["extra work surfaced"]);
-    assert.deepEqual(row.resolved_open_question_ids, ["oq-0123456789ab"]);
   });
 
   it("unions every Git provider and reports a head only when all agree", () => {
@@ -238,18 +221,12 @@ describe("v4.0.3 — explain surfaces", () => {
       outcome: "success",
       outputSummary: "done",
       noChangeReason: "docs only",
-      subtaskBoundaryLabel: "slice done",
-      constraintViolations: ["did not run docs check"],
       discoveredConstraints: ["docs must stay offline"],
-      emergedSubtasks: ["add docs fixture"],
-      resolvedOpenQuestionIds: ["oq-0123456789ab"],
       stopReason: "completed",
       workerResults: [{
         agentId: "w1", subTask: "scan", resultSummary: "ok", outcome: "success",
       }],
-      retroactiveClaims: [{ round: 1, claim: "earlier" }],
       gateIds: ["gate-1"],
-      subgoalUpdates: [{ id: "sg-1", status: "done", note: "note" }],
       beforeEvidence: [commandObservation("verify", "passed")],
       roundEvidence: [commandObservation("verify", "passed")],
       evidencePosture: fixtureEvidencePosture(1, {
@@ -269,22 +246,12 @@ describe("v4.0.3 — explain surfaces", () => {
     assert.deepEqual(data.argv, ["node", "verify.js"]);
     assert.equal(data.stdoutExcerpt, "Tests: 3 passed, 3 total");
     assert.equal(round.report?.no_change_reason, "docs only");
-    assert.equal(round.report?.subtask_boundary_label, "slice done");
     assert.equal(round.report?.worker_results.length, 1);
-    assert.equal(round.report?.retroactive_claims.length, 1);
     assert.deepEqual(round.report?.gate_ids, ["gate-1"]);
-    assert.deepEqual(round.report?.subgoal_updates, [
-      { id: "sg-1", status: "done", status_note: "note" },
-    ]);
-    assert.deepEqual(round.report?.constraint_violations, ["did not run docs check"]);
     assert.deepEqual(round.report?.discovered_constraints, ["docs must stay offline"]);
-    assert.deepEqual(round.report?.emerged_subtasks, ["add docs fixture"]);
-    assert.deepEqual(round.resolvedOpenQuestionIds, ["oq-0123456789ab"]);
     assert.equal(round.loopStopReason, "completed");
     const text = renderExplain(result);
     assert.match(text, /loop_stop_reason: completed/);
-    assert.match(text, /resolved open questions \(Agent report\): oq-0123456789ab/);
-    assert.match(text, /constraint violation \(Agent report\): did not run docs check/);
   });
 });
 

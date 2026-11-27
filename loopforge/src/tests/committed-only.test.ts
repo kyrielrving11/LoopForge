@@ -19,7 +19,6 @@ function continuing() {
   return {
     outcome: "failed",
     output_summary: "parser skeleton in place",
-    constraint_violations: [],
     should_continue: true,
   };
 }

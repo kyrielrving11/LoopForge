@@ -16,8 +16,6 @@ export const VERIFICATION_ACTIONS: Readonly<Record<string, string>> = {
     "Back the success claim with machine-observable evidence (a passed after-phase command). no_change_reason is honored only when no enabled verification command is configured.",
   duplicate_constraint_discovery:
     "Update the existing constraint entry instead of duplicating it.",
-  recurring_violation:
-    "The same violation was reported in three consecutive committed rounds. The finding clears when a committed evaluation no longer reports it, or when the round declares outcome blocked with a blocker. LoopForge does not prescribe a strategy.",
   retract_fresh_constraint:
     "The target was discovered in the previous round. Retraction is resolved against the active Agent-discovered set; the report remains in the committed record.",
   // 3.9.3: the reported-vs-observed fix is spelled out. The committed flag

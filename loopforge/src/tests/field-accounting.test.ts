@@ -17,7 +17,6 @@ import type { SubmissionDiagnostic } from "../protocol.js";
 const BASE = {
   outcome: "failed" as const,
   output_summary: "made progress",
-  constraint_violations: [],
   should_continue: true,
 };
 
@@ -61,9 +60,8 @@ interface FieldCase {
 
 const CASES: FieldCase[] = [
   { path: "outcome", valid: "success", invalid: "nope" },
-  { path: "output_summary", valid: "done", invalid: 42 },
-  { path: "constraint_violations", valid: ["violated"], invalid: "not-array", partial: ["violated", 1] },
   { path: "should_continue", valid: false, invalid: "yes" },
+  { path: "output_summary", valid: "done", invalid: 42 },
   {
     path: "execution_report.files_changed",
     valid: ["src/a.ts"],
@@ -82,40 +80,10 @@ const CASES: FieldCase[] = [
     invalid: 42,
   },
   {
-    path: "subgoal_updates",
-    valid: [{ id: "sg-12345678", status: "done" }],
-    invalid: "not-array",
-    partial: [{ id: "sg-12345678", status: "done" }, 1],
-  },
-  {
-    path: "emerged_subtasks",
-    valid: ["new slice"],
-    invalid: "not-array",
-    partial: ["new slice", 1],
-  },
-  {
     path: "discovered_constraints",
     valid: ["never touch prod"],
     invalid: "not-array",
     partial: ["never touch prod", 1],
-  },
-  {
-    path: "wrong_assumptions",
-    valid: ["the API was synchronous"],
-    invalid: "not-array",
-    partial: ["the API was synchronous", 1],
-  },
-  {
-    path: "open_questions",
-    valid: ["does the migration preserve ids?"],
-    invalid: "not-array",
-    partial: ["does the migration preserve ids?", 1],
-  },
-  {
-    path: "resolved_open_question_ids",
-    valid: ["oq-0123456789ab"],
-    invalid: "not-array",
-    partial: ["oq-0123456789ab", "invalid-id"],
   },
   {
     path: "retracted_constraints",
@@ -134,14 +102,6 @@ const CASES: FieldCase[] = [
     valid: [VALID_WORKER],
     invalid: "not-array",
     partial: [VALID_WORKER, 1],
-  },
-  { path: "subtask_boundary", valid: true, invalid: "yes" },
-  { path: "subtask_boundary_label", valid: "parser complete", invalid: 42 },
-  {
-    path: "retroactiveClaims",
-    valid: [{ round: 1, claim: "fixed it" }],
-    invalid: "not-array",
-    partial: [{ round: 1, claim: "fixed it" }, 1],
   },
   { path: "gate_ids", valid: ["g-1"], invalid: "not-array", partial: ["g-1", 1] },
   { path: "blocker", valid: "missing credentials", invalid: 42 },
@@ -196,9 +156,9 @@ describe("field accounting — empty and null semantics", () => {
   it("retains legitimate empty arrays and empty strings", () => {
     for (const raw of [
       { discovered_constraints: [] },
-      { wrong_assumptions: [] },
+      { retracted_constraints: [] },
       { execution_report: { files_changed: [] } },
-      { subtask_boundary_label: "" },
+      { worker_results: [] },
     ]) {
       const { normalized, accounting } = account(raw);
       const path = Object.keys(raw)[0] === "execution_report"
@@ -235,7 +195,7 @@ describe("field accounting — empty and null semantics", () => {
 describe("field accounting — incomplete states", () => {
   it("marks a missing evaluation incomplete and retains nothing", () => {
     const accounting = deriveFieldAccounting({
-      submittedFields: ["success", "output_summary", "constraint_violations", "should_continue"],
+      submittedFields: ["outcome", "output_summary", "should_continue"],
       normalizationDiagnostics: [],
       evaluation: null,
     });
@@ -247,7 +207,6 @@ describe("field accounting — incomplete states", () => {
     const evaluation = makeSelfEvaluation({
       outcome: "failed",
       output_summary: "",
-      constraint_violations: [],
       should_continue: true,
       discovered_constraints: [],
     });
@@ -259,7 +218,7 @@ describe("field accounting — incomplete states", () => {
     }];
     const accounting = deriveFieldAccounting({
       submittedFields: [
-        "outcome", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "output_summary", "should_continue",
         "discovered_constraints",
       ],
       normalizationDiagnostics: diagnostics,

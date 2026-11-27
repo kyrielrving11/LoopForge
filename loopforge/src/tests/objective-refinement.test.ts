@@ -19,7 +19,6 @@ function continuing(refinement?: string): Record<string, unknown> {
   return {
     outcome: "failed",
     output_summary: "made progress",
-    constraint_violations: [],
     should_continue: true,
     ...(refinement !== undefined ? { objective_refinement: refinement } : {}),
   };

@@ -117,7 +117,6 @@ describe("v3.9.4 — the machine finding is the next prompt's repair fact", () =
     const selfEval = makeSelfEvaluation({
       outcome: "failed",
       output_summary: "Did some work.",
-      constraint_violations: [],
       should_continue: true,
       // execution_report omitted on purpose
     });

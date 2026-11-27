@@ -68,7 +68,6 @@ function se(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
   return makeSelfEvaluation({
     outcome: "partial",
     output_summary: "Task completed.",
-    constraint_violations: [],
     should_continue: true,
     execution_report: makeExecutionReport({
       files_changed: ["src/a.ts"],
@@ -146,19 +145,6 @@ function verifySelfEvaluation(
   );
 }
 
-/** Build a vault entry with a given round and optional constraint_violations. */
-function vaultRound(
-  round: number,
-  violations: string[] = [],
-): VaultEntry {
-  return {
-    task_id: `loop:test-loop:r${round}`,
-    loop_id: "test-loop",
-    loop_lineage: { round, outcome: "success", task: "test task" },
-    constraint_violations: violations,
-  };
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // Happy path
 // ═══════════════════════════════════════════════════════════════════════════
@@ -172,7 +158,6 @@ describe("verification-gate — happy path", () => {
 
         claims: criterionClaims([], ["tests"]),
       }),
-      constraint_violations: ["deadline"],
       discovered_constraints: ["new: must handle null"],
     });
 
@@ -183,16 +168,13 @@ describe("verification-gate — happy path", () => {
 
         claims: criterionClaims([], ["impl", "tests"]),
       }),
-      constraint_violations: ["missing docs"],
       discovered_constraints: ["must use async"],
     });
-
-    const vault = [vaultRound(1, ["missing docs"])];
 
     // A passed command with matching counts keeps the success-evidence checks
     // silent (v3.3: self-reported tests_reported alone are no longer machine
     // evidence).
-    const result = verifySelfEvaluation(curr, 2, vault, prev,
+    const result = verifySelfEvaluation(curr, 2, [], prev,
       [cmdSnap("passed", { stdoutExcerpt: "Tests: 3 passed, 3 total" })]);
     assert.equal(result.verdict, "trusted");
     assert.equal(result.flags.length, 0);
@@ -267,25 +249,12 @@ describe("verification-gate — duplicate constraint discovery", () => {
     assert.equal(flag.severity, "warn");
   });
 
-  it("flags when discovered constraint was a previous violation", () => {
-    const curr = se({
-      discovered_constraints: ["deadline pressure"],
-    });
-    const prev = se({
-      constraint_violations: ["deadline pressure"],
-    });
-
-    const result = verifySelfEvaluation(curr, 2, [], prev);
-    assert.equal(result.verdict, "suspect");
-  });
-
   it("does not flag when constraint is genuinely new", () => {
     const curr = se({
       discovered_constraints: ["must validate input"],
     });
     const prev = se({
       discovered_constraints: ["must handle null"],
-      constraint_violations: ["deadline"],
     });
 
     const result = verifySelfEvaluation(curr, 2, [], prev, [gitSnap(), cmdSnap("passed")]);
@@ -293,72 +262,6 @@ describe("verification-gate — duplicate constraint discovery", () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Check 5: Recurring violation
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("verification-gate — recurring violation", () => {
-  it("flags when same violation appears 3 consecutive rounds", () => {
-    const curr = se({
-      constraint_violations: ["deadline", "new issue"],
-    });
-    const prev = se({
-      constraint_violations: ["deadline", "other"],
-    });
-    // The committed evaluations carry each round's own violations.
-    const withViolations = (
-      round: number,
-      violations: string[],
-    ): VaultEntry => {
-      const entry = committedRound(round, { loopId: "test-loop" });
-      const transaction = entry.loop_lineage!.round_transaction as Record<string, unknown>;
-      const snapshot = transaction.snapshot as Record<string, unknown>;
-      (snapshot.evaluation as Record<string, unknown>).constraint_violations = violations;
-      return entry;
-    };
-    const vault = [
-      withViolations(1, ["deadline"]),
-      withViolations(2, ["deadline", "other"]),
-    ];
-
-    const result = verifySelfEvaluation(curr, 3, vault, prev);
-    assert.equal(result.verdict, "contradicted");
-    const flag = result.flags.find((f) => f.check === "recurring_violation");
-    assert.ok(flag);
-    assert.equal(flag.severity, "error");
-    assert.ok(flag.detail.includes("deadline"));
-  });
-
-  it("does not flag after only 2 consecutive rounds", () => {
-    const curr = se({
-      constraint_violations: ["deadline"],
-    });
-    const prev = se({
-      constraint_violations: ["deadline"],
-    });
-    // Only 2 rounds of data (current + prev) — no vault entry with the 3rd
-    const vault: VaultEntry[] = []; // no deeper history
-
-    const result = verifySelfEvaluation(curr, 2, vault, prev);
-    // Should be trusted or suspect at most (not contradicted for recurring)
-    const flag = result.flags.find((f) => f.check === "recurring_violation");
-    assert.equal(flag, undefined);
-  });
-
-  it("does not flag when violations differ each round", () => {
-    const curr = se({
-      constraint_violations: ["issue C"],
-    });
-    const prev = se({
-      constraint_violations: ["issue B"],
-    });
-    const vault = [vaultRound(2, ["issue A"])]; // round 1 violations
-
-    const result = verifySelfEvaluation(curr, 3, vault, prev);
-    const flag = result.flags.find((f) => f.check === "recurring_violation");
-    assert.equal(flag, undefined);
-  });
-});
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Check 6: Retract fresh constraint
@@ -765,7 +668,7 @@ describe("verification-gate — v3.7 CHECK_DOMAIN membership", () => {
     const exports = verificationGate as unknown as Record<string, unknown>;
     const constants = Object.keys(exports)
       .filter((key) => key.startsWith("CHECK_") && typeof exports[key] === "string");
-    assert.equal(constants.length, 10, "the surviving check set is 10");
+    assert.equal(constants.length, 9, "the surviving check set is 9");
     const domains = new Set<string>();
     for (const key of constants) {
       const id = exports[key] as string;
@@ -783,9 +686,9 @@ describe("verification-gate — v3.7 CHECK_DOMAIN membership", () => {
   it("has no orphan domain entries and the expected domain sizes", () => {
     const counts: Record<string, number> = {};
     for (const domain of Object.values(CHECK_DOMAIN)) counts[domain] = (counts[domain] ?? 0) + 1;
-    assert.equal(Object.keys(CHECK_DOMAIN).length, 10, "CHECK_DOMAIN covers exactly the 10 checks");
+    assert.equal(Object.keys(CHECK_DOMAIN).length, 9, "CHECK_DOMAIN covers exactly the 9 checks");
     assert.deepEqual(counts, {
-      evaluation_consistency: 4,
+      evaluation_consistency: 3,
       evidence_integrity: 5,
       governance: 1,
     });

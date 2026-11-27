@@ -31,7 +31,6 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
     const result = await mgr.advance(handle, "", {
       outcome: "success",
       output_summary: "done",
-      constraint_violations: [],
       should_continue: true,
     });
     assert.equal(result.submissionError?.code, "evaluation_invalid");
@@ -49,7 +48,6 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
     const result = await mgr.advance(started.submissionHandle!, "", {
       outcome: "blocked",
       output_summary: "blocked",
-      constraint_violations: [],
       should_continue: true,
       blocker: "missing credentials",
     });
@@ -62,7 +60,6 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
       const result = await mgr.advance(started.submissionHandle!, "", {
         outcome: "blocked",
         output_summary: "blocked",
-        constraint_violations: [],
         should_continue: false,
         ...(blocker !== undefined ? { blocker } : {}),
       });
@@ -80,7 +77,6 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
     const result = await mgr.advance(started.submissionHandle!, "", {
       outcome: "failed",
       output_summary: "still working",
-      constraint_violations: [],
       should_continue: true,
       blocker: "this is not a blocked round",
     });
@@ -98,7 +94,6 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
     const result = await mgr.advance(started.submissionHandle!, "", {
       outcome: "blocked",
       output_summary: "cannot proceed",
-      constraint_violations: [],
       should_continue: false,
       blocker: "needs a human decision on the target database",
     });
@@ -115,7 +110,7 @@ describe("v4.0.6 — tests_reported is gone from every surface", () => {
     assert.ok(!serialized.includes("tests_reported"));
   });
 
-  it("a submitted tests_reported is diagnosed and never retained or rendered", async () => {
+  it("a submitted unknown report field is diagnosed and never retained or rendered", async () => {
     resetPolicy();
     const store = new MemoryLoopStore();
     const mgr = new SessionManager(store);
@@ -127,7 +122,6 @@ describe("v4.0.6 — tests_reported is gone from every surface", () => {
       const result = await mgr.advance(started.submissionHandle!, "", {
         outcome: "failed",
         output_summary: "ran the suite",
-        constraint_violations: [],
         should_continue: true,
         execution_report: {
           files_changed: [],
@@ -140,8 +134,8 @@ describe("v4.0.6 — tests_reported is gone from every surface", () => {
         diagnostic.path === "execution_report.tests_reported" &&
         diagnostic.handling === "dropped");
       assert.ok(retired);
-      assert.match(retired!.detail, /removed in 4\.0\.6/,
-        "the diagnostic explains the removal instead of a generic drop");
+      assert.match(retired!.detail, /not a declared execution_report field/,
+        "unknown fields are dropped with the generic diagnostic");
       assert.ok(!receipt.reports.some((report) =>
         report.path === "execution_report.tests_reported" &&
         report.handling === "saved"));

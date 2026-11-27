@@ -22,7 +22,7 @@
  *  the boundary cannot disagree about them.
  */
 import type { LoopStore } from "../loop-store.js";
-import type { OperatorAcceptance, SubGoal } from "../protocol.js";
+import type { OperatorAcceptance } from "../protocol.js";
 import type { CommittedHistory } from "../history.js";
 import { normalizeSelfEvaluation } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
@@ -42,11 +42,6 @@ export interface CompileContextSession {
         };
     } | null;
 }
-/** The sub-goal set an agent may legitimately reference: the committed set the
- *  prompt carried, PLUS this submission's own `emerged_subtasks` — a sub-goal
- *  may be created and referenced (or transitioned) in one round. Null when it
- *  cannot be observed. */
-export declare function knownSubGoalsFor(session: CompileContextSession, emerged: string[], knownSubGoals: ReadonlyArray<SubGoal> | null): SubGoal[] | null;
 /** The boundary's outcome. `submissionError` is shaped for `AdvanceResult` so
  *  a caller maps it straight onto its error envelope. */
 export type SubmissionBoundary = {
@@ -61,15 +56,12 @@ export type SubmissionBoundary = {
 };
 /** THE submission boundary. Every check runs before anything durable happens.
  *
- *  `subgoal_updates` is the STRUCTURAL boundary that REJECTS rather than
- *  normalizes (machine-processable state transitions). `memory_patch` is
- *  validated against the current branch and rejected whole on any defect. An
- *  evaluation is otherwise normalized leniently by `buildSelfEvaluation`
- *  instead of rejecting a round over a reporting detail.
+ *  `memory_patch` is validated against the current branch and rejected whole
+ *  on any defect. An evaluation is otherwise normalized leniently by
+ *  `buildSelfEvaluation` instead of rejecting a round over a reporting detail.
  *
- *  The reference spaces (known sub-goal ids) are facts about the loop, not
- *  properties of the payload, so they are `null` — fail open, shape checks
- *  still strict — when they cannot be observed. */
+ *  The criterion reference space is a fact about the loop, not a property of
+ *  the payload, so it is `null` — fail open — when it cannot be observed. */
 export declare function validateSubmission(store: LoopStore, session: CompileContextSession | undefined, submission: unknown,
 /** v4.1.0: the request's ONE history snapshot. When absent, this boundary
  *  loads exactly once (library/test callers). */

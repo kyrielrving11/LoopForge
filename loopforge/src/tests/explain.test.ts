@@ -125,7 +125,7 @@ describe("v3.8 — explain view", () => {
     assert.deepEqual(round.report?.claims, []);
   });
 
-  it("v4.0.2: exposes context, assumptions, questions and blocker", () => {
+  it("v4.0.2: exposes context, retractions and blocker", () => {
     const result = buildExplain("explain-loop", historyOf([
       entry(1, {
         promptArtifact: promptArtifact({
@@ -135,9 +135,7 @@ describe("v3.8 — explain view", () => {
           contextMode: "fresh_invocation",
           contextReason: "first_round",
         }),
-        wrongAssumptions: ["old belief"],
         retractedConstraints: ["old rule"],
-        openQuestions: ["still open?"],
         blocker: "needs credentials",
       }),
     ]));
@@ -148,9 +146,7 @@ describe("v3.8 — explain view", () => {
       // v4.0.5: the artifact carried no host instruction.
       userInstruction: null,
     });
-    assert.deepEqual(round.wrongAssumptions, ["old belief"]);
     assert.deepEqual(round.retractedConstraints, ["old rule"]);
-    assert.deepEqual(round.openQuestions, ["still open?"]);
     assert.equal(round.blocker, "needs credentials");
   });
 

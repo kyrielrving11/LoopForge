@@ -13,7 +13,7 @@ import {
   renderCanonicalStateMarkdown,
   type CanonicalLoopState,
 } from "../canonical-state.js";
-import type { ConstraintMeta, SubGoal } from "../protocol.js";
+import type { ConstraintMeta } from "../protocol.js";
 import { makeConstraintMeta } from "../protocol.js";
 import { deriveCriterionId } from "../token-utils.js";
 import { DEFAULT_POLICY, deriveConfiguredCapability } from "../policy.js";
@@ -31,18 +31,6 @@ function meta(
   id: string,
 ): ConstraintMeta {
   return makeConstraintMeta({ id, text, source });
-}
-
-function subGoal(overrides: Partial<SubGoal> = {}): SubGoal {
-  return {
-    id: "sg-11111111",
-    description: "wire login",
-    status: "in_progress",
-    declared_at_round: 1,
-    status_changed_at_round: 1,
-    priority: 0,
-    ...overrides,
-  };
 }
 
 
@@ -66,7 +54,6 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
       meta("no runtime deps", "hard", "c-11111111"),
       meta("discovered rule", "discovered", "c-22222222"),
     ],
-    reportedIssues: [],
     warnings: [],
     verificationFlags: [{
       severity: "warn",
@@ -74,7 +61,6 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
       check: "evidence_integrity",
       detail: "Agent files_changed doesn't match evidence: unreported: [src/a.ts]",
     }],
-    subGoals: [subGoal(), subGoal({ id: "sg-22222222", description: "wire api", priority: 1 })],
     criterionStatuses: [
       { id: AUTH_ID, text: AUTH, verify_with: [], machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
       { id: API_ID, text: API, verify_with: [], machine: null, agent_claim: null },
@@ -82,10 +68,6 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     recurringFlags: [],
     stateFilePath: ".loopforge/state/coverage-state.md",
     loopMemory: emptyLoopMemoryView(),
-    reportedProgress: {
-      criteriaMet: [], criteriaRemaining: [], agentReportedRemaining: [],
-      filesChanged: [],
-    },
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
     ...overrides,
   };
@@ -119,7 +101,7 @@ describe("v3.9.4 — PromptCoverage", () => {
         "the active normative set must not depend on the level");
     }
     const prompt = artifacts[0]!.renderedPrompt;
-    for (const id of [AUTH_ID, API_ID, "c-11111111", "c-22222222", "sg-11111111", "sg-22222222"]) {
+    for (const id of [AUTH_ID, API_ID, "c-11111111", "c-22222222"]) {
       assert.ok(prompt.includes(`\`${id}\``), `prompt must render ${id}`);
     }
     assert.ok(prompt.includes("evidence_integrity"), "findings render their check");
@@ -192,20 +174,6 @@ describe("v3.9.4 — PromptCoverage", () => {
     }
   });
 
-
-  it("keeps every active sub-goal id when rows are capped", () => {
-    const subGoals = Array.from({ length: 15 }, (_, index) => subGoal({
-      id: `sg-a${String(index).padStart(7, "0")}`,
-      description: `goal ${index}`,
-      priority: index,
-    }));
-    const current = artifact("l2", state({ subGoals }));
-    assert.equal(current.coverage.complete, true);
-    for (const value of subGoals) {
-      assert.ok(current.renderedPrompt.includes(`\`${value.id}\``),
-        `sub-goal ${value.id} must survive the display cap`);
-    }
-  });
 
   it("is deterministic for the same state", () => {
     const left = artifact("l1");

@@ -15,7 +15,6 @@ import { MemoryLoopStore } from "./_helpers.js";
 const base = {
   outcome: "failed",
   output_summary: "made progress",
-  constraint_violations: [],
   should_continue: true,
 };
 
@@ -32,11 +31,6 @@ const OPPORTUNITIES: Opportunity[] = [
     field: "discovered_constraints",
   },
   {
-    name: "an earlier assumption was falsified",
-    payload: { wrong_assumptions: ["the API was synchronous"] },
-    field: "wrong_assumptions",
-  },
-  {
     name: "a worker returned a result",
     payload: {
       worker_results: [{
@@ -49,9 +43,14 @@ const OPPORTUNITIES: Opportunity[] = [
     field: "worker_results",
   },
   {
-    name: "a subtask boundary was declared",
-    payload: { subtask_boundary: true, subtask_boundary_label: "parser complete" },
-    field: "subtask_boundary",
+    name: "the overall objective evolved",
+    payload: { objective_refinement: "the migration is now in scope" },
+    field: "objective_refinement",
+  },
+  {
+    name: "a Loop Memory entry was recorded",
+    payload: { memory_patch: { upsert: [{ id: "plan", text: "keep the parser first" }] } },
+    field: "memory_patch",
   },
   {
     name: "the round is blocked",
@@ -91,20 +90,11 @@ describe("v3.9.1 — labeled field opportunities", () => {
     const normalized = normalizeSelfEvaluation({ ...base });
     assert.deepEqual(normalized.diagnostics, []);
     assert.deepEqual(normalized.submittedFields, [
-      "outcome", "output_summary", "constraint_violations", "should_continue",
+      "outcome", "should_continue", "output_summary",
     ]);
   });
 
-  it("rejects a fabricated sg- id in the creation channel", () => {
-    const boundary = validateSubmission(new MemoryLoopStore(), undefined, {
-      ...base,
-      emerged_subtasks: ["sg-12345678"],
-    });
-    assert.equal(boundary.ok, false);
-    assert.equal(boundary.submissionError.code, "evaluation_invalid");
-  });
-
-  it("diagnoses a retired field while accepting the submission", () => {
+  it("diagnoses an unknown field while accepting the submission", () => {
     const submission = { ...base, progress_estimate: 0.7 };
     const boundary = validateSubmission(new MemoryLoopStore(), undefined, submission);
     assert.equal(boundary.ok, true);

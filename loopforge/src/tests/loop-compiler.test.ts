@@ -9,14 +9,12 @@ import {
   deriveGoalId,
   deriveRecurringFlags,
 } from "../loop-compiler.js";
-import { deriveSubGoalId, validateSubGoalUpdates } from "../subgoal-state.js";
 import type { CommittedRoundView } from "../committed-round.js";
 import {
   type LoopObjective,
   makeLoopCompileRequest,
   makeLoopObjective,
   makeLoopRoundResult,
-  type SubGoal,
 } from "../protocol.js";
 import { getPolicy, resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
 import {
@@ -37,21 +35,7 @@ function evalCtx(
   return {
     round: 3,
     commands: ["verify"],
-    subGoals: [],
     gateEnabled: false,
-    ...overrides,
-  };
-}
-
-
-function testSubGoal(overrides: Partial<SubGoal> = {}): SubGoal {
-  return {
-    id: "sg-12345678",
-    description: "sub-goal under test",
-    status: "pending",
-    declared_at_round: 1,
-    status_changed_at_round: 1,
-    priority: 0,
     ...overrides,
   };
 }
@@ -230,122 +214,6 @@ describe("cognitive-state compiler", () => {
         response.prompt_artifact?.protectedOverflow === true,
       `L0 prompt length ${response.prompt?.length} exceeds ${l0Budget} char budget without a protected-overflow marker`,
     );
-  });
-
-  it("applies a done transition by exact sub-goal ID", () => {
-    const sgId = deriveSubGoalId("sg-id-match", 1, 0, "Add error handling to login");
-    // The transition is a COMMITTED fact in round 1 — the same source the
-    // real MCP path commits before the next compile.
-    const vault = {
-      results: [withTransaction({
-        loop_id: "sg-id-match",
-        loop_lineage: {
-          loop_id: "sg-id-match",
-          round: 1,
-          goal_id: deriveGoalId("sg-id-match", "Fix auth bug"),
-          task: "Fix auth bug",
-          constraints_active: [],
-          recompile_level: "l2",
-          committed_action: "continue",
-        },
-        emerged_subtasks: ["Add error handling to login"],
-        subgoal_updates: [{ id: sgId, status: "done" }],
-        outcome: "success",
-        output_summary: "Started auth fix",
-      })],
-    };
-    // Round 2: the committed transition is replayed from the vault.
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "sg-id-match",
-      round: 2,
-      task: "Fix auth bug",
-    }), vault);
-    const doneSubs = response.sub_goals?.filter(sg => sg.status === "done") ?? [];
-    assert.equal(doneSubs.length, 1, "should mark sub-goal as done by ID reference");
-    assert.equal(doneSubs[0].description, "Add error handling to login");
-  });
-
-
-  it("reaches in_progress only through an explicit update", () => {
-    const sgId = deriveSubGoalId("sg-inprogress", 1, 0, "Add rate limiting");
-    const vault = {
-      results: [withTransaction({
-        loop_id: "sg-inprogress",
-        loop_lineage: {
-          loop_id: "sg-inprogress",
-          round: 1,
-          goal_id: deriveGoalId("sg-inprogress", "Fix auth bug"),
-          task: "Fix auth bug",
-          constraints_active: [],
-          recompile_level: "l2",
-          committed_action: "continue",
-        },
-        emerged_subtasks: ["Add rate limiting"],
-        subgoal_updates: [{ id: sgId, status: "in_progress" }],
-        outcome: "success",
-        output_summary: "Started",
-      })],
-    };
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "sg-inprogress",
-      round: 2,
-      task: "Fix auth bug",
-    }), vault);
-    const active = response.sub_goals?.find(sg => sg.id === sgId);
-    assert.equal(active?.status, "in_progress",
-      "in_progress is produced only by an explicit agent declaration");
-  });
-
-
-  it("v3.7.1: validateSubGoalUpdates enforces the closed matrix and terminality", () => {
-    const sg = (id: string, status: SubGoal["status"]): SubGoal => ({
-      id,
-      description: `goal ${id}`,
-      status,
-      declared_at_round: 1,
-      status_changed_at_round: 1,
-      priority: 0,
-    });
-    const pending = sg("sg-a1111111", "pending");
-    const done = sg("sg-b2222222", "done");
-
-    // Legal: pending → in_progress / done / blocked / canceled; same-status
-    // no-op is legal for replay idempotency.
-    const legal = validateSubGoalUpdates(
-      [pending, done],
-      [
-        { id: "sg-a1111111", status: "in_progress" },
-        { id: "sg-a1111111", status: "done" },
-        { id: "sg-a1111111", status: "blocked" },
-        { id: "sg-a1111111", status: "canceled" },
-      ],
-    );
-    assert.equal(legal.length, 0, "the active-state matrix is fully closed");
-
-    // Unknown ID and terminal references are errors.
-    const errors = validateSubGoalUpdates(
-      [pending, done],
-      [
-        { id: "sg-99999999", status: "done" },
-        { id: "sg-b2222222", status: "in_progress" },
-        { id: "sg-b2222222", status: "done" },
-      ],
-    );
-    assert.deepEqual(errors.map((e) => e.reason), ["unknown_id", "terminal_reference", "terminal_reference"]);
-  });
-
-  // ── v2.8: Self-eval block sub-goal ID hints ────────────────────────────
-
-  it("buildSelfEvalBlock leaves sub-goal ids to the Active Sub-Goals section", () => {
-    const block = buildSelfEvalBlock(evalCtx({ subGoals: [testSubGoal()] }));
-    assert.ok(block.includes("subgoal_updates"), "shows the update field");
-    assert.ok(block.includes("real `sg-` id"), "states the identity rule");
-    assert.ok(!block.includes("sg-12345678"),
-      "the sub-goal list stays in the protected section, not the evaluation block");
-    const without = buildSelfEvalBlock(evalCtx({ subGoals: [] }));
-    assert.ok(!without.includes("subgoal_updates"),
-      "no active sub-goal → no sub-goal rule");
-    assert.ok(!without.includes("<sg-"), "does not render a placeholder id");
   });
 
   // ── v2.8: L2 pointer mode ─────────────────────────────────────────────
@@ -537,7 +405,7 @@ describe("cognitive-state compiler", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v3.2 — criterion status derivation", () => {
-  it("derives claimed / remaining / unknown with claimed rounds and linked sub-goals", () => {
+  it("derives claimed / remaining / unknown on independent axes", () => {
     const statuses = deriveCriterionStatuses("cs-test", {
       results: [
         committedFeedbackRound(1, {
@@ -586,7 +454,7 @@ describe("v3.8.1 — recurring flags", () => {
    *  entries, so a caller cannot hand it an uninterpreted envelope. */
   const round = (
     number: number,
-    opts: { violations?: string[]; flags?: VerificationFlag[] } = {},
+    opts: { flags?: VerificationFlag[] } = {},
   ): CommittedRoundView => ({
     source: "feedback",
     sourceEntry: {},
@@ -618,7 +486,6 @@ describe("v3.8.1 — recurring flags", () => {
     normalizationDiagnostics: [],
     submittedFields: [],
     evidenceIncomplete: true,
-    constraintViolations: opts.violations ?? [],
   });
 
   const flag = (
@@ -631,15 +498,10 @@ describe("v3.8.1 — recurring flags", () => {
 
   it("counts facts across the committed history, keyed by subject and ref", () => {
     const flags = deriveRecurringFlags([
-      round(1, { violations: ["No external deps"], flags: [flag("error", "evidence_integrity", "verify")] }),
-      round(2, { violations: ["No external deps"], flags: [flag("error", "evidence_integrity", "verify")] }),
-      round(3, { violations: ["No external deps"], flags: [flag("warn", "recurring_violation")] }),
+      round(1, { flags: [flag("error", "evidence_integrity", "verify")] }),
+      round(2, { flags: [flag("error", "evidence_integrity", "verify")] }),
+      round(3, { flags: [flag("warn", "evidence_integrity", "verify")] }),
     ]);
-
-    const violation = flags.find((f) => f.kind === "constraint_violation")!;
-    assert.equal(violation.subject, "No external deps");
-    assert.equal(violation.count, 3);
-    assert.deepEqual(violation.rounds, [1, 2, 3]);
 
     const error = flags.find((f) => f.kind === "verification_error")!;
     assert.equal(error.subject, "evidence_integrity");
@@ -647,8 +509,11 @@ describe("v3.8.1 — recurring flags", () => {
     assert.equal(error.count, 2);
     assert.deepEqual(error.rounds, [1, 2]);
 
+    const warning = flags.find((f) => f.kind === "verification_warning")!;
+    assert.equal(warning.count, 1);
+
     // Sorted by count descending.
-    assert.equal(flags[0].kind, "constraint_violation");
+    assert.equal(flags[0].kind, "verification_error");
   });
 
   it("reports a single occurrence — the threshold belongs to the renderer", () => {
@@ -683,48 +548,41 @@ describe("v3.8.1 — recurring flags", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)", () => {
-  /** A committed merged round carrying flags and violations. */
+  /** A committed merged round carrying verification flags. */
   const committed = (
     loopId: string,
     round: number,
-    violations: string[],
     flags: VerificationFlag[],
   ): Record<string, unknown> =>
     mergedLineageRound(round, {
       loopId,
-      constraintViolations: violations,
       verificationFlags: flags,
     });
   const warn = (check: string): VerificationFlag =>
     ({ severity: "warn", field: "x", check, detail: "d" });
 
   it("the prompt shows the RECENT window, the state file the RECURRING set", () => {
-    // Round 1 violated a constraint and it never recurred; rounds 2 and 3
-    // repeatedly tripped one check. With a 3-round window at round 4, the
-    // prompt should surface BOTH (the violation is 3 rounds old and still in
-    // the window); the state file should surface only the recurring check.
+    // Rounds 2 and 3 repeatedly tripped one check. At round 4 the prompt
+    // surfaces the recent window; the state file surfaces the recurring set.
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "windows",
       round: 4,
       task: "Continue work",
     }), {
       results: [
-        committed("windows", 1, ["Never touch prod data"], []),
-        committed("windows", 2, [], [warn("test_files_modified")]),
-        committed("windows", 3, [], [warn("test_files_modified")]),
+        committed("windows", 1, []),
+        committed("windows", 2, [warn("test_files_modified")]),
+        committed("windows", 3, [warn("test_files_modified")]),
       ],
     });
 
     const prompt = response.prompt;
     assert.match(prompt, /Recurring Findings/);
     assert.match(prompt, /test_files_modified — 2×, latest R3/);
-    assert.match(prompt, /Never touch prod data — 1×, latest R1/);
 
     const stateFile = response.state_file_content ?? "";
     assert.match(stateFile, /## Recurring Flags/);
     assert.match(stateFile, /test_files_modified — 2× \(R2, R3\)/);
-    assert.doesNotMatch(stateFile, /Never touch prod data/,
-      "a one-off is not a recurring flag");
   });
 
   it("states differ from the prompt: the window is committed rounds, not the whole loop", () => {
@@ -737,7 +595,7 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
       task: "Continue work",
     }), {
       results: [
-        committed("stale", 1, [], [warn("test_files_modified")]),
+        committed("stale", 1, [warn("test_files_modified")]),
       ],
     });
     assert.doesNotMatch(response.prompt, /Recurring Findings/,
@@ -754,58 +612,13 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
       rejection_notice: "Required command failed",
     }), {
       results: [
-        committed("l0-clean", 1, ["Never touch prod data"], [warn("test_files_modified")]),
-        committed("l0-clean", 2, ["Never touch prod data"], [warn("test_files_modified")]),
+        committed("l0-clean", 1, [warn("test_files_modified")]),
+        committed("l0-clean", 2, [warn("test_files_modified")]),
       ],
     });
     assert.doesNotMatch(response.prompt, /Recurring Findings/);
     assert.doesNotMatch(response.prompt, /Recurring Flags/);
   });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.2.1: current-round violations feed the constraint lifecycle — the L1
-// collapse "(violated this round)" annotation and inactive re-activation.
-// ═══════════════════════════════════════════════════════════════════════════
-describe("manageConstraintLifecycle — current-round violations (v3.2.1)", () => {
-  it("marks a committed violation at its own round, not the compile round", () => {
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "id-vr",
-      round: 3,
-      task: "Implement auth",
-      loop_objective: makeLoopObjective({
-        objective: "Build auth system",
-        success_criteria: ["Login endpoint works"],
-        hard_constraints: ["No plaintext passwords"],
-        loop_id: "id-vr",
-      }),
-      constraints_from_plan: ["Use bcrypt for hashing"],
-    }), {
-      results: [withTransaction({
-        loop_id: "id-vr",
-        loop_lineage: {
-          loop_id: "id-vr",
-          round: 2,
-          constraints_active: ["No plaintext passwords"],
-          committed_action: "continue",
-        },
-        outcome: "failed",
-        output_summary: "Tried without hashing",
-        constraint_violations: ["No plaintext passwords"],
-      })],
-    });
-
-    const meta = response.constraint_metadata ?? [];
-    const hard = meta.find((m) => m.text === "No plaintext passwords");
-    assert.ok(hard, "hard constraint must be in metadata");
-    assert.equal(
-      hard!.last_violated_at_round, 2,
-      "a committed violation belongs to its own round; findLastViolatedRound " +
-      "is the one fact source, not a relabel at the compile round",
-    );
-  });
-
-
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -858,13 +671,11 @@ describe("v3.3 — round stats and machine status threading", () => {
       global_entries: [],
     } as never);
     // v3.8.1: Round Stats is deleted — its only renderer was the L2 prompt
-    // section removed in this release, so it was computed, stored in the
-    // canonical state (and therefore in stateHash) and read by nothing.
+    // section removed in this release.
     assert.doesNotMatch(response.prompt, /Round Stats/);
-    // The machine git-motion row survives, in the state file — the surface a
-    // human or external tool reads.
-    assert.match(response.state_file_content ?? "", /Machine progress/);
-    assert.match(response.state_file_content ?? "", /changes observed in 3\/3 recent committed rounds/);
+    // v4.1.1 WP5: the claim-derived Progress Dashboard is deleted from the
+    // state file; WP7 reintroduces machine facts as a reference snapshot.
+    assert.doesNotMatch(response.state_file_content ?? "", /Machine progress/);
   });
 
   it("keeps prompt and state hashes deterministic with derived data present", () => {
@@ -945,25 +756,13 @@ describe("v3.3 — round stats and machine status threading", () => {
       ],
       global_entries: [],
     } as never);
-    // v3.8.1: the per-round stats table is gone from the prompt; the machine
-    // git-motion row is a state-file row.
+    // v3.8.1: the per-round stats table is gone from the prompt. v4.1.1 WP5
+    // removes the claim-derived dashboard; WP7 reintroduces the machine
+    // reference snapshot.
     assert.doesNotMatch(response.prompt, /Round Stats/);
-    assert.match(response.state_file_content ?? "", /Machine progress/);
-    assert.match(response.state_file_content ?? "", /changes observed in 2\/3 recent committed rounds/,
-      "R1+R2 moved; R3 recorded no motion");
+    assert.doesNotMatch(response.state_file_content ?? "", /Machine progress/);
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.3 — Round Contract self-eval template
-// ═══════════════════════════════════════════════════════════════════════════
-
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.4 — ACTIVE Round Contract derivation at compile time
-// ═══════════════════════════════════════════════════════════════════════════
-
-
 
 // ═══════════════════════════════════════════════════════════════════════════
 // L7 regression: state_file.enabled=false must disable every knob that
@@ -994,7 +793,6 @@ describe("L7 — state file disabled cross-knob guard", () => {
         constraints_active: ["Tests must pass", "Keep API stable", "Migrate data"],
         committed_action: "continue",
       },
-      constraint_violations: [],
     });
 
   it("L2 stays self-contained with current governance, without a history blob", () => {
@@ -1241,11 +1039,8 @@ describe("3.9.3 — committed-fact prompt level", () => {
     const prompt = response.prompt;
     for (const path of [
       "discovered_constraints",
-      "wrong_assumptions",
-      "open_questions",
-      "emerged_subtasks",
+      "objective_refinement",
       "worker_results",
-      "subtask_boundary",
     ]) {
       assert.match(prompt, new RegExp(path.replace(/\./g, "\\.")),
         `the evaluation block still offers ${path}`);

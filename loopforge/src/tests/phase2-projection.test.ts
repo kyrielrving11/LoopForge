@@ -199,8 +199,6 @@ describe("v4.0.3 — state file recovery surface", () => {
       round: 2,
       agentSuccessClaim: false,
       output_summary: "partial",
-      constraint_violations: ["violated rule x"],
-      resolved_open_question_ids: ["oq-000000000000", "oq-000000000001"],
       blocker: "blocked by missing credential",
       execution_report: {
         files_changed: ["src/a.ts"],
@@ -233,22 +231,13 @@ describe("v4.0.3 — state file recovery surface", () => {
     assert.match(md, /### Retry Requirements[\s\S]*redo this round/);
     assert.match(md, /### Compile Warnings[\s\S]*compile warning one/);
     assert.match(md, /### Machine Evidence[\s\S]*observed changes 2/);
-    assert.match(md, /### Agent-Reported Blockers[\s\S]*violated rule x/);
-    assert.match(md, /### Agent-Reported Blockers[\s\S]*blocked by missing credential/);
-    assert.match(md, /### Agent-Reported Remaining Criteria/);
-    assert.match(md, /### Agent-Reported Resolutions[\s\S]*2 open question\(s\) resolved/);
-    assert.match(md, /### Agent-Reported Resolutions[\s\S]*oq-000000000000/);
     assert.match(md, /### Loop Memory[\s\S]*0 entries/);
+    assert.doesNotMatch(md, /Agent-Reported Blockers/);
+    assert.doesNotMatch(md, /Progress Dashboard/);
   });
 
-  it("keeps Agent reports and machine facts visibly separate", () => {
+  it("keeps the machine and claim axes visibly separate", () => {
     const md = renderCanonicalStateMarkdown(stateFixture());
-    assert.match(md, /\*\*Agent-reported criteria\*\*: 0\/1/);
-    assert.match(md, /\*\*Machine-verified bound criteria\*\*: 1\/1 \(3 criteria total\)/,
-      "claimed criteria never count as machine-verified");
-    assert.match(md, /\*\*Agent-reported files\*\*/);
-    assert.match(md, /\*\*Observed changes \(last committed round\)\*\*: 2/);
-    assert.match(md, /\*\*Files reconciliation\*\*: mismatch/);
     assert.match(md, /machine: verified @R5/);
     assert.match(md, /claim: met @R2/);
     assert.match(md, /claim: remaining @R3/);

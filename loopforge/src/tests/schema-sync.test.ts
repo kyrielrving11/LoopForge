@@ -111,15 +111,6 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
   });
 
-  it("exposes subgoal_updates (v3.7.1 regression guard)", () => {
-    const evalProps = evaluationProps();
-    assert.ok(
-      "subgoal_updates" in evalProps,
-      "subgoal_updates must be accepted by the MCP evaluation schema — " +
-      "the sub-goal lifecycle depends on it",
-    );
-  });
-
   it("keeps the evaluation object open with the required core fields pinned", () => {
     const evaluation = evaluationSchema();
     assert.equal(
@@ -129,7 +120,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
     assert.deepEqual(
       [...(evaluation.required as string[])].sort(),
-      ["constraint_violations", "outcome", "output_summary", "should_continue"],
+      ["outcome", "should_continue"],
     );
   });
 

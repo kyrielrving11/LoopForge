@@ -14,7 +14,6 @@ import {
 import type {
   PromptArtifact,
   RecoveryDirective,
-  SubGoal,
   SubmissionReceipt,
 } from "../protocol.js";
 import type { RoundProcessResult } from "../round-coordinator.js";
@@ -33,17 +32,6 @@ import {
 } from "../committed-round.js";
 import { resetPolicy } from "../policy.js";
 import { afterEach } from "node:test";
-
-function subGoal(id: string, status: SubGoal["status"] = "pending"): SubGoal {
-  return {
-    id,
-    description: `sub-goal ${id}`,
-    status,
-    declared_at_round: 1,
-    status_changed_at_round: 1,
-    priority: 0,
-  };
-}
 
 function result(overrides: Partial<RoundProcessResult> = {}): RoundProcessResult {
   return {
@@ -76,7 +64,6 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
   const selfEval = makeSelfEvaluation({
     outcome: "partial",
     output_summary: "did the work",
-    constraint_violations: [],
     should_continue: true,
     discovered_constraints: ["never touch prod"],
   });
@@ -135,12 +122,10 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
     disposition: "accepted",
     diagnostics: [],
     submittedFields: [
-      "success", "output_summary", "constraint_violations", "should_continue",
+      "outcome", "output_summary", "should_continue",
       "discovered_constraints", "worker_results",
     ],
     facts: {
-      subGoalsBefore: [],
-      subGoalsAfter: [subGoal("sg-12345678")],
       constraintsActiveAfter: ["never touch prod"],
       constraintsRetiredAfter: null,
     },
@@ -157,20 +142,14 @@ function report(receipt: SubmissionReceipt, path: string) {
 afterEach(() => resetPolicy());
 
 describe("v3.9.1 — submission receipt", () => {
-  it("v4.0.2: open_questions is report-only and the prompt context is projected", () => {
+  it("v4.0.2: projects the next prompt's context boundary", () => {
     const selfEval = makeSelfEvaluation({
       outcome: "partial",
       output_summary: "did the work",
-      constraint_violations: [],
       should_continue: true,
-      open_questions: ["does the migration preserve ids?"],
     });
     const receipt = deriveSubmissionReceipt(input({
       selfEval,
-      submittedFields: [
-        "success", "output_summary", "constraint_violations", "should_continue",
-        "open_questions",
-      ],
       nextArtifact: {
         ...input().nextArtifact!,
         level: "l0",
@@ -179,7 +158,6 @@ describe("v3.9.1 — submission receipt", () => {
         contextReason: "enforcement_retry",
       },
     }));
-    assert.equal(report(receipt, "open_questions")?.handling, "saved_not_expanded");
     assert.equal(receipt.prompt?.context_mode, "same_round_retry");
     assert.equal(receipt.prompt?.context_reason, "enforcement_retry");
   });
@@ -187,7 +165,6 @@ describe("v3.9.1 — submission receipt", () => {
   it("v4.0.6: derives loop_stop_reason and objective_refinement without persisting them", () => {
     const selfEval = makeSelfEvaluation({
       output_summary: "cannot continue",
-      constraint_violations: [],
       should_continue: false,
       outcome: "blocked",
       blocker: "needs a decision",
@@ -217,8 +194,6 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(report(receipt, "discovered_constraints")?.handling, "saved");
     assert.equal(report(receipt, "worker_results")?.handling, "saved_not_expanded",
       "a worker report does not expand into derived state");
-    assert.deepEqual(receipt.effects.subgoals_created.map((item) => item.id),
-      ["sg-12345678"]);
     assert.deepEqual(receipt.effects.constraints_declared, ["never touch prod"]);
     assert.deepEqual(receipt.effects.constraints_active_after, ["never touch prod"]);
     assert.equal(receipt.effects.constraints_activation, "observed");
@@ -238,8 +213,6 @@ describe("v3.9.1 — submission receipt", () => {
       },
       disposition: "rejected",
       facts: {
-        subGoalsBefore: [subGoal("sg-12345678")],
-        subGoalsAfter: null,
         constraintsActiveAfter: null,
         constraintsRetiredAfter: null,
       },
@@ -250,7 +223,6 @@ describe("v3.9.1 — submission receipt", () => {
       assert.equal(entry.handling, "not_applied",
         `${entry.path} must not read as applied`);
     }
-    assert.deepEqual(receipt.effects.subgoals_created, []);
     assert.deepEqual(receipt.effects.constraints_declared, []);
     assert.ok(receipt.prompt, "a rejection carries the retry prompt's effect facts");
   });
@@ -286,33 +258,27 @@ describe("v3.9.1 — submission receipt", () => {
       },
       disposition: "recovery",
       submittedFields: [
-        "success", "output_summary", "constraint_violations", "should_continue",
-        "discovered_constraints", "wrong_assumptions",
+        "outcome", "output_summary", "should_continue",
+        "discovered_constraints",
       ],
       facts: {
-        subGoalsBefore: [],
-        subGoalsAfter: null,
         constraintsActiveAfter: null,
         constraintsRetiredAfter: null,
       },
     }));
     assert.equal(receipt.entered_history, false);
     assert.equal(receipt.record, "rollback_directive");
-    assert.equal(report(receipt, "wrong_assumptions")?.handling, "saved");
     assert.equal(report(receipt, "discovered_constraints")?.handling, "not_applied");
     assert.equal(receipt.effects.rollback?.redo_round, 2);
     assert.equal(receipt.effects.rollback?.target_checkpoint_id, "ck-aaaaaaaaaaaaaaaaaaaaaaaa");
     assert.deepEqual(receipt.effects.rollback?.preserved_discoveries,
       ["a preserved finding"]);
-    assert.deepEqual(receipt.effects.subgoals_created, []);
     assert.ok(receipt.prompt, "the restored prompt's effects are carried");
   });
 
   it("reports constraints that were declared but never became active", () => {
     const receipt = deriveSubmissionReceipt(input({
       facts: {
-        subGoalsBefore: [],
-        subGoalsAfter: null,
         constraintsActiveAfter: [],
         constraintsRetiredAfter: null,
       },
@@ -339,12 +305,11 @@ describe("v3.9.1 — submission receipt", () => {
       selfEval: makeSelfEvaluation({
         outcome: "partial",
         output_summary: "did the work",
-        constraint_violations: [],
         should_continue: true,
         discovered_constraints: ["kept"],
       }),
       submittedFields: [
-        "success", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "output_summary", "should_continue",
         "discovered_constraints",
       ],
       diagnostics: [{
@@ -364,22 +329,20 @@ describe("v3.9.1 — submission receipt", () => {
       selfEval: makeSelfEvaluation({
         outcome: "partial",
         output_summary: "did the work",
-        constraint_violations: [],
         should_continue: true,
-        subtask_boundary: false,
       }),
       submittedFields: [
-        "success", "output_summary", "constraint_violations", "should_continue",
-        "subtask_boundary",
+        "outcome", "output_summary", "should_continue",
+        "discovered_constraints",
       ],
       diagnostics: [{
-        path: "subtask_boundary",
-        code: "invalid_value",
+        path: "discovered_constraints",
+        code: "not_array",
         handling: "dropped",
-        detail: "expected a boolean",
+        detail: "expected an array",
       }],
     }));
-    assert.equal(report(receipt, "subtask_boundary")?.handling, "dropped");
+    assert.equal(report(receipt, "discovered_constraints")?.handling, "dropped");
   });
 
   it("labels an uncertain retained value as retention unknown", () => {
@@ -387,12 +350,11 @@ describe("v3.9.1 — submission receipt", () => {
       selfEval: makeSelfEvaluation({
         outcome: "partial",
         output_summary: "did the work",
-        constraint_violations: [],
         should_continue: true,
         discovered_constraints: [],
       }),
       submittedFields: [
-        "success", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "output_summary", "should_continue",
         "discovered_constraints",
       ],
       diagnostics: [{
@@ -546,7 +508,7 @@ describe("v3.9.1 — submission receipt", () => {
 
 describe("v3.9.2 — files reconciliation", () => {
   const CORE = [
-    "success", "output_summary", "constraint_violations", "should_continue",
+    "outcome", "output_summary", "should_continue",
   ];
   const gitDelta = (changedFiles: string[] | null) => ({
     providerId: "git",
@@ -562,7 +524,6 @@ describe("v3.9.2 — files reconciliation", () => {
       selfEval: makeSelfEvaluation({
         outcome: "partial",
         output_summary: "did the work",
-        constraint_violations: [],
         should_continue: true,
         execution_report: makeExecutionReport({
           files_changed: ["a.ts"],
@@ -585,7 +546,6 @@ describe("v3.9.2 — files reconciliation", () => {
       selfEval: makeSelfEvaluation({
         outcome: "partial",
         output_summary: "did the work",
-        constraint_violations: [],
         should_continue: true,
         execution_report: makeExecutionReport({ files_changed: [] }),
       }),
@@ -634,7 +594,6 @@ describe("v3.9.2 — files reconciliation", () => {
       selfEval: makeSelfEvaluation({
         outcome: "partial",
         output_summary: "premature",
-        constraint_violations: [],
         should_continue: true,
         execution_report: makeExecutionReport({ files_changed: ["a.ts"] }),
       }),

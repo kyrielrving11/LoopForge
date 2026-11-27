@@ -23,7 +23,7 @@ import type { LoopTerminalEvent } from "../protocol.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { buildCancelledEvent } from "../governance-events.js";
 
-import { deriveSubGoalId } from "../subgoal-state.js";
+
 
 /** v3.8.1: the emerged intake cap (`EMERGED_LIMITS.items`). Spelled out here so
  *  this regression test also compiles against the pre-fix source. */
@@ -53,7 +53,6 @@ function agentOutputNoEval(body?: string): string {
 function evalParam(opts: {
   success?: boolean;
   outcome?: "success" | "partial" | "failed" | "blocked";
-  violations?: string[];
   shouldContinue?: boolean;
   body?: string;
 }): SelfEvaluation {
@@ -63,7 +62,6 @@ function evalParam(opts: {
   return {
     outcome,
     output_summary: opts.body ?? "Completed the task successfully.",
-    constraint_violations: opts.violations ?? [],
     should_continue: shouldContinue,
     // Include minimal execution evidence so enforcement gate R3
     // (empty success) doesn't reject valid test rounds.
@@ -439,7 +437,7 @@ describe("MCP — multi-round lifecycle", async () => {
       sessionId,
       submissionHandle: start.submissionHandle,
       output: agentOutput({ outcome: "failed", violations: ["missed check"], shouldContinue: true }),
-      evaluation: evalParam({ outcome: "failed", violations: ["missed check"], shouldContinue: true }),
+      evaluation: evalParam({ outcome: "failed", shouldContinue: true }),
     });
     assert.equal(r1.stopReason, undefined, "round 2 should not stop");
     assert.equal(r1.round, 2);
@@ -490,14 +488,13 @@ describe("MCP — multi-round lifecycle", async () => {
       evaluation: {
         outcome: "maybe",
         output_summary: "invalid core types",
-        constraint_violations: ["valid", 42],
-        should_continue: true,
+        should_continue: "yes",
       },
     });
     assert.equal(result.error, "evaluation_invalid");
     assert.deepEqual(
       (result.details as { invalid: Array<{ field: string }> }).invalid.map((item) => item.field),
-      ["outcome", "constraint_violations"],
+      ["outcome", "should_continue"],
     );
     const status = mgr.get(String(start.sessionId));
     assert.equal(status?.status, "running");
@@ -518,7 +515,6 @@ describe("MCP — multi-round lifecycle", async () => {
       evaluation: {
         outcome: "failed",
         output_summary: "core report is valid",
-        constraint_violations: [],
         should_continue: true,
         blocker: ["invalid optional value"],
       },
@@ -680,7 +676,7 @@ describe("MCP — multi-round lifecycle", async () => {
       sessionId,
       submissionHandle: start.submissionHandle,
       output: agentOutput({ outcome: "failed", violations: ["x"], shouldContinue: true }),
-      evaluation: evalParam({ outcome: "failed", violations: ["x"], shouldContinue: true }),
+      evaluation: evalParam({ outcome: "failed", shouldContinue: true }),
     });
     assert.equal(r1.stopReason, undefined);
 
@@ -721,7 +717,7 @@ describe("MCP — multi-round lifecycle", async () => {
       sessionId,
       submissionHandle: start.submissionHandle,
       output: "Some raw output text without eval block",
-      evaluation: evalParam({ outcome: "failed", violations: ["v1"], shouldContinue: true }),
+      evaluation: evalParam({ outcome: "failed", shouldContinue: true }),
     });
     assert.equal(r1.stopReason, undefined);
     assert.equal(r1.round, 2);
@@ -763,7 +759,6 @@ describe("MCP — multi-round lifecycle", async () => {
       evaluation: {
         outcome: "failed",
         output_summary: "Found 2 reentrancy bugs, fixed 1.",
-        constraint_violations: [],
         should_continue: true,
         discovered_constraints: ["All external calls must use SafeERC20"],
         execution_report: {
@@ -782,7 +777,6 @@ describe("MCP — multi-round lifecycle", async () => {
       evaluation: {
         outcome: "success",
         output_summary: "All reentrancy bugs fixed. 24/24 tests pass.",
-        constraint_violations: [],
         should_continue: false,
         execution_report: {
           files_changed: ["Token.sol"],
@@ -820,75 +814,6 @@ describe("MCP — multi-round lifecycle", async () => {
       "round 2 must compile after the stalled session recovers");
   });
 
-  it("a persistent recurring-violation offender terminates (v3.3.1 R6 ladder)", async () => {
-    // Regression: R2 rejected on every occurrence and R6 (the generic
-    // max-rejections ladder) sat after it in the priority array — R6 only
-    // ran when no rule fired, so a repeat offender was rejected forever.
-    // The un-laddered rules now escalate on the session's per-check
-    // consecutive-rejection count: reject, reject, terminate.
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-    const sessionId = String(start.sessionId);
-    assert.equal(start.contextMode, "fresh_invocation");
-    assert.equal(start.contextReason, "first_round");
-    const violationEval = (round: number, summary: string): Record<string, unknown> => ({
-      outcome: "failed",
-      output_summary: summary,
-      should_continue: true,
-      constraint_violations: ["Violate X"],
-      execution_report: {
-        files_changed: [`src/r${round}.ts`],
-
-        claims: criterionClaims([], ["Complete the task"]),
-      },
-    });
-
-    // Rounds 1–2 commit (recurring detection needs a 3-round window).
-    let last = await toolNext(mgr, {
-      sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: violationEval(1, "Did round-one work"),
-    });
-    assert.ok(!last.enforcementAction || last.enforcementAction === "accept",
-      "round 1 must advance");
-    last = await toolNext(mgr, {
-      sessionId,
-      submissionHandle: last.submissionHandle,
-      evaluation: violationEval(2, "Did round-two work"),
-    });
-    assert.ok(!last.enforcementAction || last.enforcementAction === "accept",
-      "round 2 must advance");
-    assert.equal(last.contextMode, "same_invocation");
-    assert.equal(last.contextReason, "agent_continuation");
-
-    // Submission 3: same violation again → R2 fires (first occurrence).
-    last = await toolNext(mgr, {
-      sessionId,
-      submissionHandle: last.submissionHandle,
-      evaluation: violationEval(3, "Repeated the same violating work"),
-    });
-    assert.equal(last.enforcementAction, "reject",
-      "the first recurring-violation occurrence must reject");
-    assert.equal(last.contextMode, "same_round_retry");
-    assert.equal(last.contextReason, "enforcement_retry");
-    assert.ok(!String(last.prompt ?? "").includes("Working Memory (Agent reports are claims"));
-    // Submission 4: second consecutive same-check rejection.
-    last = await toolNext(mgr, {
-      sessionId,
-      submissionHandle: last.submissionHandle,
-      evaluation: violationEval(4, "Repeated the same violating work again"),
-    });
-    assert.equal(last.enforcementAction, "reject",
-      "the second recurring-violation occurrence must reject");
-    // Submission 5: third consecutive same-check rejection → terminate.
-    last = await toolNext(mgr, {
-      sessionId,
-      submissionHandle: last.submissionHandle,
-      evaluation: violationEval(5, "Still repeating the same violating work"),
-    });
-    assert.equal(last.enforcementAction, "terminate",
-      "the third recurring-violation occurrence must terminate the loop");
-    assert.equal(last.stopReason, "enforcement_terminated");
-  });
 });
 
 describe("MCP — session persistence (save / resume)", async () => {
@@ -1233,7 +1158,6 @@ describe("MCP — session persistence (save / resume)", async () => {
     await advanceWithHeld(mgr, sid, "done", {
       outcome: "success",
       output_summary: "All done",
-      constraint_violations: [],
       should_continue: false,  // triggers completed → status="stopped"
       execution_report: {
         files_changed: ["src/test.ts"],
@@ -1393,7 +1317,6 @@ describe("MCP — status / list / stop / replay", async () => {
 
     const result = await TOOL_HANDLERS.loopforge_stop(mgr, { sessionId });
     assert.equal(result.success, true);
-    assert.equal(result.roundsCompleted, 2);
     assert.equal(result.roundCursor, 2);
     assert.equal(result.sessionStatus, "stopped");
     assert.equal(result.loopStopReason, "cancelled");
@@ -1446,8 +1369,6 @@ describe("MCP — status / list / stop / replay", async () => {
       assert.equal(event.stopReason, "completed");
       assert.equal(event.roundCursor, 2);
       assert.equal(event.committedRounds, 2);
-      assert.equal(event.roundsCompleted, 2,
-        "the deprecated alias keeps the cursor value");
     } finally {
       remove();
     }
@@ -1591,7 +1512,6 @@ describe("MCP P0 lifecycle regressions", () => {
   const continuingEvaluation = (): SelfEvaluation => ({
     outcome: "failed",
     output_summary: "partial",
-    constraint_violations: [],
     should_continue: true,
     execution_report: {
       files_changed: [],
@@ -1676,7 +1596,6 @@ describe("MCP P0 lifecycle regressions", () => {
     const evaluation = {
       outcome: "failed",
       output_summary: "partial",
-      constraint_violations: [],
       should_continue: true,
       execution_report: {
         files_changed: [],
@@ -1810,7 +1729,6 @@ describe("MCP P0 lifecycle regressions", () => {
     const rejectedEvaluation: SelfEvaluation = {
       outcome: "success",
       output_summary: "premature success",
-      constraint_violations: [],
       should_continue: false,
       execution_report: {
         files_changed: ["src/change.ts"],
@@ -2239,7 +2157,6 @@ describe("MCP — tool contract (v3.2.1)", async () => {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         evaluation: {
           output_summary: "invalid core",
-          constraint_violations: [],
           should_continue: true,
         },
       });
@@ -2251,7 +2168,6 @@ describe("MCP — tool contract (v3.2.1)", async () => {
         evaluation: {
           outcome: "failed",
           output_summary: "valid core",
-          constraint_violations: [],
           should_continue: true,
           execution_report: "malformed optional value",
         },
@@ -2264,331 +2180,6 @@ describe("MCP — tool contract (v3.2.1)", async () => {
     }, /submissionHandle is required/);
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.2.1: the sub-goal lifecycle fields must persist on committed feedback
-// entries (the drift-streak arm was deleted in v3.8 with R7).
-// ═══════════════════════════════════════════════════════════════════════════
-describe("MCP — sub-goal persistence (v3.2.1)", async () => {
-  let store: MemoryLoopStore;
-  let mgr: SessionManager;
-
-  beforeEach(() => {
-    resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
-    installTestCommandProvider();
-    store = new MemoryLoopStore();
-    mgr = new SessionManager(store);
-  });
-
-  it("persists subgoal_updates transitions on the feedback entry", async () => {
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-    const sessionId = String(start.sessionId);
-    const started = mgr.get(String(start.sessionId));
-    assert.ok(started, "session must exist after start");
-    const loopId = started!.loopId;
-
-    // v3.8: ids are scoped to the declaration event (loop, round, ordinal).
-    const round1 = Number(started!.currentRound);
-    const doneId = deriveSubGoalId(loopId, round1, 0, "first step");
-    const blockedId = deriveSubGoalId(loopId, round1, 1, "blocked step");
-    const canceledId = deriveSubGoalId(loopId, round1, 2, "dropped step");
-
-    await toolNext(mgr, {
-      sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: {
-        outcome: "failed",
-        output_summary: "Finished the first step, hit a wall, dropped a step.",
-        should_continue: true,
-        constraint_violations: [],
-        emerged_subtasks: ["first step", "blocked step", "dropped step", "next step"],
-        subgoal_updates: [
-          { id: doneId, status: "done" },
-          { id: blockedId, status: "blocked" },
-          { id: canceledId, status: "canceled" },
-        ],
-        execution_report: {
-          files_changed: ["src/a.ts"],
-
-          claims: criterionClaims([], ["Complete the task"]),
-        },
-      },
-    });
-
-    const feedback = queryLoopEntries(store, loopId, {
-      prefix: `loop:${loopId}:r1`,
-      feedbackOnly: true,
-    });
-    assert.equal(feedback.length, 1, "round 1 must have one feedback entry");
-    const committed = (feedback[0].loop_lineage as Record<string, unknown>)
-      .round_transaction as Record<string, unknown>;
-    const evaluation = (committed.snapshot as Record<string, unknown>)
-      .evaluation as Record<string, unknown>;
-    assert.deepEqual(evaluation.subgoal_updates, [
-      { id: doneId, status: "done" },
-      { id: blockedId, status: "blocked" },
-      { id: canceledId, status: "canceled" },
-    ], "subgoal_updates must persist in the committed transaction (compiler replays it)");
-    assert.deepEqual(evaluation.emerged_subtasks, ["first step", "blocked step", "dropped step", "next step"]);
-  });
-
-  it("rejects an unknown sub-goal ID pre-advance without consuming the round", async () => {
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-    const entriesBefore = store.listEntries().length;
-    const result = await toolNext(mgr, {
-      sessionId: start.sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: {
-        outcome: "failed",
-        output_summary: "claimed a transition on a phantom goal",
-        should_continue: true,
-        constraint_violations: [],
-        subgoal_updates: [{ id: "sg-00000000", status: "done" }],
-        execution_report: {
-          files_changed: ["src/a.ts"],
-
-          claims: criterionClaims([], ["Complete the task"]),
-        },
-      },
-    });
-    assert.equal(result.error, "evaluation_invalid");
-    const details = result.details as { subgoal_errors: Array<{ reason: string; detail: string }> };
-    assert.equal(details.subgoal_errors[0]?.reason, "unknown_id");
-    // evaluation_invalid guarantee: nothing persisted, no rejection state,
-    // the same submissionHandle stays open for a corrected retry.
-    assert.equal(store.listEntries().length, entriesBefore, "no vault/session writes");
-    const session = mgr.get(String(start.sessionId));
-    assert.equal(session?.currentRound, 1);
-    assert.equal(session?.consecutiveRejections, 0, "no rejection counters touched");
-    assert.equal(session?.roundSnapshot?.roundId, (start.submissionHandle as { roundId?: string } | null)?.roundId, "round not consumed");
-    // A corrected submission on the same submissionHandle is accepted.
-    const retry = await toolNext(mgr, {
-      sessionId: start.sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: {
-        outcome: "failed",
-        output_summary: "fixed the payload",
-        should_continue: true,
-        constraint_violations: [],
-        execution_report: {
-          files_changed: ["src/a.ts"],
-
-          claims: criterionClaims([], ["Complete the task"]),
-        },
-      },
-    });
-    assert.equal(retry.error, undefined, "same-roundId retry must be accepted");
-  });
-
-  it("rejects sg-XXXXXXXX literals in emerged_subtasks (creation channel)", async () => {
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-    const result = await toolNext(mgr, {
-      sessionId: start.sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: {
-        outcome: "failed",
-        output_summary: "created by ID literal",
-        should_continue: true,
-        constraint_violations: [],
-        emerged_subtasks: ["sg-abcd1234"],
-      },
-    });
-    assert.equal(result.error, "evaluation_invalid");
-    const details = result.details as { subgoal_errors: Array<{ reason: string }> };
-    assert.equal(details.subgoal_errors[0]?.reason, "id_in_creation");
-  });
-
-  it("accepts a sub-goal that is created and transitioned within the same round", async () => {
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-    const started = mgr.get(String(start.sessionId));
-    assert.ok(started, "session must exist after start");
-    const sgId = deriveSubGoalId(started!.loopId, started!.currentRound, 0, "harden the withdraw path");
-    const result = await toolNext(mgr, {
-      sessionId: start.sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: {
-        outcome: "failed",
-        output_summary: "emerged and started hardening the withdraw path",
-        should_continue: true,
-        constraint_violations: [],
-        emerged_subtasks: ["harden the withdraw path"],
-        subgoal_updates: [{ id: sgId, status: "in_progress" }],
-        execution_report: {
-          files_changed: ["src/withdraw.ts"],
-
-          claims: criterionClaims([], ["Complete the task"]),
-        },
-      },
-    });
-    assert.equal(result.error, undefined,
-      "same-round emergence + in_progress transition must be legal");
-  });
-
-  it("v3.8.1: a sub-goal past the emerged intake cap is unknown, not silently accepted", async () => {
-    // The boundary and the committed evaluation bound `emerged_subtasks` with
-    // ONE normalization, because the ids are derived by ORDINAL over the list.
-    // An unbound boundary accepted a transition to a sub-goal the compiled
-    // prompt never carried, and the compile path then dropped the migration
-    // without a word.
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-    const started = mgr.get(String(start.sessionId));
-    assert.ok(started, "session must exist after start");
-    const descriptions = Array.from(
-      { length: EMERGED_CAP + 1 },
-      (_, index) => `emerged item ${index}`,
-    );
-    const beyondCap = descriptions[EMERGED_CAP]!;
-    const beyondId = deriveSubGoalId(
-      started!.loopId,
-      started!.currentRound,
-      EMERGED_CAP,
-      beyondCap,
-    );
-    const result = await toolNext(mgr, {
-      sessionId: start.sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: {
-        outcome: "failed",
-        output_summary: "emerged more items than the intake carries",
-        should_continue: true,
-        constraint_violations: [],
-        emerged_subtasks: descriptions,
-        subgoal_updates: [{ id: beyondId, status: "in_progress" }],
-      },
-    });
-    assert.equal(result.error, "evaluation_invalid",
-      "a reference past the emerged cap must be rejected pre-advance");
-    const details = result.details as { subgoal_errors: Array<{ reason: string }> };
-    assert.equal(details.subgoal_errors[0]?.reason, "unknown_id");
-  });
-
-  it("v3.8.1: a non-string subgoal_updates note is lenient, not a rejected round", async () => {
-    // protocol.ts documents the note as "lenient — never validated" free text
-    // and parseSubGoalUpdates drops a non-string value. The shape validator
-    // used to reject the whole submission over it.
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-    const started = mgr.get(String(start.sessionId));
-    assert.ok(started, "session must exist after start");
-    const loopId = started!.loopId;
-    const sgId = deriveSubGoalId(loopId, started!.currentRound, 0, "harden the withdraw path");
-    const result = await toolNext(mgr, {
-      sessionId: start.sessionId,
-      submissionHandle: start.submissionHandle,
-      evaluation: {
-        outcome: "failed",
-        output_summary: "reported a numeric note on a legal transition",
-        should_continue: true,
-        constraint_violations: [],
-        emerged_subtasks: ["harden the withdraw path"],
-        subgoal_updates: [{ id: sgId, status: "in_progress", note: 42 }],
-        execution_report: {
-          files_changed: ["src/withdraw.ts"],
-
-          claims: criterionClaims([], ["Complete the task"]),
-        },
-      },
-    });
-    assert.equal(result.error, undefined, "a malformed note must not reject the round");
-    const feedback = queryLoopEntries(store, loopId, {
-      prefix: `loop:${loopId}:r1`,
-      feedbackOnly: true,
-    });
-    const committed = (feedback[0]?.loop_lineage as Record<string, unknown> | undefined)
-      ?.round_transaction as Record<string, unknown> | undefined;
-    const evaluation = (committed?.snapshot as Record<string, unknown> | undefined)
-      ?.evaluation as Record<string, unknown> | undefined;
-    assert.deepEqual(evaluation?.subgoal_updates, [{ id: sgId, status: "in_progress" }],
-      "the unvalidated note is dropped, not persisted");
-  });
-
-  it("v3.7.1: an unapproved cited gate rejects the round; approval unblocks it", async () => {
-    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
-    try {
-      const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", maxRounds: 20 });
-      const sessionId = String(start.sessionId);
-
-      // Structured preflight: high-risk action → user_required + record.
-      const pre = await TOOL_HANDLERS.loopforge_gate_check(mgr, {
-        submissionHandle: start.submissionHandle,
-        action: {
-          description: "Deploy the release to production",
-          scope: ["prod-api"],
-          effects: ["production", "publish"],
-          reversibility: "unknown",
-          authorization: "user_required",
-        },
-      });
-      assert.equal(pre.error, undefined);
-      const preRec = pre as { decision: string; risk: string; reasonCodes: string[]; gateId: string };
-      assert.equal(preRec.decision, "user_required");
-      assert.equal(preRec.risk, "high");
-      assert.ok(preRec.reasonCodes.includes("effects:production"));
-      assert.ok(typeof preRec.gateId === "string" && preRec.gateId.length > 0);
-      const gateId = preRec.gateId;
-      assert.ok(typeof pre.gateId === "string" && pre.gateId.length > 0);
-      assert.ok(store.entries.some((e) => e.task_type === "gate_opened" && e.gate_id === gateId),
-        "user_required preflight persists a gate_opened record");
-
-      // Citing the unapproved gate → user_gate_unresolved reject.
-      const blocked = await toolNext(mgr, {
-        sessionId,
-        evaluation: {
-          outcome: "failed",
-          output_summary: "Deployed but no human approved it yet.",
-          should_continue: true,
-          constraint_violations: [],
-          gate_ids: [gateId],
-          execution_report: {
-            files_changed: ["deploy.yml"],
-
-            claims: criterionClaims([], ["Complete the task"]),
-          },
-        },
-      });
-      assert.equal(blocked.enforcementAction, "reject", "unapproved citation must reject");
-      assert.ok(String(blocked.enforcementReason ?? "").includes("not_approved"),
-        "reason must report the unapproved citation");
-      assert.ok(String(blocked.enforcementReason ?? "").includes("approved human decision"),
-        "reason must describe the gate layer");
-      const sessionAfter = mgr.get(sessionId);
-      assert.equal(sessionAfter?.currentRound, 1, "reject must not advance the round");
-
-      // Human approval via gate_resolve, then the citation passes.
-      const resolved = await TOOL_HANDLERS.loopforge_gate_resolve(mgr, {
-        sessionId,
-        gateId,
-        approved: true,
-        note: "human reviewed and approved",
-      });
-      assert.equal(resolved.error, undefined);
-      const accepted = await toolNext(mgr, {
-        sessionId,
-        evaluation: {
-          outcome: "failed",
-          output_summary: "Deployed with an approved gate.",
-          should_continue: true,
-          constraint_violations: [],
-          gate_ids: [gateId],
-          execution_report: {
-            files_changed: ["deploy.yml"],
-
-            claims: criterionClaims([], ["Complete the task"]),
-          },
-        },
-      });
-      assert.ok(!accepted.enforcementAction || accepted.enforcementAction === "accept",
-        `approved citation must pass, got ${accepted.enforcementAction ?? "accept"}`);
-      assert.equal(accepted.round, 2, "round advances after approval");
-    } finally {
-      resetPolicy();
-    }
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v4.1.1 — Operator criterion bindings (start schema → frozen round facts)
-// ═══════════════════════════════════════════════════════════════════════════
 
 describe("MCP — Operator criterion bindings", async () => {
   let store: MemoryLoopStore;
@@ -2684,7 +2275,6 @@ describe("MCP — Operator criterion bindings", async () => {
     const stopped = await advanceWithHeld(mgr, String(started.sessionId), "", {
       outcome: "success",
       output_summary: "Implemented and verified the login flow.",
-      constraint_violations: [],
       should_continue: false,
       execution_report: {
         files_changed: ["src/auth.ts"],
@@ -2709,7 +2299,6 @@ describe("MCP — Operator criterion bindings", async () => {
     const stopped = await advanceWithHeld(mgr, String(started.sessionId), "", {
       outcome: "success",
       output_summary: "Believed the login flow was complete.",
-      constraint_violations: [],
       should_continue: false,
       execution_report: {
         files_changed: ["src/auth.ts"],
@@ -2735,7 +2324,6 @@ describe("MCP — Operator criterion bindings", async () => {
     const rejected = await advanceWithHeld(mgr, String(started.sessionId), "", {
       outcome: "success",
       output_summary: "Believed the login flow was complete.",
-      constraint_violations: [],
       should_continue: false,
       execution_report: {
         files_changed: ["src/auth.ts"],
@@ -2759,7 +2347,6 @@ describe("MCP — Operator criterion bindings", async () => {
       {
         success: "yes",
         output_summary: "done",
-        constraint_violations: [],
         should_continue: true,
       },
     );
@@ -2775,7 +2362,6 @@ describe("MCP — Operator criterion bindings", async () => {
     const rejected = await mgr.advance(started.submissionHandle, "output", {
       success: "yes",
       output_summary: "done",
-      constraint_violations: [],
       should_continue: true,
     });
     assert.equal(rejected.stopReason, undefined);
@@ -2820,7 +2406,6 @@ describe("MCP — audit & vault replay (v3.3.1)", async () => {
         evaluation: {
           outcome: "failed",
           output_summary: `Round ${i} progress`,
-          constraint_violations: [],
           should_continue: true,
           execution_report: {
             files_changed: [`src/r${i}.ts`],

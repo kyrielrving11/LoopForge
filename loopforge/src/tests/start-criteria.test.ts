@@ -104,7 +104,6 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
         evaluation: {
           outcome: "success",
           output_summary: "Claimed success with the criterion still open.",
-          constraint_violations: [],
           should_continue: false,
           execution_report: {
             files_changed: [],

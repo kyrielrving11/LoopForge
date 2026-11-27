@@ -29,7 +29,7 @@ function committedFeedback(
   afterEvidence?: unknown[],
 ): VaultEntry {
   const fields = submittedFields ?? [
-    "outcome", "output_summary", "constraint_violations", "should_continue",
+    "outcome", "output_summary", "should_continue",
   ];
   // v4.0.3: every committed result carries a posture; a metrics fixture that
   // is not about posture uses the neutral not_applicable one.
@@ -132,13 +132,12 @@ describe("derivePolicyMetrics", () => {
         gateContradicted: false,
         verificationFlags: [],
       }, "l2", [
-        "outcome", "output_summary", "constraint_violations", "should_continue",
+        "outcome", "output_summary", "should_continue",
         "discovered_constraints", "execution_report.files_changed",
         "worker_results",
       ], {
         outcome: "failed",
         output_summary: "made progress",
-        constraint_violations: [],
         should_continue: true,
         discovered_constraints: ["commands must not touch prod"],
         execution_report: {
@@ -176,24 +175,22 @@ describe("derivePolicyMetrics", () => {
         gateContradicted: false,
         verificationFlags: [],
       }, "l2", [
-        "outcome", "output_summary", "constraint_violations", "should_continue",
-        "subtask_boundary",
+        "outcome", "output_summary", "should_continue",
+        "blocker",
       ], {
         outcome: "failed",
         output_summary: "made progress",
-        constraint_violations: [],
         should_continue: true,
-        subtask_boundary: false,
       }, [{
-        path: "subtask_boundary",
+        path: "blocker",
         code: "invalid_value",
         handling: "dropped",
-        detail: "expected a boolean; normalized to false",
+        detail: "expected a string; the value was dropped",
       }]),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
-    assert.equal(metrics.attemptedFieldUsage.subtask_boundary, 1);
-    assert.equal(metrics.retainedFieldUsage.subtask_boundary, undefined);
+    assert.equal(metrics.attemptedFieldUsage.blocker, 1);
+    assert.equal(metrics.retainedFieldUsage.blocker, undefined);
     assert.equal(metrics.fieldAccountingRounds, 1);
     assert.equal(metrics.fieldAccountingIncompleteRounds, 0);
   });
@@ -327,13 +324,12 @@ describe("v3.9.2 — files reconciliation metrics", () => {
     },
   });
   const fields = [
-    "outcome", "output_summary", "constraint_violations", "should_continue",
+    "outcome", "output_summary", "should_continue",
     "execution_report.files_changed",
   ];
   const evaluation = (filesChanged: string[]) => ({
     outcome: "failed",
     output_summary: "made progress",
-    constraint_violations: [],
     should_continue: true,
     execution_report: {
       files_changed: filesChanged,

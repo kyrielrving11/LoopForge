@@ -11,15 +11,13 @@
  *   - verification: what the machine observed/verified.
  * A saved report is never a verified fact.
  */
-import type { PromptArtifact, RecoveryDirective, SelfEvaluation, SubmissionDiagnostic, SubmissionReceipt, SubGoal } from "./protocol.js";
+import type { PromptArtifact, RecoveryDirective, SelfEvaluation, SubmissionDiagnostic, SubmissionReceipt } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import { type LoopMemoryEffect } from "./loop-memory.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedRoundView } from "./committed-round.js";
 export interface ReceiptFacts {
-    subGoalsBefore: ReadonlyArray<SubGoal>;
-    subGoalsAfter: ReadonlyArray<SubGoal> | null;
     /** The next compile's active constraint set, or null when not observed. */
     constraintsActiveAfter: string[] | null;
     /** The next compile's effective retired set, or null when not observed. */

@@ -221,7 +221,7 @@ const TOOL_BASE_SCHEMAS = [
         evaluation: {
           type: "object" as const,
           description: "Structured self-evaluation for this round. Required when recovery is absent. Free-text or embedded evaluation blocks are not accepted.",
-          required: ["outcome", "output_summary", "should_continue", "constraint_violations"],
+          required: ["outcome", "should_continue"],
           properties: {
             outcome: {
               type: "string" as const,
@@ -236,20 +236,10 @@ const TOOL_BASE_SCHEMAS = [
               type: "boolean" as const,
               description: fieldGuideDescription("should_continue"),
             },
-            constraint_violations: {
-              type: "array" as const,
-              items: { type: "string" as const },
-              description: fieldGuideDescription("constraint_violations"),
-            },
             discovered_constraints: {
               type: "array" as const,
               items: { type: "string" as const },
               description: fieldGuideDescription("discovered_constraints"),
-            },
-            emerged_subtasks: {
-              type: "array" as const,
-              items: { type: "string" as const },
-              description: fieldGuideDescription("emerged_subtasks"),
             },
             // prepareInputSchema reduces non-core evaluation fields to their
             // description on the wire; this description is the field's
@@ -263,26 +253,6 @@ const TOOL_BASE_SCHEMAS = [
               type: "array" as const,
               items: { type: "string" as const },
               description: fieldGuideDescription("retracted_constraints"),
-            },
-            wrong_assumptions: {
-              type: "array" as const,
-              items: { type: "string" as const },
-              description: fieldGuideDescription("wrong_assumptions"),
-            },
-            open_questions: {
-              type: "array" as const,
-              maxItems: 3,
-              items: { type: "string" as const, maxLength: 300 },
-              description: fieldGuideDescription("open_questions"),
-            },
-            resolved_open_question_ids: {
-              type: "array" as const,
-              maxItems: 20,
-              items: {
-                type: "string" as const,
-                pattern: "^oq-[a-f0-9]{12}$",
-              },
-              description: fieldGuideDescription("resolved_open_question_ids"),
             },
             worker_results: {
               type: "array" as const,
@@ -299,37 +269,6 @@ const TOOL_BASE_SCHEMAS = [
                   },
                 },
                 required: ["agentId", "subTask", "resultSummary", "outcome"],
-              },
-            },
-            subtask_boundary: {
-              type: "boolean" as const,
-              description: fieldGuideDescription("subtask_boundary"),
-            },
-            subtask_boundary_label: {
-              type: "string" as const,
-              description: fieldGuideDescription("subtask_boundary_label"),
-            },
-            subgoal_updates: {
-              type: "array" as const,
-              maxItems: 20,
-              description: fieldGuideDescription("subgoal_updates"),
-              items: {
-                type: "object" as const,
-                properties: {
-                  id: {
-                    type: "string" as const,
-                    description: "Active sub-goal ID (sg-XXXXXXXX).",
-                  },
-                  status: {
-                    type: "string" as const,
-                    enum: ["in_progress", "done", "blocked", "canceled"],
-                  },
-                  note: {
-                    type: "string" as const,
-                    description: "Optional free-text note (≤ 300 chars).",
-                  },
-                },
-                required: ["id", "status"],
               },
             },
             no_change_reason: {
@@ -351,19 +290,6 @@ const TOOL_BASE_SCHEMAS = [
               maxItems: 20,
               description: fieldGuideDescription("gate_ids"),
               items: { type: "string" as const },
-            },
-            retroactiveClaims: {
-              type: "array" as const,
-              items: {
-                type: "object" as const,
-                properties: {
-                  round: { type: "integer" as const, minimum: 1 },
-                  claim: { type: "string" as const },
-                },
-                required: ["round", "claim"],
-                additionalProperties: false,
-              },
-              description: fieldGuideDescription("retroactiveClaims"),
             },
             // v4.1.1: the ONE cognitive channel. Legal shape is
             // { upsert?: [{ id, text }], remove?: [id] }; the description
@@ -816,7 +742,6 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       success: { type: "boolean", description: "Tool-call success, not a task-success verdict." },
       sessionId: { type: "string" },
       loopId: { type: "string" },
-      roundsCompleted: { type: "number", description: "Deprecated alias of roundCursor (the session round cursor, not a committed count)." },
       roundCursor: { type: "number", description: "The session's current round cursor." },
       sessionStatus: { const: "stopped" },
       loopStopReason: { const: MANUAL_STOP_REASON, description: "The manual-cancel terminal reason sent to the terminal sink; not a committed round fact." },
@@ -1575,7 +1500,6 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
 
     const loopId = session.loopId;
     const roundCursor = session.currentRound;
-    const roundsCompleted = roundCursor;
     // Pre-control snapshot for the trajectory; the stop itself is the
     // durable control decision.
     const preContext = mgr.historyContext(loopId);
@@ -1633,7 +1557,6 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       success: true,
       sessionId,
       loopId,
-      roundsCompleted,
       roundCursor,
       sessionStatus: "stopped",
       loopStopReason: summary?.stopReason ?? MANUAL_STOP_REASON,

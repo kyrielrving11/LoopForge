@@ -26,7 +26,6 @@ import { type CommittedRoundView } from "./committed-round.js";
 export declare const CHECK_SUCCESS_WITH_REMAINING_CRITERIA = "success_with_remaining_criteria";
 export declare const CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE = "success_without_verified_evidence";
 export declare const CHECK_DUPLICATE_CONSTRAINT_DISCOVERY = "duplicate_constraint_discovery";
-export declare const CHECK_RECURRING_VIOLATION = "recurring_violation";
 export declare const CHECK_RETRACT_FRESH_CONSTRAINT = "retract_fresh_constraint";
 export declare const CHECK_EVIDENCE_INTEGRITY = "evidence_integrity";
 export declare const CHECK_REQUIRED_COMMAND_FAILED = "required_command_failed";

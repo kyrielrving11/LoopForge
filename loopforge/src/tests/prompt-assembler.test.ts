@@ -52,21 +52,13 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     activeConstraints: ["no runtime deps", "all tests pass"],
     retiredConstraints: [],
     constraintMetadata: [],
-    reportedIssues: [],
     warnings: [],
     verificationFlags: [],
-    subGoals: [],
     criterionStatuses: [],
     recurringFlags: [],
     stateFilePath: ".loopforge/state/test.md",
     loopMemory: emptyLoopMemoryView(),
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
-    reportedProgress: {
-      criteriaMet: [],
-      criteriaRemaining: [],
-      agentReportedRemaining: [],
-      filesChanged: [],
-    },
     ...overrides,
   };
 }
@@ -115,13 +107,8 @@ describe("assemblePromptArtifact — L0", () => {
     assert.equal(artifact.level, "l0");
   });
 
-  it("includes retry requirements when blockers present", () => {
-    const state = minimalState({
-      reportedIssues: ["fix progress regression"],
-      verificationFlags: [
-        { severity: "warn", field: "test", check: "test_flag", detail: "flag detail" },
-      ],
-    });
+  it("includes retry requirements when a rejection notice is present", () => {
+    const state = minimalState({ rejectionNotice: "fix progress regression" });
     const artifact = assemblePromptArtifact(input({ level: "l0", state }));
     assert.ok(artifact.renderedPrompt.includes("Retry Requirements"));
   });
@@ -162,20 +149,6 @@ describe("assemblePromptArtifact — L1", () => {
     assert.ok(artifact.renderedPrompt.length <= DEFAULT_PROMPT_BUDGETS.l1);
   });
 
-  it("includes sub-goals when present (compact, max 5)", () => {
-    const state = minimalState({
-      subGoals: [
-        { id: "sg-1", description: "Task A", status: "in_progress", declared_at_round: 1, status_changed_at_round: 2, priority: 0 },
-        { id: "sg-2", description: "Task B", status: "pending", declared_at_round: 2, status_changed_at_round: 2, priority: 1 },
-      ],
-    });
-    const artifact = assemblePromptArtifact(input({ level: "l1", state }));
-    assert.ok(artifact.renderedPrompt.includes("Active Sub-Goals"));
-    // v2.8: Sub-goal IDs are rendered for exact matching
-    assert.ok(artifact.renderedPrompt.includes("`sg-1`"), "should render sub-goal ID sg-1");
-    assert.ok(artifact.renderedPrompt.includes("`sg-2`"), "should render sub-goal ID sg-2");
-  });
-
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -184,59 +157,6 @@ describe("assemblePromptArtifact — L1", () => {
 
 describe("assemblePromptArtifact — L2", () => {
 
-  it("includes sub-goal dashboard when sub-goals exist", () => {
-    const state = minimalState({
-      subGoals: [
-        { id: "sg-1", description: "Task A", status: "done", declared_at_round: 1, status_changed_at_round: 3, completed_at_round: 3, priority: 0 },
-        { id: "sg-2", description: "Task B", status: "in_progress", declared_at_round: 2, status_changed_at_round: 4, priority: 1 },
-      ],
-    });
-    const artifact = assemblePromptArtifact(input({ level: "l2", state }));
-    assert.ok(artifact.renderedPrompt.includes("Active Sub-Goals"));
-    // v3.7.1: done rows no longer render — done survives in the stats line
-    assert.ok(artifact.renderedPrompt.includes("1 done"));
-    assert.ok(!artifact.renderedPrompt.includes("`sg-1`"), "done rows never render in prompts");
-    // v2.8/v3.7.1: active sub-goal IDs are rendered for exact matching
-    assert.ok(artifact.renderedPrompt.includes("`sg-2`"), "should render sub-goal ID sg-2");
-  });
-
-  it("caps active sub-goal rows at max_active_subgoals (12) with full counts", () => {
-    const subGoals = [];
-    for (let i = 0; i < 15; i++) {
-      subGoals.push({
-        id: `sg-a${String(i).padStart(2, "0")}0000`,
-        description: `pending goal ${i}`,
-        status: "pending",
-        declared_at_round: 1,
-        status_changed_at_round: 1,
-        priority: i,
-      });
-    }
-    subGoals.push({
-      id: "sg-b1111111",
-      description: "blocked goal",
-      status: "blocked",
-      declared_at_round: 1,
-      status_changed_at_round: 2,
-      priority: 99,
-    });
-    const state = minimalState({ subGoals: subGoals as never });
-    const artifact = assemblePromptArtifact(input({ level: "l2", state }));
-    const dashboard = artifact.renderedPrompt.split("Active Sub-Goals")[1] ?? "";
-    const rows = dashboard.split("\n").filter((line) => /^- [🔄🚫⏳]/.test(line.trim()));
-    assert.equal(rows.length, 12, "rows are capped at max_active_subgoals");
-    // Blocked items outrank pending regardless of priority.
-    assert.ok(rows[0]?.includes("sg-b1111111"), "blocked rows come first");
-    // v3.9.4: the cap hides DESCRIPTIONS, never ids — every active id renders.
-    assert.ok(dashboard.includes("also active (ids only)"), "overflow ids render");
-    for (const subGoal of subGoals) {
-      assert.ok(artifact.renderedPrompt.includes(`\`${subGoal.id}\``),
-        `active id ${subGoal.id} must survive the display cap`);
-    }
-    // Full counts survive the cap in the stats line.
-    assert.match(artifact.renderedPrompt, /16 total · 16 active · 0 done · 0 canceled/);
-  });
-
   it("keeps L2 prompts within the L2 budget", () => {
     const artifact = assemblePromptArtifact(input({ level: "l2" }));
     assert.ok(artifact.renderedPrompt.length <= DEFAULT_PROMPT_BUDGETS.l2);
@@ -244,23 +164,12 @@ describe("assemblePromptArtifact — L2", () => {
 
   it("v3.9.5: L2 always renders structured sections, never the state blob", () => {
     const state = minimalState({
-      subGoals: [
-        { id: "sg-1", description: "Task A", status: "done" as const,
-          declared_at_round: 1, status_changed_at_round: 3,
-          completed_at_round: 3, priority: 0 },
-      ],
-      reportedProgress: {
-        criteriaMet: ["auth"], criteriaRemaining: ["api"],
-        agentReportedRemaining: ["api"],
-        filesChanged: ["src/auth.ts"],
-
-      },
       retiredConstraints: ["old-rule"],
     });
     const artifact = assemblePromptArtifact(input({ level: "l2", state }));
     assert.ok(!artifact.renderedPrompt.includes("Phase Anchors"),
       "v3.9.6 removes LoopForge-authored phase narrative");
-    assert.ok(artifact.renderedPrompt.includes("Active Sub-Goals"));
+    assert.ok(!artifact.renderedPrompt.includes("Active Sub-Goals"));
     assert.ok(!artifact.renderedPrompt.includes("Progress Dashboard"));
     assert.ok(!artifact.renderedPrompt.includes("Retired Constraints"));
     assert.ok(!artifact.renderedPrompt.includes("Agent Trust"));
@@ -364,11 +273,10 @@ describe("assemblePromptArtifact — memory boundary", () => {
     assert.ok(artifact.sections.includes("loop_memory"));
   });
 
-  it("labels reported and agent-supplied optional sections", () => {
+  it("labels machine recurring findings and the Agent's Loop Memory", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
       state: minimalState({
-        reportedIssues: ["reported blocker"],
         recurringFlags: [{
           subject: "test_files_modified",
           kind: "verification_warning",
@@ -379,7 +287,6 @@ describe("assemblePromptArtifact — memory boundary", () => {
         loopMemory: memory(),
       }),
     }));
-    assert.ok(artifact.renderedPrompt.includes("Agent-Reported Blockers (Agent report)"));
     assert.ok(artifact.renderedPrompt.includes("Recurring Findings"));
     assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours"));
   });
@@ -443,11 +350,11 @@ describe("assemblePromptArtifact — metadata", () => {
   });
 
   it("drops optional sections under a tight budget", () => {
-    const state = minimalState({ reportedIssues: ["a reported blocker"] });
+    const state = minimalState({ warnings: ["a compile warning"] });
     const tight = assemblePromptArtifact(input({ level: "l1", budgets: { l1: 10 }, state }));
     const ample = assemblePromptArtifact(input({ level: "l1", state }));
-    assert.ok(ample.renderedPrompt.includes("Agent-Reported Blockers (Agent report)"));
-    assert.ok(!tight.renderedPrompt.includes("Agent-Reported Blockers (Agent report)"));
+    assert.ok(ample.renderedPrompt.includes("Compile Warnings (machine facts)"));
+    assert.ok(!tight.renderedPrompt.includes("Compile Warnings (machine facts)"));
     assert.ok(tight.renderedPrompt.includes("Current Task"));
   });
 
@@ -569,10 +476,10 @@ describe("v3.2 — verification flag actions", () => {
       .map((key) => exports[key] as string);
     // v3.7 note: CHECK_DOMAIN (the domain map) is also a CHECK_-prefixed
     // export but is not a check id — filtered above by the string check.
-    // v4.1.1: 10 — the contract-coverage checks and the claim/retroactive
-    // checks were removed with the Round Contract.
-    assert.ok(checks.length === 10,
-      `expected the 10 surviving CHECK_* constants, got ${checks.length}`);
+    // v4.1.1: 9 — the contract-coverage checks, the claim/retroactive checks
+    // and the recurring-violation check were removed.
+    assert.ok(checks.length === 9,
+      `expected the 9 surviving CHECK_* constants, got ${checks.length}`);
     for (const check of checks) {
       const action = verificationActionFor(check);
       assert.ok(
@@ -603,10 +510,6 @@ describe("v3.3 — Roadmap section", () => {
       { id: "cr-22222222", text: "no regressions", verify_with: [],
         machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
     ],
-    subGoals: [
-      { id: "sg-1", description: "write auth tests", status: "in_progress" as const,
-        declared_at_round: 2, status_changed_at_round: 4, priority: 0 },
-    ],
   });
 
   it("empty roadmap renders nothing (L2)", () => {
@@ -626,13 +529,6 @@ describe("v3.3 — machine dashboard rows and round stats", () => {
     // machine git/criteria rows still render in the STATE FILE, where a human
     // or external tool reads them — see canonical-state.test.ts.
     const state = minimalState({
-      reportedProgress: {
-        criteriaMet: [],
-        criteriaRemaining: [],
-        agentReportedRemaining: [],
-        filesChanged: ["src/a.ts"],
-
-      },
       machineStatus: {
         windowRounds: 3,
         machineProgress: "changed",
@@ -672,10 +568,8 @@ describe("assemblePromptArtifact — budget determinism", () => {
 
   /** A state with plenty of optional content at every priority. */
   const loadedState = () => minimalState({
-    subGoals: [
-      { id: "sg-1", description: "Task A", status: "in_progress", declared_at_round: 1, status_changed_at_round: 2, priority: 0 },
-    ],
-    reportedIssues: ["a blocker"],
+    rejectionNotice: "a blocker",
+    warnings: ["a compile warning"],
     loopMemory: memory(),
     retiredConstraints: ["an old rule"],
     recurringFlags: [
@@ -721,7 +615,7 @@ describe("assemblePromptArtifact — budget determinism", () => {
     // low-priority section into room a larger high-priority one could not
     // use.)
     const order = [
-      "compile_warnings", "blockers", "active_warnings",
+      "compile_warnings", "active_warnings",
     ];
     const rendered = order.filter((id) => artifact.sections.includes(id));
     const dropped = order.filter((id) => artifact.droppedSections.includes(id));
@@ -737,7 +631,7 @@ describe("assemblePromptArtifact — budget determinism", () => {
       // v4.0.3: the cut point can be a PARTIAL render of the lowest-priority
       // section. Every higher-priority optional section must still be whole,
       // and the partial one must be the tail of the ordering.
-      assert.ok(rendered.includes("blockers"),
+      assert.ok(rendered.includes("compile_warnings"),
         "a partial tail never displaces a higher-priority optional section");
       assert.equal(rendered[rendered.length - 1], "active_warnings");
     }
@@ -870,7 +764,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       attempt: 2,
       contextMode: "same_round_retry",
       contextReason: "enforcement_retry",
-      state: minimalState({ rejectionNotice: "fix the finding", reportedIssues: [] }),
+      state: minimalState({ rejectionNotice: "fix the finding" }),
     }));
     assert.ok(artifact.renderedPrompt.length <= DEFAULT_PROMPT_BUDGETS.l0,
       `L0 retry prompt was ${artifact.renderedPrompt.length} chars`);

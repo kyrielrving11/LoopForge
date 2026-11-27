@@ -280,7 +280,7 @@ describe("v4.0.2 — bounded replay window", () => {
     assert.throws(() => replay.page("test", { start: 1, end: 51 }), ReplayWindowError);
   });
 
-  it("carries context, report, assumptions and questions", () => {
+  it("carries context, report and retractions", () => {
     store.appendEntry(committedFeedbackRound(1, {
       loopId: "test",
       // A same_round_retry artifact is legal only at L0 with attempt > 1.
@@ -293,9 +293,7 @@ describe("v4.0.2 — bounded replay window", () => {
       attempt: 2,
       outcome: "partial",
       outputSummary: "bounded report",
-      wrongAssumptions: ["old belief"],
       retractedConstraints: ["old rule"],
-      openQuestions: ["still open?"],
       blocker: "needs input",
     }));
     const [row] = replay.timeline("test");
@@ -325,9 +323,7 @@ describe("v4.0.2 — bounded replay window", () => {
       false,
       "the row's claim is not duplicated inside the report block",
     );
-    assert.deepEqual(row?.wrong_assumptions, ["old belief"]);
     assert.deepEqual(row?.retracted_constraints, ["old rule"]);
-    assert.deepEqual(row?.open_questions, ["still open?"]);
     assert.equal(row?.blocker, "needs input");
   });
 });

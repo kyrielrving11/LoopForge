@@ -21,17 +21,16 @@ export declare function isRecord(value: unknown): value is Record<string, unknow
  *  Returns 0 if the entry has no recognizable round field. */
 export declare function entryRound(entry: unknown): number;
 /** Stable 8-hex item ID derived from normalized text — used for
- *  c-/cr-/sg-XXXXXXXX constraint, criterion, and sub-goal IDs.
+ *  c-/cr-XXXXXXXX constraint and criterion IDs.
  *  Previously copy-pasted in prompt-assembler, canonical-state, and
  *  loop-compiler; consolidation must not change the hash strategy
  *  (deterministic across rounds). */
 export declare function deriveItemId(text: string): string;
-/** Stable-ID shape shared by constraint/criterion/sub-goal references.
- *  v4.1.1 removed the contract namespaces (rc-/rci-) with the Round
- *  Contract. */
+/** Stable-ID shape shared by constraint/criterion references. v4.1.1 removed
+ *  the contract (rc-/rci-) and sub-goal (sg-) namespaces. */
 export declare const STABLE_ID_RE: RegExp;
 /** v2.11: Derive a stable criterion ID from its text hash (cr-XXXXXXXX).
- *  Same hash strategy as SubGoal — deterministic across rounds.
+ *  The same content-addressed hash strategy as every other stable id.
  *
  *  v3.8.1: lives here (with the other id helpers) because the criterion fact
  *  derivation and the compiler both need it; it used to sit in loop-compiler,

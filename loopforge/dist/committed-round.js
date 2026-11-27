@@ -27,33 +27,6 @@ function strings(value) {
         ? value.filter((item) => typeof item === "string")
         : [];
 }
-/** Normalize a raw subgoal_updates value into typed entries. Decode stays
- *  tolerant of any shape (parser caps apply at ingestion; this is the
- *  read-model view of what was committed). */
-function subGoalUpdates(value) {
-    if (!Array.isArray(value))
-        return [];
-    const out = [];
-    for (const item of value) {
-        if (typeof item !== "object" || item === null)
-            continue;
-        const u = item;
-        if (typeof u.id !== "string")
-            continue;
-        const status = u.status;
-        if (status !== "in_progress" && status !== "done" &&
-            status !== "blocked" && status !== "canceled")
-            continue;
-        out.push({
-            id: u.id,
-            status,
-            note: typeof u.note === "string" ? u.note : undefined,
-        });
-        if (out.length >= 20)
-            break;
-    }
-    return out;
-}
 /** Decode a durable :feedback entry. Reject/terminate/in-flight envelopes are
  * not committed history and therefore do not produce a view. */
 /** v3.9.1: a round is evidence-incomplete when it has no after evidence at
@@ -121,7 +94,6 @@ function viewFromSnapshot(input) {
         normalizationDiagnostics: snapshot.normalizationDiagnostics ?? [],
         submittedFields: snapshot.submittedFields ?? [],
         outputSummary: evaluation?.output_summary,
-        constraintViolations: strings(evaluation?.constraint_violations),
         discoveredConstraints: strings(evaluation?.discovered_constraints),
         activeConstraints: snapshot.compiled
             ? [...snapshot.compiled.constraintsActive]
@@ -130,10 +102,6 @@ function viewFromSnapshot(input) {
             ? [...snapshot.compiled.constraintsRetired]
             : [],
         retractedConstraints: strings(evaluation?.retracted_constraints),
-        openQuestions: strings(evaluation?.open_questions),
-        resolvedOpenQuestionIds: strings(evaluation?.resolved_open_question_ids),
-        emergedSubtasks: strings(evaluation?.emerged_subtasks),
-        subgoalUpdates: subGoalUpdates(evaluation?.subgoal_updates),
     };
     // v4.1.0: the delta and the incomplete verdict are LAZY memoized getters.
     // A status/metrics/contract consumer that never asks for a change set does
@@ -249,23 +217,14 @@ export function roundResultFromCommittedRound(view) {
         round: view.round,
         agentSuccessClaim: view.agentSuccessClaim,
         output_summary: evaluation?.output_summary ?? "",
-        constraint_violations: [...(evaluation?.constraint_violations ?? [])],
         discovered_constraints: [...(view.discoveredConstraints ?? [])],
-        emerged_subtasks: [...(view.emergedSubtasks ?? [])],
-        subgoal_updates: [...(view.subgoalUpdates ?? [])],
         execution_report: view.executionReport ?? undefined,
         retracted_constraints: [...(view.retractedConstraints ?? [])],
-        wrong_assumptions: [...(evaluation?.wrong_assumptions ?? [])],
-        open_questions: [...(evaluation?.open_questions ?? [])],
-        resolved_open_question_ids: [...(evaluation?.resolved_open_question_ids ?? [])],
         worker_results: [...(evaluation?.worker_results ?? [])],
-        subtask_boundary: evaluation?.subtask_boundary === true,
-        subtask_boundary_label: evaluation?.subtask_boundary_label ?? "",
         agentOutcome: evaluation
             ? effectiveOutcome(evaluation)
             : view.agentOutcome ?? undefined,
         blocker: evaluation?.blocker,
-        retroactiveClaims: [...(evaluation?.retroactiveClaims ?? [])],
         no_change_reason: evaluation?.no_change_reason,
     });
 }

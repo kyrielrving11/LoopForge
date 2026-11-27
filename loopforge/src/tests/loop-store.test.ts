@@ -93,7 +93,7 @@ describe("FileLoopStore", () => {
         }),
         phase: "committed" as const,
         submittedFields: [
-          "success", "output_summary", "constraint_violations", "should_continue",
+          "outcome", "output_summary", "should_continue",
         ],
       };
       const lease = { ownerId: `${process.pid}:typed-store-test`, leaseEpoch: 0 };

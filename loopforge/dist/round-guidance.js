@@ -21,20 +21,17 @@ export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, invocation/session/stage cha
     "status, resume and unpause do not end rounds.";
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules
- *  (`CONTEXT_CONTINUITY_RULES`) both append it after their own lead-in, so the
- *  route cannot drift between the prompt and the server instructions.
- *  LoopForge — not the Agent — recompiles the same round/attempt in clean
- *  context. */
-export const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true): LoopForge recompiles " +
-    "the same logical round and attempt as a clean-context invocation_recovery " +
-    "prompt; never carry an in-context prompt into a new model conversation.";
+ *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
+ *  the prompt and the server instructions. Only the server rules explain what
+ *  LoopForge then does; the per-round check stays one line. */
+export const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss
  *  (D11); this prompt is the only place it can notice. */
 export function renderInvocationLostCheck(invocationStartRound) {
     return `This conversation should already contain the prompt for round ` +
-        `${invocationStartRound}. If it does not, the invocation is gone: ` +
-        ROUND_BOUNDARY_INVOCATION_LOST;
+        `${invocationStartRound}; if it does not, ${ROUND_BOUNDARY_INVOCATION_LOST} ` +
+        "instead of continuing from this prompt.";
 }
 /** The ONE rendering of the invocation-duration fact (D5). The prompt header
  *  and the state file both call it, so the two surfaces cannot count the same
@@ -96,7 +93,9 @@ export const CONTEXT_CONTINUITY_RULES = "A fresh invocation is not a new loop: r
     "rejection threshold, continue the original invocation and inject the " +
     "rejection notice and findings. If that invocation (or the conversation a " +
     "same_invocation prompt continues) is gone, " +
-    ROUND_BOUNDARY_INVOCATION_LOST + " At the " +
+    ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical " +
+    "round and attempt as a clean-context invocation_recovery prompt; never " +
+    "carry an in-context prompt into a new model conversation. At the " +
     "rejection escalation threshold, start a clean model conversation with the " +
     "retry notice, findings, rejected-attempt posture and Loop Memory. That " +
     "posture describes the rejected attempt, not the current workspace; inspect " +
@@ -109,19 +108,12 @@ export const CONTEXT_CONTINUITY_RULES = "A fresh invocation is not a new loop: r
 /** Render the runtime guidance.
  *
  *  - `prompt` renders the boundary principle, sizing, submission and
- *    non-boundary rules. A `same_round_retry` already explained its single
- *    logical round in the retry section, so only submission and non-boundary
- *    rules are repeated.
+ *    non-boundary rules. Only a fresh-conversation (L2) prompt carries them;
+ *    a continuing invocation already holds them.
  *  - `server` renders the same rules plus the host context-continuity
  *    contract. */
-export function renderRoundGuidance(density, contextMode) {
+export function renderRoundGuidance(density) {
     if (density === "prompt") {
-        if (contextMode === "same_round_retry") {
-            return [
-                ROUND_BOUNDARY_SUBMISSION,
-                ROUND_BOUNDARY_NON_BOUNDARIES,
-            ].join("\n");
-        }
         return [
             ROUND_BOUNDARY_PRINCIPLE,
             ROUND_BOUNDARY_SIZING,

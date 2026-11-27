@@ -79,10 +79,13 @@ export interface SelfEvalPromptContext {
     gateEnabled?: boolean;
     criteria?: ReadonlyArray<CriterionStatus>;
 }
-/** The minimal submission contract. Two required fields, the optional field
- *  NAMES (meaning lives only in the tool schema), and one sentence for the
- *  context request. */
+/** The fresh-conversation (L2) submission contract: the two required fields,
+ *  the optional field NAMES, and one sentence for the context request. */
 export declare function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string;
+/** The continuing-invocation (L1/L0) submission contract: ONE line. The
+ *  conversation already holds the fresh prompt's explanation, and the MCP
+ *  instructions hold the routing rules, so only the call shape repeats. */
+export declare function renderSubmitLine(ctx: SelfEvalPromptContext): string;
 /** The ATTEMPTED manifest: known paths present in the raw payload, in
  *  FIELD_ORDER. Presence means the key is an own property with a defined
  *  value; an explicit `null` is still an attempt (the normalizer diagnoses

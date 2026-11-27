@@ -110,7 +110,8 @@ and installed skill files warm.
 
 Each fact has one home. The prompt is the round's action surface: position,
 what changed, hard-constraint red lines, active ids, the agent's Loop Memory, a
-2–3 line submission contract, and pointers to the derived state file. In a
+submission contract (spelled out once per conversation, then one line), and
+pointers to the derived state file. In a
 continuing conversation, unchanged governance text moves behind
 `→ <statePath>#governance`; with the state file disabled, the prompt falls back
 to inline text. Field meaning lives in the `tools/list` schema, identified by a

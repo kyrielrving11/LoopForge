@@ -16,7 +16,6 @@ import { compileLoop } from "../loop-compiler.js";
 import { makeLoopCompileRequest, makeLoopObjective } from "../protocol.js";
 import type { CriterionStatus } from "../protocol.js";
 import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
-import { renderSelfEvalBlock } from "../submission-guidance.js";
 import { deriveConfiguredCapability, DEFAULT_POLICY, resetPolicy } from "../policy.js";
 import { deriveCriterionId } from "../token-utils.js";
 import {
@@ -116,15 +115,16 @@ function assemble(
     attempt,
     contextMode,
     contextReason,
-    selfEvaluationBlock: renderSelfEvalBlock(ctx),
+    submission: ctx,
   });
 }
 
 describe("v4.1.1 — prompt density budgets", () => {
-  // Measured after the WP7 information-architecture rewrite on the reference
-  // fixtures below (empty Loop Memory): L2 2,931; L1 2,673; L0 2,616. The
-  // ceilings leave headroom for a small memory, while still failing a
-  // regression to the pre-4.1.1 prompt prose.
+  // Measured on the reference fixtures below (empty Loop Memory): L2 2,931;
+  // L1 ~1,320; L0 ~1,400. A continuing invocation (L1/L0) carries no
+  // completion steps, round-boundary rules or state-file explanation — the
+  // conversation already holds them from its fresh prompt. The ceilings leave
+  // headroom for a small memory while failing any regression to that prose.
   it("keeps first-round decision cues under 3,200 chars and 50% smaller", () => {
     resetPolicy();
     const response = compileLoop(makeLoopCompileRequest({
@@ -146,7 +146,7 @@ describe("v4.1.1 — prompt density budgets", () => {
       `first-round reduction was ${reduction(FIRST_ROUND_BASELINE, response.prompt.length)}`);
   });
 
-  it("keeps second-round decision cues under 2,950 chars and 50% smaller", () => {
+  it("keeps second-round decision cues under 1,500 chars and 75% smaller", () => {
     resetPolicy();
     const loopId = "density-second";
     const response = compileLoop(makeLoopCompileRequest({
@@ -158,13 +158,13 @@ describe("v4.1.1 — prompt density budgets", () => {
     });
     assert.equal(response.prompt_artifact?.level, "l1");
     assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
-    assert.ok(response.prompt.length <= 2_950,
+    assert.ok(response.prompt.length <= 1_500,
       `second-round prompt was ${response.prompt.length} chars`);
-    assert.ok(reduction(SECOND_ROUND_BASELINE, response.prompt.length) >= 0.50,
+    assert.ok(reduction(SECOND_ROUND_BASELINE, response.prompt.length) >= 0.75,
       `second-round reduction was ${reduction(SECOND_ROUND_BASELINE, response.prompt.length)}`);
   });
 
-  it("keeps the minimal L0 retry prompt under 2,900 chars", () => {
+  it("keeps the minimal L0 retry prompt under 1,600 chars", () => {
     resetPolicy();
     const loopId = "density-retry";
     const response = compileLoop(makeLoopCompileRequest({
@@ -178,9 +178,9 @@ describe("v4.1.1 — prompt density budgets", () => {
       results: [committedFeedbackRound(1, { loopId, success: true })],
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
-    assert.ok(response.prompt.length <= 2_900,
+    assert.ok(response.prompt.length <= 1_600,
       `L0 retry prompt was ${response.prompt.length} chars`);
-    assert.ok(reduction(L0_RETRY_BASELINE, response.prompt.length) >= 0.40,
+    assert.ok(reduction(L0_RETRY_BASELINE, response.prompt.length) >= 0.70,
       `L0 retry reduction was ${reduction(L0_RETRY_BASELINE, response.prompt.length)}`);
   });
 
@@ -337,11 +337,17 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
   for (const level of ["l0", "l1", "l2"] as const) {
     it(`${level} carries the minimal submission contract without per-field prose`, () => {
       const prompt = assemble(minimalState({ stateFilePath: "" }), { level }).renderedPrompt;
-      assert.match(prompt, /Base: `\{"outcome":"partial","should_continue":true\}`/);
-      assert.match(prompt, /Optional: .*execution_report/);
-      assert.match(prompt, /Optional: .*discovered_constraints/);
-      assert.match(prompt, /Optional: .*worker_results/);
-      assert.match(prompt, /`loopforge_next` tool schema/);
+      // Every level names the two required fields and the optional field
+      // names; L2 spells the contract out once per conversation, L1/L0 keep
+      // it to one line.
+      assert.match(prompt, /`\{"outcome":"partial","should_continue":true\}`/);
+      assert.match(prompt, /[Oo]ptional: .*execution_report/);
+      assert.match(prompt, /[Oo]ptional: .*discovered_constraints/);
+      assert.match(prompt, /[Oo]ptional: .*worker_results/);
+      assert.match(prompt, /[Oo]ptional: .*memory_patch/);
+      assert.match(prompt, level === "l2"
+        ? /`loopforge_next` tool schema/
+        : /→ tools\/list/);
       assert.doesNotMatch(prompt, /success\/blocked require should_continue=false/,
         "field semantics live in tools/list, not every prompt");
     });

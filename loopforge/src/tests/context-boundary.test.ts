@@ -212,7 +212,10 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     // The first L0 retry is in-context repair: the failure lessons are IN the
     // original invocation's prompt.
     assert.ok(response.prompt.includes("fix the finding"));
-    assert.ok(response.prompt.includes("## Round Boundary"));
+    // The original invocation already holds the round-boundary rules; the
+    // in-context retry ends with one submit line.
+    assert.ok(!response.prompt.includes("## Round Boundary"));
+    assert.ok(response.prompt.includes("### Submit"));
   });
 
   it("a pending rollback is a fresh recovery redo that keeps surviving memory", () => {

@@ -118,8 +118,16 @@ rewritten.
   (`g-` + hash of the path-sorted field table) appears in the MCP instructions,
   `PromptArtifact.guidanceId`, prompt headers and prompt-bearing responses.
   The per-round `submission_guidance` projection and its response fields are
-  gone. The prompt submission block is two required fields, the optional field
+  gone. The L2 submission block is two required fields, the optional field
   names, and one `context_request` sentence.
+- A continuing invocation (L1/L0) carries no "How to Complete This Round"
+  steps, no Round Boundary footer and no state-file explanation: its fresh
+  prompt and the MCP instructions already hold them. It ends with one submit
+  line (`loopforge_next(submissionHandle, evaluation)` · required fields ·
+  optional field names → tools/list), and its lost-invocation check is one
+  line routing to `loopforge_resume(loopId, invocationLost: true)`. On the
+  reference fixtures L1 drops from ~2,670 to ~1,310 characters and L0 from
+  ~2,620 to ~1,390; L2 is unchanged.
 - Prompt defaults are L0 20,000 / L1 50,000 / L2 100,000 characters. The L0
   value aligns with the policy default (`l0_max_chars` 5,000 → 20,000).
 

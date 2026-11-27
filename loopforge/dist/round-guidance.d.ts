@@ -19,11 +19,10 @@ export declare const ROUND_BOUNDARY_SUBMISSION: string;
 export declare const ROUND_BOUNDARY_NON_BOUNDARIES: string;
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules
- *  (`CONTEXT_CONTINUITY_RULES`) both append it after their own lead-in, so the
- *  route cannot drift between the prompt and the server instructions.
- *  LoopForge — not the Agent — recompiles the same round/attempt in clean
- *  context. */
-export declare const ROUND_BOUNDARY_INVOCATION_LOST: string;
+ *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
+ *  the prompt and the server instructions. Only the server rules explain what
+ *  LoopForge then does; the per-round check stays one line. */
+export declare const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss
  *  (D11); this prompt is the only place it can notice. */
@@ -47,12 +46,11 @@ export type GuidanceDensity = "prompt" | "server";
 /** Render the runtime guidance.
  *
  *  - `prompt` renders the boundary principle, sizing, submission and
- *    non-boundary rules. A `same_round_retry` already explained its single
- *    logical round in the retry section, so only submission and non-boundary
- *    rules are repeated.
+ *    non-boundary rules. Only a fresh-conversation (L2) prompt carries them;
+ *    a continuing invocation already holds them.
  *  - `server` renders the same rules plus the host context-continuity
  *    contract. */
-export declare function renderRoundGuidance(density: GuidanceDensity, contextMode?: PromptContextMode): string;
+export declare function renderRoundGuidance(density: GuidanceDensity): string;
 /** Human-readable strategy label for one context boundary. JSON/artifacts keep
  *  the enum values; every human surface uses this ONE mapping.
  *

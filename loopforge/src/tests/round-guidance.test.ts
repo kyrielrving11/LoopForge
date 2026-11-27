@@ -33,7 +33,7 @@ function skillFile(relative: string): string {
 
 describe("v4.0.4 — runtime round guidance", () => {
   it("renders every boundary rule from the shared constants", () => {
-    const prompt = renderRoundGuidance("prompt", "fresh_invocation");
+    const prompt = renderRoundGuidance("prompt");
     for (const sentence of [
       ROUND_BOUNDARY_PRINCIPLE,
       ROUND_BOUNDARY_SIZING,
@@ -102,18 +102,6 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.match(CONTEXT_MODE_DESCRIPTION, /host runtime/);
   });
 
-  it("renders the short retry form only for an in-context retry", () => {
-    const retry = renderRoundGuidance("prompt", "same_round_retry");
-    assert.ok(retry.includes(ROUND_BOUNDARY_SUBMISSION));
-    assert.ok(retry.includes(ROUND_BOUNDARY_NON_BOUNDARIES));
-    assert.ok(!retry.includes(ROUND_BOUNDARY_PRINCIPLE));
-    assert.ok(!retry.includes(ROUND_BOUNDARY_SIZING));
-    // v4.1.1: the lost-invocation route lives in the server/continuity
-    // contract; the prompt header carries its own per-prompt self check.
-    assert.match(CONTEXT_CONTINUITY_RULES, /invocationLost: true/);
-    assert.ok(!retry.includes("self-contained"));
-  });
-
   it("the server instructions carry the boundary rules and the host contract", () => {
     for (const sentence of [
       ROUND_BOUNDARY_PRINCIPLE,
@@ -174,12 +162,17 @@ describe("v4.0.4 — runtime round guidance", () => {
   it("routes a lost invocation through ONE sentence in the prompt check and the server rules", () => {
     const check = renderInvocationLostCheck(3);
     assert.ok(check.includes("prompt for round 3"));
-    assert.ok(check.endsWith(ROUND_BOUNDARY_INVOCATION_LOST),
-      "the L1/L0 self check ends with the shared routing sentence");
+    assert.ok(check.includes(ROUND_BOUNDARY_INVOCATION_LOST),
+      "the L1/L0 self check uses the shared route");
+    assert.ok(!check.includes("\n"), "the per-round check stays one line");
+    assert.ok(check.length <= 200, `the per-round check is ${check.length} chars`);
     assert.ok(CONTEXT_CONTINUITY_RULES.includes(ROUND_BOUNDARY_INVOCATION_LOST),
-      "the server continuity rules reuse the same routing sentence");
-    assert.ok(ROUND_BOUNDARY_INVOCATION_LOST.includes(
-      "loopforge_resume(loopId, invocationLost: true)"));
+      "the server continuity rules reuse the same route");
+    // What LoopForge then does is explained once, at server density.
+    assert.match(CONTEXT_CONTINUITY_RULES,
+      /invocationLost: true\): LoopForge recompiles the same logical round and attempt/);
+    assert.equal(ROUND_BOUNDARY_INVOCATION_LOST,
+      "call loopforge_resume(loopId, invocationLost: true)");
   });
 
   it("renders the invocation span from one function for prompt and state file", () => {

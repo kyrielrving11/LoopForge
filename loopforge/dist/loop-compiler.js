@@ -18,7 +18,6 @@ import { deriveConstraintProvenance, resolveConstraintRetractions, } from "./con
 import { assemblePromptArtifact } from "./prompt-assembler.js";
 import { ContextBoundaryUnresolvedError, derivePromptContextBoundary, levelForContext, } from "./context-boundary.js";
 import { deriveLoopMemory } from "./loop-memory.js";
-import { renderSelfEvalBlock, } from "./submission-guidance.js";
 import { criterionRefMatches, deriveConstraintId, deriveCriterionId, normalizeText, unique, uniqueNormalized, } from "./token-utils.js";
 function contextEntries(context) {
     if (!context || !Array.isArray(context.results))
@@ -341,12 +340,6 @@ hasPendingRecovery) {
         recoveryBoundary,
     };
 }
-/** The prompt's evaluation block. All content (examples, sub-goal
- *  guidance, flag-specific hints) comes from the one FIELD_GUIDES table in
- *  submission-guidance.ts; this function owns no second copy. */
-export function buildSelfEvalBlock(ctx) {
-    return renderSelfEvalBlock(ctx);
-}
 /** v3.7.1: Derived Recovery Brief for the state-file Recent tier. Present
  *  ONLY while a committed Agent recovery directive is the current round's record
  *  (the recovery window); the redo commit replaces that record, so the
@@ -596,13 +589,15 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         },
         attempt: request.attempt,
         warnings,
-        selfEvaluationBlock: buildSelfEvalBlock({
+        // The facts behind the submission contract; the assembler renders the
+        // form the level calls for.
+        submission: {
             round: request.round,
             maxRounds: request.max_rounds ?? policy.engine.max_rounds,
             commands: commandNames,
             gateEnabled: policy.gate.enabled === true,
             criteria: criterionStatuses,
-        }),
+        },
         // v3.9.4: the SAME committed Agent-recovery facts the state file renders. The
         // recovery section is part of the artifact, so the delivered prompt is
         // exactly `artifact.renderedPrompt` (no post-compile prepend).

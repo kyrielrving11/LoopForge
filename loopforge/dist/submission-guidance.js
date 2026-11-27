@@ -324,25 +324,39 @@ export function isFieldPrompted(path, facts) {
 export function promptedFieldPaths(facts) {
     return FIELD_ORDER.filter((path) => isFieldPrompted(path, facts));
 }
-/** The minimal submission contract. Two required fields, the optional field
- *  NAMES (meaning lives only in the tool schema), and one sentence for the
- *  context request. */
-export function renderSelfEvalBlock(ctx) {
+/** The required-field template every submission contract names. */
+const SUBMISSION_BASE = '`{"outcome":"partial","should_continue":true}`';
+/** The applicable optional top-level field NAMES, in one fixed order. Their
+ *  meaning lives only in the tool schema. */
+function optionalSubmissionFields(ctx) {
     const paths = promptedFieldPaths(ctx);
     const topLevel = new Set(paths.map((path) => path.split(".")[0]));
-    const optional = [
+    return [
         "execution_report", "objective_refinement", "discovered_constraints",
         "retracted_constraints", "worker_results", "memory_patch",
         "context_request", "gate_ids", "blocker", "no_change_reason",
     ].filter((path) => topLevel.has(path));
+}
+/** The fresh-conversation (L2) submission contract: the two required fields,
+ *  the optional field NAMES, and one sentence for the context request. */
+export function renderSelfEvalBlock(ctx) {
     return [
         "### LoopForge Evaluation (Required)",
         "",
-        'Base: `{"outcome":"partial","should_continue":true}`',
-        "Optional: " + optional.join(", ") + " → `loopforge_next` tool schema (tools/list)",
+        `Base: ${SUBMISSION_BASE}`,
+        "Optional: " + optionalSubmissionFields(ctx).join(", ") +
+            " → `loopforge_next` tool schema (tools/list)",
         '`context_request: "fresh_invocation"` starts the next round in a new model ' +
             "conversation; Loop Memory and governance carry over, the transcript does not.",
     ].join("\n");
+}
+/** The continuing-invocation (L1/L0) submission contract: ONE line. The
+ *  conversation already holds the fresh prompt's explanation, and the MCP
+ *  instructions hold the routing rules, so only the call shape repeats. */
+export function renderSubmitLine(ctx) {
+    return "`loopforge_next(submissionHandle, evaluation)` · required " +
+        `${SUBMISSION_BASE} · optional: ` +
+        optionalSubmissionFields(ctx).join(", ") + " → tools/list";
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // Submitted-field manifest (used by diagnostics/receipts)

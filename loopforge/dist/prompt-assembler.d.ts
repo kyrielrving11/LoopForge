@@ -11,6 +11,7 @@
  */
 import type { CanonicalLoopState } from "./canonical-state.js";
 import type { PromptArtifact, PromptContextMode, PromptContextReason } from "./protocol.js";
+import { type SelfEvalPromptContext } from "./submission-guidance.js";
 import type { PromptLevel } from "./prompt-policy.js";
 export interface PromptBudgets {
     l0: number;
@@ -23,7 +24,10 @@ export interface PromptAssemblyInput {
     level: PromptLevel;
     budgets?: Partial<PromptBudgets>;
     attempt?: number;
-    selfEvaluationBlock: string;
+    /** The facts that decide which optional fields the submission contract
+     *  names. The level decides its form: L2 renders the full contract with the
+     *  completion steps; L1/L0 render one submit line. */
+    submission: SelfEvalPromptContext;
     /** v3.9.4: the committed Agent-recovery facts, from the SAME
      *  `committedRecoveryBrief` the state file renders. Present only while a
      *  committed rollback directive is the current redo boundary. */

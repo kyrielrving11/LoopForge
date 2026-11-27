@@ -111,7 +111,6 @@ export {
   computeGoalTextHash,
   deriveGoalId,
   getPreviousRound,
-  buildSelfEvalBlock,
 } from "./loop-compiler.js";
 
 // Submission channel (v3.9.1)
@@ -120,6 +119,7 @@ export {
   fieldGuide,
   fieldGuideDescription,
   renderSelfEvalBlock,
+  renderSubmitLine,
 } from "./submission-guidance.js";
 export type {
   FieldGuide,

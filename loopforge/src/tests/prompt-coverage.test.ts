@@ -81,7 +81,7 @@ function artifact(level: "l0" | "l1" | "l2", value = state()) {
     state: value,
     level,
     attempt: level === "l0" ? 2 : 1,
-    selfEvaluationBlock: "",
+    submission: { round: value.round, commands: [] },
     contextMode: level === "l2"
       ? "fresh_invocation"
       : level === "l1" ? "same_invocation" : "same_round_retry",
@@ -169,7 +169,7 @@ describe("v3.9.4 — PromptCoverage", () => {
       state: value,
       level: "l0",
       attempt: 2,
-      selfEvaluationBlock: "",
+      submission: { round: value.round, commands: [] },
       contextMode: "same_round_retry",
       contextReason: "enforcement_retry",
       budgets: { l0: 1 },
@@ -222,7 +222,7 @@ describe("v3.9.4 — PromptCoverage", () => {
       state: state(),
       level: "l2",
       attempt: 1,
-      selfEvaluationBlock: "",
+      submission: { round: 1, commands: [] },
       contextMode: "fresh_invocation",
       contextReason: "recovery_redo",
       recoveryBrief: [

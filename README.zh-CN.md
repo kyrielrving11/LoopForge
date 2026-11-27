@@ -56,7 +56,7 @@ Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明�
 
 `fresh_invocation` 在 L2 开启新的模型对话，上一轮的 transcript、工具输出和未提交推理不会带入。它不是宿主重启或工作区重置：同一个 loop 身份和当前已修改的工作区继续；宿主进程仍可保持 MCP 连接、工具和已安装的 skill 文件可用。
 
-每类事实只有一个家。prompt 是本轮的行动面：位置、自上次行动以来的变化、hard constraints 红线、活跃 id、Agent 的 Loop Memory、2–3 行提交契约，以及指向派生 state 文件的指针。持续对话中未变的治理正文放在 `→ <statePath>#governance` 之后；state 文件被禁用时，prompt 自动回退为内联正文。字段语义在 `tools/list` schema 中，由 prompt header、artifact 和响应中的 `guidanceId` 标识。Agent 报告始终标注为报告，不会变成机器事实。
+每类事实只有一个家。prompt 是本轮的行动面：位置、自上次行动以来的变化、hard constraints 红线、活跃 id、Agent 的 Loop Memory、提交契约（每个对话完整说明一次，之后只用一行），以及指向派生 state 文件的指针。持续对话中未变的治理正文放在 `→ <statePath>#governance` 之后；state 文件被禁用时，prompt 自动回退为内联正文。字段语义在 `tools/list` schema 中，由 prompt header、artifact 和响应中的 `guidanceId` 标识。Agent 报告始终标注为报告，不会变成机器事实。
 
 ### 带有验证边界的恢复
 

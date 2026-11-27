@@ -128,9 +128,13 @@ no Agent work-item ledger: the Agent's plan belongs in Loop Memory.
 The prompt is the round's action surface, pushed per round: position
 (round/attempt/context mode/invocation duration), what changed since the last
 action, hard-constraint red lines, every active normative id, the Agent's Loop
-Memory, a 2–3 line submission contract and pointers. It carries no field
-semantics, no historical narrative and, in a continuing invocation, no
-unchanged governance prose. The state file is a derived pull reference, never
+Memory, a submission contract and pointers. It carries no field semantics, no
+historical narrative and, in a continuing invocation, no unchanged governance
+prose. A fresh (L2) prompt states the completion steps, the full submission
+contract and the round-boundary rules once per conversation; a continuing
+invocation (L1/L0) already holds them — and the MCP instructions carry the
+same rules — so it gets a one-line submit contract, a one-line lost-invocation
+check and the bare state-file path. The state file is a derived pull reference, never
 authority: governance text and provenance, the dual-axis criterion table,
 recent evidence, recovery lineage, invocation facts, capability/binding hashes
 and finding history. It never carries the Loop Memory body, field semantics,

@@ -23,8 +23,8 @@ export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } f
 export type { LoopPolicy, EnginePolicy, BackendPolicy, PromptPolicy, StateFilePolicy, EvidencePolicy, CommandEvidencePolicy, McpPolicy, } from "./policy.js";
 export { FileLoopStore, queryLoopEntries, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
 export type { LoopStore, LoopSessionDocument, LoopRoundDocument, VaultEntry, } from "./loop-store.js";
-export { compileLoop, computeGoalTextHash, deriveGoalId, getPreviousRound, buildSelfEvalBlock, } from "./loop-compiler.js";
-export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, } from "./submission-guidance.js";
+export { compileLoop, computeGoalTextHash, deriveGoalId, getPreviousRound, } from "./loop-compiler.js";
+export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, renderSubmitLine, } from "./submission-guidance.js";
 export type { FieldGuide, SelfEvalPromptContext, } from "./submission-guidance.js";
 export { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "./submission-receipt.js";
 export type { ReceiptFacts, ReceiptInput, } from "./submission-receipt.js";

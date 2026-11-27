@@ -8,9 +8,9 @@ dispatch_intent: "Drive long-running coding work through LoopForge so it survive
 # Forge
 
 Use this skill when work needs more than one verified boundary. It is a pointer
-manual: the MCP server instructions, the live prompt (including
-`## Round Boundary`), the `initialize`/`tools/list` schemas, and the prompt's
-`guidanceId` are authoritative. This file defines terms and routes; it does not
+manual: the MCP server instructions, the live prompt (a fresh prompt also
+carries `## Round Boundary`), the `initialize`/`tools/list` schemas, and the
+prompt's `guidanceId` are authoritative. This file defines terms and routes; it does not
 restate executable rules.
 
 ## When to use
@@ -68,8 +68,9 @@ LoopForge owns persistence, evidence, validation, and disposition.
 ## Context and continuity
 
 Every prompt declares `contextMode`, `contextReason`, and a strategy label in
-its header. Read them with the prompt's `## Round Boundary`; never infer the
-boundary from prompt size or an older transcript.
+its header. Read them with the round-boundary rules (the MCP instructions and
+the fresh prompt's `## Round Boundary`); never infer the boundary from prompt
+size or an older transcript.
 
 - `same_invocation` is the default next round: continue the current model
   conversation. The prompt carries the position, changed facts, active ids with
@@ -83,7 +84,7 @@ boundary from prompt size or an older transcript.
 - `same_round_retry` is in-context repair at L0. Continue the original
   invocation if it exists; the rejection notice and findings are already in the
   prompt. If that invocation is gone, use `loopforge_resume(loopId,
-  invocationLost: true)` as stated in the prompt's `## Round Boundary`.
+  invocationLost: true)` as the prompt's header check states.
 
 The context boundary decides prompt density; density never decides the
 boundary. LoopForge does not read token counts, compression events, provider
@@ -130,7 +131,7 @@ schema state its scope. Never infer it from an older transcript.
 3. Submit exactly one evaluation or one Agent-requested recovery with the
    current handle. They are mutually exclusive.
 
-The prompt's `## Round Boundary`, its header `guidanceId`, and the live
+The prompt's submission contract, its header `guidanceId`, and the live
 `tools/list` schema define required fields, applicability, real ids, legal
 shapes, and usable commands. Include an optional field only when its event
 happened; a claim alone never verifies anything, and only machine observations

@@ -63,10 +63,6 @@ import {
 } from "./context-boundary.js";
 import { deriveLoopMemory } from "./loop-memory.js";
 import {
-  renderSelfEvalBlock,
-  type SelfEvalPromptContext,
-} from "./submission-guidance.js";
-import {
   criterionRefMatches,
   deriveConstraintId,
   deriveCriterionId,
@@ -521,13 +517,6 @@ function resolvePreviousRoundFacts(
   };
 }
 
-/** The prompt's evaluation block. All content (examples, sub-goal
- *  guidance, flag-specific hints) comes from the one FIELD_GUIDES table in
- *  submission-guidance.ts; this function owns no second copy. */
-export function buildSelfEvalBlock(ctx: SelfEvalPromptContext): string {
-  return renderSelfEvalBlock(ctx);
-}
-
 /** v3.7.1: Derived Recovery Brief for the state-file Recent tier. Present
  *  ONLY while a committed Agent recovery directive is the current round's record
  *  (the recovery window); the redo commit replaces that record, so the
@@ -841,13 +830,15 @@ export function compileLoop(
     },
     attempt: request.attempt,
     warnings,
-    selfEvaluationBlock: buildSelfEvalBlock({
+    // The facts behind the submission contract; the assembler renders the
+    // form the level calls for.
+    submission: {
       round: request.round,
       maxRounds: request.max_rounds ?? policy.engine.max_rounds,
       commands: commandNames,
       gateEnabled: policy.gate.enabled === true,
       criteria: criterionStatuses,
-    }),
+    },
     // v3.9.4: the SAME committed Agent-recovery facts the state file renders. The
     // recovery section is part of the artifact, so the delivered prompt is
     // exactly `artifact.renderedPrompt` (no post-compile prepend).

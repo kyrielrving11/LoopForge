@@ -7,7 +7,6 @@ import { type CriterionStatus, type RecurringFlag, type LoopCompileRequest, type
 import { type CommittedRoundView } from "./committed-round.js";
 import { type CommittedHistory } from "./history.js";
 import type { AcceptanceStatus } from "./protocol.js";
-import { type SelfEvalPromptContext } from "./submission-guidance.js";
 export interface PreviousRound {
     round: number;
     /** The goal identity used only to distinguish a goal change from an
@@ -90,10 +89,6 @@ decodedHistory?: CommittedHistory, bindings?: import("./protocol.js").CriterionV
  *  gone, so a paraphrase is a different criterion). */
 export declare function criteriaMatch(a: string, b: string): boolean;
 export { deriveConstraintId, deriveCriterionId, isCriterionId, } from "./token-utils.js";
-/** The prompt's evaluation block. All content (examples, sub-goal
- *  guidance, flag-specific hints) comes from the one FIELD_GUIDES table in
- *  submission-guidance.ts; this function owns no second copy. */
-export declare function buildSelfEvalBlock(ctx: SelfEvalPromptContext): string;
 export declare function compileLoop(request: LoopCompileRequest, context: Record<string, unknown> | null, options?: {
     operatorAcceptance?: OperatorAcceptance;
 }, committedHistory?: CommittedHistory): LoopCompileResponse;

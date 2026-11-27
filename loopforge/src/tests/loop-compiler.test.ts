@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildSelfEvalBlock,
   compileLoop,
   computeGoalTextHash,
   deriveCriterionId,
@@ -31,7 +30,7 @@ import {
   withTransaction,
 } from "./_helpers.js";
 import type { MachineObservation, VerificationFlag } from "../protocol.js";
-import type { SelfEvalPromptContext } from "../submission-guidance.js";
+import { renderSelfEvalBlock, type SelfEvalPromptContext } from "../submission-guidance.js";
 import { OperatorAcceptanceConflictError } from "../errors.js";
 
 /** Minimal prompt context for the evaluation-block tests. */
@@ -298,14 +297,14 @@ describe("cognitive-state compiler", () => {
   });
 
   it("self-eval template never fabricates stable id formats", () => {
-    const block = buildSelfEvalBlock(evalCtx());
+    const block = renderSelfEvalBlock(evalCtx());
     assert.ok(!block.includes("<sg-"), "no phantom sub-goal id");
     assert.ok(!block.includes("<rci-"), "no phantom contract item id");
     assert.ok(!block.includes("cr-XXXXXXXX"), "no placeholder criterion id");
   });
 
   it("keeps field semantics out of the prompt block", () => {
-    const block = buildSelfEvalBlock(evalCtx());
+    const block = renderSelfEvalBlock(evalCtx());
     assert.ok(block.includes("execution_report"));
     assert.ok(!block.includes("net content/type change from round start"),
       "files_changed meaning lives in the tool schema");
@@ -990,7 +989,9 @@ describe("3.9.3 — committed-fact prompt level", () => {
         `${level} rendered ${artifact!.renderedChars} <= budget ${artifact!.budget}`);
       assert.equal(artifact!.protectedOverflow, false,
         `${level} protected content must fit beside the guidance footer`);
-      assert.ok(response.prompt.includes("## Round Boundary"));
+      assert.ok(response.prompt.includes(
+        level === "l2" ? "## Round Boundary" : "### Submit"),
+        `${level} keeps its submission footer`);
     }
     const retry = compileLoop(makeLoopCompileRequest({
       loop_id: loopId,
@@ -1004,7 +1005,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
     assert.equal(retry.prompt_artifact?.contextReason, "enforcement_retry");
     assert.ok(retry.prompt.includes("- [plan] UNIQUE_MEMORY_ENTRY"),
       "an in-context retry still sees the Agent's full Loop Memory");
-    assert.ok(retry.prompt.includes("## Round Boundary"));
+    assert.ok(retry.prompt.includes("### Submit"));
     assert.ok(retry.prompt.length <= DEFAULT_POLICY.prompt.l0_max_chars,
       `a real L0 retry must stay inside the budget, got ${retry.prompt.length}`);
     assert.equal(retry.prompt_artifact?.protectedOverflow, false);

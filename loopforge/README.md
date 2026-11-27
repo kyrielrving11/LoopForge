@@ -143,9 +143,10 @@ positions, at most 50 in an explicit window) and `loopforge_status view:
 "explain"`.
 
 The per-round prompt is deliberately compact: position and invocation duration,
-what changed, hard constraints, active id coverage, the full Loop Memory, a
-2–3 line submission contract, and a Round Boundary footer. L2 adds the
-once-per-conversation principles. Field meaning, real ids, legal shapes and
+what changed, hard constraints, active id coverage, the full Loop Memory, and
+the submission contract. A fresh (L2) prompt adds the once-per-conversation
+principles, the completion steps and a Round Boundary footer; a continuing
+invocation (L1/L0) already holds those, so it ends with one submit line. Field meaning, real ids, legal shapes and
 usable commands stay in the stable `initialize`/`tools/list` surface, tagged by
 `guidanceId`; they are not repeated every round.
 

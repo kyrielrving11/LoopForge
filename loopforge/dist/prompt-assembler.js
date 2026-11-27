@@ -14,7 +14,7 @@ import { CURRENT_USER_INSTRUCTION_AUTHORITY, formatCriterionRows, constraintProv
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
 import { formatLoopMemoryPrompt } from "./loop-memory.js";
 import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, formatEvidencePostureSummary, } from "./evidence-posture-view.js";
-import { GUIDANCE_ID } from "./submission-guidance.js";
+import { GUIDANCE_ID, renderSelfEvalBlock, renderSubmitLine, } from "./submission-guidance.js";
 import { deriveCriterionId, deriveFindingId, deriveItemId, normalizeText, } from "./token-utils.js";
 import { verificationActionFor } from "./verification-actions.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
@@ -227,7 +227,9 @@ function commonMandatorySections(state, level, contextMode, recoveryBrief) {
     else {
         // IDs are still complete; only the body moves behind the pointer.
         const governanceLines = [
-            `- Criteria: ${idsInline(criteria.ids)}`,
+            ...(criteria.ids.length > 0
+                ? [`- Criteria: ${idsInline(criteria.ids)}`]
+                : []),
             ...(constraintIds.length > 0
                 ? [`- Constraints: ${idsInline(constraintIds)}`]
                 : []),
@@ -527,18 +529,17 @@ export function assemblePromptArtifact(input) {
     const contextLabel = formatContextBoundaryLabel(contextMode, contextReason, { recoveryBoundary, attempt });
     const stateFilePath = input.state.stateFilePath;
     // The header owns the ONE state-file pointer. It is a derived view, never a
-    // second ledger; the hash-mismatch route stays beside the path so no other
-    // prompt section has to repeat it.
-    const stateFileRef = stateFilePath
-        ? [
-            `📄 State file: \`${stateFilePath}\`` +
-                (input.level === "l1"
-                    ? ` (updated round ${input.state.round})`
-                    : ""),
-            "— derived, not an independent ledger. If its hash does not match, " +
-                "treat it as stale; use `loopforge_status` or `loopforge_resume`.",
-        ].join(" ")
-        : "";
+    // second ledger. A fresh conversation states what the file is and the
+    // hash-mismatch route once; a continuing invocation already holds that
+    // sentence, so it gets the path alone.
+    const stateFileRef = !stateFilePath
+        ? ""
+        : input.level === "l2"
+            ? `📄 State file: \`${stateFilePath}\` — derived, not an independent ` +
+                "ledger. If its hash does not match, treat it as stale; use " +
+                "`loopforge_status` or `loopforge_resume`."
+            : `📄 State file: \`${stateFilePath}\`` +
+                (input.level === "l1" ? ` (updated round ${input.state.round})` : "");
     // D14: fresh context carries 2–3 principles. A continuing invocation already
     // has the conversation and gets no LoopForge prose beyond the position.
     const authorityBoundary = input.level !== "l2"
@@ -576,35 +577,38 @@ export function assemblePromptArtifact(input) {
         stateFileRef,
         "",
     ].join("\n");
-    const evaluation = input.selfEvaluationBlock.trim()
-        ? `${input.selfEvaluationBlock.trim()}\n`
-        : "";
-    const howToRespond = [
-        "## How to Complete This Round",
-        "",
-        "1. Execute the task; check the workspace and configured command evidence " +
-            "before claiming success.",
-        "2. Call **`loopforge_next`** with the current `submissionHandle`; never " +
-            "edit or reconstruct it. A rejection returns a new handle; an invalid " +
-            "payload keeps the same one.",
-        "3. Submit one `evaluation` using the template below; field details are " +
-            "in the `loopforge_next` tool schema.",
-        `   ${LOST_HANDLE_ROUTING}`,
-        "",
-        evaluation,
-    ].join("\n");
-    // v4.0.4: the ONE runtime round-boundary guidance. It is part of the fixed
-    // footer, which is already excluded from `sectionBudget`, so its cost is
-    // accounted for by the same budget arithmetic as the rest of the footer.
-    const roundBoundary = [
-        "## Round Boundary",
-        "",
-        renderRoundGuidance("prompt", contextMode),
-        "",
-    ].join("\n");
-    // v4.0.2: the header owns the one state-file pointer. A repeated footer
-    // pointer was a second presentation of the same fact.
-    const footer = `${howToRespond}\n${roundBoundary}`;
+    // The footer is the submission contract. A fresh conversation (L2) gets the
+    // completion steps, the full contract and the round-boundary rules once; a
+    // continuing invocation (L1/L0) already holds them in this conversation —
+    // and the MCP instructions carry the same rules — so it gets one submit
+    // line. The footer is excluded from `sectionBudget` either way.
+    let footer;
+    if (input.level === "l2") {
+        const howToRespond = [
+            "## How to Complete This Round",
+            "",
+            "1. Execute the task; check the workspace and configured command " +
+                "evidence before claiming success.",
+            "2. Call **`loopforge_next`** with the current `submissionHandle`; never " +
+                "edit or reconstruct it. A rejection returns a new handle; an invalid " +
+                "payload keeps the same one.",
+            "3. Submit one `evaluation` using the template below; field details are " +
+                "in the `loopforge_next` tool schema.",
+            `   ${LOST_HANDLE_ROUTING}`,
+            "",
+            `${renderSelfEvalBlock(input.submission)}\n`,
+        ].join("\n");
+        const roundBoundary = [
+            "## Round Boundary",
+            "",
+            renderRoundGuidance("prompt"),
+            "",
+        ].join("\n");
+        footer = `${howToRespond}\n${roundBoundary}`;
+    }
+    else {
+        footer = section("Submit", renderSubmitLine(input.submission));
+    }
     const sections = selectSections(input);
     const fixedText = header;
     const sectionBudget = budget - footer.length;

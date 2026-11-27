@@ -24,6 +24,7 @@ import * as verificationGate from "../verification-gate.js";
 import {
   HOST_INVOCATION_CONTRACT,
   ROUND_BOUNDARY_PRINCIPLE,
+  ROUND_BOUNDARY_SUBMISSION,
   renderInvocationLostCheck,
   renderRoundGuidance,
 } from "../round-guidance.js";
@@ -92,7 +93,7 @@ function input(overrides: Partial<PromptAssemblyInput> = {}): PromptAssemblyInpu
     attempt,
     contextMode,
     contextReason,
-    selfEvaluationBlock: "",
+    submission: { round: state.round, commands: [] },
     ...rest,
   };
 }
@@ -663,11 +664,14 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
     assert.equal(artifact.contextMode, "same_round_retry");
     assert.equal(artifact.contextReason, "enforcement_retry");
     assert.match(artifact.renderedPrompt, /Context: in-context repair/);
-    assert.ok(artifact.renderedPrompt.includes("## Round Boundary"));
-    assert.ok(artifact.renderedPrompt.includes(
-      renderRoundGuidance("prompt", "same_round_retry")));
+    // A continuing invocation already holds the fresh prompt's rules (and the
+    // MCP instructions carry them): no completion steps, no round-boundary
+    // footer — one submit line.
+    assert.ok(!artifact.renderedPrompt.includes("## Round Boundary"));
+    assert.ok(!artifact.renderedPrompt.includes("## How to Complete This Round"));
     assert.ok(!artifact.renderedPrompt.includes(ROUND_BOUNDARY_PRINCIPLE),
       "the fresh-only principle prose stays out of an in-context retry");
+    assert.ok(artifact.renderedPrompt.includes("### Submit"));
     assert.ok(artifact.renderedPrompt.includes(
       renderInvocationLostCheck(artifact.invocationStartRound)));
   });
@@ -688,16 +692,29 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       "the host-only invocation contract stays out of the per-round prompt");
   });
 
-  it("a same-round retry renders the short guidance and in-context label", () => {
-    const artifact = assemblePromptArtifact(input({
-      level: "l0",
-      attempt: 2,
-      contextMode: "same_round_retry",
-      contextReason: "enforcement_retry",
-    }));
-    assert.match(artifact.renderedPrompt, /Context: in-context repair/);
-    assert.ok(artifact.renderedPrompt.includes(
-      renderRoundGuidance("prompt", "same_round_retry")));
+  it("only a fresh prompt carries the round-boundary rules and completion steps", () => {
+    const fresh = assemblePromptArtifact(input({
+      level: "l2",
+      state: minimalState({ round: 2 }),
+      contextMode: "fresh_invocation",
+      contextReason: "agent_requested",
+    })).renderedPrompt;
+    assert.ok(fresh.includes("## How to Complete This Round"));
+    assert.ok(fresh.includes(renderRoundGuidance("prompt")));
+    assert.ok(fresh.includes("### LoopForge Evaluation (Required)"));
+    for (const level of ["l0", "l1"] as const) {
+      const prompt = assemblePromptArtifact(input({
+        level,
+        attempt: level === "l0" ? 2 : 1,
+        state: minimalState({ round: 2 }),
+        contextMode: level === "l0" ? "same_round_retry" : "same_invocation",
+        contextReason: level === "l0" ? "enforcement_retry" : "agent_continuation",
+      })).renderedPrompt;
+      assert.ok(!prompt.includes(ROUND_BOUNDARY_SUBMISSION), level);
+      assert.ok(!prompt.includes("### LoopForge Evaluation (Required)"), level);
+      assert.match(prompt,
+        /### Submit\n`loopforge_next\(submissionHandle, evaluation\)` · required/, level);
+    }
   });
 
   it("rejects a level that does not belong to the boundary", () => {

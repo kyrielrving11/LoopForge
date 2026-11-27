@@ -24,9 +24,9 @@ export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } f
 // Durable store
 export { FileLoopStore, queryLoopEntries, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
 // Loop Compiler
-export { compileLoop, computeGoalTextHash, deriveGoalId, getPreviousRound, buildSelfEvalBlock, } from "./loop-compiler.js";
+export { compileLoop, computeGoalTextHash, deriveGoalId, getPreviousRound, } from "./loop-compiler.js";
 // Submission channel (v3.9.1)
-export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, } from "./submission-guidance.js";
+export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, renderSubmitLine, } from "./submission-guidance.js";
 export { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "./submission-receipt.js";
 // Replay
 export { ReplayBackend } from "./replay.js";

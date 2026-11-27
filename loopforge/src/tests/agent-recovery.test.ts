@@ -458,6 +458,88 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
     }
   });
 
+  it("applies an upsert-only recovery memory_patch atomically and rejects remove", async () => {
+    const store = new MemoryLoopStore();
+    const sessionStore = new VaultSessionStateStore(store);
+    const checkpointStoreFor = (loopId: string): FileWorkspaceCheckpointStore =>
+      new FileWorkspaceCheckpointStore(join(storeRoot, loopId), loopId);
+    const mgr = new SessionManager(store, sessionStore, checkpointStoreFor);
+    const loopId = "recover-memory";
+    const readEntries = () => [
+      ...queryLoopEntries(store, loopId, { prefix: `loop:${loopId}:` }),
+      ...queryLoopEntries(store, loopId, {
+        prefix: `loop:${loopId}:`,
+        feedbackOnly: true,
+      }),
+    ];
+    const evaluation = (file: string) => ({
+      outcome: "failed",
+      output_summary: `worked on ${file}`,
+      should_continue: true,
+      execution_report: { files_changed: [file] },
+    });
+    try {
+      const started = await mgr.create({
+        task: "Recover with memory",
+        loopId,
+        maxRounds: 10,
+      });
+      const sessionId = String(started.sessionId);
+      writeFileSync(join(dir, "r1.txt"), "round one\n");
+      runGit(dir, "add", ".");
+      runGit(dir, "-c", "user.name=lf", "-c", "user.email=lf@example.invalid",
+        "commit", "-q", "-m", "round one");
+      const round1 = await advanceWithHeld(
+        mgr, sessionId, "", evaluation("r1.txt"), started.submissionHandle ?? undefined,
+      );
+      assert.ok(round1.prompt);
+      const round2Before = round1.checkpoints?.find((item) => item.role === "before");
+      assert.ok(round2Before);
+      const handle = mgr.getSubmissionHandle(sessionId)!;
+
+      const entriesBefore = readEntries().length;
+      const invalid = await mgr.recover(handle, {
+        target_checkpoint_id: round2Before.checkpointId,
+        reason: "forget an entry",
+        memory_patch: { remove: ["lesson"] },
+      });
+      assert.equal(invalid.submissionError?.code, "recovery_invalid");
+      assert.equal(invalid.prompt, null);
+      assert.equal(mgr.get(sessionId)?.currentRound, 2);
+      assert.deepEqual(mgr.getSubmissionHandle(sessionId), handle);
+      assert.equal(readEntries().length, entriesBefore,
+        "an invalid recovery patch writes nothing");
+      assert.equal(readOnlyRollbacks(readEntries()).length, 0);
+
+      const redo = await mgr.recover(handle, {
+        target_checkpoint_id: round2Before.checkpointId,
+        reason: "keep this lesson",
+        memory_patch: {
+          upsert: [{ id: "lesson", text: "the flaky test needs a clean HOME" }],
+        },
+      });
+      assert.ok(redo.prompt, "the valid recovery returns a redo prompt");
+      assert.match(String(redo.prompt), /- \[lesson\] the flaky test needs a clean HOME/);
+      const directive = readOnlyRollbacks(readEntries())[0]!;
+      assert.deepEqual(directive.recovery?.memory_patch?.upsert, [
+        { id: "lesson", text: "the flaky test needs a clean HOME" },
+      ]);
+      assert.deepEqual(directive.recovery?.memory_patch?.remove ?? [], []);
+
+      const pendingPatch = await mgr.recover(redo.submissionHandle ?? undefined, {
+        target_checkpoint_id: round2Before.checkpointId,
+        reason: "patch the pending redo",
+        memory_patch: { upsert: [{ id: "second", text: "not applied" }] },
+      });
+      assert.equal(pendingPatch.submissionError?.code, "recovery_invalid");
+      assert.equal(pendingPatch.prompt, null,
+        "a pending redo is refused, not re-delivered");
+      assert.equal(readOnlyRollbacks(readEntries()).length, 1);
+    } finally {
+      mgr.close();
+    }
+  });
+
   it("fails closed when the runtime state directory escapes the workspace", async () => {
     const store = new MemoryLoopStore();
     const sessionStore = new VaultSessionStateStore(store);

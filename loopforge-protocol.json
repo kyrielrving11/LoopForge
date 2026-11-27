@@ -381,6 +381,9 @@
         },
         "reason": {
           "type": "string"
+        },
+        "memory_patch": {
+          "$ref": "#/$defs/LoopMemoryPatch"
         }
       },
       "required": [
@@ -535,18 +538,6 @@
             "type": "string"
           }
         },
-        "observed_skipped_files": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "reported_skipped_files": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "abandoned_rounds": {
           "type": "array",
           "items": {
@@ -556,30 +547,6 @@
         "memory_patch": {
           "$ref": "#/$defs/LoopMemoryPatch"
         },
-        "skipped_discoveries": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "failed_rounds": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          }
-        },
-        "approaches": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "wrong_assumptions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "transaction_id": {
           "type": "string"
         }
@@ -588,10 +555,7 @@
         "reason",
         "target",
         "skipped_files",
-        "skipped_discoveries",
-        "failed_rounds",
-        "approaches",
-        "wrong_assumptions",
+        "abandoned_rounds",
         "transaction_id"
       ],
       "description": "v3.9.7: A committed rollback directive. It is a typed event in the same\nround document as the abandoned/triggering transaction, not a normal\nround. `transaction_id` also names the child branch; the redo and all\nlater transactions on that branch carry it as `branchId`.\n\nThe directive deliberately does NOT duplicate the target's HEAD or\nfingerprints: the checkpoint manifest is the one copy, bound by\n`target.content_hash`. `skipped_files` is a report fact derived from the\ntarget manifest vs. the abandoned boundaries; it is never a restore gate."
@@ -1218,25 +1182,7 @@
                     "target_checkpoint_id": {
                       "type": "string"
                     },
-                    "preserved_discoveries": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "wrong_assumptions": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "observed_skipped_files": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "reported_skipped_files": {
+                    "skipped_files": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -1255,10 +1201,7 @@
                   "required": [
                     "redo_round",
                     "target_checkpoint_id",
-                    "preserved_discoveries",
-                    "wrong_assumptions",
-                    "observed_skipped_files",
-                    "reported_skipped_files",
+                    "skipped_files",
                     "abandoned_rounds"
                   ]
                 },
@@ -1644,12 +1587,6 @@
               "type": "string",
               "enum": [
                 "discovered"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "preserved"
               ]
             },
             {

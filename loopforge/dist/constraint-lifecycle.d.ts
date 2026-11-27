@@ -22,17 +22,13 @@ export interface ConstraintProvenanceInput {
     windowRounds: ReadonlyArray<CommittedRoundView>;
     /** Plan constraints accepted at round 1 only. */
     roundOnePlan: ReadonlyArray<string>;
-    /** Discoveries preserved by the pending rollback directive. */
-    preservedDiscoveries: ReadonlyArray<string>;
-    /** Directive trigger round, when known. */
-    preservedRound?: number;
 }
 /** Derive the provenance of one active constraint from committed facts.
  *
  *  Precedence is fixed: operator criterion > operator hard constraint >
- *  round-1 plan > preserved rollback discovery > current-streak Agent
- *  discovery > carried active-since > unrecorded. `source` and
- *  `source_round` always come from this one classifier.
+ *  round-1 plan > current-streak Agent discovery > carried active-since >
+ *  unrecorded. `source` and `source_round` always come from this one
+ *  classifier.
  */
 export declare function deriveConstraintProvenance(input: ConstraintProvenanceInput): ConstraintProvenance;
 export type ConstraintRetractionReason = "unknown_target" | "not_active" | "already_retired" | "operator_immutable" | "plan_not_retractable" | "unrecorded_target" | "same_round_discovery" | "duplicate_request";

@@ -7,7 +7,7 @@
  * and never mutates the workspace. Restore execution lives in
  * `workspace-restore.ts`.
  */
-import type { CheckpointRef, MachineObservation, RecoveryDirective, SelfEvaluation, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, MachineObservation, RecoveryDirective, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 export interface CheckpointTargetResult {
@@ -42,9 +42,9 @@ export declare function validateCheckpointManifest(ref: CheckpointRef, manifest:
     manifest: WorkspaceCheckpointManifest;
 } | CheckpointTargetFailure;
 /** Derive the committed directive. Pure: the caller has validated the target
- *  and collected the abandoned/current evidence. `skipped_files` is report
- *  data (never a restore gate); discoveries are preserved only from committed
- *  abandoned rounds, never from a rejected/in-flight trigger attempt. */
+ *  and collected the abandoned/current machine evidence. `skipped_files` is
+ *  report data (never a restore gate) and contains ONLY machine-observed
+ *  differences; LoopForge copies no Agent-cognitive text into the directive. */
 export declare function deriveRecoveryDirective(input: {
     reason: string;
     transactionId: string;
@@ -53,7 +53,7 @@ export declare function deriveRecoveryDirective(input: {
     targetBoundary: WorkspaceBoundaryObject;
     abandonedRounds: ReadonlyArray<CommittedRoundView>;
     currentAfterEvidence: ReadonlyArray<MachineObservation>;
-    triggerEvaluation?: SelfEvaluation | null;
-    triggerRound?: number;
+    /** v4.1.1: the validated, normalized upsert-only memory patch. */
+    memoryPatch?: import("./protocol.js").LoopMemoryPatch;
 }): RecoveryDirective;
 //# sourceMappingURL=recovery.d.ts.map

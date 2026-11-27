@@ -35,13 +35,14 @@ export declare function recoveryBriefLines(input: {
     restoreVerified?: boolean;
     /** The Agent's reason, recorded verbatim (report only). */
     reason?: string;
-    failedRounds: string[] | number[];
-    approaches: string[];
-    wrongAssumptions: string[];
-    preservedDiscoveries?: string[];
+    /** Rounds abandoned by the directive. */
+    abandonedRounds: number[];
+    /** Machine-observed files differing from the restored checkpoint. Only the
+     *  COUNT renders here; the state file's recovery reference carries the list. */
+    skippedFilesCount?: number;
+    /** Loop Memory entries the directive carried (ids only). */
+    memoryUpsertedIds?: string[];
     recoveryRoundId?: string;
-    maxApproaches?: number;
-    maxAssumptions?: number;
 }): string[];
 /** v4.1.1: the stable checklist of enforcement rules. Tests pin this list so
  *  the rule set can only shrink or be restated deliberately. */

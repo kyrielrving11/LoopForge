@@ -141,7 +141,7 @@ function evolveObjective(request, context, operatorAcceptance, decodedHistory) {
         loop_id: request.loop_id,
     });
 }
-function evolveConstraints(request, objective, previous, windowRounds, roundOnePlan, preservedDiscoveries, preservedRound) {
+function evolveConstraints(request, objective, previous, windowRounds, roundOnePlan) {
     // The active set at the START of the round that produced the retraction:
     // the previous committed compile's stamped `constraints_active`.
     const carried = uniqueNormalized(previous.view?.activeConstraints ?? []);
@@ -152,8 +152,6 @@ function evolveConstraints(request, objective, previous, windowRounds, roundOneP
             objective,
             windowRounds,
             roundOnePlan,
-            preservedDiscoveries,
-            preservedRound,
         }),
     }));
     const previouslyRetired = unique(windowRounds.flatMap((round) => round.retractedConstraints ?? []));
@@ -173,7 +171,6 @@ function evolveConstraints(request, objective, previous, windowRounds, roundOneP
         ...roundOnePlan,
         ...objective.hard_constraints,
         ...objective.success_criteria,
-        ...preservedDiscoveries,
     ]).filter((text) => !effectiveKeys.has(normalizeText(text)));
     // Only the previous round's NEW discoveries are added after retraction:
     // a new declaration in the retraction round survives the retraction.
@@ -189,8 +186,6 @@ function evolveConstraints(request, objective, previous, windowRounds, roundOneP
             objective,
             windowRounds,
             roundOnePlan,
-            preservedDiscoveries,
-            preservedRound,
         }));
     }
     return { active, retired: retraction.effective, provenance, discoveryDropped };
@@ -374,41 +369,18 @@ function committedRecoveryBrief(loopId, round, context, restoreVerified, resolve
     const record = view?.recovery;
     if (!record)
         return undefined;
-    const lines = recoveryBriefLines({
+    return recoveryBriefLines({
         redoRound: record.target.redo_round,
         checkpointId: record.target.checkpoint_id,
         restoreVerified,
         reason: record.reason,
-        failedRounds: record.failed_rounds,
-        approaches: record.approaches,
-        wrongAssumptions: record.wrong_assumptions,
-        preservedDiscoveries: record.skipped_discoveries,
+        abandonedRounds: record.abandoned_rounds,
+        skippedFilesCount: record.skipped_files.length,
+        memoryUpsertedIds: (record.memory_patch?.upsert ?? []).map((entry) => entry.id),
         // The redo round's stable identity is a fact the old prepended prose
         // carried; keep it inside the artifact now.
         recoveryRoundId: `loop:${loopId}:round:${record.target.redo_round}`,
     });
-    const observedFiles = [...(record.observed_skipped_files ??
-            record.skipped_files ?? [])].sort();
-    const reportedFiles = [...(record.reported_skipped_files ?? [])].sort();
-    if (observedFiles.length > 0) {
-        const shown = observedFiles.slice(0, 15);
-        lines.push("- **Observed changes since the checkpoint (machine)**:");
-        for (const file of shown)
-            lines.push(`  - \`${file}\``);
-        if (observedFiles.length > shown.length) {
-            lines.push(`  - … and ${observedFiles.length - shown.length} more files`);
-        }
-    }
-    if (reportedFiles.length > 0) {
-        const shown = reportedFiles.slice(0, 15);
-        lines.push("- **Agent-reported changed files (report)**:");
-        for (const file of shown)
-            lines.push(`  - \`${file}\``);
-        if (reportedFiles.length > shown.length) {
-            lines.push(`  - … and ${reportedFiles.length - shown.length} more files`);
-        }
-    }
-    return lines;
 }
 /** v4.1.1 (D5): the round the current invocation began at. A fresh boundary
  *  starts a new invocation at this round; a continuation inherits the previous
@@ -478,18 +450,13 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     });
     const level = levelForContext(boundary.mode);
     const invocationStartRound = deriveInvocationStartRound(request, boundary, windowRounds);
-    const preservedDiscoveries = pendingDirective?.recovery &&
-        getPolicy().engine.recovery_preserve_discoveries
-        ? pendingDirective.recovery.skipped_discoveries
-        : [];
-    const preservedRound = pendingDirective?.round;
     // Plan constraints are a round-1 operator/plan input, or a library
     // bootstrap when no committed round exists. Once a committed view exists,
     // the committed active set carries them and a late request is not a fact.
     const planInput = request.round === 1 || previous.view === null
         ? request.constraints_from_plan
         : [];
-    const constraints = evolveConstraints(request, objective, previous, windowRounds, planInput, preservedDiscoveries, preservedRound);
+    const constraints = evolveConstraints(request, objective, previous, windowRounds, planInput);
     const constraintLifecycle = manageConstraintLifecycle(constraints.active, constraints.provenance, windowRounds);
     // v3.9.4: the criterion reference space is the ACTIVE criterion set, not
     // every text the objective ever carried. A retracted criterion must not be

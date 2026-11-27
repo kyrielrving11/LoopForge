@@ -1763,7 +1763,7 @@ export class RoundLifecycle {
             fromRound: session.currentRound,
             toRound: newRound,
             checkpointId: directive.target.checkpoint_id,
-            skippedDiscoveries: directive.skipped_discoveries.length,
+            skippedFiles: directive.skipped_files.length,
         });
         session.consecutiveRejections = 0;
         session.lastRejectionCheck = "";
@@ -2597,7 +2597,6 @@ export class RoundLifecycle {
             redo_round: ref.redoRound,
         };
         const abandoned = requestHistory.rounds.filter((view) => view.round >= ref.redoRound);
-        const reportedSkippedFiles = [...new Set(abandoned.flatMap((view) => (view.executionReport?.files_changed ?? [])))].sort();
         const directiveTransactionId = deriveTransactionId({
             kind: "rollback",
             branchId: held.branchId ?? rootBranchId(session.loopId),
@@ -2608,7 +2607,9 @@ export class RoundLifecycle {
                 target,
                 reason: recovery.reason,
                 abandonedRounds: abandoned.map((view) => view.round),
-                reportedSkippedFiles,
+                ...(recovery.memory_patch
+                    ? { memoryPatch: recovery.memory_patch }
+                    : {}),
             },
         });
         const completed = await new RoundDriver(session.engine, this.store, store).completeRecovery({
@@ -2622,7 +2623,9 @@ export class RoundLifecycle {
                 targetBoundary,
                 abandonedRounds: abandoned,
                 currentAfterEvidence: actualEvidence,
-                triggerRound: session.currentRound,
+                ...(recovery.memory_patch
+                    ? { memoryPatch: recovery.memory_patch }
+                    : {}),
             }),
             ...(operation
                 ? {
@@ -2640,10 +2643,10 @@ export class RoundLifecycle {
                 reason: recovery.reason,
                 target,
                 skipped_files: [],
-                skipped_discoveries: [],
-                failed_rounds: [],
-                approaches: [],
-                wrong_assumptions: [],
+                abandoned_rounds: abandoned.map((view) => view.round),
+                ...(recovery.memory_patch
+                    ? { memory_patch: recovery.memory_patch }
+                    : {}),
                 transaction_id: directiveTransactionId,
             }, "directive_unavailable", "the committed rollback directive could not be read back", operation);
         }

@@ -23,6 +23,7 @@ import { buildExplain } from "../explain.js";
 import { deriveCommittedSubmissionView } from "../submission-receipt.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { freezeBoundCommandHashes, validateCriterionBindings, } from "../acceptance.js";
+import { deriveLoopMemory, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { isRecord, unique } from "../token-utils.js";
 import { ReplayBackend } from "../replay.js";
 import { FileLoopStore } from "../loop-store.js";
@@ -1934,8 +1935,8 @@ export class SessionManager {
         if (!isRecord(recovery))
             return invalid("recovery must be an object");
         const keys = Object.keys(recovery);
-        if (keys.some((key) => key !== "target_checkpoint_id" && key !== "reason")) {
-            return invalid("recovery accepts only target_checkpoint_id and reason");
+        if (keys.some((key) => key !== "target_checkpoint_id" && key !== "reason" && key !== "memory_patch")) {
+            return invalid("recovery accepts only target_checkpoint_id, reason and memory_patch");
         }
         if (typeof recovery.target_checkpoint_id !== "string" ||
             recovery.target_checkpoint_id.trim().length === 0) {
@@ -1970,6 +1971,7 @@ export class SessionManager {
             // target must not cause a lease renewal or a directive.
             // A pending directive outranks target validation; the lifecycle retries
             // the same restore and never commits a second directive.
+            let targetRef = null;
             if (!context.history.pendingDirective) {
                 const resolved = findCheckpointRef({
                     entries: context.history.entries,
@@ -1993,6 +1995,49 @@ export class SessionManager {
                         },
                     };
                 }
+                targetRef = resolved;
+            }
+            // v4.1.1 (D3/D10): a recovery patch is validated against the entry set
+            // visible at the fork point, AFTER the target is known and BEFORE any
+            // governance write or lease renewal. A patch on an already-verified
+            // pending redo is refused rather than re-delivering the held prompt.
+            let recoveryMemoryPatch;
+            if (recovery.memory_patch !== undefined) {
+                if (context.history.pendingDirective) {
+                    return {
+                        sessionId: current.sessionId,
+                        round: current.currentRound,
+                        submissionHandle: inside.handle,
+                        prompt: null,
+                        submissionError: {
+                            code: "recovery_invalid",
+                            details: {
+                                reason_code: "pending_redo",
+                                detail: "A pending redo cannot carry a new memory_patch. Submit the " +
+                                    "patch in the redo round instead.",
+                            },
+                        },
+                    };
+                }
+                const validation = validateLoopMemoryPatch(recovery.memory_patch, deriveLoopMemory(context.history, targetRef.ref.redoRound), { allowRemove: false });
+                if (validation.issues.length > 0 || !validation.patch) {
+                    return {
+                        sessionId: current.sessionId,
+                        round: current.currentRound,
+                        submissionHandle: inside.handle,
+                        prompt: null,
+                        submissionError: {
+                            code: "recovery_invalid",
+                            details: {
+                                reason_code: "memory_patch_invalid",
+                                memory_errors: validation.issues,
+                                detail: "memory_patch is malformed or over its limits: " +
+                                    validation.issues.map((issue) => `${issue.path} ${issue.detail}`).join("; "),
+                            },
+                        },
+                    };
+                }
+                recoveryMemoryPatch = validation.patch;
             }
             const governance = this.governanceMutationGuard(current, context);
             if (governance)
@@ -2007,7 +2052,12 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
-                return await this.lifecycle.recover(current.sessionId, validatedRecovery, normalizedInputs, operation, context);
+                return await this.lifecycle.recover(current.sessionId, {
+                    ...validatedRecovery,
+                    ...(recoveryMemoryPatch
+                        ? { memory_patch: recoveryMemoryPatch }
+                        : {}),
+                }, normalizedInputs, operation, context);
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -2352,17 +2402,10 @@ export class SessionManager {
             redoRound: view.recovery?.target.redo_round ?? 0,
             targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
             reason: view.recovery?.reason ?? "",
-            observedSkippedFiles: [...(view.recovery?.observed_skipped_files ??
-                    view.recovery?.skipped_files ?? [])],
-            reportedSkippedFiles: [...(view.recovery?.reported_skipped_files ?? [])],
             skippedFiles: [...(view.recovery?.skipped_files ?? [])],
             abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
-            preservedDiscoveries: [...(view.recovery?.skipped_discoveries ?? [])],
-            // v4.0.2: the committed abandoned-path facts, same display caps as
-            // Working Memory / replay.
-            failedRounds: [...(view.recovery?.failed_rounds ?? [])],
-            approaches: [...(view.recovery?.approaches ?? [])].map((value) => value.slice(0, 200)),
-            wrongAssumptions: [...(view.recovery?.wrong_assumptions ?? [])].map((value) => value.slice(0, 500)),
+            memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
+                .map((entry) => entry.id),
         }));
     }
     /** v3.9.1: unsupported envelope versions for a loop, reported explicitly

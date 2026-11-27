@@ -31,10 +31,6 @@ export interface ConstraintProvenanceInput {
   windowRounds: ReadonlyArray<CommittedRoundView>;
   /** Plan constraints accepted at round 1 only. */
   roundOnePlan: ReadonlyArray<string>;
-  /** Discoveries preserved by the pending rollback directive. */
-  preservedDiscoveries: ReadonlyArray<string>;
-  /** Directive trigger round, when known. */
-  preservedRound?: number;
 }
 
 function hasNormalized(values: ReadonlyArray<string> | undefined, key: string): boolean {
@@ -44,9 +40,9 @@ function hasNormalized(values: ReadonlyArray<string> | undefined, key: string): 
 /** Derive the provenance of one active constraint from committed facts.
  *
  *  Precedence is fixed: operator criterion > operator hard constraint >
- *  round-1 plan > preserved rollback discovery > current-streak Agent
- *  discovery > carried active-since > unrecorded. `source` and
- *  `source_round` always come from this one classifier.
+ *  round-1 plan > current-streak Agent discovery > carried active-since >
+ *  unrecorded. `source` and `source_round` always come from this one
+ *  classifier.
  */
 export function deriveConstraintProvenance(
   input: ConstraintProvenanceInput,
@@ -68,14 +64,6 @@ export function deriveConstraintProvenance(
   }
   if (hasNormalized(input.roundOnePlan, key)) {
     return { source: "plan", source_round: 1 };
-  }
-  if (hasNormalized(input.preservedDiscoveries, key)) {
-    return {
-      source: "preserved",
-      ...(input.preservedRound !== undefined && input.preservedRound >= 1
-        ? { source_round: input.preservedRound }
-        : {}),
-    };
   }
 
   // Walk the current branch in order. A round's active set was compiled

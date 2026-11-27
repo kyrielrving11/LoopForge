@@ -121,15 +121,11 @@ export interface AuditResult {
     redoRound: number;
     targetCheckpointId: string;
     reason: string;
-    observedSkippedFiles: string[];
-    reportedSkippedFiles: string[];
+    /** Machine-observed files that differ from the restored checkpoint. */
     skippedFiles: string[];
     abandonedRounds: number[];
-    failedRounds: number[];
-    /** v4.0.3: Agent reports preserved by the rollback. */
-    preservedDiscoveries: string[];
-    approaches: string[];
-    wrongAssumptions: string[];
+    /** Loop Memory ids carried by the directive. */
+    memoryUpsertedIds: string[];
   }>;
   gates: AuditGate[];
   unresolvedUserGates: string[];
@@ -421,15 +417,10 @@ export function buildAudit(
       redoRound: view.recovery?.target.redo_round ?? 0,
       targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
       reason: view.recovery?.reason ?? "",
-      observedSkippedFiles: [...(view.recovery?.observed_skipped_files ??
-        view.recovery?.skipped_files ?? [])],
-      reportedSkippedFiles: [...(view.recovery?.reported_skipped_files ?? [])],
       skippedFiles: [...(view.recovery?.skipped_files ?? [])],
       abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
-      failedRounds: [...(view.recovery?.failed_rounds ?? [])],
-      preservedDiscoveries: [...(view.recovery?.skipped_discoveries ?? [])],
-      approaches: [...(view.recovery?.approaches ?? [])],
-      wrongAssumptions: [...(view.recovery?.wrong_assumptions ?? [])],
+      memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
+        .map((entry) => entry.id),
     })),
     gates,
     unresolvedUserGates,

@@ -29,11 +29,6 @@ export interface EnginePolicy {
   /** v3.9.6: allow the Agent to submit a top-level recovery request. Default:
    *  true. */
   agent_recovery_enabled: boolean;
-  /** v3.9.7: when true, discoveries from committed skipped rounds are
-   *  preserved through the committed rollback directive and merged into the
-   *  redo's active constraints. Discoveries from the rejected trigger attempt
-   *  are never included. Default: true. */
-  recovery_preserve_discoveries: boolean;
 }
 
 /** Levels control state density only; reasoning strategy belongs to the Agent. */
@@ -114,7 +109,7 @@ export interface LoopPolicy {
 
 export const DEFAULT_POLICY: LoopPolicy = {
   version: POLICY_SCHEMA_VERSION,
-  engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true, recovery_preserve_discoveries: true },
+  engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true },
   prompt: {
     l0_max_chars: 20000,
     // Fresh L1/L2 contexts receive the complete bounded projection. These

@@ -198,15 +198,15 @@ export function buildExplain(loopId, history, round) {
             redoRound: view.recovery?.target.redo_round ?? 0,
             targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
             reason: clip(view.recovery?.reason, 500).text,
-            observedSkippedFiles: [...(view.recovery?.observed_skipped_files ??
-                    view.recovery?.skipped_files ?? [])],
-            reportedSkippedFiles: [...(view.recovery?.reported_skipped_files ?? [])],
             skippedFiles: [...(view.recovery?.skipped_files ?? [])],
             abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
-            failedRounds: [...(view.recovery?.failed_rounds ?? [])],
-            approaches: clipList(view.recovery?.approaches, 200).values,
-            wrongAssumptions: clipList(view.recovery?.wrong_assumptions, 500).values,
-            preservedDiscoveries: clipList(view.recovery?.skipped_discoveries, 500).values,
+            memoryPatch: view.recovery?.memory_patch
+                ? {
+                    upserted: (view.recovery.memory_patch.upsert ?? [])
+                        .map((entry) => ({ id: entry.id, text: entry.text })),
+                    removed: [...(view.recovery.memory_patch.remove ?? [])],
+                }
+                : null,
         })),
     };
 }
@@ -347,14 +347,17 @@ export function renderExplain(result) {
         if (rollback.reason) {
             lines.push(`  reason: ${rollback.reason.slice(0, 200)}`);
         }
-        if (rollback.failedRounds.length > 0) {
-            lines.push(`  failed rounds: R${rollback.failedRounds.join(", R")}`);
+        if (rollback.abandonedRounds.length > 0) {
+            lines.push(`  abandoned rounds: R${rollback.abandonedRounds.join(", R")}`);
         }
-        for (const approach of rollback.approaches) {
-            lines.push(`  abandoned approach (Agent report): ${approach.slice(0, 160)}`);
+        if (rollback.skippedFiles.length > 0) {
+            lines.push(`  machine-observed skipped files: ${rollback.skippedFiles.length} ` +
+                "(paths in the state file §Recovery)");
         }
-        for (const assumption of rollback.wrongAssumptions) {
-            lines.push(`  wrong assumption (Agent report): ${assumption.slice(0, 160)}`);
+        if (rollback.memoryPatch) {
+            for (const entry of rollback.memoryPatch.upserted) {
+                lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);
+            }
         }
     }
     return lines.join("\n");

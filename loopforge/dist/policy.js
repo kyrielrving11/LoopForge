@@ -8,7 +8,7 @@ import { containInWorkspace } from "./workspace.js";
 export const POLICY_SCHEMA_VERSION = "12";
 export const DEFAULT_POLICY = {
     version: POLICY_SCHEMA_VERSION,
-    engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true, recovery_preserve_discoveries: true },
+    engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true },
     prompt: {
         l0_max_chars: 20000,
         // Fresh L1/L2 contexts receive the complete bounded projection. These

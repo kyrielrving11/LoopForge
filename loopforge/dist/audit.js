@@ -254,15 +254,10 @@ export function buildAudit(loopId, history, store) {
             redoRound: view.recovery?.target.redo_round ?? 0,
             targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
             reason: view.recovery?.reason ?? "",
-            observedSkippedFiles: [...(view.recovery?.observed_skipped_files ??
-                    view.recovery?.skipped_files ?? [])],
-            reportedSkippedFiles: [...(view.recovery?.reported_skipped_files ?? [])],
             skippedFiles: [...(view.recovery?.skipped_files ?? [])],
             abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
-            failedRounds: [...(view.recovery?.failed_rounds ?? [])],
-            preservedDiscoveries: [...(view.recovery?.skipped_discoveries ?? [])],
-            approaches: [...(view.recovery?.approaches ?? [])],
-            wrongAssumptions: [...(view.recovery?.wrong_assumptions ?? [])],
+            memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
+                .map((entry) => entry.id),
         })),
         gates,
         unresolvedUserGates,

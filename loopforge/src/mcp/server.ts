@@ -28,6 +28,7 @@ const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
  *  Everything else is a state/transport condition. */
 const RETRYABLE_ERROR_CODES = new Set<ToolErrorCode>([
   "evaluation_invalid",
+  "recovery_invalid",
   "policy_invalid",
   "start_failed",
   "submission_handle_required",

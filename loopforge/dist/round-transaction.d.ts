@@ -49,12 +49,11 @@ export declare function deriveTransactionId(input: {
     recovery?: {
         target: RecoveryTarget;
         reason: string;
-        /** v4.0.3: directive facts that distinguish two rollbacks of the same
-         *  target/reason (stable, sorted, never arbitrary object order). */
+        /** Directive facts that distinguish two rollbacks of the same
+         *  target/reason (stable, sorted, never arbitrary object order). The
+         *  normalized memory patch is part of the identity (v4.1.1). */
         abandonedRounds?: number[];
-        failedRounds?: number[];
-        observedSkippedFiles?: string[];
-        reportedSkippedFiles?: string[];
+        memoryPatch?: import("./protocol.js").LoopMemoryPatch;
     };
 }): string;
 export type RoundTransactionPhase = "prepared" | "prompted" | "evaluated" | "rejected" | "committed" | "terminated";

@@ -361,25 +361,21 @@ describe("v4.0.3 — recovery digest provenance", () => {
     targetBoundary,
     abandonedRounds: abandoned(),
     currentAfterEvidence: [],
-    triggerRound: 2,
-    triggerEvaluation: makeSelfEvaluation({
-      outcome: "failed",
-      output_summary: "trigger",
-      should_continue: true,
-    }),
   });
 
-  it("splits observed/reported files and never treats a report as a failure", () => {
+  it("derives machine skipped files and abandoned rounds only", () => {
     const built = directive();
     assert.deepEqual(built.abandoned_rounds, [1, 2]);
-    assert.deepEqual(built.failed_rounds, [1],
-      "only the round with a machine error flag is a failed round");
-    assert.deepEqual(built.reported_skipped_files, ["src/a.ts", "src/b.ts"]);
-    assert.deepEqual(built.observed_skipped_files, []);
-    assert.deepEqual(built.approaches, ["approach one", "approach two", "trigger"]);
+    assert.deepEqual(built.skipped_files, [],
+      "no machine boundary evidence in the fixture means no skipped files");
+    assert.equal("approaches" in built, false);
+    assert.equal("wrong_assumptions" in built, false);
+    assert.equal("failed_rounds" in built, false);
+    assert.equal("skipped_discoveries" in built, false,
+      "discoveries are never preserved automatically into a rollback");
   });
 
-  it("derives a different transaction id when directive facts differ", () => {
+  it("derives a different transaction id when the memory patch differs", () => {
     const target = directive().target;
     const first = deriveTransactionId({
       kind: "rollback",
@@ -389,8 +385,7 @@ describe("v4.0.3 — recovery digest provenance", () => {
       recovery: {
         target,
         reason: "stall",
-        abandonedRounds: [2],
-        reportedSkippedFiles: ["src/b.ts"],
+        abandonedRounds: [1, 2],
       },
     });
     const second = deriveTransactionId({
@@ -402,7 +397,7 @@ describe("v4.0.3 — recovery digest provenance", () => {
         target,
         reason: "stall",
         abandonedRounds: [1, 2],
-        reportedSkippedFiles: ["src/a.ts", "src/b.ts"],
+        memoryPatch: { upsert: [{ id: "lesson", text: "try a smaller slice" }] },
       },
     });
     assert.notEqual(first, second);

@@ -99,11 +99,6 @@ function observationFingerprints(observation) {
 function firstObservedGit(observations) {
     return observations.find((observation) => observation.kind === "git" && observation.status === "observed");
 }
-function arrayStrings(value) {
-    return Array.isArray(value)
-        ? value.filter((item) => typeof item === "string")
-        : [];
-}
 /** Union-key comparison against the target snapshot. Paths whose content or
  *  type differs — including additions and deletions — are the abandoned work
  *  seen since the checkpoint. A file changed and changed back is not a net
@@ -119,52 +114,21 @@ function addBoundaryDiff(target, observation, into) {
     }
 }
 /** Derive the committed directive. Pure: the caller has validated the target
- *  and collected the abandoned/current evidence. `skipped_files` is report
- *  data (never a restore gate); discoveries are preserved only from committed
- *  abandoned rounds, never from a rejected/in-flight trigger attempt. */
+ *  and collected the abandoned/current machine evidence. `skipped_files` is
+ *  report data (never a restore gate) and contains ONLY machine-observed
+ *  differences; LoopForge copies no Agent-cognitive text into the directive. */
 export function deriveRecoveryDirective(input) {
     const targetFingerprints = {};
     for (const [path, fingerprint] of input.targetBoundary.fingerprints) {
         targetFingerprints[path] = fingerprint;
     }
     const observedSkippedFiles = new Set();
-    const reportedSkippedFiles = new Set();
-    const skippedDiscoveries = [];
-    const machineFailedRounds = [];
-    const approaches = [];
-    const addDiscovery = (text) => {
-        if (text && !skippedDiscoveries.includes(text))
-            skippedDiscoveries.push(text);
-    };
     for (const view of input.abandonedRounds) {
         addBoundaryDiff(targetFingerprints, firstObservedGit(view.afterEvidence), observedSkippedFiles);
-        for (const file of arrayStrings(view.executionReport?.files_changed)) {
-            reportedSkippedFiles.add(file);
-        }
-        // v4.0.3: only a MACHINE-detected failure is a failed round. An agent's
-        // output_summary is a report, even when the agent chose to abandon.
-        if (view.verificationFlags.some((flag) => flag.severity === "error")) {
-            machineFailedRounds.push(view.round);
-        }
-        if (view.outputSummary?.trim()) {
-            approaches.push(view.outputSummary.trim().slice(0, 200));
-        }
-        for (const discovery of arrayStrings(view.evaluation?.discovered_constraints)) {
-            addDiscovery(discovery);
-        }
     }
-    // The current in-flight transaction is not committed history: it can
-    // contribute its machine net-diff and its trigger report, but never a
-    // discovery that would become an active constraint.
+    // The current in-flight transaction contributes only its machine net-diff;
+    // its Agent reports are not history.
     addBoundaryDiff(targetFingerprints, firstObservedGit(input.currentAfterEvidence), observedSkippedFiles);
-    if (input.triggerEvaluation) {
-        const summary = input.triggerEvaluation.output_summary?.trim() ?? "";
-        if (summary && input.triggerRound !== undefined) {
-            const approach = summary.slice(0, 200);
-            if (!approaches.includes(approach))
-                approaches.push(approach);
-        }
-    }
     const target = {
         checkpoint_id: input.targetRef.checkpointId,
         content_hash: input.targetRef.contentHash,
@@ -174,20 +138,12 @@ export function deriveRecoveryDirective(input) {
         transaction_id: input.targetRef.transactionId,
         redo_round: input.targetRef.redoRound,
     };
-    const observed = [...observedSkippedFiles].sort();
-    const reported = [...reportedSkippedFiles].sort();
-    const skipped = [...new Set([...observed, ...reported])].sort();
     return {
         reason: input.reason.slice(0, 500),
         target,
-        skipped_files: skipped,
-        observed_skipped_files: observed,
-        reported_skipped_files: reported,
+        skipped_files: [...observedSkippedFiles].sort(),
         abandoned_rounds: input.abandonedRounds.map((view) => view.round),
-        skipped_discoveries: skippedDiscoveries,
-        failed_rounds: machineFailedRounds,
-        approaches,
-        wrong_assumptions: [],
+        ...(input.memoryPatch ? { memory_patch: input.memoryPatch } : {}),
         transaction_id: input.transactionId,
     };
 }

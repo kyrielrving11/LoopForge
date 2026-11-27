@@ -128,7 +128,7 @@ export interface CanonicalLoopState {
 export declare function stableStringify(value: unknown): string;
 export declare function hashCanonicalState(state: CanonicalLoopState): string;
 /** v3.9.7: the ONE constraint provenance label shared by the state file and
- *  the prompt. A discovered/preserved constraint is an Agent report, never a
+ *  the prompt. A discovered constraint is an Agent report, never a
  *  machine-verified fact. */
 export declare function constraintProvenanceLabel(meta: ConstraintMeta | undefined): string;
 /** Options that vary per render: the retry attempt (single version of the

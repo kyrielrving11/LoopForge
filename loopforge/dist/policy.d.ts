@@ -15,11 +15,6 @@ export interface EnginePolicy {
     /** v3.9.6: allow the Agent to submit a top-level recovery request. Default:
      *  true. */
     agent_recovery_enabled: boolean;
-    /** v3.9.7: when true, discoveries from committed skipped rounds are
-     *  preserved through the committed rollback directive and merged into the
-     *  redo's active constraints. Discoveries from the rejected trigger attempt
-     *  are never included. Default: true. */
-    recovery_preserve_discoveries: boolean;
 }
 /** Levels control state density only; reasoning strategy belongs to the Agent. */
 export interface PromptPolicy {

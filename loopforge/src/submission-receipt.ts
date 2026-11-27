@@ -105,9 +105,7 @@ function baseReportHandling(
     return { handling: "not_applied" };
   }
   if (input.disposition === "recovery") {
-    return path === "wrong_assumptions"
-      ? { handling: "saved", detail: "kept in the recovery brief" }
-      : { handling: "not_applied" };
+    return { handling: "not_applied" };
   }
   const guide = fieldGuide(path);
   if (guide?.reportOnly) {
@@ -241,11 +239,7 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
         redo_round: pr.recovery?.target.redo_round ??
           Math.max(1, input.snapshot.round),
         target_checkpoint_id: pr.recovery?.target.checkpoint_id ?? "",
-        preserved_discoveries: [...(pr.recovery?.skipped_discoveries ?? [])],
-        wrong_assumptions: [...(pr.recovery?.wrong_assumptions ?? [])],
-        observed_skipped_files: [...(pr.recovery?.observed_skipped_files ??
-          pr.recovery?.skipped_files ?? [])],
-        reported_skipped_files: [...(pr.recovery?.reported_skipped_files ?? [])],
+        skipped_files: [...(pr.recovery?.skipped_files ?? [])],
         abandoned_rounds: [...(pr.recovery?.abandoned_rounds ?? [])],
         ...(pr.recovery?.reason ? { reason: pr.recovery.reason } : {}),
       }

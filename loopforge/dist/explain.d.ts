@@ -157,16 +157,17 @@ export interface ExplainRollback {
     redoRound: number;
     targetCheckpointId: string;
     reason: string;
-    observedSkippedFiles: string[];
-    reportedSkippedFiles: string[];
-    /** Union of observed + reported. */
+    /** Machine-observed files that differ from the restored checkpoint. */
     skippedFiles: string[];
     abandonedRounds: number[];
-    failedRounds: number[];
-    approaches: string[];
-    wrongAssumptions: string[];
-    /** v4.0.3: Agent reports preserved by the rollback. */
-    preservedDiscoveries: string[];
+    /** Loop Memory operations committed with this directive. */
+    memoryPatch: {
+        upserted: Array<{
+            id: string;
+            text: string;
+        }>;
+        removed: string[];
+    } | null;
 }
 export interface ExplainResult {
     loopId: string;

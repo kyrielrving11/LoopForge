@@ -55,14 +55,6 @@ function referenceFactsFor(history, session) {
         // This is the same text set the prompt carried; provenance is re-derived
         // from the committed window, never from a second ledger.
         const rawActive = session.roundSnapshot?.compiled?.constraintsActive ?? null;
-        const pending = history.pendingDirective?.recovery?.target.redo_round ===
-            session.currentRound
-            ? history.pendingDirective
-            : null;
-        const preservedDiscoveries = pending?.recovery &&
-            getPolicy().engine.recovery_preserve_discoveries
-            ? pending.recovery.skipped_discoveries
-            : [];
         const roundOnePlan = session.currentRound === 1
             ? objective?.hard_constraints ?? []
             : [];
@@ -75,8 +67,6 @@ function referenceFactsFor(history, session) {
                     objective,
                     windowRounds,
                     roundOnePlan,
-                    preservedDiscoveries,
-                    preservedRound: pending?.round,
                 }),
             }));
         const previouslyRetired = uniqueNormalized(windowRounds.flatMap((round) => round.compiledRetirements ?? round.retractedConstraints ?? []));

@@ -150,18 +150,21 @@ describe("v3.8 — explain view", () => {
     assert.equal(round.blocker, "needs credentials");
   });
 
-  it("v4.0.2: rollbacks carry abandoned-path facts", () => {
-    const directive = committedBacktrackRound(2, "explain-loop", 1);
+  it("rollbacks carry machine skipped files, abandoned rounds and the memory patch", () => {
+    const directive = committedBacktrackRound(2, "explain-loop", 1, {
+      memoryPatch: { upsert: [{ id: "lesson", text: "the old parser was not reusable" }] },
+    });
     const transaction = (directive.loop_lineage as Record<string, unknown>)
       .round_transaction as Record<string, unknown>;
     const recovery = (transaction.snapshot as Record<string, unknown>)
       .recovery as Record<string, unknown>;
-    recovery.approaches = ["tried the parser rewrite"];
-    recovery.wrong_assumptions = ["the old parser was reusable"];
+    recovery.skipped_files = ["src/parser.ts"];
     const result = buildExplain("explain-loop", historyOf([directive]));
-    assert.deepEqual(result.rollbacks[0]?.failedRounds, [2]);
-    assert.deepEqual(result.rollbacks[0]?.approaches, ["tried the parser rewrite"]);
-    assert.deepEqual(result.rollbacks[0]?.wrongAssumptions, ["the old parser was reusable"]);
+    assert.deepEqual(result.rollbacks[0]?.skippedFiles, ["src/parser.ts"]);
+    assert.deepEqual(result.rollbacks[0]?.abandonedRounds, [2]);
+    assert.deepEqual(result.rollbacks[0]?.memoryPatch?.upserted, [
+      { id: "lesson", text: "the old parser was not reusable" },
+    ]);
   });
 
   it("renders a human-readable timeline without inventing facts", () => {

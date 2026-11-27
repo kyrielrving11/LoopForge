@@ -285,6 +285,11 @@ export interface WorkspaceCheckpointManifest {
 export interface RecoveryRequest {
   target_checkpoint_id: string;
   reason: string;
+  /** v4.1.1 (D3/D10): an upsert-only Loop Memory patch committed atomically
+   *  with the directive and visible only on the child branch. `remove` is
+   *  rejected as `recovery_invalid`: the Agent sees the entries already
+   *  rendered in the redo prompt and can remove them in the redo round. */
+  memory_patch?: LoopMemoryPatch;
 }
 
 /** v4.1.1: an Operator-declared machine check for one success criterion.
@@ -359,21 +364,14 @@ export interface RecoveryDirective {
   /** The Agent's reason, recorded verbatim and never judged. */
   reason: string;
   target: RecoveryTarget;
+  /** Machine-observed files that differ from the restored checkpoint. */
   skipped_files: string[];
-  /** v4.0.3: machine-observed vs Agent-reported abandoned files. */
-  observed_skipped_files?: string[];
-  reported_skipped_files?: string[];
-  /** v4.0.3: every committed round abandoned by the directive. */
-  abandoned_rounds?: number[];
+  /** Every committed round abandoned by the directive. */
+  abandoned_rounds: number[];
   /** v4.1.1: the Agent's upsert-only Loop Memory patch, applied atomically
    *  with the directive and visible only on the child branch (position
    *  `(redo_round, 0)`). */
   memory_patch?: LoopMemoryPatch;
-  skipped_discoveries: string[];
-  failed_rounds: number[];
-  /** Committed Agent reports from abandoned rounds. */
-  approaches: string[];
-  wrong_assumptions: string[];
   /** The directive transaction; also the child branch identity. */
   transaction_id: string;
 }
@@ -551,11 +549,8 @@ export interface SubmissionReceipt {
     rollback: {
       redo_round: number;
       target_checkpoint_id: string;
-      preserved_discoveries: string[];
-      wrong_assumptions: string[];
-      /** v4.0.3: machine-observed vs Agent-reported abandoned files. */
-      observed_skipped_files: string[];
-      reported_skipped_files: string[];
+      /** Machine-observed files that differ from the restored checkpoint. */
+      skipped_files: string[];
       abandoned_rounds: number[];
       reason?: string;
     } | null;
@@ -740,9 +735,9 @@ export interface ConstraintMeta {
   /** Normalized constraint text (the key). */
   text: string;
   /** Origin — criteria texts carry the cr-XXXXXXXX namespace (v3.3.1).
-   *  `discovered`/`preserved` are Agent declarations, never machine facts;
+   *  `discovered` is an Agent declaration, never a machine fact;
    *  `unrecorded` means committed facts cannot establish an origin. */
-  source: "hard" | "plan" | "criteria" | "discovered" | "preserved" | "unrecorded";
+  source: "hard" | "plan" | "criteria" | "discovered" | "unrecorded";
   /** First committed round of the current active provenance, when derivable.
    *  Absent (never 0) when the origin round cannot be established from
    *  committed facts. */

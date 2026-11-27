@@ -107,15 +107,11 @@ export interface AuditResult {
         redoRound: number;
         targetCheckpointId: string;
         reason: string;
-        observedSkippedFiles: string[];
-        reportedSkippedFiles: string[];
+        /** Machine-observed files that differ from the restored checkpoint. */
         skippedFiles: string[];
         abandonedRounds: number[];
-        failedRounds: number[];
-        /** v4.0.3: Agent reports preserved by the rollback. */
-        preservedDiscoveries: string[];
-        approaches: string[];
-        wrongAssumptions: string[];
+        /** Loop Memory ids carried by the directive. */
+        memoryUpsertedIds: string[];
     }>;
     gates: AuditGate[];
     unresolvedUserGates: string[];

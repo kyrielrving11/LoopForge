@@ -251,8 +251,6 @@ function evolveConstraints(
   previous: PreviousRoundFacts,
   windowRounds: ReadonlyArray<CommittedRoundView>,
   roundOnePlan: ReadonlyArray<string>,
-  preservedDiscoveries: ReadonlyArray<string>,
-  preservedRound: number | undefined,
 ): {
   active: string[];
   retired: string[];
@@ -270,8 +268,6 @@ function evolveConstraints(
       objective,
       windowRounds,
       roundOnePlan,
-      preservedDiscoveries,
-      preservedRound,
     }),
   }));
   const previouslyRetired = unique(
@@ -294,7 +290,6 @@ function evolveConstraints(
     ...roundOnePlan,
     ...objective.hard_constraints,
     ...objective.success_criteria,
-    ...preservedDiscoveries,
   ]).filter((text) => !effectiveKeys.has(normalizeText(text)));
 
   // Only the previous round's NEW discoveries are added after retraction:
@@ -311,8 +306,6 @@ function evolveConstraints(
       objective,
       windowRounds,
       roundOnePlan,
-      preservedDiscoveries,
-      preservedRound,
     }));
   }
   return { active, retired: retraction.effective, provenance, discoveryDropped };
@@ -550,39 +543,18 @@ function committedRecoveryBrief(
     : pendingRecoveryRecord(contextEntries(context), round);
   const record = view?.recovery;
   if (!record) return undefined;
-  const lines = recoveryBriefLines({
+  return recoveryBriefLines({
     redoRound: record.target.redo_round,
     checkpointId: record.target.checkpoint_id,
     restoreVerified,
     reason: record.reason,
-    failedRounds: record.failed_rounds,
-    approaches: record.approaches,
-    wrongAssumptions: record.wrong_assumptions,
-    preservedDiscoveries: record.skipped_discoveries,
+    abandonedRounds: record.abandoned_rounds,
+    skippedFilesCount: record.skipped_files.length,
+    memoryUpsertedIds: (record.memory_patch?.upsert ?? []).map((entry) => entry.id),
     // The redo round's stable identity is a fact the old prepended prose
     // carried; keep it inside the artifact now.
     recoveryRoundId: `loop:${loopId}:round:${record.target.redo_round}`,
   });
-  const observedFiles = [...(record.observed_skipped_files ??
-    record.skipped_files ?? [])].sort();
-  const reportedFiles = [...(record.reported_skipped_files ?? [])].sort();
-  if (observedFiles.length > 0) {
-    const shown = observedFiles.slice(0, 15);
-    lines.push("- **Observed changes since the checkpoint (machine)**:");
-    for (const file of shown) lines.push(`  - \`${file}\``);
-    if (observedFiles.length > shown.length) {
-      lines.push(`  - … and ${observedFiles.length - shown.length} more files`);
-    }
-  }
-  if (reportedFiles.length > 0) {
-    const shown = reportedFiles.slice(0, 15);
-    lines.push("- **Agent-reported changed files (report)**:");
-    for (const file of shown) lines.push(`  - \`${file}\``);
-    if (reportedFiles.length > shown.length) {
-      lines.push(`  - … and ${reportedFiles.length - shown.length} more files`);
-    }
-  }
-  return lines;
 }
 
 /** v4.1.1 (D5): the round the current invocation began at. A fresh boundary
@@ -676,11 +648,6 @@ export function compileLoop(
   const level = levelForContext(boundary.mode);
   const invocationStartRound = deriveInvocationStartRound(
     request, boundary, windowRounds);
-  const preservedDiscoveries = pendingDirective?.recovery &&
-    getPolicy().engine.recovery_preserve_discoveries
-    ? pendingDirective.recovery.skipped_discoveries
-    : [];
-  const preservedRound = pendingDirective?.round;
   // Plan constraints are a round-1 operator/plan input, or a library
   // bootstrap when no committed round exists. Once a committed view exists,
   // the committed active set carries them and a late request is not a fact.
@@ -693,8 +660,6 @@ export function compileLoop(
     previous,
     windowRounds,
     planInput,
-    preservedDiscoveries,
-    preservedRound,
   );
   const constraintLifecycle = manageConstraintLifecycle(
     constraints.active,

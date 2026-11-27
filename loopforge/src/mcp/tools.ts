@@ -214,6 +214,16 @@ const TOOL_BASE_SCHEMAS = [
               maxLength: 500,
               description: "The Agent's reason for abandoning the branch. Recorded verbatim; never judged.",
             },
+            memory_patch: {
+              type: "object" as const,
+              // Open at the transport: `remove` must reach the runtime so it
+              // can answer recovery_invalid (a recovery patch is upsert-only).
+              additionalProperties: true,
+              description:
+                "Optional upsert-only Loop Memory patch committed atomically with " +
+                "the directive; visible only on the child branch. `remove` is " +
+                "rejected as recovery_invalid — remove entries in the redo round.",
+            },
           },
           required: ["target_checkpoint_id", "reason"],
           additionalProperties: false,
@@ -820,7 +830,11 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
 function closeObjectSchemas(schema: JsonSchema): JsonSchema {
   const result: JsonSchema = { ...schema };
   if (result.type === "object") {
-    result.additionalProperties = false;
+    // An explicitly open object stays open (the recovery memory_patch must
+    // reach the runtime so `remove` can be answered with recovery_invalid).
+    if (result.additionalProperties !== true) {
+      result.additionalProperties = false;
+    }
     if (isRecord(result.properties)) {
       result.properties = Object.fromEntries(
         Object.entries(result.properties).map(([key, value]) => [

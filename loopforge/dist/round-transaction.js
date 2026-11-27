@@ -63,9 +63,7 @@ export function deriveTransactionId(input) {
                 input.recovery.reason,
                 input.recovery.target.transaction_id,
                 (input.recovery.abandonedRounds ?? []).join(","),
-                (input.recovery.failedRounds ?? []).join(","),
-                [...(input.recovery.observedSkippedFiles ?? [])].sort().join(","),
-                [...(input.recovery.reportedSkippedFiles ?? [])].sort().join(","),
+                JSON.stringify(input.recovery.memoryPatch ?? null),
             ].join("\n")
             : "",
     ].join("\n");
@@ -592,23 +590,10 @@ function isRecoveryDirective(value) {
     }
     if (!isRecoveryTarget(value.target))
         return false;
-    if (!stringArray(value.skipped_files) ||
-        !stringArray(value.skipped_discoveries) ||
-        !stringArray(value.approaches) ||
-        !stringArray(value.wrong_assumptions))
+    if (!stringArray(value.skipped_files))
         return false;
-    if (!Array.isArray(value.failed_rounds) ||
-        !value.failed_rounds.every((item) => Number.isInteger(item)))
-        return false;
-    if (value.observed_skipped_files !== undefined &&
-        !stringArray(value.observed_skipped_files))
-        return false;
-    if (value.reported_skipped_files !== undefined &&
-        !stringArray(value.reported_skipped_files))
-        return false;
-    if (value.abandoned_rounds !== undefined &&
-        (!Array.isArray(value.abandoned_rounds) ||
-            !value.abandoned_rounds.every((item) => Number.isInteger(item)))) {
+    if (!Array.isArray(value.abandoned_rounds) ||
+        !value.abandoned_rounds.every((item) => Number.isInteger(item))) {
         return false;
     }
     if (value.memory_patch !== undefined &&
@@ -1059,33 +1044,6 @@ export class RoundTransactionCoordinator {
                 snapshot: { ...evaluated, phase: terminalPhase, updatedAt: Date.now() },
                 result,
                 replayed: false,
-            });
-        }
-        if (result.action === "recovery" && result.recovery) {
-            const recovery = {
-                ...result.recovery,
-                transaction_id: deriveTransactionId({
-                    kind: "rollback",
-                    branchId: snapshot.branchId,
-                    roundId: snapshot.roundId,
-                    attempt: 1,
-                    promptHash: snapshot.promptArtifact?.promptHash,
-                    recovery: {
-                        target: result.recovery.target,
-                        reason: result.recovery.reason,
-                        abandonedRounds: result.recovery.abandoned_rounds,
-                        failedRounds: result.recovery.failed_rounds,
-                        observedSkippedFiles: result.recovery.observed_skipped_files,
-                        reportedSkippedFiles: result.recovery.reported_skipped_files,
-                    },
-                }),
-            };
-            return this.commitRecovery({
-                snapshot,
-                loopId: snapshot.loopId,
-                recovery,
-                actualEvidence: input.actualEvidence,
-                lease: input.lease,
             });
         }
         const committedSnapshot = {

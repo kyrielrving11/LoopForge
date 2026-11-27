@@ -241,11 +241,11 @@ describe("v3.9.1 — submission receipt", () => {
           transaction_id: "tx-target",
           redo_round: 2,
         },
-        skipped_files: [],
-        skipped_discoveries: ["a preserved finding"],
-        failed_rounds: [2],
-        approaches: [],
-        wrong_assumptions: ["the API was synchronous"],
+        skipped_files: ["src/abandoned.ts"],
+        abandoned_rounds: [2],
+        memory_patch: {
+          upsert: [{ id: "lesson", text: "the API was synchronous" }],
+        },
         transaction_id: "tx-rollback",
       },
     });
@@ -271,8 +271,8 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(report(receipt, "discovered_constraints")?.handling, "not_applied");
     assert.equal(receipt.effects.rollback?.redo_round, 2);
     assert.equal(receipt.effects.rollback?.target_checkpoint_id, "ck-aaaaaaaaaaaaaaaaaaaaaaaa");
-    assert.deepEqual(receipt.effects.rollback?.preserved_discoveries,
-      ["a preserved finding"]);
+    assert.deepEqual(receipt.effects.rollback?.skipped_files, ["src/abandoned.ts"]);
+    assert.deepEqual(receipt.effects.rollback?.abandoned_rounds, [2]);
     assert.ok(receipt.prompt, "the restored prompt's effects are carried");
   });
 
@@ -382,10 +382,7 @@ describe("v3.9.1 — submission receipt", () => {
         redo_round: 2,
       },
       skipped_files: [],
-      skipped_discoveries: [],
-      failed_rounds: [2],
-      approaches: [],
-      wrong_assumptions: [],
+      abandoned_rounds: [2],
       transaction_id: "tx-child",
     };
     const verified = deriveSubmissionReceipt(input({

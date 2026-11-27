@@ -56,16 +56,15 @@ export function recoveryBriefLines(input: {
   restoreVerified?: boolean;
   /** The Agent's reason, recorded verbatim (report only). */
   reason?: string;
-  failedRounds: string[] | number[];
-  approaches: string[];
-  wrongAssumptions: string[];
-  preservedDiscoveries?: string[];
+  /** Rounds abandoned by the directive. */
+  abandonedRounds: number[];
+  /** Machine-observed files differing from the restored checkpoint. Only the
+   *  COUNT renders here; the state file's recovery reference carries the list. */
+  skippedFilesCount?: number;
+  /** Loop Memory entries the directive carried (ids only). */
+  memoryUpsertedIds?: string[];
   recoveryRoundId?: string;
-  maxApproaches?: number;
-  maxAssumptions?: number;
 }): string[] {
-  const maxApproaches = input.maxApproaches ?? 6;
-  const maxAssumptions = input.maxAssumptions ?? 5;
   const lines = [
     "- **Trigger**: agent_recovery",
     "- **Initiated by**: Agent",
@@ -90,30 +89,20 @@ export function recoveryBriefLines(input: {
   if (input.recoveryRoundId) {
     lines.push(`- **Recovery Round ID**: \`${input.recoveryRoundId}\``);
   }
-  if (input.failedRounds.length > 0) {
-    lines.push(`- **Abandoned rounds**: ${input.failedRounds.join(", ")}`);
+  if (input.abandonedRounds.length > 0) {
+    lines.push(`- **Abandoned rounds**: ${input.abandonedRounds.join(", ")}`);
   }
-  const approachLabel = "Abandoned approach";
-  const shown = input.approaches.slice(0, maxApproaches);
-  for (const approach of shown) {
-    lines.push(`  - ${approachLabel}: ${approach}`);
-  }
-  if (input.approaches.length > shown.length) {
+  if ((input.skippedFilesCount ?? 0) > 0) {
     lines.push(
-      `  - … and ${input.approaches.length - shown.length} more ${approachLabel.toLowerCase()}s`,
+      `- **Machine-observed skipped files**: ${input.skippedFilesCount} ` +
+      "(paths in the state file §Recovery)",
     );
   }
-  if (input.wrongAssumptions.length > 0) {
-    lines.push("- **Falsified assumptions (Agent reports)**:");
-    for (const assumption of input.wrongAssumptions.slice(0, maxAssumptions)) {
-      lines.push(`  - ${assumption}`);
-    }
-  }
-  if (input.preservedDiscoveries && input.preservedDiscoveries.length > 0) {
-    lines.push("- **Preserved discoveries (Agent reports)**:");
-    for (const discovery of input.preservedDiscoveries) {
-      lines.push(`  - ${discovery}`);
-    }
+  if (input.memoryUpsertedIds && input.memoryUpsertedIds.length > 0) {
+    lines.push(
+      "- **Loop Memory carried by this recovery**: " +
+      input.memoryUpsertedIds.map((id) => `\`${id}\``).join(", "),
+    );
   }
   return lines;
 }

@@ -577,10 +577,7 @@ export function committedBacktrackRound(
       redo_round: redoRound,
     },
     skipped_files: [],
-    skipped_discoveries: [],
-    failed_rounds: [round],
-    approaches: [],
-    wrong_assumptions: [],
+    abandoned_rounds: [round],
     ...(opts.memoryPatch ? { memory_patch: opts.memoryPatch } : {}),
     transaction_id: transactionId,
   };

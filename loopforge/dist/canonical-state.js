@@ -193,7 +193,7 @@ function addListWithIdentities(lines, title, values, metadata) {
     lines.push("");
 }
 /** v3.9.7: the ONE constraint provenance label shared by the state file and
- *  the prompt. A discovered/preserved constraint is an Agent report, never a
+ *  the prompt. A discovered constraint is an Agent report, never a
  *  machine-verified fact. */
 export function constraintProvenanceLabel(meta) {
     if (!meta)
@@ -204,8 +204,6 @@ export function constraintProvenanceLabel(meta) {
     switch (meta.source) {
         case "discovered":
             return ` (Agent-declared${round}; report, not machine-verified)`;
-        case "preserved":
-            return ` (Agent discovery preserved by rollback${round}; report)`;
         case "plan":
             return ` (plan/carried${round})`;
         case "unrecorded":

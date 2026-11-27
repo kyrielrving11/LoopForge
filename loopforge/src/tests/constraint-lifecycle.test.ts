@@ -40,7 +40,6 @@ function provenance(text: string, rounds: CommittedRoundView[]) {
     objective: objective(),
     windowRounds: rounds,
     roundOnePlan: [],
-    preservedDiscoveries: [],
   });
 }
 

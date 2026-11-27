@@ -1,63 +1,69 @@
-/** Derive the ONE context boundary of a prompt delivery.
+/** v4.1.1 — derive the ONE context boundary of a prompt delivery.
  *
- *  The boundary is a fact about how the host should start the Agent
- *  invocation, not an instruction the Agent submits. The compiler derives it
- *  once from compile inputs and committed facts and writes it into the
- *  PromptArtifact; every prompt-bearing MCP response projects it from that
- *  artifact instead of re-deriving it.
+ *  The Agent owns the semantic decision to start a new conversation
+ *  (`context_request`); LoopForge owns the deterministic boundaries and the
+ *  derivation. The boundary decides prompt density:
  *
- *  Strategy (see `round-guidance.ts` for the prose):
- *  - `fresh_invocation` = clean model conversation, not a host-runtime
- *    restart. It may be the SAME logical round (rejection escalation or a
- *    recovered retry) or the next logical round. It never resets the
- *    workspace; a live host may keep its MCP connection, tool processes and
- *    installed skill files warm.
- *  - `same_round_retry` = in-context repair while the rejection streak is
- *    below the escalation threshold.
- *  - A repeated same-check rejection explicitly escalates to a clean context;
- *    prompt density does not select the invocation boundary.
+ *  - `fresh_invocation` → L2
+ *  - `same_invocation` → L1
+ *  - `same_round_retry` → L0
+ *
+ *  Density never decides the boundary. LoopForge never reads token counts,
+ *  compression events, provider summaries or cache state.
  *
  *  This module is pure: no I/O, no policy, no randomness.
  */
 import type { PromptContextMode, PromptContextReason } from "./protocol.js";
+import type { PromptLevel } from "./prompt-policy.js";
+/** The one repeated-same-check rejection count that escalates to a clean
+ *  invocation. Shared by the boundary, the compiler and the MCP lifecycle. */
+export declare const REJECTION_ESCALATION_THRESHOLD = 2;
+/** The round>1-without-a-committed-predecessor case cannot be resolved from
+ *  committed facts. Callers fail closed instead of inventing a boundary. */
+export declare class ContextBoundaryUnresolvedError extends Error {
+    readonly code: "context_boundary_unresolved";
+    constructor(round: number, detail?: string);
+}
 export interface ContextBoundaryInput {
     /** The logical round being compiled. */
     round: number;
     /** One-based attempt within the same logical round. */
     attempt: number;
-    /** Existing same-check rejection streak used by prompt and context policy. */
+    /** Existing same-check rejection streak. */
     consecutiveRejections: number;
     /** A committed rollback directive controls this round's redo. */
     recoveryBoundary: boolean;
-    /** A committed evaluation round exists before this one. */
+    /** A committed evaluation round exists on the branch before this one. */
     hasPreviousCommittedRound: boolean;
-    /** v4.0.5: the host declared the original in-context retry invocation lost.
-     *  Required — every caller states the fact explicitly, so no silent default
-     *  can turn a cold handoff back into an in-context retry. */
+    /** The last committed evaluation asked for a fresh invocation. */
+    previousCommittedContextRequest: boolean;
+    /** The host declared the original in-context invocation lost. Required —
+     *  every caller states the fact explicitly, so no silent default can turn a
+     *  cold handoff back into an in-context retry. */
     invocationRecovery: boolean;
 }
 export interface PromptContextBoundary {
     mode: PromptContextMode;
     reason: PromptContextReason;
 }
+export declare function levelForContext(mode: PromptContextMode): PromptLevel;
 /** Fixed priority:
- *  1. attempt > 1, rejection streak >= 2 → fresh_invocation / rejection_escalation
- *  2. attempt > 1, invocation recovery    → fresh_invocation / invocation_recovery
- *  3. attempt > 1, rejection streak < 2  → same_round_retry / enforcement_retry
- *  4. recovery boundary      → fresh_invocation / recovery_redo
- *  5. round 1, no prior      → fresh_invocation / first_round
- *  6. otherwise              → fresh_invocation / next_round
+ *  1. attempt > 1, rejection streak >= threshold → fresh / rejection_escalation
+ *  2. attempt > 1                              → same_round_retry / enforcement_retry
+ *  3. recovery boundary                        → fresh / recovery_redo
+ *  4. round 1, no prior committed round        → fresh / first_round
+ *  5. round > 1, no prior committed round      → fail closed
+ *  6. previous committed evaluation requested  → fresh / agent_requested
+ *     a fresh invocation
+ *  7. otherwise                                → same_invocation / agent_continuation
  *
- *  A retried recovery redo keeps its Recovery Brief. At the rejection
- *  escalation threshold, `rejection_escalation` identifies why the host must
- *  start a clean context; the rollback directive remains a separate fact.
- *  `invocation_recovery` outranks the ordinary retry boundary but never the
- *  escalation threshold: an escalated retry is already clean context and is
- *  not rewritten as an invocation recovery.
- */
+ *  Overlay: when the host declared the invocation lost and the base boundary
+ *  is not already fresh, it becomes fresh / invocation_recovery. A fresh base
+ *  (first round, Agent-requested, recovery redo, rejection escalation) is
+ *  never rewritten. */
 export declare function derivePromptContextBoundary(input: ContextBoundaryInput): PromptContextBoundary;
 export interface PromptContextPairInput {
-    level: "l0" | "l1" | "l2";
+    level: PromptLevel;
     mode: PromptContextMode;
     reason: PromptContextReason;
     attempt: number;
@@ -67,15 +73,15 @@ export interface PromptContextPairInput {
  *  round) tuple. Shared by the prompt assembler and the transaction decoder so
  *  an illegal pair can neither be produced nor read back.
  *
- *  Rules (codifying I11/I12):
- *  - same_round_retry is legal at any prompt level, only for attempt > 1 and
- *    reason enforcement_retry.
- *  - rejection_escalation is a clean context and requires attempt > 1.
- *  - enforcement_retry is only an in-context boundary; escalated retries use
- *    rejection_escalation with fresh_invocation.
- *  - invocation_recovery is a clean context for the SAME retried attempt, so
- *    it requires fresh_invocation and attempt > 1.
- *  - fresh_invocation + first_round requires round 1.
+ *  Legal tuples:
+ *  - fresh_invocation / L2 + first_round        (round 1, attempt 1)
+ *  - fresh_invocation / L2 + agent_requested    (attempt 1, round > 1)
+ *  - fresh_invocation / L2 + recovery_redo      (attempt 1)
+ *  - fresh_invocation / L2 + rejection_escalation (attempt > 1)
+ *  - fresh_invocation / L2 + invocation_recovery  (attempt > 1, or attempt 1
+ *    and round > 1)
+ *  - same_invocation / L1 + agent_continuation  (attempt 1, round > 1)
+ *  - same_round_retry / L0 + enforcement_retry  (attempt > 1)
  *
  *  Returns a stable diagnostic, or null when the tuple is legal. Callers fail
  *  closed; nothing is silently corrected. */

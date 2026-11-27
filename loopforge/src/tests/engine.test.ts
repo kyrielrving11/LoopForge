@@ -108,16 +108,30 @@ describe("Engine — Loop Compile mode", () => {
   });
 
   it("handles round 2 with existing vault context", () => {
-    const engine = createEngine();
+    const store = new MemoryLoopStore();
+    store.appendEntry(committedFeedbackRound(1, { loopId: "test-r2" }));
+    const engine = new LoopForgeEngine(store);
     const req = makeRequest({
       loop_id: "test-r2",
       round: 2,
 
       task: "Check approve race condition",
     });
-    // Compiles at L2 when no prior lineage found
     const result = engine.invokeLoopCompile(req);
     assert.equal(result.status, AgentStatus.OK);
+    // v4.1.1: a normal next round continues the invocation.
+    assert.equal(result.prompt_artifact?.contextMode, "same_invocation");
+  });
+
+  it("fails closed on round 2 without a committed predecessor", () => {
+    const engine = createEngine();
+    const result = engine.invokeLoopCompile(makeRequest({
+      loop_id: "test-r2-missing",
+      round: 2,
+      task: "Check approve race condition",
+    }));
+    assert.equal(result.status, AgentStatus.ERROR);
+    assert.match(result.error, /context_boundary_unresolved/);
   });
 
   it("includes a committed recovery brief when a redo targets round 1", () => {
@@ -167,11 +181,15 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
   });
 
   it("verification_flags are rendered as Verification Gate section in prompt", () => {
-    const engine = createEngine();
+    const store = new MemoryLoopStore();
+    store.appendEntry(committedFeedbackRound(1, { loopId: "vg-test" }));
+    const engine = new LoopForgeEngine(store);
     const req = makeRequest({
       loop_id: "vg-test",
       round: 2,
-
+      attempt: 2,
+      invocation_start_round: 2,
+      rejection_notice: "fix the finding",
       task: "Audit ERC20",
     });
     const result = engine.invokeLoopCompile({
@@ -214,7 +232,6 @@ describe("Engine — identity & round-view consistency (v3.3.1)", () => {
       loop_id: "identity-loop",
       round: 1,
       task: "Deliver the data pipeline",
-      force_level: "l2",
       loop_objective: {
         objective: "Deliver the data pipeline",
         success_criteria: ["Ship the ETL module"],

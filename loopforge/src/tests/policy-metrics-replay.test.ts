@@ -84,7 +84,15 @@ function committedFeedback(
             ? {
                 schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
                 roundId: `loop:metrics-loop:round:${round}`, round,
-                attempt: 1, level, contextMode: "fresh_invocation", contextReason: "next_round",
+                attempt: level === "l0" ? 2 : 1,
+                invocationStartRound: round,
+                level,
+                contextMode: level === "l2"
+                  ? "fresh_invocation"
+                  : level === "l1" ? "same_invocation" : "same_round_retry",
+                contextReason: level === "l2"
+                  ? (round === 1 ? "first_round" : "agent_requested")
+                  : level === "l1" ? "agent_continuation" : "enforcement_retry",
                 renderedPrompt: "", promptHash: "h", stateHash: "s",
                 sections: [], droppedSections: [], protectedOverflow: false,
                 budget: 0, renderedChars: 0,
@@ -123,7 +131,7 @@ describe("derivePolicyMetrics", () => {
         agentSuccessClaim: true, agentOutcome: "success",
         gateContradicted: false,
         verificationFlags: [],
-      }, "l1", [
+      }, "l2", [
         "outcome", "output_summary", "constraint_violations", "should_continue",
         "discovered_constraints", "execution_report.files_changed",
         "worker_results",
@@ -167,7 +175,7 @@ describe("derivePolicyMetrics", () => {
         agentSuccessClaim: true, agentOutcome: "success",
         gateContradicted: false,
         verificationFlags: [],
-      }, "l1", [
+      }, "l2", [
         "outcome", "output_summary", "constraint_violations", "should_continue",
         "subtask_boundary",
       ], {
@@ -226,13 +234,13 @@ describe("mergePolicyMetrics", () => {
 
   it("excludes rolled-back rounds from committed statistics", () => {
     const entries = [
-      committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }, "l1"),
+      committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }, "l2"),
       committedBacktrackRound(2, "metrics-loop", 1, { task: "Metrics task" }),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.committedRounds, 1);
     assert.equal(metrics.agentClaimedSuccessRounds, 1);
-    assert.equal(metrics.levels.l1, 1);
+    assert.equal(metrics.levels.l2, 1);
   });
 
   it("does not promote live-only decisions into committed metrics", () => {
@@ -354,7 +362,7 @@ describe("v3.9.2 — files reconciliation metrics", () => {
     const entries = [
       committedFeedback(
         1, { ...result, evidencePosture: observedPosture(1, 1, "match") },
-        "l1", fields, evaluation(["a.ts"]), [],
+        "l2", fields, evaluation(["a.ts"]), [],
         [git("before", [], {})],
         [git("after", ["a.ts"], { "a.ts": "m:1" })],
       ),

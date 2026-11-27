@@ -41,6 +41,7 @@ import { deriveFindingId } from "../token-utils.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { isRecord, normalizeText } from "../token-utils.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
+import { REJECTION_ESCALATION_THRESHOLD } from "../context-boundary.js";
 import { CompileFailureError, GovernanceWriteError, LegacyHistoryError } from "../errors.js";
 import { renderResultFacts } from "../result-facts.js";
 import { OperationInterruptedError, } from "../operation.js";
@@ -207,9 +208,7 @@ roundOverride) {
                 loop_id: session.loopId,
             })
             : null,
-        plan_source: null,
         constraints_from_plan: [],
-        force_level: "auto",
         max_rounds: session.maxRounds,
         verification_flags: retry ? [...retry.verificationFlags] : [],
         attempt: heldAttempt,
@@ -833,6 +832,10 @@ export class RoundLifecycle {
         // carries into the next round's compile. It is never inherited from an
         // older artifact here.
         const request = buildLoopRequest(session, inputs, nextRound);
+        // v4.1.1: this resume reconciled a committed round whose prompt was never
+        // delivered. There is no live invocation to continue, so the next round is
+        // compiled as invocation recovery (a fresh boundary is never rewritten).
+        request.invocation_recovery = true;
         let prepared;
         try {
             prepared = await this.driver(session.engine, session.loopId).prepare(request, session.loopId, nextRound, {
@@ -1083,11 +1086,16 @@ export class RoundLifecycle {
             warnings: prepared.warnings ?? [],
         }, undefined, this.resumeWarnings(session, prepared.warnings), false, opts.operation, opts.context);
     }
-    /** v4.0.5: recompile the SAME retry attempt when the host declared the
-     *  original invocation lost, or when a submitted retry prompt never existed
-     *  (rejected snapshot). Returns null when this session has no retry material
-     *  or when the held prompt is already a clean context (idempotent no-op). */
-    async recompileRetryAttempt(session, inputs, operation, context) {
+    /** v4.1.1: recompile the held prompt in cold context when the host declared
+     *  the original invocation lost. A held fresh prompt is already clean
+     *  context (idempotent no-op). A held `same_invocation` prompt is attempt 1
+     *  of a continuing conversation, so there is no retry context to validate:
+     *  it is recompiled directly as `fresh_invocation / invocation_recovery`.
+     *  A held `same_round_retry` keeps its retry-context checks. A rejected
+     *  attempt whose retry prompt never compiled is compiled for real.
+     *  Instruction-only recompiles are handled by the unified held-prompt entry.
+     *  One history read: the caller's request snapshot is reused. */
+    async recompileForLostInvocation(session, inputs, operation, context) {
         const invocationLost = inputs.invocationLost === true;
         if (!invocationLost && inputs.currentUserInstruction === undefined) {
             return null;
@@ -1105,22 +1113,34 @@ export class RoundLifecycle {
                 ...(instruction !== undefined
                     ? { currentUserInstruction: instruction }
                     : {}),
-                invocationRecovery: invocationLost && session.consecutiveRejections < 2,
+                invocationRecovery: invocationLost &&
+                    session.consecutiveRejections < REJECTION_ESCALATION_THRESHOLD,
                 operation,
                 context,
             });
         }
-        // Only an in-context retry has an invocation to recover. A held clean
-        // prompt (first/next round, escalation, recovery redo) is already the
-        // cold-context prompt, so `invocationLost` is an idempotent no-op.
         if (held?.phase !== "prompted" || !held.promptArtifact)
             return null;
-        if (held.promptArtifact.contextMode !== "same_round_retry")
+        // A held clean-context prompt is already the cold-context prompt.
+        if (held.promptArtifact.contextMode === "fresh_invocation")
             return null;
         // A plain instruction recompile is handled by the unified held-prompt
         // entry; only the lost invocation rebuilds the context boundary.
         if (!invocationLost)
             return null;
+        const instruction = inputs.currentUserInstruction ??
+            held.promptArtifact.currentUserInstruction;
+        const recover = () => this.recompileHeldPrompt(session, held, {
+            ...(instruction !== undefined
+                ? { currentUserInstruction: instruction }
+                : {}),
+            invocationRecovery: true,
+        }, operation, context);
+        // v4.1.1: `same_invocation` is attempt 1 of a continuing conversation.
+        // There is no retry context by construction; nothing to validate.
+        if (held.promptArtifact.contextMode === "same_invocation") {
+            return recover();
+        }
         if (!held.retryContext) {
             return this.invocationRecoveryUnavailable(session, "The held in-context retry has no retry context, so the same attempt " +
                 "cannot be recompiled in cold context.");
@@ -1130,16 +1150,11 @@ export class RoundLifecycle {
             return this.invocationRecoveryUnavailable(session, "The held retry context does not match the held attempt, so the same " +
                 "attempt cannot be recompiled in cold context.");
         }
-        if (session.consecutiveRejections >= 2) {
+        if (session.consecutiveRejections >= REJECTION_ESCALATION_THRESHOLD) {
             return this.invocationRecoveryUnavailable(session, "The retry has reached the rejection escalation threshold; it is " +
                 "already clean context and is not rewritten as an invocation recovery.");
         }
-        const instruction = inputs.currentUserInstruction ??
-            held.promptArtifact.currentUserInstruction;
-        return this.recompileHeldPrompt(session, held, {
-            ...(instruction !== undefined ? { currentUserInstruction: instruction } : {}),
-            invocationRecovery: true,
-        }, operation, context);
+        return recover();
     }
     /** A rejected round still owns its original before-image. Recover its next
      *  attempt through the same retry preparation used by a live rejection;
@@ -1154,11 +1169,17 @@ export class RoundLifecycle {
                 rejected.promptArtifact?.currentUserInstruction;
             const request = buildLoopRequest(session, instruction !== undefined ? { currentUserInstruction: instruction } : undefined);
             return driver.prepareRetry(request, rejected, rejected.retryContext.rejectionNotice, session.consecutiveRejections, {
+                // v4.1.1: this retry prompt never reached an invocation. It is
+                // compiled for a new invocation; the escalation threshold still
+                // owns its own (already fresh) boundary.
+                invocationRecovery: true,
                 ...(operation ? { operation } : {}),
                 ...(context ? { history: context.history } : {}),
             });
         }
-        return driver.prepare(buildLoopRequest(session, inputs), session.loopId, session.currentRound, {
+        const request = buildLoopRequest(session, inputs);
+        request.invocation_recovery = true;
+        return driver.prepare(request, session.loopId, session.currentRound, {
             ...this.prepareOptions(session),
             operation,
             ...(context ? { history: context.history } : {}),
@@ -1200,7 +1221,7 @@ export class RoundLifecycle {
         const reconciled = await this.reconcileCommittedRound(session, inputs, operation, context);
         if (reconciled)
             return reconciled;
-        const retryRecovery = await this.recompileRetryAttempt(session, inputs ?? {}, operation, context);
+        const retryRecovery = await this.recompileForLostInvocation(session, inputs ?? {}, operation, context);
         if (retryRecovery)
             return retryRecovery;
         const restored = await this.heldPromptWithInputs(session, inputs, operation, context);
@@ -1262,7 +1283,7 @@ export class RoundLifecycle {
         const reconciled = await this.reconcileCommittedRound(session, inputs, operation, context);
         if (reconciled)
             return reconciled;
-        const retryRecovery = await this.recompileRetryAttempt(session, inputs ?? {}, operation, context);
+        const retryRecovery = await this.recompileForLostInvocation(session, inputs ?? {}, operation, context);
         if (retryRecovery)
             return retryRecovery;
         const restored = await this.heldPromptWithInputs(session, inputs, operation, context);

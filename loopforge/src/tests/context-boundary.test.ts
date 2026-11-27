@@ -34,6 +34,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 1,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: false,
       }),
       { mode: "same_round_retry", reason: "enforcement_retry" },
@@ -48,6 +49,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 2,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: false,
       }),
       { mode: "fresh_invocation", reason: "rejection_escalation" },
@@ -62,6 +64,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: false,
       }),
       { mode: "fresh_invocation", reason: "recovery_redo" },
@@ -76,13 +79,14 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: false,
+        previousCommittedContextRequest: false,
         invocationRecovery: false,
       }),
       { mode: "fresh_invocation", reason: "first_round" },
     );
   });
 
-  it("a later round is next_round", () => {
+  it("a normal later round continues the invocation", () => {
     assert.deepEqual(
       derivePromptContextBoundary({
         round: 4,
@@ -90,9 +94,69 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: false,
       }),
-      { mode: "fresh_invocation", reason: "next_round" },
+      { mode: "same_invocation", reason: "agent_continuation" },
+    );
+  });
+
+  it("a committed context_request makes the next round fresh/agent_requested", () => {
+    assert.deepEqual(
+      derivePromptContextBoundary({
+        round: 4,
+        attempt: 1,
+        consecutiveRejections: 0,
+        recoveryBoundary: false,
+        hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: true,
+        invocationRecovery: false,
+      }),
+      { mode: "fresh_invocation", reason: "agent_requested" },
+    );
+  });
+
+  it("round > 1 without a committed predecessor fails closed", () => {
+    assert.throws(
+      () => derivePromptContextBoundary({
+        round: 2,
+        attempt: 1,
+        consecutiveRejections: 0,
+        recoveryBoundary: false,
+        hasPreviousCommittedRound: false,
+        previousCommittedContextRequest: false,
+        invocationRecovery: false,
+      }),
+      (error: unknown) =>
+        (error as { code?: string }).code === "context_boundary_unresolved",
+    );
+  });
+
+  it("invocation recovery overlays a non-fresh base but never rewrites a fresh one", () => {
+    assert.deepEqual(
+      derivePromptContextBoundary({
+        round: 4,
+        attempt: 1,
+        consecutiveRejections: 0,
+        recoveryBoundary: false,
+        hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
+        invocationRecovery: true,
+      }),
+      { mode: "fresh_invocation", reason: "invocation_recovery" },
+    );
+    assert.deepEqual(
+      derivePromptContextBoundary({
+        round: 4,
+        attempt: 1,
+        consecutiveRejections: 0,
+        recoveryBoundary: false,
+        hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: true,
+        invocationRecovery: true,
+      }),
+      { mode: "fresh_invocation", reason: "agent_requested" },
+      "a fresh base reason is never rewritten",
     );
   });
 });
@@ -105,13 +169,29 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.match(response.prompt, /Context: clean context — first round \(fresh_invocation\)/);
   });
 
-  it("a committed prior round makes the next round fresh/next_round", () => {
+  it("a committed prior round makes the next round same_invocation", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [committedFeedbackRound(1, { loopId })],
     }, { round: 2 });
+    assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
+    assert.equal(response.prompt_artifact?.contextReason, "agent_continuation");
+    assert.equal(response.prompt_artifact?.level, "l1");
+    assert.equal(response.prompt_artifact?.invocationStartRound, 1);
+  });
+
+  it("a committed context_request opens the next round in fresh context", () => {
+    const loopId = "context-loop";
+    const response = compile({
+      results: [committedFeedbackRound(1, {
+        loopId,
+        contextRequest: "fresh_invocation",
+      })],
+    }, { round: 2 });
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
-    assert.equal(response.prompt_artifact?.contextReason, "next_round");
+    assert.equal(response.prompt_artifact?.contextReason, "agent_requested");
+    assert.equal(response.prompt_artifact?.level, "l2");
+    assert.equal(response.prompt_artifact?.invocationStartRound, 2);
   });
 
   it("attempt 2 is same_round_retry and still renders Loop Memory", () => {
@@ -121,7 +201,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
         loopId,
         outputSummary: "COMMITTED_REPORT_TEXT",
       })],
-    }, { round: 2, attempt: 2, rejection_notice: "fix the finding" });
+    }, { round: 2, attempt: 2, invocation_start_round: 2, rejection_notice: "fix the finding" });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
     assert.match(response.prompt, /Context: in-context repair \(same_round_retry; enforcement_retry; continue original invocation if alive; lessons injected\)/);
@@ -166,8 +246,8 @@ describe("compileLoop — context boundary is an artifact fact", () => {
         }),
         committedBacktrackRound(2, loopId, 1),
       ],
-    }, { round: 2, attempt: 2, rejection_notice: "fix the finding" });
-    assert.equal(response.recompile_level, "l2");
+    }, { round: 2, attempt: 2, invocation_start_round: 2, rejection_notice: "fix the finding" });
+    assert.equal(response.recompile_level, "l0");
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
     assert.ok(response.prompt.includes("- [lesson] the old branch was wrong"));
@@ -209,6 +289,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 1,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: true,
       }),
       { mode: "fresh_invocation", reason: "invocation_recovery" },
@@ -223,6 +304,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 2,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: true,
       }),
       { mode: "fresh_invocation", reason: "rejection_escalation" },
@@ -237,13 +319,14 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: false,
       }),
       { mode: "same_round_retry", reason: "enforcement_retry" },
     );
   });
 
-  it("attempt 1 ignores the flag", () => {
+  it("attempt 1 of a continuing invocation becomes fresh when lost", () => {
     assert.deepEqual(
       derivePromptContextBoundary({
         round: 3,
@@ -251,9 +334,10 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
+        previousCommittedContextRequest: false,
         invocationRecovery: true,
       }),
-      { mode: "fresh_invocation", reason: "next_round" },
+      { mode: "fresh_invocation", reason: "invocation_recovery" },
     );
   });
 
@@ -281,94 +365,69 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
     assert.match(response.prompt, /Loop Memory — yours/);
     assert.match(response.prompt, /Machine Evidence — previous committed round R1/);
     assert.doesNotMatch(response.prompt, /self-contained prompt/);
-    assert.match(response.prompt, /SAME logical round and/);
+    assert.match(response.prompt, /cold-context replacement/);
   });
 
-  it("the pair guard requires clean context and attempt > 1", () => {
-    assert.equal(promptContextPairIssue({
-      level: "l2",
-      mode: "fresh_invocation",
-      reason: "invocation_recovery",
-      attempt: 2,
-      round: 2,
-    }), null);
-    assert.ok(promptContextPairIssue({
-      level: "l2",
-      mode: "same_round_retry",
-      reason: "invocation_recovery",
-      attempt: 2,
-      round: 2,
-    }));
-    assert.ok(promptContextPairIssue({
-      level: "l2",
-      mode: "fresh_invocation",
-      reason: "invocation_recovery",
-      attempt: 1,
-      round: 2,
-    }));
+  it("the pair guard enforces the whole legal tuple table", () => {
+    const legal: Array<Parameters<typeof promptContextPairIssue>[0]> = [
+      { level: "l2", mode: "fresh_invocation", reason: "first_round", attempt: 1, round: 1 },
+      { level: "l2", mode: "fresh_invocation", reason: "agent_requested", attempt: 1, round: 3 },
+      { level: "l2", mode: "fresh_invocation", reason: "recovery_redo", attempt: 1, round: 3 },
+      { level: "l2", mode: "fresh_invocation", reason: "rejection_escalation", attempt: 3, round: 3 },
+      { level: "l2", mode: "fresh_invocation", reason: "invocation_recovery", attempt: 2, round: 3 },
+      { level: "l2", mode: "fresh_invocation", reason: "invocation_recovery", attempt: 1, round: 3 },
+      { level: "l1", mode: "same_invocation", reason: "agent_continuation", attempt: 1, round: 3 },
+      { level: "l0", mode: "same_round_retry", reason: "enforcement_retry", attempt: 2, round: 3 },
+    ];
+    for (const tuple of legal) {
+      assert.equal(promptContextPairIssue(tuple), null,
+        `${tuple.mode}/${tuple.reason}/${tuple.level} must be legal`);
+    }
+    const illegal: Array<Parameters<typeof promptContextPairIssue>[0]> = [
+      { level: "l2", mode: "same_round_retry", reason: "enforcement_retry", attempt: 2, round: 3 },
+      { level: "l1", mode: "fresh_invocation", reason: "agent_requested", attempt: 1, round: 3 },
+      { level: "l0", mode: "fresh_invocation", reason: "first_round", attempt: 1, round: 1 },
+      { level: "l1", mode: "same_invocation", reason: "agent_continuation", attempt: 2, round: 3 },
+      { level: "l2", mode: "fresh_invocation", reason: "first_round", attempt: 1, round: 2 },
+      { level: "l2", mode: "fresh_invocation", reason: "invocation_recovery", attempt: 1, round: 1 },
+      { level: "l2", mode: "fresh_invocation", reason: "enforcement_retry", attempt: 2, round: 3 },
+    ];
+    for (const tuple of illegal) {
+      assert.ok(promptContextPairIssue(tuple),
+        `${tuple.mode}/${tuple.reason}/${tuple.level} must be illegal`);
+    }
   });
 });
 
-describe("prompt level does not choose context boundary", () => {
-  const loopId = "l2-clean";
-  const cases: Array<[string, () => ReturnType<typeof compile>]> = [
-    ["first round", () => compile(null)],
-    ["forced L2", () => compile({
+describe("the boundary chooses density; density never chooses the boundary", () => {
+  it("the three modes own L2, L1 and L0", () => {
+    const loopId = "density-boundary";
+    const fresh = compile(null);
+    assert.equal(fresh.prompt_artifact?.contextMode, "fresh_invocation");
+    assert.equal(fresh.prompt_artifact?.level, "l2");
+    const continuation = compile({
       results: [committedFeedbackRound(1, { loopId })],
-    }, { round: 2, force_level: "l2" })],
-    ["plan boundary", () => compile({
+    }, { round: 2 });
+    assert.equal(continuation.prompt_artifact?.contextMode, "same_invocation");
+    assert.equal(continuation.prompt_artifact?.level, "l1");
+    const requested = compile({
+      results: [committedFeedbackRound(1, {
+        loopId,
+        contextRequest: "fresh_invocation",
+      })],
+    }, { round: 2 });
+    assert.equal(requested.prompt_artifact?.contextMode, "fresh_invocation");
+    assert.equal(requested.prompt_artifact?.level, "l2");
+    const retry = compile({
       results: [committedFeedbackRound(1, { loopId })],
-    }, { round: 2, plan_source: "docs/plan.md" })],
-    ["missing previous state", () => compile(null, { round: 2 })],
-    ["subtask boundary", () => compile({
-      results: [committedFeedbackRound(1, {
-        loopId,
-        subtaskBoundary: true,
-        subtaskBoundaryLabel: "parser done",
-      })],
-    }, { round: 2 })],
-    ["verification contradiction", () => compile({
-      results: [committedFeedbackRound(1, {
-        loopId,
-        verificationFlags: [{
-          field: "success",
-          check: "success_contradiction",
-          severity: "error",
-          detail: "machine evidence denies the claim",
-        }],
-      })],
-    }, { round: 2 })],
-    ["goal change", () => compile({
-      results: [committedFeedbackRound(1, {
-        loopId,
-        compiled: {
-          task: "old task",
-          goalId: "a-different-goal",
-          constraintsActive: [],
-          constraintsRetired: [],
-        },
-      })],
-    }, { round: 2 })],
-    ["recovery redo", () => compile({
-      results: [
-        committedFeedbackRound(1, { loopId }),
-        committedBacktrackRound(2, loopId, 1),
-      ],
-    }, { round: 2 })],
-  ];
-
-  for (const [name, run] of cases) {
-    it(name, () => {
-      const response = run();
-      assert.equal(response.recompile_level, "l2", `${name} must select L2`);
-      assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation",
-        `${name} is a new-round boundary and must use clean context`);
-    });
-  }
+    }, { round: 2, attempt: 2, invocation_start_round: 2, rejection_notice: "fix it" });
+    assert.equal(retry.prompt_artifact?.contextMode, "same_round_retry");
+    assert.equal(retry.prompt_artifact?.level, "l0");
+  });
 });
 
-describe("v4.0.4 — contradiction and retry are opposite strategies", () => {
-  it("a single verification contradiction is L2 clean context with findings, not a retry notice", () => {
+describe("v4.1.1 — a machine contradiction is a normal next-round fact", () => {
+  it("does not open clean context or fabricate a retry notice", () => {
     const loopId = "contradiction-clean";
     const response = compile({
       results: [committedFeedbackRound(1, {
@@ -381,39 +440,87 @@ describe("v4.0.4 — contradiction and retry are opposite strategies", () => {
         }],
       })],
     }, { round: 2 });
-    assert.equal(response.recompile_level, "l2");
-    assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
-    assert.equal(response.prompt_artifact?.contextReason, "next_round",
-      "a contradiction is a next-round rehydration, not an enforcement retry");
+    assert.equal(response.recompile_level, "l1");
+    assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
+    assert.equal(response.prompt_artifact?.contextReason, "agent_continuation",
+      "no machine fact silently opens a new invocation");
     assert.ok(response.prompt.includes("MACHINE_DENIES_CLAIM"),
-      "the machine finding is carried into the clean context");
+      "the machine finding is carried into the continuation");
     assert.ok(!response.prompt.includes("Retry Requirements"),
-      "a non-retry rehydration must not fabricate a rejection notice");
+      "a non-retry continuation must not fabricate a rejection notice");
   });
 });
 
 describe("the decoder enforces the same context pairs", () => {
-  it("accepts L2 with same_round_retry because density and context are independent", async () => {
+  it("rejects an artifact whose level does not belong to its boundary", async () => {
     const { parseRoundTransactionSnapshot } = await import("../round-transaction.js");
-    const { promptArtifact } = await import("./_helpers.js");
     const entry = committedFeedbackRound(1, {
       loopId: "illegal-pair",
       attempt: 2,
       promptArtifact: {
-        ...promptArtifact({
-          roundId: "loop:illegal-pair:round:1",
-          round: 1,
-          renderedPrompt: "retry",
-        }),
+        schemaVersion: 13,
+        roundId: "loop:illegal-pair:round:1",
+        round: 1,
         attempt: 2,
+        invocationStartRound: 1,
         level: "l2",
         contextMode: "same_round_retry",
         contextReason: "enforcement_retry",
+        renderedPrompt: "retry",
+        promptHash: "h",
+        stateHash: "s",
+        sections: [],
+        droppedSections: [],
+        protectedOverflow: false,
+        budget: 0,
+        renderedChars: 0,
+        coverage: { active: [], rendered: [], omitted: [], complete: true },
       },
     });
     const snapshot = (entry.loop_lineage as Record<string, unknown>)
       .round_transaction as Record<string, unknown>;
-    assert.ok(parseRoundTransactionSnapshot(snapshot.snapshot),
-      "a legal L2 in-context retry remains readable committed history");
+    assert.equal(parseRoundTransactionSnapshot(snapshot.snapshot), null,
+      "the illegal level/mode pair is not committed history");
+  });
+
+  it("rejects an invocationStartRound outside 1..round or inconsistent with fresh", async () => {
+    const { parseRoundTransactionSnapshot } = await import("../round-transaction.js");
+    const { promptArtifact } = await import("./_helpers.js");
+    const build = (round: number, start: number) => {
+      const entry = committedFeedbackRound(round, {
+        loopId: "bad-start",
+        promptArtifact: {
+          ...promptArtifact({
+            roundId: `loop:bad-start:round:${round}`,
+            round,
+            renderedPrompt: "prompt",
+          }),
+          invocationStartRound: start,
+        },
+      });
+      const snapshot = (entry.loop_lineage as Record<string, unknown>)
+        .round_transaction as Record<string, unknown>;
+      return parseRoundTransactionSnapshot(snapshot.snapshot);
+    };
+    assert.ok(build(2, 2), "same_invocation with start 2 is legal");
+    assert.equal(build(2, 3), null, "start > round is not history");
+    assert.equal(build(2, 0), null, "start < 1 is not history");
+    const freshEntry = committedFeedbackRound(2, {
+      loopId: "bad-start",
+      promptArtifact: {
+        ...promptArtifact({
+          roundId: "loop:bad-start:round:2",
+          round: 2,
+          renderedPrompt: "prompt",
+          contextMode: "fresh_invocation",
+          contextReason: "agent_requested",
+        }),
+        invocationStartRound: 1,
+      },
+    });
+    const freshSnapshot = (freshEntry.loop_lineage as Record<string, unknown>)
+      .round_transaction as Record<string, unknown>;
+    assert.equal(parseRoundTransactionSnapshot(freshSnapshot.snapshot), null,
+      "a fresh invocation must start at its own round");
   });
 });

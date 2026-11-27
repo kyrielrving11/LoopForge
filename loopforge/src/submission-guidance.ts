@@ -86,6 +86,7 @@ export const FIELD_ORDER = [
   "retracted_constraints",
   "round_contract",
   "memory_patch",
+  "context_request",
   "worker_results",
   "subtask_boundary",
   "subtask_boundary_label",
@@ -363,6 +364,26 @@ const GUIDES: FieldGuide[] = [
       "^[a-z0-9][a-z0-9._-]{0,63}$; text ≤ 1,000 chars; ≤ 32 entries; ≤ 12,000 " +
       "total chars; ≤ 16 operations per patch; remove must name an existing id, " +
       "and one id cannot be both upserted and removed in the same patch.",
+  },
+  {
+    path: "context_request",
+    purpose: "Ask for the NEXT round to start in a new model conversation.",
+    when:
+      "Only when the next round should start clean (should_continue=true); " +
+      "omit to continue the current invocation.",
+    nature: "control",
+    downstream:
+      "The next compile derives fresh_invocation / agent_requested (L2); " +
+      "Loop Memory and governance carry over, the transcript does not.",
+    toolDescription:
+      "Optional. Set to \"fresh_invocation\" to have the NEXT round start in " +
+      "a new model conversation (L2): Loop Memory, governance and the " +
+      "workspace carry over; this transcript does not. Omit to continue the " +
+      "current invocation (the default). Legal only with should_continue=true; " +
+      "a stopping round that carries it is evaluation_invalid. The last " +
+      "configured round accepts the request with no successor to consume it. " +
+      "LoopForge never reads token counts, compression events, provider " +
+      "summaries or cache state to make this boundary.",
   },
   {
     path: "worker_results",

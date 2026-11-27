@@ -427,10 +427,18 @@ export function legacyTransactionRounds(entries) {
             const validInstruction = artifact.currentUserInstruction === undefined ||
                 (typeof artifact.currentUserInstruction === "string" &&
                     artifact.currentUserInstruction.trim().length > 0);
+            const validInvocationStart = typeof artifact.invocationStartRound === "number" &&
+                Number.isInteger(artifact.invocationStartRound) &&
+                artifact.invocationStartRound >= 1 &&
+                typeof artifact.round === "number" &&
+                artifact.invocationStartRound <= artifact.round &&
+                (artifact.contextMode !== "fresh_invocation" ||
+                    artifact.invocationStartRound === artifact.round);
             const validContextFields = (artifact.level === "l0" || artifact.level === "l1" || artifact.level === "l2") &&
                 isPromptContextMode(artifact.contextMode) &&
                 isPromptContextReason(artifact.contextReason) &&
                 validInstruction &&
+                validInvocationStart &&
                 typeof artifact.attempt === "number" &&
                 typeof artifact.round === "number";
             const contextIssue = validContextFields

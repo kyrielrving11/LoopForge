@@ -62,9 +62,13 @@ describe("loopforge CLI", () => {
       store.appendEntry(committedFeedbackRound(1, { loopId: "inspect-me" }));
       const result = run(["inspect", "inspect-me", "--round", "1", "--json"], root);
       assert.equal(result.status, 0, result.stderr);
-      const document = JSON.parse(result.stdout) as { round: number; promptArtifact?: unknown };
+      const document = JSON.parse(result.stdout) as {
+        round: number;
+        promptArtifact?: { renderedPrompt?: string };
+      };
       assert.equal(document.round, 1);
-      assert.equal(document.promptArtifact, undefined);
+      assert.equal(document.promptArtifact?.renderedPrompt, undefined,
+        "prompt text stays hidden unless --prompt is requested");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -134,6 +138,7 @@ describe("loopforge CLI", () => {
                 roundId: "loop:inspect-me:round:1",
                 round: 1,
                 attempt: 1,
+                invocationStartRound: 1,
                 level: "l2",
                 contextMode: "fresh_invocation",
                 contextReason: "first_round",

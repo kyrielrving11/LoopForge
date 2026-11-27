@@ -509,7 +509,6 @@ export class SessionManager {
             consecutiveRejections: 0,
             lastRejectionCheck: "",
         });
-        request.plan_source = input.planSource ?? null;
         request.constraints_from_plan = input.constraints ?? [];
         // v4.0.5: the start task IS the initial invocation instruction. The
         // prompt de-duplicates it against Current Task/Objective, but the round-1

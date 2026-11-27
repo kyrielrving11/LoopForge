@@ -125,7 +125,7 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
   it("keeps operator criteria immutable", () => {
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "operator-criterion",
-      round: 2,
+      round: 1,
       task: "Build auth",
       loop_objective: makeLoopObjective({
         objective: "Build auth",

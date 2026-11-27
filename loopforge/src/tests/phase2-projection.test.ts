@@ -77,7 +77,6 @@ function compile(loopId: string, round: number, results: unknown[], overrides = 
       loop_id: loopId,
       round,
       task: "Continue",
-      force_level: "l2",
       ...overrides,
     }),
     { results },
@@ -134,8 +133,8 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     const response = compile(loopId, 2, [
       committedFeedbackRound(1, { loopId, evidencePosture: richPosture(1) }),
     ], {
-      force_level: "l0",
       attempt: 2,
+      invocation_start_round: 2,
       rejection_notice: "redo this round",
       retry_evidence_posture: richPosture(2),
     });
@@ -222,7 +221,8 @@ describe("v4.0.3 — state file recovery surface", () => {
         round: 3,
         attempt: 1,
         mode: "fresh_invocation",
-        reason: "next_round",
+        reason: "agent_requested",
+        invocationStartRound: 3,
       },
     });
   }
@@ -231,7 +231,7 @@ describe("v4.0.3 — state file recovery surface", () => {
     const state = stateFixture();
     assert.equal(state.schemaVersion, CANONICAL_STATE_SCHEMA_VERSION);
     const md = renderCanonicalStateMarkdown(state);
-    assert.match(md, /\*\*Context\*\*: clean context — next round \(fresh_invocation; workspace continues\), attempt 1/);
+    assert.match(md, /\*\*Context\*\*: clean context — agent requested \(fresh_invocation; agent_requested; Loop Memory and governance carried\), attempt 1/);
     assert.match(md, /### Retry Requirements[\s\S]*redo this round/);
     assert.match(md, /### Compile Warnings[\s\S]*compile warning one/);
     assert.match(md, /### Machine Evidence[\s\S]*observed changes 2/);

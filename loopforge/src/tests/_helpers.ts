@@ -380,18 +380,35 @@ export function promptArtifact(input: {
   renderedPrompt: string;
   level?: "l0" | "l1" | "l2";
   attempt?: number;
+  invocationStartRound?: number;
   warnings?: string[];
-  contextMode?: "fresh_invocation" | "same_round_retry";
-  contextReason?: "first_round" | "next_round" | "recovery_redo" | "enforcement_retry" | "rejection_escalation" | "invocation_recovery";
+  contextMode?: "fresh_invocation" | "same_invocation" | "same_round_retry";
+  contextReason?: "first_round" | "agent_requested" | "agent_continuation" |
+    "recovery_redo" | "enforcement_retry" | "rejection_escalation" |
+    "invocation_recovery";
 }): PromptArtifact {
+  const attempt = input.attempt ?? 1;
+  const level = input.level ?? (attempt > 1 ? "l0" : input.round === 1 ? "l2" : "l1");
+  const contextMode = input.contextMode ??
+    (level === "l2" ? "fresh_invocation" : level === "l1"
+      ? "same_invocation" : "same_round_retry");
+  const contextReason = input.contextReason ??
+    (contextMode === "same_invocation"
+      ? "agent_continuation"
+      : contextMode === "same_round_retry"
+        ? "enforcement_retry"
+        : input.round === 1
+          ? "first_round"
+          : attempt > 1 ? "rejection_escalation" : "agent_requested");
   return {
     schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
     roundId: input.roundId,
     round: input.round,
-    attempt: input.attempt ?? 1,
-    level: input.level ?? "l1",
-    contextMode: input.contextMode ?? "fresh_invocation",
-    contextReason: input.contextReason ?? "next_round",
+    attempt,
+    invocationStartRound: input.invocationStartRound ?? input.round,
+    level,
+    contextMode,
+    contextReason,
     renderedPrompt: input.renderedPrompt,
     promptHash: `hash-${input.round}`,
     stateHash: `state-${input.round}`,
@@ -538,6 +555,8 @@ export function committedFeedbackRound(
     subgoalUpdates?: import("../protocol.js").SubGoalUpdate[];
     /** v4.1.1: the committed Loop Memory patch carried by this round. */
     memoryPatch?: import("../protocol.js").LoopMemoryPatch;
+    /** v4.1.1: the committed context request carried by this round. */
+    contextRequest?: "fresh_invocation";
     /** v4.0.3: committed checkpoints and the verified-restore marker. */
     beforeCheckpoint?: CheckpointRef;
     checkpoints?: CheckpointRef[];
@@ -582,6 +601,7 @@ export function committedFeedbackRound(
     blocker: fixtureBlocker,
     round_contract: fixtureContract,
     memory_patch: opts.memoryPatch,
+    context_request: opts.contextRequest,
     emerged_subtasks: opts.emergedSubtasks ?? [],
     subgoal_updates: opts.subgoalUpdates ?? [],
     worker_results: opts.workerResults ?? [],
@@ -635,7 +655,14 @@ export function committedFeedbackRound(
             constraintsActive: [],
             constraintsRetired: [],
           },
-          ...(opts.promptArtifact ? { promptArtifact: opts.promptArtifact } : {}),
+          // v4.1.1: a committed round carries the prompt artifact the next
+          // invocation boundary derives its invocationStartRound from.
+          promptArtifact: opts.promptArtifact ?? promptArtifact({
+            roundId: `loop:${loopId}:round:${round}`,
+            round,
+            attempt: opts.attempt ?? 1,
+            renderedPrompt: `Committed round ${round} prompt.`,
+          }),
           ...fixtureBeforeCheckpointError(opts.beforeEvidence ?? []),
           ...(opts.restore ? { restore: opts.restore } : {}),
           ...(opts.contractBinding !== undefined ? { contractBinding: opts.contractBinding } : {}),
@@ -800,6 +827,9 @@ export function withTransaction(
     ...(entry.memory_patch !== undefined
       ? { memory_patch: entry.memory_patch }
       : {}),
+    ...(entry.context_request !== undefined
+      ? { context_request: entry.context_request }
+      : {}),
   } as unknown as SelfEvaluation;
   const result = {
     action,
@@ -840,6 +870,14 @@ export function withTransaction(
         : [],
     },
     ...fixtureBeforeCheckpointError(evidence.beforeEvidence ?? []),
+    // v4.1.1: the next invocation boundary reads the previous artifact.
+    promptArtifact: (entry.promptArtifact as PromptArtifact | undefined) ??
+      promptArtifact({
+        roundId: `loop:${loopId}:round:${round}`,
+        round,
+        attempt: Number(lineage.attempt ?? 1),
+        renderedPrompt: `Committed round ${round} prompt.`,
+      }),
     evaluation,
     submittedFields: manifestFor(evaluation),
     result,
@@ -896,6 +934,8 @@ export function mergedLineageRound(
     objectiveRefinement?: string;
     /** The operator acceptance task carried by this committed round. */
     task?: string;
+    /** v4.1.1: the committed prompt artifact. */
+    promptArtifact?: PromptArtifact;
   } = {},
 ): Record<string, unknown> {
   const loopId = opts.loopId ?? "me";
@@ -1005,6 +1045,13 @@ export function mergedLineageRound(
         : [],
     },
     ...fixtureBeforeCheckpointError(opts.beforeEvidence ?? []),
+    // v4.1.1: the next invocation boundary reads the previous artifact.
+    promptArtifact: opts.promptArtifact ?? promptArtifact({
+      roundId: `loop:${loopId}:round:${round}`,
+      round,
+      attempt: opts.attempt ?? 1,
+      renderedPrompt: `Committed round ${round} prompt.`,
+    }),
     evaluation,
     submittedFields: manifestFor(evaluation),
     result,

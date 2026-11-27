@@ -22,7 +22,7 @@ describe("Protocol — Factory functions", () => {
   it("makeLoopCompileRequest returns sensible defaults", () => {
     const req = makeLoopCompileRequest();
     assert.equal(req.round, 1);
-    assert.equal(req.force_level, "auto");
+    assert.equal(req.attempt, 1);
     assert.equal(req.loop_objective, null);
     assert.deepEqual(req.constraints_from_plan, []);
   });

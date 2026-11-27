@@ -383,7 +383,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
     // v4.0.2: the boundary is projected from the held artifact, and a second
     // delivery of the same held prompt does not create a new boundary.
     assert.equal(result.contextMode, "fresh_invocation");
-    assert.equal(result.contextReason, "next_round");
+    assert.equal(result.contextReason, "agent_requested");
     const again = await lifecycle.resume(session);
     assert.equal(again.contextMode, result.contextMode);
     assert.equal(again.contextReason, result.contextReason);

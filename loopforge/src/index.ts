@@ -111,7 +111,6 @@ export type {
 // Loop Compiler
 export {
   compileLoop,
-  decideLevel,
   computeGoalTextHash,
   deriveGoalId,
   getPreviousRound,

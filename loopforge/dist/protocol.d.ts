@@ -178,6 +178,16 @@ export interface SelfEvaluation {
      *  a successor available must leave an active contract for the next round;
      *  the final configured round has no successor consumer. */
     round_contract?: RoundContractProposal;
+    /** v4.1.1: the Agent's request that the NEXT round start in a new model
+     *  conversation. Omitted means "continue this invocation". Only
+     *  `"fresh_invocation"` is legal, and only with `should_continue=true`; a
+     *  stopping round that carries it is `evaluation_invalid`. The request is
+     *  committed fact (survives resume/replay); the next compile derives
+     *  `fresh_invocation / agent_requested` from it. The last configured round
+     *  accepts it with no consumer. LoopForge never reads token counts,
+     *  compression events, provider summaries or cache state to make this
+     *  boundary. */
+    context_request?: "fresh_invocation";
     /** v4.1.1: the ONE cognitive channel. Keep only what future rounds need and
      *  cannot re-read from the workspace, committed facts or tool results:
      *  plans, decision context, failure lessons, reminders. It is agent-authored
@@ -797,10 +807,14 @@ export interface LoopCompileRequest {
      *  `fresh_invocation / invocation_recovery` and L2 density for the SAME
      *  logical round/attempt. Not an Agent evaluation, not machine evidence. */
     invocation_recovery?: boolean;
+    /** v4.1.1: the round the current in-context invocation began at, required
+     *  only when compiling an in-context retry (`same_round_retry`). The
+     *  compiler derives it for the other modes: a fresh invocation starts at
+     *  `round`; a continuation inherits the previous committed artifact's
+     *  value. Never Agent input. */
+    invocation_start_round?: number;
     loop_objective: LoopObjective | null;
-    plan_source: string | null;
     constraints_from_plan: string[];
-    force_level: string;
     /** Maximum rounds for this loop. Used by the state file header to show
      *  accurate progress (Round X / Y). */
     max_rounds?: number;
@@ -854,61 +868,53 @@ export interface PromptCoverage {
     complete: boolean;
 }
 /** Immutable record of the exact prompt delivered for one round attempt. */
-/** v4.0.2 / v4.0.4: the context boundary of one prompt delivery.
+/** v4.1.1: the context boundary of one prompt delivery. The boundary decides
+ *  prompt density (`fresh_invocation` → L2, `same_invocation` → L1,
+ *  `same_round_retry` → L0); density never decides the boundary. LoopForge
+ *  never derives it from token counts, compression events, provider summaries
+ *  or cache state.
  *
  *  `fresh_invocation` means CLEAN CONTEXT: the host starts a NEW MODEL
  *  CONVERSATION with only this prompt, the loop/session identity and the
  *  committed/derived facts it carries; the previous transcript, tool logs and
- *  uncommitted reasoning are NOT part of it. A clean context is not a new
- *  loop and not a workspace reset: the loopId and the current modified
- *  workspace continue. It may describe the SAME logical round (a rejection
- *  escalation or recovered retry) or the next logical round after the last
- *  commit. Read `contextReason` and `attempt`
- *  together; a fresh invocation alone does not mean a new round.
+ *  uncommitted reasoning are NOT part of it. It is not a new loop and not a
+ *  workspace reset. Reasons: `first_round`, `agent_requested` (the previous
+ *  committed evaluation carried `context_request`), `recovery_redo`,
+ *  `rejection_escalation` and `invocation_recovery`.
  *
- *  What `fresh_invocation` clears is MODEL CONVERSATION STATE — the previous
- *  transcript, tool outputs and uncommitted reasoning. It does NOT require
- *  the host to restart its process, MCP connection, tool services, installed
- *  skill files or workspace; a host process that stays alive may keep those
- *  warm, and it holds the submissionHandle for this invocation's tool calls.
- *  A warm runtime is not model memory: the new conversation knows only what
- *  this prompt and the host's stable environment provide. LoopForge does not
- *  manage provider prompt/KV caches or implicit Agent habits and neither
- *  clears nor relies on them. Only committed facts and the bounded
- *  projections LoopForge returns for this invocation are guaranteed;
- *  anything else that must survive belongs to explicit host configuration,
- *  not a second LoopForge fact source.
+ *  What `fresh_invocation` clears is MODEL CONVERSATION STATE. It does NOT
+ *  require the host to restart its process, MCP connection, tool services,
+ *  installed skill files or workspace; a live host may keep those warm and
+ *  holds the submissionHandle for this invocation's tool calls. LoopForge
+ *  does not manage provider prompt/KV caches or implicit Agent habits and
+ *  neither clears nor relies on them. A host's native memory (CLAUDE.md /
+ *  AGENTS.md or provider memory) may exist in the new conversation; LoopForge
+ *  neither clears nor depends on it.
  *
- *  The legal `fresh_invocation` reasons are `first_round`, `next_round`,
- *  `recovery_redo`, `rejection_escalation` and `invocation_recovery`;
- *  `enforcement_retry` belongs only to `same_round_retry`. The one prose
- *  source for the host contract is `HOST_INVOCATION_CONTRACT` in
- *  `round-guidance.ts`.
+ *  `same_invocation` (`agent_continuation`) means the next round continues the
+ *  current model conversation. It is the DEFAULT for a normal next round; the
+ *  Agent must opt into a clean invocation with `context_request`.
  *
- *  `same_round_retry` means IN-CONTEXT REPAIR: a retry below the repeated
- *  rejection escalation threshold. Prompt density is independent: an L0/L1/L2
- *  prompt can continue the original invocation when it is still alive. The
- *  host injects the rejection notice and Verification Gate findings. If the
- *  invocation is gone, the host must call
- *  `loopforge_resume(loopId, invocationLost: true)`: LoopForge recompiles the
- *  SAME logical round and attempt as `fresh_invocation / invocation_recovery`
- *  instead of reusing this in-context prompt.
+ *  `same_round_retry` (`enforcement_retry`) means IN-CONTEXT REPAIR: a retry
+ *  below the repeated rejection escalation threshold. The host injects the
+ *  rejection notice and Verification Gate findings. If the invocation is
+ *  gone, the host calls `loopforge_resume(loopId, invocationLost: true)`:
+ *  LoopForge recompiles the SAME round/attempt (or the next round whose
+ *  invocation disappeared) as `fresh_invocation / invocation_recovery`.
  *
  *  `rejection_escalation` means the same enforcement check has been rejected
- *  repeatedly. The host starts a new invocation to break a potentially
- *  unproductive reasoning trajectory, while the same logical round and
- *  modified workspace continue. The rejected posture is an observation of
- *  that attempt, not a snapshot of the current workspace; inspect the current
- *  workspace before acting.
+ *  repeatedly; a new invocation breaks a potentially unproductive trajectory
+ *  while the same logical round continues. The rejected posture is an
+ *  observation of that attempt, not the current workspace.
  *
  *  `invocation_recovery` means the host declared the original invocation
- *  lost. It is a clean context for the SAME logical round/attempt, compiled
- *  from the held retry facts; the host never starts a new round or attempt.
+ *  lost. It is a clean context compiled from committed facts; the host never
+ *  starts a new round or attempt because of it.
  *
  *  The value is DERIVED by the compiler from compile inputs and committed
  *  facts. It is never submitted by the Agent and never re-derived by the MCP
  *  lifecycle; every response projects it from the committed PromptArtifact. */
-export type PromptContextMode = "fresh_invocation" | "same_round_retry";
+export type PromptContextMode = "fresh_invocation" | "same_invocation" | "same_round_retry";
 /** Why the compiler selected the context boundary. It explains the selection;
  *  it does not replace the contextStrategy label (`clean context`,
  *  `in-context repair`, `clean context after restore`, `clean context
@@ -916,15 +922,15 @@ export type PromptContextMode = "fresh_invocation" | "same_round_retry";
  *  including when the current round is a recovered redo with a Recovery Brief.
  *  `invocation_recovery` is the cold-context replacement of an in-context
  *  retry whose invocation disappeared. */
-export type PromptContextReason = "first_round" | "next_round" | "recovery_redo" | "enforcement_retry" | "rejection_escalation" | "invocation_recovery";
+export type PromptContextReason = "first_round" | "agent_requested" | "agent_continuation" | "recovery_redo" | "enforcement_retry" | "rejection_escalation" | "invocation_recovery";
 /** v4.0.5: the ONE runtime whitelist for context modes. The types above stay
  *  explicit string unions (the schema generator reads them); these arrays are
  *  the runtime legality boundary shared by the transaction decoder,
  *  committed-history validation and the MCP output schema. */
-export declare const PROMPT_CONTEXT_MODES: readonly ["fresh_invocation", "same_round_retry"];
+export declare const PROMPT_CONTEXT_MODES: readonly ["fresh_invocation", "same_invocation", "same_round_retry"];
 /** v4.0.5: the ONE runtime whitelist for context reasons. See
  *  `PROMPT_CONTEXT_MODES`. */
-export declare const PROMPT_CONTEXT_REASONS: readonly ["first_round", "next_round", "recovery_redo", "enforcement_retry", "rejection_escalation", "invocation_recovery"];
+export declare const PROMPT_CONTEXT_REASONS: readonly ["first_round", "agent_requested", "agent_continuation", "recovery_redo", "enforcement_retry", "rejection_escalation", "invocation_recovery"];
 export declare function isPromptContextMode(value: unknown): value is PromptContextMode;
 export declare function isPromptContextReason(value: unknown): value is PromptContextReason;
 /** v3.8.1: the artifact schema version lives next to the type it versions.
@@ -953,8 +959,9 @@ export declare function isPromptContextReason(value: unknown): value is PromptCo
  *  it vanish. There is no migration.
  *
  *  v4.1.1: schema 13 replaces the optional Working Memory projection with the
- *  `loop_memory` section (the committed Loop Memory every prompt renders), and
- *  the per-round `submission_guidance` projection is gone. */
+ *  `loop_memory` section (the committed Loop Memory every prompt renders), the
+ *  per-round `submission_guidance` projection is gone, and the REQUIRED
+ *  `invocationStartRound` fact is added. */
 export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 13;
 export interface PromptArtifact {
     schemaVersion: typeof PROMPT_ARTIFACT_SCHEMA_VERSION;
@@ -963,6 +970,10 @@ export interface PromptArtifact {
     /** The round number on its own, so a reader does not re-parse roundId. */
     round: number;
     attempt: number;
+    /** v4.1.1 (D5): the round this model invocation began at. `invocationStartRound
+     *  <= round`; a fresh invocation starts at `round`. With `round` it states how
+     *  long the invocation has lasted; it never triggers a boundary. */
+    invocationStartRound: number;
     level: "l0" | "l1" | "l2";
     /** The context boundary of THIS delivery: a new model conversation or an
      *  in-context retry. It is not a host/tool restart; see PromptContextMode. */
@@ -1029,7 +1040,6 @@ export interface LoopCompileResponse {
      *  only — never feeds enforcement. Replaces the former Lessons list; callers
      *  filter it (state file: count >= 2, prompt: recent tail). */
     recurring_flags?: RecurringFlag[];
-    plan_source: string | null;
     warnings: string[];
     error: string;
     /** v1.14: Content for the loop state file. Written by the caller
@@ -1466,21 +1476,6 @@ export type InterRoundDrift = {
  *  `unknown` = a progress-capable provider participated but its signal could
  *  not be compared. Neither ever proves "no progress". */
 export type ProgressState = "changed" | "unchanged" | "unknown" | "not_applicable";
-/** v3.9.7: prompt-level freshness derived over one committed round. The
- *  prompt level is a density decision; it never changes governance facts. */
-export type PromptFreshnessReason = "progress_changed" | "progress_unchanged" | "progress_unknown" | "no_progress_provider" | "after_command_activity" | "declared_evolution" | "no_observable_activity" | "no_previous_committed_round";
-export interface PromptFreshness {
-    machineProgress: ProgressState;
-    providers: string[];
-    /** An after-phase command produced a structured, attributable result. */
-    machineActivity: boolean;
-    /** The committed evaluation declared evolution the compiler consumes. */
-    declaredEvolution: boolean;
-    /** false ONLY when no-activity is proven; unknown counts as fresh. */
-    observableNewInformation: boolean;
-    /** Stable, deterministic order. */
-    reasons: PromptFreshnessReason[];
-}
 export type ObservationStatus = "observed" | "passed" | "failed" | "timeout" | "unavailable" | "error" | "aborted";
 /** v3.8: Common machine-observation fields. Observations are the factual
  *  record of what the machine saw; they are persisted with the round and are

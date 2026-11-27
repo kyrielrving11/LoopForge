@@ -182,6 +182,12 @@
         "round_contract": {
           "$ref": "#/$defs/RoundContractProposal"
         },
+        "context_request": {
+          "type": "string",
+          "enum": [
+            "fresh_invocation"
+          ]
+        },
         "memory_patch": {
           "$ref": "#/$defs/LoopMemoryPatch"
         }
@@ -2044,6 +2050,9 @@
         "invocation_recovery": {
           "type": "boolean"
         },
+        "invocation_start_round": {
+          "type": "number"
+        },
         "loop_objective": {
           "anyOf": [
             {
@@ -2054,20 +2063,11 @@
             }
           ]
         },
-        "plan_source": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "constraints_from_plan": {
           "type": "array",
           "items": {
             "type": "string"
           }
-        },
-        "force_level": {
-          "type": "string"
         },
         "max_rounds": {
           "type": "number"
@@ -2099,7 +2099,6 @@
         "round",
         "task",
         "constraints_from_plan",
-        "force_level",
         "attempt",
         "consecutive_rejections",
         "rejection_notice"
@@ -2212,6 +2211,7 @@
       "type": "string",
       "enum": [
         "fresh_invocation",
+        "same_invocation",
         "same_round_retry"
       ]
     },
@@ -2219,7 +2219,8 @@
       "type": "string",
       "enum": [
         "first_round",
-        "next_round",
+        "agent_requested",
+        "agent_continuation",
         "recovery_redo",
         "enforcement_retry",
         "rejection_escalation",
@@ -2240,6 +2241,9 @@
           "type": "number"
         },
         "attempt": {
+          "type": "number"
+        },
+        "invocationStartRound": {
           "type": "number"
         },
         "level": {
@@ -2318,6 +2322,7 @@
         "roundId",
         "round",
         "attempt",
+        "invocationStartRound",
         "level",
         "contextMode",
         "contextReason",
@@ -2398,12 +2403,6 @@
           "items": {
             "$ref": "#/$defs/RecurringFlag"
           }
-        },
-        "plan_source": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "warnings": {
           "type": "array",
@@ -3558,56 +3557,6 @@
         "unchanged",
         "unknown",
         "not_applicable"
-      ]
-    },
-    "PromptFreshnessReason": {
-      "type": "string",
-      "enum": [
-        "progress_changed",
-        "progress_unchanged",
-        "progress_unknown",
-        "no_progress_provider",
-        "after_command_activity",
-        "declared_evolution",
-        "no_observable_activity",
-        "no_previous_committed_round"
-      ]
-    },
-    "PromptFreshness": {
-      "type": "object",
-      "properties": {
-        "machineProgress": {
-          "$ref": "#/$defs/ProgressState"
-        },
-        "providers": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "machineActivity": {
-          "type": "boolean"
-        },
-        "declaredEvolution": {
-          "type": "boolean"
-        },
-        "observableNewInformation": {
-          "type": "boolean"
-        },
-        "reasons": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PromptFreshnessReason"
-          }
-        }
-      },
-      "required": [
-        "machineProgress",
-        "providers",
-        "machineActivity",
-        "declaredEvolution",
-        "observableNewInformation",
-        "reasons"
       ]
     },
     "ObservationStatus": {

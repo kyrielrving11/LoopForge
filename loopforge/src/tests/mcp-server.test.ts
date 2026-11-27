@@ -318,7 +318,11 @@ describe("MCP stdio input boundary", () => {
       const nextOutput = nextTool.outputSchema as Record<string, unknown>;
       const contextMode = (nextOutput.properties as Record<string, unknown>)
         .contextMode as Record<string, unknown>;
-      assert.deepEqual(contextMode.enum, ["fresh_invocation", "same_round_retry"]);
+      assert.deepEqual(contextMode.enum, [
+        "fresh_invocation",
+        "same_invocation",
+        "same_round_retry",
+      ]);
       assert.equal(contextMode.description, CONTEXT_MODE_DESCRIPTION,
         "tools/list must use the one shared contextMode description");
       assert.match(String(contextMode.description), /first_round/);

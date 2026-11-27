@@ -200,22 +200,24 @@ describe("Long-Horizon Verification", () => {
     LL.push("R2:L1");
   });
 
-  // ── R2 L1 → R3 L2 (subtask boundary) ───────────────────────────────────
+  // ── R2 L1 → R3 L2 (agent_requested) ────────────────────────────────────
   //
-  // R2's eval declared subtask_boundary → R3's prompt is L2.
+  // R2's eval carried context_request → R3's prompt starts a clean invocation.
 
-  it("R3 L2 — subtask boundary: prompt carries the declared boundary label", async () => {
+  it("R3 L2 — agent_requested: prompt carries the declared boundary label", async () => {
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: {
       outcome: "failed", should_continue: true, constraint_violations: [],
       output_summary: "Wrote tests for isPalindrome and capitalize. isPalindrome passes (3/3), capitalize fails on empty string. Declaring checkpoint.",
       discovered_constraints: ["All functions must handle empty string input gracefully"],
+      // v4.1.1: the Agent opts into a clean invocation for the next round.
+      context_request: "fresh_invocation",
       subtask_boundary: true, subtask_boundary_label: "core-functions-complete",
       execution_report: { files_changed: ["src/strkit.test.ts"], claims: criterionClaims([], ["Fix capitalize bug", "Implement truncate + toCamelCase"])},
     }});
     assert.ok(!r.error);
-    // R2's eval declared subtask_boundary → R3 prompt is L2.
+    // R2's eval carried context_request → R3 prompt is a clean invocation.
     const lv = String(r.level ?? "").toLowerCase();
-    assert.equal(lv, "l2", `R3 expected L2 (subtask boundary from R2), got '${lv}'`);
+    assert.equal(lv, "l2", `R3 expected L2 (agent_requested from R2), got '${lv}'`);
     assert.equal(r.round, 3);
     const p = String(r.prompt ?? "");
     // The Agent's subtask label is a report fact (state/explain/replay), not
@@ -376,14 +378,14 @@ describe("Long-Horizon Verification", () => {
   // CROSS-ROUND CHECKS
   // ═══════════════════════════════════════════════════════════════════════════
 
-  it("✓ levels: L0, L1, L2, subtask boundary, REJECT", () => {
+  it("✓ levels: L0, L1, L2, agent_requested, REJECT", () => {
     const log = LL.join(" → ");
     assert.ok(log.includes("L2"), `Missing L2: ${log}`);
     assert.ok(log.includes("L1"), `Missing L1: ${log}`);
     assert.ok(log.includes("L0"), `Missing L0: ${log}`);
     assert.ok(log.includes("REJECT"), `Missing REJECT: ${log}`);
     // Specific transitions verified inline above:
-    //   R1:L2 (first_round), R3:L2 (subtask boundary declared in R2)
+    //   R1:L2 (first_round), R3:L2 (context_request declared in R2)
     //   R8:REJECT(L0) (same_round_retry), R9:L1 (machine motion is fresh)
     //   R8b:L1 (an ordinary continuation — the round-count timer that used to
     //   force L2 here is deleted)

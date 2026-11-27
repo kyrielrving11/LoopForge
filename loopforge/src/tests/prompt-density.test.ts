@@ -30,7 +30,7 @@ import {
   fixtureEvidencePosture,
 } from "./_helpers.js";
 import { MACHINE_EVIDENCE_AUTHORITY } from "../evidence-posture-view.js";
-import { ROUND_BOUNDARY_INVOCATION_LOST } from "../round-guidance.js";
+import { renderInvocationLostCheck } from "../round-guidance.js";
 
 const FIRST_ROUND_BASELINE = 7_225;
 const SECOND_ROUND_BASELINE = 7_203;
@@ -159,16 +159,24 @@ function assemble(
   state: CanonicalLoopState,
   options: {
     level?: "l0" | "l1" | "l2";
-    contextMode?: "fresh_invocation" | "same_round_retry";
-    contextReason?: "first_round" | "next_round" | "recovery_redo" |
-      "enforcement_retry" | "rejection_escalation" | "invocation_recovery";
+    contextMode?: "fresh_invocation" | "same_invocation" | "same_round_retry";
+    contextReason?: "first_round" | "agent_requested" | "agent_continuation" |
+      "recovery_redo" | "enforcement_retry" | "rejection_escalation" |
+      "invocation_recovery";
     attempt?: number;
   } = {},
 ) {
   const level = options.level ?? "l2";
-  const contextMode = options.contextMode ?? "fresh_invocation";
-  const contextReason = options.contextReason ?? "next_round";
-  const attempt = options.attempt ?? 1;
+  const contextMode = options.contextMode ??
+    (level === "l2" ? "fresh_invocation"
+      : level === "l1" ? "same_invocation" : "same_round_retry");
+  const contextReason = options.contextReason ??
+    (contextMode === "same_invocation"
+      ? "agent_continuation"
+      : contextMode === "same_round_retry"
+        ? "enforcement_retry"
+        : state.round === 1 ? "first_round" : "agent_requested");
+  const attempt = options.attempt ?? (level === "l0" ? 2 : 1);
   const ctx = {
     round: state.round,
     maxRounds: state.maxRounds,
@@ -217,19 +225,19 @@ describe("v4.0.8 — prompt density budgets", () => {
       `first-round reduction was ${reduction(FIRST_ROUND_BASELINE, response.prompt.length)}`);
   });
 
-  it("keeps second-round decision cues under 5,100 chars and 25% smaller", () => {
+  it("keeps second-round decision cues under 5,300 chars and 25% smaller", () => {
     resetPolicy();
     const loopId = "density-second";
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: loopId,
       round: 2,
       task: "Ship the parser",
-      force_level: "l1",
     }), {
       results: [committedFeedbackRound(1, { loopId, success: true })],
     });
     assert.equal(response.prompt_artifact?.level, "l1");
-    assert.ok(response.prompt.length <= 5_100,
+    assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
+    assert.ok(response.prompt.length <= 5_300,
       `second-round prompt was ${response.prompt.length} chars`);
     assert.ok(reduction(SECOND_ROUND_BASELINE, response.prompt.length) >= 0.25,
       `second-round reduction was ${reduction(SECOND_ROUND_BASELINE, response.prompt.length)}`);
@@ -242,8 +250,8 @@ describe("v4.0.8 — prompt density budgets", () => {
       loop_id: loopId,
       round: 2,
       task: "Ship the parser",
-      force_level: "l0",
       attempt: 2,
+      invocation_start_round: 2,
       rejection_notice: "fix the finding",
     }), {
       results: [committedFeedbackRound(1, { loopId, success: true })],
@@ -328,7 +336,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.ok(prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
     assert.ok(prompt.includes(deriveCriterionId("all tests pass")));
     assert.ok(prompt.includes(`c-${deriveItemId("no runtime deps")}`));
-    assert.ok(prompt.includes("clean context — next round"));
+    assert.ok(prompt.includes("clean context — agent requested"));
     assert.ok(prompt.includes("`submissionHandle`"));
     for (const path of [
       "objective_refinement",
@@ -346,12 +354,19 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
   it("renders the invocation-lost rule once, not in both header and footer", () => {
     const state = minimalState();
     const artifact = assemble(state, {
-      level: "l1",
+      level: "l0",
       attempt: 2,
       contextMode: "same_round_retry",
       contextReason: "enforcement_retry",
     });
-    assert.equal(occurrences(artifact.renderedPrompt, ROUND_BOUNDARY_INVOCATION_LOST), 1);
+    assert.equal(
+      occurrences(
+        artifact.renderedPrompt,
+        renderInvocationLostCheck(artifact.invocationStartRound),
+      ),
+      1,
+      "the loss check appears once, in the header",
+    );
   });
 
   it("renders one action per check and preserves every finding detail", () => {
@@ -387,6 +402,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         attempt: 2,
         mode: "fresh_invocation",
         reason: "rejection_escalation",
+        invocationStartRound: 3,
       },
       previousEvidencePosture: fixtureEvidencePosture(2),
       retryEvidencePosture: fixtureEvidencePosture(3, { status: "contradicted" }),

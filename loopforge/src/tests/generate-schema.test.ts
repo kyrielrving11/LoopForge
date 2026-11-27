@@ -154,8 +154,10 @@ describe("Generated JSON Schema — top-level", () => {
     // (77 → 81).
     // v4.1.1: the per-round SubmissionGuidance projection was deleted
     // (81 → 80); LoopMemoryEntry/Patch/View joined and the two Working
-    // Memory projection types were deleted in the same release (80 → 81).
-    assert.equal(names.length, 81, `expected 81, got ${names.length}: ${names.join(", ")}`);
+    // Memory projection types were deleted in the same release (80 → 81);
+    // the two PromptFreshness types were deleted with the density triggers
+    // (81 → 79).
+    assert.equal(names.length, 79, `expected 79, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("WorkspaceBoundaryObject"));
     assert.ok(names.includes("WorkspaceBoundaryHash"));
     assert.ok(names.includes("PersistedGitObservationDataV3"));

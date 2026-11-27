@@ -1,5 +1,5 @@
-/** v4.0.4 / v4.0.7: the ONE runtime source of round-boundary and
- *  context-continuity guidance.
+/** v4.1.1: the ONE runtime source of round-boundary and context-boundary
+ *  guidance.
  *
  *  The compiled prompt footer, the MCP server instructions, the tools/list
  *  `contextMode` description, the state file and the Explain view read these
@@ -17,21 +17,25 @@ export declare const ROUND_BOUNDARY_PRINCIPLE: string;
 export declare const ROUND_BOUNDARY_SIZING = "Keep coupled work together; split when unsafe to verify.";
 export declare const ROUND_BOUNDARY_SUBMISSION: string;
 export declare const ROUND_BOUNDARY_NON_BOUNDARIES: string;
-/** v4.0.5: the ONE routing sentence for a lost in-context retry invocation.
- *  The prompt footer and the short retry guidance read it. LoopForge — not
- *  the Agent — recompiles the same round/attempt in clean context. */
+/** The ONE routing sentence for a lost invocation. The prompt footer, the
+ *  short retry guidance and the server instructions read it. LoopForge — not
+ *  the Agent — recompiles the same round/attempt (or the next round whose
+ *  invocation disappeared) in clean context. */
 export declare const ROUND_BOUNDARY_INVOCATION_LOST: string;
+/** The per-prompt self check rendered in a continuing invocation (L1/L0).
+ *  A stateless host that starts a new conversation must declare the loss
+ *  (D11); this prompt is the only place it can notice. */
+export declare function renderInvocationLostCheck(invocationStartRound: number): string;
 /** v4.0.7: the ONE host invocation contract. It separates the cleared model
  *  conversation from the warm host runtime and states what LoopForge does not
  *  manage. It is rendered at server density only; the per-round prompt footer
  *  does not repeat it. */
 export declare const HOST_INVOCATION_CONTRACT: string;
-/** v4.0.7: the ONE tools/list description of PromptContextMode. tools.ts
+/** v4.1.1: the ONE tools/list description of PromptContextMode. tools.ts
  *  imports it so the wire description and the runtime prose cannot drift. */
 export declare const CONTEXT_MODE_DESCRIPTION: string;
-/** The host execution contract. It names the four context strategies instead
- *  of asking the host to reinterpret an enum value:
- *  clean context, in-context repair, clean-context repair, recovery redo. */
+/** The host execution contract. It names the three context strategies:
+ *  clean context, in-context continuation and in-context repair. */
 export declare const CONTEXT_CONTINUITY_RULES: string;
 export type GuidanceDensity = "prompt" | "server";
 /** Render the runtime guidance.
@@ -39,8 +43,7 @@ export type GuidanceDensity = "prompt" | "server";
  *  - `prompt` renders the boundary principle, sizing, submission and
  *    non-boundary rules. A `same_round_retry` already explained its single
  *    logical round in the retry section, so only submission and non-boundary
- *    rules are repeated. The fresh body is kept under ~480 characters so the
- *    L0 footer does not force a policy-budget change.
+ *    rules are repeated.
  *  - `server` renders the same rules plus the host context-continuity
  *    contract. */
 export declare function renderRoundGuidance(density: GuidanceDensity, contextMode?: PromptContextMode): string;

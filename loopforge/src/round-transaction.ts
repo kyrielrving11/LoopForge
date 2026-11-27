@@ -528,6 +528,15 @@ export function rebindHeldPrompt(
       );
     }
   } else if (
+    previous.contextMode !== "fresh_invocation" &&
+    artifact.contextMode !== "fresh_invocation" &&
+    artifact.invocationStartRound !== previous.invocationStartRound
+  ) {
+    throw new Error(
+      "A held-prompt recompile must keep the invocation start: " +
+      `${previous.invocationStartRound} !== ${artifact.invocationStartRound}`,
+    );
+  } else if (
     artifact.contextMode !== previous.contextMode ||
     artifact.contextReason !== previous.contextReason
   ) {
@@ -1145,6 +1154,16 @@ export function parseRoundTransactionSnapshot(
     // accepted.
     const contextModeValid = isPromptContextMode(artifact.contextMode);
     const contextReasonValid = isPromptContextReason(artifact.contextReason);
+    // v4.1.1 (D5): the invocation duration fact is REQUIRED and must name a
+    // round on/before this one; a fresh invocation necessarily starts here.
+    const invocationStartRound = artifact.invocationStartRound;
+    const invocationStartValid =
+      typeof invocationStartRound === "number" &&
+      Number.isInteger(invocationStartRound) &&
+      invocationStartRound >= 1 &&
+      invocationStartRound <= snapshotRound &&
+      (artifact.contextMode !== "fresh_invocation" ||
+        invocationStartRound === snapshotRound);
     const instructionValid = artifact.currentUserInstruction === undefined ||
       (typeof artifact.currentUserInstruction === "string" &&
         artifact.currentUserInstruction.trim().length > 0);
@@ -1162,6 +1181,7 @@ export function parseRoundTransactionSnapshot(
       !contextModeValid ||
       !contextReasonValid ||
       !instructionValid ||
+      !invocationStartValid ||
       !coverageValid
     ) return null;
     // v4.0.4: the SAME legality guard the assembler enforces. An illegal

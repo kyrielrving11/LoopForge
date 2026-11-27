@@ -149,6 +149,8 @@ export interface CanonicalLoopState {
         attempt: number;
         mode: PromptContextMode;
         reason: PromptContextReason;
+        /** v4.1.1 (D5): the round this invocation began at; `<= round`. */
+        invocationStartRound: number;
     };
     /** v3.3: Machine git-motion cross-check for the progress dashboard.
      *  Conditional presence: absent when no committed git snapshots exist. */

@@ -56,7 +56,7 @@ describe("v4.0.6 — objective_refinement", () => {
     }
   });
 
-  it("commits the refinement, changes goalId and selects L2", async () => {
+  it("commits the refinement and changes the working objective, not the density", async () => {
     const loopId = "refine-working";
     const criterion = "Ship the customer portal";
     const constraint = "Do not break the public API";
@@ -71,8 +71,9 @@ describe("v4.0.6 — objective_refinement", () => {
       "Deliver the customer portal and its migration tooling",
     ));
     assert.equal(accepted.round, 2);
-    assert.equal(accepted.level, "l2",
-      "a working-objective change is a goal change and must rehydrate at L2");
+    assert.equal(accepted.level, "l1",
+      "a working-objective change is not a context boundary");
+    assert.equal(accepted.contextMode, "same_invocation");
     const prompt = String(accepted.prompt);
     assert.ok(prompt.includes("Deliver the customer portal and its migration tooling"));
     assert.ok(prompt.includes(criterion), "criteria still come from acceptance");

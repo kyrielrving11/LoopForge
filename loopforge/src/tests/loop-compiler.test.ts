@@ -4,7 +4,6 @@ import {
   buildSelfEvalBlock,
   compileLoop,
   computeGoalTextHash,
-  decideLevel,
   deriveCriterionId,
   deriveCriterionStatuses,
   deriveGoalId,
@@ -121,54 +120,42 @@ describe("cognitive-state compiler", () => {
     );
   });
 
-  it("uses L2 first, L1 for normal continuation, and L0 for a proven-empty failed retry", () => {
-    const first = makeLoopCompileRequest({ loop_id: "levels", task: "Do work" });
-    assert.equal(decideLevel(first, null), "l2");
+  it("the context boundary owns the prompt level", () => {
+    const first = compileLoop(makeLoopCompileRequest({
+      loop_id: "levels",
+      task: "Do work",
+    }), null);
+    assert.equal(first.prompt_artifact?.level, "l2");
+    assert.equal(first.prompt_artifact?.contextMode, "fresh_invocation");
 
-    const gitObservation = (phase: "before" | "after") => ({
-      schemaVersion: 3,
-      providerId: "git",
-      kind: "git",
-      phase,
-      startedAt: 0,
-      finishedAt: 0,
-      status: "observed",
-      files: [],
-      data: {
-        dirty: [],
-        fingerprints: {},
-        head: "abc123",
-        coverage: "tracked_and_non_ignored_untracked",
-      },
-    });
-    const continuing = makeLoopCompileRequest({
+    const continuationContext = {
+      results: [committedFeedbackRound(1, { loopId: "levels" })],
+    };
+    const continuing = compileLoop(makeLoopCompileRequest({
       loop_id: "levels", round: 2, task: "Do work",
-    });
-    const failedButEmpty = {
+    }), continuationContext);
+    assert.equal(continuing.prompt_artifact?.level, "l1",
+      "a normal next round continues the invocation");
+    assert.equal(continuing.prompt_artifact?.invocationStartRound, 1);
+
+    const requested = compileLoop(makeLoopCompileRequest({
+      loop_id: "levels", round: 2, task: "Do work",
+    }), {
       results: [committedFeedbackRound(1, {
         loopId: "levels",
-        beforeEvidence: [gitObservation("before")],
-        roundEvidence: [gitObservation("after")],
+        contextRequest: "fresh_invocation",
       })],
-    };
-    assert.equal(decideLevel(continuing, failedButEmpty), "l0",
-      "the committed fixture is success=false and the Git pair is observed " +
-      "with identical fingerprints and HEAD → proven stale");
+    });
+    assert.equal(requested.prompt_artifact?.level, "l2",
+      "a committed context_request opens the next round clean");
 
-    const succeeded = {
-      results: [withTransaction({
-        loop_id: "levels",
-        loop_lineage: {
-          loop_id: "levels",
-          round: 1,
-          constraints_active: [],
-          committed_action: "continue",
-        },
-        outcome: "success",
-        output_summary: "Done",
-      })],
-    };
-    assert.equal(decideLevel(continuing, succeeded), "l1");
+    const retry = compileLoop(makeLoopCompileRequest({
+      loop_id: "levels", round: 2, attempt: 2, task: "Do work",
+      invocation_start_round: 2,
+      rejection_notice: "fix it",
+    }), continuationContext);
+    assert.equal(retry.prompt_artifact?.level, "l0",
+      "an in-context retry keeps the conversation at L0 density");
   });
 
   it("renders one hashed prompt artifact without a reasoning technique", () => {
@@ -192,6 +179,7 @@ describe("cognitive-state compiler", () => {
       loop_id: "retry",
       round: 3,
       attempt: 2,
+      invocation_start_round: 3,
       task: "Verify result",
       rejection_notice: "Required command failed",
       verification_flags: [{
@@ -200,7 +188,9 @@ describe("cognitive-state compiler", () => {
         check: "required_evidence_failed",
         detail: "npm test exited with code 1",
       }],
-    }), null);
+    }), {
+      results: [committedFeedbackRound(2, { loopId: "retry" })],
+    });
     assert.equal(response.prompt_artifact?.level, "l0");
     assert.match(response.prompt, /Attempt: 2/);
     assert.match(response.prompt, /Required command failed/);
@@ -210,7 +200,7 @@ describe("cognitive-state compiler", () => {
   it("produces deterministic prompt hashes for identical inputs", () => {
     const request = makeLoopCompileRequest({
       loop_id: "det",
-      round: 2,
+      round: 1,
       task: "Implement atomic state",
       constraints_from_plan: ["Preserve user data"],
     });
@@ -227,8 +217,12 @@ describe("cognitive-state compiler", () => {
       task: "Verify result",
       rejection_notice: "Required command failed",
     });
-    const a1 = compileLoop({ ...base, attempt: 1 }, null);
-    const a2 = compileLoop({ ...base, attempt: 2 }, null);
+    const context = {
+      results: [committedFeedbackRound(2, { loopId: "attempts" })],
+    };
+    const a1 = compileLoop({ ...base, attempt: 1 }, context);
+    const a2 = compileLoop(
+      { ...base, attempt: 2, invocation_start_round: 3 }, context);
     assert.notEqual(a1.prompt_artifact?.promptHash, a2.prompt_artifact?.promptHash);
   });
 
@@ -238,6 +232,7 @@ describe("cognitive-state compiler", () => {
       loop_id: "budget",
       round: 3,
       attempt: 2,
+      invocation_start_round: 3,
       task: "Verify result",
       rejection_notice: "Required command failed",
       verification_flags: [{
@@ -246,7 +241,9 @@ describe("cognitive-state compiler", () => {
         check: "required_evidence_failed",
         detail: "npm test exited with code 1",
       }],
-    }), null);
+    }), {
+      results: [committedFeedbackRound(2, { loopId: "budget" })],
+    });
     assert.equal(response.prompt_artifact?.level, "l0");
     // L0 max comes from the policy — rendered prompt must be within budget
     const l0Budget = DEFAULT_POLICY.prompt.l0_max_chars;
@@ -284,7 +281,6 @@ describe("cognitive-state compiler", () => {
       loop_id: "sg-id-match",
       round: 2,
       task: "Fix auth bug",
-      force_level: "l2",
     }), vault);
     const doneSubs = response.sub_goals?.filter(sg => sg.status === "done") ?? [];
     assert.equal(doneSubs.length, 1, "should mark sub-goal as done by ID reference");
@@ -316,7 +312,6 @@ describe("cognitive-state compiler", () => {
       loop_id: "sg-inprogress",
       round: 2,
       task: "Fix auth bug",
-      force_level: "l2",
     }), vault);
     const active = response.sub_goals?.find(sg => sg.id === sgId);
     assert.equal(active?.status, "in_progress",
@@ -382,7 +377,7 @@ describe("cognitive-state compiler", () => {
   it("derives different constraint IDs for different texts", () => {
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "id-distinct",
-      round: 2,
+      round: 1,
       task: "Implement feature",
       loop_objective: makeLoopObjective({
         objective: "Build feature",
@@ -404,7 +399,7 @@ describe("cognitive-state compiler", () => {
   it("derives deterministic constraint IDs — same text, same ID", () => {
     const opts = {
       loop_id: "id-det",
-      round: 2,
+      round: 1,
       task: "Implement feature",
       loop_objective: makeLoopObjective({
         objective: "Build feature",
@@ -430,7 +425,7 @@ describe("cognitive-state compiler", () => {
     resetPolicy();
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "id-render",
-      round: 2,
+      round: 1,
       task: "Implement feature",
       loop_objective: makeLoopObjective({
         objective: "Build feature",
@@ -736,7 +731,6 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
       loop_id: "windows",
       round: 4,
       task: "Continue work",
-      force_level: "l2",
     }), {
       results: [
         committed("windows", 1, ["Never touch prod data"], []),
@@ -765,7 +759,6 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
       loop_id: "stale",
       round: 9,
       task: "Continue work",
-      force_level: "l1",
     }), {
       results: [
         committed("stale", 1, [], [warn("test_files_modified")]),
@@ -780,6 +773,7 @@ describe("v3.8.1 — Recurring Findings (prompt) vs Recurring Flags (state file)
       loop_id: "l0-clean",
       round: 3,
       attempt: 2,
+      invocation_start_round: 3,
       task: "Continue work",
       rejection_notice: "Required command failed",
     }), {
@@ -879,7 +873,6 @@ describe("v3.3 — round stats and machine status threading", () => {
       loop_id: "stats-loop",
       round: 4,
       task: "Derive stats",
-      force_level: "l2",
     }), {
       results: [
         feedbackEntry(1, ["src/a.ts", "src/b.ts"], 0.4, 2), // 1 rejected attempt
@@ -903,7 +896,6 @@ describe("v3.3 — round stats and machine status threading", () => {
       loop_id: "stats-loop",
       round: 4,
       task: "Derive stats",
-      force_level: "l2",
     };
     const context = {
       results: [
@@ -969,7 +961,6 @@ describe("v3.3 — round stats and machine status threading", () => {
       loop_id: "stats-loop",
       round: 4,
       task: "Derive stats",
-      force_level: "l2",
     }), {
       results: [
         mergedRound(1, 2, true), // 1 rejected attempt before commit
@@ -1071,7 +1062,6 @@ describe("v3.4 — ACTIVE Round Contract derivation (compileLoop)", () => {
     loop_id: "derive-cc",
     round,
     task: TASK,
-    force_level: level,
     // v3.4: NO last_round_result — the rejection-retry / resume / unpause /
     // backtrack compile shape. Current Task must still come from the
     // committed rounds via the derivation.
@@ -1179,7 +1169,6 @@ describe("v3.5 — post-backtrack contract revision (compile side)", () => {
       loop_id: "redo-cc",
       round: 5,
       task: "Whole task",
-      force_level: "l2",
     }), {
       results: [
         merged(1, { contract: A }),
@@ -1200,7 +1189,6 @@ describe("v3.5 — post-backtrack contract revision (compile side)", () => {
       loop_id: "redo-cc",
       round: 4, // the redo round — nothing committed at/after r4 yet
       task: "Whole task",
-      force_level: "l2",
     }), {
       results: [
         merged(1, { contract: A }),
@@ -1251,7 +1239,6 @@ describe("L7 — state file disabled cross-knob guard", () => {
       loop_id: "l7-l2",
       round: 2,
       task: "Continue the migration",
-      force_level: "l2",
     }), { results: [baselineRound1("l7-l2")] });
     assert.equal(response.state_file_content, undefined,
       "no state file content is produced when the file is disabled");
@@ -1270,7 +1257,6 @@ describe("L7 — state file disabled cross-knob guard", () => {
       loop_id: "l7-l1",
       round: 2,
       task: "Continue work",
-      force_level: "l1",
     }), { results: [baselineRound1("l7-l1")] });
     const p = response.prompt;
     // Collapse would have demoted the three unchanged constraints behind a
@@ -1295,13 +1281,18 @@ describe("v3.9.2 — compact criteria guidance", () => {
       loop_id: "criteria-prompt",
       round: 2,
       task: "Build a parser",
-      force_level: "l1",
       loop_objective: makeLoopObjective({
         loop_id: "criteria-prompt",
         objective: "Build a parser",
         success_criteria: ["Parser complete", "Tests pass"],
       }),
-    }), null);
+    }), {
+      results: [committedFeedbackRound(1, {
+        loopId: "criteria-prompt",
+        task: "Build a parser",
+        criteria: ["Parser complete", "Tests pass"],
+      })],
+    });
     const criterionId = deriveCriterionId("Parser complete");
     assert.match(response.prompt, /Optional event fields/);
     assert.match(response.prompt, new RegExp(criterionId));
@@ -1314,8 +1305,12 @@ describe("v3.9.2 — compact criteria guidance", () => {
       loop_id: "criteria-empty",
       round: 2,
       task: "Build a parser",
-      force_level: "l1",
-    }), null);
+    }), {
+      results: [committedFeedbackRound(1, {
+        loopId: "criteria-empty",
+        task: "Build a parser",
+      })],
+    });
     // The compiler supplies its default criterion, so the field is still
     // present; the important part is that no placeholder text is emitted.
     assert.doesNotMatch(response.prompt, /<criterion text or cr id from the prompt>/);
@@ -1385,7 +1380,6 @@ describe("3.9.3 — committed-fact prompt level", () => {
       loop_id: loopId,
       round: 3,
       task: "Continue",
-      force_level: "l2",
     }), context);
     assert.ok(response.prompt.includes("Loop Memory — yours · loop `committed-reports`"));
     assert.match(response.prompt, /- \[lesson\] the flaky test needs a clean HOME/);
@@ -1396,19 +1390,34 @@ describe("3.9.3 — committed-fact prompt level", () => {
 
   it("v4.1.1: every level and the in-context retry render Loop Memory in full", () => {
     const loopId = "summary-every-level";
-    const context = {
+    const memory = {
+      upsert: [{ id: "plan", text: "UNIQUE_MEMORY_ENTRY" }],
+    };
+    const continueContext = {
+      results: [committed(loopId, 2, { memory_patch: memory })],
+    };
+    const freshContext = {
       results: [committed(loopId, 2, {
-        memory_patch: {
-          upsert: [{ id: "plan", text: "UNIQUE_MEMORY_ENTRY" }],
-        },
+        memory_patch: memory,
+        context_request: "fresh_invocation",
       })],
     };
-    for (const level of ["l0", "l1", "l2"] as const) {
+    for (const [level, context] of [
+      ["l2", freshContext],
+      ["l1", continueContext],
+      ["l0", continueContext],
+    ] as const) {
       const response = compileLoop(makeLoopCompileRequest({
         loop_id: loopId,
         round: 3,
         task: "Continue",
-        force_level: level,
+        ...(level === "l0"
+          ? {
+              attempt: 2,
+              invocation_start_round: 3,
+              rejection_notice: "retry the same round",
+            }
+          : {}),
       }), context);
       assert.equal(response.prompt_artifact?.level, level);
       assert.ok(response.prompt.includes("- [plan] UNIQUE_MEMORY_ENTRY"),
@@ -1425,10 +1434,10 @@ describe("3.9.3 — committed-fact prompt level", () => {
       loop_id: loopId,
       round: 3,
       task: "Continue",
-      force_level: "l0",
       attempt: 2,
+      invocation_start_round: 3,
       rejection_notice: "retry the same round",
-    }), context);
+    }), continueContext);
     assert.equal(retry.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(retry.prompt_artifact?.contextReason, "enforcement_retry");
     assert.ok(retry.prompt.includes("- [plan] UNIQUE_MEMORY_ENTRY"),
@@ -1440,7 +1449,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
   });
 
 
-  it("stays L0 only when the committed round proves no activity", () => {
+  it("a proven-empty committed round does not demote the next round", () => {
     const loopId = "stale";
     const previous = committed(loopId, 2);
     const transaction = (previous.loop_lineage as Record<string, unknown>)
@@ -1462,7 +1471,9 @@ describe("3.9.3 — committed-fact prompt level", () => {
       }),
     }), { results: [previous] });
 
-    assert.equal(response.recompile_level, "l0");
+    assert.equal(response.recompile_level, "l1",
+      "machine motion never selects the context boundary");
+    assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
     const prompt = response.prompt;
     for (const path of [
       "discovered_constraints",
@@ -1473,7 +1484,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
       "subtask_boundary",
     ]) {
       assert.match(prompt, new RegExp(path.replace(/\./g, "\\.")),
-        `L0 must still offer ${path}`);
+        `the evaluation block still offers ${path}`);
     }
     assert.match(prompt, /"claims"/, "the execution-report template carries claims");
     assert.match(prompt, /cr-[a-f0-9]{8}/, "real criterion id at L0");
@@ -1515,6 +1526,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
       round: 2,
       task: "Do work",
       attempt: 2,
+      invocation_start_round: 2,
       verification_flags: [],
     }), context);
     assert.equal(retry.recompile_level, "l0");
@@ -1571,13 +1583,17 @@ describe("3.9.3 — committed-fact prompt level", () => {
         loop_id: "contract-natural",
         round: 2,
         task: "Build the parser",
-        force_level: "l2",
         loop_objective: makeLoopObjective({
           loop_id: "contract-natural",
           objective: "Build the parser",
           success_criteria: ["Ship the parser"],
         }),
-      }), null);
+      }), {
+        results: [committedFeedbackRound(1, {
+          loopId: "contract-natural",
+          task: "Build the parser",
+        })],
+      });
       const prompt = response.prompt;
       assert.match(prompt, /No active Round Contract/);
       assert.match(prompt, /<bounded deliverable>/);

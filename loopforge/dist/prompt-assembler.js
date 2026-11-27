@@ -18,7 +18,7 @@ import { deriveCriterionId, deriveFindingId, deriveItemId, normalizeText, } from
 import { verificationActionFor } from "./verification-actions.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { formatContextBoundaryLabel, renderRoundGuidance, } from "./round-guidance.js";
+import { formatContextBoundaryLabel, renderInvocationLostCheck, renderRoundGuidance, } from "./round-guidance.js";
 import { assertPromptCoverage, derivePromptCoverage, } from "./prompt-coverage.js";
 export const DEFAULT_PROMPT_BUDGETS = {
     // v4.1.1: aligned with the policy default. Density is decided by the context
@@ -574,6 +574,20 @@ export function assemblePromptArtifact(input) {
     if (pairIssue) {
         throw new Error(`Illegal prompt context boundary: ${pairIssue}`);
     }
+    // v4.1.1 (D5): the invocation duration fact. A fresh invocation starts at
+    // this round; every other boundary keeps an earlier start. An out-of-range
+    // fact fails closed — it is never clamped or guessed.
+    const invocationStartRound = input.state.context?.invocationStartRound ?? input.state.round;
+    if (!Number.isInteger(invocationStartRound) ||
+        invocationStartRound < 1 ||
+        invocationStartRound > input.state.round ||
+        (contextMode === "fresh_invocation" &&
+            invocationStartRound !== input.state.round)) {
+        throw new Error(`Illegal prompt context boundary: invocationStartRound ` +
+            `${invocationStartRound} is not legal for round ${input.state.round} ` +
+            `under ${contextMode}`);
+    }
+    const invocationDuration = input.state.round - invocationStartRound + 1;
     const recoveryBoundary = (input.state.recoveryBrief?.length ?? 0) > 0 ||
         (input.recoveryBrief?.length ?? 0) > 0;
     const contextLabel = formatContextBoundaryLabel(contextMode, contextReason, { recoveryBoundary });
@@ -607,21 +621,26 @@ export function assemblePromptArtifact(input) {
             "original invocation when it is still alive; the rejection notice and " +
             "Verification Gate are the current authority.");
     }
+    else if (contextMode === "same_invocation") {
+        authorityLines.push("- In-context continuation: this round continues the current model " +
+            "conversation. The same loopId, session, workspace and committed " +
+            "history apply; earlier turns may contain unsubmitted or rejected " +
+            "work, so check the workspace and machine evidence before acting.");
+    }
     else {
         authorityLines.push("- Clean context is a new model conversation, not a workspace reset; " +
             "the previous transcript, tool logs and uncommitted reasoning are not carried. " +
             "The same loopId, session, current modified workspace and committed " +
             "history continue.");
-        if (contextReason === "enforcement_retry" ||
-            contextReason === "rejection_escalation") {
+        if (contextReason === "rejection_escalation") {
             authorityLines.push("- The rejected attempt's posture is transient, not a current " +
                 "workspace snapshot. Inspect the current workspace before acting.");
         }
         if (contextReason === "invocation_recovery") {
-            authorityLines.push("- The original in-context retry invocation is gone. This is the " +
-                "cold-context replacement for the SAME logical round and attempt; " +
-                "do not continue from that invocation's remembered work.", "- Inspect the current workspace before acting; it continues across " +
-                "this new invocation and may have changed since rejection.");
+            authorityLines.push("- The invocation that received the earlier prompt is gone. This is " +
+                "the cold-context replacement; do not continue from that " +
+                "invocation's remembered work.", "- Inspect the current workspace before acting; it continues across " +
+                "this new invocation and may have changed.");
         }
     }
     authorityLines.push(input.state.currentUserInstruction === undefined
@@ -640,6 +659,13 @@ export function assemblePromptArtifact(input) {
         `## LoopForge Round ${input.state.round}`,
         `State: ${stateHash.slice(0, 12)} | Level: ${input.level.toUpperCase()} | ` +
             `Attempt: ${attempt} | Context: ${contextLabel}`,
+        `Invocation: started round ${invocationStartRound}; ` +
+            `${invocationDuration} round(s) so far`,
+        // v4.1.1: an in-context prompt carries its own loss check; a fresh
+        // invocation has no earlier prompt to expect.
+        ...(contextMode === "fresh_invocation"
+            ? []
+            : [renderInvocationLostCheck(invocationStartRound)]),
         "",
         authorityBoundary,
         stateFileRef,
@@ -702,6 +728,7 @@ export function assemblePromptArtifact(input) {
         roundId: `loop:${input.state.loopId}:round:${input.state.round}`,
         round: input.state.round,
         attempt,
+        invocationStartRound,
         level: input.level,
         contextMode,
         contextReason,

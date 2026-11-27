@@ -66,6 +66,7 @@ export function makeSelfEvaluation(overrides = {}) {
         no_change_reason: undefined,
         round_contract: undefined,
         memory_patch: undefined,
+        context_request: undefined,
         ...overrides,
     };
 }
@@ -138,9 +139,7 @@ export function makeLoopCompileRequest(overrides = {}) {
         round: 1,
         task: "",
         loop_objective: null,
-        plan_source: null,
         constraints_from_plan: [],
-        force_level: "auto",
         verification_flags: [],
         attempt: 1,
         consecutive_rejections: 0,
@@ -154,13 +153,15 @@ export function makeLoopCompileRequest(overrides = {}) {
  *  committed-history validation and the MCP output schema. */
 export const PROMPT_CONTEXT_MODES = [
     "fresh_invocation",
+    "same_invocation",
     "same_round_retry",
 ];
 /** v4.0.5: the ONE runtime whitelist for context reasons. See
  *  `PROMPT_CONTEXT_MODES`. */
 export const PROMPT_CONTEXT_REASONS = [
     "first_round",
-    "next_round",
+    "agent_requested",
+    "agent_continuation",
     "recovery_redo",
     "enforcement_retry",
     "rejection_escalation",
@@ -198,8 +199,9 @@ export function isPromptContextReason(value) {
  *  it vanish. There is no migration.
  *
  *  v4.1.1: schema 13 replaces the optional Working Memory projection with the
- *  `loop_memory` section (the committed Loop Memory every prompt renders), and
- *  the per-round `submission_guidance` projection is gone. */
+ *  `loop_memory` section (the committed Loop Memory every prompt renders), the
+ *  per-round `submission_guidance` projection is gone, and the REQUIRED
+ *  `invocationStartRound` fact is added. */
 export const PROMPT_ARTIFACT_SCHEMA_VERSION = 13;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
@@ -214,7 +216,6 @@ export function makeLoopCompileResponse(overrides = {}) {
         loop_objective: null,
         sub_goals: [],
         constraint_metadata: [],
-        plan_source: null,
         warnings: [],
         error: "",
         state_file_content: undefined,

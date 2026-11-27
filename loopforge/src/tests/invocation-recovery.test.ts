@@ -612,6 +612,76 @@ describe("v4.1.1 — Loop Memory across a rejection", () => {
   });
 });
 
+describe("v4.1.1 — invocationLost covers every in-context prompt", () => {
+  it("recompiles a held same_invocation prompt as fresh invocation recovery", async () => {
+    resetPolicy();
+    getPolicy().state_file.enabled = false;
+    installTestCommandProvider();
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({
+        task: "Continuation recovery",
+        loopId: "continuation-recovery",
+      });
+      const continuation = await advanceWithHeld(
+        mgr, started.sessionId, "", continuingEvaluation(),
+        started.submissionHandle);
+      assert.equal(continuation.contextMode, "same_invocation");
+      const held = mgr.get(started.sessionId)!.roundSnapshot!;
+      assert.equal(held.phase, "prompted");
+      assert.equal(held.attempt, 1);
+      assert.equal(held.round, 2);
+
+      const recovered = await mgr.resume("continuation-recovery", {
+        invocationLost: true,
+      });
+      assert.ok(recovered?.prompt);
+      assert.equal(recovered.contextMode, "fresh_invocation");
+      assert.equal(recovered.contextReason, "invocation_recovery");
+      assert.equal(recovered.round, 2, "the same logical round");
+      assert.equal(recovered.level, "l2");
+      assert.equal(
+        mgr.get(started.sessionId)!.roundSnapshot?.attempt, 1,
+        "the same attempt, not a retry",
+      );
+      assert.notEqual(
+        recovered.submissionHandle?.transactionId,
+        continuation.submissionHandle?.transactionId,
+        "the recompiled prompt carries a new handle",
+      );
+
+      // A later plain resume is an idempotent no-op on a fresh prompt.
+      const again = await mgr.resume("continuation-recovery");
+      assert.equal(again?.prompt, recovered.prompt);
+      assert.deepEqual(again?.submissionHandle, recovered.submissionHandle);
+      assert.equal(store.listEntries().length, 2,
+        "one session and one committed round; no extra writes");
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("treats invocationLost on a held fresh prompt as a no-op", async () => {
+    resetPolicy();
+    getPolicy().state_file.enabled = false;
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({
+        task: "Fresh no-op",
+        loopId: "fresh-noop",
+      });
+      const resumed = await mgr.resume("fresh-noop", { invocationLost: true });
+      assert.equal(resumed?.prompt, started.prompt);
+      assert.deepEqual(resumed?.submissionHandle, started.submissionHandle);
+      assert.equal(resumed?.contextReason, "first_round");
+    } finally {
+      mgr.close();
+    }
+  });
+});
+
 describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
   it("recompiles the held prompt without submitting or advancing", async () => {
     const provider = countingProvider();
@@ -946,7 +1016,7 @@ describe("v4.0.5 — read views and decoder", () => {
         explanation.rounds[0].context,
         {
           mode: "fresh_invocation",
-          reason: "next_round",
+          reason: "first_round",
           userInstruction: "Committed host instruction",
         },
       );
@@ -1174,7 +1244,7 @@ describe("v4.0.5 — rebindHeldPrompt keeps the retry identity", () => {
     assert.throws(() => rebindHeldPrompt(held, {
       ...held.promptArtifact!,
       contextMode: "fresh_invocation",
-      contextReason: "next_round",
+      contextReason: "agent_requested",
     }));
     assert.throws(() => rebindHeldPrompt(held, {
       ...held.promptArtifact!,

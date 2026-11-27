@@ -554,6 +554,22 @@ export function validateCoreSelfEvaluation(
   if ("should_continue" in raw && typeof raw.should_continue !== "boolean") {
     invalid.push({ field: "should_continue", expected: "boolean" });
   }
+  // v4.1.1: the Agent's opt-in to a clean NEXT invocation. It is a positive
+  // request only, and a stopping round has no successor to deliver it to.
+  if (raw.context_request !== undefined) {
+    if (raw.context_request !== "fresh_invocation") {
+      invalid.push({
+        field: "context_request",
+        expected: '"fresh_invocation"',
+      });
+    }
+    if (raw.should_continue === false) {
+      invalid.push({
+        field: "context_request",
+        expected: "context_request requires should_continue=true",
+      });
+    }
+  }
   // v4.0.6: strict outcome/blocker combinations. A non-blocked blocker is NOT
   // rejected — it is dropped with a diagnostic by the parser.
   if (outcome === "success" && raw.should_continue === true) {
@@ -1314,6 +1330,17 @@ export function buildSelfEvaluation(
     sink?.push("no_change_reason", DIAG_EMPTY_VALUE, "dropped",
       "empty reason was dropped");
   }
+  let contextRequest: SelfEvaluation["context_request"];
+  if (raw.context_request !== undefined) {
+    if (raw.context_request === "fresh_invocation" &&
+        raw.should_continue !== false) {
+      contextRequest = "fresh_invocation";
+    } else {
+      sink?.push("context_request", "invalid_value", "dropped",
+        "expected \"fresh_invocation\" with should_continue=true; the value " +
+        "was dropped (core validation rejects it)");
+    }
+  }
 
   return makeSelfEvaluation({
     outcome:
@@ -1357,6 +1384,7 @@ export function buildSelfEvaluation(
     no_change_reason: noChangeReason || undefined,
     round_contract: parseRoundContract(raw.round_contract, sink),
     memory_patch: parseLoopMemoryPatch(raw.memory_patch, sink),
+    context_request: contextRequest,
   });
 }
 

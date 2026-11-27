@@ -112,14 +112,19 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
 }
 
 function artifact(level: "l0" | "l1" | "l2", value = state()) {
+  // v4.1.1: the level belongs to its boundary; coverage must be identical at
+  // every legal level.
   return assemblePromptArtifact({
     state: value,
     level,
-
-    attempt: 1,
+    attempt: level === "l0" ? 2 : 1,
     selfEvaluationBlock: "",
-    contextMode: "fresh_invocation",
-    contextReason: "next_round",
+    contextMode: level === "l2"
+      ? "fresh_invocation"
+      : level === "l1" ? "same_invocation" : "same_round_retry",
+    contextReason: level === "l2"
+      ? "agent_requested"
+      : level === "l1" ? "agent_continuation" : "enforcement_retry",
   });
 }
 
@@ -225,10 +230,10 @@ describe("v3.9.4 — PromptCoverage", () => {
     const current = assemblePromptArtifact({
       state: value,
       level: "l0",
-      attempt: 1,
+      attempt: 2,
       selfEvaluationBlock: "",
-      contextMode: "fresh_invocation",
-      contextReason: "next_round",
+      contextMode: "same_round_retry",
+      contextReason: "enforcement_retry",
       budgets: { l0: 1 },
     });
     assert.equal(current.protectedOverflow, true);
@@ -317,7 +322,7 @@ describe("v3.9.4 — PromptCoverage", () => {
       attempt: 1,
       selfEvaluationBlock: "",
       contextMode: "fresh_invocation",
-      contextReason: "next_round",
+      contextReason: "recovery_redo",
       recoveryBrief: [
         "- **Trigger**: progress_stall",
         "- **Restored checkpoint**: `ck-0123456789abcdef01234567` (machine-verified by LoopForge)",

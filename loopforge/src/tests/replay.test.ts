@@ -14,14 +14,24 @@ function artifact(
   level: "l0" | "l1" | "l2",
   renderedPrompt = "",
 ): PromptArtifact {
+  const attempt = level === "l0" ? 2 : 1;
+  const contextMode = level === "l2"
+    ? "fresh_invocation"
+    : level === "l1" ? "same_invocation" : "same_round_retry";
+  const contextReason = contextMode === "same_invocation"
+    ? "agent_continuation"
+    : contextMode === "same_round_retry"
+      ? "enforcement_retry"
+      : round === 1 ? "first_round" : "agent_requested";
   return {
     schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
     roundId: `loop:test:round:${round}`,
     round,
-    attempt: 1,
+    attempt,
+    invocationStartRound: round,
     level,
-    contextMode: "fresh_invocation",
-    contextReason: "next_round",
+    contextMode,
+    contextReason,
     renderedPrompt,
     promptHash: `hash-${round}`,
     stateHash: `state-${round}`,

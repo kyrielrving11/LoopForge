@@ -202,6 +202,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     const contextMode = defs.PromptContextMode as SchemaNode;
     assert.deepEqual([...(contextMode.enum as string[])].sort(), [
       "fresh_invocation",
+      "same_invocation",
       "same_round_retry",
     ]);
     const selfEvalProps = (defs.SelfEvaluation as SchemaNode).properties as SchemaNode;

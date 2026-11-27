@@ -14,7 +14,7 @@ import type { SessionManager } from "./session.js";
  *  survive in only one of them: the schema says what clients may send, and
  *  the guard makes a stale caller fail loudly instead of silently dropping
  *  the field. */
-export declare const START_INPUT_KEYS: readonly ["task", "loopId", "maxRounds", "planSource", "constraints", "criteria"];
+export declare const START_INPUT_KEYS: readonly ["task", "loopId", "maxRounds", "constraints", "criteria"];
 type JsonSchema = Record<string, unknown>;
 export declare const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema>;
 /** MCP tool contracts include strict input and structured output schemas. */

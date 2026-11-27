@@ -63,6 +63,7 @@ describe("FileLoopStore", () => {
         roundId: `loop:${loopId}:round:1`,
         round: 1,
         attempt: 1,
+        invocationStartRound: 1,
         level: "l2",
         contextMode: "fresh_invocation",
         contextReason: "first_round",
@@ -321,6 +322,8 @@ describe("FileLoopStore", () => {
       const snapshot = transaction.snapshot as Record<string, unknown>;
       snapshot.loopId = "identity-source";
       snapshot.roundId = "loop:identity-source:round:1";
+      (snapshot.promptArtifact as Record<string, unknown>).roundId =
+        snapshot.roundId;
       transaction.round_id = snapshot.roundId;
 
       assert.throws(

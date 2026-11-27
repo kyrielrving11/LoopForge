@@ -22,6 +22,7 @@ import * as verificationGate from "../verification-gate.js";
 import {
   HOST_INVOCATION_CONTRACT,
   ROUND_BOUNDARY_PRINCIPLE,
+  renderInvocationLostCheck,
   renderRoundGuidance,
 } from "../round-guidance.js";
 
@@ -71,14 +72,34 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
 }
 
 function input(overrides: Partial<PromptAssemblyInput> = {}): PromptAssemblyInput {
+  // v4.1.1: the level and the boundary are one legal tuple. Tests that ask
+  // for a level get the boundary that owns it.
+  const { state: stateOverride, ...rest } = overrides;
+  const requested = stateOverride ?? minimalState();
+  const level = overrides.level ?? "l2";
+  const attempt = overrides.attempt ?? (level === "l0" ? 2 : 1);
+  const contextMode = overrides.contextMode ??
+    (level === "l2" ? "fresh_invocation"
+      : level === "l1" ? "same_invocation" : "same_round_retry");
+  const contextReason = overrides.contextReason ??
+    (contextMode === "same_invocation"
+      ? "agent_continuation"
+      : contextMode === "same_round_retry"
+        ? "enforcement_retry"
+        : requested.round === 1 && attempt === 1
+          ? "first_round"
+          : attempt > 1 ? "rejection_escalation" : "agent_requested");
+  const state = contextMode === "same_invocation" && requested.round <= 1
+    ? { ...requested, round: 2 }
+    : requested;
   return {
-    state: overrides.state ?? minimalState(),
-    level: "l2",
-    attempt: 1,
-    contextMode: "fresh_invocation",
-    contextReason: "next_round",
+    state,
+    level,
+    attempt,
+    contextMode,
+    contextReason,
     selfEvaluationBlock: "",
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -769,26 +790,29 @@ describe("v3.9.7 — rejection notice is protected at every level", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v4.0.4 — round guidance in the fixed footer", () => {
-  it("L0 is a density level that can be a clean-context invocation", () => {
-    const artifact = assemblePromptArtifact(input({
-      level: "l0",
-      contextMode: "fresh_invocation",
-      contextReason: "next_round",
-    }));
-    assert.match(artifact.renderedPrompt,
-      /Context: clean context — next round \(fresh_invocation; workspace continues\)/);
+  it("L0 IS the in-context retry boundary", () => {
+    const artifact = assemblePromptArtifact(input({ level: "l0" }));
+    assert.equal(artifact.contextMode, "same_round_retry");
+    assert.equal(artifact.contextReason, "enforcement_retry");
+    assert.match(artifact.renderedPrompt, /Context: in-context repair/);
     assert.ok(artifact.renderedPrompt.includes("## Round Boundary"));
     assert.ok(artifact.renderedPrompt.includes(
-      renderRoundGuidance("prompt", "fresh_invocation")));
-    assert.ok(artifact.renderedPrompt.includes(ROUND_BOUNDARY_PRINCIPLE));
+      renderRoundGuidance("prompt", "same_round_retry")));
+    assert.ok(!artifact.renderedPrompt.includes(ROUND_BOUNDARY_PRINCIPLE),
+      "the fresh-only principle prose stays out of an in-context retry");
+    assert.ok(artifact.renderedPrompt.includes(
+      renderInvocationLostCheck(artifact.invocationStartRound)));
   });
 
   it("a clean-context prompt states both workspace continuity and transcript exclusion", () => {
     const artifact = assemblePromptArtifact(input({
-      level: "l1",
+      level: "l2",
+      state: minimalState({ round: 2 }),
       contextMode: "fresh_invocation",
-      contextReason: "next_round",
+      contextReason: "agent_requested",
     }));
+    assert.match(artifact.renderedPrompt,
+      /Context: clean context — agent requested/);
     assert.ok(artifact.renderedPrompt.includes("not a workspace reset"));
     assert.ok(artifact.renderedPrompt.includes("current modified workspace"));
     assert.ok(artifact.renderedPrompt.includes("previous transcript"));
@@ -809,13 +833,18 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       renderRoundGuidance("prompt", "same_round_retry")));
   });
 
-  it("allows L2 density with an in-context retry boundary", () => {
-    assert.doesNotThrow(() => assemblePromptArtifact(input({
+  it("rejects a level that does not belong to the boundary", () => {
+    assert.throws(() => assemblePromptArtifact(input({
       level: "l2",
       attempt: 2,
       contextMode: "same_round_retry",
       contextReason: "enforcement_retry",
-    })));
+    })), /same_round_retry requires level l0/);
+    assert.throws(() => assemblePromptArtifact(input({
+      level: "l0",
+      contextMode: "fresh_invocation",
+      contextReason: "first_round",
+    })), /fresh_invocation requires level l2/);
   });
 
   it("charges the guidance against the default budget without protected overflow", () => {

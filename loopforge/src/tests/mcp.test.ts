@@ -610,6 +610,53 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.match(String(accepted.prompt), /- \[plan\] fixed/);
   });
 
+  it("v4.1.1: context_request opens the next round in fresh context", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Fresh request" });
+    const sessionId = String(start.sessionId);
+    const continued = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        ...evalParam({ outcome: "failed", shouldContinue: true }),
+        context_request: "fresh_invocation",
+      },
+    });
+    assert.equal(continued.error, undefined);
+    assert.equal(continued.round, 2);
+    assert.equal(continued.contextMode, "fresh_invocation");
+    assert.equal(continued.contextReason, "agent_requested");
+    assert.equal(continued.level, "l2");
+    assert.match(String(continued.prompt),
+      /Invocation: started round 2; 1 round\(s\) so far/);
+  });
+
+  it("v4.1.1: context_request on a stopping or invalid evaluation is refused", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Bad request" });
+    const sessionId = String(start.sessionId);
+    const roundBefore = mgr.get(sessionId)?.currentRound;
+    const entriesBefore = store.listEntries().length;
+    const stopping = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        ...evalParam({ outcome: "success", shouldContinue: false }),
+        context_request: "fresh_invocation",
+      },
+    });
+    assert.equal(stopping.error, "evaluation_invalid");
+    const invalid = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        ...evalParam({ outcome: "failed", shouldContinue: true }),
+        context_request: "continue",
+      },
+    });
+    assert.equal(invalid.error, "evaluation_invalid");
+    assert.equal(mgr.get(sessionId)?.currentRound, roundBefore);
+    assert.equal(store.listEntries().length, entriesBefore, "no vault write");
+  });
+
   it("3 consecutive success=false rounds continue normally (no false-positive circuit breaker)", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, {
       task: "Long task — not done yet",
@@ -832,8 +879,8 @@ describe("MCP — multi-round lifecycle", async () => {
     });
     assert.ok(!last.enforcementAction || last.enforcementAction === "accept",
       "round 2 must advance");
-    assert.equal(last.contextMode, "fresh_invocation");
-    assert.equal(last.contextReason, "next_round");
+    assert.equal(last.contextMode, "same_invocation");
+    assert.equal(last.contextReason, "agent_continuation");
 
     // Submission 3: same violation again → R2 fires (first occurrence).
     last = await toolNext(mgr, {

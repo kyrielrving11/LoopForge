@@ -139,6 +139,7 @@ const CASES: FieldCase[] = [
     valid: { upsert: [{ id: "plan", text: "keep the parser first" }] },
     invalid: 42,
   },
+  { path: "context_request", valid: "fresh_invocation", invalid: "continue" },
   {
     path: "worker_results",
     valid: [VALID_WORKER],

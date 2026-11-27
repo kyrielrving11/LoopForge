@@ -42,11 +42,6 @@ import {
   deriveProgressWindow,
 } from "./progress.js";
 import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./criterion-status.js";
-import {
-  derivePromptFreshness,
-  UNKNOWN_PROMPT_FRESHNESS,
-  type PromptFreshness,
-} from "./prompt-freshness.js";
 import { NO_IN_FLIGHT_ROUND, deriveRoundFacts } from "./round-facts.js";
 import type { CriterionMachineFact } from "./round-facts.js";
 import { recoveryBriefLines } from "./enforcement-gate.js";
@@ -57,16 +52,17 @@ import {
   type ConstraintProvenance,
 } from "./constraint-lifecycle.js";
 import { assemblePromptArtifact } from "./prompt-assembler.js";
-import { derivePromptContextBoundary } from "./context-boundary.js";
+import {
+  ContextBoundaryUnresolvedError,
+  derivePromptContextBoundary,
+  levelForContext,
+  type PromptContextBoundary,
+} from "./context-boundary.js";
 import { deriveLoopMemory } from "./loop-memory.js";
 import {
   renderSelfEvalBlock,
   type SelfEvalPromptContext,
 } from "./submission-guidance.js";
-import {
-  decidePromptLevel,
-  type PromptLevelDecision,
-} from "./prompt-policy.js";
 import {
   criterionRefMatches,
   deriveConstraintId,
@@ -96,7 +92,6 @@ export interface PreviousRoundFacts {
   view: CommittedRoundView | null;
   result: LoopRoundResult | null;
   verificationFlags: VerificationFlag[];
-  freshness: PromptFreshness;
   /** A committed Agent recovery directive targets this compile round's redo. */
   recoveryBoundary: boolean;
 }
@@ -548,75 +543,8 @@ function resolvePreviousRoundFacts(
     verificationFlags: inFlight
       ? (request.verification_flags ?? [])
       : (view?.verificationFlags ?? request.verification_flags ?? []),
-    freshness: view ? derivePromptFreshness(view) : UNKNOWN_PROMPT_FRESHNESS,
     recoveryBoundary,
   };
-}
-
-function levelDecision(
-  request: LoopCompileRequest,
-  prior: PreviousRound | null,
-  previous: PreviousRoundFacts,
-  goalId: string,
-): PromptLevelDecision {
-  return decidePromptLevel({
-    round: request.round,
-    attempt: request.attempt,
-    forceLevel: request.force_level,
-    hasPlanSource: Boolean(request.plan_source),
-    recoveryBoundary: previous.recoveryBoundary,
-    subtaskBoundary: previous.result?.subtask_boundary === true,
-    // An empty prior goal_id is unobservable, not a goal change: never
-    // fabricate L2. `goalId` is derived from the working objective, so an
-    // objective_refinement legitimately changes it.
-    goalChanged: prior !== null && prior.goal_id !== "" &&
-      prior.goal_id !== goalId,
-    previousStateMissing: request.round > 1 && prior === null,
-    // v4.0.3: prompt density consumes one explicit previous-round bundle.
-    // Agent outcome remains semantic input; posture/finding facts remain
-    // machine input. The policy owns the combination so callers cannot drift.
-    previousRound: previous.view
-      ? {
-          agentOutcome: previous.view.agentOutcome,
-          evidencePosture: previous.view.evidencePosture?.status ?? null,
-          observableNewInformation: previous.freshness.observableNewInformation,
-          hasVerificationError: previous.verificationFlags.some(
-            (flag) => flag.severity === "error",
-          ),
-        }
-      : null,
-    consecutiveRejections: request.consecutive_rejections,
-    // v4.0.5: a cold handoff rehydrates at L2; the escalation threshold above
-    // still wins because that retry is already clean context.
-    invocationRecovery: request.invocation_recovery === true,
-  });
-}
-
-export function decideLevel(
-  request: LoopCompileRequest,
-  context: Record<string, unknown> | null,
-  workingObjective?: string | null,
-  decodedHistory?: CommittedHistory,
-  pendingDirective?: CommittedRoundView | null,
-): "l0" | "l1" | "l2" {
-  const entries = contextEntries(context);
-  const history = decodedHistory ?? buildCommittedHistory(entries);
-  const window = historyWindow(history, request.round);
-  const prior = previousRoundFromWindow(window, request.round - 1);
-  const objective = workingObjective ??
-    latestObjective(request.loop_id, context, decodedHistory)?.objective ??
-    request.task;
-  return levelDecision(
-    request,
-    prior,
-    resolvePreviousRoundFacts(
-      request,
-      entries,
-      window,
-      pendingDirective === undefined ? undefined : pendingDirective !== null,
-    ),
-    deriveGoalId(request.loop_id, objective),
-  ).level;
 }
 
 /** The prompt's evaluation block. All content (examples, contract/sub-goal
@@ -683,6 +611,41 @@ function committedRecoveryBrief(
   return lines;
 }
 
+/** v4.1.1 (D5): the round the current invocation began at. A fresh boundary
+ *  starts a new invocation at this round; a continuation inherits the previous
+ *  committed artifact's value; an in-context retry carries it in the request
+ *  (the held/rejected artifact). A missing or out-of-range fact fails closed —
+ *  never guessed. */
+function deriveInvocationStartRound(
+  request: LoopCompileRequest,
+  boundary: PromptContextBoundary,
+  committedRounds: ReadonlyArray<CommittedRoundView>,
+): number {
+  if (boundary.mode === "fresh_invocation") return request.round;
+  if (boundary.mode === "same_invocation") {
+    const artifact = committedRounds[committedRounds.length - 1]?.promptArtifact;
+    const start = artifact?.invocationStartRound;
+    if (typeof start !== "number" || !Number.isInteger(start) ||
+        start < 1 || start > request.round) {
+      throw new ContextBoundaryUnresolvedError(
+        request.round,
+        "the previous committed artifact carries no legal invocationStartRound",
+      );
+    }
+    return start;
+  }
+  const start = request.invocation_start_round;
+  if (typeof start !== "number" || !Number.isInteger(start) ||
+      start < 1 || start > request.round) {
+    throw new ContextBoundaryUnresolvedError(
+      request.round,
+      "an in-context retry must carry its invocationStartRound from the " +
+        "held/rejected artifact",
+    );
+  }
+  return start;
+}
+
 export function compileLoop(
   request: LoopCompileRequest,
   context: Record<string, unknown> | null,
@@ -712,7 +675,6 @@ export function compileLoop(
     throw new OperatorAcceptanceConflictError(request.loop_id);
   }
   const windowRounds = historyWindow(history, request.round);
-  const prior = previousRoundFromWindow(windowRounds, request.round - 1);
   // The SAME pending-recovery lookup the recovery boundary uses, resolved
   // from the single decoded history (no second branch walk).
   const pendingDirective = history.pendingDirective?.recovery?.target.redo_round ===
@@ -721,12 +683,25 @@ export function compileLoop(
     : null;
   const previous = resolvePreviousRoundFacts(
     request, entries, windowRounds, pendingDirective !== null);
-  // v4.0.6: the working objective is computed BEFORE the level decision —
-  // a committed objective_refinement changes goal identity, and that change
-  // must be able to select L2.
   const objective = evolveObjective(request, context, operatorAcceptance, history);
   const goalId = deriveGoalId(request.loop_id, objective.objective);
-  const decision = levelDecision(request, prior, previous, goalId);
+  // v4.1.1: the ONE context boundary. The Agent's committed `context_request`
+  // is an input; every other rule is a deterministic fact. Density follows
+  // from the boundary, never the reverse.
+  const boundary = derivePromptContextBoundary({
+    round: request.round,
+    attempt: request.attempt,
+    consecutiveRejections: request.consecutive_rejections,
+    recoveryBoundary: previous.recoveryBoundary,
+    hasPreviousCommittedRound: windowRounds.length > 0,
+    previousCommittedContextRequest:
+      windowRounds[windowRounds.length - 1]?.evaluation?.context_request ===
+        "fresh_invocation",
+    invocationRecovery: request.invocation_recovery === true,
+  });
+  const level = levelForContext(boundary.mode);
+  const invocationStartRound = deriveInvocationStartRound(
+    request, boundary, windowRounds);
   const preservedDiscoveries = pendingDirective?.recovery &&
     getPolicy().engine.recovery_preserve_discoveries
     ? pendingDirective.recovery.skipped_discoveries
@@ -844,22 +819,14 @@ export function compileLoop(
   // ONE window computed at the top of this function.
   const machineStatus = deriveMachineStatus(windowRounds, request.round);
 
-  // v4.1.1: ONE derivation of the committed Loop Memory and the context
-  // boundary for the whole compile. State, prompt, artifact and every
-  // prompt-bearing response project these values; none re-derives them.
+  // v4.1.1: ONE derivation of the committed Loop Memory for the whole
+  // compile. State, prompt, artifact and every prompt-bearing response
+  // project this value; none re-derives it.
   const loopMemory = deriveLoopMemory(history, request.round);
-  const contextBoundary = derivePromptContextBoundary({
-    round: request.round,
-    attempt: request.attempt,
-    consecutiveRejections: request.consecutive_rejections,
-    recoveryBoundary: previous.recoveryBoundary,
-    hasPreviousCommittedRound: previous.view !== null,
-    invocationRecovery: request.invocation_recovery === true,
-  });
 
   const response = makeLoopCompileResponse({
     status: AgentStatus.OK,
-    recompile_level: decision.level,
+    recompile_level: level,
     constraints_active: constraintLifecycle.active,
     constraints_retired: constraints.retired,
     constraint_metadata: constraintLifecycle.metadata,
@@ -870,7 +837,6 @@ export function compileLoop(
     sub_goals: subGoals,
     criterion_statuses: criterionStatuses,
     recurring_flags: recurringFlags,
-    plan_source: request.plan_source,
     warnings,
   });
   const policy = getPolicy();
@@ -908,8 +874,9 @@ export function compileLoop(
     context: {
       round: request.round,
       attempt: request.attempt,
-      mode: contextBoundary.mode,
-      reason: contextBoundary.reason,
+      mode: boundary.mode,
+      reason: boundary.reason,
+      invocationStartRound,
     },
   });
   const configuredCapability = deriveConfiguredCapability(policy);
@@ -926,8 +893,9 @@ export function compileLoop(
     context: {
       round: request.round,
       attempt: request.attempt,
-      mode: contextBoundary.mode,
-      reason: contextBoundary.reason,
+      mode: boundary.mode,
+      reason: boundary.reason,
+      invocationStartRound,
     },
   });
 
@@ -942,7 +910,7 @@ export function compileLoop(
   // file / replay / audit.
   const artifact = assemblePromptArtifact({
     state,
-    level: decision.level,
+    level,
     budgets: {
       l0: policy.prompt.l0_max_chars,
       l1: policy.prompt.l1_max_chars,
@@ -967,8 +935,8 @@ export function compileLoop(
     recoveryBrief,
     // v4.1.1: the ONE context boundary. Loop Memory rides on the canonical
     // state, so the assembler reads the same projection the state carries.
-    contextMode: contextBoundary.mode,
-    contextReason: contextBoundary.reason,
+    contextMode: boundary.mode,
+    contextReason: boundary.reason,
   });
   response.prompt = artifact.renderedPrompt;
   response.prompt_artifact = artifact;

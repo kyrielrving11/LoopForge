@@ -8,7 +8,7 @@
 import { SessionClosedError } from "./session.js";
 import { InvocationInputError, MANUAL_STOP_REASON, StartCriteriaError, } from "./round-lifecycle.js";
 import { OperationInterruptedError } from "../operation.js";
-import { PROMPT_CONTEXT_REASONS } from "../protocol.js";
+import { PROMPT_CONTEXT_MODES, PROMPT_CONTEXT_REASONS, } from "../protocol.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
 import { GovernanceWriteError, LegacyHistoryError, LoopExistsError, OperatorAcceptanceConflictError, StartFailureError, } from "../errors.js";
 import { validateCoreSelfEvaluation } from "../self-eval.js";
@@ -65,7 +65,6 @@ export const START_INPUT_KEYS = [
     "task",
     "loopId",
     "maxRounds",
-    "planSource",
     "constraints",
     "criteria",
 ];
@@ -92,10 +91,6 @@ const TOOL_BASE_SCHEMAS = [
                     minimum: 1,
                     description: "Maximum rounds before auto-stop. Default: 200 from policy.",
                 },
-                planSource: {
-                    type: "string",
-                    description: "Plan reference for constraint extraction (e.g. 'docs/plan.md').",
-                },
                 constraints: {
                     type: "array",
                     items: { type: "string" },
@@ -116,7 +111,7 @@ const TOOL_BASE_SCHEMAS = [
     },
     {
         name: "loopforge_next",
-        description: "Submit one evaluation for the held attempt. Returns the next prompt (with its derived contextMode/contextReason and a strategy label), or null with stopReason/stopDetail when the loop ends. The submission may be accepted, rejected (same logical round, attempt+1, new handle), replayed, or answered with a rollback directive. A structured evaluation is required unless currentUserInstruction is the only argument: then the held prompt is recompiled for that instruction without submitting or advancing. If the held prompt is same_round_retry and the original invocation is gone, do NOT use next — call loopforge_resume(loopId, invocationLost: true) so LoopForge recompiles the same round/attempt as a cold-context prompt.",
+        description: "Submit one evaluation for the held attempt. Returns the next prompt (with its derived contextMode/contextReason and a strategy label), or null with stopReason/stopDetail when the loop ends. The submission may be accepted, rejected (same logical round, attempt+1, new handle), replayed, or answered with a rollback directive. A structured evaluation is required unless currentUserInstruction is the only argument: then the held prompt is recompiled for that instruction without submitting or advancing. If the held prompt continues an earlier model invocation (same_invocation or same_round_retry) and that invocation is gone, do NOT use next — call loopforge_resume(loopId, invocationLost: true) so LoopForge recompiles the same round/attempt as a cold-context prompt.",
         inputSchema: {
             type: "object",
             properties: {
@@ -317,6 +312,11 @@ const TOOL_BASE_SCHEMAS = [
                             type: "object",
                             description: fieldGuideDescription("memory_patch"),
                         },
+                        context_request: {
+                            type: "string",
+                            enum: ["fresh_invocation"],
+                            description: fieldGuideDescription("context_request"),
+                        },
                     },
                 },
             },
@@ -454,9 +454,10 @@ const TOOL_BASE_SCHEMAS = [
             "terminal loop returns no prompt, the committed stopReason when one was " +
             "committed, and/or sessionStatus (paused/stopped/stalled); a stopped " +
             "loop without a committed stop round reports sessionStatus only. " +
-            "v4.0.5: pass invocationLost=true when the original in-context retry " +
-            "invocation no longer exists; LoopForge recompiles the SAME logical " +
-            "round and attempt as a cold-context invocation_recovery prompt. " +
+            "v4.1.1: pass invocationLost=true when the model invocation that " +
+            "received the held prompt no longer exists; LoopForge recompiles the " +
+            "SAME logical round and attempt (or the next round whose invocation " +
+            "disappeared) as a cold-context invocation_recovery prompt. " +
             "currentUserInstruction carries the host's current instruction into " +
             "that recompile or redelivery.",
         inputSchema: {
@@ -468,11 +469,13 @@ const TOOL_BASE_SCHEMAS = [
                 },
                 invocationLost: {
                     type: "boolean",
-                    description: "v4.0.5: set true when the invocation that received the held " +
-                        "same_round_retry prompt is gone. A held retry is then recompiled " +
-                        "as fresh_invocation / invocation_recovery for the SAME round and " +
-                        "attempt (L2, with Machine Evidence, Working Memory and rejection " +
-                        "lessons). On an already clean-context prompt this is an " +
+                    description: "v4.1.1: set true when the model invocation that received the " +
+                        "held prompt is gone. A held same_round_retry or same_invocation " +
+                        "prompt is recompiled as fresh_invocation / invocation_recovery " +
+                        "for the SAME round and attempt (L2, with Machine Evidence, Loop " +
+                        "Memory and the retry/recovery facts). A prompt compiled during " +
+                        "resume for a committed-but-undelivered round is also invocation " +
+                        "recovery. On an already clean-context prompt this is an " +
                         "idempotent no-op.",
                 },
                 currentUserInstruction: {
@@ -603,7 +606,7 @@ const ADVANCE_OUTPUT_SCHEMA = {
         stopDetail: { type: ["string", "null"], description: "Human-readable context for why the loop stopped. Three fact blocks: Agent report, LoopForge decision, Machine evidence. Provides facts without prescribing a specific agent action." },
         level: { type: ["string", "null"] },
         contextMode: {
-            enum: ["fresh_invocation", "same_round_retry"],
+            enum: [...PROMPT_CONTEXT_MODES],
             description: CONTEXT_MODE_DESCRIPTION,
         },
         contextReason: {
@@ -1056,7 +1059,6 @@ export const TOOL_HANDLERS = {
             task: String(input.task ?? ""),
             loopId: input.loopId,
             maxRounds: typeof input.maxRounds === "number" ? input.maxRounds : undefined,
-            planSource: input.planSource,
             constraints: Array.isArray(input.constraints)
                 ? input.constraints
                 : undefined,

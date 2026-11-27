@@ -87,7 +87,6 @@ export interface StartInput {
     task: string;
     loopId?: string;
     maxRounds?: number;
-    planSource?: string;
     constraints?: string[];
     /** v3.9.4: initial local requirements, each becoming a stable `cr-*` anchor
      *  in the objective. Omit to keep the default criterion. */
@@ -404,11 +403,16 @@ export declare class RoundLifecycle {
      *  prompt (its retry compile failed before). This is the one path that
      *  creates the next attempt for such a session. */
     private prepareRetryWithInputs;
-    /** v4.0.5: recompile the SAME retry attempt when the host declared the
-     *  original invocation lost, or when a submitted retry prompt never existed
-     *  (rejected snapshot). Returns null when this session has no retry material
-     *  or when the held prompt is already a clean context (idempotent no-op). */
-    private recompileRetryAttempt;
+    /** v4.1.1: recompile the held prompt in cold context when the host declared
+     *  the original invocation lost. A held fresh prompt is already clean
+     *  context (idempotent no-op). A held `same_invocation` prompt is attempt 1
+     *  of a continuing conversation, so there is no retry context to validate:
+     *  it is recompiled directly as `fresh_invocation / invocation_recovery`.
+     *  A held `same_round_retry` keeps its retry-context checks. A rejected
+     *  attempt whose retry prompt never compiled is compiled for real.
+     *  Instruction-only recompiles are handled by the unified held-prompt entry.
+     *  One history read: the caller's request snapshot is reused. */
+    private recompileForLostInvocation;
     /** A rejected round still owns its original before-image. Recover its next
      *  attempt through the same retry preparation used by a live rejection;
      *  ordinary prepare would recapture evidence and reset snapshot.attempt.

@@ -128,6 +128,7 @@ describe("schema 6 structural invariants", () => {
       roundId: rejected.roundId,
       round: rejected.round,
       attempt: rejected.attempt + 1,
+      invocationStartRound: rejected.round,
       level: "l0" as const,
       contextMode: "same_round_retry" as const,
       contextReason: "enforcement_retry" as const,

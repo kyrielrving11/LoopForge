@@ -6,7 +6,6 @@
 import { type CriterionStatus, type RecurringFlag, type LoopCompileRequest, type LoopCompileResponse, type LoopObjective, type LoopRoundResult, type OperatorAcceptance, type VerificationFlag } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import { type CommittedHistory } from "./history.js";
-import { type PromptFreshness } from "./prompt-freshness.js";
 import type { CriterionMachineFact } from "./round-facts.js";
 import { type SelfEvalPromptContext } from "./submission-guidance.js";
 export interface PreviousRound {
@@ -26,7 +25,6 @@ export interface PreviousRoundFacts {
     view: CommittedRoundView | null;
     result: LoopRoundResult | null;
     verificationFlags: VerificationFlag[];
-    freshness: PromptFreshness;
     /** A committed Agent recovery directive targets this compile round's redo. */
     recoveryBoundary: boolean;
 }
@@ -93,7 +91,6 @@ decodedHistory?: CommittedHistory): CriterionStatus[];
  *  gone, so a paraphrase is a different criterion). */
 export declare function criteriaMatch(a: string, b: string): boolean;
 export { deriveConstraintId, deriveCriterionId, isCriterionId, } from "./token-utils.js";
-export declare function decideLevel(request: LoopCompileRequest, context: Record<string, unknown> | null, workingObjective?: string | null, decodedHistory?: CommittedHistory, pendingDirective?: CommittedRoundView | null): "l0" | "l1" | "l2";
 /** The prompt's evaluation block. All content (examples, contract/sub-goal
  *  guidance, flag-specific hints) comes from the one FIELD_GUIDES table in
  *  submission-guidance.ts; this function owns no second copy. */

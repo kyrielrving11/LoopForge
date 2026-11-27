@@ -40,7 +40,7 @@ describe("v4.0.4 — runtime round guidance", () => {
       assert.ok(prompt.includes(sentence), "prompt guidance must use the shared constant");
     }
     assert.match(ROUND_BOUNDARY_SUBMISSION, /should_continue/);
-    assert.match(ROUND_BOUNDARY_SUBMISSION, /bounded NEXT-round work/);
+    assert.match(ROUND_BOUNDARY_SUBMISSION, /rejection retries the round/);
     assert.match(ROUND_BOUNDARY_SUBMISSION, /maxRounds stops/);
     // The L0 footer has a hard policy ceiling; keep the fresh body compact.
     assert.ok(prompt.length <= 480,
@@ -82,7 +82,8 @@ describe("v4.0.4 — runtime round guidance", () => {
   it("the contextMode description names every legal reason", () => {
     for (const reason of [
       "first_round",
-      "next_round",
+      "agent_requested",
+      "agent_continuation",
       "recovery_redo",
       "rejection_escalation",
       "invocation_recovery",
@@ -104,9 +105,9 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.ok(retry.includes(ROUND_BOUNDARY_NON_BOUNDARIES));
     assert.ok(!retry.includes(ROUND_BOUNDARY_PRINCIPLE));
     assert.ok(!retry.includes(ROUND_BOUNDARY_SIZING));
-    // v4.0.5: the lost invocation has ONE route; the old "reuse the
-    // self-contained prompt" claim is gone.
-    assert.ok(retry.includes("invocationLost: true"));
+    // v4.1.1: the lost-invocation route lives in the server/continuity
+    // contract; the prompt header carries its own per-prompt self check.
+    assert.match(CONTEXT_CONTINUITY_RULES, /invocationLost: true/);
     assert.ok(!retry.includes("self-contained"));
   });
 
@@ -129,12 +130,8 @@ describe("v4.0.4 — runtime round guidance", () => {
   it("maps every legal context tuple to a strategy label and never prints the old enum", () => {
     const labels = [
       formatContextBoundaryLabel("fresh_invocation", "first_round"),
-      formatContextBoundaryLabel("fresh_invocation", "next_round"),
+      formatContextBoundaryLabel("fresh_invocation", "agent_requested"),
       formatContextBoundaryLabel("fresh_invocation", "recovery_redo"),
-      formatContextBoundaryLabel("fresh_invocation", "enforcement_retry"),
-      formatContextBoundaryLabel("fresh_invocation", "enforcement_retry", {
-        recoveryBoundary: true,
-      }),
       formatContextBoundaryLabel("fresh_invocation", "rejection_escalation"),
       formatContextBoundaryLabel("fresh_invocation", "rejection_escalation", {
         recoveryBoundary: true,
@@ -143,18 +140,18 @@ describe("v4.0.4 — runtime round guidance", () => {
       formatContextBoundaryLabel("fresh_invocation", "invocation_recovery", {
         recoveryBoundary: true,
       }),
+      formatContextBoundaryLabel("same_invocation", "agent_continuation"),
       formatContextBoundaryLabel("same_round_retry", "enforcement_retry"),
     ];
     assert.deepEqual(labels, [
       "clean context — first round (fresh_invocation)",
-      "clean context — next round (fresh_invocation; workspace continues)",
+      "clean context — agent requested (fresh_invocation; agent_requested; Loop Memory and governance carried)",
       "clean context after restore (fresh_invocation; recovery_redo; lessons carried)",
-      "clean context repair (fresh_invocation; enforcement_retry; same logical round; lessons carried)",
-      "clean context repair + recovery retry (fresh_invocation; enforcement_retry; recovery lessons carried)",
       "clean context repair (fresh_invocation; rejection_escalation; same logical round; rejected posture is attempt-time only)",
       "clean context repair + recovery retry (fresh_invocation; rejection_escalation; recovery lessons carried)",
       "clean context repair + invocation recovery (fresh_invocation; invocation_recovery; same logical round; retry lessons carried)",
       "clean context repair + invocation recovery + recovery retry (fresh_invocation; invocation_recovery; same logical round; retry and recovery lessons carried)",
+      "in-context continuation (same_invocation; agent_continuation)",
       "in-context repair (same_round_retry; enforcement_retry; continue original invocation if alive; lessons injected)",
     ]);
     for (const label of labels) {
@@ -163,15 +160,24 @@ describe("v4.0.4 — runtime round guidance", () => {
   });
 });
 
-describe("v4.0.4 — context pair legality is fail-closed", () => {
-  it("allows same_round_retry at any prompt level", () => {
+describe("v4.1.1 — context pair legality is fail-closed", () => {
+  it("the three modes own their density level", () => {
     assert.equal(promptContextPairIssue({
-      level: "l2",
-      mode: "same_round_retry",
-      reason: "enforcement_retry",
-      attempt: 2,
-      round: 3,
+      level: "l2", mode: "fresh_invocation", reason: "agent_requested",
+      attempt: 1, round: 3,
     }), null);
+    assert.equal(promptContextPairIssue({
+      level: "l1", mode: "same_invocation", reason: "agent_continuation",
+      attempt: 1, round: 3,
+    }), null);
+    assert.equal(promptContextPairIssue({
+      level: "l0", mode: "same_round_retry", reason: "enforcement_retry",
+      attempt: 2, round: 3,
+    }), null);
+    assert.ok(promptContextPairIssue({
+      level: "l2", mode: "same_round_retry", reason: "enforcement_retry",
+      attempt: 2, round: 3,
+    }));
   });
 
   it("same_round_retry requires attempt>1 and enforcement_retry", () => {
@@ -180,43 +186,38 @@ describe("v4.0.4 — context pair legality is fail-closed", () => {
       attempt: 1, round: 3,
     }));
     assert.ok(promptContextPairIssue({
-      level: "l0", mode: "same_round_retry", reason: "next_round",
+      level: "l0", mode: "same_round_retry", reason: "agent_continuation",
       attempt: 2, round: 3,
     }));
-    assert.equal(promptContextPairIssue({
-      level: "l0", mode: "same_round_retry", reason: "enforcement_retry",
-      attempt: 2, round: 3,
-    }), null);
   });
 
-  it("rejection escalation requires a retry attempt and starts clean", () => {
+  it("same_invocation is attempt 1 of a later round", () => {
+    assert.ok(promptContextPairIssue({
+      level: "l1", mode: "same_invocation", reason: "agent_continuation",
+      attempt: 2, round: 3,
+    }));
+    assert.ok(promptContextPairIssue({
+      level: "l1", mode: "same_invocation", reason: "agent_continuation",
+      attempt: 1, round: 1,
+    }));
+  });
+
+  it("fresh reasons require their matching attempt/round facts", () => {
+    assert.ok(promptContextPairIssue({
+      level: "l2", mode: "fresh_invocation", reason: "agent_requested",
+      attempt: 1, round: 1,
+    }));
     assert.ok(promptContextPairIssue({
       level: "l2", mode: "fresh_invocation", reason: "rejection_escalation",
       attempt: 1, round: 3,
     }));
-    assert.equal(promptContextPairIssue({
-      level: "l0", mode: "fresh_invocation", reason: "rejection_escalation",
-      attempt: 3, round: 3,
-    }), null);
-  });
-
-  it("fresh retry and first-round pairs require matching attempt/round", () => {
     assert.ok(promptContextPairIssue({
-      level: "l2", mode: "fresh_invocation", reason: "enforcement_retry",
-      attempt: 2, round: 3,
-    }));
-    assert.ok(promptContextPairIssue({
-      level: "l2", mode: "fresh_invocation", reason: "first_round",
-      attempt: 1, round: 2,
+      level: "l2", mode: "fresh_invocation", reason: "invocation_recovery",
+      attempt: 1, round: 1,
     }));
     assert.equal(promptContextPairIssue({
       level: "l2", mode: "fresh_invocation", reason: "first_round",
       attempt: 1, round: 1,
-    }), null);
-    // L2 on a normal next round is legal and clean.
-    assert.equal(promptContextPairIssue({
-      level: "l2", mode: "fresh_invocation", reason: "next_round",
-      attempt: 1, round: 4,
     }), null);
   });
 });
@@ -257,7 +258,7 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
   it("does not copy the runtime context labels into the skill or references", () => {
     const labels = [
       formatContextBoundaryLabel("fresh_invocation", "first_round"),
-      formatContextBoundaryLabel("fresh_invocation", "next_round"),
+      formatContextBoundaryLabel("fresh_invocation", "agent_requested"),
       formatContextBoundaryLabel("fresh_invocation", "rejection_escalation"),
       formatContextBoundaryLabel("fresh_invocation", "invocation_recovery"),
       formatContextBoundaryLabel("same_round_retry", "enforcement_retry"),

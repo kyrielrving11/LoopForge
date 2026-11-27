@@ -10,6 +10,7 @@ import { captureEntrypointTrust, EvidenceCollector, } from "./evidence-provider.
 import { writeStateFile } from "./policy.js";
 import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
+import { REJECTION_ESCALATION_THRESHOLD } from "./context-boundary.js";
 import { prepareRejectedAttempt, prepareRoundTransaction, rebindHeldPrompt, RoundTransactionCoordinator, } from "./round-transaction.js";
 import { buildCheckpointRef, CHECKPOINT_MAX_PATHS, } from "./workspace-checkpoint.js";
 export class RoundDriver {
@@ -97,9 +98,13 @@ export class RoundDriver {
             attempt: rejected.attempt + 1,
             consecutive_rejections: consecutiveRejections,
             rejection_notice: rejectionNotice,
-            // v4.0.3: `force_level` was never consulted for attempt > 1 — the level
-            // policy derives L0 (first retry) / L2 (repeated rejection) from facts.
-            ...(opts.invocationRecovery && consecutiveRejections < 2
+            // v4.1.1: an in-context retry keeps the invocation it continues; the
+            // request carries the start round from the rejected artifact.
+            ...(typeof rejected.promptArtifact?.invocationStartRound === "number"
+                ? { invocation_start_round: rejected.promptArtifact.invocationStartRound }
+                : {}),
+            ...(opts.invocationRecovery &&
+                consecutiveRejections < REJECTION_ESCALATION_THRESHOLD
                 ? { invocation_recovery: true }
                 : {}),
             // v4.0.5: a rejected retry of a verified redo keeps the restore fact, so
@@ -156,6 +161,8 @@ export class RoundDriver {
             attempt: held.attempt,
             consecutive_rejections: request.consecutive_rejections,
             rejection_notice: request.rejection_notice || held.retryContext?.rejectionNotice || "",
+            // v4.1.1: a recompiled retry keeps the invocation it continues.
+            invocation_start_round: held.promptArtifact.invocationStartRound,
             ...(preserveInvocationRecovery || request.invocation_recovery === true
                 ? { invocation_recovery: true }
                 : {}),

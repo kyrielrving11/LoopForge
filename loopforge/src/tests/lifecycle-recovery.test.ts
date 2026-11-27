@@ -9,7 +9,7 @@ import {
   makeLoopCompileResponse,
 } from "../protocol.js";
 import { resetPolicy } from "../policy.js";
-import { MemoryLoopStore } from "./_helpers.js";
+import { committedFeedbackRound, MemoryLoopStore } from "./_helpers.js";
 
 const LOOP_ID = "lifecycle-recovery";
 
@@ -58,7 +58,14 @@ describe("v4.0.1 — lifecycle compile recovery", () => {
 
   it("resume stalls without notifying terminal, then retries the same round", async () => {
     const store = new MemoryLoopStore();
+    // v4.1.1: round 2 needs a committed predecessor to derive its boundary.
+    store.appendEntry(committedFeedbackRound(1, {
+      loopId: LOOP_ID,
+      task: "Resume without a held prompt",
+      criteria: ["Ship it"],
+    }));
     store.appendEntry(sessionDocument("running"));
+    const roundsBefore = store.rounds.size;
     const manager = new SessionManager(store);
     let terminal = 0;
     manager.addTerminalSink(() => { terminal++; });
@@ -69,7 +76,7 @@ describe("v4.0.1 — lifecycle compile recovery", () => {
     assert.equal(failed?.prompt, null);
     assert.equal(manager.get("session-recovery")?.status, "stalled");
     assert.equal(terminal, 0, "a compile failure is not a terminal event");
-    assert.equal(store.rounds.size, 0, "no round was written");
+    assert.equal(store.rounds.size, roundsBefore, "no round was written");
     assert.equal(
       (store.readSession(LOOP_ID)?.entry.loop_lineage as Record<string, unknown>)
         .status,
@@ -81,11 +88,16 @@ describe("v4.0.1 — lifecycle compile recovery", () => {
     const retried = await manager.resume(LOOP_ID);
     assert.equal(retried?.round, 2);
     assert.ok(retried?.prompt, "the same round compiles on retry");
-    assert.equal(store.rounds.size, 0);
+    assert.equal(store.rounds.size, roundsBefore);
   });
 
   it("unpause stalls and can be resumed afterwards", async () => {
     const store = new MemoryLoopStore();
+    store.appendEntry(committedFeedbackRound(1, {
+      loopId: LOOP_ID,
+      task: "Resume without a held prompt",
+      criteria: ["Ship it"],
+    }));
     store.appendEntry(sessionDocument("paused"));
     const manager = new SessionManager(store);
 

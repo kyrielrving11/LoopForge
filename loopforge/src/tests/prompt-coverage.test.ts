@@ -10,11 +10,9 @@ import {
 } from "../prompt-coverage.js";
 import {
   CANONICAL_STATE_SCHEMA_VERSION,
-  formatRoundContract,
   renderCanonicalStateMarkdown,
   type CanonicalLoopState,
 } from "../canonical-state.js";
-import type { ActiveContractView } from "../round-contract.js";
 import type { ConstraintMeta, SubGoal } from "../protocol.js";
 import { makeConstraintMeta } from "../protocol.js";
 import { deriveCriterionId } from "../token-utils.js";
@@ -47,24 +45,8 @@ function subGoal(overrides: Partial<SubGoal> = {}): SubGoal {
   };
 }
 
-function contract(): ActiveContractView {
-  return {
-    id: "rc-12345678",
-    declared_at_round: 1,
-    work_item: "Ship auth",
-    scope: ["src"],
-    items: [{
-      id: "rci-12345678",
-      description: "login works",
-      criterion_refs: [AUTH_ID],
-      verify_with: ["verify"],
-    }],
-    config_hash_by_command: {},
-  };
-}
 
 function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState {
-  const activeContract = contract();
   const base: CanonicalLoopState = {
     schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
     loopId: "coverage-loop",
@@ -73,7 +55,7 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     goalId: "goal",
     objective: "Ship auth",
     rejectionNotice: null,
-    currentTask: formatRoundContract(activeContract, null),
+    currentTask: "Ship auth",
     successCriteria: [AUTH, API],
     hardConstraints: ["no runtime deps"],
     activeConstraints: [AUTH, API, "no runtime deps", "discovered rule"],
@@ -94,8 +76,8 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     }],
     subGoals: [subGoal(), subGoal({ id: "sg-22222222", description: "wire api", priority: 1 })],
     criterionStatuses: [
-      { id: AUTH_ID, text: AUTH, status: "remaining" },
-      { id: API_ID, text: API, status: "unknown" },
+      { id: AUTH_ID, text: AUTH, verify_with: [], machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
+      { id: API_ID, text: API, verify_with: [], machine: null, agent_claim: null },
     ],
     recurringFlags: [],
     stateFilePath: ".loopforge/state/coverage-state.md",
@@ -104,7 +86,6 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
       criteriaMet: [], criteriaRemaining: [], agentReportedRemaining: [],
       filesChanged: [],
     },
-    roundContract: activeContract,
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
     ...overrides,
   };
@@ -138,51 +119,14 @@ describe("v3.9.4 — PromptCoverage", () => {
         "the active normative set must not depend on the level");
     }
     const prompt = artifacts[0]!.renderedPrompt;
-    for (const id of [AUTH_ID, API_ID, "c-11111111", "c-22222222", "rci-12345678", "sg-11111111", "sg-22222222"]) {
+    for (const id of [AUTH_ID, API_ID, "c-11111111", "c-22222222", "sg-11111111", "sg-22222222"]) {
       assert.ok(prompt.includes(`\`${id}\``), `prompt must render ${id}`);
     }
-    // The contract id is rendered as `(rc-…)` by formatRoundContract, not
-    // backticked; it is still a rendered identity.
-    assert.ok(prompt.includes("rc-12345678"));
     assert.ok(prompt.includes("evidence_integrity"), "findings render their check");
     assert.ok(prompt.includes("unreported: [src/a.ts]"), "findings render their detail");
   });
 
-  it("renders every id of a 20-item, multi-command contract", () => {
-    const items = Array.from({ length: 20 }, (_, index) => ({
-      id: `rci-${(index + 1).toString(16).padStart(8, "0")}`,
-      description: `condition ${index}`,
-      criterion_refs: [],
-      verify_with: ["verify", "lint"],
-    }));
-    const active: ActiveContractView = {
-      ...contract(),
-      id: "rc-99999999",
-      items,
-    };
-    const current = artifact("l1", state({
-      roundContract: active,
-      currentTask: formatRoundContract(active, null),
-    }));
-    assert.equal(current.coverage.complete, true);
-    for (const item of items) {
-      assert.ok(current.renderedPrompt.includes(`\`${item.id}\``),
-        `item ${item.id} must render`);
-    }
-    assert.ok(current.renderedPrompt.includes("Verify via: verify, lint"));
-  });
 
-  it("does not include solved historical facts or closed-contract ids", () => {
-    const closed = state({
-      roundContract: undefined,
-      contractItemStatuses: undefined,
-      currentTask: "Ship auth",
-    });
-    const current = artifact("l1", closed);
-    assert.equal(current.coverage.complete, true);
-    assert.ok(!current.coverage.active.some((entry) => entry.kind === "contract"));
-    assert.ok(!current.coverage.active.some((entry) => entry.kind === "contract_item"));
-  });
 
   it("reports omitted ids with a deterministic reason and fails closed", () => {
     const coverage = derivePromptCoverage({
@@ -203,14 +147,19 @@ describe("v3.9.4 — PromptCoverage", () => {
     );
   });
 
-  it("renders contract ids from the structured contract, not the currentTask string", () => {
-    // v3.9.7: Current Task is re-rendered by the contract formatter and its
-    // emitted ids are declared directly; a hand-built stale currentTask string
-    // can no longer hide a contract id.
-    const rebuilt = state({ currentTask: "Ship auth" });
+  it("renders criterion ids and bindings from structured state, not the currentTask string", () => {
+    // The criteria formatter declares its emitted ids directly; a hand-built
+    // currentTask string can never stand in for a missing criterion fact.
+    const rebuilt = state({
+      currentTask: "Ship auth",
+      criterionStatuses: [
+        { id: AUTH_ID, text: AUTH, verify_with: ["verify"], machine: null, agent_claim: null },
+        { id: API_ID, text: API, verify_with: [], machine: null, agent_claim: null },
+      ],
+    });
     const a = artifact("l1", rebuilt);
-    assert.ok(a.renderedPrompt.includes("rc-12345678"));
-    assert.ok(a.renderedPrompt.includes("rci-12345678"));
+    assert.ok(a.renderedPrompt.includes(`\`${AUTH_ID}\``));
+    assert.ok(a.renderedPrompt.includes("bound: verify"));
     assert.equal(a.coverage.complete, true);
   });
 
@@ -281,28 +230,6 @@ describe("v3.9.4 — PromptCoverage", () => {
     assert.ok(envelope.error.details);
   });
 
-  it("renders every item of a 20-item active contract", () => {
-    const base = contract();
-    const big: ActiveContractView = {
-      ...base,
-      items: Array.from({ length: 20 }, (_, index) => ({
-        id: `rci-${String(index).padStart(8, "0")}`,
-        description: `item ${index}`,
-        criterion_refs: [AUTH_ID],
-        verify_with: ["verify"],
-      })),
-    };
-    const value = state({
-      roundContract: big,
-      currentTask: formatRoundContract(big, null),
-    });
-    const current = artifact("l0", value);
-    assert.equal(current.coverage.complete, true);
-    for (const item of big.items) {
-      assert.ok(current.renderedPrompt.includes(`\`${item.id}\``),
-        `contract item ${item.id} must render at L0`);
-    }
-  });
 
   it("keeps the same stable ids in the state file", () => {
     const value = state();

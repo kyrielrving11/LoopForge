@@ -45,10 +45,6 @@ const partialEval = () => makeSelfEvaluation({
   outcome: "failed",
   output_summary: "partial",
   should_continue: true,
-  round_contract: {
-    work_item: "handle slice",
-    items: [{ description: "handle acceptance", verify_with: ["verify"] }],
-  },
 });
 
 describe("v4.0.0 submission-handle boundary", () => {

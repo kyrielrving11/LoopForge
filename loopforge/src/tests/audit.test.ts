@@ -4,7 +4,7 @@ import {
   criterionClaims,
   fixtureEvidencePosture,
   historyOf,
-  installTestCommandProvider, itemClaims } from "./_helpers.js";
+} from "./_helpers.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
 
 import { describe, it } from "node:test";
@@ -17,19 +17,6 @@ import { buildAudit } from "../audit.js";
 import { buildCancelledEvent } from "../governance-events.js";
 import { FileLoopStore } from "../loop-store.js";
 import type { VaultEntry } from "../loop-store.js";
-import { deriveContractItemIds } from "../token-utils.js";
-
-/** "verify" is the command installTestCommandProvider configures. */
-const CONTRACT = {
-  work_item: "Slice A",
-  scope: ["src/a"],
-  items: [{
-    description: "works",
-    criterion_refs: [],
-    verify_with: ["verify"],
-  }],
-};
-
 function commandObservation(status: "passed" | "failed"): Record<string, unknown> {
   return {
     schemaVersion: 1,
@@ -66,6 +53,7 @@ function committedFeedback(
   action = "continue",
   afterEvidence: unknown[] = [],
   criteria: string[] = [],
+  postureOverrides: Partial<import("../protocol.js").EvidencePosture> = {},
 ): VaultEntry {
   return {
     id: `loop:audit-loop:r${round}:feedback`,
@@ -110,7 +98,7 @@ function committedFeedback(
             verificationFlags: flags,
             agentSuccessClaim: evaluation.outcome === "success",
             agentOutcome: evaluation.outcome ?? "failed",
-            evidencePosture: fixtureEvidencePosture(round),
+            evidencePosture: fixtureEvidencePosture(round, postureOverrides),
           },
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -120,7 +108,7 @@ function committedFeedback(
           verificationFlags: flags,
           agentSuccessClaim: evaluation.outcome === "success",
           agentOutcome: evaluation.outcome ?? "failed",
-          evidencePosture: fixtureEvidencePosture(round),
+          evidencePosture: fixtureEvidencePosture(round, postureOverrides),
         },
       },
     },
@@ -233,8 +221,6 @@ describe("buildAudit", () => {
     // v3.9.1: audit exposes the same submission accounting as explain/status.
     assert.ok(Array.isArray(audit.rounds[0].submission.diagnostics));
     assert.ok(Array.isArray(audit.rounds[0].submission.saved_not_expanded));
-    assert.equal(typeof audit.rounds[0].submission.effects.contract.activated,
-      "boolean");
   });
 
   it("v4.0.6: exposes the Agent's blocker and objective refinement", () => {
@@ -271,96 +257,95 @@ describe("buildAudit", () => {
     ];
     const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.criteria.declared, 1);
-    // No command snapshot observed → claims stay claimed → not evidenced.
-    assert.equal(audit.criteria.evidenced, 0);
-    assert.equal(audit.verdict, "incomplete");
+    // An unbound criterion is claim-only: it can never be machine-evidenced.
+    assert.equal(audit.criteria.bound, 0);
+    assert.equal(audit.criteria.verified, 0);
+    assert.equal(audit.criteria.claim_only, 1);
   });
 
-  it("v3.8: reports each round's executed contract and the contract's closure", () => {
-    installTestCommandProvider();
-    const itemId = deriveContractItemIds(CONTRACT.items)[0];
-    const entries = [
-      committedFeedback(1, {
-        outcome: "failed", output_summary: "declared", constraint_violations: [], should_continue: true,
-        round_contract: CONTRACT,
-      }),
-      committedFeedback(2, {
-        outcome: "success", output_summary: "verified", constraint_violations: [], should_continue: true,
-        execution_report: {
-          files_changed: [],
-          claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
-        },
-      }, [], "continue", [commandObservation("passed")]),
-    ];
-    const audit = buildAudit("audit-loop", historyOf(entries));
-
-    assert.equal(audit.rounds[0].contract, null,
-      "the declaring round's proposal is for the NEXT round — it executed under nothing");
-    assert.equal(audit.rounds[1].contract?.closure, "verified");
-    assert.equal(audit.rounds[1].contract?.declared_at_round, 1);
-    assert.deepEqual(audit.rounds[1].contract?.items.map((item) => item.status), ["verified"]);
-
-    assert.equal(audit.contracts.contracts.length, 1);
-    const contract = audit.contracts.contracts[0];
-    assert.equal(contract.declared_at_round, 1);
-    assert.equal(contract.first_active_round, 2);
-    assert.equal(contract.last_active_round, 2);
-    assert.equal(contract.closure, "verified");
-    assert.equal(contract.closed_at_round, 2);
-    assert.equal(audit.contracts.open, 0);
-    assert.equal(audit.contracts.verifiedItems, 1);
-    assert.equal(audit.verdict, "passed");
-  });
-
-  it("v3.8: an unbacked claim leaves the contract open and the audit incomplete", () => {
-    installTestCommandProvider();
-    const itemId = deriveContractItemIds(CONTRACT.items)[0];
+  it("v4.1.1: reports the Operator acceptance facts per round and over the loop", () => {
+    const verifiedAcceptance = {
+      criteria: [{
+        id: "cr-00000001",
+        status: "verified" as const,
+        commands: ["verify"],
+        reasons: [],
+      }],
+      verifiedCount: 1,
+      insufficientCount: 0,
+      contradictedCount: 0,
+    };
     const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "failed", output_summary: "declared", constraint_violations: [], should_continue: true,
-        round_contract: CONTRACT,
-      }),
-      committedFeedback(2, {
-        outcome: "success", output_summary: "claimed", constraint_violations: [], should_continue: true,
-        execution_report: {
-          files_changed: [],
-          claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
-        },
+        outcome: "failed", output_summary: "r1", constraint_violations: [], should_continue: true,
+      }, [], "continue", [], ["Ship it"], {
+        acceptance: verifiedAcceptance,
+        status: "verified",
+        machineBackedSuccess: true,
       }),
     ]));
-    assert.equal(audit.rounds[1].contract?.items[0].status, "insufficient");
-    assert.equal(audit.contracts.contracts[0].closure, "open");
-    assert.equal(audit.contracts.open, 1);
-    assert.equal(audit.contracts.insufficientItems, 1);
+    assert.deepEqual(audit.rounds[0].acceptance, verifiedAcceptance);
+    assert.equal(audit.acceptance.bound, 1);
+    assert.equal(audit.acceptance.verified, 1);
+    assert.equal(audit.acceptance.contradicted, 0);
+    assert.equal(audit.criteria.bound, 0,
+      "criteria are bound only when the Operator acceptance carries bindings");
+  });
+
+  it("v4.1.1: an unverified bound criterion keeps the audit incomplete", () => {
+    const insufficientAcceptance = {
+      criteria: [{
+        id: "cr-00000001",
+        status: "insufficient" as const,
+        commands: ["verify"],
+        reasons: ["no after-phase observation"],
+      }],
+      verifiedCount: 0,
+      insufficientCount: 1,
+      contradictedCount: 0,
+    };
+    const audit = buildAudit("audit-loop", historyOf([
+      committedFeedback(1, {
+        outcome: "success", output_summary: "r1", constraint_violations: [], should_continue: false,
+      }, [], "stop", [], ["Ship it"], {
+        acceptance: insufficientAcceptance,
+        status: "insufficient",
+      }),
+    ]));
+    assert.equal(audit.acceptance.insufficient, 1);
     assert.equal(audit.verdict, "incomplete",
-      "an open contract is unfinished verification, whatever the claims say");
+      "an unverified binding is unfinished verification, whatever the claim says");
   });
 
-  it("v3.8: a contradicted item flips the verdict even without an error flag", () => {
-    installTestCommandProvider();
-    const itemId = deriveContractItemIds(CONTRACT.items)[0];
+  it("v4.1.1: a contradicted binding flips the verdict even without an error flag", () => {
+    const contradictedAcceptance = {
+      criteria: [{
+        id: "cr-00000001",
+        status: "contradicted" as const,
+        commands: ["verify"],
+        reasons: ["command verify failed"],
+      }],
+      verifiedCount: 0,
+      insufficientCount: 0,
+      contradictedCount: 1,
+    };
     const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "failed", output_summary: "declared", constraint_violations: [], should_continue: true,
-        round_contract: CONTRACT,
+        outcome: "success", output_summary: "r1", constraint_violations: [], should_continue: false,
+      }, [], "stop", [], ["Ship it"], {
+        acceptance: contradictedAcceptance,
+        status: "contradicted",
       }),
-      committedFeedback(2, {
-        outcome: "success", output_summary: "claimed", constraint_violations: [], should_continue: false,
-        execution_report: {
-          files_changed: [],
-          claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
-        },
-      }, [], "continue", [commandObservation("failed")]),
     ]));
-    assert.equal(audit.contracts.contradictedItems, 1);
+    assert.equal(audit.acceptance.contradicted, 1);
     assert.equal(audit.verdict, "contradicted",
-      "the machine denied the claim — that is a contradiction, not a gap");
+      "the machine denied the binding — that is a contradiction, not a gap");
   });
 
-  it("v3.8: declared and evidenced are comparable distinct-id counts", () => {
+  it("v4.1.1: declared/claim-only counts are distinct-id facts", () => {
     const claim = (text: string) => ({
       outcome: "failed",
-      output_summary: `r ${text}`,
+      output_summary: `round ${text}`,
       constraint_violations: [],
       should_continue: true,
       execution_report: {
@@ -374,8 +359,8 @@ describe("buildAudit", () => {
     ]));
     assert.equal(audit.criteria.declared, 1,
       "the same criterion claimed twice is ONE declared criterion");
-    assert.equal(audit.criteria.evidenced, 0);
-    assert.equal(audit.criteria.missing, 1);
+    assert.equal(audit.criteria.bound, 0);
+    assert.equal(audit.criteria.claim_only, 1);
   });
 
   it("keeps the latest gate decision and lists unresolved user gates", () => {

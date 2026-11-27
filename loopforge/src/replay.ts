@@ -21,7 +21,6 @@ const REPORT_DISPLAY_CHARS = 4000;
 const ASSUMPTION_DISPLAY_CHARS = 500;
 const QUESTION_DISPLAY_CHARS = 300;
 const BLOCKER_DISPLAY_CHARS = 500;
-const REDIRECT_REASON_DISPLAY_CHARS = 500;
 const WORKER_DISPLAY_CHARS = 500;
 const RETROACTIVE_DISPLAY_CHARS = 500;
 const SUBTASK_LABEL_DISPLAY_CHARS = 200;
@@ -236,8 +235,6 @@ export class ReplayBackend {
       const openQuestions = displayedList(
         view.openQuestions, QUESTION_DISPLAY_CHARS);
       const blocker = displayed(view.evaluation?.blocker, BLOCKER_DISPLAY_CHARS);
-      const redirectReason = displayed(
-        view.contractRedirect?.reason, REDIRECT_REASON_DISPLAY_CHARS);
       const objectiveRefinement = displayed(
         view.objectiveRefinement, REPORT_DISPLAY_CHARS);
       const noChangeReason = displayed(
@@ -375,25 +372,15 @@ export class ReplayBackend {
         progress_providers: progress?.providers ?? [],
         progress_coverages: progress?.coverages ?? [],
         progress_facts: progressFacts,
-        // v3.5: the round's declared contract (proposal for the next round),
-        // when it committed one — lets replay show the contract arc.
-        ...(view.contractProposal ? { proposal: view.contractProposal } : {}),
-        // v3.9.9/v4.0.2: the committed redirect, report-only.
-        contract_redirect: view.contractRedirect
-          ? {
-              contract_id: view.contractRedirect.contract_id,
-              ...(view.contractRedirect.reason !== undefined
-                ? { reason: redirectReason.text }
-                : {}),
-            }
-          : null,
+        // v4.1.1: the Operator-binding acceptance snapshot committed with
+        // this round (also present inside evidence_posture).
+        acceptance: view.evidencePosture?.acceptance ?? null,
         // Display-only truncation facts for the bounded report lists.
         report_truncated: report.truncated ||
           wrongAssumptions.truncated ||
           retractedConstraints.truncated ||
           openQuestions.truncated ||
           blocker.truncated ||
-          redirectReason.truncated ||
           objectiveRefinement.truncated ||
           noChangeReason.truncated ||
           subtaskLabel.truncated ||
@@ -406,7 +393,6 @@ export class ReplayBackend {
           retracted_constraints: retractedConstraints.truncated,
           open_questions: openQuestions.truncated,
           blocker: blocker.truncated,
-          redirect_reason: redirectReason.truncated,
           no_change_reason: noChangeReason.truncated,
           subtask_boundary_label: subtaskLabel.truncated,
           constraint_violations: constraintViolations.truncated,

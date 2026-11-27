@@ -27,7 +27,6 @@ import {
   withTransaction,
 } from "./_helpers.js";
 import type { MachineObservation, VerificationFlag } from "../protocol.js";
-import type { ActiveContractView } from "../round-contract.js";
 import type { SelfEvalPromptContext } from "../submission-guidance.js";
 import { OperatorAcceptanceConflictError } from "../errors.js";
 
@@ -37,32 +36,13 @@ function evalCtx(
 ): SelfEvalPromptContext {
   return {
     round: 3,
-    activeContract: null,
-    itemStatuses: null,
     commands: ["verify"],
-    contractVerificationAvailable: true,
     subGoals: [],
     gateEnabled: false,
     ...overrides,
   };
 }
 
-function testContract(overrides: Partial<ActiveContractView> = {}): ActiveContractView {
-  return {
-    id: "rc-12345678",
-    declared_at_round: 2,
-    work_item: "Next slice",
-    scope: ["src"],
-    items: [{
-      id: "rci-12345678",
-      description: "verification command passes",
-      criterion_refs: [],
-      verify_with: ["verify"],
-    }],
-    config_hash_by_command: {},
-    ...overrides,
-  };
-}
 
 function testSubGoal(overrides: Partial<SubGoal> = {}): SubGoal {
   return {
@@ -105,8 +85,6 @@ function commandObservation(status: "passed" | "failed"): MachineObservation {
     },
   };
 }
-import { deriveContractItemIds } from "../token-utils.js";
-
 describe("cognitive-state compiler", () => {
   beforeEach(() => resetPolicy());
 
@@ -580,18 +558,19 @@ describe("v3.2 — criterion status derivation", () => {
 
     assert.equal(statuses.length, 3);
     const parser = statuses.find((s) => s.text === "Parser complete")!;
-    assert.equal(parser.status, "claimed");
-    // v4.0.3: latest-claim wins, and the row names the Agent claim round.
-    assert.equal(parser.status_at_round, 2);
-    assert.equal(parser.status_source, "agent");
+    // v4.1.1: the claim axis is independent of the machine axis. An unbound
+    // criterion has no machine fact.
+    assert.deepEqual(parser.agent_claim, { outcome: "met", round: 2 });
+    assert.equal(parser.machine, null);
+    assert.deepEqual(parser.verify_with, []);
 
     const tests = statuses.find((s) => s.text === "Tests ≥90%")!;
-    assert.equal(tests.status, "remaining");
-    assert.equal(tests.status_at_round, 2, "latest remaining claim round");
-    assert.equal(tests.status_source, "agent");
+    assert.deepEqual(tests.agent_claim, { outcome: "remaining", round: 2 });
+    assert.equal(tests.machine, null);
 
     const deps = statuses.find((s) => s.text === "No runtime deps")!;
-    assert.equal(deps.status, "unknown", "never mentioned → unknown");
+    assert.equal(deps.agent_claim, null, "never mentioned → no claim");
+    assert.equal(deps.machine, null);
     assert.match(deps.id, /^cr-/);
   });
 
@@ -633,9 +612,6 @@ describe("v3.8.1 — recurring flags", () => {
     action: "continue",
     agentSuccessClaim: false,
     agentOutcome: null,
-    contractProposal: null,
-    contractRedirect: null,
-    contractBinding: null,
     beforeEvidence: [],
     afterEvidence: [],
     observationDelta: [],
@@ -982,225 +958,12 @@ describe("v3.3 — round stats and machine status threading", () => {
 // v3.3 — Round Contract self-eval template
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("v3.9.1 — Round Contract eval template", () => {
-  it("names the active contract without re-listing its items", () => {
-    const block = buildSelfEvalBlock(evalCtx({
-      round: 4,
-      activeContract: testContract(),
-    }));
-    assert.ok(block.includes("rc-12345678"), "names the active contract id");
-    assert.ok(block.includes("rci-12345678"),
-      "the claims example cites a real active item");
-    assert.ok(!block.includes("Acceptance conditions"),
-      "the item list stays in Current Task / Active Round Contract");
-    assert.ok(!block.includes("verify via:"),
-      "command bindings stay in the current-fact section");
-    assert.ok(block.includes("omit `round_contract` to continue"),
-      "continuing the contract needs no restatement");
-    assert.ok(!block.includes("done_when"), "old contract shape is gone");
-    assert.ok(!block.includes("verification_plan"), "old contract shape is gone");
-  });
-
-  it("shows a first declaration only when a contract command is available", () => {
-    const first = buildSelfEvalBlock(evalCtx({
-      round: 4,
-      activeContract: null,
-      commands: ["verify"],
-    }));
-    assert.ok(first.includes("round_contract"), "first declaration is offered");
-    assert.ok(first.includes("verify"), "uses the real command name");
-    const noCommand = buildSelfEvalBlock(evalCtx({
-      activeContract: null,
-      commands: [],
-      contractVerificationAvailable: false,
-    }));
-    assert.ok(!noCommand.includes("round_contract"),
-      "no command → no contract proposal");
-    assert.ok(noCommand.includes("no contract is possible"));
-  });
-
-  it("L0 retry stays lean but keeps functional contract claims", () => {
-    const retry = buildSelfEvalBlock(evalCtx({
-      round: 4,
-      activeContract: testContract(),
-      subGoals: [testSubGoal()],
-    }));
-    assert.ok(!retry.includes("retroactiveClaims"), "no L1/L2 extras at L0");
-    assert.ok(retry.includes("rci-12345678"), "item claims remain functional");
-  });
-});
 
 // ═══════════════════════════════════════════════════════════════════════════
 // v3.4 — ACTIVE Round Contract derivation at compile time
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("v3.4 — ACTIVE Round Contract derivation (compileLoop)", () => {
-  beforeEach(() => resetPolicy());
-  /** Merged production-shape lineage entry (shared fixture, derive-cc loop). */
-  const mergedRound = (r: number, o: Parameters<typeof mergedLineageRound>[1] = {}) =>
-    mergedLineageRound(r, { loopId: "derive-cc", task: TASK, ...o });
-  // v3.8: contracts declare ITEMS; each binds evidence commands.
-  const A = {
-    work_item: "Slice A",
-    scope: ["src/a"],
-    items: [
-      { description: "a one", criterion_refs: ["cr-a-1"], verify_with: ["verify"] },
-      { description: "a two", criterion_refs: ["cr-a-2"], verify_with: ["verify"] },
-    ],
-  };
-  const B = {
-    work_item: "Slice B",
-    scope: ["src/b"],
-    items: [{ description: "b one", criterion_refs: ["cr-b-1"], verify_with: ["verify"] }],
-  };
-  const TASK = "Build the whole thing";
-  const compileAt = (
-    round: number,
-    level: "l0" | "l1" | "l2",
-    results: Record<string, unknown>[],
-  ) => compileLoop(makeLoopCompileRequest({
-    loop_id: "derive-cc",
-    round,
-    task: TASK,
-    // v3.4: NO last_round_result — the rejection-retry / resume / unpause /
-    // backtrack compile shape. Current Task must still come from the
-    // committed rounds via the derivation.
-  }), { results, global_entries: [] } as never);
 
-  it("declared contract renders as Current Task without last_round_result", () => {
-    const res = compileAt(3, "l2", [
-      mergedRound(1, { contract: A }),
-      mergedRound(2, { met: [] }),
-    ]);
-    assert.ok(res.prompt.includes("**Slice A**"), "active contract must be the Current Task");
-    assert.ok(res.prompt.includes("a one"), "item descriptions render");
-    assert.ok(res.state_file_content?.includes("**Slice A**"));
-    // The evaluation block states the continuation rule from the same derived
-    // active contract (no last_round_result needed).
-    assert.ok(res.prompt.includes("omit `round_contract` to continue"));
-  });
-
-  it("L0 retry keeps the contract as Current Task but stays template-lean", () => {
-    const res = compileAt(3, "l0", [
-      mergedRound(1, { contract: A }),
-      mergedRound(2, { met: [] }),
-    ]);
-    assert.ok(res.prompt.includes("**Slice A**"),
-      "an L0 retry under an active contract must keep showing it");
-    assert.ok(!res.prompt.includes("restate the Current Task's contract UNCHANGED"),
-      "L0 retry stays lean — no restatement requirement");
-  });
-
-  it("a fully verified contract reverts the Current Task to the original task", () => {
-    // v3.8: closure requires every item to be machine-verified — a claim
-    // alone never closes a contract.
-    setPolicyForTest({
-      ...DEFAULT_POLICY,
-      evidence: {
-        ...DEFAULT_POLICY.evidence,
-        commands: [{
-          name: "verify", enabled: true, executable: "node", args: ["-e", "verify"],
-          phase: "after", required: true, timeout_ms: 1000,
-          max_output_chars: 2000, success_exit_codes: [0],
-        }],
-      },
-    });
-    const itemIds = deriveContractItemIds(A.items);
-    const res = compileAt(3, "l2", [
-      mergedRound(1, { contract: A }),
-      mergedRound(2, {
-        contractItemClaims: itemIds.map((item_id) => ({ item_id, outcome: "met" as const })),
-        roundEvidence: [commandObservation("passed")],
-      }),
-    ]);
-    assert.ok(!res.prompt.includes("**Slice A**"), "satisfied contract must stop rendering");
-    assert.ok(res.prompt.includes(TASK), "objective still present");
-  });
-
-  it("ignores a premature replacement declared while the active contract is open", () => {
-    const res = compileAt(3, "l2", [
-      mergedRound(1, { contract: A }),
-      mergedRound(2, { contract: B, met: [] }), // proposes B, completes nothing
-    ]);
-    assert.ok(res.prompt.includes("**Slice A**"), "A continues — B was premature");
-    assert.ok(!res.prompt.includes("**Slice B**"));
-  });
-
-  it("closes on outcome=blocked and activates the blocking eval's proposal", () => {
-    const res = compileAt(3, "l2", [
-      mergedRound(1, { contract: A }),
-      mergedRound(2, { outcome: "blocked", contract: B }),
-    ]);
-    assert.ok(res.prompt.includes("**Slice B**"), "blocked closes A; B becomes active");
-    assert.ok(!res.prompt.includes("**Slice A**"));
-  });
-
-  it("contract-less committed rounds render no contract and no template", () => {
-    const res = compileAt(3, "l2", [
-      mergedRound(1, { met: [] }),
-      mergedRound(2, { met: [] }),
-    ]);
-    assert.ok(!res.prompt.includes("**Slice A**"));
-    assert.ok(!res.prompt.includes("round_contract"));
-    assert.ok(res.prompt.includes(TASK));
-  });
-});
-
-describe("v3.5 — post-backtrack contract revision (compile side)", () => {
-  /** Merged production-shape lineage entry (shared fixture, redo-cc loop). */
-  const merged = (r: number, o: Parameters<typeof mergedLineageRound>[1] = {}) =>
-    mergedLineageRound(r, { loopId: "redo-cc", ...o });
-  const A = {
-    work_item: "Stalled slice",
-    scope: ["src/a"],
-    items: [{ description: "a one", criterion_refs: ["cr-a-1"], verify_with: ["verify"] }],
-  };
-  const B = {
-    work_item: "Revised slice",
-    scope: ["src/b"],
-    items: [{ description: "b one", criterion_refs: ["cr-b-1"], verify_with: ["verify"] }],
-  };
-
-  it("a blocked redo eval after backtrack rounds activates the revised contract", () => {
-    // r1: A declared (restore point) · r2/r3: committed backtrack rounds
-    // (skipped — their proposals must not leak) · r4: redo eval closes A with
-    // outcome=blocked and proposes B → round 5's Current Task is B.
-    const res = compileLoop(makeLoopCompileRequest({
-      loop_id: "redo-cc",
-      round: 5,
-      task: "Whole task",
-    }), {
-      results: [
-        merged(1, { contract: A }),
-        merged(2, { action: "backtrack", contract: A }),
-        merged(3, { action: "backtrack", contract: A }),
-        merged(4, { outcome: "blocked", contract: B }),
-      ],
-      global_entries: [],
-    } as never);
-    assert.ok(res.prompt.includes("**Revised slice**"),
-      "the revised contract must become the Current Task");
-    assert.ok(!res.prompt.includes("**Stalled slice**"),
-      "the stalled contract must be closed, not re-rendered");
-  });
-
-  it("mid-redo (before the redo eval commits) the restore-point contract still renders", () => {
-    const res = compileLoop(makeLoopCompileRequest({
-      loop_id: "redo-cc",
-      round: 4, // the redo round — nothing committed at/after r4 yet
-      task: "Whole task",
-    }), {
-      results: [
-        merged(1, { contract: A }),
-        merged(2, { action: "backtrack", contract: A }),
-        merged(3, { action: "backtrack", contract: A }),
-      ],
-      global_entries: [],
-    } as never);
-    assert.ok(res.prompt.includes("**Stalled slice**"),
-      "until the redo commits, the restore point's active contract governs");
-  });
-});
 
 // ═══════════════════════════════════════════════════════════════════════════
 // L7 regression: state_file.enabled=false must disable every knob that
@@ -1211,6 +974,7 @@ describe("v3.5 — post-backtrack contract revision (compile side)", () => {
 
 describe("L7 — state file disabled cross-knob guard", () => {
   beforeEach(() => resetPolicy());
+  afterEach(() => resetPolicy());
 
   const disableStateFile = (): void => {
     setPolicyForTest({
@@ -1560,55 +1324,6 @@ describe("3.9.3 — committed-fact prompt level", () => {
     assert.equal(response.recompile_level, "l1");
   });
 
-  it("offers a schema-only contract example, not a task-seeded plan", () => {
-    setPolicyForTest({
-      ...DEFAULT_POLICY,
-      evidence: {
-        ...DEFAULT_POLICY.evidence,
-        commands: [{
-          name: "verify",
-          enabled: true,
-          executable: process.execPath,
-          args: ["-e", "process.exit(0)"],
-          phase: "after",
-          required: true,
-          timeout_ms: 1000,
-          max_output_chars: 2000,
-          success_exit_codes: [0],
-        }],
-      },
-    });
-    try {
-      const response = compileLoop(makeLoopCompileRequest({
-        loop_id: "contract-natural",
-        round: 2,
-        task: "Build the parser",
-        loop_objective: makeLoopObjective({
-          loop_id: "contract-natural",
-          objective: "Build the parser",
-          success_criteria: ["Ship the parser"],
-        }),
-      }), {
-        results: [committedFeedbackRound(1, {
-          loopId: "contract-natural",
-          task: "Build the parser",
-        })],
-      });
-      const prompt = response.prompt;
-      assert.match(prompt, /No active Round Contract/);
-      assert.match(prompt, /<bounded deliverable>/);
-      assert.match(prompt, /"verify_with": \[/);
-      assert.match(prompt, /"verify"/);
-      assert.doesNotMatch(prompt, /"work_item": "Build the parser"/,
-        "LoopForge must not turn the task into a proposal");
-      assert.doesNotMatch(prompt, /"criterion_refs": \["cr-/,
-        "the example must not seed real criteria into the plan");
-      assert.doesNotMatch(prompt, /\bsg-[a-f0-9]{8}\b/);
-      assert.doesNotMatch(prompt, /\brci-[a-f0-9]{8}\b/);
-    } finally {
-      resetPolicy();
-    }
-  });
 
   it("keeps the deep-restore recovery boundary and brief on the redo round", () => {
     const loopId = "deep-restore";

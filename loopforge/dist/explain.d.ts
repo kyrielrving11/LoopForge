@@ -66,7 +66,7 @@ export interface ExplainRound {
         subtask_boundary_label: string | null;
         /** v4.0.6: the working objective the Agent refined this round, verbatim. */
         objective_refinement: string | null;
-        /** v4.0.6: the ONE claims channel (`cr-`/`rci-`). */
+        /** v4.1.1: the ONE claims channel (`cr-` only). */
         claims: Array<{
             id: string;
             outcome: string;
@@ -160,22 +160,9 @@ export interface ExplainRound {
         detail: string;
         ref?: string;
     }>;
-    /** The contract the round executed under, and every item's derived status. */
-    contract: {
-        id: string;
-        declared_at_round: number;
-        closure: string;
-        items: Array<{
-            itemId: string;
-            status: string;
-            reasons: string[];
-        }>;
-    } | null;
-    /** v4.0.3: this round's explicit contract redirect, report-only. */
-    contractRedirect: {
-        contract_id: string;
-        reason?: string;
-    } | null;
+    /** v4.1.1: the Operator-binding acceptance snapshot persisted with this
+     *  round (same copy as the posture; null when no bindings). */
+    acceptance: EvidencePosture["acceptance"];
     /** Per-field clipping metadata. A true value means the displayed text is a
      *  bounded excerpt, never the committed original. */
     truncated: Record<string, boolean>;
@@ -201,12 +188,6 @@ export interface ExplainResult {
     loopId: string;
     /** Only the requested round when `round` was given. */
     rounds: ExplainRound[];
-    /** The contract active for the NEXT round (derived), when one exists. */
-    activeContract: {
-        id: string;
-        work_item?: string;
-        itemCount: number;
-    } | null;
     /** v3.9.6: committed rollback directives as events, never normal rounds. */
     rollbacks: ExplainRollback[];
     /** v4.0.4: rounds whose persisted envelope is an unsupported schema. They
@@ -228,8 +209,7 @@ export declare function buildExplain(loopId: string, history: CommittedHistory, 
  *  v4.0.4: every round renders the three fact blocks (Agent report,
  *  LoopForge decision, Machine evidence) through `renderResultFacts`, then the
  *  detailed audit rows. Agent claims are labelled `(Agent report)`, the
- *  machine evidence is rendered ONLY by the shared posture formatter, and the
- *  commit-time contract snapshot is labelled separately from the derived
- *  current status. No "changed"/"conflict" boolean is derived here. */
+ *  machine evidence is rendered ONLY by the shared posture formatter. No
+ *  "changed"/"conflict" boolean is derived here. */
 export declare function renderExplain(result: ExplainResult): string;
 //# sourceMappingURL=explain.d.ts.map

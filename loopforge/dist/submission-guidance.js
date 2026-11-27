@@ -9,9 +9,8 @@
  * nothing, and makes no business decision. The runtime's submission boundary
  * remains the only validator.
  */
-import { deriveContractRequirement } from "./contract-requirement.js";
 /** Field order used by the prompt, guidance and receipts. Core fields first,
- *  then the execution report, then contract/sub-goal state, then the
+ *  then the execution report, then sub-goal state, then the
  *  cognitive/report fields, then terminal fields. Deterministic by design. */
 /** v4.0.3: THE four structural evaluation fields. The MCP input schema, the
  *  prompt template and field accounting read this one set. */
@@ -36,7 +35,6 @@ export const FIELD_ORDER = [
     "open_questions",
     "resolved_open_question_ids",
     "retracted_constraints",
-    "round_contract",
     "memory_patch",
     "context_request",
     "worker_results",
@@ -108,25 +106,23 @@ const GUIDES = [
     {
         path: "execution_report.claims",
         array: true,
-        purpose: "Claims about objective criteria and ACTIVE contract items, in one channel.",
-        when: "When declaring criteria or active items met/remaining; cite real " +
-            "cr-/rci- ids from this prompt.",
+        purpose: "Claims about objective criteria.",
+        when: "When declaring criteria met/remaining; cite real cr- ids from this prompt.",
         nature: "claim",
         compact: true,
         promptRank: 10,
-        downstream: "`cr-` advisory; `rci-` strict; only machine commands verify.",
+        downstream: "Advisory only; only Operator-bound commands are machine facts.",
         toolDescription: "One claims channel. Each entry is { id, outcome } where id is a " +
-            "cr-XXXXXXXX objective criterion id or an rci-XXXXXXXX item id of the " +
-            "ACTIVE contract, and outcome is met | remaining. cr- claims are " +
-            "advisory (unknown/malformed entries are dropped); rci- claims are strict " +
-            "(unknown/duplicate ids are contract_invalid). A claim never verifies " +
-            "anything by itself — the runtime marks an item verified only when its " +
-            "bound commands are observed passing.",
+            "cr-XXXXXXXX objective criterion id rendered in this prompt and outcome " +
+            "is met | remaining. Claims are advisory: unknown or malformed entries " +
+            "(including a stale rci- id) are dropped with a diagnostic. A claim " +
+            "never verifies anything by itself — only the Operator's criterion " +
+            "bindings produce machine facts.",
     },
     {
         path: "objective_refinement",
         purpose: "The Agent's working version of the OVERALL starting objective — not the " +
-            "current round, not the contract.",
+            "current round.",
         when: "Only when the overall objective genuinely evolved; omit when unchanged.",
         nature: "report",
         compact: true,
@@ -135,7 +131,7 @@ const GUIDES = [
         toolDescription: "Optional, at most 1000 chars. A refined statement of the OVERALL " +
             "starting objective when understanding genuinely changed. It never " +
             "rewrites the operator acceptance, criteria or hard constraints, and it " +
-            "is not the round task or contract. Omit when the objective is unchanged.",
+            "is not the round task. Omit when the objective is unchanged.",
     },
     {
         path: "subgoal_updates",
@@ -153,14 +149,14 @@ const GUIDES = [
     {
         path: "emerged_subtasks",
         array: true,
-        purpose: "New execution-plan work that the active criteria/contract do not already cover.",
+        purpose: "New execution-plan work that the active criteria do not already cover.",
         when: "Only when new work appears or a work item must split; zero is valid.",
         nature: "transition",
         compact: true,
         promptRank: 40,
         downstream: "Only sub-goal creation channel; ids derived.",
         toolDescription: "New work that surfaced during execution and was not already covered by " +
-            "the active criteria or current contract. The ONLY sub-goal creation " +
+            "the active criteria. The ONLY sub-goal creation " +
             "channel. Plain descriptions, never sg-XXXXXXXX ids. Do not restate the " +
             "criteria as sub-goals; zero entries is a valid result.",
     },
@@ -230,30 +226,6 @@ const GUIDES = [
         toolDescription: "Optional. Active Agent-discovered constraints that are no longer valid, " +
             "by c-XXXXXXXX id or exact text. Operator criteria/hard constraints and " +
             "plan constraints cannot be retracted. Omit when none.",
-    },
-    {
-        path: "round_contract",
-        purpose: "THE contract channel: the NEXT round's bounded deliverable and its " +
-            "acceptance conditions.",
-        when: "When coverage requires a next-round contract, or you start/replace a " +
-            "slice; omit to continue the current one.",
-        nature: "proposal",
-        downstream: "Active after this round commits; rci- ids are derived. `scope` is " +
-            "report-only; `supersedes` closes the named active contract.",
-        toolDescription: "THE contract channel for the NEXT round. work_item is the bounded " +
-            "deliverable this slice produces (an outcome, not an activity) and is " +
-            "required for a new proposal. items are acceptance conditions; each item " +
-            "binds its own verify_with commands and may cite cr- ids in " +
-            "criterion_refs. scope is an OPTIONAL, report-only declaration of " +
-            "intended files — it is not enforced and is not part of the rc- id. " +
-            "While a contract is open, omit this field to continue it unchanged. To " +
-            "replace the active slice, add supersedes { contract_id, reason? } with " +
-            "the active rc- id and different acceptance items. If the active " +
-            "contract closes this round and a successor is available, a successor " +
-            "is REQUIRED. The final configured round has no successor consumer. " +
-            "DECLARATION IS STRICT: a missing work_item, an item with no bound " +
-            "command, an unknown/disabled command, a malformed reference, an " +
-            "unknown field, or a count over the limits returns contract_invalid.",
     },
     {
         path: "memory_patch",
@@ -357,7 +329,7 @@ const GUIDES = [
         purpose: "A concrete description of what blocks the work.",
         when: "Required when outcome=blocked; ignored (with a diagnostic) otherwise.",
         nature: "report",
-        downstream: "Stop reason; blocked-contract closure.",
+        downstream: "Stop reason.",
         toolDescription: "Required when outcome=blocked (trim non-empty, at most 500 chars). State " +
             "what cannot proceed and why. When another outcome is declared it is " +
             "dropped with a diagnostic and never rejects the round.",
@@ -370,7 +342,7 @@ const GUIDES = [
         downstream: "Warn to info; never evidence.",
         toolDescription: "Optional. Reason for claiming success with no machine-verifiable change " +
             "(for example a documentation-only round). Honored only when no enabled " +
-            "verification command is configured. Never excuses an open contract.",
+            "verification command is configured. Never excuses missing evidence.",
     },
 ];
 const GUIDE_BY_PATH = new Map(GUIDES.map((guide) => [guide.path, guide]));
@@ -392,13 +364,10 @@ const RETIRED_FIELDS = {
     success: "removed in 4.0.6 — use `outcome` (success | partial | failed | blocked)",
     agent_stop_reason: "removed in 4.0.6 — use outcome=blocked with `blocker`; stop with " +
         "outcome=failed and should_continue=false",
-    contract_transition: "removed in 4.0.6 — use round_contract.supersedes { contract_id, reason? }",
     tests_reported: "removed in 4.0.6 — command observations are the test fact; do not report counts",
     criterion_claims: "removed in 4.0.6 — use execution_report.claims with cr- ids",
-    contract_item_claims: "removed in 4.0.6 — use execution_report.claims with rci- ids",
     "execution_report.tests_reported": "removed in 4.0.6 — command observations are the test fact; remove tests_reported",
     "execution_report.criterion_claims": "removed in 4.0.6 — move these claims into execution_report.claims with cr- ids",
-    "execution_report.contract_item_claims": "removed in 4.0.6 — move these claims into execution_report.claims with rci- ids",
 };
 export function fieldGuide(path) {
     return GUIDE_BY_PATH.get(path);
@@ -413,18 +382,12 @@ export function retiredFieldDetail(path) {
 export function allFieldGuidePaths() {
     return GUIDES.map((guide) => guide.path);
 }
-function firstActiveItem(contract) {
-    return contract?.items?.[0] ?? null;
-}
 function firstActiveSubGoal(subGoals) {
     return subGoals.find((item) => item.status !== "done" && item.status !== "canceled") ?? null;
 }
-function contractSupersedeExample(contract) {
-    return { contract_id: contract.id, reason: "<why the slice changed>" };
-}
 /** A legal minimal example for a field, or null when the current facts make the
  *  field unusable (no real id/command to cite). The renderer omits nulls; it
- *  never invents an sg-/rci- reference. */
+ *  never invents an sg- reference. */
 export function fieldExample(path, ctx) {
     switch (path) {
         case "outcome": return "partial";
@@ -433,9 +396,6 @@ export function fieldExample(path, ctx) {
         case "should_continue": return true;
         case "execution_report.files_changed": return ["<path>"];
         case "execution_report.claims": {
-            const item = firstActiveItem(ctx.activeContract);
-            if (item)
-                return [{ id: item.id, outcome: "met" }];
             const criterion = ctx.criteria?.[0];
             return criterion ? [{ id: criterion.id, outcome: "met" }] : null;
         }
@@ -457,21 +417,6 @@ export function fieldExample(path, ctx) {
             return ["oq-<rendered id>"];
         case "retracted_constraints":
             return ["<c- id or exact text>"];
-        case "round_contract": {
-            if (!ctx.contractVerificationAvailable || ctx.commands.length === 0)
-                return null;
-            return {
-                work_item: "<bounded deliverable>",
-                items: [{
-                        description: "<acceptance condition>",
-                        criterion_refs: [],
-                        verify_with: [ctx.commands[0]],
-                    }],
-                ...(ctx.activeContract
-                    ? { supersedes: contractSupersedeExample(ctx.activeContract) }
-                    : {}),
-            };
-        }
         case "worker_results":
             return [{
                     agentId: "<worker id>",
@@ -508,16 +453,11 @@ export function isFieldApplicable(path, facts) {
         case "execution_report.files_changed":
             return true;
         case "execution_report.claims":
-            return facts.activeContract !== null || (facts.criteria ?? []).length > 0;
+            return (facts.criteria ?? []).length > 0;
         case "objective_refinement":
             return true;
         case "subgoal_updates":
             return firstActiveSubGoal(facts.subGoals) !== null;
-        case "round_contract":
-            // v4.0.6: the contract channel is usable whenever a contract can be
-            // verified. The dedicated contract block decides REQUIRED vs continue vs
-            // redirect for the current facts.
-            return facts.contractVerificationAvailable && facts.commands.length > 0;
         case "gate_ids":
             return facts.gateEnabled === true;
         case "no_change_reason":
@@ -529,8 +469,8 @@ export function isFieldApplicable(path, facts) {
 /** Compact-checklist membership: the explicit `compact` marker plus semantic
  *  applicability. The level is deliberately absent — L0/L1/L2 offer the same
  *  evaluation fields; only state density changes. Dedicated renderer fields
- *  (`round_contract`, `subgoal_updates`) are never compact members, so they
- *  cannot duplicate their own blocks. */
+ *  (`subgoal_updates`) are never compact members, so they cannot duplicate
+ *  their own blocks. */
 export function isFieldPrompted(path, facts) {
     const guide = GUIDE_BY_PATH.get(path);
     if (!guide?.compact)
@@ -543,74 +483,6 @@ export function promptedFieldPaths(facts) {
         .filter((path) => isFieldPrompted(path, facts))
         .sort((left, right) => (GUIDE_BY_PATH.get(left)?.promptRank ?? Number.MAX_SAFE_INTEGER) -
         (GUIDE_BY_PATH.get(right)?.promptRank ?? Number.MAX_SAFE_INTEGER));
-}
-function statusOfItem(itemId, statuses) {
-    return statuses?.items.find((item) => item.itemId === itemId)?.status ?? "pending";
-}
-function renderContractGuidance(ctx) {
-    const contract = ctx.activeContract;
-    const hasCommand = ctx.contractVerificationAvailable && ctx.commands.length > 0;
-    // v4.0.6: coverage guidance uses the SAME shared rule as the submission
-    // boundary and the post-evidence gate. `proposalPresent:false` describes
-    // this prompt (no next-round proposal has been committed yet). The current
-    // contract's items already render in Current Task / Active Round Contract;
-    // this block only states the decision rule.
-    const requirement = deriveContractRequirement({
-        shouldContinue: true,
-        blocked: false,
-        proposalPresent: false,
-        activeContract: contract,
-        closure: ctx.itemStatuses?.closure ?? "open",
-        contractCapability: hasCommand,
-        successorRoundAvailable: ctx.maxRounds === undefined || ctx.round < ctx.maxRounds,
-    });
-    if (contract) {
-        const lines = [`Active contract \`${contract.id}\`.`];
-        const continueOpenContract = "While open, omit `round_contract` to continue it unchanged.";
-        if (requirement.reason === "no_contract_capability") {
-            lines.push(continueOpenContract, "No enabled after-capable command is configured, so its items cannot " +
-                "be machine-verified and no successor is required.");
-        }
-        else if (requirement.reason === "no_successor_round") {
-            lines.push("This is the final configured round; do not submit a successor " +
-                "`round_contract`.");
-        }
-        else if (requirement.reason === "active_contract_closed") {
-            lines.push("This contract is already closed; if you continue, a successor " +
-                "`round_contract` is REQUIRED for the next round.");
-        }
-        else {
-            lines.push(continueOpenContract + " To replace it, " +
-                "submit different acceptance items with `round_contract.supersedes`: " +
-                `\`${JSON.stringify(contractSupersedeExample(contract))}\` (reason optional).`, "If this round closes the contract and you continue, a successor " +
-                "`round_contract` is REQUIRED for the next round.");
-        }
-        return lines;
-    }
-    if (requirement.reason === "no_contract_capability") {
-        return ["No after-capable evidence command — no contract is possible."];
-    }
-    if (requirement.reason === "no_successor_round") {
-        return [
-            "This is the final configured round; do not submit `round_contract`.",
-        ];
-    }
-    const commands = ctx.commands.slice(0, 3).join(", ");
-    const example = fieldExample("round_contract", {
-        activeContract: null,
-        activeSubGoals: ctx.subGoals,
-        commands: [...ctx.commands],
-        contractVerificationAvailable: true,
-        criteria: ctx.criteria,
-    });
-    return [
-        "No active Round Contract. If you continue, one is REQUIRED for the next " +
-            "round. Legal shape:",
-        "```json",
-        JSON.stringify({ round_contract: example }, null, 1),
-        "```",
-        `Usable commands: ${commands}.`,
-    ];
 }
 function renderSubGoalGuidance(ctx) {
     if (!firstActiveSubGoal(ctx.subGoals))
@@ -645,10 +517,8 @@ export function renderSelfEvalBlock(ctx) {
         should_continue: true,
     };
     const reportCtx = {
-        activeContract: ctx.activeContract,
         activeSubGoals: ctx.subGoals,
         commands: ctx.commands,
-        contractVerificationAvailable: ctx.contractVerificationAvailable,
         criteria: ctx.criteria ?? [],
     };
     const lines = [
@@ -671,7 +541,6 @@ export function renderSelfEvalBlock(ctx) {
         `\`files_changed\`: ${fieldGuideDescription("execution_report.files_changed")}`,
     ];
     lines.push(...renderOptionalTriggers(ctx));
-    lines.push(...renderContractGuidance(ctx));
     lines.push(...renderSubGoalGuidance(ctx));
     lines.push("Never invent an id; use only ids rendered here or in the tool schema.");
     return lines.join("\n");

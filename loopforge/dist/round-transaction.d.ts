@@ -7,7 +7,7 @@
  */
 import type { LoopStore } from "./loop-store.js";
 import type { ObservationDelta } from "./evidence-provider.js";
-import type { CheckpointRef, CompiledRoundFacts, ContractBinding, EvidencePosture, MachineObservation, OperatorAcceptance, PromptArtifact, RecoveryDirective, RecoveryTarget, SelfEvaluation, SubmissionDiagnostic, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, MachineObservation, OperatorAcceptance, PromptArtifact, RecoveryDirective, RecoveryTarget, SelfEvaluation, SubmissionDiagnostic, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
 import { type RoundProcessResult } from "./round-coordinator.js";
 import type { LeaseToken } from "./lease.js";
 import type { RoundCommitStore } from "./storage.js";
@@ -28,7 +28,10 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  v4.1.0: schema 11 is a BREAKING storage break — evidence observations
  *  persist a content-addressed `boundaryHash` instead of the inline Git
  *  fingerprint map. Older transaction/observation versions are reported as
- *  legacy and never decoded. */
+ *  legacy and never decoded.
+ *  v4.1.1: schema 12 removes the contract binding snapshot; the immutable
+ *  Operator acceptance carries `criterion_bindings` and the frozen command
+ *  hashes instead. */
 export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 12;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -143,9 +146,6 @@ export interface RoundTransactionSnapshot {
         redoRound: number;
         verifiedAt: number;
     };
-    /** v3.8: the contract binding resolved at commit time (see ContractBinding).
-     *  Absent when the committing round declared no contract. */
-    contractBinding?: ContractBinding;
     createdAt: number;
     updatedAt: number;
     /** Exact prompt delivered for the current attempt. */

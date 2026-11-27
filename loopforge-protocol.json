@@ -69,7 +69,7 @@
         "chars",
         "hash"
       ],
-      "description": "v4.1.1: the deterministic replay of committed `memory_patch` operations on\nthe current branch. It is a derived projection, never a second store, and\nnever feeds a gate, success, contract closure or machine evidence."
+      "description": "v4.1.1: the deterministic replay of committed `memory_patch` operations on\nthe current branch. It is a derived projection, never a second store, and\nnever feeds a gate, success, acceptance or machine evidence."
     },
     "SelfEvaluation": {
       "type": "object",
@@ -178,9 +178,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "round_contract": {
-          "$ref": "#/$defs/RoundContractProposal"
         },
         "context_request": {
           "type": "string",
@@ -454,6 +451,33 @@
       ],
       "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries success/output_summary/constraint_violations/should_continue and\nnever fabricates a SelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
     },
+    "CriterionVerificationBinding": {
+      "type": "object",
+      "properties": {
+        "criterion": {
+          "type": "string"
+        },
+        "verify_with": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "criterion",
+        "verify_with"
+      ],
+      "description": "v4.1.1: an Operator-declared machine check for one success criterion.\n`criterion` must match exactly one `success_criteria` text (normalized\nexact match); `verify_with` names configured after-capable commands. The\nAgent can never add, change or remove a binding."
+    },
+    "AcceptanceStatus": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "insufficient",
+        "contradicted"
+      ]
+    },
     "OperatorAcceptance": {
       "type": "object",
       "properties": {
@@ -471,6 +495,18 @@
           "items": {
             "type": "string"
           }
+        },
+        "criterion_bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CriterionVerificationBinding"
+          }
+        },
+        "bound_command_hashes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -478,7 +514,7 @@
         "success_criteria",
         "hard_constraints"
       ],
-      "description": "v3.9.6: The operator-owned acceptance surface, written once in the root\nbranch's round-1 evaluation transaction. Neither the Agent nor LoopForge\nmay revise, replace, or retract it."
+      "description": "v3.9.6: The operator-owned acceptance surface, written once in the root\nbranch's round-1 evaluation transaction. Neither the Agent nor LoopForge\nmay revise, replace, or retract it.\n\nv4.1.1: `criterion_bindings` are the Operator's optional machine checks.\n`bound_command_hashes` is the machine-frozen configuration of every bound\ncommand at loop start; a later policy edit is visible as drift, never\nsilently applied to the binding."
     },
     "RecoveryTarget": {
       "type": "object",
@@ -1134,39 +1170,6 @@
         "effects": {
           "type": "object",
           "properties": {
-            "contract": {
-              "type": "object",
-              "properties": {
-                "before_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "after_id": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "activated": {
-                  "type": "boolean"
-                },
-                "closed": {
-                  "type": "boolean"
-                },
-                "superseded": {
-                  "type": "boolean"
-                },
-                "redirect_reason": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "activated",
-                "closed"
-              ]
-            },
             "subgoals_created": {
               "type": "array",
               "items": {
@@ -1390,7 +1393,6 @@
             }
           },
           "required": [
-            "contract",
             "subgoals_created",
             "subgoals_updated",
             "constraints_declared",
@@ -1435,30 +1437,11 @@
                   "detail"
                 ]
               }
-            },
-            "contract_items": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "item_id": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "$ref": "#/$defs/ContractItemStatus"
-                  }
-                },
-                "required": [
-                  "item_id",
-                  "status"
-                ]
-              }
             }
           },
           "required": [
             "evidence_posture",
-            "checks",
-            "contract_items"
+            "checks"
           ]
         },
         "files_reconciliation": {
@@ -1603,6 +1586,18 @@
             "type": "string"
           }
         },
+        "criterion_bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CriterionVerificationBinding"
+          }
+        },
+        "bound_command_hashes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "created_at_round": {
           "type": "number"
         },
@@ -1627,62 +1622,66 @@
         "text": {
           "type": "string"
         },
-        "status": {
+        "verify_with": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "machine": {
           "anyOf": [
             {
-              "type": "string",
-              "enum": [
-                "unknown"
+              "type": "object",
+              "properties": {
+                "status": {
+                  "$ref": "#/$defs/AcceptanceStatus"
+                },
+                "round": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "status",
+                "round"
               ]
             },
             {
-              "type": "string",
-              "enum": [
-                "claimed"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "remaining"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "insufficient"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "contradicted"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "verified"
-              ]
+              "type": "null"
             }
           ]
         },
-        "status_at_round": {
-          "type": "number"
-        },
-        "status_source": {
+        "agent_claim": {
           "anyOf": [
             {
-              "type": "string",
-              "enum": [
-                "agent"
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "met"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "remaining"
+                      ]
+                    }
+                  ]
+                },
+                "round": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "outcome",
+                "round"
               ]
             },
             {
-              "type": "string",
-              "enum": [
-                "machine"
-              ]
+              "type": "null"
             }
           ]
         }
@@ -1690,9 +1689,9 @@
       "required": [
         "id",
         "text",
-        "status"
+        "verify_with"
       ],
-      "description": "v3.2: Derived per-criterion status for the progress dashboard — the\n\"goal → criteria → evidence\" vertical view. Zero persistence: derived\nfrom committed rounds each round.\n\nv3.8 states: `claimed` (the agent claims it met), `remaining` (declared\noutstanding), `verified` (a verified contract item references it),\n`contradicted` / `insufficient` (machine evidence denies / cannot back\nthe claim), `unknown` (never mentioned)."
+      "description": "v4.1.1: Derived per-criterion status — a DUAL-AXIS view. The machine axis\nis the latest committed `acceptance` fact for this criterion (bound\ncriteria only); the claim axis is the latest Agent `cr-` claim. Neither\noverwrites the other: an unbound criterion has no machine axis, and a\nbound criterion with no claim still has a machine fact. Zero persistence:\nderived from committed rounds each round."
     },
     "RecurringFlag": {
       "type": "object",
@@ -2132,18 +2131,6 @@
                   {
                     "type": "string",
                     "enum": [
-                      "contract"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "contract_item"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
                       "subgoal"
                     ]
                   },
@@ -2486,9 +2473,6 @@
         },
         "check": {
           "type": "string"
-        },
-        "stopReason": {
-          "$ref": "#/$defs/StopReason"
         }
       },
       "required": [
@@ -2960,109 +2944,7 @@
         "id",
         "outcome"
       ],
-      "description": "v4.0.6: ONE claim entry. The id prefix routes strictness: `cr-` is an\nadvisory criterion claim; `rci-` is a strict active-contract item claim.\nA claim NEVER verifies anything — only machine observation can."
-    },
-    "ContractItemProposal": {
-      "type": "object",
-      "properties": {
-        "description": {
-          "type": "string"
-        },
-        "criterion_refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "verify_with": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "description",
-        "verify_with"
-      ],
-      "description": "v3.8/v3.9.5: One acceptance condition inside a Round Contract slice.\n`description` states what must be true, not an activity. `verify_with`\nmust name configured, enabled, after-capable evidence commands — the\ndeclaration is strict. A command may back several conditions, and one\ncondition may bind several commands."
-    },
-    "RoundContractProposal": {
-      "type": "object",
-      "properties": {
-        "work_item": {
-          "type": "string"
-        },
-        "scope": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "supersedes": {
-          "$ref": "#/$defs/ContractSupersede"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ContractItemProposal"
-          }
-        }
-      },
-      "required": [
-        "items"
-      ],
-      "description": "A contract PROPOSAL carried by one evaluation. Three related objects must\nnot be conflated:\n- the proposal: this object, for the NEXT round;\n- the ACTIVE contract: the proposal once its declaring round commits,\n  governing the round that follows;\n- `work_item`: the bounded deliverable for the slice governed by the\n  active contract. It becomes the prompt's `Current Task` only when\n  contract verification is available and the invocation has no explicit\n  `currentUserInstruction`; otherwise the contract remains a separate\n  committed fact and Current Task follows the invocation instruction or\n  working objective.\nThe proposal is never the contract of the round that declared it."
-    },
-    "ContractSupersede": {
-      "type": "object",
-      "properties": {
-        "contract_id": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "contract_id"
-      ],
-      "description": "v4.0.6: the redirect modifier of a Round Contract proposal. It replaces the\nformer standalone `contract_transition` field."
-    },
-    "ContractBinding": {
-      "type": "object",
-      "properties": {
-        "rc_id": {
-          "type": "string"
-        },
-        "item_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "config_hash_by_command": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "rc_id",
-        "item_ids",
-        "config_hash_by_command"
-      ],
-      "description": "v3.8: The machine's record of what a contract bound at its declaration\nround. Stamped by the runtime when the declaring round COMMITS (policy is\nnot part of the Vault, so the command configuration in force at\ndeclaration could not otherwise be recovered). It is machine-recomputed,\nnever agent-supplied, and adds no second truth."
-    },
-    "ContractItemStatus": {
-      "type": "string",
-      "enum": [
-        "pending",
-        "insufficient",
-        "contradicted",
-        "verified"
-      ]
+      "description": "v4.1.1: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER\nverifies anything; only machine observation can."
     },
     "EvidencePostureStatus": {
       "type": "string",
@@ -3253,43 +3135,12 @@
             ]
           }
         },
-        "contract": {
+        "acceptance": {
           "anyOf": [
             {
               "type": "object",
               "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "closure": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "open"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "verified"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "blocked"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "superseded"
-                      ]
-                    }
-                  ]
-                },
-                "items": {
+                "criteria": {
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -3298,9 +3149,9 @@
                         "type": "string"
                       },
                       "status": {
-                        "$ref": "#/$defs/ContractItemStatus"
+                        "$ref": "#/$defs/AcceptanceStatus"
                       },
-                      "criterionRefs": {
+                      "commands": {
                         "type": "array",
                         "items": {
                           "type": "string"
@@ -3316,7 +3167,7 @@
                     "required": [
                       "id",
                       "status",
-                      "criterionRefs",
+                      "commands",
                       "reasons"
                     ]
                   }
@@ -3329,19 +3180,13 @@
                 },
                 "contradictedCount": {
                   "type": "number"
-                },
-                "pendingCount": {
-                  "type": "number"
                 }
               },
               "required": [
-                "id",
-                "closure",
-                "items",
+                "criteria",
                 "verifiedCount",
                 "insufficientCount",
-                "contradictedCount",
-                "pendingCount"
+                "contradictedCount"
               ]
             },
             {
@@ -3405,9 +3250,6 @@
             "commands": {
               "type": "number"
             },
-            "contractItems": {
-              "type": "number"
-            },
             "findings": {
               "type": "number"
             }
@@ -3415,7 +3257,6 @@
           "required": [
             "providers",
             "commands",
-            "contractItems",
             "findings"
           ]
         }
@@ -4102,7 +3943,6 @@
       "type": "string",
       "enum": [
         "evaluation_invalid",
-        "contract_invalid",
         "policy_invalid",
         "projection_incomplete",
         "session_not_found",

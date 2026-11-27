@@ -24,23 +24,12 @@ import type {
   CriterionStatus,
   SubGoal,
 } from "../protocol.js";
-import type { ActiveContractView } from "../round-contract.js";
-import { canonicalContractItemText, deriveContractItemIds, deriveCriterionId } from "../token-utils.js";
+import { deriveCriterionId } from "../token-utils.js";
 import { deriveEmergedItems } from "../subgoal-state.js";
 import { committedFeedbackRound } from "./_helpers.js";
 import { decodeCommittedRound } from "../committed-round.js";
 import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
-import { validateContractShape } from "../self-eval.js";
 
-const CONTRACT = {
-  work_item: "Slice A",
-  scope: ["src/a"],
-  items: [{
-    description: "the verification command passes",
-    criterion_refs: [],
-    verify_with: ["verify"],
-  }],
-};
 
 function withVerifyCommand(): void {
   setPolicyForTest({
@@ -104,20 +93,6 @@ describe("v3.9.1 — FIELD_GUIDES and tool schema", () => {
       assert.equal(properties[path].description, fieldGuideDescription(path),
         `${path} description must come from FIELD_GUIDES`);
     }
-  });
-
-  it("v3.9.5: the round_contract guide names the required deliverable", () => {
-    const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next");
-    const evaluation = (next!.inputSchema.properties as Record<string, unknown>)
-      .evaluation as Record<string, unknown>;
-    const contract = (evaluation.properties as Record<string, unknown>)
-      .round_contract as Record<string, unknown>;
-    // The transport keeps optional evaluation fields advisory so the runtime
-    // can return contract_invalid instead of a JSON-RPC argument error.
-    // The guide description still carries the strict declaration rule.
-    assert.match(String(contract.description), /work_item/);
-    assert.match(String(contract.description), /required/);
-    assert.match(String(contract.description), /contract_invalid/);
   });
 
   it("does not advertise retired fields as evaluation properties", () => {
@@ -214,20 +189,9 @@ describe("v3.9.2 — compact trigger guidance", () => {
   const criterion: CriterionStatus = {
     id: "cr-12345678",
     text: "All tests pass",
-    status: "remaining",
-  };
-  const activeContract: ActiveContractView = {
-    id: "rc-12345678",
-    work_item: "Slice A",
-    declared_at_round: 1,
-    scope: ["src"],
-    config_hash_by_command: {},
-    items: [{
-      id: "rci-12345678",
-      description: "works",
-      criterion_refs: [],
-        verify_with: ["verify"],
-    }],
+    verify_with: [],
+    machine: null,
+    agent_claim: { outcome: "remaining", round: 1 },
   };
   const activeSubGoal: SubGoal = {
     id: "sg-12345678",
@@ -243,11 +207,8 @@ describe("v3.9.2 — compact trigger guidance", () => {
     overrides: Partial<SelfEvalPromptContext> = {},
   ): SelfEvalPromptContext => ({
     round: 1,
-    activeContract: null,
-    itemStatuses: null,
     subGoals: [],
     commands: ["verify"],
-    contractVerificationAvailable: true,
     gateEnabled: false,
     criteria: [],
     ...overrides,
@@ -259,17 +220,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
       isFieldApplicable("execution_report.claims", facts({ criteria: [criterion] })),
       true,
     );
-    assert.equal(
-      isFieldApplicable("execution_report.claims", facts({ activeContract })),
-      true,
-    );
-    assert.equal(isFieldApplicable("round_contract", facts()), true);
-    assert.equal(
-      isFieldApplicable("round_contract", facts({ activeContract })),
-      true,
-      "the contract channel stays usable while a contract is active",
-    );
-    assert.equal(isFieldApplicable("round_contract", facts({ commands: [] })), false);
     assert.equal(isFieldApplicable("no_change_reason", facts()), false);
     assert.equal(isFieldApplicable("no_change_reason", facts({ commands: [] })), true);
 
@@ -293,20 +243,14 @@ describe("v3.9.2 — compact trigger guidance", () => {
       "subtask_boundary",
     ]);
     assert.ok(compact.length <= 9, "the compact checklist is structurally max nine");
-    assert.equal(isFieldPrompted("round_contract", facts()), false,
-      "the dedicated contract renderer owns this field");
     assert.equal(isFieldPrompted("subgoal_updates", facts({ subGoals: [activeSubGoal] })), false,
       "the dedicated sub-goal renderer owns this field");
-    assert.equal(isFieldPrompted("execution_report.claims", facts({ activeContract })), true,
-      "claims stay a compact opportunity while a contract is active");
   });
 
   it("uses a real criterion id and text, never the old placeholder", () => {
     const ctx = {
-      activeContract: null,
       activeSubGoals: [],
       commands: [],
-      contractVerificationAvailable: false,
       criteria: [criterion],
     };
     assert.deepEqual(
@@ -322,10 +266,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
   it("renders the minimal block with real claim ids and a tool-schema pointer", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
-      activeContract: null,
-      itemStatuses: null,
       commands: ["verify"],
-      contractVerificationAvailable: true,
       subGoals: [],
       gateEnabled: false,
       criteria: [criterion],
@@ -342,10 +283,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
   it("keeps the optional field interface discoverable at every density", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
-      activeContract: null,
-      itemStatuses: null,
       commands: ["verify"],
-      contractVerificationAvailable: true,
       subGoals: [],
       gateEnabled: false,
       criteria: [criterion],
@@ -363,15 +301,12 @@ describe("v3.9.2 — compact trigger guidance", () => {
         `the prompt must name the applicable field ${path}`);
     }
     assert.match(block, /cr-12345678/);
-    assert.match(block, /No active Round Contract/);
   });
 
   it("pairs every optional event with its shared trigger and omits downstream prose", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
-      activeContract: null,
       commands: ["verify"],
-      contractVerificationAvailable: true,
       subGoals: [],
       criteria: [criterion],
     };
@@ -408,131 +343,10 @@ describe("v3.9.2 — compact trigger guidance", () => {
     }
   });
 
-  it("gives the prompt a legal redirect object with the active id", () => {
-    const activeContract = {
-      id: "rc-12345678",
-      declared_at_round: 1,
-      work_item: "Slice A",
-      scope: [],
-      items: [{
-        id: "rci-12345678",
-        description: "works",
-        criterion_refs: [],
-        verify_with: ["verify"],
-      }],
-      config_hash_by_command: {},
-    } as NonNullable<SelfEvalPromptContext["activeContract"]>;
-    const example = fieldExample("round_contract", {
-      activeContract,
-      activeSubGoals: [],
-      commands: ["verify"],
-      contractVerificationAvailable: true,
-    }) as Record<string, unknown>;
-    assert.ok(example);
-    const modifier = example.supersedes as { contract_id: string; reason?: string };
-    assert.equal(modifier.contract_id, activeContract.id);
-    assert.equal(typeof modifier.reason, "string");
-    assert.deepEqual(validateContractShape({
-      outcome: "partial",
-      should_continue: true,
-      round_contract: example,
-    }, {
-      observed: true,
-      activeContractId: activeContract.id,
-      activeItemIdentities: new Set(activeContract.items.map(canonicalContractItemText)),
-      activeItemIds: new Set(activeContract.items.map((item) => item.id)),
-      knownCriterionIds: new Set(),
-      isConfiguredCommand: (name) => name === "verify",
-    }), [], "the advertised redirect example passes the real strict boundary");
-    const block = renderSelfEvalBlock({
-      round: 2,
-      activeContract,
-      commands: ["verify"],
-      contractVerificationAvailable: true,
-      subGoals: [],
-    });
-    const json = block.match(/`round_contract.supersedes`: `([^`]+)`/);
-    assert.ok(json, "the prompt must show a JSON object, not just an id");
-    assert.deepEqual(JSON.parse(json[1]), modifier);
-    assert.match(block, /reason optional/);
-    const first = fieldExample("round_contract", {
-      activeContract: null,
-      activeSubGoals: [],
-      commands: ["verify"],
-      contractVerificationAvailable: true,
-    }) as Record<string, unknown>;
-    assert.ok(!("supersedes" in first), "a first proposal never invents a redirect target");
-  });
-
-  it("v4.0.6: active-contract guidance follows the shared coverage rule", () => {
-    const activeContract = {
-      id: "rc-12345678",
-      declared_at_round: 1,
-      work_item: "Slice A",
-      scope: [],
-      items: [{
-        id: "rci-12345678",
-        description: "works",
-        criterion_refs: [],
-        verify_with: ["verify"],
-      }],
-      config_hash_by_command: {},
-    } as NonNullable<SelfEvalPromptContext["activeContract"]>;
-    const base: SelfEvalPromptContext = {
-      round: 2,
-      activeContract,
-      itemStatuses: null,
-      commands: [],
-      contractVerificationAvailable: false,
-      subGoals: [],
-      gateEnabled: false,
-    };
-    const noCapability = renderSelfEvalBlock(base);
-    assert.match(noCapability,
-      /cannot be machine-verified and no successor is required/);
-    assert.doesNotMatch(noCapability,
-      /successor `round_contract` is REQUIRED/);
-
-    const withCapability = renderSelfEvalBlock({
-      ...base,
-      commands: ["verify"],
-      contractVerificationAvailable: true,
-    });
-    assert.match(withCapability,
-      /If this round closes the contract and you continue, a successor/);
-    assert.match(withCapability, /successor `round_contract` is REQUIRED/);
-  });
-
-  it("uses schema placeholders instead of seeding a task-specific contract", () => {
-    const ctx: SelfEvalPromptContext = {
-      round: 2,
-      activeContract: null,
-      itemStatuses: null,
-      commands: ["verify"],
-      contractVerificationAvailable: true,
-      subGoals: [],
-      gateEnabled: false,
-      criteria: [criterion],
-    };
-    const block = renderSelfEvalBlock(ctx);
-    assert.match(block, /"work_item": "<bounded deliverable>"/);
-    assert.match(block, /"verify_with": \[/);
-    assert.match(block, /"verify"/);
-    assert.doesNotMatch(block, /"work_item": "All tests pass"/,
-      "the example must not seed a real criterion as the slice");
-    assert.match(block, /"criterion_refs": \[\]/,
-      "the contract example is schema-only");
-    assert.doesNotMatch(block, /\bsg-[a-f0-9]{8}\b/);
-    assert.doesNotMatch(block, /\brci-[a-f0-9]{8}\b/);
-  });
-
   it("leaves finding fields and actions to the Verification Gate", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
-      activeContract: null,
-      itemStatuses: null,
       commands: ["verify"],
-      contractVerificationAvailable: true,
       subGoals: [],
       gateEnabled: false,
       criteria: [criterion],
@@ -550,10 +364,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     }));
     const ctx: SelfEvalPromptContext = {
       round: 2,
-      activeContract: null,
-      itemStatuses: null,
       commands: ["verify"],
-      contractVerificationAvailable: true,
       subGoals: [],
       gateEnabled: false,
       criteria,

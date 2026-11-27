@@ -8,7 +8,7 @@ import { observationVersionIssue } from "./evidence-provider.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, makeLoopRoundResult, } from "./protocol.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, deriveRoundObservationDelta, isProcessResult, parseRoundTransactionSnapshot, rootBranchId, transactionSchemaVersionOf, } from "./round-transaction.js";
-import { effectiveOutcome, parseRoundContract, } from "./self-eval.js";
+import { effectiveOutcome } from "./self-eval.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 function committedAction(value) {
@@ -86,9 +86,6 @@ function viewFromSnapshot(input) {
     const outcome = evaluation ? effectiveOutcome(evaluation) : null;
     const beforeEvidence = snapshots(snapshot.beforeEvidence);
     const afterEvidence = snapshots(snapshot.afterEvidence);
-    const contractProposal = evaluation?.round_contract
-        ? parseRoundContract(evaluation.round_contract) ?? null
-        : null;
     const view = {
         source: input.source,
         sourceEntry: input.sourceEntry,
@@ -119,9 +116,6 @@ function viewFromSnapshot(input) {
             evaluation.objective_refinement.trim().length > 0
             ? { objectiveRefinement: evaluation.objective_refinement }
             : {}),
-        contractProposal,
-        contractRedirect: contractProposal?.supersedes ?? null,
-        contractBinding: snapshot.contractBinding ?? null,
         beforeEvidence,
         afterEvidence,
         normalizationDiagnostics: snapshot.normalizationDiagnostics ?? [],

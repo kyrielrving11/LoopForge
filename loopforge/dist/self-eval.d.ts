@@ -1,7 +1,7 @@
 /** Structured self-evaluation parsing and normalization — pure functions.
  * The MCP boundary validates required fields before these helpers run.
  */
-import { type ContractSupersede, type ExecutionReport, type LoopMemoryPatch, type RoundContractProposal, type SelfEvaluation, type SubGoalUpdate, type SubmissionDiagnostic, type SubmissionDiagnosticHandling } from "./protocol.js";
+import { type ExecutionReport, type LoopMemoryPatch, type SelfEvaluation, type SubGoalUpdate, type SubmissionDiagnostic, type SubmissionDiagnosticHandling } from "./protocol.js";
 /** A diagnostics sink. `buildSelfEvaluation` keeps working without one; the
  *  submission boundary always supplies one so dropped/normalized payload
  *  fields stay visible on the receipt. */
@@ -97,62 +97,6 @@ export declare function validateSubGoalUpdatesShape(raw: Record<string, unknown>
     reason: string;
     detail: string;
 }>;
-export interface ContractValidationError {
-    field: string;
-    reason: string;
-    detail: string;
-}
-export declare const CONTRACT_SUPERSEDE_REASON_MAX = 500;
-/** v4.0.6: LENIENT parser for the `supersedes` modifier inside a committed
- *  Round Contract proposal. Historical/externally written data produces a
- *  diagnostic and is dropped; it never closes a contract and never throws.
- *  The strict submission boundary is the only commit check. */
-export declare function parseContractSupersede(raw: unknown, sink?: DiagnosticSink, path?: string): ContractSupersede | undefined;
-/** v3.8: Everything the strict contract boundary needs to judge a declaration
- *  against the SAME derived state the agent saw in its prompt. Injected rather
- *  than imported so the validator stays a pure, unit-testable function. */
-export interface ContractValidationContext {
-    /** rci- ids of the ACTIVE contract; null when it cannot be observed (fail
-     *  open — shape checks stay strict either way). */
-    activeItemIds: ReadonlySet<string> | null;
-    /** v4.0.6: the ACTIVE contract id, or null. Null while `observed` is true
-     *  means there is genuinely no active contract. When `observed` is false the
-     *  target-dependent checks fail open. */
-    activeContractId?: string | null;
-    /** v4.0.6: normalized content identity of every ACTIVE item, for the
-     *  "successor acceptance content actually changed" check. */
-    activeItemIdentities?: ReadonlySet<string> | null;
-    /** v4.0.6: whether the active contract facts were observable. */
-    observed?: boolean;
-    /** v3.9.4: cr- ids of the ACTIVE criterion set rendered by the prompt. Null
-     *  when the compile response cannot be observed (fail open). */
-    knownCriterionIds: ReadonlySet<string> | null;
-    /** Configured AND enabled AND after-capable evidence command. */
-    isConfiguredCommand: (name: string) => boolean;
-}
-/** v3.8: Strict STRUCTURAL boundary for the Round Contract declaration and
- *  the contract item claims — the same pre-advance contract as
- *  subgoal_updates: an error here is a payload defect, never a work-quality
- *  rejection (no session state, no gates, no rejection counters, retry with
- *  the same submissionHandle as `contract_invalid`).
- *
- *  Declaration strictness: items must exist and stay within CONTRACT_LIMITS;
- *  every item must bind at least one configured, enabled, after-capable
- *  command; criterion and sub-goal references must be well-formed, and
- *  sub-goal references must name a sub-goal that actually exists. `scope` is
- *  deliberately NOT part of this boundary (v3.9.9): it is optional,
- *  report-only intent and is normalized leniently. The limits are enforced HERE rather than
- *  by silently truncating in the lenient parser — a declaration is a
- *  boundary, not a suggestion.
- *
- *  Claim strictness: item ids must be well formed, unique, and — when the
- *  active contract is known — reference an item of the ACTIVE contract. */
-export declare function validateContractShape(raw: Record<string, unknown>, context: ContractValidationContext): ContractValidationError[];
-/** Parse a Loop Memory patch from raw JSON input. The strict submission
- *  boundary validates it against the current entry set BEFORE this runs; this
- *  lenient parse preserves a structurally valid patch (texts trimmed) and
- *  diagnoses/drops a malformed one so a rejected field never reaches the
- *  commit. */
 export declare function parseLoopMemoryPatch(raw: unknown, sink?: DiagnosticSink): LoopMemoryPatch | undefined;
 /** Build a SelfEvaluation from a parsed JSON object.
  *  Lenient parsing: missing optional fields get sensible defaults. When a
@@ -169,22 +113,4 @@ export interface NormalizationResult {
 /** Normalize a raw submission and report every lossy decision. Unknown and
  *  retired fields are diagnosed and dropped; they are never silently accepted. */
 export declare function normalizeSelfEvaluation(raw: Record<string, unknown>, facts?: NormalizationFacts): NormalizationResult;
-/** v3.8: The ONE set of contract-declaration limits. `validateContractShape`
- *  (the strict boundary) rejects a declaration over these; `parseRoundContract`
- *  (the lenient path, reached only after the strict boundary passed) truncates
- *  to the same numbers. One source, so the two can never drift. */
-export declare const CONTRACT_LIMITS: {
-    readonly workItem: 200;
-    readonly itemDescription: 200;
-    readonly items: 20;
-    readonly scope: 50;
-    readonly criterionRefs: 20;
-    readonly verifyWith: 20;
-};
-/** Parse a Round Contract PROPOSAL from raw JSON input. Lenient on shapes
- *  the strict declaration boundary already rejected: strings are trimmed and
- *  capped, non-string array entries are dropped. Item ORDER and COUNT are
- *  preserved — the derived rci- ids depend on them. Returns undefined only
- *  when the raw value is absent or not an object. */
-export declare function parseRoundContract(raw: unknown, sink?: DiagnosticSink): RoundContractProposal | undefined;
 //# sourceMappingURL=self-eval.d.ts.map

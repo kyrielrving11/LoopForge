@@ -108,14 +108,6 @@ function evalFor(opts: {
     output_summary: "Completed the task successfully.",
     constraint_violations: [],
     should_continue: shouldContinue,
-    ...(shouldContinue
-      ? {
-          round_contract: {
-            work_item: "test slice",
-            items: [{ description: "acceptance", verify_with: ["verify"] }],
-          },
-        }
-      : {}),
     execution_report: success
       ? {
           files_changed: ["src/test.ts"],

@@ -9,8 +9,6 @@
  * nothing, and makes no business decision. The runtime's submission boundary
  * remains the only validator.
  */
-import type { ActiveContractView } from "./round-contract.js";
-import type { ContractItemStatusView } from "./contract-items.js";
 import type { CriterionStatus, SubGoal } from "./protocol.js";
 export type FieldNature = "report" | "claim" | "proposal" | "transition" | "control";
 export interface FieldGuide {
@@ -35,19 +33,19 @@ export interface FieldGuide {
     core?: boolean;
     /** 3.9.3: the ONLY marker of compact-checklist membership. The set is
      *  level-independent: L0/L1/L2 differ in state density, never in which
-     *  evaluation fields they offer. Fields with dedicated contract/sub-goal
+     *  evaluation fields they offer. Fields with dedicated sub-goal
      *  renderers leave this unset. */
     compact?: true;
     /** Deterministic order inside the compact checklist. */
     promptRank?: number;
 }
 /** Field order used by the prompt, guidance and receipts. Core fields first,
- *  then the execution report, then contract/sub-goal state, then the
+ *  then the execution report, then sub-goal state, then the
  *  cognitive/report fields, then terminal fields. Deterministic by design. */
 /** v4.0.3: THE four structural evaluation fields. The MCP input schema, the
  *  prompt template and field accounting read this one set. */
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
-export declare const FIELD_ORDER: readonly ["outcome", "output_summary", "constraint_violations", "should_continue", "execution_report.files_changed", "execution_report.claims", "objective_refinement", "subgoal_updates", "emerged_subtasks", "discovered_constraints", "wrong_assumptions", "open_questions", "resolved_open_question_ids", "retracted_constraints", "round_contract", "memory_patch", "context_request", "worker_results", "subtask_boundary", "subtask_boundary_label", "retroactiveClaims", "gate_ids", "blocker", "no_change_reason"];
+export declare const FIELD_ORDER: readonly ["outcome", "output_summary", "constraint_violations", "should_continue", "execution_report.files_changed", "execution_report.claims", "objective_refinement", "subgoal_updates", "emerged_subtasks", "discovered_constraints", "wrong_assumptions", "open_questions", "resolved_open_question_ids", "retracted_constraints", "memory_patch", "context_request", "worker_results", "subtask_boundary", "subtask_boundary_label", "retroactiveClaims", "gate_ids", "blocker", "no_change_reason"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
@@ -59,15 +57,13 @@ export declare function retiredFieldDetail(path: string): string | undefined;
 /** The current SelfEvaluation + ExecutionReport paths, for a schema-sync test. */
 export declare function allFieldGuidePaths(): string[];
 export interface FieldExampleContext {
-    activeContract: ActiveContractView | null;
     activeSubGoals: ReadonlyArray<SubGoal>;
     commands: ReadonlyArray<string>;
-    contractVerificationAvailable: boolean;
     criteria?: ReadonlyArray<CriterionStatus>;
 }
 /** A legal minimal example for a field, or null when the current facts make the
  *  field unusable (no real id/command to cite). The renderer omits nulls; it
- *  never invents an sg-/rci- reference. */
+ *  never invents an sg- reference. */
 export declare function fieldExample(path: string, ctx: FieldExampleContext): unknown | null;
 /** Semantic applicability — the ONE rule, deliberately independent of prompt
  *  level. Core fields and the two baseline execution-report fields are always
@@ -78,18 +74,15 @@ export declare function isFieldApplicable(path: string, facts: SelfEvalPromptCon
 /** Compact-checklist membership: the explicit `compact` marker plus semantic
  *  applicability. The level is deliberately absent — L0/L1/L2 offer the same
  *  evaluation fields; only state density changes. Dedicated renderer fields
- *  (`round_contract`, `subgoal_updates`) are never compact members, so they
- *  cannot duplicate their own blocks. */
+ *  (`subgoal_updates`) are never compact members, so they cannot duplicate
+ *  their own blocks. */
 export declare function isFieldPrompted(path: string, facts: SelfEvalPromptContext): boolean;
 /** Deterministic compact-checklist order, shared by the renderer and tests. */
 export declare function promptedFieldPaths(facts: SelfEvalPromptContext): string[];
 export interface SelfEvalPromptContext {
     round: number;
     maxRounds?: number;
-    activeContract: ActiveContractView | null;
-    itemStatuses?: ContractItemStatusView | null;
     commands: ReadonlyArray<string>;
-    contractVerificationAvailable: boolean;
     subGoals: ReadonlyArray<SubGoal>;
     gateEnabled?: boolean;
     criteria?: ReadonlyArray<CriterionStatus>;

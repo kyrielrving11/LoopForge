@@ -17,7 +17,7 @@
  *              with stopReason "enforcement_terminated".
  */
 import { makeEnforcementResult } from "./protocol.js";
-import { CHECK_SUCCESS_WITH_REMAINING_CRITERIA, CHECK_RECURRING_VIOLATION, CHECK_REQUIRED_COMMAND_FAILED, CHECK_VERIFICATION_ENTRYPOINT_MODIFIED, CHECK_CONTRACT_ITEMS_UNVERIFIED, CHECK_USER_GATE_UNRESOLVED, CHECK_CONTRACT_REQUIRED, CHECK_CONTRACT_PREMATURE, CHECK_CONTRACT_SUCCESSOR_UNCHANGED } from "./verification-gate.js";
+import { CHECK_SUCCESS_WITH_REMAINING_CRITERIA, CHECK_RECURRING_VIOLATION, CHECK_REQUIRED_COMMAND_FAILED, CHECK_VERIFICATION_ENTRYPOINT_MODIFIED, CHECK_USER_GATE_UNRESOLVED } from "./verification-gate.js";
 import { deriveProgressWindow, } from "./progress.js";
 import { declaresBlocked } from "./round-outcome.js";
 import { getPolicy } from "./policy.js";
@@ -139,39 +139,6 @@ function enforceEvidenceContradiction(flags) {
         check: contradiction.check,
     });
 }
-/** v4.0.6 R-COVER: contract coverage rules. With after-capable commands, a
- *  continuing round must leave the next round an active contract; a different
- *  proposal while the contract is open needs `supersedes`; and a successor for
- *  a closed contract must bring new acceptance items. The verification gate
- *  states the structural fact; this row rejects the round with the concrete
- *  repair. The uniform ladder below escalates repeats. */
-function enforceContractCoverage(flags) {
-    const flag = flags.find((f) => f.severity === "error" &&
-        (f.check === CHECK_CONTRACT_REQUIRED ||
-            f.check === CHECK_CONTRACT_PREMATURE ||
-            f.check === CHECK_CONTRACT_SUCCESSOR_UNCHANGED));
-    if (!flag)
-        return null;
-    const fix = flag.check === CHECK_CONTRACT_REQUIRED
-        ? "This round continues with an after-capable verification command, so the " +
-            "next round must execute under an active Round Contract. Submit " +
-            "round_contract with a work_item and at least one acceptance item bound " +
-            "to a configured command."
-        : flag.check === CHECK_CONTRACT_PREMATURE
-            ? "The active Round Contract is still open. Omit round_contract to continue " +
-                "it unchanged, or — to replace the slice — add " +
-                "round_contract.supersedes with the active rc- id and different acceptance items."
-            : "A closed contract's successor must bring NEW acceptance items. Changing " +
-                "only work_item or scope re-verifies the old slice and is rejected. " +
-                "Declare different item descriptions/commands; if this round is " +
-                "stopping, omit round_contract instead.";
-    return makeEnforcementResult({
-        action: "reject",
-        reason: flag.detail,
-        fix_instructions: fix,
-        check: flag.check,
-    });
-}
 /** v3.3: R-EVID-VERIFY — the verification command's entrypoint changed in
  *  the same round the command ran. The runtime executed a script the agent
  *  just rewrote, so the "machine observation" has no stable baseline and
@@ -219,72 +186,6 @@ function enforceVerificationEntrypointTampered(flags, consecutiveRejections, las
             "first — a script that is not an uncommitted change — and let a later " +
             "round run it.",
         check,
-    });
-}
-/** v3.8: Verification debt — contract items claimed met without machine
- *  verification. The round COMMITS (insufficient is recorded, not rejected);
- *  this row only fires once the debt has persisted for
- *  `engine.unverified_claim_streak_limit` consecutive rounds, then runs its
- *  OWN ladder: reject → terminate as `incomplete`.
- *
- *  v3.8.1: the ladder lives here (RULE_TABLE marks the row "internal").
- *  Declaring it "uniform" as well ran the escalation twice — the notice was
- *  appended twice to one fix_instructions — and made the uniform terminate
- *  branch unreachable, while its bare `consecutiveRejections` read let a
- *  streak earned by a DIFFERENT check terminate this row on its FIRST
- *  occurrence, which is exactly what the L4 rule forbids.
- *
- *  The streak is derived from COMMITTED round flags, so it survives restart
- *  and cannot be moved by an agent self-report. Machine progress does not
- *  excuse it: churning code without verifying is exactly what this row catches. */
-function enforceContractItemsUnverified(flags, currentRound, vaultEntries, consecutiveRejections, lastRejectionCheck,
-/** v4.1.0: already-decoded branch rounds. */
-committedRounds) {
-    const limit = getPolicy().engine.unverified_claim_streak_limit;
-    if (!Number.isFinite(limit) || limit <= 0)
-        return null;
-    const current = flags.find((flag) => flag.check === CHECK_CONTRACT_ITEMS_UNVERIFIED);
-    if (!current)
-        return null;
-    let streak = 1;
-    const window = committedRounds ?? derivationRounds(vaultEntries, currentRound);
-    for (let round = currentRound - 1; round >= 1; round--) {
-        const committed = window.find((view) => view.round === round);
-        const carried = committed?.verificationFlags.some((flag) => flag.check === CHECK_CONTRACT_ITEMS_UNVERIFIED);
-        if (!carried)
-            break;
-        streak++;
-    }
-    if (streak < limit)
-        return null;
-    // The counter measures the PREVIOUS round's check (the coordinator resets it
-    // whenever the check changes), so it only speaks for this row when it names
-    // this row — same rule the uniform rows apply.
-    const ownRejections = lastRejectionCheck === "contract_items_unverified"
-        ? consecutiveRejections
-        : 0;
-    if (ownRejections >= 2) {
-        return makeEnforcementResult({
-            action: "terminate",
-            reason: `Verification debt persisted for ${streak} rounds — contract items ` +
-                `claimed met while no bound command was observed passing.`,
-            check: "contract_items_unverified",
-            stopReason: "incomplete",
-        });
-    }
-    const escalation = getPolicy().engine.enforcement_escalation_enabled &&
-        ownRejections >= 1
-        ? buildEscalationNotice()
-        : "";
-    return makeEnforcementResult({
-        action: "reject",
-        reason: current.detail,
-        fix_instructions: `Contract items have been claimed met for ${streak} consecutive rounds ` +
-            "without machine verification. You must either: (a) run the item's bound " +
-            "command(s) so they are observed passing, or (b) report the item as " +
-            "remaining / declare outcome: \"blocked\" with a blocker. " +
-            "An unverified claim is never accepted as completion." + escalation,
-        check: "contract_items_unverified",
     });
 }
 /** The ONE progress-stall predicate. A stall requires machine proof that both
@@ -434,21 +335,10 @@ const RULE_TABLE = [
     { checks: ["success_with_remaining_criteria"], ladder: "uniform", terminalAfter: 2, noticeOnRepeat: true },
     { checks: ["recurring_violation"], ladder: "uniform", terminalAfter: 2, noticeOnRepeat: true },
     { checks: ["required_command_failed"], ladder: "uniform", terminalAfter: 2, noticeOnRepeat: true },
-    // v4.0.6: contract coverage — a continuing round must leave an active
-    // contract; a different proposal needs an explicit supersede; a successor
-    // must change the acceptance items. Reject and let the uniform ladder
-    // escalate repeats (three same-check rejections terminate).
-    { checks: ["contract_required", "contract_premature", "contract_successor_unchanged"], ladder: "uniform", terminalAfter: 3, noticeOnRepeat: true },
     // v4.0.9: own ladder — reject → terminate. A rewritten entrypoint is not
     // fixed by asking again (the round's baseline is frozen on purpose), so the
     // second occurrence terminates; only the Agent can request a recovery.
     { checks: ["verification_entrypoint_modified"], ladder: "internal" },
-    // v3.9.9: round_scope_drift is REPORT-ONLY. It has no enforcement row, no
-    // waiver, no rejection counter, and no stall/recovery interaction.
-    // v3.8.1: "internal" — the handler owns this row's ladder (it must terminate
-    // as `incomplete`, with its own reason). Declaring it uniform as well ran the
-    // escalation notice twice and left the uniform terminate branch dead.
-    { checks: ["contract_items_unverified"], ladder: "internal" },
     { checks: ["progress_stall"], ladder: "internal" },
     { checks: ["max_rejections"], ladder: "counter" },
     // v3.7.1: cited gates without an approved human decision
@@ -459,6 +349,9 @@ for (const row of RULE_TABLE) {
     for (const id of row.checks)
         RULE_TABLE_BY_ID.set(id, row);
 }
+/** v4.1.1: the stable checklist of enforcement rules. Tests pin this list so
+ *  the rule set can only shrink or be restated deliberately. */
+export const ENFORCEMENT_RULE_CHECKS = RULE_TABLE.flatMap((row) => [...row.checks]);
 // ═══════════════════════════════════════════════════════════════════════════
 // Main entry point
 // ═══════════════════════════════════════════════════════════════════════════
@@ -512,13 +405,6 @@ inFlightProgress = {
 /** v4.1.0: the caller's already-decoded branch window. */
 committedRounds) {
     const { flags } = verifyResult;
-    // v3.9.9: `round_scope_drift` is a retired enforcement check. A session
-    // restored from an older runtime may still name it; it is not a current
-    // check, and its persisted count must not reach the max_rejections
-    // catch-all as unresolved persistence.
-    const retiredScopeCheck = lastRejectionCheck === "round_scope_drift";
-    const effectiveRejections = retiredScopeCheck ? 0 : consecutiveRejections;
-    const effectiveLastCheck = retiredScopeCheck ? "" : lastRejectionCheck;
     // A valid blocked stop is the Agent's protocol action. Liveness/retry rows
     // must not convert it into a same-round rejection; machine-integrity rows
     // still apply below because their facts make the submission untrustworthy.
@@ -532,40 +418,21 @@ committedRounds) {
         // v2.14: R-EVID — a required command failure, hidden test failures, or
         // a self-contradictory outcome claim contradicts the success claim
         () => enforceEvidenceContradiction(flags),
-        // v4.0.6: contract coverage (required / premature / successor unchanged)
-        () => enforceContractCoverage(flags),
         // v3.3: R-EVID-VERIFY — the verification command entrypoint changed in
         // the same round it ran.
-        () => enforceVerificationEntrypointTampered(flags, effectiveRejections, effectiveLastCheck),
-        // v3.5: contract completion claimed without its verification_plan
-        // commands passing — runs before R-C1: the completion-truth question
-        // outranks boundary nuance.
-        // v3.3: R-C1 — contract boundary claimed prematurely (contract-specific
-        // wording and check counting).
-        // v3.9.1: R8 was removed. Its only trigger was the empty-report arm of
-        // success_without_verified_evidence, which is now a warn: report coverage
-        // no longer decides acceptance, and the machine-evidence warn still keeps
-        // an unbacked success out of the trajectory.
-        // v3.9.9: scope drift is an INFO fact only; it never appears here.
-        // v3.8: verification debt — contract items claimed met without machine
-        // verification (fires only after the configured streak)
-        () => blockedStop
-            ? null
-            : enforceContractItemsUnverified(flags, currentRound, vaultEntries, effectiveRejections, effectiveLastCheck, committedRounds),
+        () => enforceVerificationEntrypointTampered(flags, consecutiveRejections, lastRejectionCheck),
         // v3.9.7: one provider-neutral progress evaluator —
         // reject → terminate with the deadlock guard
         () => blockedStop
             ? null
-            : enforceProgressStall(flags, currentRound, vaultEntries, effectiveRejections, verifyResult.machineBackedSuccess, effectiveLastCheck, inFlightProgress, committedRounds),
+            : enforceProgressStall(flags, currentRound, vaultEntries, consecutiveRejections, verifyResult.machineBackedSuccess, lastRejectionCheck, inFlightProgress, committedRounds),
         // R6: rejection-counter catch-all (evaluated only when no row above
         // fired — a clean-looking round carrying a high persisted counter)
         // v3.7.1: cited gate without an approved human decision
         () => enforceUserGateUnresolved(flags),
-        // v3.9.9: round_scope_drift is not a rejection source, so this catch-all
-        // has no drift-waiver special case anymore.
         () => blockedStop
             ? null
-            : enforceMaxRejections(effectiveRejections),
+            : enforceMaxRejections(consecutiveRejections),
     ];
     // v3.7: uniform-ladder escalation. Rows without their own escalation
     // ladder (R1/R2/R-EVID/R-EVID-VERIFY) escalate on the session's
@@ -591,8 +458,8 @@ committedRounds) {
             // occurrence into termination. The user_gate row is the sharp case:
             // its recovery is human approval, so a gate cited after unrelated
             // rejections must reject with instructions, not kill the loop.
-            const ownStreak = effectiveLastCheck === result.check
-                ? effectiveRejections
+            const ownStreak = lastRejectionCheck === result.check
+                ? consecutiveRejections
                 : 0;
             if (ownStreak >= (row.terminalAfter ?? 2)) {
                 return makeEnforcementResult({

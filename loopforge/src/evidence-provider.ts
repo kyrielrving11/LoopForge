@@ -807,7 +807,7 @@ export function driftedEntrypoints(
 /** v4.0.9: the info-only inter-round workspace drift fact.
  *
  *  It compares the previous committed round's after Git boundary with this
- *  round's before Git boundary. It never feeds a gate, contract closure or
+ *  round's before Git boundary. It never feeds a gate, acceptance or
  *  success; an unobservable side stays `unknown`, never an empty change set. */
 export const INTER_ROUND_DRIFT_CAP = 50;
 

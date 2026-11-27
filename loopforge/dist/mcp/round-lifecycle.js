@@ -15,7 +15,6 @@ import { LoopForgeEngine } from "../engine.js";
 import { makeLoopObjective, } from "../protocol.js";
 import { captureEntrypointTrust } from "../evidence-provider.js";
 import { deriveRoundObservationDelta, deriveTransactionId, parseRoundTransactionSnapshot, rootBranchId, } from "../round-transaction.js";
-import { deriveActiveRoundContract } from "../round-contract.js";
 import { deriveSubGoals } from "../subgoal-state.js";
 import { effectiveOutcome, effectiveSuccess } from "../round-outcome.js";
 import { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "../submission-receipt.js";
@@ -70,6 +69,22 @@ function parseOperatorAcceptance(value) {
         !value.success_criteria.every((item) => typeof item === "string") ||
         !Array.isArray(value.hard_constraints) ||
         !value.hard_constraints.every((item) => typeof item === "string")) {
+        return undefined;
+    }
+    // v4.1.1: the Operator bindings and frozen hashes travel with the immutable
+    // acceptance; a malformed shape is not decoded into a partial acceptance.
+    if (value.criterion_bindings !== undefined &&
+        (!Array.isArray(value.criterion_bindings) ||
+            !value.criterion_bindings.every((binding) => isRecord(binding) &&
+                typeof binding.criterion === "string" &&
+                Array.isArray(binding.verify_with) &&
+                binding.verify_with.every((item) => typeof item === "string")))) {
+        return undefined;
+    }
+    if (value.bound_command_hashes !== undefined &&
+        (!isRecord(value.bound_command_hashes) ||
+            !Object.values(value.bound_command_hashes)
+                .every((entry) => typeof entry === "string"))) {
         return undefined;
     }
     return value;
@@ -318,7 +333,6 @@ export class RoundLifecycle {
             ? history.pendingDirective
             : null;
         return {
-            contractId: deriveActiveRoundContract(rounds, getPolicy().evidence.commands ?? [])?.id ?? null,
             subGoals: deriveSubGoals({
                 loopId: session.loopId,
                 currentRound: session.currentRound,
@@ -338,13 +352,7 @@ export class RoundLifecycle {
             loadCommittedHistory(this.store, base.snapshot.loopId);
         const committed = opts.disposition === "accepted" || opts.disposition === "stopped";
         const rounds = historyWindow(history, committed ? base.snapshot.round + 1 : base.snapshot.round);
-        const commands = getPolicy().evidence.commands ?? [];
         const roundDeltas = deriveRoundObservationDelta(base.snapshot.beforeEvidence, base.actualEvidence);
-        const contractAfterId = opts.contractAfterId !== undefined
-            ? opts.contractAfterId
-            : committed
-                ? deriveActiveRoundContract(rounds, commands)?.id ?? null
-                : base.beforeContractId;
         const afterSubGoals = opts.afterSubGoals !== undefined
             ? opts.afterSubGoals
             : committed
@@ -382,8 +390,6 @@ export class RoundLifecycle {
                 ? { recoveryRestoreVerified: opts.restoreVerified }
                 : {}),
             facts: {
-                contractBefore: base.beforeContractId,
-                contractAfter: contractAfterId,
                 subGoalsBefore: base.beforeSubGoals,
                 subGoalsAfter: afterSubGoals,
                 constraintsActiveAfter: opts.constraintsActiveAfter ?? null,
@@ -938,7 +944,6 @@ export class RoundLifecycle {
             actualEvidence: [],
             diagnostics: [],
             submittedFields: [],
-            beforeContractId: beforeFacts.contractId,
             beforeSubGoals: beforeFacts.subGoals,
             recoveryDirective: directive,
             replayed: true,
@@ -1523,7 +1528,6 @@ export class RoundLifecycle {
                 nextArtifact: retryArtifact,
                 afterSubGoals: null,
                 constraintsActiveAfter: null,
-                contractAfterId: receiptBase.beforeContractId,
             }, context),
         };
     }
@@ -1842,7 +1846,6 @@ export class RoundLifecycle {
                 nextArtifact,
                 afterSubGoals: null,
                 constraintsActiveAfter: null,
-                contractAfterId: receiptBase.beforeContractId,
                 // The SAME verified-restore fact the top-level recovery reports.
                 restoreVerified: true,
             }, context),
@@ -1953,11 +1956,8 @@ export class RoundLifecycle {
     /** Build a termination result: persist stopped status, notify sinks.
      *  MUTATES: session.status, session.currentPrompt
      *
-     *  v3.8.3: the enforcement gate may NAME its own stop reason (the
-     *  contract-debt row terminates as `incomplete`). This used to hard-code
-     *  `enforcement_terminated`, so the specific reason reached observability
-     *  and the client as a generic one — the fact was computed and then thrown
-     *  away. Pass it through, falling back only when the gate named nothing. */
+     *  v4.1.1: an enforcement termination is always `enforcement_terminated`;
+     *  only a caller-supplied guarded reason can override it. */
     buildTerminationResult(sessionId, session, pr,
     /** v3.8.3: see buildStopResult. */
     guardedReason, receiptBase, operation, context) {
@@ -1996,7 +1996,6 @@ export class RoundLifecycle {
                 nextArtifact: null,
                 afterSubGoals: null,
                 constraintsActiveAfter: null,
-                contractAfterId: receiptBase.beforeContractId,
             }, context),
         };
     }
@@ -2382,7 +2381,6 @@ export class RoundLifecycle {
             submittedFields: tx.replayed
                 ? (receiptSnapshot.submittedFields ?? [])
                 : (receiptSnapshot.submittedFields ?? submittedFields ?? []),
-            beforeContractId: beforeFacts.contractId,
             beforeSubGoals: beforeFacts.subGoals,
             recoveryDirective: beforeFacts.recoveryDirective,
             replayed: tx.replayed,
@@ -2410,7 +2408,7 @@ export class RoundLifecycle {
         // this guards what the client and the terminal notification see. A
         // violation can only be a code defect: it degrades to the honest reason
         // and leaves an observability record instead of throwing mid-lifecycle.
-        const finalized = finalizeStopReason(tx.pr.stopReason, receiptSelfEval, undefined, receiptSelfEval.round_contract?.supersedes ?? null);
+        const finalized = finalizeStopReason(tx.pr.stopReason, receiptSelfEval);
         if (finalized.reason !== tx.pr.stopReason) {
             logEvent("completion_truth_downgraded", {
                 loopId: session.loopId,

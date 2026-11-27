@@ -18,8 +18,6 @@ import { type LoopMemoryEffect } from "./loop-memory.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedRoundView } from "./committed-round.js";
 export interface ReceiptFacts {
-    contractBefore: string | null;
-    contractAfter: string | null;
     subGoalsBefore: ReadonlyArray<SubGoal>;
     subGoalsAfter: ReadonlyArray<SubGoal> | null;
     /** The next compile's active constraint set, or null when not observed. */

@@ -91,6 +91,13 @@ export interface StartInput {
     /** v3.9.4: initial local requirements, each becoming a stable `cr-*` anchor
      *  in the objective. Omit to keep the default criterion. */
     criteria?: string[];
+    /** v4.1.1: the Operator's optional machine checks for criteria. Immutable
+     *  for the loop; validated against the success criteria and configured
+     *  after-capable commands at start. */
+    criterionBindings?: Array<{
+        criterion: string;
+        verifyWith: string[];
+    }>;
 }
 /** v4.0.5: the host's invocation-level input. It is carried into ONE prompt
  *  compilation/artifact and never stored as loop task, acceptance, history or
@@ -223,7 +230,7 @@ export interface AdvanceResult {
      *  `validateSubmission` in submission-boundary.ts, which SessionManager
      *  runs before its queue and lease heartbeat. */
     submissionError?: {
-        code: "evaluation_invalid" | "contract_invalid" | "invalid_argument" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit" | "restore_failed" | "restore_pending"
+        code: "evaluation_invalid" | "invalid_argument" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit" | "restore_failed" | "restore_pending"
         /** v4.0.4: another live process owns the session lease; this is a
          *  session error, not a loop terminal reason. */
          | "lease_conflict"
@@ -477,11 +484,8 @@ export declare class RoundLifecycle {
     /** Build a termination result: persist stopped status, notify sinks.
      *  MUTATES: session.status, session.currentPrompt
      *
-     *  v3.8.3: the enforcement gate may NAME its own stop reason (the
-     *  contract-debt row terminates as `incomplete`). This used to hard-code
-     *  `enforcement_terminated`, so the specific reason reached observability
-     *  and the client as a generic one — the fact was computed and then thrown
-     *  away. Pass it through, falling back only when the gate named nothing. */
+     *  v4.1.1: an enforcement termination is always `enforcement_terminated`;
+     *  only a caller-supplied guarded reason can override it. */
     private buildTerminationResult;
     /** Build a stop result: persist stopped/stalled status, notify sinks.
      *  MUTATES: session.status, session.currentPrompt */

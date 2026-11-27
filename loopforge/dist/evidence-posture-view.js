@@ -8,7 +8,7 @@
 const COMPACT_CAPS = {
     providers: 8,
     commands: 8,
-    contractItems: 8,
+    acceptanceCriteria: 8,
     findings: 6,
 };
 function moreLine(hidden) {
@@ -47,30 +47,24 @@ export function formatEvidencePostureLines(posture, options = {}) {
             `- workspace: ${workspaceText(posture)}`,
             `- agent-reported files: ${filesText(posture)}`,
         ];
-    if (!posture.contract) {
-        lines.push("- contract: none");
+    if (!posture.acceptance) {
+        lines.push("- acceptance: no bound criteria");
     }
     else {
-        const contract = posture.contract;
-        lines.push(`- contract \`${contract.id}\`: ${contract.closure}; ` +
-            `verified ${contract.verifiedCount}, insufficient ${contract.insufficientCount}, ` +
-            `contradicted ${contract.contradictedCount}, pending ${contract.pendingCount}`);
+        const acceptance = posture.acceptance;
+        lines.push(`- acceptance: verified ${acceptance.verifiedCount}, ` +
+            `insufficient ${acceptance.insufficientCount}, ` +
+            `contradicted ${acceptance.contradictedCount}`);
         const shown = compact
-            ? contract.items.slice(0, COMPACT_CAPS.contractItems)
-            : contract.items;
-        for (const item of shown) {
-            const criteria = item.criterionRefs.length > 0
-                ? ` (criteria: ${item.criterionRefs.join(", ")})`
+            ? acceptance.criteria.slice(0, COMPACT_CAPS.acceptanceCriteria)
+            : acceptance.criteria;
+        for (const criterion of shown) {
+            const reason = !compact && criterion.reasons.length > 0
+                ? ` — ${criterion.reasons[0]}`
                 : "";
-            const reason = !compact && item.reasons.length > 0
-                ? ` — ${item.reasons[0]}`
-                : "";
-            lines.push(`  - \`${item.id}\`: ${item.status}${criteria}${reason}`);
+            lines.push(`  - \`${criterion.id}\`: ${criterion.status} ` +
+                `(commands: ${criterion.commands.join(", ")})${reason}`);
         }
-        const hidden = contract.items.length - shown.length +
-            posture.omitted.contractItems;
-        if (hidden > 0)
-            lines.push(`  - contract items omitted (+${hidden} more)`);
     }
     if (posture.commands.length === 0) {
         lines.push("- commands: none");

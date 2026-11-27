@@ -145,10 +145,6 @@ describe("RoundDriver", () => {
         files_changed: ["src/a.ts"],
         claims: criterionClaims(["cr-11111111", "Parser handles edge cases"], []),
       }),
-      round_contract: {
-        work_item: "parser slice",
-        items: [{ description: "parser works", verify_with: ["verify"] }],
-      },
     });
     const c1 = await driver.complete({
       snapshot: p1!.snapshot,
@@ -206,10 +202,6 @@ describe("RoundDriver", () => {
             files_changed: ["src/store.ts"],
             claims: criterionClaims([], ["Finish the task"]),
           }),
-          round_contract: {
-            work_item: "store slice",
-            items: [{ description: "store works", verify_with: ["verify"] }],
-          },
         }),
         consecutiveRejections: 0,
         lease: { ownerId: "driver-test", leaseEpoch: 0 },

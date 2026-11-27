@@ -13,7 +13,6 @@
  */
 import { deriveLoopMemory, loopMemoryEffect, } from "./loop-memory.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, rootBranchId, } from "./round-transaction.js";
-import { deriveActiveRoundContract } from "./round-contract.js";
 import { deriveSubGoals } from "./subgoal-state.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
@@ -40,9 +39,6 @@ function combineDetail(left, right) {
         return left;
     return `${left}; ${right}`;
 }
-function hasCheck(pr, check) {
-    return pr.verificationFlags.some((flag) => flag.check === check);
-}
 function baseReportHandling(path, input) {
     if (input.disposition === "rejected" || input.disposition === "terminated") {
         return { handling: "not_applied" };
@@ -64,23 +60,6 @@ function baseReportHandling(path, input) {
             handling: "saved_not_expanded",
             detail: "the gate layer is disabled; the citation has no runtime effect",
         };
-    }
-    if (path === "round_contract") {
-        const redirect = input.selfEval.round_contract?.supersedes;
-        if (redirect && redirect.contract_id === input.facts.contractBefore) {
-            // v3.9.9: in a transition round the successor is the EFFECTIVE next
-            // slice, not an ignored premature proposal.
-            return {
-                handling: "saved",
-                detail: "the successor contract activates next round (the old one closes as superseded)",
-            };
-        }
-        if (hasCheck(input.pr, "contract_premature")) {
-            return {
-                handling: "saved_not_expanded",
-                detail: "the active contract is still open; the different proposal was ignored",
-            };
-        }
     }
     if (path === "no_change_reason") {
         const commands = getPolicy().evidence.commands ?? [];
@@ -231,14 +210,6 @@ export function deriveSubmissionReceipt(input) {
             ...(pr.recovery?.reason ? { reason: pr.recovery.reason } : {}),
         }
         : null;
-    const contractBefore = input.facts.contractBefore;
-    const contractAfter = input.facts.contractAfter;
-    // v3.9.9/v4.0.6: the receipt's `superseded` fact comes from the COMMITTED
-    // redirect (`round_contract.supersedes`) and its target, never from
-    // inferring a successor out of a `contract_premature` flag.
-    const redirect = selfEval.round_contract?.supersedes ?? null;
-    const redirectApplied = diffApplied && redirect !== null &&
-        contractBefore !== null && redirect.contract_id === contractBefore;
     // ── verification ───────────────────────────────────────────────────────
     // v4.0.3: the receipt reads the ONE posture the transaction persisted. It
     // never re-derives verification status or a second evidence verdict.
@@ -263,20 +234,6 @@ export function deriveSubmissionReceipt(input) {
         ...(recoveryCheckpoint ? { recovery_checkpoint: recoveryCheckpoint } : {}),
         reports: [...reports.values()],
         effects: {
-            contract: {
-                before_id: contractBefore,
-                after_id: contractAfter,
-                activated: diffApplied && contractAfter !== null && contractBefore !== contractAfter,
-                closed: diffApplied && contractBefore !== null && contractBefore !== contractAfter,
-                ...(redirectApplied
-                    ? {
-                        superseded: true,
-                        ...(redirect?.reason
-                            ? { redirect_reason: redirect.reason }
-                            : {}),
-                    }
-                    : {}),
-            },
             subgoals_created: subGoals.created,
             subgoals_updated: subGoals.updated,
             constraints_declared: declared,
@@ -298,10 +255,6 @@ export function deriveSubmissionReceipt(input) {
                 severity: flag.severity,
                 detail: flag.detail,
                 ...(flag.ref ? { ref: flag.ref } : {}),
-            })),
-            contract_items: (posture.contract?.items ?? []).map((item) => ({
-                item_id: item.id,
-                status: item.status,
             })),
         },
         files_reconciliation: filesReconciliation,
@@ -325,12 +278,9 @@ export function deriveSubmissionReceipt(input) {
  *  window. `rollbacks` is the loader's directive chain; it supplies the
  *  directive that governed a redo after that redo has committed. */
 export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
-    const commands = getPolicy().evidence.commands ?? [];
     const beforeRounds = allViews.filter((item) => item.round < view.round);
     const afterRounds = allViews.filter((item) => item.round <= view.round);
     const next = allViews.find((item) => item.round === view.round + 1) ?? null;
-    const contractBefore = deriveActiveRoundContract(beforeRounds, commands)?.id ?? null;
-    const contractAfter = deriveActiveRoundContract(afterRounds, commands)?.id ?? null;
     const subGoalsBefore = deriveSubGoals({
         loopId: view.loopId,
         currentRound: view.round,
@@ -411,8 +361,6 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         diagnostics: view.normalizationDiagnostics,
         submittedFields,
         facts: {
-            contractBefore,
-            contractAfter,
             subGoalsBefore,
             subGoalsAfter,
             // A stopped/recovery round has no next compile to attribute an

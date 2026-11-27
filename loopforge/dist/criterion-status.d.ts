@@ -1,16 +1,15 @@
-/** The ONE criterion-status derivation over committed history.
+/** The ONE criterion-status derivation over committed history — a DUAL-AXIS
+ *  view (v4.1.1).
  *
- *  The compiler and the submission boundary/guidance used to reach this fact
- *  through different inputs: the compiler re-read the caller's compile
- *  context, while `submission-guidance` read `criterion_statuses` off the
- *  session's cached compile response. That cache does not survive a restart
- *  and could disagree with the Vault after a replay. This module takes
- *  committed round views only, so both surfaces derive the same rows.
+ *  - the machine axis is the latest committed `EvidencePosture.acceptance`
+ *    fact for a BOUND criterion;
+ *  - the claim axis is the latest Agent `cr-` claim.
  *
- *  It deliberately lives outside `loop-compiler.ts`: `loop-compiler.ts` imports
- *  `submission-guidance.ts`, so the reverse import would be a cycle. */
-import type { CriterionStatus } from "./protocol.js";
-import type { CriterionMachineFact } from "./round-facts.js";
+ *  Neither overwrites the other: an unbound criterion has no machine axis, and
+ *  a bound criterion with no Agent claim still has a machine fact. Zero
+ *  persistence — re-derived from committed facts every time.
+ */
+import type { AcceptanceStatus, CriterionStatus, CriterionVerificationBinding } from "./protocol.js";
 import type { CommittedRoundView } from "./committed-round.js";
 export interface CriterionStatusInput {
     /** Committed rounds below `currentRound`. */
@@ -21,15 +20,13 @@ export interface CriterionStatusInput {
     objective: {
         success_criteria: ReadonlyArray<string>;
     } | null;
-    criterionFacts?: ReadonlyArray<CriterionMachineFact>;
+    /** The immutable Operator bindings (empty when none were declared). */
+    bindings?: ReadonlyArray<CriterionVerificationBinding>;
+    /** The latest committed machine acceptance fact per criterion. */
+    machineFacts?: ReadonlyMap<string, {
+        status: AcceptanceStatus;
+        round: number;
+    }>;
 }
-/** v3.2/v4.0.3: Derive per-criterion status — the "goal → criteria →
- *  evidence" vertical view.
- *
- *  Without a machine fact the LATEST claim wins (a criterion claimed met in
- *  R2 and reported remaining in R4 is `remaining`), and the row records that
- *  claim round with `status_source: "agent"`. A machine fact from a verified
- *  contract item outranks every claim and records its own round/source. Zero
- *  persistence — re-derived from committed facts every time. */
 export declare function deriveCriterionStatuses(input: CriterionStatusInput): CriterionStatus[];
 //# sourceMappingURL=criterion-status.d.ts.map

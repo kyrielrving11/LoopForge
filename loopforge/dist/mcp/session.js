@@ -20,9 +20,9 @@ import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTermi
 import { GovernanceWriteError } from "../errors.js";
 import { buildAudit } from "../audit.js";
 import { buildExplain } from "../explain.js";
-import { CHECK_CONTRACT_ITEMS_UNVERIFIED } from "../verification-gate.js";
 import { deriveCommittedSubmissionView } from "../submission-receipt.js";
 import { getPolicy, validateLoopId } from "../policy.js";
+import { freezeBoundCommandHashes, validateCriterionBindings, } from "../acceptance.js";
 import { isRecord, unique } from "../token-utils.js";
 import { ReplayBackend } from "../replay.js";
 import { FileLoopStore } from "../loop-store.js";
@@ -41,10 +41,10 @@ import { SessionLeaseConflictError, VaultSessionStateStore, } from "../storage.j
 import { leaseTokenOf } from "../lease.js";
 import { StorageCorruptionError } from "../loop-store.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
-import { MANUAL_STOP_REASON, RoundLifecycle, buildLoopRequest, normalizeInvocationInputs, normalizeStartCriteria, } from "./round-lifecycle.js";
+import { MANUAL_STOP_REASON, RoundLifecycle, StartCriteriaError, buildLoopRequest, normalizeInvocationInputs, normalizeStartCriteria, } from "./round-lifecycle.js";
 import { loadHistoryContext, } from "../history-context.js";
 import { OperationInterruptedError, WorkspaceMutex, } from "../operation.js";
-import { activeContractFrom, validateSubmission, } from "./submission-boundary.js";
+import { validateSubmission } from "./submission-boundary.js";
 import { makeSubmissionHandle, parseSubmissionHandle, staleHandleWarning, validateSubmissionHandle, } from "./submission-handle.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
@@ -492,14 +492,30 @@ export class SessionManager {
         // A structural defect throws StartCriteriaError (mapped to
         // invalid_argument); empty/duplicate/over-cap entries produce warnings.
         const startCriteria = normalizeStartCriteria(input.criteria);
+        const successCriteria = startCriteria.criteria.length > 0
+            ? [...startCriteria.criteria]
+            : ["Task goal achieved with verifiable evidence"];
+        // v4.1.1: the Operator's criterion bindings are validated and frozen once,
+        // at loop start. A defect is start input, never a policy defect.
+        const bindingValidation = validateCriterionBindings(input.criterionBindings, successCriteria, getPolicy());
+        if (bindingValidation.issues.length > 0) {
+            throw new StartCriteriaError("criterionBindings is invalid: " + bindingValidation.issues
+                .map((issue) => `${issue.field} ${issue.detail}`)
+                .join("; "));
+        }
+        const criterionBindings = bindingValidation.bindings ?? [];
         const engine = new LoopForgeEngine(this.loopStore);
         const maxRounds = input.maxRounds ?? getPolicy().engine.max_rounds;
         const operatorAcceptance = {
             task: input.task,
-            success_criteria: startCriteria.criteria.length > 0
-                ? [...startCriteria.criteria]
-                : ["Task goal achieved with verifiable evidence"],
+            success_criteria: successCriteria,
             hard_constraints: unique(input.constraints ?? []),
+            ...(criterionBindings.length > 0
+                ? {
+                    criterion_bindings: criterionBindings,
+                    bound_command_hashes: freezeBoundCommandHashes(criterionBindings, getPolicy()),
+                }
+                : {}),
         };
         // Populate the typed request for the first round. The operator surface is
         // the one acceptance object; the objective is derived from it.
@@ -521,6 +537,18 @@ export class SessionManager {
             objective: operatorAcceptance.task,
             success_criteria: [...operatorAcceptance.success_criteria],
             hard_constraints: [...operatorAcceptance.hard_constraints],
+            ...(operatorAcceptance.criterion_bindings
+                ? {
+                    criterion_bindings: structuredClone(operatorAcceptance.criterion_bindings),
+                }
+                : {}),
+            ...(operatorAcceptance.bound_command_hashes
+                ? {
+                    bound_command_hashes: {
+                        ...operatorAcceptance.bound_command_hashes,
+                    },
+                }
+                : {}),
             created_at_round: 1,
             loop_id: loopId,
         });
@@ -610,7 +638,11 @@ export class SessionManager {
             level: initialLevel,
             agentSuccessClaim: false,
             agentOutcome: null,
-            warnings: [...startCriteria.warnings, ...(prepared.warnings ?? [])],
+            warnings: [
+                ...startCriteria.warnings,
+                ...bindingValidation.warnings,
+                ...(prepared.warnings ?? []),
+            ],
         };
     }
     /** v4.0.0: the current held handle, derived on demand. A read-only
@@ -1499,21 +1531,6 @@ export class SessionManager {
         const audit = buildAudit(loopId, history, this.loopStore);
         return { ...audit };
     }
-    /** v3.5: The ACTIVE Round Contract governing the session's next round —
-     *  derived from the committed :feedback evals (the SAME adapter + walker
-     *  the verification gate uses; display-only, zero persistence). Null when
-     *  nothing is active (whole-task round). */
-    getActiveContract(sessionId, context) {
-        const session = this.sessions.get(sessionId);
-        if (!session)
-            return null;
-        const history = context?.history ??
-            loadCommittedHistory(this.loopStore, session.loopId);
-        if (!history.governance.valid || history.governance.terminal)
-            return null;
-        // One derivation, shared with the submission boundary.
-        return activeContractFrom(history, session);
-    }
     /** v2.12: Policy metrics that survive restarts — vault-derived round
      *  statistics (A4 port) folded with this process's live observations.
      *  Non-durable fields (evidence, vault errors) come from live only. */
@@ -1584,7 +1601,6 @@ export class SessionManager {
         if (history.entries.length === 0)
             return null;
         const views = history.rounds;
-        const roundsWithUnverifiedItems = views.filter((view) => view.verificationFlags.some((flag) => flag.check === CHECK_CONTRACT_ITEMS_UNVERIFIED)).length;
         // v4.0.3: the ONE persisted posture is the source of this distribution.
         const roundsByEvidenceStatus = {
             verified: 0,
@@ -1602,12 +1618,7 @@ export class SessionManager {
             loopId,
             committed_rounds: views.length,
             legacy_rounds: history.legacyRounds.length,
-            rounds_with_unverified_items: roundsWithUnverifiedItems,
             rounds_by_evidence_status: roundsByEvidenceStatus,
-            // The policy value the enforcement gate escalates on. The streak itself
-            // is derived in the gate — re-deriving it here would be a second
-            // implementation of the same rule, which is what this release removes.
-            unverified_streak_limit: getPolicy().engine.unverified_claim_streak_limit,
             policy_metrics: this.getPolicyMetrics(loopId, resolved),
         };
     }

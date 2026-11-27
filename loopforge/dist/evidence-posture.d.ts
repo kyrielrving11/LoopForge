@@ -2,8 +2,8 @@
  *
  *  `deriveEvidencePosture` is a PURE function over the facts of a single round
  *  transaction: the submitted evaluation, the after observations, their
- *  derived deltas, the verification flags, the contract binding and the
- *  machine-backed-success fact the verification gate already computed.
+ *  derived deltas, the verification flags, the Operator acceptance evaluation
+ *  and the machine-backed-success fact the verification gate already computed.
  *
  *  It reads no policy, no filesystem, no Vault and no live workspace. The
  *  coordinator calls it exactly once per round (before the transaction is
@@ -18,8 +18,8 @@
  *    3. unknown       (indeterminate observation, unobservable workspace with
  *                      verification in play, configured verification with no
  *                      after command observation)
- *    4. not_applicable (no success claim and no active contract)
- *    5. verified      (no contract or contract verified; no claim or the
+ *    4. not_applicable (no success claim and no bound criterion)
+ *    5. verified      (no binding or all bindings verified; no claim or the
  *                      machine backed the claim)
  *    6. insufficient  (everything else)
  *
@@ -28,15 +28,13 @@
  */
 import type { EvidencePosture, FilesReconciliation, InterRoundDrift, MachineObservation, SelfEvaluation, VerificationFlag } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
-import type { ActiveContractView } from "./round-contract.js";
-import type { ContractItemStatusView } from "./contract-items.js";
+import type { AcceptanceEvaluation } from "./acceptance.js";
 /** Fixed, code-level display caps. They are never policy: a policy knob must
  *  not be able to change which machine evidence a round carries. `omitted`
  *  records what the cap hid; the status decision always sees everything. */
 export declare const EVIDENCE_POSTURE_CAPS: {
     readonly providers: 16;
     readonly commands: 16;
-    readonly contractItems: 24;
     readonly findings: 12;
 };
 /** Per-item reason cap: a few short sentences of historical explanation. */
@@ -56,8 +54,9 @@ export interface EvidencePostureInput {
     /** ONLY `VerificationResult.machineBackedSuccess`. This function never
      *  re-derives it from observations, flags or claims. */
     machineBackedSuccess: boolean;
-    activeContract: ActiveContractView | null;
-    contractStatuses: ContractItemStatusView;
+    /** v4.1.1: the Operator-binding evaluation derived ONCE for this round by
+     *  the coordinator. Null when the Operator declared no bindings. */
+    acceptance: AcceptanceEvaluation | null;
     /** Policy fact at commit time: at least one enabled, after-capable command. */
     verificationConfigured: boolean;
     filesReconciliation: Pick<FilesReconciliation, "status" | "reported" | "observed"> | null;

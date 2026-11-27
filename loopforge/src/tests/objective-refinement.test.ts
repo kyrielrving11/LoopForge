@@ -1,7 +1,7 @@
 /** v4.0.6 — objective_refinement evolves the OVERALL working objective.
  *
  *  It never rewrites Operator Acceptance, criteria or hard constraints, and
- *  it is not the round task or the Round Contract.
+ *  it is not the round task.
  */
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,6 @@ import {
   MemoryLoopStore,
   committedBacktrackRound,
   committedFeedbackRound,
-  installTestCommandProvider,
 } from "./_helpers.js";
 import { resetPolicy } from "../policy.js";
 import { latestObjective } from "../loop-compiler.js";
@@ -152,7 +151,7 @@ describe("v4.0.6 — objective_refinement", () => {
     assert.equal(objective?.objective, "Working objective from the Agent");
   });
 
-  it("without a contract the Current Task falls back to the working objective", async () => {
+  it("the Current Task falls back to the working objective", async () => {
     const loopId = "refine-current-task";
     const started = await mgr.create({ task: "Fallback task", loopId });
     const accepted = await mgr.advance(started.submissionHandle!, "", continuing(
@@ -164,24 +163,5 @@ describe("v4.0.6 — objective_refinement", () => {
       : "## Current Task";
     const currentTask = prompt.split(marker)[1] ?? "";
     assert.ok(currentTask.includes("The revised overall objective"));
-  });
-
-  it("with an active contract the Current Task stays the contract", async () => {
-    installTestCommandProvider();
-    const loopId = "refine-with-contract";
-    const started = await mgr.create({ task: "Contract task", loopId });
-    const accepted = await mgr.advance(started.submissionHandle!, "", {
-      ...continuing("The revised overall objective"),
-      round_contract: {
-        work_item: "Slice A",
-        items: [{ description: "A is done", verify_with: ["verify"] }],
-      },
-    });
-    const prompt = String(accepted.prompt);
-    assert.ok(prompt.includes("**Slice A**"));
-    const currentTask = prompt.split("## Current Task")[1] ?? "";
-    assert.ok(!currentTask.includes("The revised overall objective"),
-      "the objective belongs to the Objective section, not the Current Task");
-    assert.ok(prompt.includes("The revised overall objective"));
   });
 });

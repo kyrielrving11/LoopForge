@@ -13,14 +13,12 @@ import type { ObservationDelta } from "./evidence-provider.js";
 import type {
   CheckpointRef,
   CompiledRoundFacts,
-  ContractBinding,
   EvidencePosture,
   MachineObservation,
   OperatorAcceptance,
   PromptArtifact,
   RecoveryDirective,
   RecoveryTarget,
-  RoundContractProposal,
   SelfEvaluation,
   SubmissionDiagnostic,
   VerificationFlag,
@@ -35,7 +33,7 @@ import {
   type RoundProcessResult,
 } from "./round-coordinator.js";
 import { logEvent } from "./observability.js";
-import { deriveContractId, deriveContractItemIds, isRecord } from "./token-utils.js";
+import { isRecord } from "./token-utils.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
   isPromptContextMode,
@@ -43,7 +41,6 @@ import {
 } from "./protocol.js";
 import type { PromptContextMode, PromptContextReason } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { commandConfigHash, getPolicy, normalizeCommandConfig } from "./policy.js";
 import { isLoopMemoryPatchStructure } from "./loop-memory.js";
 import { policyMetrics } from "./policy-metrics.js";
 import type { LeaseToken } from "./lease.js";
@@ -72,7 +69,10 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  v4.1.0: schema 11 is a BREAKING storage break — evidence observations
  *  persist a content-addressed `boundaryHash` instead of the inline Git
  *  fingerprint map. Older transaction/observation versions are reported as
- *  legacy and never decoded. */
+ *  legacy and never decoded.
+ *  v4.1.1: schema 12 removes the contract binding snapshot; the immutable
+ *  Operator acceptance carries `criterion_bindings` and the frozen command
+ *  hashes instead. */
 export const ROUND_TRANSACTION_SCHEMA_VERSION = 12 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
@@ -228,9 +228,6 @@ export interface RoundTransactionSnapshot {
     redoRound: number;
     verifiedAt: number;
   };
-  /** v3.8: the contract binding resolved at commit time (see ContractBinding).
-   *  Absent when the committing round declared no contract. */
-  contractBinding?: ContractBinding;
   createdAt: number;
   updatedAt: number;
   /** Exact prompt delivered for the current attempt. */
@@ -311,36 +308,6 @@ export function storeBoundaryResolver(
 export function transactionSchemaVersionOf(value: unknown): number | null {
   if (!isRecord(value)) return null;
   return typeof value.schemaVersion === "number" ? value.schemaVersion : null;
-}
-
-/** v3.8: Resolve the machine binding a contract proposal carries at commit. */
-function resolveContractBinding(
-  proposal: RoundContractProposal | undefined,
-  loopId: string,
-): ContractBinding | undefined {
-  if (!proposal || !Array.isArray(proposal.items) || proposal.items.length === 0) {
-    return undefined;
-  }
-  const commands = getPolicy().evidence.commands ?? [];
-  // v4.1.1: lookup and hash the SAME normalized shape the provider runs.
-  const byName = new Map(
-    commands.map((command) => {
-      const normalized = normalizeCommandConfig(command);
-      return [normalized.name, normalized] as const;
-    }),
-  );
-  const configHashByCommand: Record<string, string> = {};
-  for (const item of proposal.items) {
-    for (const commandId of item.verify_with ?? []) {
-      const command = byName.get(commandId);
-      if (command) configHashByCommand[commandId] = commandConfigHash(command);
-    }
-  }
-  return {
-    rc_id: deriveContractId(loopId, proposal),
-    item_ids: deriveContractItemIds(proposal.items),
-    config_hash_by_command: configHashByCommand,
-  };
 }
 
 export function makeRoundId(loopId: string, round: number): string {
@@ -586,24 +553,8 @@ export function rebindHeldPrompt(
 }
 
 
-/** v3.8: Shape check for a persisted contract binding. */
-function isContractBinding(value: unknown): value is ContractBinding {
-  if (!isRecord(value)) return false;
-  if (typeof value.rc_id !== "string" || !Array.isArray(value.item_ids)) return false;
-  if (!value.item_ids.every((id) => typeof id === "string")) return false;
-  return isRecord(value.config_hash_by_command);
-}
-
 const EVIDENCE_POSTURE_STATUSES = [
   "verified", "insufficient", "contradicted", "unknown", "not_applicable",
-] as const;
-
-const CONTRACT_ITEM_STATUSES = [
-  "pending", "insufficient", "contradicted", "verified",
-] as const;
-
-const CONTRACT_CLOSURES = [
-  "open", "verified", "blocked", "superseded",
 ] as const;
 
 const FILE_RECONCILIATIONS = [
@@ -675,24 +626,20 @@ export function isEvidencePosture(value: unknown): value is EvidencePosture {
         typeof command.required !== "boolean") return false;
   }
 
-  if (value.contract !== null) {
-    const contract = value.contract;
-    if (!isRecord(contract) ||
-        typeof contract.id !== "string" ||
-        contract.id.length === 0 ||
-        !(CONTRACT_CLOSURES as readonly string[]).includes(String(contract.closure)) ||
-        !isNonNegativeInteger(contract.verifiedCount) ||
-        !isNonNegativeInteger(contract.insufficientCount) ||
-        !isNonNegativeInteger(contract.contradictedCount) ||
-        !isNonNegativeInteger(contract.pendingCount) ||
-        !Array.isArray(contract.items) ||
-        contract.items.length > EVIDENCE_POSTURE_CAPS.contractItems) return false;
-    for (const item of contract.items) {
-      if (!isRecord(item) ||
-          typeof item.id !== "string" ||
-          !(CONTRACT_ITEM_STATUSES as readonly string[]).includes(String(item.status)) ||
-          !stringArray(item.criterionRefs) ||
-          !stringArray(item.reasons)) return false;
+  if (value.acceptance !== null) {
+    const acceptance = value.acceptance;
+    if (!isRecord(acceptance) ||
+        !isNonNegativeInteger(acceptance.verifiedCount) ||
+        !isNonNegativeInteger(acceptance.insufficientCount) ||
+        !isNonNegativeInteger(acceptance.contradictedCount) ||
+        !Array.isArray(acceptance.criteria)) return false;
+    for (const criterion of acceptance.criteria) {
+      if (!isRecord(criterion) ||
+          typeof criterion.id !== "string" ||
+          !["verified", "insufficient", "contradicted"]
+            .includes(String(criterion.status)) ||
+          !stringArray(criterion.commands) ||
+          !stringArray(criterion.reasons)) return false;
     }
   }
 
@@ -733,7 +680,6 @@ export function isEvidencePosture(value: unknown): value is EvidencePosture {
   if (!isRecord(omitted) ||
       !isNonNegativeInteger(omitted.providers) ||
       !isNonNegativeInteger(omitted.commands) ||
-      !isNonNegativeInteger(omitted.contractItems) ||
       !isNonNegativeInteger(omitted.findings)) return false;
 
   if (value.kind === "rollback") {
@@ -746,11 +692,10 @@ export function isEvidencePosture(value: unknown): value is EvidencePosture {
         value.files !== null ||
         value.providers.length > 0 ||
         value.commands.length > 0 ||
-        value.contract !== null ||
+        value.acceptance !== null ||
         value.findings.length > 0 ||
         omitted.providers !== 0 ||
         omitted.commands !== 0 ||
-        omitted.contractItems !== 0 ||
         omitted.findings !== 0) return false;
   }
   return true;
@@ -793,11 +738,36 @@ function stringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
+function isCriterionBinding(value: unknown): boolean {
+  return isRecord(value) &&
+    typeof value.criterion === "string" &&
+    stringArray(value.verify_with);
+}
+
+function isStringMap(value: unknown): value is Record<string, string> {
+  return isRecord(value) &&
+    Object.values(value).every((entry) => typeof entry === "string");
+}
+
 function isOperatorAcceptance(value: unknown): value is OperatorAcceptance {
   if (!isRecord(value)) return false;
-  return typeof value.task === "string" &&
-    stringArray(value.success_criteria) &&
-    stringArray(value.hard_constraints);
+  if (typeof value.task !== "string" ||
+      !stringArray(value.success_criteria) ||
+      !stringArray(value.hard_constraints)) {
+    return false;
+  }
+  // v4.1.1: bindings and frozen hashes are immutable acceptance facts; a
+  // malformed shape makes the transaction undecodable (fail closed).
+  if (value.criterion_bindings !== undefined &&
+      (!Array.isArray(value.criterion_bindings) ||
+        !value.criterion_bindings.every(isCriterionBinding))) {
+    return false;
+  }
+  if (value.bound_command_hashes !== undefined &&
+      !isStringMap(value.bound_command_hashes)) {
+    return false;
+  }
+  return true;
 }
 
 function isCheckpointRole(value: unknown): value is "before" | "mid" {
@@ -1089,7 +1059,6 @@ export function parseRoundTransactionSnapshot(
     // rejected-attempt evidence into history.
     if (value.phase !== "rejected" && value.phase !== "prompted") return null;
   }
-  if (value.contractBinding !== undefined && !isContractBinding(value.contractBinding)) return null;
   if (value.normalizationDiagnostics !== undefined) {
     if (!Array.isArray(value.normalizationDiagnostics) ||
         value.normalizationDiagnostics.length > 200) return null;
@@ -1277,6 +1246,10 @@ export class RoundTransactionCoordinator {
       maxRounds: input.maxRounds,
       ...(input.history ? { history: input.history } : {}),
       selfEval: input.selfEval,
+      // v4.1.1: the immutable Operator bindings are evaluated per round.
+      ...(snapshot.operatorAcceptance
+        ? { operatorAcceptance: snapshot.operatorAcceptance }
+        : {}),
       consecutiveRejections: input.consecutiveRejections,
       lastRejectionCheck: input.lastRejectionCheck,
       evidenceDeltas: roundDeltas,
@@ -1355,16 +1328,6 @@ export class RoundTransactionCoordinator {
       // v4.0.3: transient retry facts die at the commit boundary. The retry
       // prompt artifact remains the record of what the Agent was asked.
       retryContext: undefined,
-      // v3.8: the contract binding is resolved HERE, at commit time, because
-      // the command configuration in force at declaration is not recoverable
-      // from the Vault afterwards. Machine-recomputed — never agent-supplied.
-      ...(() => {
-        const binding = resolveContractBinding(
-          input.selfEval.round_contract,
-          snapshot.loopId,
-        );
-        return binding ? { contractBinding: binding } : {};
-      })(),
       updatedAt: Date.now(),
     };
     if (!snapshot.compiled || !snapshot.operatorAcceptance) {

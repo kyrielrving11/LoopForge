@@ -23,7 +23,6 @@
  */
 import type { LoopStore } from "../loop-store.js";
 import type { OperatorAcceptance, SubGoal } from "../protocol.js";
-import type { ActiveContractView } from "../round-contract.js";
 import type { CommittedHistory } from "../history.js";
 import { normalizeSelfEvaluation } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
@@ -48,17 +47,6 @@ export interface CompileContextSession {
  *  may be created and referenced (or transitioned) in one round. Null when it
  *  cannot be observed. */
 export declare function knownSubGoalsFor(session: CompileContextSession, emerged: string[], knownSubGoals: ReadonlyArray<SubGoal> | null): SubGoal[] | null;
-/** The ACTIVE Round Contract governing a session's next round — ONE
- *  derivation, shared by the session's public view and the boundary. */
-export declare function activeContractFrom(history: CommittedHistory, session: {
-    loopId: string;
-    currentRound: number;
-}): ActiveContractView | null;
-/** Compatibility wrapper for callers without a request context: ONE read. */
-export declare function activeContractOf(store: LoopStore, session: {
-    loopId: string;
-    currentRound: number;
-}): ActiveContractView | null;
 /** The boundary's outcome. `submissionError` is shaped for `AdvanceResult` so
  *  a caller maps it straight onto its error envelope. */
 export type SubmissionBoundary = {
@@ -71,21 +59,17 @@ export type SubmissionBoundary = {
     stopDetail: string;
     submissionError: NonNullable<AdvanceResult["submissionError"]>;
 };
-/** THE submission boundary. Five checks, in this order, all of them before
- *  anything durable happens.
+/** THE submission boundary. Every check runs before anything durable happens.
  *
- *  Two are STRUCTURAL boundaries that REJECT rather than normalize:
- *  `subgoal_updates` (machine-processable state transitions) and the Round
- *  Contract declaration together with its item claims. Everything else about
- *  an evaluation is normalized leniently by `buildSelfEvaluation` instead of
- *  rejecting a round over a reporting detail — that split is deliberate and is
- *  the whole of the strict/lenient contract.
+ *  `subgoal_updates` is the STRUCTURAL boundary that REJECTS rather than
+ *  normalizes (machine-processable state transitions). `memory_patch` is
+ *  validated against the current branch and rejected whole on any defect. An
+ *  evaluation is otherwise normalized leniently by `buildSelfEvaluation`
+ *  instead of rejecting a round over a reporting detail.
  *
- *  The reference spaces (active item ids, known sub-goal ids) are facts about
- *  the loop, not properties of the payload, so each is `null` — fail open,
- *  shape checks still strict — when it cannot be observed. An unobserved
- *  session is different from a session with no active contract: the latter is
- *  an observed EMPTY space and an item claim in it is false. */
+ *  The reference spaces (known sub-goal ids) are facts about the loop, not
+ *  properties of the payload, so they are `null` — fail open, shape checks
+ *  still strict — when they cannot be observed. */
 export declare function validateSubmission(store: LoopStore, session: CompileContextSession | undefined, submission: unknown,
 /** v4.1.0: the request's ONE history snapshot. When absent, this boundary
  *  loads exactly once (library/test callers). */

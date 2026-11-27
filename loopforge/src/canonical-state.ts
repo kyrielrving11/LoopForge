@@ -28,11 +28,9 @@ import {
 } from "./token-utils.js";
 import { claimedMetCriteria, claimedRemainingCriteria } from "./self-eval.js";
 import { getPolicy } from "./policy.js";
-import type { ActiveContractView } from "./round-contract.js";
-import type { ContractItemStatusView } from "./contract-items.js";
+import type { CriterionVerificationBinding } from "./protocol.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import type { ConfiguredCapability } from "./protocol.js";
-import type { RoundFacts } from "./round-facts.js";
 import type { LoopMemoryView } from "./protocol.js";
 import {
   emptyLoopMemoryView,
@@ -66,9 +64,9 @@ export const CURRENT_USER_INSTRUCTION_NOT_PROVIDED =
  *  invocation input; it never edits the loop's objective or acceptance. */
 export const CURRENT_USER_INSTRUCTION_AUTHORITY =
   "Host-provided current user instruction for this invocation. It does not " +
-  "rewrite the working Objective, Success Criteria, hard constraints, or the " +
-  "Round Contract. The working Objective changes only through a committed " +
-  "`objective_refinement`; changing Operator Acceptance requires a new loop.";
+  "rewrite the working Objective, Success Criteria or hard constraints. The " +
+  "working Objective changes only through a committed `objective_refinement`; " +
+  "changing Operator Acceptance requires a new loop.";
 
 /** v3.7.1: Presentation view of sub-goals shared by prompts and the state
  *  file (one derivation, no second copy). Only ACTIVE items render as rows
@@ -133,21 +131,27 @@ export function partitionActiveConstraints(state: {
   return { criteria: [...state.successCriteria], hard, other };
 }
 
-function criterionIcon(status: CriterionStatus["status"]): string {
-  switch (status) {
+/** v4.1.1: the dual-axis row marker. A bound criterion shows its machine
+ *  fact; an unbound criterion shows only the Agent claim axis. */
+function criterionIcon(status: CriterionStatus | undefined): string {
+  if (!status) return "❔";
+  if (status.verify_with.length === 0) {
+    if (status.agent_claim?.outcome === "met") return "🟡";
+    if (status.agent_claim?.outcome === "remaining") return "⬜";
+    return "❔";
+  }
+  switch (status.machine?.status) {
     case "verified": return "✅";
-    case "claimed": return "🟡";
     case "insufficient": return "🟠";
     case "contradicted": return "⛔";
-    case "remaining": return "⬜";
-    default: return "❔";
+    default: return "⏳";
   }
 }
 
-/** v3.9.4: the ONE criterion row renderer for the normative prompt section.
- *  It consumes the same `successCriteria`/`criterionStatuses` pair the state
- *  file and submission boundary use, and reports the exact ids it emitted so
- *  prompt coverage can prove them. */
+/** v3.9.4/v4.1.1: the ONE criterion row renderer for the normative prompt
+ *  section. It consumes the same `successCriteria`/`criterionStatuses` pair
+ *  the state file uses and reports the exact ids it emitted so prompt
+ *  coverage can prove them. */
 export function formatCriterionRows(
   statuses: ReadonlyArray<CriterionStatus>,
   successCriteria: ReadonlyArray<string>,
@@ -164,15 +168,27 @@ export function formatCriterionRows(
     if (seen.has(id)) continue;
     seen.add(id);
     ids.push(id);
+    const parts: string[] = [];
+    if (status && status.verify_with.length > 0) {
+      parts.push(`bound: ${status.verify_with.join(", ")}`);
+      parts.push(status.machine
+        ? `machine: ${status.machine.status} @R${status.machine.round}`
+        : "machine: not evaluated yet");
+    } else {
+      parts.push("unbound");
+    }
+    parts.push(status?.agent_claim
+      ? `claim: ${status.agent_claim.outcome} @R${status.agent_claim.round}`
+      : "claim: none");
     lines.push(
-      `- ${criterionIcon(status?.status ?? "unknown")} [\`${id}\`] ${text}`,
+      `- ${criterionIcon(status)} [\`${id}\`] ${text} — ${parts.join(" · ")}`,
     );
   }
   if (lines.length > 0) {
-    // v4.0.3: the icons are meaningless without their provenance.
     lines.push(
-      "> ✅ machine verified · 🟡 Agent claim · 🟠 insufficient · " +
-      "⛔ contradicted · ⬜ Agent-reported remaining · ❔ unknown",
+      "> ✅ bound + verified · 🟠 insufficient · ⛔ contradicted · " +
+      "⏳ bound, no observation yet · 🟡 Agent claim met · " +
+      "⬜ Agent-reported remaining · ❔ unknown/unbound",
     );
   }
   return { lines, ids };
@@ -237,7 +253,7 @@ export interface CanonicalLoopState {
   /** v4.0.5: the trimmed host-provided user instruction for this invocation.
    *  Conditional presence keeps state hashes unchanged when none was given.
    *  It is invocation input, never loop identity: it does not rewrite the
-   *  objective, criteria, constraints, contract or goal. */
+   *  objective, criteria, constraints or goal. */
   currentUserInstruction?: string;
   successCriteria: string[];
   hardConstraints: string[];
@@ -303,34 +319,14 @@ export interface CanonicalLoopState {
   /** v3.3: Machine git-motion cross-check for the progress dashboard.
    *  Conditional presence: absent when no committed git snapshots exist. */
   machineStatus?: MachineStatus;
-  /** v3.4: The ACTIVE Round Contract this round executes under —
-   *  compile-derived from committed rounds (never the submission's own
-   *  round_contract, which is a proposal for the NEXT round). Conditional
-   *  presence: absent without an active contract — keeps state hashes
-   *  byte-identical for contract-less rounds. */
-  roundContract?: ActiveContractView;
-  /** v3.8: The derived item statuses of the ACTIVE contract — the runtime's
-   *  statement about what the agent claimed under it. Conditional presence:
-   *  absent without an active contract. */
-  contractItemStatuses?: ContractItemStatusView;
+  /** v4.1.1: the immutable Operator criterion bindings and their frozen
+   *  command hashes. Conditional presence keeps first-round hashes stable. */
+  criterionBindings?: CriterionVerificationBinding[];
+  boundCommandHashes?: Record<string, string>;
   /** v3.8: The static verification capability (policy-derived). Unconditional:
    *  it is part of the round's verification context, so every state hash
    *  changes once, deliberately. */
   capability: ConfiguredCapability;
-}
-
-/**
- * The active contract is the Current Task only when the runtime has a
- * machine-verifiable contract capability and this invocation did not provide
- * an explicit instruction.  The contract remains a separately rendered
- * committed fact in every other case; this helper keeps prompt and state-file
- * projections on the same rule as state construction.
- */
-export function contractDrivesCurrentTask(state: Pick<CanonicalLoopState,
-  "roundContract" | "currentUserInstruction" | "capability">): boolean {
-  return state.roundContract !== undefined &&
-    state.currentUserInstruction === undefined &&
-    state.capability.verificationConfigured;
 }
 
 // unique() imported from token-utils.ts
@@ -467,76 +463,6 @@ export function constraintProvenanceLabel(meta: ConstraintMeta | undefined): str
  *  prompt header.
  *
  *  Shared by the state-file and prompt renderers so they cannot drift apart
- *  (module contract above). Presentation only; never feeds enforcement. */
-/** v3.3/v3.4: Render the ACTIVE Round Contract body — the single formatting
- *  source shared by prompts and the state file (module contract above). When
- *  contract verification is available and no explicit invocation instruction
- *  overrides it, this body is the Current Task; otherwise it is rendered as
- *  the separate Active Round Contract section. The original objective lives
- *  in the Objective section. Empty arrays render no line. */
-export interface FormattedRoundContract {
-  text: string;
-  /** IDs this rendering actually emitted (contract id + item ids). */
-  emittedIds: string[];
-}
-
-export function formatRoundContractWithIds(
-  contract: ActiveContractView,
-  /** v3.8: the derived item statuses. When given, each item renders with its
-   *  machine status — the agent sees the verification debt in its own task. */
-  statuses?: ContractItemStatusView | null,
-): FormattedRoundContract {
-  const lines: string[] = [];
-  const emittedIds: string[] = [contract.id];
-  const heading = contract.work_item?.trim();
-  lines.push(`**${heading || "Round Contract"}** (${contract.id})`);
-  const statusById = new Map(
-    (statuses?.items ?? []).map((item) => [item.itemId, item]),
-  );
-  const items = contract.items;
-  if (items.length > 0) {
-    lines.push("- Acceptance conditions:");
-  }
-  for (const item of items) {
-    emittedIds.push(item.id);
-    const machine = statusById.get(item.id);
-    const mark = machine?.status === "verified" ? "✅"
-      : machine?.status === "insufficient" ? "🟠"
-      : machine?.status === "contradicted" ? "⛔"
-      : machine?.status === "pending" ? "⬜"
-      : "";
-    const status = machine ? ` — ${machine.status}` : "";
-    lines.push(
-      `  - ${mark ? `${mark} ` : ""}[\`${item.id}\`] ${item.description}${status}`,
-    );
-    if (item.verify_with.length > 0) {
-      lines.push(`    - Verify via: ${item.verify_with.join(", ")}`);
-    }
-    if ((item.criterion_refs ?? []).length > 0) {
-      lines.push(`    - Criteria: ${(item.criterion_refs ?? []).join(", ")}`);
-    }
-    if (machine?.reasons.length) {
-      lines.push(`    - Unverified because: ${machine.reasons[0]}`);
-    }
-  }
-  if (contract.scope.length > 0) {
-    // v3.9.9: scope is the Agent's declared intent, not a permission.
-    lines.push("- Declared scope (Agent report; not enforced):");
-    for (const entry of contract.scope) {
-      lines.push(`  - ${entry}`);
-    }
-  }
-  return { text: lines.join("\n"), emittedIds };
-}
-
-/** Backwards-compatible text-only view used by the state file. */
-export function formatRoundContract(
-  contract: ActiveContractView,
-  statuses?: ContractItemStatusView | null,
-): string {
-  return formatRoundContractWithIds(contract, statuses).text;
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // v3.3.1: Shared presentation atoms
 // ═══════════════════════════════════════════════════════════════════════════
@@ -555,7 +481,6 @@ const STATE_SECTION_TIER: Record<string, StateTier> = {
   // Current — what the next round must hold in working memory.
   "Loop Objective": "Current",
   "Current Task": "Current",
-  "Active Round Contract": "Current",
   "Current User Instruction": "Current",
   "Success Criteria": "Current",
   "Hard Constraints": "Current",
@@ -639,7 +564,7 @@ export function renderCanonicalStateMarkdown(
     `**Source**: round ${state.round} (attempt ${context?.attempt ?? options?.attempt ?? 1})`,
     "**Authority**: committed typed rounds are the factual source; this file is a derived view.",
     "**Round commit**: a LoopForge round commit is not a Git commit; it does not verify every workspace change.",
-    "**Evidence**: machine evidence = providers, command observations and verified contract items. Agent reports = outcome/files/claims.",
+    "**Evidence**: machine evidence = providers, command observations and Operator-bound acceptance facts. Agent reports = outcome/files/claims.",
     "**Loop memory**: summary only in this derived reference; the body renders in every prompt.",
     `**State hash**: ${hashCanonicalState(state).slice(0, 12)}`,
     "",
@@ -678,12 +603,6 @@ function flatStateSections(state: CanonicalLoopState): Array<{ title: string; bo
     "## Loop Objective", "", state.objective, "",
     "## Current Task", "", state.currentTask,
   );
-  if (state.roundContract && !contractDrivesCurrentTask(state)) {
-    lines.push(
-      "## Active Round Contract", "",
-      formatRoundContract(state.roundContract, state.contractItemStatuses ?? null),
-    );
-  }
   // The host's invocation instruction renders as its own section only when
   // it is not already visible in Current Task or Objective.
   if (state.currentUserInstruction &&
@@ -747,10 +666,13 @@ function flatStateSections(state: CanonicalLoopState): Array<{ title: string; bo
       lines.push(`**Agent-reported criteria**: ${reported.criteriaMet.length}/${total}`);
     }
     if (state.criterionStatuses.length > 0) {
-      const verifiedCount = state.criterionStatuses.filter(
-        (criterion) => criterion.status === "verified").length;
+      const bound = state.criterionStatuses.filter(
+        (criterion) => criterion.verify_with.length > 0);
+      const verifiedCount = bound.filter(
+        (criterion) => criterion.machine?.status === "verified").length;
       lines.push(
-        `**Machine-verified criteria**: ${verifiedCount}/${state.criterionStatuses.length}`,
+        `**Machine-verified bound criteria**: ${verifiedCount}/${bound.length}` +
+        ` (${state.criterionStatuses.length} criteria total)`,
       );
     }
     if (reported.filesChanged.length > 0) {
@@ -786,23 +708,21 @@ function flatStateSections(state: CanonicalLoopState): Array<{ title: string; bo
   if (state.criterionStatuses.length > 0) {
     lines.push("## Goal → Criteria", "");
     for (const cs of state.criterionStatuses) {
-      const icon = cs.status === "verified" ? "✅"
-        : cs.status === "claimed" ? "🟡"
-        : cs.status === "insufficient" ? "🟠"
-        : cs.status === "contradicted" ? "⛔"
-        : cs.status === "remaining" ? "⬜" : "❔";
+      const icon = criterionIcon(cs);
       const idTag = ` [\`${cs.id}\`]`;
-      // v4.0.3: the round and the provenance are separate facts. A claimed
-      // row names the latest Agent claim; a verified/contradicted/insufficient
-      // row names the machine round that reached it.
-      const at = cs.status_at_round !== undefined ? ` R${cs.status_at_round}` : "";
-      const label = cs.status === "verified" ? `machine verified${at}`
-        : cs.status === "claimed" ? `agent claim${at}`
-        : cs.status === "insufficient" ? `machine insufficient${at}`
-        : cs.status === "contradicted" ? `machine contradicted${at}`
-        : cs.status === "remaining" ? `agent reported remaining${at}`
-        : "unknown";
-      lines.push(`- ${icon}${idTag} ${cs.text} (${label})`);
+      // v4.1.1: BOTH axes are shown. A bound criterion names its commands
+      // and latest machine fact; an unbound one says so explicitly. The
+      // Agent claim axis is independent.
+      const machine = cs.verify_with.length === 0
+        ? "unbound"
+        : `bound: ${cs.verify_with.join(", ")}; ` +
+          (cs.machine
+            ? `machine: ${cs.machine.status} @R${cs.machine.round}`
+            : "machine: not evaluated yet");
+      const claim = cs.agent_claim
+        ? `claim: ${cs.agent_claim.outcome} @R${cs.agent_claim.round}`
+        : "claim: none";
+      lines.push(`- ${icon}${idTag} ${cs.text} (${machine}; ${claim})`);
     }
     lines.push("");
   }
@@ -927,14 +847,6 @@ export function createCanonicalLoopState(
    *  predate v3.3 stay on 3-arg calls. */
   derived?: {
     machineStatus?: MachineStatus;
-    /** v3.8.1: the contract-fact bundle — the ACTIVE Round Contract (drives
-     *  the Current Task; never the submission's own `round_contract` field,
-     *  which is a proposal for the NEXT round), its derived item statuses, and
-     *  the machine-verified sub-goal facts, all from ONE `deriveRoundFacts`
-     *  call. Taking them as a bundle makes it structurally impossible to
-     *  assemble a state out of values derived over different history windows —
-     *  v3.4/v3.8 passed them as three independent options. */
-    roundFacts?: RoundFacts;
     /** 3.9.3: the compile's ONE previous-round bundle. Structural subset of
      *  `PreviousRoundFacts` so this module never imports the compiler. When
      *  absent (direct/library callers) the request fields remain the
@@ -990,12 +902,8 @@ export function createCanonicalLoopState(
         .filter(isOpenQuestionId)
     : [];
 
-  // v4.0.6: The Agent still chooses when a round ends. The ACTIVE Round
-  // Contract (derived from committed rounds) supplies the verifiable work
-  // slice for this invocation when verification capability exists. An
-  // explicit invocation instruction has priority; without contract capability
-  // the Current Task falls back to the working objective.
-  const roundContract = derived?.roundFacts?.activeContract ?? null;
+  // v4.1.1: the Current Task is the host's explicit invocation instruction,
+  // otherwise the working objective. Operator bindings never rename it.
   const capability = deriveConfiguredCapability(getPolicy());
   // v4.0.5: the host's explicit invocation input. Empty/whitespace is "not
   // provided", never a second task. Conditional presence keeps the state hash
@@ -1030,9 +938,9 @@ export function createCanonicalLoopState(
     maxRounds: request.max_rounds ?? getPolicy().engine.max_rounds,
     goalId: response.goal_id,
     objective: objective?.objective || request.task,
-    currentTask: currentUserInstruction ?? (roundContract && capability.verificationConfigured
-      ? formatRoundContract(roundContract, derived?.roundFacts?.itemStatuses ?? null)
-      : objective?.objective ?? request.task),
+    // v4.1.1: an explicit invocation instruction wins; otherwise the working
+    // objective is the task. Machine acceptance never renames the task.
+    currentTask: currentUserInstruction ?? objective?.objective ?? request.task,
     ...(currentUserInstruction ? { currentUserInstruction } : {}),
     successCriteria,
     hardConstraints,
@@ -1069,10 +977,12 @@ export function createCanonicalLoopState(
       ? { recoveryBrief: [...derived.recoveryBrief] }
       : {}),
     ...(derived?.machineStatus ? { machineStatus: derived.machineStatus } : {}),
-    // v3.3: Conditional presence — no contract, no key (hash stability).
-    ...(roundContract ? { roundContract } : {}),
-    ...(derived?.roundFacts?.itemStatuses
-      ? { contractItemStatuses: derived.roundFacts.itemStatuses }
+    ...(objective?.criterion_bindings && objective.criterion_bindings.length > 0
+      ? { criterionBindings: [...objective.criterion_bindings] }
+      : {}),
+    ...(objective?.bound_command_hashes &&
+        Object.keys(objective.bound_command_hashes).length > 0
+      ? { boundCommandHashes: { ...objective.bound_command_hashes } }
       : {}),
     capability,
   };

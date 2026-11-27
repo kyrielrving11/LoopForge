@@ -29,7 +29,7 @@ import {
   fixtureEvidencePosture,
   historyOf,
   installTestCommandProvider,
-  promptArtifact, withDefaultContract } from "./_helpers.js";
+  promptArtifact } from "./_helpers.js";
 import { registerEvidenceProvider } from "../evidence-provider.js";
 import { CompileFailureError } from "../errors.js";
 import { compileLoop, deriveGoalId } from "../loop-compiler.js";
@@ -438,7 +438,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
 });
 
 describe("v4.0.5 — current user instruction is invocation input", () => {
-  it("without a contract the instruction is the Current Task, not a new objective", () => {
+  it("the instruction is the Current Task, not a new objective", () => {
     resetPolicy();
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "instruction-compile",
@@ -461,14 +461,10 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     assert.equal(response.prompt_artifact?.contextReason, "first_round");
   });
 
-  it("an explicit instruction drives Current Task while the active contract remains visible", () => {
+  it("an explicit instruction drives Current Task without rewriting the objective", () => {
     resetPolicy();
     installTestCommandProvider();
     const loopId = "instruction-contract";
-    const contract = {
-      work_item: "Slice A",
-      items: [{ description: "a one", criterion_refs: [], verify_with: ["verify"] }],
-    };
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: loopId,
       round: 2,
@@ -477,14 +473,12 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     }), {
       results: [committedFeedbackRound(1, {
         loopId,
-        contract,
         task: "Original task text",
       })],
     });
     assert.match(response.prompt,
       /### Current Task\nAlso check the parser edge case/);
-    assert.match(response.prompt, /### Active Round Contract\n[\s\S]*\*\*Slice A\*\*/,
-      "the independently governed active contract stays visible");
+    assert.match(response.prompt, /### Objective\nOriginal task text/);
     assert.ok(!response.prompt.includes("### Current User Instruction"),
       "the explicit instruction is not duplicated when it is Current Task");
     assert.equal(response.compiled?.task, "Original task text");
@@ -496,12 +490,8 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     resetPolicy();
     installTestCommandProvider();
     const loopId = "instruction-dedupe";
-    const contract = {
-      work_item: "Slice A",
-      items: [{ description: "a one", criterion_refs: [], verify_with: ["verify"] }],
-    };
     const context = {
-      results: [committedFeedbackRound(1, { loopId, contract })],
+      results: [committedFeedbackRound(1, { loopId })],
     };
     // The committed acceptance task is "Test task". An exact match with the
     // objective remains the Current Task once, without a duplicate section.
@@ -517,7 +507,6 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     }), context);
     assert.match(cased.prompt, /### Current Task\ntest task/);
     assert.ok(!cased.prompt.includes("### Current User Instruction"));
-    assert.match(cased.prompt, /### Active Round Contract\n[\s\S]*\*\*Slice A\*\*/);
   });
 
   it("states not provided explicitly and never infers the old task", () => {
@@ -897,9 +886,7 @@ describe("v4.0.5 — instruction travels through submissions and resume", () => 
       const started = await mgr.create({ task: "Submission task", loopId });
       const accepted = await TOOL_HANDLERS.loopforge_next(mgr, {
         submissionHandle: started.submissionHandle,
-        evaluation: withDefaultContract({
-          evaluation: continuingEvaluation() as unknown as Record<string, unknown>,
-        }).evaluation,
+        evaluation: continuingEvaluation(),
         currentUserInstruction: "Carry me to the next round",
       });
       assert.equal(accepted.error, undefined);

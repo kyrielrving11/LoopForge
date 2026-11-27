@@ -43,6 +43,9 @@ export declare function recoveryBriefLines(input: {
     maxApproaches?: number;
     maxAssumptions?: number;
 }): string[];
+/** v4.1.1: the stable checklist of enforcement rules. Tests pin this list so
+ *  the rule set can only shrink or be restated deliberately. */
+export declare const ENFORCEMENT_RULE_CHECKS: ReadonlyArray<string>;
 export declare function enforceRound(selfEval: SelfEvaluation, verifyResult: VerificationResult, currentRound: number, vaultEntries: VaultEntry[], consecutiveRejections?: number,
 /** L4 (v3.7.x): which check rejected the PREVIOUS round. The coordinator
  *  resets consecutiveRejections to 1 whenever the check changes, so the

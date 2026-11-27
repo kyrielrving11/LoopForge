@@ -11,7 +11,6 @@ import {
 } from "./_helpers.js";
 import { criterionClaims } from "./_helpers.js";
 import { makeExecutionReport } from "../protocol.js";
-import { deriveContractId, deriveContractItemIds } from "../token-utils.js";
 
 describe("v3.8 — explain view", () => {
   const gitObservation = (files: string[]) => ({
@@ -34,11 +33,6 @@ describe("v3.8 — explain view", () => {
     committedFeedbackRound(round, { loopId: "explain-loop", ...opts });
 
   /** "verify" is the command installTestCommandProvider configures. */
-  const contractFixture = () => ({
-    work_item: "Slice A",
-    scope: ["src/a"],
-    items: [{ description: "works", criterion_refs: [], verify_with: ["verify"] }],
-  });
 
   const commandObservation = () => ({
     schemaVersion: 1,
@@ -115,55 +109,8 @@ describe("v3.8 — explain view", () => {
     assert.deepEqual(result.rounds.map((round) => round.round), [2]);
   });
 
-  it("surfaces the agent's claims and the contract's derived item statuses", () => {
-    const claims = criterionClaims(["cr-11111111"]);
-    const contract = {
-      work_item: "Slice A",
-      scope: ["src/a"],
-      items: [{ description: "works", criterion_refs: [], verify_with: ["verify"] }],
-    };
-    const result = buildExplain("explain-loop", historyOf([
-      entry(1, { contract }),
-      entry(2, { contractItemClaims: [{ item_id: "rci-00000000", outcome: "met" }] }),
-    ]));
-    const first = result.rounds[0];
-    assert.ok(first.report, "the agent's own report is quoted back");
-    assert.equal(first.contract, null,
-      "round 1 declared the proposal — it executed under no contract");
-    assert.equal(result.rounds[1].contract?.closure, "open");
-    void claims;
-  });
 
-  it("v3.8: a closing round reports the contract it EXECUTED, not its successor", () => {
-    // Regression: the walker used to be fed rounds `<= view.round`, so the
-    // round that CLOSED the active contract was reported with the successor
-    // contract (or none) instead of the one it actually ran under.
-    installTestCommandProvider();
-    const contract = contractFixture();
-    const itemId = deriveContractItemIds(contract.items)[0];
-    const result = buildExplain("explain-loop", historyOf([
-      entry(1, { contract }),
-      entry(2, {
-        contractItemClaims: [{ item_id: itemId, outcome: "met" }],
-        roundEvidence: [commandObservation()],
-      }),
-    ]));
-    const closing = result.rounds[1];
-    assert.equal(closing.contract?.id, deriveContractId("explain-loop", contract));
-    assert.equal(closing.contract?.declared_at_round, 1);
-    assert.equal(closing.contract?.closure, "verified");
-    assert.equal(closing.contract?.items[0].status, "verified");
-  });
 
-  it("v3.8: a round that closes the contract by blocking reports a blocked closure", () => {
-    installTestCommandProvider();
-    const result = buildExplain("explain-loop", historyOf([
-      entry(1, { contract: contractFixture() }),
-      entry(2, { outcome: "blocked" }),
-    ]));
-    assert.equal(result.rounds[1].contract?.closure, "blocked");
-    assert.equal(result.rounds[1].contract?.declared_at_round, 1);
-  });
 
   it("v4.0.2: reports a committed evaluation even without an execution_report", () => {
     const result = buildExplain("explain-loop", historyOf([
@@ -290,19 +237,11 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
     assert.ok(!/\bverdict\b/i.test(text));
   });
 
-  it("labels the commit snapshot and the derived contract status separately", () => {
-    const contract = {
-      work_item: "Slice A",
-      scope: ["src/a"],
-      items: [{ description: "works", criterion_refs: [], verify_with: ["verify"] }],
-    };
-    const itemId = deriveContractItemIds(contract.items)[0]!;
+  it("v4.1.1: renders the commit-time acceptance facts", () => {
     const withPosture = buildExplain(loopId, historyOf([
-      entryFor(1, { contract }),
-      entryFor(2, {
-        contractItemClaims: [{ item_id: itemId, outcome: "met" }],
+      entryFor(1, {
         evidencePosture: {
-          round: 2,
+          round: 1,
           kind: "evaluation",
           status: "verified",
           machineBackedSuccess: true,
@@ -311,30 +250,27 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
           files: null,
           providers: [],
           commands: [{ commandId: "verify", status: "passed", required: true }],
-          contract: {
-            id: deriveContractId(loopId, contract),
-            closure: "verified",
-            items: [{
-              id: itemId,
+          acceptance: {
+            criteria: [{
+              id: "cr-00000001",
               status: "verified",
-              criterionRefs: [],
+              commands: ["verify"],
               reasons: ["verified by verify"],
             }],
             verifiedCount: 1,
             insufficientCount: 0,
             contradictedCount: 0,
-            pendingCount: 0,
           },
           findings: [],
           interRoundDrift: { status: "not_applicable", reason: "first_round" },
-          omitted: { providers: 0, commands: 0, contractItems: 0, findings: 0 },
+          omitted: { providers: 0, commands: 0, findings: 0 },
         },
       }),
     ]));
+    assert.equal(withPosture.rounds[0].acceptance?.verifiedCount, 1);
     const text = renderExplain(withPosture);
-    assert.ok(text.includes("Contract at commit (snapshot):"));
-    assert.ok(text.includes("Contract status now (derived):"));
-    assert.equal(withPosture.rounds.length, 2);
+    assert.ok(text.includes("Acceptance at commit: verified 1"));
+    assert.ok(text.includes("cr-00000001"));
   });
 
   it("reports legacy rounds instead of silently showing an empty timeline", () => {

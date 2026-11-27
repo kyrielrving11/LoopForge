@@ -6,7 +6,7 @@
  *  committed branch: it validates patch structure and limits, folds committed
  *  operations deterministically, and formats the projection. It performs no
  *  I/O, keeps no store, summarizes nothing, infers no ordering or category,
- *  and never feeds a gate, success, contract closure or machine evidence.
+ *  and never feeds a gate, success, acceptance or machine evidence.
  *
  *  D4 limits are code constants (policy is not a channel for cognition):
  *  - id: `^[a-z0-9][a-z0-9._-]{0,63}$`

@@ -20,15 +20,12 @@ import type { VaultEntry } from "./loop-store.js";
 import type {
   CheckpointRef,
   CompiledRoundFacts,
-  ContractBinding,
-  ContractSupersede,
   EvidencePosture,
   ExecutionReport,
   LoopRoundResult,
   OperatorAcceptance,
   PromptArtifact,
   RecoveryDirective,
-  RoundContractProposal,
   RoundOutcome,
   SelfEvaluation,
   SubmissionDiagnostic,
@@ -45,10 +42,7 @@ import {
   transactionSchemaVersionOf,
 } from "./round-transaction.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
-import {
-  effectiveOutcome,
-  parseRoundContract,
-} from "./self-eval.js";
+import { effectiveOutcome } from "./self-eval.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -101,14 +95,6 @@ export interface CommittedRoundView {
    *  round carried one. The latest such value on the current branch is the
    *  working objective text. */
   readonly objectiveRefinement?: string;
-  readonly contractProposal: RoundContractProposal | null;
-  /** v4.0.6: this round's explicit contract redirection, DERIVED from the
-   *  committed proposal's optional `supersedes` (never a second persisted
-   *  field). A target the reducer cannot match is inert, never a reason to
-   *  close a contract. */
-  readonly contractRedirect: ContractSupersede | null;
-  /** v3.8: the machine binding stamped when the declaring round committed. */
-  readonly contractBinding: ContractBinding | null;
   readonly beforeEvidence: MachineObservation[];
   readonly afterEvidence: MachineObservation[];
   /** v3.8: derived before→after delta — never persisted (the transaction
@@ -220,9 +206,6 @@ function viewFromSnapshot(input: {
   const outcome = evaluation ? effectiveOutcome(evaluation) : null;
   const beforeEvidence = snapshots(snapshot.beforeEvidence);
   const afterEvidence = snapshots(snapshot.afterEvidence);
-  const contractProposal = evaluation?.round_contract
-    ? parseRoundContract(evaluation.round_contract) ?? null
-    : null;
   const view = {
     source: input.source,
     sourceEntry: input.sourceEntry,
@@ -253,9 +236,6 @@ function viewFromSnapshot(input: {
         evaluation.objective_refinement.trim().length > 0
       ? { objectiveRefinement: evaluation.objective_refinement }
       : {}),
-    contractProposal,
-    contractRedirect: contractProposal?.supersedes ?? null,
-    contractBinding: snapshot.contractBinding ?? null,
     beforeEvidence,
     afterEvidence,
     normalizationDiagnostics: snapshot.normalizationDiagnostics ?? [],

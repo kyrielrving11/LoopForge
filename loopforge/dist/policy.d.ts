@@ -20,13 +20,6 @@ export interface EnginePolicy {
      *  redo's active constraints. Discoveries from the rejected trigger attempt
      *  are never included. Default: true. */
     recovery_preserve_discoveries: boolean;
-    /** v3.8: How many consecutive committed rounds may claim contract items
-     *  met without any machine verification progress before the enforcement
-     *  gate rejects, then terminates as `incomplete`. The counter is derived
-     *  from committed rounds plus the in-flight round — agent self-reports and
-     *  git motion never reset it; only a newly verified item (or a passing
-     *  bound command) does. Default: 3. Set to 0 to disable. */
-    unverified_claim_streak_limit: number;
 }
 /** Levels control state density only; reasoning strategy belongs to the Agent. */
 export interface PromptPolicy {

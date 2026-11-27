@@ -8,14 +8,10 @@ import {
   renderCanonicalStateMarkdown,
   hashCanonicalState,
   stableStringify,
-  formatRoundContract,
   CANONICAL_STATE_SCHEMA_VERSION,
 } from "../canonical-state.js";
 import { getPolicy, resetPolicy, setPolicyForTest } from "../policy.js";
 import { loopMemoryView } from "../loop-memory.js";
-import type { ActiveContractView } from "../round-contract.js";
-import type { ContractItemStatusView } from "../contract-items.js";
-import type { RoundFacts } from "../round-facts.js";
 import {
   makeLoopCompileRequest,
   makeLoopCompileResponse,
@@ -394,9 +390,9 @@ describe("v3.3 — Roadmap and derived state", () => {
   const fullResponse = (): LoopCompileResponse => response({
     round: 7,
     criterion_statuses: [
-      { id: "cr-11111111", text: "all tests pass", status: "verified" as const, status_at_round: 3, status_source: "machine" as const },
-      { id: "cr-22222222", text: "no regressions", status: "remaining" as const },
-      { id: "cr-33333333", text: "clean lint", status: "unknown" as const },
+      { id: "cr-11111111", text: "all tests pass", verify_with: ["run-tests"], machine: { status: "verified" as const, round: 3 }, agent_claim: null },
+      { id: "cr-22222222", text: "no regressions", verify_with: [], machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
+      { id: "cr-33333333", text: "clean lint", verify_with: [], machine: null, agent_claim: null },
     ],
     sub_goals: [{
       id: "sg-1",
@@ -437,157 +433,3 @@ describe("v3.3 — Roadmap and derived state", () => {
       "same derived input → same hash");
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.3 — Round Contract: Current Task replacement + state-file rendering
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("Round Contract state (v3.3 rendering, v3.4 active source)", () => {
-  // v3.8: the ACTIVE contract is the derived item view.
-  const contract = {
-    id: "rc-aaaaaaaa",
-    declared_at_round: 2,
-    work_item: "Implement auth",
-    scope: ["src/auth"],
-    items: [
-      { id: "rci-11111111", description: "login works", criterion_refs: ["cr-auth-login"], verify_with: ["run-tests"] },
-      { id: "rci-22222222", description: "logout works", criterion_refs: ["cr-auth-logout"], verify_with: ["run-tests"] },
-    ],
-    config_hash_by_command: {},
-  };
-
-  /** v3.8.1: the contract facts arrive as ONE bundle (round-facts
-   *  `deriveRoundFacts`), so a state can never mix values derived over
-   *  different history windows. */
-  const contractFacts = (activeContract: ActiveContractView | null): RoundFacts => ({
-    activeContract,
-    itemStatuses: {
-      contractId: "rc-aaaaaaaa",
-      closure: "open",
-      closed_at_round: null,
-      items: [],
-      verifiedCount: 0,
-      contradictedCount: 0,
-      insufficientCount: 0,
-    },
-    criterionFacts: [],
-  });
-
-  /** v3.4: The ACTIVE contract arrives in the derived bag (computed by the
-   *  contract walker from committed rounds) — never via
-   *  request.last_round_result, which no longer carries it. */
-  const withActiveContract = () =>
-    createCanonicalLoopState(request({ round: 3 }), response({ round: 3 }), "test.md", {
-      roundFacts: contractFacts(contract),
-    });
-
-  it("without contract capability the objective remains Current Task and the contract stays visible", () => {
-    const state = withActiveContract();
-    assert.equal(state.roundContract?.work_item, "Implement auth");
-    assert.equal(state.currentTask, "Fix bugs in auth module");
-    const rendered = renderCanonicalStateMarkdown(state);
-    assert.match(rendered, /## Active Round Contract\n\n\*\*Implement auth\*\* \(rc-aaaaaaaa\)/);
-    assert.match(rendered, /- \[`rci-11111111`\] login works/);
-  });
-
-  it("a verifiable active contract drives Current Task", () => {
-    const previousPolicy = structuredClone(getPolicy());
-    try {
-      installTestCommandProvider();
-      const state = withActiveContract();
-      assert.equal(state.roundContract?.work_item, "Implement auth");
-      assert.ok(state.currentTask.includes("**Implement auth** (rc-aaaaaaaa)"));
-      assert.ok(state.currentTask.includes("- Acceptance conditions:"));
-      assert.ok(state.currentTask.includes("- [`rci-11111111`] login works"));
-      assert.ok(state.currentTask.includes("- Verify via: run-tests"));
-      assert.ok(state.currentTask.includes("- Criteria: cr-auth-login"));
-      assert.ok(state.currentTask.includes("- Declared scope (Agent report; not enforced):"));
-      assert.ok(state.currentTask.includes("  - src/auth"));
-      assert.ok(!state.currentTask.includes("Fix bugs in auth module"));
-    } finally {
-      resetPolicy();
-      setPolicyForTest(previousPolicy);
-    }
-  });
-
-  it("no contract → original task text and no roundContract key (hash-neutral)", () => {
-    const state = createCanonicalLoopState(request(), response(), "test.md");
-    assert.equal(state.currentTask, "Fix bugs in auth module");
-    assert.equal("roundContract" in state, false);
-    // Empty derived bag stays hash-identical to no derived bag.
-    const bagged = createCanonicalLoopState(request(), response(), "test.md", {});
-    assert.equal(hashCanonicalState(state), hashCanonicalState(bagged));
-    // Deterministic with the active contract present; differs when absent.
-    const active1 = withActiveContract();
-    const active2 = withActiveContract();
-    assert.equal(hashCanonicalState(active1), hashCanonicalState(active2));
-    assert.notEqual(hashCanonicalState(state), hashCanonicalState(active1));
-  });
-
-  it("formatRoundContract renders compactly and omits empty arrays", () => {
-    const text = formatRoundContract({
-      id: "rc-bbbbbbbb",
-      declared_at_round: 1,
-      work_item: "Tidy",
-      scope: [],
-      items: [{ id: "rci-33333333", description: "lint clean", criterion_refs: [], verify_with: [] }],
-      config_hash_by_command: {},
-    });
-    assert.equal(
-      text,
-      "**Tidy** (rc-bbbbbbbb)\n- Acceptance conditions:\n" +
-        "  - [`rci-33333333`] lint clean",
-    );
-    const noWorkItem = formatRoundContract({
-      id: "rc-cccccccc",
-      declared_at_round: 1,
-      scope: [],
-      items: [{ id: "rci-44444444", description: "tests pass", criterion_refs: [], verify_with: ["run-tests"] }],
-      config_hash_by_command: {},
-    });
-    assert.equal(
-      noWorkItem,
-      "**Round Contract** (rc-cccccccc)\n- Acceptance conditions:\n" +
-        "  - [`rci-44444444`] tests pass\n    - Verify via: run-tests",
-    );
-  });
-
-  it("v3.9.5: renders item status and scope hierarchy", () => {
-    const statuses: ContractItemStatusView = {
-      contractId: "rc-dddddddd",
-      closure: "open",
-      closed_at_round: null,
-      items: [{
-        itemId: "rci-55555555",
-        description: "login works",
-        status: "insufficient",
-        status_at_round: 2,
-        history: [],
-        reasons: ["command \"verify\" produced no after-phase observation"],
-      }],
-      verifiedCount: 0,
-      contradictedCount: 0,
-      insufficientCount: 1,
-    };
-    const text = formatRoundContract({
-      id: "rc-dddddddd",
-      declared_at_round: 1,
-      work_item: "Login works end to end",
-      scope: ["src/auth"],
-      items: [{
-        id: "rci-55555555",
-        description: "login works",
-        criterion_refs: ["cr-11111111"],
-        verify_with: ["verify", "lint"],
-      }],
-      config_hash_by_command: {},
-    }, statuses);
-    assert.match(text, /Acceptance conditions:/);
-    assert.match(text, /— insufficient/);
-    assert.match(text, /Verify via: verify, lint/);
-    assert.match(text, /Criteria: cr-11111111/);
-    assert.match(text, /Unverified because: command/);
-    assert.match(text, /Declared scope \(Agent report; not enforced\):\n  - src\/auth/);
-  });
-});
-

@@ -21,14 +21,11 @@
  *  committed history window the prompt was compiled from, so the prompt and
  *  the boundary cannot disagree about them.
  */
-import { deriveActiveRoundContract } from "../round-contract.js";
-import { deriveContractRequirement } from "../contract-requirement.js";
 import { historyWindow, loadCommittedHistory } from "../history.js";
-import { boundedEmergedSubtasks, normalizeSelfEvaluation, parseSubGoalUpdates, validateContractShape, validateCoreSelfEvaluation, validateSubGoalUpdatesShape, } from "../self-eval.js";
+import { boundedEmergedSubtasks, normalizeSelfEvaluation, parseSubGoalUpdates, validateCoreSelfEvaluation, validateSubGoalUpdatesShape, } from "../self-eval.js";
 import { deriveEmergedItems, deriveSubGoals, validateSubGoalUpdates, } from "../subgoal-state.js";
-import { deriveConfiguredCapability, isConfiguredCommand } from "../policy.js";
 import { deriveLoopMemory, emptyLoopMemoryView, validateLoopMemoryPatch, } from "../loop-memory.js";
-import { canonicalContractItemText, deriveCriterionId, isRecord, uniqueNormalized, } from "../token-utils.js";
+import { deriveCriterionId, isRecord, uniqueNormalized, } from "../token-utils.js";
 import { latestObjective } from "../loop-compiler.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "../constraint-lifecycle.js";
 import { getPolicy } from "../policy.js";
@@ -122,15 +119,6 @@ export function knownSubGoalsFor(session, emerged, knownSubGoals) {
     }
     return known;
 }
-/** The ACTIVE Round Contract governing a session's next round — ONE
- *  derivation, shared by the session's public view and the boundary. */
-export function activeContractFrom(history, session) {
-    return deriveActiveRoundContract(historyWindow(history, session.currentRound));
-}
-/** Compatibility wrapper for callers without a request context: ONE read. */
-export function activeContractOf(store, session) {
-    return activeContractFrom(loadCommittedHistory(store, session.loopId), session);
-}
 /** Map a strict boundary error onto the same diagnostic vocabulary, without
  *  persisting it. Strict failures are returned only for that attempt. */
 function rejectedDiagnostic(path, code, detail) {
@@ -138,38 +126,17 @@ function rejectedDiagnostic(path, code, detail) {
 }
 const EVALUATION_REQUIRED = "A structured evaluation object is required. Resubmit the same submissionHandle " +
     "with outcome, output_summary, constraint_violations, and should_continue.";
-/** A contract refusal is either a malformed declaration or a coverage/stop
- *  rule. The detailed reason is always in `contract_errors`; this top-level
- *  sentence must not call a coverage refusal "malformed". */
-function contractRefusalDetail(errors) {
-    if (errors.some((error) => error.reason === "contract_on_stop")) {
-        return "A stopping or blocked round cannot leave a round_contract for the " +
-            "next round. Remove it and resubmit the same submissionHandle.";
-    }
-    if (errors.some((error) => error.reason === "contract_required")) {
-        return "This continuing round must leave an active Round Contract for the " +
-            "next round. Submit round_contract with a work_item and at least one " +
-            "item bound to a configured command, then resubmit the same " +
-            "submissionHandle.";
-    }
-    return "The Round Contract declaration or its item claims are malformed. " +
-        "Fix them and resubmit the same submissionHandle.";
-}
-/** THE submission boundary. Five checks, in this order, all of them before
- *  anything durable happens.
+/** THE submission boundary. Every check runs before anything durable happens.
  *
- *  Two are STRUCTURAL boundaries that REJECT rather than normalize:
- *  `subgoal_updates` (machine-processable state transitions) and the Round
- *  Contract declaration together with its item claims. Everything else about
- *  an evaluation is normalized leniently by `buildSelfEvaluation` instead of
- *  rejecting a round over a reporting detail — that split is deliberate and is
- *  the whole of the strict/lenient contract.
+ *  `subgoal_updates` is the STRUCTURAL boundary that REJECTS rather than
+ *  normalizes (machine-processable state transitions). `memory_patch` is
+ *  validated against the current branch and rejected whole on any defect. An
+ *  evaluation is otherwise normalized leniently by `buildSelfEvaluation`
+ *  instead of rejecting a round over a reporting detail.
  *
- *  The reference spaces (active item ids, known sub-goal ids) are facts about
- *  the loop, not properties of the payload, so each is `null` — fail open,
- *  shape checks still strict — when it cannot be observed. An unobserved
- *  session is different from a session with no active contract: the latter is
- *  an observed EMPTY space and an item claim in it is false. */
+ *  The reference spaces (known sub-goal ids) are facts about the loop, not
+ *  properties of the payload, so they are `null` — fail open, shape checks
+ *  still strict — when they cannot be observed. */
 export function validateSubmission(store, session, submission,
 /** v4.1.0: the request's ONE history snapshot. When absent, this boundary
  *  loads exactly once (library/test callers). */
@@ -304,22 +271,6 @@ history) {
             },
         };
     }
-    const contractErrors = contractShapeErrors(session, submission, facts?.criteria ?? null, referenceHistory);
-    if (contractErrors.length > 0) {
-        return {
-            ok: false,
-            stopDetail: contractRefusalDetail(contractErrors),
-            submissionError: {
-                code: "contract_invalid",
-                details: {
-                    missing: [],
-                    invalid: [],
-                    contract_errors: contractErrors,
-                    diagnostics: contractErrors.map((error) => rejectedDiagnostic(error.field, error.reason, error.detail)),
-                },
-            },
-        };
-    }
     const normalized = normalizeSelfEvaluation(submission, {
         knownCriterionRefs: facts?.criteria ?? null,
         maxDiscoveredConstraints: getPolicy().evolution.max_discovered_constraints_per_round,
@@ -365,81 +316,5 @@ function resolveSubmissionRetractions(facts, submission) {
             detail: `${noop.target}: ${noop.reason.replace(/_/g, " ")}`,
         })),
     };
-}
-function contractShapeErrors(session, submission, criteria, history) {
-    const active = session && history ? activeContractFrom(history, session) : null;
-    const shapeErrors = validateContractShape(submission, {
-        activeItemIds: session
-            ? new Set((active?.items ?? []).map((item) => item.id))
-            : null,
-        // v4.0.6: the `supersedes` modifier is a STRUCTURAL boundary like the
-        // contract itself. Target identity and "successor acceptance content
-        // actually changed" are checked only when the active contract was
-        // observable; structure stays strict either way.
-        observed: session !== undefined,
-        activeContractId: session ? active?.id ?? null : null,
-        activeItemIdentities: active
-            ? new Set(active.items.map((item) => canonicalContractItemText(item)))
-            : null,
-        knownCriterionIds: criteria
-            ? new Set(criteria.map((criterion) => criterion.id))
-            : null,
-        isConfiguredCommand,
-    });
-    if (!session)
-        return shapeErrors;
-    // v4.0.6: contract coverage BEFORE round advancement, always with
-    // closure="open" — this attempt's evidence cannot be assumed to close the
-    // active contract. `contract_required` uses the SAME derivation as the
-    // post-evidence gate.
-    const errors = [...shapeErrors];
-    const proposalPresent = submission.round_contract !== undefined;
-    const shouldContinue = submission.should_continue !== false;
-    const blocked = submission.outcome === "blocked";
-    const requirement = deriveContractRequirement({
-        shouldContinue,
-        blocked,
-        proposalPresent,
-        activeContract: active,
-        closure: "open",
-        contractCapability: deriveConfiguredCapability(getPolicy()).verificationConfigured,
-        successorRoundAvailable: session.maxRounds === undefined || session.currentRound < session.maxRounds,
-    });
-    if (requirement.required) {
-        errors.push({
-            field: "round_contract",
-            reason: "contract_required",
-            detail: requirement.reason === "no_active_contract"
-                ? "an after-capable verification command is configured and this round " +
-                    "continues, but no Round Contract is active for the next round and " +
-                    "none was proposed; submit round_contract (work_item + items with " +
-                    "verify_with)"
-                : "the active Round Contract closed and this round continues, but no " +
-                    "successor round_contract was proposed; submit the next slice's " +
-                    "contract",
-        });
-    }
-    if (proposalPresent && (!shouldContinue || blocked)) {
-        errors.push({
-            field: "round_contract",
-            reason: "contract_on_stop",
-            detail: !shouldContinue
-                ? "round_contract activates a NEXT-round contract; it cannot be submitted " +
-                    "with should_continue=false — a stopping round must not leave an " +
-                    "unused contract"
-                : "round_contract cannot be submitted with outcome=blocked — a blocked " +
-                    "round closes the contract and must not leave an unused successor",
-        });
-    }
-    if (proposalPresent && shouldContinue && !blocked &&
-        session.maxRounds !== undefined && session.currentRound >= session.maxRounds) {
-        errors.push({
-            field: "round_contract",
-            reason: "contract_on_stop",
-            detail: "This is the final configured round and has no successor consumer; " +
-                "remove round_contract and resubmit the same submissionHandle.",
-        });
-    }
-    return errors;
 }
 //# sourceMappingURL=submission-boundary.js.map

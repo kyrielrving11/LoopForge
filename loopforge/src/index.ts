@@ -51,7 +51,6 @@ export type {
   LoopMemoryEntry,
   LoopMemoryPatch,
   LoopMemoryView,
-  ContractSupersede,
   ExecutionClaim,
   ProgressCoverage,
   SubmissionDiagnostic,

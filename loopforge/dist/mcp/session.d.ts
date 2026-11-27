@@ -14,7 +14,6 @@
  */
 import type { GateActionDescriptor } from "../protocol.js";
 import type { LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
-import type { ActiveContractView } from "../round-contract.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
 import type { LoopStore } from "../loop-store.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
@@ -211,11 +210,6 @@ export declare class SessionManager implements SessionRegistry {
     getExplain(loopId: string, round?: number): Record<string, unknown>;
     /** Read-only end-of-loop audit (verification view). Never writes. */
     getAudit(loopId: string): Record<string, unknown> | null;
-    /** v3.5: The ACTIVE Round Contract governing the session's next round —
-     *  derived from the committed :feedback evals (the SAME adapter + walker
-     *  the verification gate uses; display-only, zero persistence). Null when
-     *  nothing is active (whole-task round). */
-    getActiveContract(sessionId: string, context?: HistoryContext): ActiveContractView | null;
     /** v2.12: Policy metrics that survive restarts — vault-derived round
      *  statistics (A4 port) folded with this process's live observations.
      *  Non-durable fields (evidence, vault errors) come from live only. */

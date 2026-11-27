@@ -49,19 +49,16 @@ function richPosture(round: number): EvidencePosture {
       { commandId: "verify", status: "passed", required: true },
       { commandId: "lint", status: "observed", required: false },
     ],
-    contract: {
-      id: "rc-11111111",
-      closure: "open",
-      items: [{
-        id: "rci-11111111",
+    acceptance: {
+      criteria: [{
+        id: "cr-11111111",
         status: "insufficient",
-        criterionRefs: ["cr-11111111"],
+        commands: ["verify"],
         reasons: ["command verify produced no after-phase observation"],
       }],
       verifiedCount: 0,
       insufficientCount: 1,
       contradictedCount: 0,
-      pendingCount: 0,
     },
     findings: [{
       id: "f-11111111",
@@ -104,7 +101,8 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     assert.match(prompt, /status: insufficient \(evidence coverage, not task success\)/);
     assert.match(prompt, /machine_backed_success: false/);
     assert.match(prompt, /workspace: observed changes 2; agent-reported files: 1 \(mismatch\)/);
-    assert.match(prompt, /contract `rc-11111111`: open/);
+    assert.match(prompt, /acceptance: verified 0, insufficient 1, contradicted 0/);
+    assert.match(prompt, /`cr-11111111`: insufficient \(commands: verify\)/);
     assert.match(prompt, /verify=passed \(required\)/);
     assert.match(prompt, /git \(git\)=observed/);
     assert.match(prompt, /evidence_integrity \(warn\)/);
@@ -183,16 +181,16 @@ describe("v4.0.3 — state file recovery surface", () => {
       constraint_metadata: [],
       criterion_statuses: [
         {
-          id: "cr-11111111", text: "all tests pass", status: "verified",
-          status_at_round: 5, status_source: "machine",
+          id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
+          machine: { status: "verified", round: 5 }, agent_claim: null,
         },
         {
-          id: "cr-22222222", text: "no regressions", status: "claimed",
-          status_at_round: 2, status_source: "agent",
+          id: "cr-22222222", text: "no regressions", verify_with: [],
+          machine: null, agent_claim: { outcome: "met", round: 2 },
         },
         {
-          id: "cr-33333333", text: "lint clean", status: "remaining",
-          status_at_round: 3, status_source: "agent",
+          id: "cr-33333333", text: "lint clean", verify_with: [],
+          machine: null, agent_claim: { outcome: "remaining", round: 3 },
         },
       ],
       warnings: ["compile warning one"],
@@ -246,13 +244,13 @@ describe("v4.0.3 — state file recovery surface", () => {
   it("keeps Agent reports and machine facts visibly separate", () => {
     const md = renderCanonicalStateMarkdown(stateFixture());
     assert.match(md, /\*\*Agent-reported criteria\*\*: 0\/1/);
-    assert.match(md, /\*\*Machine-verified criteria\*\*: 1\/3/,
+    assert.match(md, /\*\*Machine-verified bound criteria\*\*: 1\/1 \(3 criteria total\)/,
       "claimed criteria never count as machine-verified");
     assert.match(md, /\*\*Agent-reported files\*\*/);
     assert.match(md, /\*\*Observed changes \(last committed round\)\*\*: 2/);
     assert.match(md, /\*\*Files reconciliation\*\*: mismatch/);
-    assert.match(md, /machine verified R5/);
-    assert.match(md, /agent claim R2/);
-    assert.match(md, /agent reported remaining R3/);
+    assert.match(md, /machine: verified @R5/);
+    assert.match(md, /claim: met @R2/);
+    assert.match(md, /claim: remaining @R3/);
   });
 });

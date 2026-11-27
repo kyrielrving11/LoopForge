@@ -20,13 +20,8 @@ import type {
   CommandObservation,
   EvidencePosture,
   GitObservation,
-  RoundContractProposal,
 } from "../protocol.js";
-import {
-  deriveContractId,
-  deriveContractItemIds,
-  deriveCriterionId,
-} from "../token-utils.js";
+import { deriveCriterionId } from "../token-utils.js";
 import {
   MemoryLoopStore,
   committedFeedbackRound,
@@ -142,10 +137,6 @@ describe("v4.0.3 — replay surfaces", () => {
       retroactiveClaims: [{ round: 1, claim: "earlier work" }],
       gateIds: ["gate-1"],
       subgoalUpdates: [{ id: "sg-1", status: "done", note: "finished" }],
-      contractTransition: {
-                contract_id: "rc-12345678",
-        reason: "route changed",
-      },
       roundEvidence: [commandObservation("verify", "passed")],
       beforeCheckpoint: before,
       checkpoints: [mid],
@@ -300,52 +291,55 @@ describe("v4.0.3 — explain surfaces", () => {
 describe("v4.0.3 — audit surfaces", () => {
   const CRITERION = "tests pass";
   const CRITERION_ID = deriveCriterionId(CRITERION);
-  const CONTRACT: RoundContractProposal = {
-    work_item: "verified slice",
-    scope: [],
-    items: [{
-      description: "the command verifies it",
-      criterion_refs: [CRITERION_ID],
-      verify_with: ["verify"],
-    }],
-  };
-  const ITEM_ID = deriveContractItemIds(CONTRACT.items)[0]!;
-  const BINDING = {
-    rc_id: deriveContractId("audit-surface", CONTRACT),
-    item_ids: [ITEM_ID],
-    config_hash_by_command: { verify: "declared-hash" },
-  };
+  const BINDINGS = [{ criterion: CRITERION, verify_with: ["verify"] }];
 
   it("declares criteria from the objective and evidences only machine facts", () => {
     const loopId = "audit-surface";
     const verifiedEntry = committedFeedbackRound(2, {
       loopId,
       criteria: [CRITERION],
-      contractItemClaims: [{ item_id: ITEM_ID, outcome: "met" }],
+      criterionBindings: BINDINGS,
+      boundCommandHashes: { verify: "declared-hash" },
+      met: [CRITERION],
       roundEvidence: [commandObservation("verify", "passed")],
       evidencePosture: fixtureEvidencePosture(2, {
         status: "verified",
         machineBackedSuccess: true,
         verificationConfigured: true,
+        acceptance: {
+          criteria: [{
+            id: CRITERION_ID,
+            status: "verified",
+            commands: ["verify"],
+            reasons: [],
+          }],
+          verifiedCount: 1,
+          insufficientCount: 0,
+          contradictedCount: 0,
+        },
       }),
     });
     const entries = [
       committedFeedbackRound(1, {
         loopId,
         criteria: [CRITERION],
-        contract: CONTRACT,
-        contractBinding: BINDING,
+        criterionBindings: BINDINGS,
+        boundCommandHashes: { verify: "declared-hash" },
         evidencePosture: fixtureEvidencePosture(1),
       }),
       verifiedEntry,
     ];
     const audit = buildAudit(loopId, historyOf(entries));
     assert.equal(audit.criteria.declared, 1, "declared comes from the objective");
-    assert.equal(audit.criteria.evidenced, 1);
-    assert.equal(audit.criteria.missing, 0);
+    assert.equal(audit.criteria.bound, 1);
+    assert.equal(audit.criteria.verified, 1);
+    assert.equal(audit.criteria.claim_only, 0);
+    assert.equal(audit.acceptance.verified, 1);
     assert.equal(audit.evidenceVerdict, "verified");
     assert.equal(audit.verdict, "passed");
-    assert.deepEqual(audit.rounds[1].claims, []);
+    assert.deepEqual(audit.rounds[1].claims, [
+      { text: CRITERION_ID, status: "verified" },
+    ]);
   });
 
   it("reports an unbacked success as incomplete, never passed", () => {
@@ -366,7 +360,9 @@ describe("v4.0.3 — audit surfaces", () => {
     assert.equal(audit.evidenceVerdict, "insufficient");
     assert.equal(audit.verdict, "incomplete");
     assert.equal(audit.criteria.declared, 1);
-    assert.equal(audit.criteria.evidenced, 0);
+    assert.equal(audit.criteria.bound, 0);
+    assert.equal(audit.criteria.verified, 0);
+    assert.equal(audit.criteria.claim_only, 1);
   });
 
   it("filters another loop's rounds and gates out of the audit", () => {

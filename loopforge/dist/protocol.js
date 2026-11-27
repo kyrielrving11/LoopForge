@@ -64,7 +64,6 @@ export function makeSelfEvaluation(overrides = {}) {
         blocker: undefined,
         retroactiveClaims: [],
         no_change_reason: undefined,
-        round_contract: undefined,
         memory_patch: undefined,
         context_request: undefined,
         ...overrides,
@@ -87,6 +86,12 @@ export function operatorAcceptanceFromObjective(objective) {
         task: objective.objective,
         success_criteria: [...objective.success_criteria],
         hard_constraints: [...objective.hard_constraints],
+        ...(objective.criterion_bindings
+            ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
+            : {}),
+        ...(objective.bound_command_hashes
+            ? { bound_command_hashes: { ...objective.bound_command_hashes } }
+            : {}),
     };
 }
 export function makeSubGoal(overrides = {}) {
@@ -229,7 +234,6 @@ export function makeEnforcementResult(overrides = {}) {
         reason: "",
         fix_instructions: "",
         check: "",
-        stopReason: undefined,
         ...overrides,
     };
 }

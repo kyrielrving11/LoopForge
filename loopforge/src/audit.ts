@@ -22,14 +22,8 @@ import {
   isCriterionId,
   isRecord,
 } from "./token-utils.js";
-import {
-  committedRoundFacts,
-  deriveRoundContractView,
-} from "./round-contract.js";
-import { deriveCriterionFacts } from "./round-facts.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import type {
-  ContractItemStatus,
   EvidencePosture,
   EvidencePostureStatus,
   FilesReconciliation,
@@ -48,20 +42,15 @@ export interface AuditRound {
   blocker: string | null;
   /** v4.0.6: the Agent's committed working-objective refinement, if any. */
   objectiveRefinement: string | null;
-  /** v4.0.6: the committed redirect derived from the proposal's `supersedes`. */
-  contractRedirect: { contract_id: string; reason?: string } | null;
   machineBackedSuccess: boolean;
   evidencePosture: EvidencePosture | null;
-  claims: Array<{ text: string; status: "verified" | "unverified" }>;
+  claims: Array<{
+    text: string;
+    status: "verified" | "unverified" | "claim_only";
+  }>;
   checks: Array<{ check: string; severity: string; verdict: "failed" | "warn" | "info" }>;
-  /** v3.8: the contract this round EXECUTED under and each item's status as of
-   *  this round — the same derivation `explain` renders. */
-  contract: {
-    id: string;
-    declared_at_round: number;
-    closure: string;
-    items: Array<{ itemId: string; status: ContractItemStatus }>;
-  } | null;
+  /** v4.1.1: the Operator-binding acceptance committed with this round. */
+  acceptance: EvidencePosture["acceptance"];
   /** v4.0.3: committed recovery material that history can still discover. */
   checkpoints: Array<{
     checkpoint_id: string;
@@ -101,30 +90,20 @@ export interface AuditGate {
   round: number;
 }
 
-/** v3.8: One contract's outcome over the loop, keyed by its content-addressed
- *  id. Re-declaring the same contract later extends the same entry — the
- *  identity says it IS the same contract. */
-export interface AuditContract {
-  contract_id: string;
-  declared_at_round: number;
-  first_active_round: number;
-  last_active_round: number;
-  closure: "open" | "verified" | "blocked" | "superseded";
-  closed_at_round: number | null;
-  /** Item statuses as of the last round the contract was execution-relevant. */
-  items: Array<{ itemId: string; description: string; status: ContractItemStatus }>;
-}
-
-export interface AuditContractSummary {
-  contracts: AuditContract[];
-  /** Contracts whose final closure is still `open`. */
-  open: number;
-  /** v3.9.9: contracts the Agent explicitly abandoned via a transition. */
-  superseded: number;
-  verifiedItems: number;
-  insufficientItems: number;
-  contradictedItems: number;
-  pendingItems: number;
+/** v4.1.1: the Operator-binding acceptance summary over the whole loop. Only
+ *  BOUND criteria count as completion evidence; an unbound criterion is a
+ *  claim-only row. */
+export interface AuditAcceptanceSummary {
+  criteria: Array<{
+    id: string;
+    status: "verified" | "insufficient" | "contradicted";
+    commands: string[];
+    round: number;
+  }>;
+  bound: number;
+  verified: number;
+  insufficient: number;
+  contradicted: number;
 }
 
 export interface AuditResult {
@@ -154,12 +133,18 @@ export interface AuditResult {
   }>;
   gates: AuditGate[];
   unresolvedUserGates: string[];
-  /** v3.8: the verification skeleton — the primary completion basis. */
-  contracts: AuditContractSummary;
+  /** v4.1.1: the Operator-binding acceptance — the primary completion basis
+   *  for bound criteria. */
+  acceptance: AuditAcceptanceSummary;
   /** Advisory second axis: criterion claims, not the completion signal.
-   *  `declared` comes from the immutable operator objective; `evidenced` is the
-   *  machine-verified set. Both are distinct-id counts. */
-  criteria: { declared: number; evidenced: number; missing: number };
+   *  `verified` counts bound criteria with a verified machine fact;
+   *  `claim_only` counts unbound criteria (they can never be machine-evidenced). */
+  criteria: {
+    declared: number;
+    bound: number;
+    verified: number;
+    claim_only: number;
+  };
   sequenceComplete: boolean;
   /** False when no LoopStore was provided (sequence/provenance degraded). */
   provenanceAvailable: boolean;
@@ -215,49 +200,44 @@ export function buildAudit(
   const ordered = auditOrder(loopEntries);
   const views = history.rounds;
   const rollbacks = history.directives;
-  const commands = getPolicy().evidence.commands ?? [];
-  // The executed contract per round, through the ONE derivation explain and
-  // the live coordinator also call.
-  const contractByRound = new Map<number, ReturnType<typeof deriveRoundContractView>>();
+  // v4.1.1: the Operator bindings are immutable for the loop; the latest
+  // committed acceptance carries them. Only BOUND criteria can be machine
+  // facts.
+  const operatorAcceptance =
+    views.find((view) => view.operatorAcceptance !== null)?.operatorAcceptance ??
+    null;
+  const boundIds = new Set(
+    (operatorAcceptance?.criterion_bindings ?? []).map((binding) =>
+      deriveCriterionId(binding.criterion)),
+  );
+  // Carry each criterion's latest machine fact forward round by round, so a
+  // claim is judged against the facts available at ITS round.
+  const carriedFacts = new Map<string, { status: string; round: number }>();
+  const factsByRound = new Map<number, Map<string, { status: string; round: number }>>();
   for (const view of views) {
-    contractByRound.set(view.round, deriveRoundContractView({
-      rounds: views,
-      round: view.round,
-      current: committedRoundFacts(view),
-      commands,
-    }));
+    const acceptance = view.evidencePosture?.acceptance;
+    if (acceptance) {
+      for (const criterion of acceptance.criteria) {
+        carriedFacts.set(criterion.id, {
+          status: criterion.status,
+          round: view.evidencePosture!.round,
+        });
+      }
+    }
+    factsByRound.set(view.round, new Map(carriedFacts));
   }
-
-  // v4.0.3: machine criterion facts are the ONLY upgrade path for a claim.
-  const factsUpTo = (round: number) => deriveCriterionFacts({
-    rounds: views.filter((view) => view.round <= round),
-    commands,
-  });
-  const machineVerifiedIdsUpTo = (round: number): Set<string> =>
-    new Set(factsUpTo(round)
-      .filter((fact) => fact.status === "verified")
-      .map((fact) => fact.criterion_id));
 
   const rounds: AuditRound[] = [];
   for (const view of views) {
     const round = view.round;
-    const verifiedIds = machineVerifiedIdsUpTo(round);
+    const factsUpToNow = factsByRound.get(round) ?? new Map();
     const receipt = deriveCommittedSubmissionView(view, views, rollbacks);
-    const executed = contractByRound.get(round);
     rounds.push({
       round,
       agentSuccessClaim: view.agentSuccessClaim,
       agentOutcome: view.agentOutcome ?? "unknown",
       blocker: view.evaluation?.blocker ?? null,
       objectiveRefinement: view.objectiveRefinement ?? null,
-      contractRedirect: view.contractRedirect
-        ? {
-            contract_id: view.contractRedirect.contract_id,
-            ...(view.contractRedirect.reason !== undefined
-              ? { reason: view.contractRedirect.reason }
-              : {}),
-          }
-        : null,
       machineBackedSuccess: view.evidencePosture?.machineBackedSuccess ?? false,
       evidencePosture: view.evidencePosture,
       claims: (view.executionReport?.claims ?? [])
@@ -266,9 +246,12 @@ export function buildAudit(
           const id = isCriterionId(claim.id)
             ? claim.id
             : deriveCriterionId(claim.id);
+          if (!boundIds.has(id)) {
+            return { text: claim.id, status: "claim_only" as const };
+          }
           return {
             text: claim.id,
-            status: verifiedIds.has(id)
+            status: factsUpToNow.get(id)?.status === "verified"
               ? "verified" as const
               : "unverified" as const,
           };
@@ -278,17 +261,7 @@ export function buildAudit(
         severity: flag.severity,
         verdict: flag.severity === "error" ? "failed" as const : flag.severity as "warn" | "info",
       })),
-      contract: executed?.contract && executed.statuses.contractId
-        ? {
-            id: executed.statuses.contractId,
-            declared_at_round: executed.contract.declared_at_round,
-            closure: executed.statuses.closure,
-            items: executed.statuses.items.map((item) => ({
-              itemId: item.itemId,
-              status: item.status,
-            })),
-          }
-        : null,
+      acceptance: view.evidencePosture?.acceptance ?? null,
       checkpoints: [
         ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
         ...view.checkpoints,
@@ -330,40 +303,25 @@ export function buildAudit(
     });
   }
 
-  // ── Contract item axis — the verification skeleton ─────────────────────
-  const contractsById = new Map<string, AuditContract>();
-  for (const view of views) {
-    const executed = contractByRound.get(view.round);
-    if (!executed?.contract || !executed.statuses.contractId) continue;
-    const id = executed.statuses.contractId;
-    const existing = contractsById.get(id);
-    contractsById.set(id, {
-      contract_id: id,
-      declared_at_round: existing?.declared_at_round ?? executed.contract.declared_at_round,
-      first_active_round: existing?.first_active_round ?? view.round,
-      last_active_round: view.round,
-      closure: executed.statuses.closure,
-      closed_at_round: executed.statuses.closed_at_round,
-      items: executed.statuses.items.map((item) => ({
-        itemId: item.itemId,
-        description: item.description,
-        status: item.status,
-      })),
-    });
-  }
-  const contracts = [...contractsById.values()]
-    .sort((a, b) =>
-      a.first_active_round - b.first_active_round ||
-      a.contract_id.localeCompare(b.contract_id));
-  const flatItems = contracts.flatMap((contract) => contract.items);
-  const contractsSummary: AuditContractSummary = {
-    contracts,
-    open: contracts.filter((contract) => contract.closure === "open").length,
-    superseded: contracts.filter((contract) => contract.closure === "superseded").length,
-    verifiedItems: flatItems.filter((item) => item.status === "verified").length,
-    insufficientItems: flatItems.filter((item) => item.status === "insufficient").length,
-    contradictedItems: flatItems.filter((item) => item.status === "contradicted").length,
-    pendingItems: flatItems.filter((item) => item.status === "pending").length,
+  // ── Operator acceptance axis — the verification skeleton for bound
+  //    criteria ──────────────────────────────────────────────────────────
+  const latestAcceptance = [...views].reverse()
+    .find((view) => view.evidencePosture?.acceptance)?.evidencePosture
+    ?.acceptance ?? null;
+  const acceptanceSummary: AuditAcceptanceSummary = {
+    criteria: (latestAcceptance?.criteria ?? []).map((criterion) => {
+      const fact = carriedFacts.get(criterion.id);
+      return {
+        id: criterion.id,
+        status: criterion.status,
+        commands: [...criterion.commands],
+        round: fact?.round ?? 0,
+      };
+    }),
+    bound: latestAcceptance?.criteria.length ?? 0,
+    verified: latestAcceptance?.verifiedCount ?? 0,
+    insufficient: latestAcceptance?.insufficientCount ?? 0,
+    contradicted: latestAcceptance?.contradictedCount ?? 0,
   };
 
   // ── Gates: latest decision wins; opened-without-decision stays open ────
@@ -421,41 +379,33 @@ export function buildAudit(
     }
   }
 
-  // ── Criteria accounting: objective declares, machine facts evidence ────
-  const acceptance = views.find((view) => view.operatorAcceptance !== null)
-    ?.operatorAcceptance ?? null;
+  // ── Criteria accounting: the objective declares; only BOUND criteria can
+  //    be machine-evidenced. Everything else is claim-only. ────────────────
   const declaredIds = new Set(
-    (acceptance?.success_criteria ?? []).map(deriveCriterionId),
+    (operatorAcceptance?.success_criteria ?? []).map(deriveCriterionId),
   );
-  const allVerified = new Set(
-    deriveCriterionFacts({ rounds: views, commands })
-      .filter((fact) => fact.status === "verified")
-      .map((fact) => fact.criterion_id),
-  );
-  const evidencedIds = [...declaredIds].filter((id) => allVerified.has(id));
+  const verifiedBound = [...boundIds].filter((id) =>
+    carriedFacts.get(id)?.status === "verified");
 
   // v4.0.3: the terminal posture is a fact; the verdict is the verification
   // view over structure + posture, never a copy of the Agent's claim.
   const lastView = views.length > 0 ? views[views.length - 1] : undefined;
-  const terminalClosure = lastView
-    ? contractByRound.get(lastView.round)?.statuses.closure
-    : undefined;
   const terminalPosture = lastView?.evidencePosture?.status ?? null;
+  const terminalAcceptance = lastView?.evidencePosture?.acceptance ?? null;
   let verdict: AuditResult["verdict"] = "passed";
   if (rounds.some((round) => round.checks.some((check) => check.verdict === "failed")) ||
-      contractsSummary.contradictedItems > 0 ||
+      acceptanceSummary.contradicted > 0 ||
       terminalPosture === "contradicted") {
     verdict = "contradicted";
   } else if (
     !history.governance.valid ||
     history.governance.terminal !== null ||
     unresolvedUserGates.length > 0 ||
-    contractsSummary.open > 0 ||
-    terminalClosure === "superseded" ||
-    terminalClosure === "blocked" ||
+    (terminalAcceptance !== null &&
+      (terminalAcceptance.insufficientCount > 0 ||
+        terminalAcceptance.contradictedCount > 0)) ||
     terminalPosture === "insufficient" ||
-    terminalPosture === "unknown" ||
-    (declaredIds.size > 0 && evidencedIds.length === 0)
+    terminalPosture === "unknown"
   ) {
     verdict = "incomplete";
   }
@@ -483,11 +433,12 @@ export function buildAudit(
     })),
     gates,
     unresolvedUserGates,
-    contracts: contractsSummary,
+    acceptance: acceptanceSummary,
     criteria: {
       declared: declaredIds.size,
-      evidenced: evidencedIds.length,
-      missing: Math.max(0, declaredIds.size - evidencedIds.length),
+      bound: boundIds.size,
+      verified: verifiedBound.length,
+      claim_only: Math.max(0, declaredIds.size - boundIds.size),
     },
     sequenceComplete,
     provenanceAvailable,

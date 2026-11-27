@@ -13,8 +13,6 @@ import { gitRoundFacts } from "./git-facts.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import { renderResultFacts } from "./result-facts.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
-import { committedRoundFacts, deriveActiveRoundContract, deriveRoundContractView, } from "./round-contract.js";
-import { getPolicy } from "./policy.js";
 import { deriveOpenQuestionId } from "./open-question.js";
 /** v4.0.2: display caps for report facts. Committed originals stay in the
  *  transaction; explain is a bounded read-only view. */
@@ -49,20 +47,10 @@ function observationView(observation) {
 export function buildExplain(loopId, history, round) {
     const all = history.rounds;
     const rollbacks = history.directives;
-    const commands = getPolicy().evidence.commands ?? [];
-    const active = deriveActiveRoundContract(all, commands);
     const selected = round === undefined
         ? all
         : all.filter((view) => view.round === round);
     const rounds = selected.map((view) => {
-        // v3.8: the contract this round EXECUTED under and its status AS OF this
-        // round — the same derivation the coordinator runs live.
-        const { contract, statuses } = deriveRoundContractView({
-            rounds: all,
-            round: view.round,
-            current: committedRoundFacts(view),
-            commands,
-        });
         const git = gitRoundFacts(view.observationDelta);
         const coverage = view.afterEvidence.find((item) => item.kind === "git");
         const submission = deriveCommittedSubmissionView(view, all, rollbacks);
@@ -73,7 +61,6 @@ export function buildExplain(loopId, history, round) {
         const retracted = clipList(view.retractedConstraints, 500);
         const questions = clipList(view.openQuestions, 300);
         const blocker = clip(view.evaluation?.blocker, 500);
-        const redirectReason = clip(view.contractRedirect?.reason, 500);
         const objectiveRefinement = clip(view.objectiveRefinement, 1000);
         const constraintViolations = clipList(view.constraintViolations, 500);
         const discoveredConstraints = clipList(view.discoveredConstraints, 500);
@@ -222,32 +209,12 @@ export function buildExplain(loopId, history, round) {
                 detail: flag.detail,
                 ...(flag.ref ? { ref: flag.ref } : {}),
             })),
-            contract: statuses.contractId
-                ? {
-                    id: statuses.contractId,
-                    declared_at_round: contract?.declared_at_round ?? 0,
-                    closure: statuses.closure,
-                    items: statuses.items.map((item) => ({
-                        itemId: item.itemId,
-                        status: item.status,
-                        reasons: item.reasons,
-                    })),
-                }
-                : null,
-            contractRedirect: view.contractRedirect
-                ? {
-                    contract_id: view.contractRedirect.contract_id,
-                    ...(view.contractRedirect.reason !== undefined
-                        ? { reason: redirectReason.text }
-                        : {}),
-                }
-                : null,
+            acceptance: view.evidencePosture?.acceptance ?? null,
             truncated: {
                 wrong_assumptions: wrongAssumptions.truncated,
                 retracted_constraints: retracted.truncated,
                 open_questions: questions.truncated,
                 blocker: blocker.truncated,
-                redirect_reason: redirectReason.truncated,
             },
         };
     });
@@ -260,9 +227,6 @@ export function buildExplain(loopId, history, round) {
             events: history.governanceEvents,
             unavailable: history.governanceUnavailable,
         },
-        activeContract: active
-            ? { id: active.id, work_item: active.work_item, itemCount: active.items.length }
-            : null,
         rollbacks: rollbacks.map((view) => ({
             round: view.round,
             transactionId: view.transactionId ?? view.roundId,
@@ -286,16 +250,10 @@ export function buildExplain(loopId, history, round) {
  *  v4.0.4: every round renders the three fact blocks (Agent report,
  *  LoopForge decision, Machine evidence) through `renderResultFacts`, then the
  *  detailed audit rows. Agent claims are labelled `(Agent report)`, the
- *  machine evidence is rendered ONLY by the shared posture formatter, and the
- *  commit-time contract snapshot is labelled separately from the derived
- *  current status. No "changed"/"conflict" boolean is derived here. */
+ *  machine evidence is rendered ONLY by the shared posture formatter. No
+ *  "changed"/"conflict" boolean is derived here. */
 export function renderExplain(result) {
     const lines = [`Loop ${result.loopId}`];
-    if (result.activeContract) {
-        lines.push(`Active contract: ${result.activeContract.id}` +
-            (result.activeContract.work_item ? ` — ${result.activeContract.work_item}` : "") +
-            ` (${result.activeContract.itemCount} item(s))`);
-    }
     // v4.0.4: a legacy round is reported, never silently omitted and never
     // decoded into a fake row.
     if (result.legacyRounds > 0) {
@@ -358,10 +316,7 @@ export function renderExplain(result) {
                 lines.push(`    subtask boundary (Agent report): ${round.report.subtask_boundary_label}`);
             }
             for (const claim of round.report.claims) {
-                const kind = claim.id.startsWith("rci-")
-                    ? "contract item claim"
-                    : "criterion claim";
-                lines.push(`    ${kind} (Agent report): ${claim.id} → ${claim.outcome}`);
+                lines.push(`    criterion claim (Agent report): ${claim.id} → ${claim.outcome}`);
             }
             if (round.report.objective_refinement) {
                 lines.push(`    objective refinement (Agent report): ${round.report.objective_refinement}`);
@@ -433,27 +388,18 @@ export function renderExplain(result) {
         for (const flag of round.flags) {
             lines.push(`  flag: ${flag.severity} ${flag.check} — ${flag.detail.slice(0, 160)}`);
         }
-        // v4.0.4: the two contract sources are labelled and shown side by side.
-        // The commit-time snapshot is the posture's persisted contract block
-        // (already rendered above by the shared posture formatter); the derived
-        // status is this read-time projection. No comparison boolean is emitted.
-        const snapshotContract = round.evidencePosture?.contract ?? null;
-        if (snapshotContract) {
-            lines.push(`  Contract at commit (snapshot): ${snapshotContract.id} → ` +
-                `${snapshotContract.closure}`);
-        }
-        if (round.contract) {
-            lines.push(`  Contract status now (derived): ${round.contract.id} → ` +
-                `${round.contract.closure}`);
-            for (const item of round.contract.items) {
-                lines.push(`    ${item.itemId}: ${item.status}${item.reasons.length > 0 ? ` — ${item.reasons[0]}` : ""}`);
+        // v4.1.1: the Operator-binding acceptance committed with the round.
+        if (round.acceptance) {
+            lines.push(`  Acceptance at commit: verified ${round.acceptance.verifiedCount}, ` +
+                `insufficient ${round.acceptance.insufficientCount}, ` +
+                `contradicted ${round.acceptance.contradictedCount}`);
+            for (const criterion of round.acceptance.criteria) {
+                lines.push(`    [\`${criterion.id}\`]: ${criterion.status} ` +
+                    `(${criterion.commands.join(", ")})` +
+                    (criterion.reasons.length > 0
+                        ? ` — ${criterion.reasons[0].slice(0, 160)}`
+                        : ""));
             }
-        }
-        if (round.contractRedirect) {
-            lines.push(`  contract redirect: ${round.contractRedirect.contract_id}` +
-                (round.contractRedirect.reason
-                    ? ` — ${round.contractRedirect.reason.slice(0, 160)} (report only)`
-                    : " (report only)"));
         }
     }
     for (const rollback of result.rollbacks) {

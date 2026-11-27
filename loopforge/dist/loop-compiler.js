@@ -12,7 +12,7 @@ import { buildCommittedHistory, historyWindow, operatorAcceptanceKey, } from "./
 import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js";
 import { deriveProgressWindow, } from "./progress.js";
 import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./criterion-status.js";
-import { NO_IN_FLIGHT_ROUND, deriveRoundFacts } from "./round-facts.js";
+import { criterionMachineFacts } from "./acceptance.js";
 import { recoveryBriefLines } from "./enforcement-gate.js";
 import { deriveSubGoals, duplicateEmergedDeclarations } from "./subgoal-state.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "./constraint-lifecycle.js";
@@ -106,6 +106,18 @@ function evolveObjective(request, context, operatorAcceptance, decodedHistory) {
             objective: committed?.objective || operatorAcceptance.task,
             success_criteria: [...operatorAcceptance.success_criteria],
             hard_constraints: [...operatorAcceptance.hard_constraints],
+            ...(operatorAcceptance.criterion_bindings
+                ? {
+                    criterion_bindings: structuredClone(operatorAcceptance.criterion_bindings),
+                }
+                : {}),
+            ...(operatorAcceptance.bound_command_hashes
+                ? {
+                    bound_command_hashes: {
+                        ...operatorAcceptance.bound_command_hashes,
+                    },
+                }
+                : {}),
             created_at_round: 1,
             loop_id: request.loop_id,
         })
@@ -259,21 +271,18 @@ function deriveMachineStatus(rounds, currentRound) {
  *  boundary and guidance can read the same rows without importing this module
  *  (which would close the `loop-compiler → submission-guidance` cycle). */
 export function deriveCriterionStatuses(loopId, context, objective, currentRound, lastRoundResult,
-/** v3.8.1: the criterion machine facts from the shared bundle. A criterion
- *  is `verified` / `contradicted` / `insufficient` only through an item that
- *  references it — a claim alone can never reach `verified` — and the fact
- *  is derived over the WHOLE committed history, so it survives its contract
- *  closing (see `deriveCriterionFacts`). */
-criterionFacts = [],
+/** v4.1.1: the latest committed machine acceptance fact per criterion. */
+machineFacts,
 /** v4.1.0: an already-decoded history, so the compile's one decode is
  *  shared with this derivation. */
-decodedHistory) {
+decodedHistory, bindings) {
     const history = decodedHistory ?? buildCommittedHistory(contextEntries(context));
     return deriveCriterionStatusesFromViews({
         rounds: historyWindow(history, currentRound),
         currentRound,
         objective,
-        criterionFacts,
+        machineFacts,
+        bindings,
     });
 }
 /** v3.8: Rank item statuses so the strongest machine fact wins when several
@@ -375,7 +384,7 @@ hasPendingRecovery) {
         recoveryBoundary,
     };
 }
-/** The prompt's evaluation block. All content (examples, contract/sub-goal
+/** The prompt's evaluation block. All content (examples, sub-goal
  *  guidance, flag-specific hints) comes from the one FIELD_GUIDES table in
  *  submission-guidance.ts; this function owns no second copy. */
 export function buildSelfEvalBlock(ctx) {
@@ -524,24 +533,9 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         currentRound: request.round,
         rounds: windowRounds,
     });
-    // v3.4/v3.8/v3.8.1: the ACTIVE Round Contract and its per-item statuses for
-    // this compile — ONE `deriveRoundFacts` call, the same bundle the projection
-    // consumes. Derived from committed rounds, so rejection retries, resume,
-    // unpause and recovery compiles keep showing the same contract, and a
-    // verified or blocked contract stops being shown. A verified item stays
-    // proven after its contract closes because the bundle reads the whole
-    // history, not the active contract. The compile path has no in-flight
-    // observations of its own.
-    const roundFacts = deriveRoundFacts({
-        rounds: windowRounds,
-        currentRound: request.round,
-        inFlight: NO_IN_FLIGHT_ROUND,
-        commands: getPolicy().evidence.commands ?? [],
-    });
-    const { activeContract } = roundFacts;
     // v3.9.4: the criterion reference space is the ACTIVE criterion set, not
     // every text the objective ever carried. A retracted criterion must not be
-    // claimable or contract-referenceable while the prompt does not render it.
+    // claimable while the prompt does not render it.
     const activeConstraintKeys = new Set(constraintLifecycle.active.map((text) => normalizeText(text)));
     const activeCriteria = uniqueNormalized(objective.success_criteria)
         .filter((text) => activeConstraintKeys.has(normalizeText(text)));
@@ -549,8 +543,9 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         ...objective,
         success_criteria: activeCriteria,
     };
-    // v3.2: Goal → criteria → evidence vertical view (derived, zero persistence).
-    const criterionStatuses = deriveCriterionStatuses(request.loop_id, context, criterionObjective, request.round, previous.result, roundFacts.criterionFacts, history);
+    // v3.2/v4.1.1: Goal → criteria → evidence vertical view (derived, zero
+    // persistence). The machine axis is the latest committed acceptance fact.
+    const criterionStatuses = deriveCriterionStatuses(request.loop_id, context, criterionObjective, request.round, previous.result, criterionMachineFacts(windowRounds), history, objective?.criterion_bindings);
     // v3.8.1: the ONE recurring-fact derivation, over the shared window. The
     // prompt renders its recent tail; the state file renders the recurring set.
     const recurringFlags = deriveRecurringFlags(windowRounds);
@@ -628,10 +623,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     const recoveryBrief = committedRecoveryBrief(request.loop_id, request.round, context, request.restore_verified === true, pendingDirective);
     const state = createCanonicalLoopState(request, response, statePath, {
         machineStatus,
-        // v3.4/v3.8.1: the contract-fact bundle — the Current Task's source of
-        // truth, its verification view and the machine-verified sub-goal facts as
-        // ONE derivation. The static capability rides on the state itself.
-        roundFacts,
         // 3.9.3: the same previous-round bundle the level decision used. This is
         // what keeps corrections/blockers/remaining/progress identical on live,
         // resume, and unpause compiles.
@@ -649,7 +640,7 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         },
     });
     const configuredCapability = deriveConfiguredCapability(policy);
-    const contractCommands = configuredCapability.commands
+    const commandNames = configuredCapability.commands
         .filter((command) => command.enabled)
         .map((command) => command.commandId);
     const markdown = renderCanonicalStateMarkdown(state, {
@@ -689,10 +680,7 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         selfEvaluationBlock: buildSelfEvalBlock({
             round: request.round,
             maxRounds: request.max_rounds ?? policy.engine.max_rounds,
-            activeContract,
-            itemStatuses: roundFacts.itemStatuses,
-            commands: contractCommands,
-            contractVerificationAvailable: configuredCapability.verificationConfigured,
+            commands: commandNames,
             subGoals,
             gateEnabled: policy.gate.enabled === true,
             criteria: criterionStatuses,
@@ -716,6 +704,12 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         task: request.task,
         success_criteria: [...objective.success_criteria],
         hard_constraints: [...objective.hard_constraints],
+        ...(objective.criterion_bindings
+            ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
+            : {}),
+        ...(objective.bound_command_hashes
+            ? { bound_command_hashes: { ...objective.bound_command_hashes } }
+            : {}),
     };
     response.compiled = {
         task: objective.objective,

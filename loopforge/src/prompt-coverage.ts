@@ -19,8 +19,6 @@ export type CoverageKind = PromptCoverage["active"][number]["kind"];
 /** Deterministic kind order for the `active` array. */
 const KIND_RANK: Readonly<Record<CoverageKind, number>> = {
   recovery: 0,
-  contract: 1,
-  contract_item: 2,
   criterion: 3,
   constraint: 4,
   subgoal: 5,

@@ -132,7 +132,7 @@ describe("cross-process governance recovery", () => {
     });
     seedRunningSession(root, loopId, owner, snapshot);
     writeEventFromChild(root, loopId, owner,
-      `const built = buildEnforcementRejectedEvent({ loopId, branchId, round: 1, attempt: 1, transactionId: ${JSON.stringify(snapshot.transactionId)}, checkId: 'contract_required', reason: 'contract required', notice: 'fix it', findingIds: [] })`);
+      `const built = buildEnforcementRejectedEvent({ loopId, branchId, round: 1, attempt: 1, transactionId: ${JSON.stringify(snapshot.transactionId)}, checkId: 'required_command_failed', reason: 'required command failed', notice: 'fix it', findingIds: [] })`);
 
     const manager = new SessionManager(new FileLoopStore(root));
     const resumed = await manager.resume(loopId);

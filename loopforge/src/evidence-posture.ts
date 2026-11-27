@@ -2,8 +2,8 @@
  *
  *  `deriveEvidencePosture` is a PURE function over the facts of a single round
  *  transaction: the submitted evaluation, the after observations, their
- *  derived deltas, the verification flags, the contract binding and the
- *  machine-backed-success fact the verification gate already computed.
+ *  derived deltas, the verification flags, the Operator acceptance evaluation
+ *  and the machine-backed-success fact the verification gate already computed.
  *
  *  It reads no policy, no filesystem, no Vault and no live workspace. The
  *  coordinator calls it exactly once per round (before the transaction is
@@ -18,8 +18,8 @@
  *    3. unknown       (indeterminate observation, unobservable workspace with
  *                      verification in play, configured verification with no
  *                      after command observation)
- *    4. not_applicable (no success claim and no active contract)
- *    5. verified      (no contract or contract verified; no claim or the
+ *    4. not_applicable (no success claim and no bound criterion)
+ *    5. verified      (no binding or all bindings verified; no claim or the
  *                      machine backed the claim)
  *    6. insufficient  (everything else)
  *
@@ -39,8 +39,7 @@ import type {
 import type { ObservationDelta } from "./evidence-provider.js";
 import { gitDeltaState } from "./evidence-provider.js";
 import { gitRoundFacts } from "./git-facts.js";
-import type { ActiveContractView } from "./round-contract.js";
-import type { ContractItemStatusView } from "./contract-items.js";
+import type { AcceptanceEvaluation } from "./acceptance.js";
 import { effectiveSuccess } from "./round-outcome.js";
 import { deriveFindingId } from "./token-utils.js";
 
@@ -50,7 +49,6 @@ import { deriveFindingId } from "./token-utils.js";
 export const EVIDENCE_POSTURE_CAPS = {
   providers: 16,
   commands: 16,
-  contractItems: 24,
   findings: 12,
 } as const;
 
@@ -106,13 +104,12 @@ export function rollbackEvidencePosture(round: number): EvidencePosture {
     files: null,
     providers: [],
     commands: [],
-    contract: null,
+    acceptance: null,
     findings: [],
     interRoundDrift: { status: "not_applicable", reason: "rollback" },
     omitted: {
       providers: 0,
       commands: 0,
-      contractItems: 0,
       findings: 0,
     },
   };
@@ -129,8 +126,9 @@ export interface EvidencePostureInput {
   /** ONLY `VerificationResult.machineBackedSuccess`. This function never
    *  re-derives it from observations, flags or claims. */
   machineBackedSuccess: boolean;
-  activeContract: ActiveContractView | null;
-  contractStatuses: ContractItemStatusView;
+  /** v4.1.1: the Operator-binding evaluation derived ONCE for this round by
+   *  the coordinator. Null when the Operator declared no bindings. */
+  acceptance: AcceptanceEvaluation | null;
   /** Policy fact at commit time: at least one enabled, after-capable command. */
   verificationConfigured: boolean;
   filesReconciliation: Pick<
@@ -208,44 +206,22 @@ function findingEntries(
     compareText(left.id, right.id));
 }
 
-function contractEntry(
-  activeContract: ActiveContractView | null,
-  statuses: ContractItemStatusView,
-): { contract: EvidencePosture["contract"]; omitted: number } {
-  if (!statuses.contractId) return { contract: null, omitted: 0 };
-  const criterionRefsById = new Map(
-    (activeContract?.items ?? []).map((item) =>
-      [item.id, [...(item.criterion_refs ?? [])]] as const),
-  );
-  const items = statuses.items
-    .map((item) => ({
-      id: item.itemId,
-      status: item.status,
-      criterionRefs: [...(criterionRefsById.get(item.itemId) ?? [])],
-      reasons: [...new Set(item.reasons)]
+function acceptanceEntry(
+  evaluation: AcceptanceEvaluation | null,
+): EvidencePosture["acceptance"] {
+  if (!evaluation) return null;
+  return {
+    criteria: evaluation.criteria.map((criterion) => ({
+      id: criterion.id,
+      status: criterion.status,
+      commands: [...criterion.commands],
+      reasons: [...new Set(criterion.reasons)]
         .slice(0, EVIDENCE_POSTURE_REASON_CAP)
         .map((reason) => reason.slice(0, EVIDENCE_POSTURE_REASON_CHARS)),
-    }))
-    .sort((left, right) => compareText(left.id, right.id));
-  const capped = capList(items, EVIDENCE_POSTURE_CAPS.contractItems);
-  const pendingCount = Math.max(
-    0,
-    statuses.items.length -
-      statuses.verifiedCount -
-      statuses.insufficientCount -
-      statuses.contradictedCount,
-  );
-  return {
-    contract: {
-      id: statuses.contractId,
-      closure: statuses.closure,
-      items: capped.items,
-      verifiedCount: statuses.verifiedCount,
-      insufficientCount: statuses.insufficientCount,
-      contradictedCount: statuses.contradictedCount,
-      pendingCount,
-    },
-    omitted: capped.omitted,
+    })).sort((left, right) => compareText(left.id, right.id)),
+    verifiedCount: evaluation.verifiedCount,
+    insufficientCount: evaluation.insufficientCount,
+    contradictedCount: evaluation.contradictedCount,
   };
 }
 
@@ -297,25 +273,25 @@ export function deriveEvidencePosture(
   const providers = providerEntries(input.afterEvidence);
   const commands = commandEntries(input.afterEvidence);
   const findings = findingEntries(input.verificationFlags);
-  const contract = contractEntry(input.activeContract, input.contractStatuses);
+  const acceptance = acceptanceEntry(input.acceptance);
   const workspace = workspaceEntry(input.evidenceDeltas);
   const files = filesEntry(input.filesReconciliation);
 
   const successClaim = input.selfEval ? effectiveSuccess(input.selfEval) : false;
-  const hasContract = input.contractStatuses.contractId !== "";
-  const hasObligation = successClaim || hasContract || input.verificationConfigured;
+  const hasAcceptance = input.acceptance !== null;
+  const hasObligation = successClaim || hasAcceptance || input.verificationConfigured;
   const afterCommands = input.afterEvidence.filter(
     (observation) => observation.kind === "command" && observation.phase === "after",
   );
 
   // 2. A machine fact denies the round: an error-level finding, a
-  //    contradicted contract item, or a command observed FAILING. Entrypoint
+  //    contradicted binding, or a command observed FAILING. Entrypoint
   //    tampering arrives as an error-level finding and is covered here; the
   //    failed command is checked explicitly so the deduction cannot depend on
   //    which layer happened to raise a flag.
   const contradicted =
     input.verificationFlags.some((flag) => flag.severity === "error") ||
-    input.contractStatuses.items.some((item) => item.status === "contradicted") ||
+    (input.acceptance?.contradictedCount ?? 0) > 0 ||
     commands.some((command) => command.status === "failed");
 
   // 3. The machine could not determine the boundary. "Unknown" is a fact of
@@ -324,7 +300,7 @@ export function deriveEvidencePosture(
     input.afterEvidence.some((observation) =>
       INDETERMINATE_OBSERVATIONS.has(observation.status)) ||
     (workspace.status === "unknown" &&
-      (hasContract || input.verificationConfigured)) ||
+      (hasAcceptance || input.verificationConfigured)) ||
     (input.verificationConfigured && hasObligation && afterCommands.length === 0);
 
   let status: EvidencePosture["status"];
@@ -332,19 +308,20 @@ export function deriveEvidencePosture(
     status = "contradicted";
   } else if (unknown) {
     status = "unknown";
-  } else if (!successClaim && !hasContract) {
-    // 4. Nothing was claimed and no slice was executed. Passed commands stay
-    //    listed as facts; they do not add up to "this round was verified".
+  } else if (!successClaim && !hasAcceptance) {
+    // 4. Nothing was claimed and no bound criterion was evaluated. Passed
+    //    commands stay listed as facts; they do not add up to "verified".
     status = "not_applicable";
   } else if (
-    (!hasContract || input.contractStatuses.closure === "verified") &&
+    (!hasAcceptance || (input.acceptance!.insufficientCount === 0 &&
+      input.acceptance!.contradictedCount === 0)) &&
     (!successClaim || input.machineBackedSuccess)
   ) {
     // 5. Evidence coverage is complete. With no success claim this says the
     //    machine evidence is complete, not that the task succeeded.
     status = "verified";
   } else {
-    // 6. A claim or contract remains without complete machine backing.
+    // 6. A claim or binding remains without complete machine backing.
     status = "insufficient";
   }
 
@@ -362,13 +339,12 @@ export function deriveEvidencePosture(
     files,
     providers: cappedProviders.items,
     commands: cappedCommands.items,
-    contract: contract.contract,
+    acceptance,
     findings: cappedFindings.items,
     interRoundDrift: input.interRoundDrift,
     omitted: {
       providers: cappedProviders.omitted,
       commands: cappedCommands.omitted,
-      contractItems: contract.omitted,
       findings: cappedFindings.omitted,
     },
   };

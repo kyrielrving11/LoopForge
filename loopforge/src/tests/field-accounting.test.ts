@@ -45,16 +45,6 @@ function rawFor(path: FieldPath, value: unknown): Record<string, unknown> {
   return { [path]: value };
 }
 
-const VALID_ITEM = {
-  description: "works",
-  criterion_refs: [],
-  verify_with: ["verify"],
-};
-const VALID_CONTRACT = {
-  work_item: "slice",
-  scope: [],
-  items: [VALID_ITEM],
-};
 const VALID_WORKER = {
   agentId: "w1",
   subTask: "scan",
@@ -133,7 +123,6 @@ const CASES: FieldCase[] = [
     invalid: "not-array",
     partial: ["old constraint", 1],
   },
-  { path: "round_contract", valid: VALID_CONTRACT, invalid: null },
   {
     path: "memory_patch",
     valid: { upsert: [{ id: "plan", text: "keep the parser first" }] },
@@ -240,15 +229,6 @@ describe("field accounting — empty and null semantics", () => {
       assert.ok(!accounting.retained.includes(path));
       assert.equal(accounting.incomplete, false);
     }
-  });
-
-  it("keeps a contract with valid items but an invalid sub-field", () => {
-    const { accounting } = account({
-      round_contract: { work_item: 42, scope: "not-an-array", items: [VALID_ITEM] },
-    });
-    assert.ok(accounting.retained.includes("round_contract"),
-      "the proposal survived because its items are valid");
-    assert.equal(accounting.incomplete, false);
   });
 });
 

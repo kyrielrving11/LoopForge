@@ -7,7 +7,7 @@
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { VaultEntry } from "./loop-store.js";
-import type { CheckpointRef, CompiledRoundFacts, ContractBinding, ContractSupersede, EvidencePosture, ExecutionReport, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundContractProposal, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubGoalUpdate, VerificationFlag } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, ExecutionReport, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubGoalUpdate, VerificationFlag } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -58,14 +58,6 @@ export interface CommittedRoundView {
      *  round carried one. The latest such value on the current branch is the
      *  working objective text. */
     readonly objectiveRefinement?: string;
-    readonly contractProposal: RoundContractProposal | null;
-    /** v4.0.6: this round's explicit contract redirection, DERIVED from the
-     *  committed proposal's optional `supersedes` (never a second persisted
-     *  field). A target the reducer cannot match is inert, never a reason to
-     *  close a contract. */
-    readonly contractRedirect: ContractSupersede | null;
-    /** v3.8: the machine binding stamped when the declaring round committed. */
-    readonly contractBinding: ContractBinding | null;
     readonly beforeEvidence: MachineObservation[];
     readonly afterEvidence: MachineObservation[];
     /** v3.8: derived before→after delta — never persisted (the transaction

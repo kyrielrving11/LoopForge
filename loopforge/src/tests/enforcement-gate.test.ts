@@ -20,21 +20,30 @@ import {
 } from "../protocol.js";
 import type { VaultEntry } from "../loop-store.js";
 import {
+  ENFORCEMENT_RULE_CHECKS,
   enforceRound,
   buildRejectionPrompt,
 } from "../enforcement-gate.js";
 
-import { committedFeedbackRound, testCommandProvider, criterionClaims } from "./_helpers.js";
-import { deriveContractItemIds } from "../token-utils.js";
-import { commandConfigHash } from "../policy.js";
-import { CHECK_CONTRACT_ITEMS_UNVERIFIED } from "../verification-gate.js";
-
-/** The command policy the item-model enforcement tests bind to. */
-const testCommandProviderPolicy = () => testCommandProvider();
+import { committedFeedbackRound, criterionClaims } from "./_helpers.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
+
+describe("v4.1.1 — enforcement rule checklist", () => {
+  it("pins the surviving enforcement rules (the set may only shrink deliberately)", () => {
+    assert.deepEqual(ENFORCEMENT_RULE_CHECKS, [
+      "success_with_remaining_criteria",
+      "recurring_violation",
+      "required_command_failed",
+      "verification_entrypoint_modified",
+      "progress_stall",
+      "max_rejections",
+      "user_gate_unresolved",
+    ]);
+  });
+});
 
 /** Build a minimal SelfEvaluation for testing. */
 function se(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
@@ -821,132 +830,6 @@ describe("v3.3 — progress stall exculpatory machine cross-check", () => {
 
 
 // ═══════════════════════════════════════════════════════════════════════════
-// v3.8 — Round Contract enforcement: scope drift (machine fact, no waiver)
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("v3.8 — Round Contract item enforcement", () => {
-  /** A contract with one item bound to the configured test command. */
-  const itemContract = (overrides: Record<string, unknown> = {}) => ({
-    work_item: "Slice A",
-    scope: ["src/auth"],
-    items: [{ description: "login works", criterion_refs: [], verify_with: ["verify"] }],
-    ...overrides,
-  });
-
-  const bindingFor = (value: ReturnType<typeof itemContract>) => ({
-    rc_id: "rc-aaaaaaaa",
-    item_ids: deriveContractItemIds(value.items),
-    config_hash_by_command: { verify: commandConfigHash(testCommandProviderPolicy()) },
-  });
-
-  const declaredRound = (value: ReturnType<typeof itemContract>): VaultEntry =>
-    committedFeedbackRound(1, {
-      loopId: "test-loop",
-      contract: value,
-      contractBinding: bindingFor(value),
-    });
-
-  const priorDebt = (contract: ReturnType<typeof itemContract>, round: number): VaultEntry =>
-    committedFeedbackRound(round, {
-      loopId: "test-loop",
-      contract,
-      contractBinding: bindingFor(contract),
-      verificationFlags: [{
-        severity: "warn", field: "round_contract",
-        check: CHECK_CONTRACT_ITEMS_UNVERIFIED, detail: "debt",
-      }],
-    });
-
-  const debtFlag = (): VerificationResult =>
-    makeVerificationResult({
-      verdict: "suspect",
-      flags: [makeVerificationFlag({
-        severity: "warn",
-        field: "round_contract",
-        check: CHECK_CONTRACT_ITEMS_UNVERIFIED,
-        detail: "1 contract item(s) claimed met but not machine-verified: rci-1",
-      })],
-    });
-
-  const scopeDriftFlag = (): VerificationResult =>
-    makeVerificationResult({
-      verdict: "suspect",
-      flags: [makeVerificationFlag({
-        severity: "warn", field: "round_contract",
-        check: "round_scope_drift", detail: "files changed outside scope",
-      })],
-    });
-
-  it("verification debt does not reject below the configured streak", () => {
-    const result = enforceRound(se({ outcome: "failed" }), debtFlag(), 2, [
-      declaredRound(itemContract()),
-    ], 0);
-    assert.equal(result.action, "accept");
-  });
-
-  it("verification debt rejects once the streak reaches the limit", () => {
-    const contract = itemContract();
-    const result = enforceRound(se({ outcome: "failed" }), debtFlag(), 4, [
-      declaredRound(contract), priorDebt(contract, 2), priorDebt(contract, 3),
-    ], 0);
-    assert.equal(result.action, "reject");
-    assert.equal(result.check, "contract_items_unverified");
-    assert.match(result.fix_instructions, /bound command/);
-  });
-
-  it("repeated verification debt terminates as incomplete", () => {
-    // v3.8.1: the streak must belong to THIS check — the same rule every
-    // uniform row applies. An unrelated streak is covered below.
-    const contract = itemContract();
-    const result = enforceRound(se({ outcome: "failed" }), debtFlag(), 4, [
-      declaredRound(contract), priorDebt(contract, 2), priorDebt(contract, 3),
-    ], 2, "contract_items_unverified");
-    assert.equal(result.action, "terminate");
-    assert.equal(result.stopReason, "incomplete");
-  });
-
-  it("v3.8.1: an unrelated rejection streak cannot terminate verification debt", () => {
-    // `consecutiveRejections` is reset whenever the check changes, so it only
-    // measures one check's streak. Reading the bare counter let a streak
-    // earned by a DIFFERENT check turn this row's FIRST appearance into a
-    // termination as `incomplete`.
-    const contract = itemContract();
-    const result = enforceRound(se({ outcome: "failed" }), debtFlag(), 4, [
-      declaredRound(contract), priorDebt(contract, 2), priorDebt(contract, 3),
-    ], 2, "required_command_failed");
-    assert.equal(result.action, "reject",
-      "the first appearance of this check must reject, not terminate");
-    assert.equal(result.check, "contract_items_unverified");
-  });
-
-  it("v3.8.1: the escalation notice is appended exactly once", () => {
-    // The handler owns this row's ladder; the uniform block used to apply the
-    // ladder again, so one fix_instructions carried the notice twice.
-    const contract = itemContract();
-    const result = enforceRound(se({ outcome: "failed" }), debtFlag(), 4, [
-      declaredRound(contract), priorDebt(contract, 2), priorDebt(contract, 3),
-    ], 1, "contract_items_unverified");
-    assert.equal(result.action, "reject");
-    const appearances = result.fix_instructions.split("Human Decision Required").length - 1;
-    assert.equal(appearances, 1, "the escalation notice must not be duplicated");
-  });
-
-  it("scope drift never rejects (v3.9.9: report-only fact)", () => {
-    const result = enforceRound(se({ outcome: "failed" }), scopeDriftFlag(), 3, [], 0);
-    assert.equal(result.action, "accept");
-  });
-
-  it("a retired scope-drift streak neither rejects nor reaches the catch-all", () => {
-    // A session restored from an older runtime can still carry this check and
-    // its count. The gate treats it as "no current check", so the
-    // max_rejections catch-all does not fire.
-    const result = enforceRound(
-      se({ outcome: "failed" }), scopeDriftFlag(), 3, [], 2, "round_scope_drift");
-    assert.equal(result.action, "accept");
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
 // v3.7 — behavior-equality compatibility matrix
 //
 // Transcribed from the v3.6 enforcement semantics BEFORE the convergence
@@ -1036,8 +919,6 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
       flags: [flag("error", "verification_entrypoint_modified")], strikes: 1,
       expected: "terminate", check: "verification_entrypoint_modified" },
 
-    // ── contract closure family (internal ladders) ───────────────────────────
-
     // ── success evidence (R8 removed in v3.9.1) ──────────────────────────────
     // The empty-report arm is now a warn and has no enforcement row; report
     // coverage is not an acceptance gate. The claims-arm info flag still
@@ -1049,20 +930,10 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
       flags: [flag("info", "success_without_verified_evidence")],
       expected: "accept" },
 
-    // ── round_scope_drift (v3.9.9: report-only) ─────────────────────────────
-    // The flag remains an audit fact but has NO enforcement row: it never
-    // rejects, terminates, backtracks, or counts toward a rejection streak.
-    { name: "scope drift info flag is accepted",
-      selfEval: okEval(), flags: [flag("info", "round_scope_drift")], expected: "accept" },
-    { name: "a legacy warn-level scope drift flag is still not enforced",
-      selfEval: okEval(), flags: [flag("warn", "round_scope_drift")], expected: "accept" },
-    { name: "scope drift with a blocked declaration is accepted",
-      selfEval: se({ outcome: "blocked", should_continue: false }),
-      flags: [flag("info", "round_scope_drift")], expected: "accept" },
     { name: "first stall after two foreign rejections rejects rather than terminating",
       selfEval: se({ execution_report: makeExecutionReport({ files_changed: ["src/foo.ts"]}) }),
       vault: stallVault(), round: 4, strikes: 2,
-      lastCheck: "round_scope_drift",
+      lastCheck: "required_command_failed",
       expected: "reject", check: "progress_stall" },
     { name: "max_rejections still escalates on the shared counter",
       selfEval: okEval(), strikes: 2, lastCheck: "something_else",
@@ -1100,7 +971,7 @@ describe("v3.7 — behavior-equality compatibility matrix", () => {
       expected: "terminate", check: "user_gate_unresolved" },
 
     // ── warn-only flags never enforce ────────────────────────────────────────
-    { name: "warn-only flag set accepts", flags: [flag("warn", "criteria_claims_unverified"), flag("warn", "contract_premature")], expected: "accept" },
+    { name: "warn-only flag set accepts", flags: [flag("warn", "test_files_modified"), flag("warn", "success_without_verified_evidence")], expected: "accept" },
   ];
 
   for (const c of CASES) {

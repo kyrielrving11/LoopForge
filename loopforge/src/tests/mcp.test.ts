@@ -14,11 +14,9 @@ import {
   MemoryLoopStore,
   installTestCommandProvider,
   criterionClaims,
-  withDefaultContract,
-  DEFAULT_SUCCESS_CRITERION, itemClaims } from "./_helpers.js";
+  DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
 import { toolNext } from "./_helpers.js";
-import { deriveCriterionId } from "../token-utils.js";
 import { FileLoopStore, queryLoopEntries } from "../loop-store.js";
 import type { LoopSessionDocument } from "../loop-store.js";
 import type { LoopTerminalEvent } from "../protocol.js";
@@ -26,12 +24,6 @@ import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { buildCancelledEvent } from "../governance-events.js";
 
 import { deriveSubGoalId } from "../subgoal-state.js";
-import { deriveContractItemIds } from "../token-utils.js";
-
-/** v3.9.4: the real cr-* id of the compiler's default criterion. Contract
- *  declarations may only cite ids the prompt rendered, so fixtures use this
- *  instead of invented text-like ids. */
-const DEFAULT_CRITERION_ID = deriveCriterionId(DEFAULT_SUCCESS_CRITERION);
 
 /** v3.8.1: the emerged intake cap (`EMERGED_LIMITS.items`). Spelled out here so
  *  this regression test also compiles against the pre-fix source. */
@@ -58,20 +50,6 @@ function agentOutputNoEval(body?: string): string {
 }
 
 /** Build a structured evaluation object for the evaluation parameter of loopforge_next. */
-/** v4.0.6 fixture: with an after-capable command configured, a continuing
- *  round must leave an active contract. Non-contract suites use this default
- *  slice so every ordinary continuation satisfies coverage. */
-function defaultRoundContract(): SelfEvaluation["round_contract"] {
-  const command = getPolicy().evidence.commands.find(
-    (candidate) => candidate.enabled &&
-      (candidate.phase === "after" || candidate.phase === "both"));
-  if (!command) return undefined;
-  return {
-    work_item: "test slice",
-    items: [{ description: "test acceptance condition", verify_with: [command.name] }],
-  };
-}
-
 function evalParam(opts: {
   success?: boolean;
   outcome?: "success" | "partial" | "failed" | "blocked";
@@ -1580,8 +1558,7 @@ describe("MCP — resume / list-vault / health", async () => {
     // committed round flags.
     assert.ok("committed_rounds" in result,
       `expected committed_rounds, got: ${JSON.stringify(result)}`);
-    assert.ok("rounds_with_unverified_items" in result);
-    assert.ok("unverified_streak_limit" in result);
+    assert.ok("rounds_by_evidence_status" in result);
     assert.ok("policy_metrics" in result);
   });
 
@@ -1795,10 +1772,7 @@ describe("MCP P0 lifecycle regressions", () => {
     // Commit the round but deliberately skip SessionManager's state update,
     // simulating a process death between feedback commit and session save.
     const transaction = new RoundTransactionCoordinator(store);
-    const evaluation = withDefaultContract(
-      { evaluation: continuingEvaluation() },
-      { tag: "crash-r1" },
-    ).evaluation as SelfEvaluation;
+    const evaluation = continuingEvaluation();
     const committed = transaction.process({
       snapshot: session.roundSnapshot,
       task: session.task,
@@ -2613,10 +2587,10 @@ describe("MCP — sub-goal persistence (v3.2.1)", async () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// v3.3 — Round Contract end-to-end (schema → parse → compile → prompt)
+// v4.1.1 — Operator criterion bindings (start schema → frozen round facts)
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("MCP — Round Contract flow", async () => {
+describe("MCP — Operator criterion bindings", async () => {
   let store: MemoryLoopStore;
   let mgr: SessionManager;
 
@@ -2627,118 +2601,149 @@ describe("MCP — Round Contract flow", async () => {
     mgr = new SessionManager(store);
   });
 
-  it("round_contract passes the evaluation schema", () => {
-    const input = evalParam({
-      outcome: "failed",
-      shouldContinue: true,
+  async function startWithBindings(loopId: string, criterionBindings: unknown) {
+    return TOOL_HANDLERS.loopforge_start(mgr, {
+      task: "Build the auth module",
+      loopId,
+      criteria: ["login works"],
+      criterionBindings,
     });
-    input.round_contract = {
-      work_item: "Implement auth",
-      scope: ["src/auth"],
-      items: [{ description: "login works", criterion_refs: [DEFAULT_CRITERION_ID], verify_with: ["run-tests"] }],
-    };
+  }
+
+  it("the start schema accepts a well-formed binding", () => {
     assert.doesNotThrow(() => {
-      validateToolInput("loopforge_next", {
-        submissionHandle: { sessionId: "s", roundId: "r", transactionId: "tx-r" },
-        evaluation: input,
+      validateToolInput("loopforge_start", {
+        task: "Build the auth module",
+        criterionBindings: [{
+          criterion: "login works",
+          verifyWith: ["verify"],
+        }],
       });
-    }, "a well-formed round_contract must pass loopforge_next schema validation");
+    });
   });
 
-  it("a contract declared in round 1 renders as round 2's Current Task", async () => {
-    const r1 = await mgr.create({ task: "Build the auth module", loopId: "contract-flow" });
-    const sessionId = r1.sessionId;
+  it("rejects a binding whose criterion is not declared", async () => {
+    const result = await startWithBindings("bindings-unknown-criterion", [
+      { criterion: "not a criterion", verifyWith: ["verify"] },
+    ]);
+    assert.equal(result.error, "invalid_argument");
+    assert.match(String(result.errorMessage), /not one of the success criteria/);
+  });
 
-    // Round 1's eval: honest partial progress + a declared contract for the
-    // work the next round will execute under.
-    const evalBlock = {
-      outcome: "failed",
-      output_summary: "Scaffolded auth; declared the round contract.",
+  it("rejects duplicate, unconfigured and over-cap bindings", async () => {
+    const duplicate = await startWithBindings("bindings-duplicate", [
+      { criterion: "login works", verifyWith: ["verify"] },
+      { criterion: "login works", verifyWith: ["verify"] },
+    ]);
+    assert.equal(duplicate.error, "invalid_argument");
+    assert.match(String(duplicate.errorMessage), /more than once/);
+
+    const unknownCommand = await startWithBindings("bindings-unknown-command", [
+      { criterion: "login works", verifyWith: ["not-configured"] },
+    ]);
+    assert.equal(unknownCommand.error, "invalid_argument");
+    assert.match(String(unknownCommand.errorMessage), /not-configured/);
+
+    const criteria = Array.from({ length: 25 }, (_, index) => `criterion ${index}`);
+    const tooMany = await TOOL_HANDLERS.loopforge_start(mgr, {
+      task: "Build the auth module",
+      loopId: "bindings-too-many",
+      criteria,
+      criterionBindings: criteria.map((criterion) => ({
+        criterion,
+        verifyWith: ["verify"],
+      })),
+    });
+    assert.equal(tooMany.error, "invalid_argument");
+    assert.match(String(tooMany.errorMessage), /at most 24 bindings/);
+  });
+
+  it("freezes bound command hashes at start and warns when the command is not required", async () => {
+    const started = await startWithBindings("bindings-frozen", [
+      { criterion: "login works", verifyWith: ["verify"] },
+    ]);
+    assert.equal(started.error, undefined);
+    assert.match(
+      String((started.warnings as string[]).join("\n")),
+      /Bound command "verify" is not required/,
+      "strictness stays with the command's required flag",
+    );
+    const session = mgr.get(String(started.sessionId))!;
+    assert.deepEqual(session.operatorAcceptance?.criterion_bindings, [
+      { criterion: "login works", verify_with: ["verify"] },
+    ]);
+    const hashes = session.operatorAcceptance?.bound_command_hashes ?? {};
+    assert.deepEqual(Object.keys(hashes), ["verify"]);
+    assert.match(String(hashes.verify), /^[0-9a-f]{64}$/);
+  });
+
+  it("a success stop with every bound criterion verified stays completed", async () => {
+    const started = await startWithBindings("bindings-verified", [
+      { criterion: "login works", verifyWith: ["verify"] },
+    ]);
+    const stopped = await advanceWithHeld(mgr, String(started.sessionId), "", {
+      outcome: "success",
+      output_summary: "Implemented and verified the login flow.",
       constraint_violations: [],
-      should_continue: true,
+      should_continue: false,
       execution_report: {
         files_changed: ["src/auth.ts"],
-
-        claims: criterionClaims([], [DEFAULT_CRITERION_ID]),
-      },
-      round_contract: {
-        work_item: "Implement login flow",
-        scope: ["src/auth"],
-        // "verify" is what installTestCommandProvider configures. v3.8.1:
-        // the strict boundary now runs on EVERY advance (not just through the
-        // MCP handler), so an item binding an unconfigured command really is
-        // rejected — this fixture has to name a command that exists.
-        items: [{ description: "login works", criterion_refs: [DEFAULT_CRITERION_ID], verify_with: ["verify"] }],
-      },
-    };
-    const r2 = await advanceWithHeld(mgr, sessionId, "Scaffolded the auth module.", evalBlock);
-    assert.ok(r2.prompt !== null);
-    assert.equal(r2.round, 2);
-    assert.ok(r2.prompt.includes("**Implement login flow**"),
-      "round 2 prompt must carry the contract as Current Task");
-    assert.ok(r2.prompt.includes("login works"), "item descriptions render");
-    assert.ok(r2.prompt.includes("- Verify via: verify"));
-  });
-
-  it("v3.8.1: the strict boundary runs on EVERY advance, not only through the MCP handler", async () => {
-    // The boundary used to live in the tool handler, which made "strict" a
-    // property of one transport: SessionManager.advance is exported from
-    // index.ts, so a library caller got none of it. This calls advance
-    // directly, with an item binding a command that is not configured.
-    const r1 = await mgr.create({ task: "Build the auth module", loopId: "boundary-runtime" });
-    const rejected = await advanceWithHeld(mgr, r1.sessionId, "Scaffolded.", {
-      outcome: "failed",
-      output_summary: "Scaffolded auth.",
-      constraint_violations: [],
-      should_continue: true,
-      round_contract: {
-        work_item: "Implement login flow",
-        scope: ["src/auth"],
-        items: [{ description: "login works", criterion_refs: [], verify_with: ["not-configured"] }],
+        claims: criterionClaims(["login works"], []),
       },
     });
-    assert.equal(rejected.stopReason, undefined);
-    assert.equal(rejected.submissionError?.code, "contract_invalid");
-    assert.equal(rejected.prompt, null, "a rejected submission compiles no prompt");
-    assert.ok(
-      JSON.stringify(rejected.submissionError?.details ?? {}).includes("not-configured"),
-      "the refusal names the offending command",
-    );
+    assert.equal(stopped.stopReason, "completed");
+    const audit = mgr.getAudit("bindings-verified") as {
+      acceptance?: { verified: number; insufficient: number; contradicted: number };
+    } | null;
+    assert.equal(audit?.acceptance?.verified, 1);
+    assert.equal(audit?.acceptance?.insufficient, 0);
+    assert.equal(audit?.acceptance?.contradicted, 0);
   });
 
-  it("v3.9.5: a new contract without work_item is contract_invalid, then retries", async () => {
-    const r1 = await mgr.create({ task: "Build the auth module", loopId: "contract-work-item" });
-    const invalid = evalParam({ outcome: "failed", shouldContinue: true });
-    invalid.round_contract = {
-      scope: ["src/auth"],
-      items: [{
-        description: "login works",
-        criterion_refs: [DEFAULT_CRITERION_ID],
-        verify_with: ["verify"],
-      }],
-    } as never;
-    const rejected = await advanceWithHeld(mgr, r1.sessionId, "Scaffolded.", invalid);
-    assert.equal(rejected.stopReason, undefined);
-    assert.equal(rejected.submissionError?.code, "contract_invalid");
-    assert.equal(rejected.prompt, null);
-    assert.ok(
-      JSON.stringify(rejected.submissionError?.details ?? {}).includes("missing_work_item"),
-      "the refusal names the missing deliverable",
-    );
+  it("a success stop with a contradicted binding is incomplete, not a rejection", async () => {
+    const command = getPolicy().evidence.commands[0]!;
+    command.args = ["-e", "process.exit(1)"];
+    const started = await startWithBindings("bindings-incomplete", [
+      { criterion: "login works", verifyWith: ["verify"] },
+    ]);
+    const stopped = await advanceWithHeld(mgr, String(started.sessionId), "", {
+      outcome: "success",
+      output_summary: "Believed the login flow was complete.",
+      constraint_violations: [],
+      should_continue: false,
+      execution_report: {
+        files_changed: ["src/auth.ts"],
+        claims: criterionClaims(["login works"], []),
+      },
+    });
+    assert.equal(stopped.stopReason, "incomplete");
+    assert.equal(stopped.enforcementAction, undefined,
+      "acceptance is a label, never a gate");
+    const audit = mgr.getAudit("bindings-incomplete") as {
+      acceptance?: { contradicted: number };
+    } | null;
+    assert.equal(audit?.acceptance?.contradicted, 1);
+  });
 
-    const valid = evalParam({ outcome: "failed", shouldContinue: true });
-    valid.round_contract = {
-      work_item: "Login flow is implemented",
-      scope: ["src/auth"],
-      items: [{
-        description: "login works",
-        criterion_refs: [DEFAULT_CRITERION_ID],
-        verify_with: ["verify"],
-      }],
-    };
-    const accepted = await advanceWithHeld(mgr, r1.sessionId, "Scaffolded.", valid);
-    assert.ok(accepted.prompt !== null, "the same round retries with work_item");
-    assert.ok(accepted.prompt.includes("**Login flow is implemented**"));
+  it("a required bound command failure keeps the existing R-EVID rejection", async () => {
+    const command = getPolicy().evidence.commands[0]!;
+    command.required = true;
+    command.args = ["-e", "process.exit(1)"];
+    const started = await startWithBindings("bindings-required", [
+      { criterion: "login works", verifyWith: ["verify"] },
+    ]);
+    const rejected = await advanceWithHeld(mgr, String(started.sessionId), "", {
+      outcome: "success",
+      output_summary: "Believed the login flow was complete.",
+      constraint_violations: [],
+      should_continue: false,
+      execution_report: {
+        files_changed: ["src/auth.ts"],
+        claims: criterionClaims(["login works"], []),
+      },
+    });
+    assert.equal(rejected.enforcementAction, "reject");
+    assert.equal(rejected.stopReason, undefined);
   });
 
   it("v4.0.0: handle identity is checked before the payload boundary", async () => {
@@ -2775,279 +2780,22 @@ describe("MCP — Round Contract flow", async () => {
     });
     assert.equal(rejected.stopReason, undefined);
     assert.equal(rejected.submissionError?.code, "evaluation_invalid");
-    assert.equal(rejected.submissionError?.code, "evaluation_invalid");
     assert.deepEqual(rejected.submissionHandle, started.submissionHandle);
   });
 
-  it("a contract-less round stays byte-identical to pre-contract rendering", async () => {
-    // No after-capable command: contract coverage does not apply, so the
-    // Current Task falls back to the working objective.
+  it("a round without bindings keeps the working objective as Current Task", async () => {
     resetPolicy();
-    const r1 = await mgr.create({ task: "Plain task", loopId: "contract-none" });
-    const sessionId = r1.sessionId;
-    const r2 = await advanceWithHeld(mgr, 
-      sessionId,
+    const started = await mgr.create({ task: "Plain task", loopId: "bindings-none" });
+    const r2 = await advanceWithHeld(
+      mgr,
+      started.sessionId,
       agentOutput({ outcome: "failed" }),
       evalParam({ outcome: "failed", shouldContinue: true }),
     );
     assert.ok(r2.prompt !== null);
     assert.ok(r2.prompt.includes("Plain task"), "original task stays the Current Task");
-    assert.ok(!r2.prompt.includes("Acceptance conditions"),
-      "no contract block without an active contract");
-    assert.ok(!r2.prompt.includes("(rc-"),
-      "no contract id without an active contract");
-  });
-
-  // ── v3.4: active-contract lifecycle through the real advance path ────────
-
-  const CONTRACT = (workItem: string): SelfEvaluation["round_contract"] => ({
-    work_item: workItem,
-    scope: ["src/auth"],
-    // "verify" is the command installTestCommandProvider configures.
-    items: [{ description: "login works", criterion_refs: [DEFAULT_CRITERION_ID], verify_with: ["verify"] }],
-  });
-
-  /** Partial honest eval: success=false + a declared proposal (or none). */
-  const honest = (
-    met: string[],
-    remaining: string[],
-    contract?: SelfEvaluation["round_contract"],
-  ): SelfEvaluation => ({
-    outcome: "failed",
-    output_summary: "Worked the round.",
-    constraint_violations: [],
-    should_continue: true,
-    execution_report: {
-      files_changed: ["src/auth.ts"],
-
-      claims: criterionClaims(met, remaining),
-    },
-    ...(contract ? { round_contract: contract } : {}),
-  });
-
-  it("v3.8: the projection carries verified_subgoals after the loop stops", async () => {
-    // The projection used to read only the committed rounds BELOW
-    // session.currentRound — a bound that is only correct while the loop is
-    // running. A stop leaves currentRound on the round it just committed, so
-    // the final round was dropped and the projection contradicted audit and
-    // explain about the very verification it exists to report.
-    installTestCommandProvider();
-    const started = await mgr.create({ task: "Ship the widget", loopId: "projection-stop", maxRounds: 4 });
-    const subGoalId = deriveSubGoalId("projection-stop", 1, 0, "wire the widget");
-    const contract: SelfEvaluation["round_contract"] = {
-      work_item: "Slice A",
-      scope: ["src/auth"],
-      items: [{
-        description: "widget works",
-        criterion_refs: [],
-          verify_with: ["verify"],
-      }],
-    };
-    const itemId = deriveContractItemIds(contract.items)[0];
-
-    // v3.9.4: a sub-goal must be committed/displayed before a contract can
-    // cite it. Declare it in round 1, declare the contract in round 2.
-    await advanceWithHeld(mgr, started.sessionId, "", {
-      outcome: "failed",
-      output_summary: "Declared the sub-goal and the contract.",
-      constraint_violations: [],
-      should_continue: true,
-      emerged_subtasks: ["wire the widget"],
-      round_contract: contract,
-    });
-    const stopped = await advanceWithHeld(mgr, started.sessionId, "", {
-      outcome: "success",
-      output_summary: "Verified the slice.",
-      constraint_violations: [],
-      should_continue: false,
-      execution_report: {
-        files_changed: [],
-
-        claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
-      },
-    });
-    assert.equal(stopped.stopReason, "completed");
-
-    // v3.9.6: the typed projection is removed; the audit reads the same
-    // committed history and exposes the verified contract facts.
-    const audit = await mgr.getAudit("projection-stop") as {
-      contracts: { verifiedItems: number };
-    } | null;
-    assert.equal(audit?.contracts.verifiedItems, 1);
-  });
-
-  it("v3.4: rejection mid-contract keeps the ACTIVE contract as the retry's Current Task", async () => {
-    const started = await mgr.create({
-      task: "Build the auth module",
-      loopId: "contract-reject-mid",
-      maxRounds: 4,
-    });
-    const a = CONTRACT("Implement login flow");
-    // Round 1 declares A → round 2's Current Task is A.
-    const r2 = await advanceWithHeld(mgr, 
-      started.sessionId,
-      "",
-      honest([], [DEFAULT_CRITERION_ID], a),
-    );
-    assert.equal(r2.round, 2);
-    assert.ok(String(r2.prompt ?? "").includes("**Implement login flow**"),
-      "round 2 must execute under the ACTIVE contract");
-
-    // Round 2 submits a deterministic rejection (success with open criteria).
-    const rejected = await advanceWithHeld(mgr, started.sessionId, "", {
-      outcome: "success",
-      output_summary: "premature success",
-      constraint_violations: [],
-      should_continue: false,
-      execution_report: {
-        files_changed: ["src/auth.ts"],
-        claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION]),
-      },
-    });
-    assert.equal(rejected.enforcementAction, "reject");
-    assert.equal(rejected.level, "l0");
-    // v3.4: the retry compiles WITHOUT last_round_result, yet the derived
-    // ACTIVE contract still renders as the Current Task…
-    assert.ok(String(rejected.prompt ?? "").includes("**Implement login flow**"),
-      "the L0 retry must keep the contract as Current Task (derived, not last_round_result)");
-    assert.ok(!String(rejected.prompt ?? "").includes("restate the Current Task's contract UNCHANGED"),
-      "L0 retry stays lean — no restatement requirement");
-  });
-
-  it("v3.8: a verified contract closes and the Current Task reverts", async () => {
-    const started = await mgr.create({
-      task: "Build the auth module",
-      loopId: "contract-satisfied-revert",
-      maxRounds: 4,
-    });
-    const contract = CONTRACT("Implement login flow");
-    const itemId = deriveContractItemIds(contract!.items)[0];
-    const r2 = await advanceWithHeld(mgr, started.sessionId, "", honest([], [DEFAULT_CRITERION_ID], contract));
-    assert.ok(String(r2.prompt ?? "").includes("**Implement login flow**"));
-
-    // v3.8: the item closes only when its bound command was observed passing
-    // (the "verify" provider is installed for this suite and passes), so the
-    // contract closes and the Current Task reverts to the original task.
-    const r3 = await advanceWithHeld(mgr, started.sessionId, "", {
-      outcome: "failed",
-      output_summary: "Ran the bound verification command.",
-      constraint_violations: [],
-      should_continue: true,
-      execution_report: {
-        files_changed: ["src/auth.ts"],
-
-        claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
-      },
-    });
-    assert.equal(r3.round, 3);
-    assert.ok(String(r3.prompt ?? "").includes("Build the auth module"),
-      "a closed contract reverts the Current Task to the original task");
-    assert.ok(!String(r3.prompt ?? "").includes("**Implement login flow**"),
-      "the closed contract must stop rendering");
-  });
-
-  it("v4.0.6: a premature replacement is rejected — the open contract continues", async () => {
-    const started = await mgr.create({
-      task: "Build the auth module",
-      loopId: "contract-premature-replace",
-      maxRounds: 4,
-    });
-    const a = CONTRACT("Implement login flow");
-    const b = CONTRACT("Implement the admin panel");
-    const r2 = await advanceWithHeld(mgr, started.sessionId, "", honest([], [DEFAULT_CRITERION_ID], a));
-    assert.ok(String(r2.prompt ?? "").includes("**Implement login flow**"));
-    // v4.0.6: B is a different proposal while A is still open and carries no
-    // supersedes, so the round is rejected instead of silently saving B.
-    const rejected = await advanceWithHeld(mgr, started.sessionId, "", honest([], [DEFAULT_CRITERION_ID], b));
-    assert.equal(rejected.enforcementAction, "reject");
-    assert.match(String(rejected.enforcementReason ?? ""), /still open/);
-    assert.equal(rejected.stopReason, undefined, "a rejected attempt does not stop the loop");
-    assert.equal(
-      mgr.get(started.sessionId)?.currentRound,
-      2,
-      "the rejected attempt does not advance the round",
-    );
-    // The retry restates A unchanged; no supersedes is needed to continue it.
-    const retry = await advanceWithHeld(mgr, started.sessionId, "", honest([], [DEFAULT_CRITERION_ID], a));
-    assert.equal(retry.round, 3);
-    assert.ok(String(retry.prompt ?? "").includes("**Implement login flow**"));
-  });
-
-  it("v3.5: status exposes the active contract and replay rows carry the proposals", async () => {
-    const started = await mgr.create({
-      task: "Build the auth module",
-      loopId: "contract-display",
-      maxRounds: 4,
-    });
-    const a = CONTRACT("Implement login flow");
-    const r2 = await advanceWithHeld(mgr, started.sessionId, "", honest([], [DEFAULT_CRITERION_ID], a));
-    assert.ok(String(r2.prompt ?? "").includes("**Implement login flow**"));
-
-    // Session view: the ACTIVE contract governing the next round.
-    const status = await TOOL_HANDLERS.loopforge_status(mgr, { sessionId: started.sessionId });
-    assert.equal(
-      (status.activeContract as { work_item?: string } | null)?.work_item,
-      "Implement login flow",
-      "the session view must expose the derived ACTIVE contract",
-    );
-
-    // Replay rows: the declaring round carries its proposal; the round
-    // without a contract carries none.
-    const replay = await TOOL_HANDLERS.loopforge_replay(mgr, { sessionId: started.sessionId });
-    const timeline = (replay.timeline as Array<Record<string, unknown>>) ?? [];
-    const row1 = timeline.find((t) => t.round === 1);
-    assert.equal(
-      (row1?.proposal as { work_item?: string } | null)?.work_item,
-      "Implement login flow",
-      "round 1's committed proposal must appear on its replay row",
-    );
-    const row2 = timeline.find((t) => t.round === 2);
-    assert.equal(row2?.proposal, undefined, "contract-less rounds carry no proposal key");
-  });
-
-  it("status by loopId exposes the same live projections as by sessionId", async () => {
-    const started = await mgr.create({
-      task: "Build the auth module",
-      loopId: "status-projections-by-loop-id",
-      maxRounds: 4,
-    });
-    const a = CONTRACT("Implement login flow");
-    const r2 = await advanceWithHeld(
-      mgr,
-      started.sessionId,
-      "",
-      honest([], [DEFAULT_CRITERION_ID], a),
-    );
-    assert.ok(String(r2.prompt ?? "").includes("**Implement login flow**"));
-
-    const bySession = await TOOL_HANDLERS.loopforge_status(mgr, {
-      sessionId: started.sessionId,
-    });
-    const byLoop = await TOOL_HANDLERS.loopforge_status(mgr, {
-      loopId: "status-projections-by-loop-id",
-    });
-
-    const handle = byLoop.submissionHandle as {
-      sessionId?: unknown;
-      roundId?: unknown;
-      transactionId?: unknown;
-    } | null;
-    assert.ok(handle, "status by loopId returns a held handle");
-    assert.equal(handle.sessionId, started.sessionId);
-    assert.equal(typeof handle.roundId, "string");
-    assert.equal(typeof handle.transactionId, "string");
-
-    const contract = byLoop.activeContract as { work_item?: string } | null;
-    assert.equal(contract?.work_item, "Implement login flow");
-    const receipt = byLoop.last_submission as { record?: unknown } | null;
-    assert.equal(receipt?.record, "committed");
-
-    assert.deepEqual(byLoop.submissionHandle, bySession.submissionHandle);
-    assert.deepEqual(byLoop.activeContract, bySession.activeContract);
-    assert.equal(byLoop.submission_guidance, undefined,
-      "status carries no per-round guidance projection");
-    assert.deepEqual(byLoop.last_submission, bySession.last_submission);
-    assert.ok(!("prompt" in byLoop), "status never returns the held prompt");
+    assert.ok(!r2.prompt.includes("bound:"),
+      "no bound criterion is rendered without Operator bindings");
   });
 });
 

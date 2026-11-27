@@ -15,14 +15,6 @@
 import { ARRAY_SELF_EVALUATION_FIELDS, FIELD_ORDER, } from "./submission-guidance.js";
 import { DIAG_ALL_ENTRIES_DROPPED, DIAG_DIAGNOSTICS_TRUNCATED, } from "./submission-diagnostics.js";
 const ARRAY_WHOLE_DROP_CODES = new Set(["not_array", DIAG_ALL_ENTRIES_DROPPED]);
-const ROUND_CONTRACT_WHOLE_DROP_CODES = new Set([
-    "invalid_value",
-    "invalid_entry",
-    DIAG_ALL_ENTRIES_DROPPED,
-]);
-function isObject(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 function fieldValue(evaluation, path) {
     if (path.startsWith("execution_report.")) {
         const report = evaluation.execution_report;
@@ -37,20 +29,12 @@ function wholeDrop(path, diagnostics) {
     const exact = diagnostics.filter((diagnostic) => diagnostic.path === path && diagnostic.handling === "dropped");
     if (exact.length === 0)
         return false;
-    if (path === "round_contract") {
-        return exact.some((diagnostic) => ROUND_CONTRACT_WHOLE_DROP_CODES.has(diagnostic.code));
-    }
     if (ARRAY_SELF_EVALUATION_FIELDS.has(path)) {
         return exact.some((diagnostic) => ARRAY_WHOLE_DROP_CODES.has(diagnostic.code));
     }
     return true;
 }
 function hasValue(path, value) {
-    if (path === "round_contract") {
-        return isObject(value) &&
-            Array.isArray(value.items) &&
-            value.items.length > 0;
-    }
     // An explicit empty array is a valid declaration. It is retained; only a
     // whole-field drop removes it (checked by the caller before this point).
     if (Array.isArray(value))
@@ -64,9 +48,6 @@ function hasValue(path, value) {
     return value !== undefined && value !== null;
 }
 function positiveValue(path, value) {
-    if (path === "round_contract") {
-        return isObject(value) && Array.isArray(value.items) && value.items.length > 0;
-    }
     if (Array.isArray(value))
         return value.length > 0;
     if (typeof value === "string")

@@ -197,8 +197,8 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
       verification_flags: [
         { severity: "error", field: "success", check: "success_with_remaining_criteria",
           detail: "Agent claims success but 2 criteria remain unmet: Access control, Overflow" },
-        { severity: "warn", field: "round_contract", check: "contract_items_unverified",
-          detail: "1 contract item claimed met but not machine-verified" },
+        { severity: "warn", field: "execution_report.files_changed", check: "test_files_modified",
+          detail: "test files changed in the same round the command passed" },
       ],
     });
     assert.equal(result.status, AgentStatus.OK);
@@ -206,11 +206,11 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
     assert.ok(prompt.includes("Verification Gate"), "Gate section missing");
     assert.ok(prompt.includes("🚫"), "Error flag icon missing");
     assert.ok(prompt.includes("CONTRADICTED"), "Contradicted verdict message missing");
-    assert.ok(prompt.includes("contract_items_unverified"), "Warn flag check name missing");
+    assert.ok(prompt.includes("test_files_modified"), "Warn flag check name missing");
     // v3.2: error/warn flags carry actionable continuation lines.
     assert.ok(prompt.includes("→ Fix: Complete the remaining criteria"),
       "error flag must carry a Fix instruction");
-    assert.ok(prompt.includes("→ Action: Run the bound command(s)"),
+    assert.ok(prompt.includes("→ Action: Re-run the verification command"),
       "warn flag must carry an Action instruction");
   });
 });

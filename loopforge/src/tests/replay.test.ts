@@ -6,6 +6,7 @@ import type { PromptArtifact } from "../protocol.js";
 import {
   committedBacktrackRound,
   committedFeedbackRound,
+  fixtureEvidencePosture,
   MemoryLoopStore,
 } from "./_helpers.js";
 
@@ -113,7 +114,7 @@ describe("ReplayBackend", () => {
     );
   });
 
-  it("v3.9.9: exposes per-provider progress facts and committed transitions", () => {
+  it("v3.9.9: exposes per-provider progress facts", () => {
     const git = (phase: "before" | "after", head: string) => ({
       schemaVersion: 3,
       providerId: "git",
@@ -133,14 +134,6 @@ describe("ReplayBackend", () => {
     appendRound(store, 1, {
       beforeEvidence: [git("before", "aaa")],
       roundEvidence: [git("after", "bbb")],
-      contract: {
-        work_item: "Slice B",
-        items: [{ description: "B is done", verify_with: ["verify"] }],
-      },
-      contractTransition: {
-        contract_id: "rc-12345678",
-        reason: "route changed",
-      },
     });
     const [row] = replay.timeline("test");
     assert.equal(row?.machine_progress, "changed");
@@ -156,9 +149,35 @@ describe("ReplayBackend", () => {
       state: "changed",
       complete: true,
     }]);
-    assert.deepEqual(row?.contract_redirect, {
-            contract_id: "rc-12345678",
-      reason: "route changed",
+  });
+
+  it("v4.1.1: exposes the committed acceptance snapshot", () => {
+    appendRound(store, 1, {
+      evidencePosture: fixtureEvidencePosture(1, {
+        acceptance: {
+          criteria: [{
+            id: "cr-11111111",
+            status: "verified",
+            commands: ["verify"],
+            reasons: [],
+          }],
+          verifiedCount: 1,
+          insufficientCount: 0,
+          contradictedCount: 0,
+        },
+      }),
+    });
+    const [row] = replay.timeline("test");
+    assert.deepEqual(row?.acceptance, {
+      criteria: [{
+        id: "cr-11111111",
+        status: "verified",
+        commands: ["verify"],
+        reasons: [],
+      }],
+      verifiedCount: 1,
+      insufficientCount: 0,
+      contradictedCount: 0,
     });
   });
 
@@ -261,7 +280,7 @@ describe("v4.0.2 — bounded replay window", () => {
     assert.throws(() => replay.page("test", { start: 1, end: 51 }), ReplayWindowError);
   });
 
-  it("carries context, report, assumptions, questions and redirect", () => {
+  it("carries context, report, assumptions and questions", () => {
     store.appendEntry(committedFeedbackRound(1, {
       loopId: "test",
       // A same_round_retry artifact is legal only at L0 with attempt > 1.
@@ -278,14 +297,6 @@ describe("v4.0.2 — bounded replay window", () => {
       retractedConstraints: ["old rule"],
       openQuestions: ["still open?"],
       blocker: "needs input",
-      contract: {
-        work_item: "Slice B",
-        items: [{ description: "B is done", verify_with: ["verify"] }],
-      },
-      contractTransition: {
-        contract_id: "rc-12345678",
-        reason: "route changed",
-      },
     }));
     const [row] = replay.timeline("test");
     assert.equal(row?.context_mode, "same_round_retry");
@@ -318,9 +329,5 @@ describe("v4.0.2 — bounded replay window", () => {
     assert.deepEqual(row?.retracted_constraints, ["old rule"]);
     assert.deepEqual(row?.open_questions, ["still open?"]);
     assert.equal(row?.blocker, "needs input");
-    assert.deepEqual(row?.contract_redirect, {
-            contract_id: "rc-12345678",
-      reason: "route changed",
-    });
   });
 });

@@ -12,7 +12,7 @@
  *  posture, while `verdict` is the verification view over structure + posture.
  */
 import type { LoopStore } from "./loop-store.js";
-import type { ContractItemStatus, EvidencePosture, EvidencePostureStatus, FilesReconciliation, SubmissionDiagnostic } from "./protocol.js";
+import type { EvidencePosture, EvidencePostureStatus, FilesReconciliation, SubmissionDiagnostic } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
 export interface AuditRound {
@@ -24,33 +24,19 @@ export interface AuditRound {
     blocker: string | null;
     /** v4.0.6: the Agent's committed working-objective refinement, if any. */
     objectiveRefinement: string | null;
-    /** v4.0.6: the committed redirect derived from the proposal's `supersedes`. */
-    contractRedirect: {
-        contract_id: string;
-        reason?: string;
-    } | null;
     machineBackedSuccess: boolean;
     evidencePosture: EvidencePosture | null;
     claims: Array<{
         text: string;
-        status: "verified" | "unverified";
+        status: "verified" | "unverified" | "claim_only";
     }>;
     checks: Array<{
         check: string;
         severity: string;
         verdict: "failed" | "warn" | "info";
     }>;
-    /** v3.8: the contract this round EXECUTED under and each item's status as of
-     *  this round — the same derivation `explain` renders. */
-    contract: {
-        id: string;
-        declared_at_round: number;
-        closure: string;
-        items: Array<{
-            itemId: string;
-            status: ContractItemStatus;
-        }>;
-    } | null;
+    /** v4.1.1: the Operator-binding acceptance committed with this round. */
+    acceptance: EvidencePosture["acceptance"];
     /** v4.0.3: committed recovery material that history can still discover. */
     checkpoints: Array<{
         checkpoint_id: string;
@@ -91,33 +77,20 @@ export interface AuditGate {
     decidedAt: string;
     round: number;
 }
-/** v3.8: One contract's outcome over the loop, keyed by its content-addressed
- *  id. Re-declaring the same contract later extends the same entry — the
- *  identity says it IS the same contract. */
-export interface AuditContract {
-    contract_id: string;
-    declared_at_round: number;
-    first_active_round: number;
-    last_active_round: number;
-    closure: "open" | "verified" | "blocked" | "superseded";
-    closed_at_round: number | null;
-    /** Item statuses as of the last round the contract was execution-relevant. */
-    items: Array<{
-        itemId: string;
-        description: string;
-        status: ContractItemStatus;
+/** v4.1.1: the Operator-binding acceptance summary over the whole loop. Only
+ *  BOUND criteria count as completion evidence; an unbound criterion is a
+ *  claim-only row. */
+export interface AuditAcceptanceSummary {
+    criteria: Array<{
+        id: string;
+        status: "verified" | "insufficient" | "contradicted";
+        commands: string[];
+        round: number;
     }>;
-}
-export interface AuditContractSummary {
-    contracts: AuditContract[];
-    /** Contracts whose final closure is still `open`. */
-    open: number;
-    /** v3.9.9: contracts the Agent explicitly abandoned via a transition. */
-    superseded: number;
-    verifiedItems: number;
-    insufficientItems: number;
-    contradictedItems: number;
-    pendingItems: number;
+    bound: number;
+    verified: number;
+    insufficient: number;
+    contradicted: number;
 }
 export interface AuditResult {
     loopId: string;
@@ -146,15 +119,17 @@ export interface AuditResult {
     }>;
     gates: AuditGate[];
     unresolvedUserGates: string[];
-    /** v3.8: the verification skeleton — the primary completion basis. */
-    contracts: AuditContractSummary;
+    /** v4.1.1: the Operator-binding acceptance — the primary completion basis
+     *  for bound criteria. */
+    acceptance: AuditAcceptanceSummary;
     /** Advisory second axis: criterion claims, not the completion signal.
-     *  `declared` comes from the immutable operator objective; `evidenced` is the
-     *  machine-verified set. Both are distinct-id counts. */
+     *  `verified` counts bound criteria with a verified machine fact;
+     *  `claim_only` counts unbound criteria (they can never be machine-evidenced). */
     criteria: {
         declared: number;
-        evidenced: number;
-        missing: number;
+        bound: number;
+        verified: number;
+        claim_only: number;
     };
     sequenceComplete: boolean;
     /** False when no LoopStore was provided (sequence/provenance degraded). */

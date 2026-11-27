@@ -419,8 +419,6 @@ describe("Long-Horizon Verification", () => {
     // v3.8.1: counted facts, not similarity verdicts.
     assert.equal(typeof health.committed_rounds, "number");
     for (const f of [
-      "rounds_with_unverified_items",
-      "unverified_streak_limit",
       "rounds_by_evidence_status",
     ]) {
       assert.ok(health[f] !== undefined, `${f} missing`);

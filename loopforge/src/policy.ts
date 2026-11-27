@@ -34,13 +34,6 @@ export interface EnginePolicy {
    *  redo's active constraints. Discoveries from the rejected trigger attempt
    *  are never included. Default: true. */
   recovery_preserve_discoveries: boolean;
-  /** v3.8: How many consecutive committed rounds may claim contract items
-   *  met without any machine verification progress before the enforcement
-   *  gate rejects, then terminates as `incomplete`. The counter is derived
-   *  from committed rounds plus the in-flight round — agent self-reports and
-   *  git motion never reset it; only a newly verified item (or a passing
-   *  bound command) does. Default: 3. Set to 0 to disable. */
-  unverified_claim_streak_limit: number;
 }
 
 /** Levels control state density only; reasoning strategy belongs to the Agent. */
@@ -125,7 +118,7 @@ export interface LoopPolicy {
 
 export const DEFAULT_POLICY: LoopPolicy = {
   version: POLICY_SCHEMA_VERSION,
-  engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true, recovery_preserve_discoveries: true, unverified_claim_streak_limit: 3 },
+  engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true, recovery_preserve_discoveries: true },
   prompt: {
     l0_max_chars: 20000,
     // Fresh L1/L2 contexts receive the complete bounded projection. These

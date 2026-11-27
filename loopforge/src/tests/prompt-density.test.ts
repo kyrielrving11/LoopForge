@@ -14,17 +14,11 @@ import {
 } from "../canonical-state.js";
 import { compileLoop } from "../loop-compiler.js";
 import { makeLoopCompileRequest, makeLoopObjective } from "../protocol.js";
-import type {
-  ConfiguredCapability,
-  CriterionStatus,
-  SubGoal,
-} from "../protocol.js";
-import type { ActiveContractView } from "../round-contract.js";
-import type { ContractItemStatusView } from "../contract-items.js";
+import type { CriterionStatus, SubGoal } from "../protocol.js";
 import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
 import { renderSelfEvalBlock } from "../submission-guidance.js";
 import { deriveConfiguredCapability, DEFAULT_POLICY, resetPolicy } from "../policy.js";
-import { deriveCriterionId, deriveItemId } from "../token-utils.js";
+import { deriveCriterionId } from "../token-utils.js";
 import {
   committedFeedbackRound,
   fixtureEvidencePosture,
@@ -42,57 +36,6 @@ function reduction(baseline: number, current: number): number {
 
 function occurrences(text: string, marker: string): number {
   return text.split(marker).length - 1;
-}
-
-function testCapability(): ConfiguredCapability {
-  return {
-    schemaVersion: 1,
-    providers: [],
-    commands: [{
-      commandId: "verify",
-      enabled: true,
-      phase: "after",
-      required: true,
-      configHash: "hash-verify",
-    }],
-    observationConfigured: false,
-    verificationConfigured: true,
-  };
-}
-
-function testContract(): ActiveContractView {
-  return {
-    id: "rc-12345678",
-    declared_at_round: 1,
-    work_item: "Slice A",
-    scope: ["src"],
-    items: [{
-      id: "rci-12345678",
-      description: "acceptance item",
-      criterion_refs: [],
-      verify_with: ["verify"],
-    }],
-    config_hash_by_command: { verify: "hash-verify" },
-  };
-}
-
-function testItemStatuses(): ContractItemStatusView {
-  return {
-    contractId: "rc-12345678",
-    closure: "open",
-    closed_at_round: null,
-    items: [{
-      itemId: "rci-12345678",
-      description: "acceptance item",
-      status: "pending",
-      status_at_round: null,
-      history: [],
-      reasons: [],
-    }],
-    verifiedCount: 0,
-    contradictedCount: 0,
-    insufficientCount: 0,
-  };
 }
 
 function testMemory() {
@@ -117,7 +60,9 @@ function testCriteria(): CriterionStatus[] {
   return [{
     id: deriveCriterionId("all tests pass"),
     text: "all tests pass",
-    status: "unknown",
+    verify_with: ["verify"],
+    machine: null,
+    agent_claim: null,
   }];
 }
 
@@ -180,11 +125,7 @@ function assemble(
   const ctx = {
     round: state.round,
     maxRounds: state.maxRounds,
-    activeContract: state.roundContract ?? null,
-    itemStatuses: state.contractItemStatuses ?? null,
     commands: ["verify"],
-    contractVerificationAvailable:
-      state.capability.verificationConfigured,
     subGoals: state.subGoals,
     gateEnabled: false,
     criteria: state.criterionStatuses,
@@ -305,11 +246,8 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
   });
 
   it("names every active fact exactly where it belongs", () => {
-    const contract = testContract();
     const state = minimalState({
       round: 2,
-      roundContract: contract,
-      contractItemStatuses: testItemStatuses(),
       subGoals: [testSubGoal()],
       loopMemory: testMemory(),
       recoveryBrief: ["**Restored checkpoint**: ck-123456789012345678901234"],
@@ -320,22 +258,19 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         detail: "UNIQUE_FINDING_DETAIL",
         ref: "verify",
       }],
-      capability: testCapability(),
     });
     const artifact = assemble(state);
     const prompt = artifact.renderedPrompt;
     const currentFacts = prompt.slice(0, prompt.indexOf("### LoopForge Evaluation"));
 
-    // Current contract fact: one item row in the current-fact region.
-    assert.equal(occurrences(currentFacts, "rci-12345678"), 1,
-      "contract item id appears once in the current-fact region");
-    assert.ok(prompt.includes("rc-12345678"));
+    // A bound criterion names its command exactly once in the current facts.
+    assert.equal(occurrences(currentFacts, "bound: verify"), 1,
+      "bound criterion appears once in the current-fact region");
     assert.ok(prompt.includes("sg-12345678"));
     assert.ok(prompt.includes("Recovery Brief"));
     assert.ok(prompt.includes("UNIQUE_FINDING_DETAIL"));
     assert.ok(prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
     assert.ok(prompt.includes(deriveCriterionId("all tests pass")));
-    assert.ok(prompt.includes(`c-${deriveItemId("no runtime deps")}`));
     assert.ok(prompt.includes("clean context — agent requested"));
     assert.ok(prompt.includes("`submissionHandle`"));
     for (const path of [
@@ -443,24 +378,4 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       assert.match(prompt, /question affects later work[^\n]+`open_questions`/i);
     });
   }
-
-  it("does not suggest continuing or redirecting a closed contract or redirecting on the final round", () => {
-    const contract = testContract();
-    const closed = assemble(minimalState({
-      roundContract: contract,
-      contractItemStatuses: { ...testItemStatuses(), closure: "verified" },
-      capability: testCapability(),
-    })).renderedPrompt;
-    assert.match(closed, /already closed.*successor/);
-    assert.doesNotMatch(closed, /omit `round_contract` to continue it unchanged/i);
-    assert.doesNotMatch(closed, /`round_contract\.supersedes`/);
-    const final = assemble(minimalState({
-      round: 20,
-      maxRounds: 20,
-      roundContract: contract,
-      capability: testCapability(),
-    })).renderedPrompt;
-    assert.match(final, /final configured round; do not submit a successor/);
-    assert.doesNotMatch(final, /`round_contract\.supersedes`/);
-  });
 });

@@ -21,9 +21,8 @@ import type { LoopStore } from "./loop-store.js";
 import { type CommittedHistory } from "./history.js";
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
-import type { CheckpointRef, ContractSupersede, EvidencePosture, RoundOutcome, SelfEvaluation, StopReason, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, EvidencePosture, OperatorAcceptance, RoundOutcome, SelfEvaluation, StopReason, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
-import type { ContractItemStatusView } from "./contract-items.js";
 /** Input to a single round processing step. */
 export interface RoundProcessInput {
     loopId: string;
@@ -35,6 +34,9 @@ export interface RoundProcessInput {
     history?: CommittedHistory;
     /** The agent's self-evaluation for this round. */
     selfEval: SelfEvaluation;
+    /** v4.1.1: the immutable Operator acceptance carried by the transaction
+     *  snapshot. Its criterion bindings are evaluated once per round. */
+    operatorAcceptance?: OperatorAcceptance;
     /** How many consecutive rounds have been rejected by enforcement. */
     consecutiveRejections: number;
     /** L4 (v3.7.x): which check rejected the previous round — lets uniform
@@ -127,10 +129,7 @@ export interface RoundProcessResult {
 export declare function finalizeStopReason(
 /** `undefined` when the disposition named no terminal reason at all (the
  *  callers fall back to their own default) — there is nothing to guard. */
-reason: StopReason | undefined, selfEval: SelfEvaluation, contractStatuses?: ContractItemStatusView | null,
-/** v3.9.9/v4.0.6: the current round's redirect. A committed redirect can
- *  never produce `completed` even if the old items were all verified. */
-redirect?: ContractSupersede | null): {
+reason: StopReason | undefined, selfEval: SelfEvaluation): {
     reason: StopReason | undefined;
     flags: VerificationFlag[];
 };

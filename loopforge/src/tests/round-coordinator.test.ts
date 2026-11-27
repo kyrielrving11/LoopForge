@@ -1,13 +1,12 @@
 /** Tests for RoundCoordinator — verify → enforce → stop pipeline. */
-import { committedFeedbackRound, criterionClaims, deltasFrom, MemoryLoopStore, itemClaims } from "./_helpers.js";
-import { deriveContractItemIds } from "../token-utils.js";
+import { criterionClaims, deltasFrom, MemoryLoopStore } from "./_helpers.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { finalizeStopReason, RoundCoordinator } from "../round-coordinator.js";
 import type { RoundProcessInput } from "../round-coordinator.js";
 import { emptyCommittedHistory } from "../history.js";
 import { makeSelfEvaluation, makeExecutionReport } from "../protocol.js";
-import type { SelfEvaluation } from "../protocol.js";
+import type { OperatorAcceptance, SelfEvaluation } from "../protocol.js";
 import type { CommandObservation } from "../protocol.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -58,6 +57,19 @@ function commandSnap(): CommandObservation {
       truncated: false,
       entrypointFiles: [],
     },
+  };
+}
+
+/** An Operator acceptance whose single criterion is bound to `verify`. */
+function boundAcceptance(): OperatorAcceptance {
+  return {
+    task: "Fix bugs in auth module",
+    success_criteria: ["add unit tests"],
+    hard_constraints: [],
+    criterion_bindings: [{
+      criterion: "add unit tests",
+      verify_with: ["verify"],
+    }],
   };
 }
 
@@ -144,38 +156,27 @@ describe("RoundCoordinator — stop conditions", () => {
     assert.equal(result.stopReason, "completed");
   });
 
-  it("v3.8: a stop under an open contract is incomplete, not completed", () => {
-    // The agent claims the active contract's item met, but no bound command
-    // was observed passing — the round commits (insufficient is recorded),
-    // and the STOP must not claim completion.
-    const contract = {
-      work_item: "Slice A",
-      scope: ["src/auth"],
-      items: [{ description: "login works", criterion_refs: [], verify_with: ["verify"] }],
-    };
-    const itemId = deriveContractItemIds(contract.items)[0];
-    const store = new MemoryLoopStore();
-    store.appendEntry(committedFeedbackRound(1, { loopId: "stop-open-contract", contract }));
-    const withVault = new RoundCoordinator(store);
-    const result = withVault.processRound(minimalInput({
-      loopId: "stop-open-contract",
-      currentRound: 2,
-      // No after observation for the bound command: "claimed met" stays
-      // insufficient and the contract stays open.
+  it("v4.1.1: a success stop with an unverified binding is incomplete, not completed", () => {
+    // The Operator bound `add unit tests` to `verify`, but no after
+    // observation exists — the round commits (insufficient is recorded) and
+    // the STOP must not claim completion. This is a label, not a rejection.
+    const result = coordinator.processRound(minimalInput({
+      // No after observation for the bound command.
       evidenceDeltas: [],
+      afterEvidence: [],
+      operatorAcceptance: boundAcceptance(),
       selfEval: se({
         outcome: "success",
         should_continue: false,
         execution_report: makeExecutionReport({
           files_changed: ["src/auth/a.ts"],
-
-          claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
+          claims: criterionClaims(["add unit tests"], []),
         }),
       }),
     }));
     assert.equal(result.action, "stop");
     assert.equal(result.stopReason, "incomplete",
-      "machine verification did not close the contract — the loop never reports completed");
+      "machine verification did not cover the binding — the loop never reports completed");
     assert.equal(result.shouldPushSuccessTrajectory, false,
       "an unverified stop never enters the success trajectory");
   });
@@ -228,33 +229,19 @@ describe("RoundCoordinator — stop conditions", () => {
     assert.equal(result.stopReason, "blocked");
   });
 
-  it("v3.8: an explicit blocked declaration outranks a closed contract", () => {
-    // Same contradiction, now with a contract that IS machine-verified: the
-    // old ordering hit `completed` here because contract closure was checked
-    // before the declared blocked stop.
-    const contract = {
-      work_item: "Slice A",
-      scope: ["src/auth"],
-      items: [{ description: "login works", criterion_refs: [], verify_with: ["verify"] }],
-    };
-    const itemId = deriveContractItemIds(contract.items)[0];
-    const store = new MemoryLoopStore();
-    store.appendEntry(committedFeedbackRound(1, { loopId: "blocked-closed-contract", contract }));
-    store.appendEntry(committedFeedbackRound(2, {
-      loopId: "blocked-closed-contract",
-      contractItemClaims: [{ item_id: itemId, outcome: "met" }],
-    }));
-    const withVault = new RoundCoordinator(store);
-    const result = withVault.processRound(minimalInput({
-      loopId: "blocked-closed-contract",
-      currentRound: 3,
+  it("v4.1.1: an explicit blocked declaration outranks a verified binding", () => {
+    // The binding IS machine-verified, but the Agent declared blocked: the
+    // declared stop wins and the loop never reports `completed`.
+    const result = coordinator.processRound(minimalInput({
+      operatorAcceptance: boundAcceptance(),
+      afterEvidence: [commandSnap()],
       selfEval: se({
         outcome: "blocked",
         should_continue: false,
-        blocker: "needs human input on the closed slice",
+        blocker: "needs human input on the verified slice",
         execution_report: makeExecutionReport({
           files_changed: [],
-          claims: itemClaims([{ item_id: itemId, outcome: "met" }]),
+          claims: criterionClaims(["add unit tests"], []),
         }),
       }),
     }));
@@ -460,20 +447,6 @@ describe("v3.8.3 — finalizeStopReason", () => {
       })).reason,
       "blocked",
     );
-  });
-
-  it("downgrades when the active contract closed on a blocked outcome", () => {
-    const result = finalizeStopReason("completed", se(), {
-      contractId: "rc-1",
-      closure: "blocked",
-      closed_at_round: 3,
-      items: [],
-      verifiedCount: 0,
-      contradictedCount: 0,
-      insufficientCount: 0,
-    });
-    assert.equal(result.reason, "blocked");
-    assert.equal(result.flags[0]?.field, "round_contract");
   });
 
   it("leaves a machine-true completion alone", () => {

@@ -1,4 +1,4 @@
-/** Shared token helpers — content-addressed ids, contract canonicalization,
+/** Shared token helpers — content-addressed ids, text normalization,
  *  normalization, and vault entry accessors.
  *
  *  v3.8.1: `tokenize`, `isCjkCodePoint` and `jaccardSimilarity` are gone.
@@ -64,10 +64,10 @@ export function deriveItemId(text) {
         .digest("hex")
         .slice(0, 8);
 }
-/** Stable-ID shape shared by constraint/criterion/sub-goal/contract
- *  references. v3.8 added the contract (rc-) and contract-item (rci-)
- *  namespaces. */
-export const STABLE_ID_RE = /^(c|cr|sg|rc|rci)-[a-f0-9]{8}$/;
+/** Stable-ID shape shared by constraint/criterion/sub-goal references.
+ *  v4.1.1 removed the contract namespaces (rc-/rci-) with the Round
+ *  Contract. */
+export const STABLE_ID_RE = /^(c|cr|sg)-[a-f0-9]{8}$/;
 /** v2.11: Derive a stable criterion ID from its text hash (cr-XXXXXXXX).
  *  Same hash strategy as SubGoal — deterministic across rounds.
  *
@@ -86,7 +86,7 @@ export function deriveConstraintId(text) {
     return "c-" + deriveItemId(text);
 }
 /** The cr-XXXXXXXX shape — the ONE predicate every criterion-reference reader
- *  uses (round-contract.ts kept an inline copy before v3.8.1). */
+ *  uses. */
 export function isCriterionId(ref) {
     return /^cr-[a-f0-9]{8}$/.test(ref);
 }
@@ -119,72 +119,11 @@ export function findingKey(flag) {
 export function deriveFindingId(flag) {
     return "f-" + deriveItemId(findingKey(flag));
 }
-// ── v3.8: Contract identity (content-addressed, round-independent) ──────────
-/** Normalize one contract text field for identity purposes. */
+// ── Text normalization ─────────────────────────────────────────────────────
+/** Normalize text for exact identity comparisons (trim, collapse internal
+ *  whitespace, lowercase). No similarity matching. */
 export function normalizeText(text) {
     return text.trim().replace(/\s+/g, " ").toLowerCase();
-}
-/** v3.8 / v4.0.6: Canonical form of a contract proposal. Identity is CONTENT
- *  only — restating an unchanged contract keeps the same rc-/rci- ids, unlike
- *  a SubGoal whose id includes its declaration round. Array order is part of
- *  the identity.
- *
- *  v3.9.5: `work_item` is the slice's deliverable label (optional in this
- *  legacy-readable type); the item list is the acceptance surface.
- *
- *  v4.0.6: `scope` and `supersedes` are report-only modifiers and are NOT
- *  part of `rc-` identity — changing either keeps the same contract id.
- *  Structural (not imported from protocol.ts) so this module keeps its
- *  zero-dependency position. */
-export function canonicalContractText(contract) {
-    const canonical = {
-        work_item: normalizeText(contract.work_item ?? ""),
-        items: contract.items.map((item) => ({
-            description: normalizeText(item.description),
-            criterion_refs: (item.criterion_refs ?? []).map(normalizeText),
-            verify_with: item.verify_with.map(normalizeText),
-        })),
-    };
-    return JSON.stringify(canonical);
-}
-/** v3.8: rc-XXXXXXXX — loopId + canonical content. */
-export function deriveContractId(loopId, contract) {
-    return `rc-${deriveItemId(`${loopId} ${canonicalContractText(contract)}`)}`;
-}
-/** v3.8: rci-XXXXXXXX — the item's own content plus a duplicate ordinal.
- *  Deliberately independent of the contract id: editing `work_item` or
- *  `scope` must not invalidate every item id the agent already cited. */
-export function deriveContractItemId(item, duplicateOrdinal) {
-    const canonical = JSON.stringify({
-        description: normalizeText(item.description),
-        criterion_refs: (item.criterion_refs ?? []).map(normalizeText),
-        verify_with: item.verify_with.map(normalizeText),
-        duplicate_ordinal: duplicateOrdinal,
-    });
-    return `rci-${deriveItemId(canonical)}`;
-}
-/** v3.9.4: the normalized content identity of ONE contract item (without the
- *  duplicate ordinal). Used by the strict declaration boundary to reject two
- *  semantically identical items, so an `rci-*` citation can never be
- *  ambiguous between restatements. */
-export function canonicalContractItemText(item) {
-    return JSON.stringify({
-        description: normalizeText(item.description),
-        criterion_refs: (item.criterion_refs ?? []).map(normalizeText),
-        verify_with: item.verify_with.map(normalizeText),
-    });
-}
-/** v3.8: Assign ids to a proposal's items in declaration order. Items with
- *  identical normalized content get distinct ids through their duplicate
- *  ordinal. */
-export function deriveContractItemIds(items) {
-    const seen = new Map();
-    return items.map((item) => {
-        const key = canonicalContractItemText(item);
-        const ordinal = seen.get(key) ?? 0;
-        seen.set(key, ordinal + 1);
-        return deriveContractItemId(item, ordinal);
-    });
 }
 // ── File-path token extraction ──────────────────────────────────────────────
 /** File-path-like token pattern (e.g. "src/auth/login.ts"). Previously

@@ -6,7 +6,7 @@
 import { type CriterionStatus, type RecurringFlag, type LoopCompileRequest, type LoopCompileResponse, type LoopObjective, type LoopRoundResult, type OperatorAcceptance, type VerificationFlag } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import { type CommittedHistory } from "./history.js";
-import type { CriterionMachineFact } from "./round-facts.js";
+import type { AcceptanceStatus } from "./protocol.js";
 import { type SelfEvalPromptContext } from "./submission-guidance.js";
 export interface PreviousRound {
     round: number;
@@ -74,15 +74,14 @@ export declare function deriveRecurringFlags(committedRounds: ReadonlyArray<Comm
  *  boundary and guidance can read the same rows without importing this module
  *  (which would close the `loop-compiler → submission-guidance` cycle). */
 export declare function deriveCriterionStatuses(loopId: string, context: Record<string, unknown> | null, objective: LoopObjective | null, currentRound: number, lastRoundResult?: LoopRoundResult | null,
-/** v3.8.1: the criterion machine facts from the shared bundle. A criterion
- *  is `verified` / `contradicted` / `insufficient` only through an item that
- *  references it — a claim alone can never reach `verified` — and the fact
- *  is derived over the WHOLE committed history, so it survives its contract
- *  closing (see `deriveCriterionFacts`). */
-criterionFacts?: ReadonlyArray<CriterionMachineFact>,
+/** v4.1.1: the latest committed machine acceptance fact per criterion. */
+machineFacts?: ReadonlyMap<string, {
+    status: AcceptanceStatus;
+    round: number;
+}>,
 /** v4.1.0: an already-decoded history, so the compile's one decode is
  *  shared with this derivation. */
-decodedHistory?: CommittedHistory): CriterionStatus[];
+decodedHistory?: CommittedHistory, bindings?: import("./protocol.js").CriterionVerificationBinding[]): CriterionStatus[];
 /** v3.8: Rank item statuses so the strongest machine fact wins when several
  *  items reference the same criterion. */
 /** Match two criterion references. If either is a criterion id
@@ -91,7 +90,7 @@ decodedHistory?: CommittedHistory): CriterionStatus[];
  *  gone, so a paraphrase is a different criterion). */
 export declare function criteriaMatch(a: string, b: string): boolean;
 export { deriveConstraintId, deriveCriterionId, isCriterionId, } from "./token-utils.js";
-/** The prompt's evaluation block. All content (examples, contract/sub-goal
+/** The prompt's evaluation block. All content (examples, sub-goal
  *  guidance, flag-specific hints) comes from the one FIELD_GUIDES table in
  *  submission-guidance.ts; this function owns no second copy. */
 export declare function buildSelfEvalBlock(ctx: SelfEvalPromptContext): string;

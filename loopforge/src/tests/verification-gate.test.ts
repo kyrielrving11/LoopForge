@@ -31,17 +31,9 @@ import type {
 } from "../protocol.js";
 import { computeGoalTextHash, deriveCriterionId } from "../loop-compiler.js";
 import { commandConfigHash, resetPolicy, getPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
-import type { ContractBinding, RoundContractProposal } from "../protocol.js";
-import { deriveContractId, deriveContractItemIds } from "../token-utils.js";
 import {
-  CHECK_ROUND_SCOPE_DRIFT,
-  CHECK_CONTRACT_ITEMS_UNVERIFIED,
-  CHECK_CONTRACT_PREMATURE,
   CHECK_DOMAIN,
   CHECK_USER_GATE_UNRESOLVED,
-  normalizeScopeEntry,
-  isFileInScope,
-  collectOutOfScopeFiles,
 } from "../verification-gate.js";
 import * as verificationGate from "../verification-gate.js";
 
@@ -197,9 +189,9 @@ describe("verification-gate — happy path", () => {
 
     const vault = [vaultRound(1, ["missing docs"])];
 
-    // A passed command with matching counts keeps criteria_claims_unverified,
-    // command_evidence_mismatch, R8 and success_unverified all silent
-    // (v3.3: self-reported tests_reported alone are no longer machine evidence).
+    // A passed command with matching counts keeps the success-evidence checks
+    // silent (v3.3: self-reported tests_reported alone are no longer machine
+    // evidence).
     const result = verifySelfEvaluation(curr, 2, vault, prev,
       [cmdSnap("passed", { stdoutExcerpt: "Tests: 3 passed, 3 total" })]);
     assert.equal(result.verdict, "trusted");
@@ -241,21 +233,6 @@ describe("verification-gate — success with remaining criteria", () => {
     assert.ok(flag.detail.includes("criteria remain unmet"));
   });
 
-  it("flags met criteria that no machine fact backs, even with no contract", () => {
-    const curr = se({
-      outcome: "success",
-      execution_report: makeExecutionReport({
-        claims: criterionClaims(["builds", "tests pass"], []),
-
-        files_changed: ["src/a.ts"],
-      }),
-    });
-
-    const result = verifySelfEvaluation(curr, 3, [], null, [gitSnap(), cmdSnap("passed")]);
-    assert.equal(result.verdict, "suspect");
-    assert.ok(result.flags.some(
-      (flag) => flag.check === "criteria_claims_unverified"));
-  });
 
   it("does not flag when success is false even with remaining criteria", () => {
     const curr = se({
@@ -466,7 +443,7 @@ function cmdSnapshot(
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// v2.12: Tri-state outcome consistency + retroactive claims
+// v2.12: Tri-state outcome consistency
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("verification-gate — v2.12 outcome consistency", () => {
@@ -495,171 +472,7 @@ describe("verification-gate — v2.12 outcome consistency", () => {
     assert.ok(!result.flags.some((f) => f.check === "blocked_without_blocker"));
   });
 
-  it("warns on retroactive claims targeting a non-prior round", () => {
-    const curr = se({
-      retroactiveClaims: [{ round: 0, claim: "fixed in round 0" }],
-    });
-    const result = verifySelfEvaluation(curr, 2, [], null);
-    assert.ok(result.flags.some((f) => f.check === "retroactive_claim_bad_round"));
-  });
-
-  it("flags EVERY offending retroactive claim, not just the first (v3.3.1)", () => {
-    // Regression: checkRetroactiveClaims collected one flag per problem but
-    // returned only flags[0] — a submission with several bad claims showed
-    // the agent just one until the next round.
-    const curr = se({
-      retroactiveClaims: [
-        { round: 9, claim: "fixed in future round" },
-        { round: 0, claim: "fixed in round zero" },
-        { round: 8, claim: "claims a later round again" },
-      ],
-    });
-    const result = verifySelfEvaluation(curr, 2, [], null);
-    const badRound = result.flags.filter((f) => f.check === "retroactive_claim_bad_round");
-    assert.equal(badRound.length, 3,
-      "each offending claim must produce its own flag, got " + badRound.length);
-    assert.equal(result.verdict, "suspect");
-  });
-
-  it("does not flag retroactive claims whose files are all observed", () => {
-    const vault = [{
-      ...vaultRound(1),
-      task_id: "loop:test-loop:r1:feedback",
-      task_type: "feedback",
-      loop_lineage: {
-        round: 1,
-        round_transaction: {
-          schema_version: ROUND_TRANSACTION_SCHEMA_VERSION,
-          round_id: "loop:test-loop:round:1",
-          snapshot: {
-            schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
-            kind: "evaluation" as const,
-            branchId: "loop:test-loop:branch:root",
-            transactionId: "tx-test-loop-1-1",
-            roundId: "loop:test-loop:round:1",
-            loopId: "test-loop",
-            round: 1,
-            attempt: 1,
-            phase: "committed" as const,
-            beforeEvidence: [{
-              schemaVersion: 3,
-              providerId: "git",
-              kind: "git",
-              phase: "before",
-              startedAt: 0,
-              finishedAt: 0,
-              status: "observed",
-              files: [],
-              data: {
-                dirty: [],
-                fingerprints: {},
-                head: "abc",
-                coverage: "tracked_and_non_ignored_untracked",
-              },
-            }],
-            beforeCheckpointError: {
-              code: "fixture_unavailable",
-              detail: "test fixture",
-              at: 0,
-            },
-            afterEvidence: [{
-              schemaVersion: 3,
-              providerId: "git",
-              kind: "git",
-              phase: "after",
-              startedAt: 0,
-              finishedAt: 0,
-              status: "observed",
-              files: ["src/fixed.ts"],
-              data: {
-                dirty: ["src/fixed.ts"],
-                fingerprints: { "src/fixed.ts": "m:1" },
-                head: "abc",
-                coverage: "tracked_and_non_ignored_untracked",
-              },
-            }],
-            operatorAcceptance: {
-              task: "Verification task",
-              success_criteria: [],
-              hard_constraints: [],
-            },
-            compiled: {
-              task: "Verification task",
-              goalId: "test-loop:verification-task",
-              constraintsActive: [],
-              constraintsRetired: [],
-            },
-            submittedFields: [
-              "outcome", "output_summary", "constraint_violations", "should_continue",
-            ],
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          },
-          result: {
-            action: "continue",
-            verificationFlags: [],
-            agentSuccessClaim: false,
-            agentOutcome: "failed",
-            evidencePosture: fixtureEvidencePosture(1),
-          },
-        },
-      },
-    }];
-    const curr = se({
-      retroactiveClaims: [{ round: 1, claim: "fixed src/fixed.ts in round 1" }],
-    });
-    const result = verifySelfEvaluation(curr, 2, vault, null);
-    assert.ok(!result.flags.some((f) => f.check.startsWith("retroactive_claim")));
-  });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v2.12: Unverified criteria claims (mild criterion-specific rule)
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("verification-gate — v2.12 unverified criteria claims", () => {
-  it("warns when criteria are met but none machine-verified", () => {
-    const curr = se({
-      outcome: "failed",
-      execution_report: makeExecutionReport({
-        files_changed: ["src/a.ts"],
-
-        claims: criterionClaims(["tests pass", "docs updated"], []),
-      }),
-    });
-    const result = verifySelfEvaluation(curr, 2, [], null);
-    const flag = result.flags.find((f) => f.check === "criteria_claims_unverified");
-    assert.ok(flag);
-    assert.equal(flag.severity, "warn");
-  });
-
-  it("Agent-reported test counts never back a criterion claim", () => {
-    const curr = se({
-      execution_report: makeExecutionReport({
-        files_changed: ["src/a.ts"],
-
-        claims: criterionClaims(["tests pass"], []),
-      }),
-    });
-    const result = verifySelfEvaluation(curr, 2, [], null);
-    assert.ok(result.flags.some(
-      (flag) => flag.check === "criteria_claims_unverified"),
-      "tests_reported is a claim, not a machine criterion fact");
-  });
-
-  it("stays silent when no criteria are reported met", () => {
-    const curr = se({
-      execution_report: makeExecutionReport({
-        files_changed: ["src/a.ts"],
-
-        claims: criterionClaims([], ["tests pass"]),
-      }),
-    });
-    const result = verifySelfEvaluation(curr, 2, [], null);
-    assert.ok(!result.flags.some((f) => f.check === "criteria_claims_unverified"));
-  });
-});
-
 
 // ═══════════════════════════════════════════════════════════════════════════
 // v3.2 — runtime evidence status + success_unverified
@@ -946,178 +759,13 @@ const withRunTestsConfigured = (): void => {
   });
 };
 
-describe("Round Contract checks (v3.8 item model)", () => {
-  afterEach(() => resetPolicy());
-
-  /** A contract with one item bound to the test command. */
-  const itemContract = (overrides: Partial<RoundContractProposal> = {}): RoundContractProposal => ({
-    work_item: "Slice A",
-    scope: ["src/auth"],
-    items: [{ description: "login works", criterion_refs: [], verify_with: ["run-tests"] }],
-    ...overrides,
-  });
-
-  /** The binding the runtime stamps when the declaring round commits. */
-  /** The config hash the runtime stamps when the declaring round commits. */
-  const declaredHash = (): string => commandConfigHash(policyRunTestsCommand());
-  const bindingFor = (value: RoundContractProposal): ContractBinding => ({
-    rc_id: deriveContractId("test-loop", value),
-    item_ids: deriveContractItemIds(value.items),
-    config_hash_by_command: { "run-tests": declaredHash() },
-  });
-
-  const itemIds = (value: RoundContractProposal): string[] => deriveContractItemIds(value.items);
-
-  const activeRound = (value: RoundContractProposal) =>
-    committedRound(1, { contract: value, contractBinding: bindingFor(value) });
-
-  const claimsMet = (value: RoundContractProposal) =>
-    itemIds(value).map((id) => ({ id, outcome: "met" as const }));
-
-  it("contract_items_unverified: claimed met without a passing command → warn", () => {
-    withRunTestsConfigured();
-    const contract = itemContract();
-    const result = verifySelfEvaluation(
-      se({
-        execution_report: makeExecutionReport({ claims: claimsMet(contract) }),
-      }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/auth/a.ts"])],
-    );
-    const flag = result.flags.find((f) => f.check === CHECK_CONTRACT_ITEMS_UNVERIFIED);
-    assert.ok(flag, "an unverified claim must be surfaced");
-    assert.equal(flag!.severity, "warn");
-  });
-
-  it("v3.9.4: contract_items_unverified names EVERY insufficient item", () => {
-    withRunTestsConfigured();
-    const contract = itemContract({
-      items: Array.from({ length: 5 }, (_, index) => ({
-        description: `slice ${index}`,
-        criterion_refs: [],
-        verify_with: ["run-tests"],
-      })),
-    });
-    const result = verifySelfEvaluation(
-      se({
-        execution_report: makeExecutionReport({ claims: claimsMet(contract) }),
-      }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/auth/a.ts"])],
-    );
-    const flag = result.flags.find((f) => f.check === CHECK_CONTRACT_ITEMS_UNVERIFIED);
-    assert.ok(flag);
-    for (const itemId of itemIds(contract)) {
-      assert.ok(flag!.detail.includes(itemId),
-        `the debt detail must name ${itemId}`);
-    }
-  });
-
-  it("contract_items_unverified: silent when the bound command passed", () => {
-    withRunTestsConfigured();
-    const contract = itemContract();
-    const result = verifySelfEvaluation(
-      se({
-        execution_report: makeExecutionReport({ claims: claimsMet(contract) }),
-      }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/auth/a.ts"]), cmdSnap("passed", { commandId: "run-tests", configHash: declaredHash() })],
-    );
-    assert.ok(!result.flags.some((f) => f.check === CHECK_CONTRACT_ITEMS_UNVERIFIED));
-  });
-
-  it("round_scope_drift: files outside the declared scope → info report only", () => {
-    const contract = itemContract();
-    const result = verifySelfEvaluation(
-      se({ outcome: "failed", execution_report: makeExecutionReport({ files_changed: ["src/other.ts"] }) }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/other.ts"])],
-    );
-    const flag = result.flags.find((f) => f.check === CHECK_ROUND_SCOPE_DRIFT);
-    assert.ok(flag);
-    assert.equal(flag!.severity, "info");
-    assert.match(flag!.detail, /report only; this does not block the round/);
-    assert.equal(result.verdict, "trusted",
-      "an info fact does not even make the round suspect");
-  });
-
-  it("round_scope_drift: silent when the active contract declares no scope", () => {
-    const contract = itemContract({ scope: [] });
-    const result = verifySelfEvaluation(
-      se({ outcome: "failed", execution_report: makeExecutionReport({ files_changed: ["src/other.ts"] }) }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/other.ts"])],
-    );
-    assert.ok(!result.flags.some((f) => f.check === CHECK_ROUND_SCOPE_DRIFT));
-  });
-
-  it("contract_premature: a different proposal while open → error", () => {
-    const contract = itemContract();
-    const result = verifySelfEvaluation(
-      se({
-        outcome: "failed",
-        execution_report: makeExecutionReport({}),
-        round_contract: itemContract({ work_item: "Slice B" }),
-      }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/auth/a.ts"])],
-    );
-    assert.ok(result.flags.some((f) =>
-      f.check === CHECK_CONTRACT_PREMATURE && f.severity === "error"));
-  });
-
-  it("contract_premature: a restate is not flagged", () => {
-    const contract = itemContract();
-    const result = verifySelfEvaluation(
-      se({
-        outcome: "failed",
-        execution_report: makeExecutionReport({}),
-        round_contract: itemContract(),
-      }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/auth/a.ts"])],
-    );
-    assert.ok(!result.flags.some((f) => f.check === CHECK_CONTRACT_PREMATURE));
-  });
-
-  it("contract_premature: silent when the round declares outcome=blocked", () => {
-    const contract = itemContract();
-    const result = verifySelfEvaluation(
-      se({
-        outcome: "blocked",
-        blocker: "scope too narrow",
-        execution_report: makeExecutionReport({}),
-        round_contract: itemContract({ work_item: "Slice B" }),
-      }),
-      2,
-      [activeRound(contract)],
-      null,
-      [gitSnap(["src/auth/a.ts"])],
-    );
-    assert.ok(!result.flags.some((f) => f.check === CHECK_CONTRACT_PREMATURE));
-  });
-});
 
 describe("verification-gate — v3.7 CHECK_DOMAIN membership", () => {
   it("maps every surviving CHECK_* constant into a domain", () => {
     const exports = verificationGate as unknown as Record<string, unknown>;
     const constants = Object.keys(exports)
       .filter((key) => key.startsWith("CHECK_") && typeof exports[key] === "string");
-    assert.equal(constants.length, 18, "the surviving check set is 18");
+    assert.equal(constants.length, 10, "the surviving check set is 10");
     const domains = new Set<string>();
     for (const key of constants) {
       const id = exports[key] as string;
@@ -1127,7 +775,7 @@ describe("verification-gate — v3.7 CHECK_DOMAIN membership", () => {
     }
     assert.deepEqual(
       [...domains].sort(),
-      ["evaluation_consistency", "evidence_integrity", "plan_contract"],
+      ["evaluation_consistency", "evidence_integrity", "governance"],
       "the three populated domains",
     );
   });
@@ -1135,11 +783,11 @@ describe("verification-gate — v3.7 CHECK_DOMAIN membership", () => {
   it("has no orphan domain entries and the expected domain sizes", () => {
     const counts: Record<string, number> = {};
     for (const domain of Object.values(CHECK_DOMAIN)) counts[domain] = (counts[domain] ?? 0) + 1;
-    assert.equal(Object.keys(CHECK_DOMAIN).length, 18, "CHECK_DOMAIN covers exactly the 18 checks");
+    assert.equal(Object.keys(CHECK_DOMAIN).length, 10, "CHECK_DOMAIN covers exactly the 10 checks");
     assert.deepEqual(counts, {
-      evaluation_consistency: 6,
-      evidence_integrity: 6,
-      plan_contract: 6,
+      evaluation_consistency: 4,
+      evidence_integrity: 5,
+      governance: 1,
     });
   });
 });

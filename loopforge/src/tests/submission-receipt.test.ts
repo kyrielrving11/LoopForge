@@ -55,19 +55,16 @@ function result(overrides: Partial<RoundProcessResult> = {}): RoundProcessResult
       status: "verified",
       machineBackedSuccess: true,
       verificationConfigured: true,
-      contract: {
-        id: "rc-12345678",
-        closure: "verified",
-        items: [{
-          id: "rci-12345678",
+      acceptance: {
+        criteria: [{
+          id: "cr-12345678",
           status: "verified",
-          criterionRefs: [],
+          commands: ["verify"],
           reasons: [],
         }],
         verifiedCount: 1,
         insufficientCount: 0,
         contradictedCount: 0,
-        pendingCount: 0,
       },
     }),
     shouldPushSuccessTrajectory: true,
@@ -142,8 +139,6 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
       "discovered_constraints", "worker_results",
     ],
     facts: {
-      contractBefore: null,
-      contractAfter: "rc-12345678",
       subGoalsBefore: [],
       subGoalsAfter: [subGoal("sg-12345678")],
       constraintsActiveAfter: ["never touch prod"],
@@ -222,7 +217,6 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(report(receipt, "discovered_constraints")?.handling, "saved");
     assert.equal(report(receipt, "worker_results")?.handling, "saved_not_expanded",
       "a worker report does not expand into derived state");
-    assert.equal(receipt.effects.contract.activated, true);
     assert.deepEqual(receipt.effects.subgoals_created.map((item) => item.id),
       ["sg-12345678"]);
     assert.deepEqual(receipt.effects.constraints_declared, ["never touch prod"]);
@@ -230,8 +224,7 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(receipt.effects.constraints_activation, "observed");
     assert.equal(receipt.verification.evidence_posture.status, "verified");
     assert.equal(receipt.verification.evidence_posture.machineBackedSuccess, true);
-    assert.deepEqual(receipt.verification.contract_items.map((item) => item.status),
-      ["verified"]);
+    assert.equal(receipt.verification.evidence_posture.acceptance?.verifiedCount, 1);
   });
 
   it("marks every field not_applied on a reject and never shows an effect", () => {
@@ -245,8 +238,6 @@ describe("v3.9.1 — submission receipt", () => {
       },
       disposition: "rejected",
       facts: {
-        contractBefore: "rc-12345678",
-        contractAfter: "rc-12345678",
         subGoalsBefore: [subGoal("sg-12345678")],
         subGoalsAfter: null,
         constraintsActiveAfter: null,
@@ -261,7 +252,6 @@ describe("v3.9.1 — submission receipt", () => {
     }
     assert.deepEqual(receipt.effects.subgoals_created, []);
     assert.deepEqual(receipt.effects.constraints_declared, []);
-    assert.equal(receipt.effects.contract.activated, false);
     assert.ok(receipt.prompt, "a rejection carries the retry prompt's effect facts");
   });
 
@@ -300,8 +290,6 @@ describe("v3.9.1 — submission receipt", () => {
         "discovered_constraints", "wrong_assumptions",
       ],
       facts: {
-        contractBefore: "rc-12345678",
-        contractAfter: "rc-12345678",
         subGoalsBefore: [],
         subGoalsAfter: null,
         constraintsActiveAfter: null,
@@ -323,8 +311,6 @@ describe("v3.9.1 — submission receipt", () => {
   it("reports constraints that were declared but never became active", () => {
     const receipt = deriveSubmissionReceipt(input({
       facts: {
-        contractBefore: null,
-        contractAfter: null,
         subGoalsBefore: [],
         subGoalsAfter: null,
         constraintsActiveAfter: [],

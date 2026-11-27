@@ -36,7 +36,6 @@ import type {
 import { makeVerificationFlag, makeVerificationResult } from "./protocol.js";
 import {
   isRecord,
-  extractFilePathTokens,
   deriveConstraintId,
   deriveCriterionId,
   isCriterionId,
@@ -46,19 +45,7 @@ import {
   derivationRounds,
   type CommittedRoundView,
 } from "./committed-round.js";
-import {
-  acceptanceItemsDiffer,
-  sameContract,
-  type ActiveContractView,
-} from "./round-contract.js";
-import { deriveContractRequirement } from "./contract-requirement.js";
-import type { ContractItemStatusView } from "./contract-items.js";
-import { deriveRoundFacts, type RoundFacts } from "./round-facts.js";
-import {
-  machineVerifiedCriterionIds,
-  resolveRoundFiles,
-} from "./evidence-claims.js";
-import { claimedMetCriteria, claimedRemainingCriteria, effectiveSuccess } from "./self-eval.js";
+import { claimedRemainingCriteria, effectiveSuccess } from "./self-eval.js";
 import { declaresBlocked } from "./round-outcome.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -76,8 +63,6 @@ import { declaresBlocked } from "./round-outcome.js";
 
 export const CHECK_SUCCESS_WITH_REMAINING_CRITERIA = "success_with_remaining_criteria";
 export const CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE = "success_without_verified_evidence";
-export const CHECK_RETROACTIVE_CLAIM_BAD_ROUND = "retroactive_claim_bad_round";
-export const CHECK_RETROACTIVE_CLAIM_UNVERIFIED = "retroactive_claim_unverified";
 export const CHECK_DUPLICATE_CONSTRAINT_DISCOVERY = "duplicate_constraint_discovery";
 export const CHECK_RECURRING_VIOLATION = "recurring_violation";
 export const CHECK_RETRACT_FRESH_CONSTRAINT = "retract_fresh_constraint";
@@ -92,44 +77,6 @@ export const CHECK_VERIFICATION_ENTRYPOINT_MODIFIED = "verification_entrypoint_m
 /** v3.3: Test files changed in the same round a verification command passed.
  *  Warn-only — the command result stays usable. */
 export const CHECK_TEST_FILES_MODIFIED = "test_files_modified";
-export const CHECK_CRITERIA_CLAIMS_UNVERIFIED = "criteria_claims_unverified";
-// v3.3 — Round Contract checks. v3.4: split by target. The submission's own
-// round_contract is a PROPOSAL for the NEXT round and is checked only
-// structurally at declaration (underspecified / unverifiable). Execution
-// conformance (scope drift / premature boundary) targets the ACTIVE
-// contract — the contract the round actually executed under, derived from
-// the committed evals of earlier rounds (round-contract.ts). All checks are
-// silent when their target is absent: contract-less rounds behave exactly
-// as before these checks existed, and round 1 (no committed rounds → no
-// active contract) never produces declaration off-by-one noise.
-// v3.7: the checks are framed as three contract stages — Declaration
-// (proposal quality: round_underspecified / round_unverifiable /
-// contract_premature), Execution (conformance under the ACTIVE contract:
-// round_scope_drift; premature_boundary's silently-dropped arm), Closure
-// (completion truth: contract_completion_unverified; premature_boundary's
-// claimed-met-unverified arm). The framing is documentation only — no phase
-// field exists on the contract.
-/** v3.8: Contract items claimed met but not machine-verified this round.
- *  The round commits; the debt is surfaced and the enforcement gate's
- *  verification-debt row handles a persistent pattern. */
-export const CHECK_CONTRACT_ITEMS_UNVERIFIED = "contract_items_unverified";
-/** The round's actual git changes include files outside the ACTIVE
- *  contract's declared scope. Warn; v3.8: not waivable by explanation — the
- *  enforcement gate rejects, and repeated drift terminates. */
-export const CHECK_ROUND_SCOPE_DRIFT = "round_scope_drift";
-/** v3.5/v4.0.6: The ACTIVE contract is still open (not completed, not
- *  blocked) while a different contract was proposed WITHOUT `supersedes`.
- *  Error: a different slice is never silently saved and ignored. To replace
- *  the active slice, add `round_contract.supersedes` naming it. */
-export const CHECK_CONTRACT_PREMATURE = "contract_premature";
-/** v4.0.6: A continuing round with contract capability and a successor
- *  available would leave the next round without an active contract. The final
- *  configured round has no successor consumer and is exempt. */
-export const CHECK_CONTRACT_REQUIRED = "contract_required";
-/** v4.0.6: A successor proposal repeats the closed contract's ACCEPTANCE ITEMS
- *  verbatim (only work_item/scope changed). Error: a successor must bring
- *  genuinely new acceptance conditions, or it would re-verify the old slice. */
-export const CHECK_CONTRACT_SUCCESSOR_UNCHANGED = "contract_successor_unchanged";
 /** v3.7.1: A cited gate (evaluation.gate_ids) is not approved. Opt-in:
  *  checked ONLY when policy.gate.enabled — citations are meaningless when
  *  the gate layer is off. Error → enforcement rejects the round. */
@@ -146,11 +93,8 @@ export type VerificationDomain =
   | "evaluation_consistency"
   /** Machine evidence and the agent's claims about it. */
   | "evidence_integrity"
-  /** Plan conformance: the Round Contract declaration/execution/closure
-   *  checks, scope containment, and cited-gate authorization. (The
-   *  intent/sub-goal "plan drift" checks this once named were deleted in
-   *  v3.8 — drift is not a machine fact.) */
-  | "plan_contract"
+  /** Opt-in gate-layer governance (cited-gate authorization). */
+  | "governance"
   /** Workspace restore after an Agent recovery. Machine-side progress enforcement
    *  (the stall evaluator) lives in the enforcement gate, not here. */
   | "progress_recovery";
@@ -158,26 +102,18 @@ export type VerificationDomain =
 export const CHECK_DOMAIN: Readonly<Record<string, VerificationDomain>> = {
   // ── evaluation_consistency ────────────────────────────────────────────────
   [CHECK_SUCCESS_WITH_REMAINING_CRITERIA]: "evaluation_consistency",
-  [CHECK_RETROACTIVE_CLAIM_BAD_ROUND]: "evaluation_consistency",
-  [CHECK_RETROACTIVE_CLAIM_UNVERIFIED]: "evaluation_consistency",
   [CHECK_DUPLICATE_CONSTRAINT_DISCOVERY]: "evaluation_consistency",
   [CHECK_RECURRING_VIOLATION]: "evaluation_consistency",
   [CHECK_RETRACT_FRESH_CONSTRAINT]: "evaluation_consistency",
   // ── evidence_integrity ────────────────────────────────────────────────────
   [CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE]: "evidence_integrity",
-  [CHECK_CRITERIA_CLAIMS_UNVERIFIED]: "evidence_integrity",
   [CHECK_EVIDENCE_INTEGRITY]: "evidence_integrity",
   [CHECK_REQUIRED_COMMAND_FAILED]: "evidence_integrity",
   [CHECK_VERIFICATION_ENTRYPOINT_MODIFIED]: "evidence_integrity",
   [CHECK_TEST_FILES_MODIFIED]: "evidence_integrity",
-  // ── plan_contract ─────────────────────────────────────────────────────────
-  [CHECK_CONTRACT_ITEMS_UNVERIFIED]: "plan_contract",
-  [CHECK_ROUND_SCOPE_DRIFT]: "plan_contract",
-  [CHECK_CONTRACT_PREMATURE]: "plan_contract",
-  [CHECK_CONTRACT_REQUIRED]: "plan_contract",
-  [CHECK_CONTRACT_SUCCESSOR_UNCHANGED]: "plan_contract",
+  // ── governance ───────────────────────────────────────────────────────────
   // v3.7.1: cited-gate authorization conformance (opt-in blocking layer).
-  [CHECK_USER_GATE_UNRESOLVED]: "plan_contract",
+  [CHECK_USER_GATE_UNRESOLVED]: "governance",
   // ── progress_recovery ─────────────────────────────────────────────────────
 };
 
@@ -185,41 +121,7 @@ export const CHECK_DOMAIN: Readonly<Record<string, VerificationDomain>> = {
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-// ── v3.3: Round Contract scope matching ─────────────────────────────────────
 
-/** Normalize a contract scope entry: backslashes → forward slashes, strip
- *  leading "./", trim, strip trailing slashes. "." / "./" / "" normalize to
- *  "" = the repository root (everything is in scope). */
-export function normalizeScopeEntry(path: string): string {
-  let s = path.replace(/\\/g, "/").trim();
-  while (s.startsWith("./")) s = s.slice(2);
-  if (s === "." || s === "") return "";
-  while (s.endsWith("/")) s = s.slice(0, -1);
-  return s;
-}
-
-/** Whether a git-diff file path falls inside any declared scope entry:
- *  exact file match, or the file lives under a declared directory. The ""
- *  entry (repo root) matches everything. Git paths are always workspace-
- *  relative with forward slashes. */
-export function isFileInScope(file: string, scope: string[]): boolean {
-  const normalizedFile = normalizeScopeEntry(file);
-  for (const entry of scope) {
-    const normalized = normalizeScopeEntry(entry);
-    if (normalized === "" || normalizedFile === normalized ||
-        normalizedFile.startsWith(normalized + "/")) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Git-diff files outside the declared scope (the round_scope_drift signal). */
-export function collectOutOfScopeFiles(files: string[], scope: string[]): string[] {
-  return files.filter((file) => !isFileInScope(file, scope));
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
 // v3.2: Runtime evidence status — the machine-verification capability model.
 // Derived from the already-collected provider deltas plus the agent's own
 // claims; the agent supplies NO new fields.
@@ -344,112 +246,6 @@ function checkSuccessWithRemainingCriteria(
       remaining.slice(0, 3).join("; "),
   });
 }
-
-/** v2.12: Criteria reported met but none machine-verified. The agent puts
- *  completed criteria into the ledger, but no passing test evidence or
- *  command snapshot backs them. Warn — completion still counts, but the
- *  next prompt tells the agent its claims are unverified. This is the
- *  mild form of the 3.x criterion-specific completion rule. */
-function checkUnverifiedCriteriaClaims(
-  selfEval: SelfEvaluation,
-  machineVerifiedIds: ReadonlySet<string>,
-): VerificationFlag | null {
-  const met = claimedMetCriteria(selfEval.execution_report);
-  if (met.length === 0) return null;
-  // v4.0.3: EVERY met claim is checked. A verified claim elsewhere in the
-  // same round does not excuse an unbacked one.
-  const unverified = met.filter((target) => {
-    const id = isCriterionId(target) ? target : deriveCriterionId(target);
-    return !machineVerifiedIds.has(id);
-  });
-  if (unverified.length === 0) return null;
-  return makeVerificationFlag({
-    severity: "warn",
-    field: "execution_report",
-    check: CHECK_CRITERIA_CLAIMS_UNVERIFIED,
-    detail:
-      `${unverified.length} of ${met.length} criteria reported met are not ` +
-      "machine-verified: " + unverified.slice(0, 3).join("; ") +
-      (unverified.length > 3 ? " …" : ""),
-  });
-}
-
-/** v2.12: Retroactive claims reference PRIOR rounds. Each claim's file
- *  paths are checked against the referenced round's committed git evidence
- *  (P0 provenance layer). Unverifiable claims warn — they never upgrade
- *  criteria status. */
-function checkRetroactiveClaims(
-  selfEval: SelfEvaluation,
-  vaultEntries: VaultEntry[],
-  currentRound: number,
-  /** v4.1.0: already-decoded branch rounds, shared with the caller's gate. */
-  committedRounds?: ReadonlyArray<CommittedRoundView>,
-): VerificationFlag | VerificationFlag[] | null {
-  const claims = selfEval.retroactiveClaims;
-  if (!claims || claims.length === 0) return null;
-  const loopId = vaultEntries.find((entry) => typeof entry.loop_id === "string")
-    ?.loop_id;
-  const flags: VerificationFlag[] = [];
-  for (const claim of claims) {
-    if (claim.round < 1 || claim.round >= currentRound) {
-      flags.push(makeVerificationFlag({
-        severity: "warn",
-        field: "retroactiveClaims",
-        check: CHECK_RETROACTIVE_CLAIM_BAD_ROUND,
-        detail: `retroactive claim targets round ${claim.round} (must be a prior round)`,
-      }));
-      continue;
-    }
-    if (!loopId) continue; // no vault context → cannot verify (fail-open)
-    const observed = resolveRoundFiles(
-      vaultEntries, loopId, claim.round, committedRounds);
-    if (observed === null) {
-      flags.push(makeVerificationFlag({
-        severity: "warn",
-        field: "retroactiveClaims",
-        check: CHECK_RETROACTIVE_CLAIM_UNVERIFIED,
-        detail: `retroactive claim for round ${claim.round} has no observable git evidence`,
-      }));
-      continue;
-    }
-    const paths = extractFilePathTokens(claim.claim);
-    const unverified = paths.filter((path) =>
-      !observed.some((file) => file === path || file.endsWith(path) || path.endsWith(file)));
-    if (paths.length > 0 && unverified.length > 0) {
-      flags.push(makeVerificationFlag({
-        severity: "warn",
-        field: "retroactiveClaims",
-        check: CHECK_RETROACTIVE_CLAIM_UNVERIFIED,
-        detail: `retroactive claim references files not observed in round ${claim.round}: ` +
-          unverified.slice(0, 3).join(", "),
-      }));
-    }
-  }
-  // v3.3.1: return every offending claim's flag — a single truncated flag
-  // hid all but the first problem until the next round.
-  return flags.length > 0 ? flags : null;
-}
-
-/** v2.12/v3.6/v3.7/v3.9.1: success without machine backing — the single
- *  "success evidence" semantic. Two arms, evaluated in order:
- *  1. Missing-report arm: outcome=success with NO execution_report at all is
- *     a WARN. It is a reporting gap, not an acceptance gate: the runtime does
- *     not reject a round because an optional report field was not filled. An
- *     empty files_changed is a legitimate no-change report, not a gap.
- *  2. Claims arm (v3.6): outcome=success but the runtime observed no machine
- *     evidence for it. The trigger is the runtime-derived providerStatus
- *     (verified / unavailable / absent) — "verified" requires an UNTAMPERED
- *     passed after-command, so an entrypoint-tampered command no longer
- *     counts as machine evidence. Severity is warn (v3.8: the former
- *     `evidence.machine_backed_success` switch is gone — policy schema 4
- *     rejects the key by name. An unbacked success is insufficient
- *     observation, not a contradiction, so the round commits with the
- *     success excluded from the trajectory and trust dropped). A
- *     declared no_change_reason is the honest escape hatch: it downgrades to
- *     info — honored only while NO enabled verification command is
- *     configured (machine verification was structurally impossible); a
- *     configured command closes the escape. no_change_reason is honored HERE
- *     ONLY — contract checks refuse it. */
 function checkSuccessWithoutVerifiedEvidence(
   selfEval: SelfEvaluation,
   status: EvidenceStatus,
@@ -774,175 +570,6 @@ function checkVerificationDomainIntegrity(
  *  Git diff files are the machine-authoritative "what actually changed" set.
  *  Empty when there is nothing to compare: no active contract, no declared
  *  scope, or no git observation (cannot observe → fail open). */
-export function roundDriftFiles(
-  activeContract: ActiveContractView | null,
-  evidenceDeltas: ReadonlyArray<ObservationDelta>,
-): string[] | null {
-  if (!activeContract) return [];
-  if (activeContract.scope.length === 0) return [];
-  const git = gitDeltaState(evidenceDeltas);
-  if (git.state === "not_applicable") return [];
-  // An unobservable change set is not "no drift". No verdict; contract-item
-  // insufficiency and evidenceIncomplete carry the gap.
-  if (git.state === "unknown") return null;
-  return collectOutOfScopeFiles([...git.changedFiles], activeContract.scope);
-}
-
-/** The round changed files outside the ACTIVE contract's declared scope.
- *  Silent when no active contract exists, it declares no scope, or nothing
- *  drifted out of it. */
-function checkRoundScopeDrift(
-  activeContract: ActiveContractView | null,
-  evidenceDeltas: ReadonlyArray<ObservationDelta>,
-): VerificationFlag | null {
-  const outOfScope = roundDriftFiles(activeContract, evidenceDeltas);
-  if (outOfScope === null || outOfScope.length === 0) return null;
-  return makeVerificationFlag({
-    // v3.9.9: report only. `scope` is the Agent's declared intent, not a
-    // permission, so drift is an INFO fact — it never rejects, terminates,
-    // recoveries, stalls, or count toward a rejection streak.
-    severity: "info",
-    field: "round_contract",
-    check: CHECK_ROUND_SCOPE_DRIFT,
-    detail:
-      `Files changed outside the active contract's declared scope (report ` +
-      `only; this does not block the round)` +
-      (outOfScope.length > 5
-        ? ` (${outOfScope.length} total, showing 5): ${outOfScope.slice(0, 5).join(", ")}`
-        : `: ${outOfScope.join(", ")}`),
-  });
-}
-
-/** v3.8: Claimed-but-unverified contract items. The round COMMITS — the debt
- *  is surfaced (prompt, state file, handoff) and the enforcement gate's
- *  verification-debt row handles a persistent pattern. */
-function checkContractItemsUnverified(
-  statuses: ContractItemStatusView,
-  currentReport: ExecutionReport | null,
-): VerificationFlag | null {
-  if (statuses.insufficientCount === 0) return null;
-  // v3.9.9: an honest abandonment retires the old debt finding. A superseded
-  // contract whose round does NOT claim any of its items `met` is the Agent
-  // saying "this slice was wrong" — not a completion claim to police. If the
-  // round still claims an old item `met`, the debt finding stands: a redirect
-  // cannot wash away an unverified completion claim.
-  if (statuses.closure === "superseded") {
-    const itemIds = new Set(statuses.items.map((item) => item.itemId));
-    const claimsMet = (currentReport?.claims ?? []).some(
-      (claim) =>
-        claim.id.startsWith("rci-") &&
-        claim.outcome === "met" && itemIds.has(claim.id),
-    );
-    if (!claimsMet) return null;
-  }
-  // v3.9.4: EVERY insufficient item is named. The previous 3-item cap hid the
-  // rest of the debt from the one repair surface the agent reads.
-  const unverified = statuses.items
-    .filter((item) => item.status === "insufficient")
-    .map((item) => item.itemId);
-  return makeVerificationFlag({
-    severity: "warn",
-    field: "round_contract",
-    check: CHECK_CONTRACT_ITEMS_UNVERIFIED,
-    detail:
-      `${statuses.insufficientCount} contract item(s) claimed met but not machine-verified: ` +
-      `${unverified.join(", ")}.`,
-  });
-}
-
-/** v4.0.6: A different contract proposed while the ACTIVE contract is still
- *  open and the proposal does not explicitly `supersedes` it. This is an
- *  ERROR: a different slice is never silently saved and ignored. Silent when
- *  the active contract is closed (all items verified, or outcome=blocked),
- *  when no proposal is submitted, or when the proposal is a restate (content
- *  equality, never id equality). A legal redirect makes the closure
- *  `superseded`, so it never reaches this check. */
-function checkContractPremature(
-  activeContract: ActiveContractView | null,
-  statuses: ContractItemStatusView,
-  selfEval: SelfEvaluation,
-): VerificationFlag | null {
-  if (!activeContract) return null;
-  if (statuses.closure !== "open") return null; // closed
-  if (declaresBlocked(selfEval)) return null; // closed
-  const proposal = selfEval.round_contract;
-  if (!proposal) return null;
-  if (proposal.supersedes?.contract_id === activeContract.id) return null; // explicit redirect
-  if (sameContract(proposal, activeContract)) return null; // restate → continue
-  return makeVerificationFlag({
-    severity: "error",
-    field: "round_contract",
-    check: CHECK_CONTRACT_PREMATURE,
-    detail:
-      "The ACTIVE Round Contract is still open (not every item verified, not blocked) " +
-      "while a different contract was proposed without supersedes — to replace it, " +
-      "add round_contract.supersedes with the active contract id and different " +
-      "acceptance items; otherwise omit round_contract to continue.",
-  });
-}
-
-/** v4.0.6: contract coverage. With an after-capable command configured, a
- *  continuing round must leave the next round with an active contract.
- *  `blocked` rounds are exempt (they close the contract and stop). The rule is
- *  the shared `deriveContractRequirement`, so the submission boundary and the
- *  gate cannot disagree. */
-function checkContractRequired(
-  activeContract: ActiveContractView | null,
-  statuses: ContractItemStatusView,
-  selfEval: SelfEvaluation,
-  contractCapability: boolean,
-  successorRoundAvailable: boolean,
-): VerificationFlag | null {
-  const requirement = deriveContractRequirement({
-    shouldContinue: selfEval.should_continue === true,
-    blocked: declaresBlocked(selfEval),
-    proposalPresent: selfEval.round_contract !== undefined,
-    activeContract,
-    closure: statuses.closure,
-    contractCapability,
-    successorRoundAvailable,
-  });
-  if (!requirement.required) return null;
-  return makeVerificationFlag({
-    severity: "error",
-    field: "round_contract",
-    check: CHECK_CONTRACT_REQUIRED,
-    detail:
-      requirement.reason === "no_active_contract"
-        ? "A verification command is configured and this round continues, but no " +
-          "Round Contract is active for the next round and none was proposed. " +
-          "Submit round_contract with a work_item and at least one item bound to a " +
-          "configured after-capable command."
-        : "The active Round Contract closed this round and this round continues, " +
-          "but no successor round_contract was proposed. Submit the next slice's " +
-          "contract (a new work_item with acceptance items).",
-  });
-}
-
-/** v4.0.6: a successor for a closed contract must bring genuinely new
- *  acceptance conditions. Re-stating the same items would re-activate the old
- *  slice and re-verify it. Changing only work_item/scope is not a new slice. */
-function checkContractSuccessorUnchanged(
-  activeContract: ActiveContractView | null,
-  statuses: ContractItemStatusView,
-  selfEval: SelfEvaluation,
-): VerificationFlag | null {
-  if (!activeContract) return null;
-  if (statuses.closure === "open") return null;
-  const proposal = selfEval.round_contract;
-  if (!proposal) return null;
-  if (acceptanceItemsDiffer(proposal, activeContract)) return null;
-  return makeVerificationFlag({
-    severity: "error",
-    field: "round_contract",
-    check: CHECK_CONTRACT_SUCCESSOR_UNCHANGED,
-    detail:
-      "The proposed successor repeats the closed contract's acceptance items " +
-      "verbatim. A successor must bring new acceptance conditions; changing only " +
-      "work_item or scope is not a new slice.",
-  });
-}
-
 // Main entry point
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -1026,12 +653,6 @@ export function verifySelfEvaluation(
    *  `execution_report.files_changed` (from the persisted submittedFields
    *  manifest). Undefined falls back to "an execution report exists". */
   filesReported?: boolean,
-  /** v4.0.3: the ONE `RoundFacts` bundle the coordinator derived before
-   *  verification. When supplied, the gate consumes it instead of deriving
-   *  the active contract / item statuses a second time. The fallback exists
-   *  for direct library callers and unit tests; it calls the same derivation
-   *  function, so there is still exactly one rule. */
-  facts?: RoundFacts,
   maxRounds: number = Number.POSITIVE_INFINITY,
   /** v4.1.0: the caller's already-decoded branch window. When absent, this
    *  gate decodes once (library/test callers). */
@@ -1041,42 +662,11 @@ export function verifySelfEvaluation(
   const filesReportedForGate =
     filesReported ?? (selfEval.execution_report != null);
 
-  // v3.4: The ACTIVE contract this round executed under — derived from the
-  // committed :feedback evals of earlier rounds. The submission's own
-  // round_contract is a PROPOSAL for the next round and never participates
-  // (the eval under verification is not yet committed, so it structurally
-  // cannot influence the derivation).
   const committedRounds = decodedRounds ?? derivationRounds(vaultEntries, currentRound);
   const olderViolations: string[] = [];
   for (const view of committedRounds) {
     for (const v of view.constraintViolations ?? []) olderViolations.push(v);
   }
-  // v4.0.3: the coordinator computes this bundle once and passes it in. A
-  // direct caller gets the SAME derivation — never a second rule.
-  const roundFacts = facts ?? deriveRoundFacts({
-    rounds: committedRounds,
-    currentRound,
-    inFlight: {
-      currentReport: selfEval.execution_report ?? null,
-      currentDeltas: evidenceDeltas,
-      currentBlocked: declaresBlocked(selfEval),
-      // v3.9.9/v4.0.6: without this, debt/premature checks cannot see a
-      // superseded closure and would report the old contract as merely open.
-      currentRedirect: selfEval.round_contract?.supersedes ?? null,
-    },
-    commands: getPolicy().evidence.commands ?? [],
-  });
-  const activeContract = roundFacts.activeContract;
-  const contractStatuses: ContractItemStatusView = roundFacts.itemStatuses;
-
-  // v4.0.3: the ONLY machine-verified criterion ids are contract-bound
-  // criterion facts and verified active-contract items. Agent claims and
-  // self-reported tests never enter this set.
-  const machineVerified = machineVerifiedCriterionIds({
-    criterionFacts: roundFacts.criterionFacts,
-    activeContract,
-    itemStatuses: contractStatuses,
-  });
   // v3.2: Runtime machine-verification status (git observed / command passed /
   // absent). v3.6: feeds the merged R8 check (providerStatus lens) that
   // never self-skips.
@@ -1086,21 +676,13 @@ export function verifySelfEvaluation(
     new Set(entrypointDrift.map((entry) => entry.file)),
   );
 
-  // Run all checks
-  // v3.3.1: a check may return several flags (checkRetroactiveClaims raises
-  // one per offending claim) — the previous single-flag contract truncated
-  // the list at the first problem, hiding every other bad retroactive claim
-  // from the agent until the next round.
+  // Run all checks. A check may return several flags; the list is never
+  // truncated at the first problem.
   const checks: Array<() => VerificationFlag | VerificationFlag[] | null> = [
     () => checkSuccessWithRemainingCriteria(selfEval),
     // v2.12/v3.6/v3.7: the single success-evidence semantic — empty/missing-
     // evidence arm (ex-R3) + claims arm (providerStatus lens, tamper-aware)
     () => checkSuccessWithoutVerifiedEvidence(selfEval, evidenceStatus),
-    // v2.12/v4.0.3: per-claim machine verification
-    () => checkUnverifiedCriteriaClaims(selfEval, machineVerified),
-    // v2.12: retroactive claims against prior rounds
-    () => checkRetroactiveClaims(
-      selfEval, vaultEntries, currentRound, committedRounds),
     () => checkDuplicateConstraintDiscovery(selfEval, prevSelfEval, olderViolations),
     () => checkRecurringViolation(selfEval, prevSelfEval, committedRounds, currentRound),
     () => checkRetractFreshConstraint(selfEval, prevSelfEval, currentRound),
@@ -1110,25 +692,6 @@ export function verifySelfEvaluation(
     // v3.3: Verification domain integrity — command entrypoint / test files
     // changed in the same round the command ran
     () => checkVerificationDomainIntegrity(evidenceDeltas, entrypointDrift),
-    // v3.9.7: restore verification happens before the redo prompt, not on
-    // the redo submission.
-    // v3.8: Round Contract checks over the derived item model. Declaration
-    // quality is enforced structurally (contract_invalid) before the round
-    // advances, so the gate only reports execution state: scope drift,
-    // claimed-but-unverified items, and an ignored replacement proposal.
-    () => checkRoundScopeDrift(activeContract, evidenceDeltas),
-    () => checkContractItemsUnverified(
-      contractStatuses, selfEval.execution_report ?? null),
-    () => checkContractPremature(activeContract, contractStatuses, selfEval),
-    () => checkContractRequired(
-      activeContract,
-      contractStatuses,
-      selfEval,
-      deriveConfiguredCapability(getPolicy()).verificationConfigured,
-      currentRound < maxRounds,
-    ),
-    () => checkContractSuccessorUnchanged(
-      activeContract, contractStatuses, selfEval),
     // v3.7.1: opt-in gate-layer blocking (skipped when disabled)
     () => checkUserGateUnresolved(selfEval, gateEntries),
   ];

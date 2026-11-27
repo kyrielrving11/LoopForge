@@ -295,7 +295,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
         // L0 is a DENSITY level (fresh or in-context retry): it restates the
         // authority facts compactly, while L1/L2 carry the full boundary.
         assert.ok(artifact.renderedPrompt.includes("Criteria are the operator's acceptance surface"));
-        assert.ok(artifact.renderedPrompt.includes("Round Contract is this round's deliverable"));
+        assert.ok(artifact.renderedPrompt.includes("Loop Memory is your own declaration"));
       }
     }
   });
@@ -502,10 +502,10 @@ describe("v3.2 — verification flag actions", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
       state: minimalState({
-        verificationFlags: [flag("warn", "criteria_claims_unverified")],
+        verificationFlags: [flag("warn", "success_without_verified_evidence")],
       }),
     }));
-    assert.match(artifact.renderedPrompt, /→ Action: Provide evidence for each claimed success criterion/);
+    assert.match(artifact.renderedPrompt, /→ Action: Back the success claim with machine-observable evidence/);
   });
 
   it("does not append a continuation to info flags", () => {
@@ -569,10 +569,10 @@ describe("v3.2 — verification flag actions", () => {
       .map((key) => exports[key] as string);
     // v3.7 note: CHECK_DOMAIN (the domain map) is also a CHECK_-prefixed
     // export but is not a check id — filtered above by the string check.
-    // v4.0.6: 18 — the two outcome-consistency checks and the test-count
-    // mismatch check were removed; three contract-coverage checks remain.
-    assert.ok(checks.length === 18,
-      `expected the 18 surviving CHECK_* constants, got ${checks.length}`);
+    // v4.1.1: 10 — the contract-coverage checks and the claim/retroactive
+    // checks were removed with the Round Contract.
+    assert.ok(checks.length === 10,
+      `expected the 10 surviving CHECK_* constants, got ${checks.length}`);
     for (const check of checks) {
       const action = verificationActionFor(check);
       assert.ok(
@@ -597,8 +597,11 @@ describe("v3.3 — Roadmap section", () => {
   const roadmapState = (): CanonicalLoopState => minimalState({
     round: 7,
     criterionStatuses: [
-      { id: "cr-11111111", text: "all tests pass", status: "verified" as const, status_at_round: 3, status_source: "machine" as const },
-      { id: "cr-22222222", text: "no regressions", status: "remaining" as const },
+      { id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
+        machine: { status: "verified" as const, round: 3 },
+        agent_claim: null },
+      { id: "cr-22222222", text: "no regressions", verify_with: [],
+        machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
     ],
     subGoals: [
       { id: "sg-1", description: "write auth tests", status: "in_progress" as const,
@@ -637,7 +640,9 @@ describe("v3.3 — machine dashboard rows and round stats", () => {
         providers: ["git"],
       },
       criterionStatuses: [
-        { id: "cr-11111111", text: "all tests pass", status: "verified" as const, status_at_round: 3, status_source: "machine" as const },
+        { id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
+          machine: { status: "verified" as const, round: 3 },
+          agent_claim: null },
       ],
     });
     const artifact = assemblePromptArtifact(input({

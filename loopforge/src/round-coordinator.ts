@@ -29,9 +29,9 @@ import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type {
   CheckpointRef,
-  ContractSupersede,
   EnforcementResult,
   EvidencePosture,
+  OperatorAcceptance,
   RoundOutcome,
   SelfEvaluation,
   StopReason,
@@ -59,8 +59,10 @@ import {
 } from "./enforcement-gate.js";
 import { logEvent } from "./observability.js";
 import { getPolicy, isVerificationConfigured } from "./policy.js";
-import type { ContractItemStatusView } from "./contract-items.js";
-import { deriveRoundFacts } from "./round-facts.js";
+import {
+  evaluateAcceptance,
+  type AcceptanceEvaluation,
+} from "./acceptance.js";
 import {
   deriveEvidencePosture,
   rollbackEvidencePosture,
@@ -81,6 +83,9 @@ export interface RoundProcessInput {
   history?: CommittedHistory;
   /** The agent's self-evaluation for this round. */
   selfEval: SelfEvaluation;
+  /** v4.1.1: the immutable Operator acceptance carried by the transaction
+   *  snapshot. Its criterion bindings are evaluated once per round. */
+  operatorAcceptance?: OperatorAcceptance;
   /** How many consecutive rounds have been rejected by enforcement. */
   consecutiveRejections: number;
   /** L4 (v3.7.x): which check rejected the previous round — lets uniform
@@ -160,25 +165,25 @@ export interface RoundProcessResult {
  *  The trajectory counts MACHINE-BACKED success only: the Agent must
  *  effectively claim success AND the verification gate must have found a
  *  passed, untampered after command (`machineBackedSuccess`). A partial or
- *  blocked outcome, an unbacked success claim, a contradicted gate, a
- *  redirect round and an unverified contract item all keep the round out.
+ *  blocked outcome, an unbacked success claim, a contradicted gate and any
+ *  bound criterion that is not machine-verified all keep the round out.
  *  This does not change `completed` — it only keeps progress metrics honest. */
 function shouldPushSuccess(
   selfEval: SelfEvaluation,
   gateContradicted: boolean,
   verificationFlags: VerificationFlag[],
   machineBackedSuccess: boolean,
-  contractStatuses?: ContractItemStatusView,
+  acceptance?: AcceptanceEvaluation | null,
 ): boolean {
   if (!effectiveSuccess(selfEval)) return false;
   if (!machineBackedSuccess) return false;
   if (gateContradicted) return false;
-  // v3.9.9: a redirect round abandons a slice; it is never success evidence.
-  if (contractStatuses?.closure === "superseded") return false;
-  // v3.8: an unverified contract item (or a claimed-but-unbacked success)
-  // keeps the round out of the success trajectory — an accepted-but-unverified
-  // round is not evidence of progress.
-  if (contractStatuses && contractStatuses.insufficientCount > 0) return false;
+  // v4.1.1: an accepted-but-unverified bound criterion is not evidence of
+  // progress.
+  if (acceptance &&
+      (acceptance.insufficientCount > 0 || acceptance.contradictedCount > 0)) {
+    return false;
+  }
   return !verificationFlags.some(
     (flag) =>
       flag.severity === "warn" &&
@@ -211,43 +216,19 @@ export function finalizeStopReason(
    *  callers fall back to their own default) — there is nothing to guard. */
   reason: StopReason | undefined,
   selfEval: SelfEvaluation,
-  contractStatuses?: ContractItemStatusView | null,
-  /** v3.9.9/v4.0.6: the current round's redirect. A committed redirect can
-   *  never produce `completed` even if the old items were all verified. */
-  redirect?: ContractSupersede | null,
 ): { reason: StopReason | undefined; flags: VerificationFlag[] } {
   if (reason !== "completed") return { reason, flags: [] };
-  const declared = declaresBlocked(selfEval);
-  const blockedContract = contractStatuses?.closure === "blocked";
-  if (declared || blockedContract) {
+  if (declaresBlocked(selfEval)) {
     return {
       reason: "blocked",
       flags: [{
         severity: "warn",
-        field: declared ? "outcome" : "round_contract",
-        check: "completion_truth_downgraded",
-        detail: declared
-          ? "The round declared a blocked outcome but the stop decision produced " +
-            "`completed`; the declaration wins and the stop reason was downgraded " +
-            "to `blocked`."
-          : "The active contract closed on a blocked outcome but the stop decision " +
-            "produced `completed`; the stop reason was downgraded to `blocked`.",
-      }],
-    };
-  }
-  const superseded = contractStatuses?.closure === "superseded" ||
-    Boolean(redirect);
-  if (superseded) {
-    return {
-      reason: "incomplete",
-      flags: [{
-        severity: "warn",
-        field: "round_contract.supersedes",
+        field: "outcome",
         check: "completion_truth_downgraded",
         detail:
-          "The round superseded its active contract, so the old slice is not " +
-          "verified and the round cannot be `completed`; the stop reason was " +
-          "downgraded to `incomplete`.",
+          "The round declared a blocked outcome but the stop decision produced " +
+          "`completed`; the declaration wins and the stop reason was downgraded " +
+          "to `blocked`.",
       }],
     };
   }
@@ -315,21 +296,10 @@ export class RoundCoordinator {
     // verifies the restore before issuing the redo prompt; a redo submission
     // is ordinary work, so its after boundary must never be compared to the
     // restore target.
-    // v4.0.3: ONE RoundFacts derivation for this round. The verification
-    // gate, the stop decision, the success trajectory and the evidence
-    // posture all consume this bundle; none derives the contract again.
-    const commands = getPolicy().evidence.commands ?? [];
-    const roundFacts = deriveRoundFacts({
-      rounds: committedRounds,
-      currentRound,
-      inFlight: {
-        currentReport: selfEval.execution_report ?? null,
-        currentDeltas: evidenceDeltas ?? [],
-        currentBlocked: declaresBlocked(selfEval),
-        currentRedirect: selfEval.round_contract?.supersedes ?? null,
-      },
-      commands,
-    });
+    // v4.1.1: the entrypoint drift is derived ONCE and shared by the gate and
+    // the Operator acceptance evaluation. It reads the filesystem, so a second
+    // call could disagree with itself.
+    const drifted = driftedEntrypoints(input.entrypointTrust);
     const verifyResult: VerificationResult = verifySelfEvaluation(
       selfEval,
       currentRound,
@@ -340,26 +310,35 @@ export class RoundCoordinator {
       // entries above — and are passed separately to the gate check.
       history.entries.filter((entry) =>
         String(entry.task_id ?? "").startsWith(`loop:${loopId}:gate:`)),
-      // v3.8.3: the absolute arm of the entrypoint check. Derived here, not in
-      // the gate, because it needs the filesystem and the in-flight trust map
-      // captured when this round was prepared — the gate stays a pure function
-      // of its inputs.
-      driftedEntrypoints(input.entrypointTrust),
+      // v3.8.3: the absolute arm of the entrypoint check, derived once above.
+      drifted,
       // v3.9.4: the SAME manifest basis the receipt uses. An omitted
       // files_changed field is not silently treated as "a report exists".
       input.submittedFields
         ? input.submittedFields.includes("execution_report.files_changed")
         : undefined,
-      // v4.0.3: the one derivation, computed above. Passing it removes the
-      // gate's private contract/item/claim derivation.
-      roundFacts,
       maxRounds,
       // v4.1.0: share the commit window's decoded branch rounds.
       historyWindow(history, currentRound),
     );
     const verificationFlags = verifyResult.flags;
     const gateContradicted = verifyResult.verdict === "contradicted";
-    const { activeContract, itemStatuses: activeContractStatuses } = roundFacts;
+    // v4.1.1: the Operator bindings are evaluated UNCONDITIONALLY on every
+    // round, from this round's after observations. The result feeds the stop
+    // label, the success trajectory and the persisted posture; it never
+    // changes a gate decision.
+    const bindings = input.operatorAcceptance?.criterion_bindings ?? [];
+    const acceptance = bindings.length > 0
+      ? evaluateAcceptance({
+          bindings,
+          ...(input.operatorAcceptance?.bound_command_hashes
+            ? { boundCommandHashes: input.operatorAcceptance.bound_command_hashes }
+            : {}),
+          afterEvidence: input.afterEvidence ?? [],
+          deltas: evidenceDeltas ?? [],
+          drifted,
+        })
+      : null;
 
     // v4.0.3: the evidence posture is derived ONCE here, from the same raw
     // facts every other branch reads. It is persisted with an accepted round;
@@ -387,8 +366,7 @@ export class RoundCoordinator {
       evidenceDeltas: evidenceDeltas ?? [],
       verificationFlags,
       machineBackedSuccess: verifyResult.machineBackedSuccess,
-      activeContract,
-      contractStatuses: activeContractStatuses,
+      acceptance,
       verificationConfigured,
       filesReconciliation,
       interRoundDrift,
@@ -462,11 +440,9 @@ export class RoundCoordinator {
     }
 
     if (enforceResult.action === "terminate") {
-      // v3.8: a row may name the stop reason it terminates with (the
-      // verification-debt row reports `incomplete` — the agent stopped short
-      // of machine verification, which is not the same as a contradiction).
-      const terminateReason: StopReason =
-        enforceResult.stopReason ?? "enforcement_terminated";
+      // v4.1.1: an enforcement termination is always the enforcement reason;
+      // there is no row-specific stop label any more.
+      const terminateReason: StopReason = "enforcement_terminated";
       logEvent("session_end", {
         loopId,
         stopReason: terminateReason,
@@ -493,32 +469,23 @@ export class RoundCoordinator {
 
     // 5b. Agent says stop
     if (!selfEval.should_continue) {
-      // v3.8: `completed` is a machine claim. It requires the active contract
-      // to be closed — every item `verified` — or no contract at all. A stop
-      // with claimed-but-unverified items is `incomplete`, never `completed`.
-      // An empty contract id means no contract is active (the reducer's
-      // sentinel view) — a contract-less loop completes on the success claim
-      // alone, exactly as before v3.8.
-      //
-      // A `blocked` closure deliberately does NOT satisfy `contractClosed`: a
-      // contract closed by its own blocked outcome is not a verified one, and
-      // the declaration arm below already owns that posture.
-      const contractClosed = activeContractStatuses.contractId === "" ||
-        activeContractStatuses.closure === "verified";
-      // v4.0.6: the stop mapping reads ONE outcome field.
-      //   blocked                      → blocked
-      //   success + contract closed    → completed
-      //   success + open contract      → incomplete
-      //   partial                      → incomplete
-      //   failed                       → failed
-      // A contradicted item also never reaches `completed` (closure is
-      // `verified` only when EVERY item is); the reject/terminate path for it
-      // is the enforcement gate's, evaluated before this point.
+      // v4.1.1: a success stop is `completed` only when every BOUND Operator
+      // criterion is machine-verified (or there are no bindings). Unbound
+      // criteria stay Agent claims. An unverified binding produces
+      // `incomplete`, never a rejection.
+      //   blocked                                → blocked
+      //   success + all bound criteria verified  → completed
+      //   success + an unverified binding        → incomplete
+      //   partial                                → incomplete
+      //   failed                                 → failed
+      const allBoundVerified = acceptance === null ||
+        (acceptance.insufficientCount === 0 &&
+          acceptance.contradictedCount === 0);
       const declaredBlocked = declaresBlocked(selfEval);
       let reason: StopReason;
       if (declaredBlocked) {
         reason = "blocked";
-      } else if (agentOutcome === "success" && contractClosed) {
+      } else if (agentOutcome === "success" && allBoundVerified) {
         reason = "completed";
       } else if (agentOutcome === "success" || agentOutcome === "partial") {
         reason = "incomplete";
@@ -529,12 +496,7 @@ export class RoundCoordinator {
       // is written into the committed round document below, so it must be
       // truthful at the moment it becomes a fact, not only when it is
       // returned to the client.
-      const finalized = finalizeStopReason(
-        reason,
-        selfEval,
-        activeContractStatuses,
-        selfEval.round_contract?.supersedes ?? null,
-      );
+      const finalized = finalizeStopReason(reason, selfEval);
       return evaluationResult({
         action: "stop",
         stopReason: finalized.reason,
@@ -548,7 +510,7 @@ export class RoundCoordinator {
           gateContradicted,
           verificationFlags,
           verifyResult.machineBackedSuccess,
-          activeContractStatuses,
+          acceptance,
         ),
       });
     }
@@ -569,7 +531,7 @@ export class RoundCoordinator {
           gateContradicted,
           verificationFlags,
           verifyResult.machineBackedSuccess,
-          activeContractStatuses,
+          acceptance,
         ),
       });
     }
@@ -586,7 +548,7 @@ export class RoundCoordinator {
         gateContradicted,
         verificationFlags,
         verifyResult.machineBackedSuccess,
-        activeContractStatuses,
+        acceptance,
       ),
     });
   }

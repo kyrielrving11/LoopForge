@@ -49,12 +49,10 @@ import {
 import type {
   CheckpointRef,
   CompiledRoundFacts,
-  ContractSupersede,
   EvidencePosture,
   ExecutionClaim,
   MachineObservation,
   PromptArtifact,
-  RoundContractProposal,
   RoundOutcome,
   SelfEvaluation,
   SubmissionHandle,
@@ -168,10 +166,10 @@ export function fixtureEvidencePosture(
     files: null,
     providers: [],
     commands: [],
-    contract: null,
+    acceptance: null,
     findings: [],
     interRoundDrift: { status: "not_applicable", reason: "first_round" },
-    omitted: { providers: 0, commands: 0, contractItems: 0, findings: 0 },
+    omitted: { providers: 0, commands: 0, findings: 0 },
     ...overrides,
   };
 }
@@ -182,79 +180,6 @@ export function fixtureRollbackEvidencePosture(round: number): EvidencePosture {
     kind: "rollback",
     interRoundDrift: { status: "not_applicable", reason: "rollback" },
   });
-}
-
-/** v4.0.6 fixture: a continuing round with an after-capable command must
- *  leave an active contract. Test suites that are not about contract flow use
- *  a per-round default slice so ordinary continuations satisfy coverage.
- *
- *  When `activeItemIds` is supplied, the evaluation also claims those ACTIVE
- *  items `met` so the round's passed verification command closes the old
- *  contract before the successor proposal is judged. The per-round tag keeps
- *  every successor's acceptance content distinct (`contract_successor_unchanged`). */
-export function withDefaultContract(
-  input: Record<string, unknown>,
-  options: { tag?: string; activeItemIds?: readonly string[] } = {},
-): Record<string, unknown> {
-  const evaluation = input.evaluation;
-  if (!evaluation || typeof evaluation !== "object" || Array.isArray(evaluation)) {
-    return input;
-  }
-  const record = evaluation as Record<string, unknown>;
-  if (record.outcome === "blocked") return input;
-  const continuing = record.should_continue !== false;
-  // A stop round carries no new contract, but it may still close the ACTIVE
-  // one; claim management follows contract management, not "continuing".
-  const managingContract = record.round_contract === undefined;
-  const injectingContract = continuing && managingContract;
-  const command = getPolicy().evidence.commands.find(
-    (candidate) => candidate.enabled &&
-      (candidate.phase === "after" || candidate.phase === "both"));
-  if (!command) return input;
-  const tag = options.tag ?? "default";
-  const claims: Array<{ id: string; outcome: "met" }> = [];
-  const report = record.execution_report;
-  const reportRecord = report && typeof report === "object" && !Array.isArray(report)
-    ? report as Record<string, unknown>
-    : {};
-  const existingClaims = Array.isArray(reportRecord.claims)
-    ? reportRecord.claims as Array<Record<string, unknown>>
-    : [];
-  const claimed = new Set(existingClaims.map((claim) => String(claim.id)));
-  // Only the fixture's own default contract carries the active-item claim.
-  // A test that provides an explicit proposal is exercising contract
-  // semantics itself and must control its claims.
-  if (managingContract) {
-    for (const id of options.activeItemIds ?? []) {
-      if (!claimed.has(id)) claims.push({ id, outcome: "met" });
-    }
-  }
-  const effectiveReport: Record<string, unknown> = {
-    ...reportRecord,
-    ...(existingClaims.length > 0 || claims.length > 0
-      ? { claims: [...existingClaims, ...claims] }
-      : {}),
-  };
-  return {
-    ...input,
-    evaluation: {
-      ...record,
-      ...(injectingContract
-        ? {
-            round_contract: {
-              work_item: `test slice ${tag}`,
-              items: [{
-                description: `the configured verification command passes (${tag})`,
-                verify_with: [command.name],
-              }],
-            },
-          }
-        : {}),
-      ...(Object.keys(effectiveReport).length > 0
-        ? { execution_report: effectiveReport }
-        : {}),
-    },
-  };
 }
 
 /** v4.0.0: tool-handler wrapper that supplies the current held handle for
@@ -270,15 +195,9 @@ export function toolNext(
       "",
   );
   const handle = input.submissionHandle ?? mgr.getSubmissionHandle(sessionId);
-  const session = mgr.get(sessionId);
-  const active = mgr.getActiveContract(sessionId);
-  const prepared = withDefaultContract(input, {
-    tag: `r${session?.currentRound ?? 1}`,
-    activeItemIds: (active?.items ?? []).map((item) => item.id),
-  });
   return import("../mcp/tools.js").then(({ TOOL_HANDLERS }) =>
     TOOL_HANDLERS.loopforge_next(mgr, {
-      ...prepared,
+      ...input,
       ...(handle ? { submissionHandle: handle } : {}),
     }),
   );
@@ -294,19 +213,10 @@ export async function advanceWithHeld(
   evaluation?: unknown,
   submissionHandle?: SubmissionHandle,
 ) {
-  const session = mgr.get(sessionId);
-  const active = mgr.getActiveContract(sessionId);
-  const effective = evaluation && typeof evaluation === "object" &&
-    !Array.isArray(evaluation)
-    ? withDefaultContract({ evaluation }, {
-        tag: `r${session?.currentRound ?? 1}`,
-        activeItemIds: (active?.items ?? []).map((item) => item.id),
-      }).evaluation
-    : evaluation;
   return mgr.advance(
     submissionHandle ?? mgr.getSubmissionHandle(sessionId),
     output,
-    effective,
+    evaluation,
   );
 }
 
@@ -339,13 +249,6 @@ export function criterionClaims(met: string[] = [], remaining: string[] = []): E
   ];
 }
 
-/** v4.0.6: an `rci-` claim list in the ONE claims shape. */
-export function itemClaims(
-  claims: Array<{ item_id: string; outcome: "met" | "remaining" }> = [],
-): ExecutionClaim[] {
-  return claims.map((claim) => ({ id: claim.item_id, outcome: claim.outcome }));
-}
-
 /** A committed round always carries its attempted manifest. Tests build the
  *  manifest from what the fixture evaluation actually contains, so the
  *  accounting read model sees the same fields the round declared. */
@@ -369,7 +272,6 @@ export function manifestFor(evaluation: SelfEvaluation): string[] {
   if ((evaluation.wrong_assumptions ?? []).length > 0) fields.push("wrong_assumptions");
   if ((evaluation.open_questions ?? []).length > 0) fields.push("open_questions");
   if ((evaluation.resolved_open_question_ids ?? []).length > 0) fields.push("resolved_open_question_ids");
-  if (evaluation.round_contract) fields.push("round_contract");
   return fields;
 }
 
@@ -485,16 +387,12 @@ export function gitState(files?: string[] | null): GitDeltaState {
 // to the committed shape had to be mirrored in three files.
 
 /** v3.5.1: Raw committed :feedback vault entry — the shape on disk.
- *  snapshot.evaluation is the only committed copy of round_contract /
- *  outcome / met claims; snapshot.attempt + snapshot.roundEvidence carry
- *  the machine-observed data the engine stamps onto merged lineage entries
- *  at hydration. A contract passed here was PROPOSED at `round` and becomes
- *  the ACTIVE contract for round+1 (declaration-round met claims never
- *  satisfy its own proposal). */
+ *  snapshot.evaluation is the only committed copy of outcome / claims;
+ *  snapshot.attempt + snapshot.roundEvidence carry the machine-observed
+ *  data the engine stamps onto merged lineage entries at hydration. */
 export function committedFeedbackRound(
   round: number,
   opts: {
-    contract?: RoundContractProposal;
     outcome?: RoundOutcome;
     met?: string[];
     remaining?: string[];
@@ -528,13 +426,9 @@ export function committedFeedbackRound(
     blocker?: string;
     verificationFlags?: VerificationFlag[];
     loopId?: string;
-    /** v3.8: machine binding stamped on the committed contract. */
-    contractBinding?: unknown;
-    /** v3.8: committed item claims (replaces the legacy `met` list). */
-    contractItemClaims?: Array<{ item_id: string; outcome: "met" | "remaining" }>;
-    /** v3.9.9/v4.0.6: a committed contract redirect; merged into the
-     *  contract proposal's optional `supersedes`. */
-    contractTransition?: ContractSupersede;
+    /** v4.1.1: Operator bindings and frozen hashes on the acceptance. */
+    criterionBindings?: import("../protocol.js").CriterionVerificationBinding[];
+    boundCommandHashes?: Record<string, string>;
     /** v4.0.6: the Agent's committed overall-objective refinement. */
     objectiveRefinement?: string;
     /** The operator acceptance task carried by this committed round. */
@@ -580,14 +474,6 @@ export function committedFeedbackRound(
           ? "needs human input (fixture)"
           : "blocked (fixture)")
       : undefined);
-  const fixtureContract = opts.contract
-    ? {
-        ...opts.contract,
-        ...(opts.contractTransition
-          ? { supersedes: opts.contractTransition }
-          : {}),
-      }
-    : opts.contract;
   const evaluation = makeSelfEvaluation({
     outcome: fixtureOutcome,
     output_summary: opts.outputSummary ?? `Committed round ${round}.`,
@@ -599,7 +485,6 @@ export function committedFeedbackRound(
     open_questions: opts.openQuestions ?? [],
     resolved_open_question_ids: opts.resolvedOpenQuestionIds ?? [],
     blocker: fixtureBlocker,
-    round_contract: fixtureContract,
     memory_patch: opts.memoryPatch,
     context_request: opts.contextRequest,
     emerged_subtasks: opts.emergedSubtasks ?? [],
@@ -615,10 +500,7 @@ export function committedFeedbackRound(
       ? undefined
       : makeExecutionReport({
           files_changed: opts.files ?? [],
-          claims: [
-            ...criterionClaims(opts.met ?? [], opts.remaining ?? []),
-            ...itemClaims(opts.contractItemClaims ?? []),
-          ],
+          claims: criterionClaims(opts.met ?? [], opts.remaining ?? []),
         }),
   });
   return {
@@ -646,6 +528,12 @@ export function committedFeedbackRound(
             task: opts.task ?? "Test task",
             success_criteria: opts.criteria ?? [],
             hard_constraints: [],
+            ...(opts.criterionBindings
+              ? { criterion_bindings: structuredClone(opts.criterionBindings) }
+              : {}),
+            ...(opts.boundCommandHashes
+              ? { bound_command_hashes: { ...opts.boundCommandHashes } }
+              : {}),
           },
           ...(opts.beforeCheckpoint ? { beforeCheckpoint: opts.beforeCheckpoint } : {}),
           ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
@@ -665,7 +553,6 @@ export function committedFeedbackRound(
           }),
           ...fixtureBeforeCheckpointError(opts.beforeEvidence ?? []),
           ...(opts.restore ? { restore: opts.restore } : {}),
-          ...(opts.contractBinding !== undefined ? { contractBinding: opts.contractBinding } : {}),
           createdAt: 0,
           updatedAt: 0,
           evaluation,
@@ -821,9 +708,6 @@ export function withTransaction(
     ...(entry.execution_report !== undefined
       ? { execution_report: entry.execution_report }
       : {}),
-    ...(entry.round_contract !== undefined
-      ? { round_contract: entry.round_contract }
-      : {}),
     ...(entry.memory_patch !== undefined
       ? { memory_patch: entry.memory_patch }
       : {}),
@@ -903,7 +787,6 @@ export function withTransaction(
 export function mergedLineageRound(
   round: number,
   opts: {
-    contract?: RoundContractProposal;
     outcome?: RoundOutcome;
     met?: string[];
     action?: string;
@@ -919,17 +802,11 @@ export function mergedLineageRound(
     files?: string[];
     progress?: number;
     loopId?: string;
-    /** v3.8: machine binding stamped on the committed contract. */
-    contractBinding?: unknown;
-    /** v3.8: the round's committed item claims. */
-    contractItemClaims?: Array<{ item_id: string; outcome: "met" | "remaining" }>;
     /** v3.9.1: the committed output summary carried by the evaluation. */
     outputSummary?: string;
     /** v3.9.1: committed constraint violations and verification flags. */
     constraintViolations?: string[];
     verificationFlags?: VerificationFlag[];
-    /** v3.9.9/v4.0.6: a committed contract redirect. */
-    contractTransition?: ContractSupersede;
     /** v4.0.6: the Agent's committed overall-objective refinement. */
     objectiveRefinement?: string;
     /** The operator acceptance task carried by this committed round. */
@@ -940,14 +817,6 @@ export function mergedLineageRound(
 ): Record<string, unknown> {
   const loopId = opts.loopId ?? "me";
   const fixtureOutcome = opts.outcome ?? (opts.success ? "success" : "failed");
-  const fixtureContract = opts.contract
-    ? {
-        ...opts.contract,
-        ...(opts.contractTransition
-          ? { supersedes: opts.contractTransition }
-          : {}),
-      }
-    : opts.contract;
   const lin: Record<string, unknown> = {
     loop_id: loopId,
     round,
@@ -958,20 +827,15 @@ export function mergedLineageRound(
       : { committed_action: opts.action ?? "continue" }),
     execution_report: {
       files_changed: opts.files ?? [],
-      claims: [
-        ...criterionClaims(opts.met ?? []),
-        ...itemClaims(opts.contractItemClaims ?? []),
-      ],
+      claims: criterionClaims(opts.met ?? []),
     },
   };
-  if (fixtureContract) lin.round_contract = fixtureContract;
   if (opts.objectiveRefinement !== undefined) {
     lin.objective_refinement = opts.objectiveRefinement;
   }
   if (opts.attempt !== undefined) lin.attempt = opts.attempt;
   if (opts.beforeEvidence !== undefined) lin.before_evidence = opts.beforeEvidence;
   if (opts.roundEvidence !== undefined) lin.after_evidence = opts.roundEvidence;
-  if (opts.contractBinding !== undefined) lin.contract_binding = opts.contractBinding;
   const body: Record<string, unknown> = {
     loop_id: loopId,
     task_id: `loop:${loopId}:r${round}:feedback`,
@@ -980,13 +844,9 @@ export function mergedLineageRound(
     ...(opts.outputSummary !== undefined ? { output_summary: opts.outputSummary } : {}),
     execution_report: {
       files_changed: opts.files ?? [],
-      claims: [
-        ...criterionClaims(opts.met ?? []),
-        ...itemClaims(opts.contractItemClaims ?? []),
-      ],
+      claims: criterionClaims(opts.met ?? []),
     },
   };
-  if (fixtureContract) body.round_contract = fixtureContract;
   if (opts.objectiveRefinement !== undefined) {
     body.objective_refinement = opts.objectiveRefinement;
   }
@@ -999,13 +859,9 @@ export function mergedLineageRound(
     constraint_violations: opts.constraintViolations ?? [],
     should_continue: true,
     objective_refinement: opts.objectiveRefinement,
-    round_contract: fixtureContract,
     execution_report: makeExecutionReport({
       files_changed: opts.files ?? [],
-      claims: [
-        ...criterionClaims(opts.met ?? []),
-        ...itemClaims(opts.contractItemClaims ?? []),
-      ],
+      claims: criterionClaims(opts.met ?? []),
     }),
   });
   const result = {
@@ -1055,9 +911,6 @@ export function mergedLineageRound(
     evaluation,
     submittedFields: manifestFor(evaluation),
     result,
-    ...(opts.contractBinding !== undefined
-      ? { contractBinding: opts.contractBinding }
-      : {}),
     createdAt: 0,
     updatedAt: 0,
   };

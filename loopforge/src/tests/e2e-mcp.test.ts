@@ -21,7 +21,7 @@ import { createInterface, Interface } from "node:readline";
 import {
   writeMachineBackedPolicy,
   criterionClaims,
-  DEFAULT_SUCCESS_CRITERION, withDefaultContract } from "./_helpers.js";
+  DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
 import { fileURLToPath } from "node:url";
 
 // ── MCP stdio client ─────────────────────────────────────────────────────────
@@ -163,9 +163,9 @@ describe("E2E MCP lifecycle", () => {
     // v3.3: the CLI subprocess loads policy from its own cwd — write a
     // machine-backed policy (passing verification command) so success
     // claims with self-reported test results are not rejected by R8.
-    // v4.0.6: this suite exercises lifecycle/tool transport, not contract
-    // coverage. With no after-capable command, continuing rounds need no
-    // Round Contract and the historical levels/assertions stay meaningful.
+    // v4.0.6/v4.1.1: this suite exercises lifecycle/tool transport, not
+    // Operator acceptance. With no after-capable command, no criterion is
+    // bound and the historical levels/assertions stay meaningful.
     writeMachineBackedPolicy(storeDir, { commands: [] });
     client = new McpClient(storeDir);
   });
@@ -485,7 +485,7 @@ describe("E2E MCP lifecycle", () => {
     // gone with the rest of the text-similarity verdicts.
     assert.ok(typeof result.loopId === "string");
     assert.equal(typeof result.committed_rounds, "number");
-    assert.equal(typeof result.rounds_with_unverified_items, "number");
+    assert.equal(typeof result.rounds_by_evidence_status, "object");
   });
 
   it("loopforge_list includes the completed session", async () => {

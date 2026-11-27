@@ -92,6 +92,7 @@ export const START_INPUT_KEYS = [
   "maxRounds",
   "constraints",
   "criteria",
+  "criterionBindings",
 ] as const;
 
 const TOOL_BASE_SCHEMAS = [
@@ -131,8 +132,39 @@ const TOOL_BASE_SCHEMAS = [
             "Initial success criteria — the operator's acceptance surface. Phrase " +
             "each as an observable outcome; implementation detail belongs in " +
             "sub-goals or task text. Each becomes a stable cr-XXXXXXXX anchor " +
-            "rendered in every prompt and usable by contract items. Omit to keep " +
-            "the default criterion.",
+            "rendered in every prompt and usable by criterionBindings. Omit to " +
+            "keep the default criterion.",
+        },
+        criterionBindings: {
+          type: "array" as const,
+          maxItems: 24,
+          items: {
+            type: "object" as const,
+            properties: {
+              criterion: {
+                type: "string" as const,
+                description:
+                  "One of the success criteria (normalized-exact match); its " +
+                  "bound command results become machine facts for that criterion.",
+              },
+              verifyWith: {
+                type: "array" as const,
+                items: { type: "string" as const },
+                description:
+                  "Configured, enabled, after-capable command ids that check " +
+                  "this criterion.",
+              },
+            },
+            required: ["criterion", "verifyWith"],
+            additionalProperties: false,
+          },
+          description:
+            "v4.1.1: immutable Operator-owned machine checks. LoopForge evaluates " +
+            "every binding on every round and records verified / insufficient / " +
+            "contradicted facts; it never rejects on them. To make a failed " +
+            "bound command reject a false success claim, set that command " +
+            "`required: true` in the policy. A success stop with an unverified " +
+            "binding is labelled `incomplete`. Unbound criteria stay Agent claims.",
         },
       },
       required: ["task"],
@@ -155,8 +187,8 @@ const TOOL_BASE_SCHEMAS = [
           description:
             "v4.0.5: the host's current user instruction for this invocation, " +
             "trimmed and non-empty. It is invocation input, not a task update: " +
-            "it never rewrites session.task, the Objective, Success Criteria, " +
-            "hard constraints or the Round Contract. With evaluation/recovery " +
+            "it never rewrites session.task, the Objective, Success Criteria " +
+            "or hard constraints. With evaluation/recovery " +
             "it is carried into the retry/redo/next prompt compiled after the " +
             "submission; with only the handle it recompiles the held prompt " +
             "without submitting or advancing the round.",
@@ -333,10 +365,6 @@ const TOOL_BASE_SCHEMAS = [
               },
               description: fieldGuideDescription("retroactiveClaims"),
             },
-            round_contract: {
-              type: "object" as const,
-              description: fieldGuideDescription("round_contract"),
-            },
             // v4.1.1: the ONE cognitive channel. Legal shape is
             // { upsert?: [{ id, text }], remove?: [id] }; the description
             // carries the scope, host-memory boundary and limits.
@@ -378,10 +406,10 @@ const TOOL_BASE_SCHEMAS = [
     description:
       "Read-only inspection. view=session (default): live session status, " +
       "round identity, the current held submissionHandle when one exists, " +
-      "success trajectory, active contract, current guidance and the latest " +
-      "committed receipt. It never returns the held prompt; a paused or " +
-      "stalled session must resume before submitting. view=loop: committed " +
-      "round counts, unverified-item rounds and policy metrics. view=all: " +
+      "success trajectory and the latest committed receipt. It never returns " +
+      "the held prompt; a paused or stalled session must resume before " +
+      "submitting. view=loop: committed round counts, evidence-status " +
+      "distribution and policy metrics. view=all: " +
       "summary of every persisted loop. view=audit: end-of-loop verification " +
       "audit. view=explain: per-round \"why\" view over committed facts.",
     inputSchema: {
@@ -453,7 +481,7 @@ const TOOL_BASE_SCHEMAS = [
       "a process restart). Returns the last 10 committed rounds by default; " +
       "pass start/end for an explicit window (at most 50 rounds). Each round " +
       "carries its context boundary, committed report, assumptions, open " +
-      "questions, blocker and contract redirect. Read-only projection.",
+      "questions, blocker and acceptance snapshot. Read-only projection.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -524,8 +552,8 @@ const TOOL_BASE_SCHEMAS = [
           description:
             "v4.0.5: the host's current user instruction, trimmed and " +
             "non-empty. It is invocation input only; it never rewrites " +
-            "session.task, the Objective, criteria, constraints or the Round " +
-            "Contract. An instruction identical (trimmed, case-sensitive) to " +
+            "session.task, the Objective, criteria or constraints. An " +
+            "instruction identical (trimmed, case-sensitive) to " +
             "the held prompt's is idempotent; a different one recompiles the " +
             "same round/attempt with a new handle.",
         },
@@ -699,7 +727,7 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
       description:
         "v4.0.3: the ONE evidence posture of the round this result is about " +
         "(status, machineBackedSuccess, verificationConfigured, workspace, " +
-        "files reconciliation, providers, commands, contract snapshot, " +
+        "files reconciliation, providers, commands, acceptance snapshot, " +
         "findings and omitted counts). Accepted rounds carry the persisted " +
         "posture; a rejection carries its transient copy.",
     },
@@ -776,10 +804,6 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       agentOutcome: { type: ["string", "null"] },
       lease: { type: ["object", "null"], additionalProperties: true },
       metrics: { type: "object", additionalProperties: true },
-      // v3.5: the ACTIVE Round Contract governing the next round (derived
-      // from committed rounds — null when the whole task is the Current
-      // Task).
-      activeContract: { type: ["object", "null"] },
       last_submission: { type: ["object", "null"], additionalProperties: true },
     },
     additionalProperties: true,
@@ -1157,6 +1181,9 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       criteria: Array.isArray(input.criteria)
         ? (input.criteria as string[])
         : undefined,
+      criterionBindings: Array.isArray(input.criterionBindings)
+        ? (input.criterionBindings as StartInput["criterionBindings"])
+        : undefined,
     };
 
     if (input.criteria !== undefined && !Array.isArray(input.criteria)) {
@@ -1510,10 +1537,6 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
         lastReceipt?.agent_outcome ?? null,
       machineBackedSuccessTrajectory: mgr.getMachineBackedSuccessTrajectory(session.loopId, context),
       lease: mgr.getLeaseStatus(session.loopId),
-      // v3.5: derived ACTIVE Round Contract (display-only — the compile and
-      // verification gates derive the same value from the same committed
-      // evals via the shared round-contract walker).
-      activeContract: mgr.getActiveContract(liveSessionId, context),
       last_submission: lastReceipt,
       last_rollback: mgr.replayRollbacks(session.loopId, context).at(-1) ?? null,
       // v3.8: the ONE capability fact — the static half the compile hashes

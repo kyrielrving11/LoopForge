@@ -28,22 +28,19 @@ export enum AgentStatus {
  *  v1.4 (P0–P2): Three new optional fields enable cognitive evolution.
  *  v1.5 (P4–P5): Execution evidence, progress tracking, and self-correction.
  *
- *  v4.0.6: `outcome` is the ONE round conclusion (it replaces `success` and
- *  `agent_stop_reason`); `execution_report.claims` is the ONE claims channel
- *  (it replaces `criterion_claims` + `contract_item_claims`); `round_contract`
- *  is the ONE contract channel (an optional `supersedes` modifier replaces
- *  `contract_transition`). The required field set is still exactly four:
+ *  v4.1.1: `execution_report.claims` is the ONE claims channel (`cr-` only);
+ *  `memory_patch` is the ONE cognitive channel; `context_request` is the
+ *  Agent's opt-in to a fresh next invocation. The Round Contract channel is
+ *  deleted — machine acceptance belongs to the Operator's immutable
+ *  `criterion_bindings`. The required field set is still exactly four:
  *  `outcome`, `output_summary`, `constraint_violations`, `should_continue`.
  *
  *  Optional fields are normalized leniently and never dropped silently: the
  *  normalizer returns stable diagnostics for every correction, and a committed
- *  transaction persists them with the submitted-field manifest. Two fields are
- *  structural exceptions validated BEFORE the round advances —
- *  `subgoal_updates` and `round_contract` (including its `supersedes` and the
- *  `rci-` entries of `execution_report.claims`) — because each references the
- *  exact derived set the Agent was shown. `scope` is deliberately not
- *  structural: optional, report-only intent, normalized leniently and never
- *  rejected.
+ *  transaction persists them with the submitted-field manifest.
+ *  `subgoal_updates` is the remaining structural exception validated BEFORE
+ *  the round advances, because it references the exact derived set the Agent
+ *  was shown.
  *
  *  `objective_refinement` evolves the OVERALL starting objective (the working
  *  version of `OperatorAcceptance.task`), not the current round's slice. It is
@@ -67,7 +64,7 @@ export interface LoopMemoryPatch {
 
 /** v4.1.1: the deterministic replay of committed `memory_patch` operations on
  *  the current branch. It is a derived projection, never a second store, and
- *  never feeds a gate, success, contract closure or machine evidence. */
+ *  never feeds a gate, success, acceptance or machine evidence. */
 export interface LoopMemoryView {
   entries: LoopMemoryEntry[];
   /** Sum of entry text characters (the D4 total budget is measured here). */
@@ -93,9 +90,8 @@ export interface SelfEvaluation {
   constraint_violations: string[];
   /** The Agent's logical round-boundary decision: false stops the loop after
    *  this accepted round; true asks the runner to prepare a successor round.
-   *  A Round Contract scopes that successor's work and acceptance conditions,
-   *  but does not decide whether this round ends. `maxRounds` remains the
-   *  runner's hard stop. */
+   *  `context_request` may ask for that successor to start clean.
+   *  `maxRounds` remains the runner's hard stop. */
   should_continue: boolean;
   /** P0: New constraints discovered during this round that were not
    *  known before. Merged into the active constraint set by the compiler.
@@ -153,8 +149,8 @@ export interface SelfEvaluation {
    *  (`OperatorAcceptance.task`). When present, the latest committed
    *  refinement on the current branch replaces the working objective used by
    *  the next prompt and goalId. It never rewrites Operator Acceptance,
-   *  success criteria or hard constraints, and it is not the round task or
-   *  contract. Event-driven: omit when the overall objective is unchanged.
+   *  success criteria or hard constraints, and it is not the round task.
+   *  Event-driven: omit when the overall objective is unchanged.
    *  Strict at the submission boundary: string, trim non-empty, ≤ 1000 chars. */
   objective_refinement?: string;
   /** v2.12 / v4.0.6: Flat blocker description, required when
@@ -179,16 +175,6 @@ export interface SelfEvaluation {
    *  the round is rejected. Safe pre-work (investigation, dry-runs,
    *  rollback evidence) never needs a gate. */
   gate_ids?: string[];
-  /** v3.3/v4.0.6: THE Round Contract channel. A PROPOSAL for the NEXT
-   *  round's contract. Omit it to continue the active contract unchanged;
-   *  declare it to start the next slice; add the optional `supersedes`
-   *  modifier to replace an active contract that is no longer the right
-   *  slice. Becomes the ACTIVE contract only once this round commits; it is
-   *  then derived at compile time from committed rounds — see
-   *  round-contract.ts. With contract capability, a continuing round that has
-   *  a successor available must leave an active contract for the next round;
-   *  the final configured round has no successor consumer. */
-  round_contract?: RoundContractProposal;
   /** v4.1.1: the Agent's request that the NEXT round start in a new model
    *  conversation. Omitted means "continue this invocation". Only
    *  `"fresh_invocation"` is legal, and only with `should_continue=true`; a
@@ -350,13 +336,35 @@ export interface RecoveryRequest {
   reason: string;
 }
 
+/** v4.1.1: an Operator-declared machine check for one success criterion.
+ *  `criterion` must match exactly one `success_criteria` text (normalized
+ *  exact match); `verify_with` names configured after-capable commands. The
+ *  Agent can never add, change or remove a binding. */
+export interface CriterionVerificationBinding {
+  criterion: string;
+  verify_with: string[];
+}
+
+/** v4.1.1: the three deterministic acceptance labels. They are facts about
+ *  machine coverage, not gates: `insufficient` and `contradicted` are
+ *  recorded and shown, and strictness comes only from a bound command's
+ *  existing `required: true`. */
+export type AcceptanceStatus = "verified" | "insufficient" | "contradicted";
+
 /** v3.9.6: The operator-owned acceptance surface, written once in the root
  *  branch's round-1 evaluation transaction. Neither the Agent nor LoopForge
- *  may revise, replace, or retract it. */
+ *  may revise, replace, or retract it.
+ *
+ *  v4.1.1: `criterion_bindings` are the Operator's optional machine checks.
+ *  `bound_command_hashes` is the machine-frozen configuration of every bound
+ *  command at loop start; a later policy edit is visible as drift, never
+ *  silently applied to the binding. */
 export interface OperatorAcceptance {
   task: string;
   success_criteria: string[];
   hard_constraints: string[];
+  criterion_bindings?: CriterionVerificationBinding[];
+  bound_command_hashes?: Record<string, string>;
 }
 
 /** v3.9.7: the committed recovery target. It references a checkpoint by id and
@@ -568,18 +576,6 @@ export interface SubmissionReceipt {
     detail?: string;
   }>;
   effects: {
-    contract: {
-      before_id: string | null;
-      after_id: string | null;
-      activated: boolean;
-      closed: boolean;
-      /** v3.9.9/v4.0.6: the ACTIVE contract closed by this round's explicit
-       *  `round_contract.supersedes` (report-only fact, derived from the
-       *  committed redirect — never inferred from `contract_premature`). */
-      superseded?: boolean;
-      /** v3.9.9/v4.0.6: the Agent's redirect reason, verbatim (report-only). */
-      redirect_reason?: string;
-    };
     subgoals_created: Array<{ id: string; description: string }>;
     subgoals_updated: Array<{ id: string; from: string; to: string }>;
     constraints_declared: string[];
@@ -629,8 +625,6 @@ export interface SubmissionReceipt {
       /** v3.9.4: the concrete subject (command id, path, or stable id). */
       ref?: string;
     }>;
-    /** Read from the same posture snapshot. */
-    contract_items: Array<{ item_id: string; status: ContractItemStatus }>;
   };
   /** v3.9.2: agent report vs the shared Git change set. Read-only. */
   files_reconciliation: FilesReconciliation;
@@ -686,7 +680,6 @@ export function makeSelfEvaluation(
     blocker: undefined,
     retroactiveClaims: [],
     no_change_reason: undefined,
-    round_contract: undefined,
     memory_patch: undefined,
     context_request: undefined,
     ...overrides,
@@ -703,38 +696,37 @@ export interface LoopObjective {
   objective: string;
   success_criteria: string[];
   hard_constraints: string[];
+  /** v4.1.1: the immutable Operator bindings and frozen command hashes. */
+  criterion_bindings?: CriterionVerificationBinding[];
+  bound_command_hashes?: Record<string, string>;
   created_at_round: number;
   loop_id: string;
 }
 
-/** v3.2: Derived per-criterion status for the progress dashboard — the
- *  "goal → criteria → evidence" vertical view. Zero persistence: derived
- *  from committed rounds each round.
- *
- *  v3.8 states: `claimed` (the agent claims it met), `remaining` (declared
- *  outstanding), `verified` (a verified contract item references it),
- *  `contradicted` / `insufficient` (machine evidence denies / cannot back
- *  the claim), `unknown` (never mentioned). */
+/** v4.1.1: Derived per-criterion status — a DUAL-AXIS view. The machine axis
+ *  is the latest committed `acceptance` fact for this criterion (bound
+ *  criteria only); the claim axis is the latest Agent `cr-` claim. Neither
+ *  overwrites the other: an unbound criterion has no machine axis, and a
+ *  bound criterion with no claim still has a machine fact. Zero persistence:
+ *  derived from committed rounds each round. */
 export interface CriterionStatus {
   /** Stable ID derived from the criterion text (cr-XXXXXXXX). */
   id: string;
   /** The criterion text as declared in the objective. */
   text: string;
-  status:
-    | "unknown"
-    | "claimed"
-    | "remaining"
-    | "insufficient"
-    | "contradicted"
-    | "verified";
-  /** v4.0.3: the round the CURRENT status was first reached. For an Agent
-   *  claim it is the latest claim round (latest-claim wins); for a machine
-   *  fact it is the round that reached that machine status. Absent for
-   *  `unknown`. */
-  status_at_round?: number;
-  /** v4.0.3: who produced the current status. `agent` for claimed/remaining;
-   *  `machine` for verified/insufficient/contradicted; absent for unknown. */
-  status_source?: "agent" | "machine";
+  /** v4.1.1: the Operator commands bound to this criterion; empty when the
+   *  criterion is unbound. */
+  verify_with: string[];
+  /** The latest committed machine acceptance fact, or null. */
+  machine: {
+    status: AcceptanceStatus;
+    round: number;
+  } | null;
+  /** The latest Agent claim, or null. */
+  agent_claim: {
+    outcome: "met" | "remaining";
+    round: number;
+  } | null;
 }
 
 /** v3.2: A deterministic "lesson learned" — a constraint or verification
@@ -755,8 +747,8 @@ export interface RecurringFlag {
   /** Constraint text (for a violation) or the verification check id. */
   subject: string;
   kind: "constraint_violation" | "verification_error" | "verification_warning";
-  /** `VerificationFlag.ref` — the command id, `rci-`/`sg-`/`cr-` id or path
-   *  the flag was about. Empty when the check recorded no subject. */
+  /** `VerificationFlag.ref` — the command id, `sg-`/`cr-` id or path the flag
+   *  was about. Empty when the check recorded no subject. */
   ref: string;
   /** Occurrences across the whole committed history. */
   count: number;
@@ -786,6 +778,12 @@ export function operatorAcceptanceFromObjective(
     task: objective.objective,
     success_criteria: [...objective.success_criteria],
     hard_constraints: [...objective.hard_constraints],
+    ...(objective.criterion_bindings
+      ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
+      : {}),
+    ...(objective.bound_command_hashes
+      ? { bound_command_hashes: { ...objective.bound_command_hashes } }
+      : {}),
   };
 }
 
@@ -964,7 +962,7 @@ export interface LoopCompileRequest {
   /** v4.0.5: the host's explicit user instruction for THIS invocation,
    *  already trimmed by the transport boundary. It is invocation input, not
    *  loop identity: it never rewrites `task`, the objective, criteria, hard
-   *  constraints, the Round Contract or goal identity. It projects into
+   *  constraints or goal identity. It projects into
    *  `CanonicalLoopState.currentUserInstruction` and the prompt/artifact; it
    *  is not evaluation input, not Working Memory and not a gate fact. */
   current_user_instruction?: string;
@@ -1041,8 +1039,6 @@ export interface PromptCoverage {
     kind:
       | "constraint"
       | "criterion"
-      | "contract"
-      | "contract_item"
       | "subgoal"
       | "finding"
       | "recovery";
@@ -1235,7 +1231,7 @@ export interface PromptArtifact {
   /** v4.0.5: the trimmed host-provided user instruction THIS prompt carried,
    *  even when prompt de-duplication rendered no separate section. It is an
    *  audit fact about the invocation, not committed governance: it never
-   *  becomes an objective/criterion/constraint/contract, never enters
+   *  becomes an objective/criterion/constraint, never enters
    *  `CompiledRoundFacts`, Loop Memory or a gate, and read views project it
    *  from here instead of keeping a second copy. */
   currentUserInstruction?: string;
@@ -1311,10 +1307,11 @@ export function makeLoopCompileResponse(
  *  read surfaces). It is never the Agent's round outcome; `outcome` and
  *  `blocker` are the Agent's report.
  *
- *  `completed` requires outcome=success, should_continue=false and a closed
- *  (or absent) active contract. It means the Agent's stop declaration passed
- *  the gates; it does NOT imply `machineBackedSuccess` (the evidence posture's
- *  separate machine fact). `failed` is outcome=failed with
+ *  `completed` requires outcome=success, should_continue=false and every
+ *  bound Operator criterion machine-verified (or no bindings). It means the
+ *  Agent's stop declaration passed the gates; it does NOT imply
+ *  `machineBackedSuccess` (the evidence posture's separate machine fact).
+ *  `failed` is outcome=failed with
  *  should_continue=false. `cancelled` is manual stop via loopforge_stop.
  *  `paused` exists in the type but a committed round never carries it; pause
  *  is expressed by a session status, not a loop terminal reason. */
@@ -1328,9 +1325,9 @@ export type StopReason =
   | "enforcement_terminated"
   /** Loop was paused by user or signal. */
   | "paused"
-  /** v3.8: The agent stopped, but machine verification did not close the
-   *  active contract (or the observations are insufficient to prove the task
-   *  complete). Never reported as `completed`. */
+  /** v4.1.1: The agent stopped with a success/partial outcome, but not every
+   *  bound Operator criterion was machine-verified. Never reported as
+   *  `completed`. */
   | "incomplete";
 
 
@@ -1356,10 +1353,6 @@ export interface EnforcementResult {
    *  Used by callers to track consecutive rejections per-rule
    *  so unrelated rejections don't accumulate toward the max. */
   check?: string;
-  /** v3.8: The stop reason a `terminate` decision must map to. Absent means
-   *  the historical `enforcement_terminated`; `incomplete` is set by the
-   *  verification-debt row. */
-  stopReason?: StopReason;
 }
 
 export function makeEnforcementResult(
@@ -1370,7 +1363,6 @@ export function makeEnforcementResult(
     reason: "",
     fix_instructions: "",
     check: "",
-    stopReason: undefined,
     ...overrides,
   };
 }
@@ -1504,7 +1496,7 @@ export interface VerificationFlag {
   /** Human-readable description of the inconsistency found. */
   detail: string;
   /** v3.8.1: the id this flag is ABOUT — a configured command id, an
-   *  `rci-` / `sg-` / `cr-` id, or a workspace path. Optional: only checks with
+   *  `sg-` / `cr-` id, or a workspace path. Optional: only checks with
    *  a concrete subject set it. Recurring-warning grouping keys on
    *  `(check, ref)` so it reports WHICH item keeps failing rather than
    *  re-parsing `detail` prose. */
@@ -1569,10 +1561,10 @@ export interface ExecutionReport {
   /** Files the agent says it changed. Informational — compared against the
    *  git observation, never trusted as the observation. */
   files_changed?: string[];
-  /** v4.0.6: THE claims channel. `cr-` ids are advisory objective-criterion
+  /** v4.1.1: THE claims channel. `cr-` ids are advisory objective-criterion
    *  claims (lenient: unknown/malformed entries are dropped with a
-   *  diagnostic); `rci-` ids are strict ACTIVE contract-item claims (an
-   *  unknown/duplicate id or illegal outcome is `contract_invalid`). */
+   *  diagnostic). Contract-item ids no longer exist; a stale `rci-` entry is
+   *  dropped by the same claim rules and diagnosed. */
   claims?: ExecutionClaim[];
 }
 
@@ -1586,118 +1578,21 @@ export function makeExecutionReport(
   };
 }
 
-/** v4.0.6: ONE claim entry. The id prefix routes strictness: `cr-` is an
- *  advisory criterion claim; `rci-` is a strict active-contract item claim.
- *  A claim NEVER verifies anything — only machine observation can. */
+/** v4.1.1: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER
+ *  verifies anything; only machine observation can. */
 export interface ExecutionClaim {
-  /** cr-XXXXXXXX criterion id or rci-XXXXXXXX active contract item id. */
+  /** cr-XXXXXXXX criterion id. */
   id: string;
   outcome: "met" | "remaining";
 }
 
-/** v3.8/v3.9.5: One acceptance condition inside a Round Contract slice.
- *  `description` states what must be true, not an activity. `verify_with`
- *  must name configured, enabled, after-capable evidence commands — the
- *  declaration is strict. A command may back several conditions, and one
- *  condition may bind several commands. */
-export interface ContractItemProposal {
-  /** The acceptance condition: what must be true for this slice. */
-  description: string;
-  /** v3.9.4/v4.0.6: real cr-XXXXXXXX ids of ACTIVE criteria rendered in the
-   *  current prompt. Optional (defaults to `[]`). Free text and unknown ids
-   *  are `contract_invalid` when present. */
-  criterion_refs?: string[];
-  /** Evidence command ids (policy.evidence.commands[].name) that check this
-   *  acceptance condition. */
-  verify_with: string[];
-}
-
-/** v3.9.5: A Round Contract proposal for the NEXT round. It becomes ACTIVE
- *  only after the declaring round commits. Identity (rc-/rci-) is derived
- *  from CONTENT ONLY — restating an unchanged contract keeps the same
- *  identity, unlike a SubGoal whose id includes its declaration round.
- *
- *  `work_item` is the bounded deliverable this slice produces (an outcome,
- *  not an activity). New declarations must provide it; it stays optional in
- *  this persisted type because committed history may contain legacy
- *  contracts without a label. `items[]` are the acceptance conditions;
- *  `verify_with` remains item-level.
- *
- *  The runtime validates structure, command bindings and references. It never
- *  judges whether `work_item` sounds like a deliverable, whether an item
- *  matches a command semantically, or whether a command is the right
- *  acceptance test; that is Agent/operator semantic judgment. */
-/** A contract PROPOSAL carried by one evaluation. Three related objects must
- *  not be conflated:
- *  - the proposal: this object, for the NEXT round;
- *  - the ACTIVE contract: the proposal once its declaring round commits,
- *    governing the round that follows;
- *  - `work_item`: the bounded deliverable for the slice governed by the
- *    active contract. It becomes the prompt's `Current Task` only when
- *    contract verification is available and the invocation has no explicit
- *    `currentUserInstruction`; otherwise the contract remains a separate
- *    committed fact and Current Task follows the invocation instruction or
- *    working objective.
- *  The proposal is never the contract of the round that declared it. */
-export interface RoundContractProposal {
-  /** The bounded deliverable this slice produces. Required for NEW
-   *  declarations, optional when reading legacy committed history. This is
-   *  the text the next prompt uses as `Current Task` when contract verification
-   *  is available and no explicit invocation instruction overrides it. */
-  work_item?: string;
-  /** v3.9.9/v4.0.6: the Agent's declared intended file boundary — an
-   *  optional, report-only intent statement. Omission and `[]` both mean "no
-   *  declared intent". It is rendered in prompts/receipts/audit and drives
-   *  drift reporting, but it does NOT participate in `rc-` identity and
-   *  grants no permission. Required for legacy reads of pre-3.9.9 proposals;
-   *  new declarations may omit it. */
-  scope?: string[];
-  /** v4.0.6: explicit replacement of the ACTIVE contract. This is the ONE
-   *  redirect modifier on the ONE contract channel; the target id binds it to
-   *  the exact contract the Agent saw, so a stale prompt cannot close a
-   *  different contract. The successor proposal is this same object's
-   *  `work_item` + `items`; its acceptance items must differ from the target's.
-   *  It does not participate in `rc-` identity. */
-  supersedes?: ContractSupersede;
-  items: ContractItemProposal[];
-}
-
-/** v4.0.6: the redirect modifier of a Round Contract proposal. It replaces the
- *  former standalone `contract_transition` field. */
-export interface ContractSupersede {
-  /** Must equal the ACTIVE contract id (`rc-XXXXXXXX`) rendered in this
-   *  round's prompt. */
-  contract_id: string;
-  /** Agent report, audit only, ≤ 500 chars. */
-  reason?: string;
-}
-
-/** v3.8: The machine's record of what a contract bound at its declaration
- *  round. Stamped by the runtime when the declaring round COMMITS (policy is
- *  not part of the Vault, so the command configuration in force at
- *  declaration could not otherwise be recovered). It is machine-recomputed,
- *  never agent-supplied, and adds no second truth. */
-export interface ContractBinding {
-  rc_id: string;
-  item_ids: string[];
-  config_hash_by_command: Record<string, string>;
-}
-
-/** v3.8: Runtime-derived contract item status. The agent may only claim
- *  `met` / `remaining`; the other three are machine-derived. */
-export type ContractItemStatus =
-  | "pending"
-  | "insufficient"
-  | "contradicted"
-  | "verified";
-
 /** v4.0.3: the ONE round-level evidence posture.
  *
  *  It answers a deliberately narrow question: how well did this round's
- *  machine observations cover its claims and its active contract? It is NOT a
- *  task-success verdict and never decides `completed` — the Agent's stop
- *  declaration still does that. `insufficient` and `unknown` are honest
- *  coverage statements, not failures.
+ *  machine observations cover its claims and the Operator's criterion
+ *  bindings? It is NOT a task-success verdict and never decides `completed` —
+ *  the Agent's stop declaration still does that. `insufficient` and `unknown`
+ *  are honest coverage statements, not failures.
  *
  *  The posture is DERIVED ONCE by the coordinator inside the committed
  *  transaction and then persisted with it. Every read surface (prompt, state
@@ -1765,22 +1660,22 @@ export interface EvidencePosture {
     status: ObservationStatus;
     required: boolean;
   }>;
-  /** Snapshot of the contract item statuses AT COMMIT TIME. Later policy or
-   *  command-configuration changes never rewrite it. */
-  contract: {
-    id: string;
-    closure: "open" | "verified" | "blocked" | "superseded";
-    items: Array<{
+  /** v4.1.1: the Operator criterion bindings evaluated AT COMMIT TIME. One
+   *  row per bound criterion; later policy or command-configuration changes
+   *  never rewrite it. Null when the Operator declared no bindings. */
+  acceptance: {
+    criteria: Array<{
+      /** The criterion's cr- id. */
       id: string;
-      status: ContractItemStatus;
-      criterionRefs: string[];
-      /** Deduped, capped historical explanation — never re-judged. */
+      status: AcceptanceStatus;
+      /** The bound commands this label was computed from. */
+      commands: string[];
+      /** Deduped, capped explanation — never re-judged. */
       reasons: string[];
     }>;
     verifiedCount: number;
     insufficientCount: number;
     contradictedCount: number;
-    pendingCount: number;
   } | null;
   /** Stable order: severity (error, warn, info), then check, ref, id. */
   findings: Array<{
@@ -1791,14 +1686,13 @@ export interface EvidencePosture {
     ref?: string;
   }>;
   /** v4.0.9: info-only inter-round workspace drift. It never feeds a gate,
-   *  contract closure or success. */
+   *  acceptance or success. */
   interRoundDrift: InterRoundDrift;
   /** Entries hidden by the code caps. `status`/counts are computed from the
    *  complete data, never from this capped projection. */
   omitted: {
     providers: number;
     commands: number;
-    contractItems: number;
     findings: number;
   };
 }
@@ -2033,8 +1927,8 @@ export interface EvidenceCapability {
  *  on these; the human sentence rides in `ToolError.message` and never doubles
  *  as the code.
  *
- *  - `evaluation_invalid` / `contract_invalid` / `policy_invalid` — a payload
- *    or configuration defect; the same submissionHandle may be retried.
+ *  - `evaluation_invalid` / `policy_invalid` — a payload or configuration
+ *    defect; the same submissionHandle may be retried.
  *  - `projection_incomplete` — a code defect in the prompt projection: an
  *    active normative ID was not rendered, so no prompt is delivered. Not
  *    retryable by the agent.
@@ -2055,7 +1949,6 @@ export interface EvidenceCapability {
  *    condition, not a defect. */
 export type ToolErrorCode =
   | "evaluation_invalid"
-  | "contract_invalid"
   | "policy_invalid"
   | "projection_incomplete"
   | "session_not_found"

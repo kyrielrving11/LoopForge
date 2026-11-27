@@ -156,21 +156,26 @@ describe("Generated JSON Schema — top-level", () => {
     // (81 → 80); LoopMemoryEntry/Patch/View joined and the two Working
     // Memory projection types were deleted in the same release (80 → 81);
     // the two PromptFreshness types were deleted with the density triggers
-    // (81 → 79).
-    assert.equal(names.length, 79, `expected 79, got ${names.length}: ${names.join(", ")}`);
+    // (81 → 79). v4.1.1 WP4: the Round Contract types were deleted and the
+    // Operator binding types joined (79 → 76).
+    assert.equal(names.length, 76, `expected 76, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("WorkspaceBoundaryObject"));
     assert.ok(names.includes("WorkspaceBoundaryHash"));
     assert.ok(names.includes("PersistedGitObservationDataV3"));
     assert.ok(names.includes("RuntimeGitObservationDataV3"));
     assert.ok(names.includes("ExecutionClaim"));
-    assert.ok(names.includes("ContractSupersede"));
+    assert.ok(names.includes("CriterionVerificationBinding"));
+    assert.ok(names.includes("AcceptanceStatus"));
     assert.ok(!names.includes("CriterionClaim"));
     assert.ok(!names.includes("ContractItemClaim"));
     assert.ok(!names.includes("ContractTransition"));
+    assert.ok(!names.includes("ContractSupersede"));
+    assert.ok(!names.includes("RoundContractProposal"));
+    assert.ok(!names.includes("ContractBinding"));
+    assert.ok(!names.includes("ContractItemStatus"));
     assert.ok(names.includes("SubmissionHandle"));
     assert.ok(names.includes("PromptArtifact"));
     assert.ok(names.includes("RoundOutcome"));
-    assert.ok(names.includes("RoundContractProposal"));
     assert.ok(names.includes("ExecutionReport"));
     assert.ok(names.includes("MachineObservationBase"));
     assert.ok(names.includes("ConfiguredCapability"));

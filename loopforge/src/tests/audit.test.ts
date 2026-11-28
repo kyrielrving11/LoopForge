@@ -46,6 +46,29 @@ function commandObservation(status: "passed" | "failed"): Record<string, unknown
   };
 }
 
+/** v4.1.2: audit fixtures predate the required contract fields; make each
+ *  declaration decodable without changing what the audit asserts. */
+function contractEvaluation(
+  evaluation: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    ...evaluation,
+    memory_patch: evaluation.memory_patch ?? { upsert: [], remove: [] },
+  };
+  if (out.outcome === "success" || out.outcome === "blocked") {
+    out.should_continue = false;
+    delete out.next_context;
+  } else if (out.should_continue === true) {
+    out.next_context = out.next_context ?? "same_invocation";
+  } else {
+    delete out.next_context;
+  }
+  if (out.outcome === "blocked" && typeof out.blocker !== "string") {
+    out.blocker = "blocked (fixture)";
+  }
+  return out;
+}
+
 function committedFeedback(
   round: number,
   evaluation: Record<string, unknown>,
@@ -55,6 +78,7 @@ function committedFeedback(
   criteria: string[] = [],
   postureOverrides: Partial<import("../protocol.js").EvidencePosture> = {},
 ): VaultEntry {
+  const normalized = contractEvaluation(evaluation);
   return {
     id: `loop:audit-loop:r${round}:feedback`,
     task_id: `loop:audit-loop:r${round}:feedback`,
@@ -89,15 +113,15 @@ function committedFeedback(
             constraintsActive: [],
             constraintsRetired: [],
           },
-          evaluation,
+          evaluation: normalized,
           submittedFields: [
             "outcome", "output_summary", "should_continue",
           ],
           result: {
             action,
             verificationFlags: flags,
-            agentSuccessClaim: evaluation.outcome === "success",
-            agentOutcome: evaluation.outcome ?? "failed",
+            agentSuccessClaim: normalized.outcome === "success",
+            agentOutcome: normalized.outcome ?? "failed",
             evidencePosture: fixtureEvidencePosture(round, postureOverrides),
           },
           createdAt: Date.now(),
@@ -106,8 +130,8 @@ function committedFeedback(
         result: {
           action,
           verificationFlags: flags,
-          agentSuccessClaim: evaluation.outcome === "success",
-          agentOutcome: evaluation.outcome ?? "failed",
+          agentSuccessClaim: normalized.outcome === "success",
+          agentOutcome: normalized.outcome ?? "failed",
           evidencePosture: fixtureEvidencePosture(round, postureOverrides),
         },
       },

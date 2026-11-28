@@ -14,6 +14,13 @@
       ],
       "description": "LoopForge-loop_compile — TypeScript protocol definitions.\n\nAll types exchanged between the Main Agent and LoopForge flow through\nthese interfaces. This is the contract layer — no implementation logic.\nThe generated JSON Schema in `loopforge-protocol.json` is the complete,\nmachine-readable wire contract; `$defs` is the authoritative type set."
     },
+    "NextContext": {
+      "type": "string",
+      "enum": [
+        "same_invocation",
+        "fresh_invocation"
+      ]
+    },
     "LoopMemoryEntry": {
       "type": "object",
       "properties": {
@@ -119,11 +126,8 @@
             "type": "string"
           }
         },
-        "context_request": {
-          "type": "string",
-          "enum": [
-            "fresh_invocation"
-          ]
+        "next_context": {
+          "$ref": "#/$defs/NextContext"
         },
         "memory_patch": {
           "$ref": "#/$defs/LoopMemoryPatch"
@@ -131,7 +135,8 @@
       },
       "required": [
         "outcome",
-        "should_continue"
+        "should_continue",
+        "memory_patch"
       ]
     },
     "CheckpointRole": {
@@ -388,7 +393,8 @@
       },
       "required": [
         "target_checkpoint_id",
-        "reason"
+        "reason",
+        "memory_patch"
       ],
       "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries outcome/output_summary/should_continue and never fabricates a\nSelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
     },
@@ -556,6 +562,7 @@
         "target",
         "skipped_files",
         "abandoned_rounds",
+        "memory_patch",
         "transaction_id"
       ],
       "description": "v3.9.7: A committed rollback directive. It is a typed event in the same\nround document as the abandoned/triggering transaction, not a normal\nround. `transaction_id` also names the child branch; the redo and all\nlater transactions on that branch carry it as `branchId`.\n\nThe directive deliberately does NOT duplicate the target's HEAD or\nfingerprints: the checkpoint manifest is the one copy, bound by\n`target.content_hash`. `skipped_files` is a report fact derived from the\ntarget manifest vs. the abandoned boundaries; it is never a restore gate."

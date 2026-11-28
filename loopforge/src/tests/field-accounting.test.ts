@@ -14,14 +14,23 @@ import { FIELD_ORDER, type FieldPath } from "../submission-guidance.js";
 import { makeSelfEvaluation } from "../protocol.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
 
-const BASE = {
+const BASE_CONTINUE = {
   outcome: "failed" as const,
   output_summary: "made progress",
   should_continue: true,
+  next_context: "same_invocation" as const,
+  memory_patch: { upsert: [], remove: [] },
+};
+
+const BASE_STOP = {
+  outcome: "failed" as const,
+  output_summary: "made progress",
+  should_continue: false,
+  memory_patch: { upsert: [], remove: [] },
 };
 
 function account(raw: Record<string, unknown>) {
-  const normalized = normalizeSelfEvaluation({ ...BASE, ...raw });
+  const normalized = normalizeSelfEvaluation(raw);
   const accounting = deriveFieldAccounting({
     submittedFields: normalized.submittedFields,
     normalizationDiagnostics: normalized.diagnostics,
@@ -33,15 +42,27 @@ function account(raw: Record<string, unknown>) {
 function rawFor(path: FieldPath, value: unknown): Record<string, unknown> {
   if (path.startsWith("execution_report.")) {
     return {
+      ...BASE_CONTINUE,
       execution_report: {
         [path.slice("execution_report.".length)]: value,
       },
     };
   }
-  // `blocker` is meaningful only with outcome=blocked; the base fixture uses
-  // a non-blocked outcome, so this path needs its own legal context.
-  if (path === "blocker") return { outcome: "blocked", blocker: value };
-  return { [path]: value };
+  if (path === "outcome") {
+    return value === "success"
+      ? { ...BASE_STOP, outcome: "success" }
+      : { ...BASE_CONTINUE, outcome: value };
+  }
+  if (path === "should_continue") {
+    return value === false
+      ? { ...BASE_STOP, should_continue: false }
+      : { ...BASE_CONTINUE, should_continue: value };
+  }
+  // `blocker` is meaningful only with outcome=blocked.
+  if (path === "blocker") {
+    return { ...BASE_STOP, outcome: "blocked", blocker: value };
+  }
+  return { ...BASE_CONTINUE, [path]: value };
 }
 
 const VALID_WORKER = {
@@ -96,7 +117,7 @@ const CASES: FieldCase[] = [
     valid: { upsert: [{ id: "plan", text: "keep the parser first" }] },
     invalid: 42,
   },
-  { path: "context_request", valid: "fresh_invocation", invalid: "continue" },
+  { path: "next_context", valid: "same_invocation", invalid: "continue" },
   {
     path: "worker_results",
     valid: [VALID_WORKER],
@@ -114,8 +135,14 @@ describe("field accounting — per-path invariant matrix", () => {
     assert.deepEqual(CASES.map((entry) => entry.path), [...FIELD_ORDER]);
   });
 
+  // Fields the submission contract refuses outright are not lossy-normalized:
+  // an invalid value is a contract rejection, never a whole-field drop.
+  const CONTRACT_PATHS = new Set([
+    "outcome", "should_continue", "memory_patch", "next_context", "blocker",
+    "objective_refinement",
+  ]);
   for (const entry of CASES) {
-    it(`${entry.path}: valid → retained; invalid → whole-field drop`, () => {
+    it(`${entry.path}: valid → retained`, () => {
       const valid = account(rawFor(entry.path, entry.valid));
       assert.ok(valid.normalized.submittedFields.includes(entry.path),
         "the path is attempted");
@@ -123,7 +150,15 @@ describe("field accounting — per-path invariant matrix", () => {
         "a valid value survives");
       assert.equal(valid.accounting.incomplete, false,
         "no unexplained attempted path");
+    });
 
+    it(`${entry.path}: invalid → ${
+      CONTRACT_PATHS.has(entry.path) ? "contract rejection" : "whole-field drop"
+    }`, () => {
+      if (CONTRACT_PATHS.has(entry.path)) {
+        assert.throws(() => account(rawFor(entry.path, entry.invalid)));
+        return;
+      }
       const invalid = account(rawFor(entry.path, entry.invalid));
       assert.ok(invalid.normalized.submittedFields.includes(entry.path),
         "the invalid value is still an attempt");
@@ -160,7 +195,7 @@ describe("field accounting — empty and null semantics", () => {
       { execution_report: { files_changed: [] } },
       { worker_results: [] },
     ]) {
-      const { normalized, accounting } = account(raw);
+      const { normalized, accounting } = account({ ...BASE_CONTINUE, ...raw });
       const path = Object.keys(raw)[0] === "execution_report"
         ? "execution_report.files_changed"
         : Object.keys(raw)[0] as FieldPath;
@@ -171,11 +206,14 @@ describe("field accounting — empty and null semantics", () => {
   });
 
   it("retains an explicit empty claims array but not an absent key", () => {
-    const emptyClaims = account({ execution_report: { claims: [] } });
+    const emptyClaims = account({
+      ...BASE_CONTINUE,
+      execution_report: { claims: [] },
+    });
     assert.ok(emptyClaims.normalized.submittedFields.includes("execution_report.claims"));
     assert.ok(emptyClaims.accounting.retained.includes("execution_report.claims"));
 
-    const absent = account({});
+    const absent = account({ ...BASE_CONTINUE });
     assert.ok(!absent.normalized.submittedFields.includes("execution_report.claims"));
   });
 
@@ -184,7 +222,7 @@ describe("field accounting — empty and null semantics", () => {
       ["blocker", { blocker: "" }],
       ["no_change_reason", { no_change_reason: "" }],
     ] as const) {
-      const { normalized, accounting } = account(raw);
+      const { normalized, accounting } = account({ ...BASE_CONTINUE, ...raw });
       assert.ok(normalized.submittedFields.includes(path));
       assert.ok(!accounting.retained.includes(path));
       assert.equal(accounting.incomplete, false);
@@ -235,7 +273,7 @@ describe("field accounting — incomplete states", () => {
     const accounting = deriveFieldAccounting({
       submittedFields: ["not_a_declared_field"],
       normalizationDiagnostics: [],
-      evaluation: makeSelfEvaluation(BASE),
+      evaluation: makeSelfEvaluation(BASE_CONTINUE),
     });
     assert.equal(accounting.incomplete, true);
   });

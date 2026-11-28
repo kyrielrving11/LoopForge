@@ -31,6 +31,8 @@ function continuingEvaluation(): SelfEvaluation {
     outcome: "failed",
     output_summary: "partial progress",
     should_continue: true,
+    memory_patch: { upsert: [], remove: [] },
+    next_context: "same_invocation",
     execution_report: { files_changed: [], claims: [] },
   };
 }

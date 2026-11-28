@@ -7,23 +7,27 @@ is not a second rule set.
 
 ## Evaluation field groups (conceptual)
 
-- **Core:** `outcome` and `should_continue`.
+- **Required:** `outcome`, `should_continue`, and `memory_patch`. A continuing
+  round also requires `next_context`; a stopping round must omit it.
 - **Reports:** `output_summary`, `execution_report` (including its one `claims`
   channel), `worker_results`, and `no_change_reason`.
 - **State transitions:** `discovered_constraints` and `retracted_constraints`
   (Agent-discovered constraints only; operator criteria and hard constraints
   are immutable).
 - **Cognition:** `memory_patch` — the one Loop Memory channel. It adds or
-  replaces entries by id and removes existing ids; it applies atomically only
-  when the round commits.
-- **Context:** `context_request` — ask for the NEXT round to start in a new
-  model conversation.
+  replaces entries by id and removes existing ids; `{}` is a legal no-op
+  ("checked; nothing durable changed"). It applies atomically only when the
+  round commits.
+- **Context:** `next_context` — `same_invocation` continues this conversation;
+  `fresh_invocation` starts the next one clean. Required while continuing,
+  omitted when stopping.
 - **Lifecycle:** `blocker` (required only when `outcome` is blocked),
   `objective_refinement`, and `gate_ids`.
 
-A field is included only when its event actually happened. The tool schema
-decides current applicability and the exact legal shape. Reports feed the
-committed record, replay, and explain; they never become machine evidence.
+An OPTIONAL field is included only when its event actually happened; the
+required contract fields are never optional. The tool schema decides current
+applicability and the exact legal shape. Reports feed the committed record,
+replay, and explain; they never become machine evidence.
 
 ## Operator acceptance bindings
 

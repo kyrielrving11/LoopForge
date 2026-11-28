@@ -154,7 +154,7 @@ describe("v4.1.1 — prompt density budgets", () => {
       round: 2,
       task: "Ship the parser",
     }), {
-      results: [committedFeedbackRound(1, { loopId, success: true })],
+      results: [committedFeedbackRound(1, { loopId, outcome: "partial" })],
     });
     assert.equal(response.prompt_artifact?.level, "l1");
     assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
@@ -175,7 +175,7 @@ describe("v4.1.1 — prompt density budgets", () => {
       invocation_start_round: 2,
       rejection_notice: "fix the finding",
     }), {
-      results: [committedFeedbackRound(1, { loopId, success: true })],
+      results: [committedFeedbackRound(1, { loopId, outcome: "partial" })],
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.ok(response.prompt.length <= 1_600,
@@ -249,7 +249,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.ok(prompt.includes("UNIQUE_FINDING_DETAIL"));
     assert.ok(prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
     assert.ok(prompt.includes(deriveCriterionId("all tests pass")));
-    assert.ok(prompt.includes("clean context — agent requested"));
+    assert.ok(prompt.includes("clean context — agent chose fresh"));
     assert.ok(prompt.includes("`submissionHandle`"));
     for (const path of [
       "objective_refinement",
@@ -337,17 +337,25 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
   for (const level of ["l0", "l1", "l2"] as const) {
     it(`${level} carries the minimal submission contract without per-field prose`, () => {
       const prompt = assemble(minimalState({ stateFilePath: "" }), { level }).renderedPrompt;
-      // Every level names the two required fields and the optional field
-      // names; L2 spells the contract out once per conversation, L1/L0 keep
+      // Every level names the required fields and the optional field names;
+      // L2 spells the two legal shapes out once per conversation, L1/L0 keep
       // it to one line.
-      assert.match(prompt, /`\{"outcome":"partial","should_continue":true\}`/);
+      if (level === "l2") {
+        assert.match(prompt,
+          /Continuing: \{"outcome":"partial","should_continue":true,"next_context":"same_invocation","memory_patch":\{\}\}/);
+        assert.match(prompt,
+          /Stopping: \{"outcome":"success","should_continue":false,"memory_patch":\{\}\}/);
+        assert.match(prompt, /`loopforge_next` tool schema/);
+      } else {
+        assert.match(prompt,
+          /required outcome, should_continue, memory_patch, next_context when continuing/);
+        assert.match(prompt, /→ tools\/list/);
+      }
       assert.match(prompt, /[Oo]ptional: .*execution_report/);
       assert.match(prompt, /[Oo]ptional: .*discovered_constraints/);
       assert.match(prompt, /[Oo]ptional: .*worker_results/);
-      assert.match(prompt, /[Oo]ptional: .*memory_patch/);
-      assert.match(prompt, level === "l2"
-        ? /`loopforge_next` tool schema/
-        : /→ tools\/list/);
+      assert.doesNotMatch(prompt, /[Oo]ptional: .*memory_patch/,
+        "a required field is not listed as optional");
       assert.doesNotMatch(prompt, /success\/blocked require should_continue=false/,
         "field semantics live in tools/list, not every prompt");
     });

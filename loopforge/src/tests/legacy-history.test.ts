@@ -6,6 +6,8 @@ import { LegacyHistoryError } from "../errors.js";
 import { resetPolicyMetrics } from "../policy-metrics.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 import { SessionManager } from "../mcp/session.js";
+import { legacyTransactionRounds } from "../committed-round.js";
+import { parseRoundTransactionSnapshot } from "../round-transaction.js";
 import { committedFeedbackRound, MemoryLoopStore } from "./_helpers.js";
 
 const LOOP_ID = "legacy-loop";
@@ -77,5 +79,21 @@ describe("legacy history guard", () => {
     assert.ok(audit);
     assert.deepEqual(audit?.rounds, []);
     assert.deepEqual(audit?.legacyRounds, [1]);
+  });
+
+  it("v4.1.2: a current-schema round without memory_patch is reported, not dropped", () => {
+    const entry = committedFeedbackRound(1, { loopId: "legacy-shape" });
+    const snapshot = ((entry.loop_lineage as Record<string, unknown>)
+      .round_transaction as Record<string, unknown>)
+      .snapshot as Record<string, unknown>;
+    const evaluation = snapshot.evaluation as Record<string, unknown>;
+    delete evaluation.memory_patch;
+    assert.equal(parseRoundTransactionSnapshot(snapshot), null,
+      "the decoder refuses the shape");
+    assert.deepEqual(
+      legacyTransactionRounds([entry]).map((round) => [round.round, round.envelope]),
+      [[1, "evaluation"]],
+      "the same loss is reported instead of vanishing",
+    );
   });
 });

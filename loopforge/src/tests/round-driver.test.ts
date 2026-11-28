@@ -131,6 +131,7 @@ describe("RoundDriver", () => {
       outcome: "partial",
       output_summary: "Implemented the parser.",
       should_continue: true,
+      next_context: "same_invocation",
       discovered_constraints: ["Never log secrets"],
       execution_report: makeExecutionReport({
         files_changed: ["src/a.ts"],
@@ -181,6 +182,7 @@ describe("RoundDriver", () => {
           outcome: "failed",
           output_summary: "Implemented the durable boundary.",
           should_continue: true,
+          next_context: "same_invocation",
           execution_report: makeExecutionReport({
             files_changed: ["src/store.ts"],
             claims: criterionClaims([], ["Finish the task"]),

@@ -46,8 +46,9 @@ advance the round cursor, enter a branch walk, or become round history.
 progress. Replay, Audit, Metrics and Explain are read-only views: they must not
 write history or derive an independent rule.
 
-The ONE cognitive source is the Agent's committed `memory_patch` — in an
-accepted round's evaluation or in a committed rollback directive.
+The ONE cognitive source is the Agent's committed `memory_patch` — required on
+every evaluation and on every committed rollback directive (`{}` is a legal
+no-op: "checked; nothing durable changed").
 `LoopMemoryView` is the deterministic replay projection over the current branch,
 never a second store, never summarized, ranked or semantically classified by
 LoopForge, and never an input to a gate, success, acceptance or machine
@@ -149,11 +150,13 @@ clearly `not committed` posture; it describes that attempt, not the workspace.
 
 Context boundary and density: `fresh_invocation` ⇒ L2, `same_invocation` ⇒ L1,
 `same_round_retry` ⇒ L0. The boundary decides density; density never decides the
-boundary. A normal next round continues the current invocation
-(`same_invocation / agent_continuation`); the Agent requests clean context with
-`context_request: "fresh_invocation"` on a continuing round. The first round, a
-committed recovery redo, repeated same-check rejection escalation and a
-host-declared lost invocation are fresh. The artifact records
+boundary. Every continuing round states the Agent's `next_context`:
+`"same_invocation"` continues the current invocation
+(`same_invocation / agent_continuation`); `"fresh_invocation"` starts the next
+round clean (`fresh_invocation / agent_requested`). A stopping round omits it.
+The first round, a committed recovery redo, repeated same-check rejection
+escalation and a host-declared lost invocation are fresh regardless of the
+Agent's value. The artifact records
 `invocationStartRound`; the header states when the invocation started and how
 many rounds it has lasted. LoopForge does not read token counts, compression
 events, provider summaries or cache state.

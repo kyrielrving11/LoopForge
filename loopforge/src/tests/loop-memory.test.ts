@@ -92,7 +92,7 @@ describe("Loop Memory — patch validation (D4)", () => {
     assert.equal(long.patch, undefined, "never truncated");
   });
 
-  it("rejects duplicate, conflicting and empty patches", () => {
+  it("rejects duplicate and conflicting patches, and accepts a zero-operation no-op", () => {
     const duplicate = validateLoopMemoryPatch({
       upsert: [
         { id: "plan", text: "a" },
@@ -111,9 +111,12 @@ describe("Loop Memory — patch validation (D4)", () => {
     }, base, { allowRemove: true });
     assert.ok(conflict.issues.some((issue) => issue.code === "conflicting_operation"));
 
-    for (const raw of [{}, { upsert: [], remove: [] }]) {
+    for (const raw of [
+      {}, { upsert: [] }, { remove: [] }, { upsert: [], remove: [] },
+    ]) {
       const empty = validateLoopMemoryPatch(raw, base, { allowRemove: true });
-      assert.ok(empty.issues.some((issue) => issue.code === "empty_patch"));
+      assert.deepEqual(empty.issues, [], "a zero-operation patch is a no-op");
+      assert.deepEqual(empty.patch, { upsert: [], remove: [] });
     }
     const unknownField = validateLoopMemoryPatch(
       { upsert: [{ id: "plan", text: "a" }], kind: "plan" },
@@ -195,10 +198,11 @@ describe("Loop Memory — patch validation (D4)", () => {
       .some((issue) => issue.code === "total_too_large"));
   });
 
-  it("structural checks are base-independent and reject unknown shapes", () => {
+  it("structural checks are base-independent, accept a no-op, and reject unknown shapes", () => {
     assert.equal(isLoopMemoryPatchStructure({ upsert: [{ id: "a", text: "b" }] }), true);
     assert.equal(isLoopMemoryPatchStructure({ upsert: [{ id: "A", text: "b" }] }), false);
-    assert.equal(isLoopMemoryPatchStructure({}), false);
+    assert.equal(isLoopMemoryPatchStructure({}), true);
+    assert.equal(isLoopMemoryPatchStructure({ upsert: [], remove: [] }), true);
     assert.equal(isLoopMemoryPatchStructure([]), false);
     assert.equal(isLoopMemoryPatchStructure({ remove: ["a"] }), true);
   });
@@ -449,6 +453,12 @@ describe("Loop Memory — formatting and receipt effect", () => {
     assert.deepEqual(
       loopMemoryEffect(base, { upsert: [{ id: "a", text: "A" }, { id: "d", text: "D" }] }),
       { upserted: ["d"], removed: [], entries_after: 3, chars_after: 3 },
+    );
+    // A zero-operation or pure same-text patch reports no effect at all.
+    assert.equal(loopMemoryEffect(base, {}), null);
+    assert.equal(
+      loopMemoryEffect(base, { upsert: [{ id: "a", text: "A" }] }),
+      null,
     );
   });
 

@@ -384,6 +384,7 @@ describe("v3.9.1 — submission receipt", () => {
       },
       skipped_files: [],
       abandoned_rounds: [2],
+      memory_patch: { upsert: [], remove: [] },
       transaction_id: "tx-child",
     };
     const verified = deriveSubmissionReceipt(input({

@@ -148,8 +148,10 @@ export interface LegacyRound {
      *  must be REPORTED, not just the transaction one.
      *  v3.9.1 adds "observation": a transaction whose embedded Git/command
      *  observation schema is unsupported. v4.0.4 adds "prompt_context": the
-     *  artifact has the current schema but an illegal context-boundary pair. */
-    envelope: "transaction" | "prompt_artifact" | "prompt_context" | "observation";
+     *  artifact has the current schema but an illegal context-boundary pair.
+     *  v4.1.2 adds "evaluation" / "recovery": a current-version snapshot whose
+     *  evaluation contract or rollback directive shape is invalid. */
+    envelope: "transaction" | "prompt_artifact" | "prompt_context" | "observation" | "evaluation" | "recovery";
 }
 export declare function legacyTransactionRounds(entries: unknown[]): LegacyRound[];
 //# sourceMappingURL=committed-round.d.ts.map

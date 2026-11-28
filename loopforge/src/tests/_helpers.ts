@@ -185,6 +185,35 @@ export function fixtureRollbackEvidencePosture(round: number): EvidencePosture {
 /** v4.0.0: tool-handler wrapper that supplies the current held handle for
  *  tests that drive the handler directly. A test that deliberately submits a
  *  stale handle passes `input.submissionHandle` explicitly. */
+/** v4.1.2: test submissions are contract-valid by default. A test that needs
+ *  to omit a required field passes it explicitly (`undefined`/`null`) or calls
+ *  the raw handler; absence is never silently repaired in production. */
+export function withEvaluationContract(
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  let out = input;
+  const evaluation = input.evaluation;
+  if (evaluation && typeof evaluation === "object" && !Array.isArray(evaluation)) {
+    const raw = evaluation as Record<string, unknown>;
+    const patched: Record<string, unknown> = { ...raw };
+    if (!("memory_patch" in raw)) {
+      patched.memory_patch = { upsert: [], remove: [] };
+    }
+    if (raw.should_continue === true && !("next_context" in raw)) {
+      patched.next_context = "same_invocation";
+    }
+    out = { ...out, evaluation: patched };
+  }
+  const recovery = input.recovery;
+  if (recovery && typeof recovery === "object" && !Array.isArray(recovery)) {
+    const raw = recovery as Record<string, unknown>;
+    if (!("memory_patch" in raw)) {
+      out = { ...out, recovery: { ...raw, memory_patch: {} } };
+    }
+  }
+  return out;
+}
+
 export function toolNext(
   mgr: import("../mcp/session.js").SessionManager,
   input: Record<string, unknown>,
@@ -196,10 +225,10 @@ export function toolNext(
   );
   const handle = input.submissionHandle ?? mgr.getSubmissionHandle(sessionId);
   return import("../mcp/tools.js").then(({ TOOL_HANDLERS }) =>
-    TOOL_HANDLERS.loopforge_next(mgr, {
+    TOOL_HANDLERS.loopforge_next(mgr, withEvaluationContract({
       ...input,
       ...(handle ? { submissionHandle: handle } : {}),
-    }),
+    })),
   );
 }
 
@@ -213,10 +242,14 @@ export async function advanceWithHeld(
   evaluation?: unknown,
   submissionHandle?: SubmissionHandle,
 ) {
+  const submission = evaluation && typeof evaluation === "object" &&
+      !Array.isArray(evaluation)
+    ? withEvaluationContract({ evaluation }).evaluation
+    : evaluation;
   return mgr.advance(
     submissionHandle ?? mgr.getSubmissionHandle(sessionId),
     output,
-    evaluation,
+    submission,
   );
 }
 
@@ -266,6 +299,10 @@ export function manifestFor(evaluation: SelfEvaluation): string[] {
   }
   if ((evaluation.discovered_constraints ?? []).length > 0) fields.push("discovered_constraints");
   if ((evaluation.retracted_constraints ?? []).length > 0) fields.push("retracted_constraints");
+  // v4.1.2: every committed evaluation carries memory_patch; a continuing
+  // round also carries next_context.
+  fields.push("memory_patch");
+  if (evaluation.next_context !== undefined) fields.push("next_context");
   return fields;
 }
 
@@ -435,8 +472,9 @@ export function committedFeedbackRound(
     noChangeReason?: string;
     /** v4.1.1: the committed Loop Memory patch carried by this round. */
     memoryPatch?: import("../protocol.js").LoopMemoryPatch;
-    /** v4.1.1: the committed context request carried by this round. */
-    contextRequest?: "fresh_invocation";
+    /** v4.1.2: the committed next-context choice. A continuing round
+     *  defaults to same_invocation; a stopping round omits it. */
+    nextContext?: import("../protocol.js").NextContext;
     /** v4.0.3: committed checkpoints and the verified-restore marker. */
     beforeCheckpoint?: CheckpointRef;
     checkpoints?: CheckpointRef[];
@@ -460,15 +498,22 @@ export function committedFeedbackRound(
           ? "needs human input (fixture)"
           : "blocked (fixture)")
       : undefined);
+  // v4.1.2: success/blocked are stopping outcomes by contract; a fixture
+  // that asked for one without saying otherwise is a stop round.
+  const shouldContinue = opts.shouldContinue ??
+    (fixtureOutcome !== "success" && fixtureOutcome !== "blocked");
+  const nextContext = shouldContinue
+    ? (opts.nextContext ?? "same_invocation")
+    : opts.nextContext;
   const evaluation = makeSelfEvaluation({
     outcome: fixtureOutcome,
     output_summary: opts.outputSummary ?? `Committed round ${round}.`,
-    should_continue: opts.shouldContinue ?? true,
+    should_continue: shouldContinue,
     objective_refinement: opts.objectiveRefinement,
     retracted_constraints: opts.retractedConstraints ?? [],
     blocker: fixtureBlocker,
-    memory_patch: opts.memoryPatch,
-    context_request: opts.contextRequest,
+    memory_patch: opts.memoryPatch ?? { upsert: [], remove: [] },
+    next_context: nextContext,
     worker_results: opts.workerResults ?? [],
     gate_ids: opts.gateIds ?? [],
     no_change_reason: opts.noChangeReason,
@@ -536,7 +581,7 @@ export function committedFeedbackRound(
           submittedFields: manifestFor(evaluation),
         },
         result: {
-          action: opts.action ?? "continue",
+          action: opts.action ?? (shouldContinue ? "continue" : "stop"),
           ...(opts.stopReason ? { stopReason: opts.stopReason } : {}),
           verificationFlags: opts.verificationFlags ?? [],
           agentSuccessClaim: fixtureOutcome === "success",
@@ -579,7 +624,7 @@ export function committedBacktrackRound(
     },
     skipped_files: [],
     abandoned_rounds: [round],
-    ...(opts.memoryPatch ? { memory_patch: opts.memoryPatch } : {}),
+    memory_patch: opts.memoryPatch ?? { upsert: [], remove: [] },
     transaction_id: transactionId,
   };
   return {
@@ -646,10 +691,11 @@ export function withTransaction(
     entry.outcome === "failed" || entry.outcome === "blocked"
     ? entry.outcome as SelfEvaluation["outcome"]
     : (entry.success === true ? "success" as const : "failed" as const);
+  const shouldContinue = action === "continue";
   const evaluation = {
     outcome,
     output_summary: String(entry.output_summary ?? ""),
-    should_continue: true,
+    should_continue: shouldContinue,
     ...(Array.isArray(entry.discovered_constraints)
       ? { discovered_constraints: entry.discovered_constraints }
       : {}),
@@ -662,11 +708,9 @@ export function withTransaction(
     ...(entry.execution_report !== undefined
       ? { execution_report: entry.execution_report }
       : {}),
-    ...(entry.memory_patch !== undefined
-      ? { memory_patch: entry.memory_patch }
-      : {}),
-    ...(entry.context_request !== undefined
-      ? { context_request: entry.context_request }
+    memory_patch: entry.memory_patch ?? { upsert: [], remove: [] },
+    ...(shouldContinue
+      ? { next_context: entry.next_context ?? "same_invocation" }
       : {}),
   } as unknown as SelfEvaluation;
   const result = {
@@ -805,10 +849,12 @@ export function mergedLineageRound(
   // v3.9.1: a merged entry is only committed history when it carries the
   // embedded transaction snapshot. Build the SAME envelope a real commit
   // writes, so decodeMergedRound has one factual source.
+  const shouldContinue = (opts.action ?? "continue") === "continue";
   const evaluation = makeSelfEvaluation({
     outcome: fixtureOutcome,
     output_summary: opts.outputSummary ?? "",
-    should_continue: true,
+    should_continue: shouldContinue,
+    ...(shouldContinue ? { next_context: "same_invocation" as const } : {}),
     objective_refinement: opts.objectiveRefinement,
     execution_report: makeExecutionReport({
       files_changed: opts.files ?? [],
@@ -816,7 +862,7 @@ export function mergedLineageRound(
     }),
   });
   const result = {
-    action: opts.action ?? "continue",
+    action: opts.action ?? (shouldContinue ? "continue" : "stop"),
     verificationFlags: opts.verificationFlags ?? [],
     agentSuccessClaim: fixtureOutcome === "success",
     agentOutcome: fixtureOutcome,

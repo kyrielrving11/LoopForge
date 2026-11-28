@@ -14,6 +14,14 @@ export var AgentStatus;
     AgentStatus["ERROR"] = "error";
     AgentStatus["STALLED"] = "stalled";
 })(AgentStatus || (AgentStatus = {}));
+/** The ONE runtime whitelist for `SelfEvaluation.next_context`. */
+export const NEXT_CONTEXTS = [
+    "same_invocation",
+    "fresh_invocation",
+];
+export function isNextContext(value) {
+    return value === "same_invocation" || value === "fresh_invocation";
+}
 /** v4.1.0: the immutable workspace-boundary object version.
  *
  *  A boundary object is the physical encoding of one complete Git workspace
@@ -55,8 +63,7 @@ export function makeSelfEvaluation(overrides = {}) {
         objective_refinement: undefined,
         blocker: undefined,
         no_change_reason: undefined,
-        memory_patch: undefined,
-        context_request: undefined,
+        memory_patch: { upsert: [], remove: [] },
         ...overrides,
     };
 }

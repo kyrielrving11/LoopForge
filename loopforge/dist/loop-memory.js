@@ -1,12 +1,16 @@
-/** v4.1.1 — Loop Memory: the ONE cognitive source.
+/** v4.1.2 — Loop Memory: the ONE cognitive source.
  *
- *  The Agent maintains its own loop cognition through committed
- *  `memory_patch` operations (in an accepted round's evaluation, or in a
- *  committed rollback directive). This module is a pure function over the
- *  committed branch: it validates patch structure and limits, folds committed
+ *  The Agent maintains its own loop cognition through a REQUIRED committed
+ *  `memory_patch` (in every accepted round's evaluation, or in a committed
+ *  rollback directive). This module is a pure function over the committed
+ *  branch: it validates patch structure and limits, folds committed
  *  operations deterministically, and formats the projection. It performs no
  *  I/O, keeps no store, summarizes nothing, infers no ordering or category,
  *  and never feeds a gate, success, acceptance or machine evidence.
+ *
+ *  `{}` (or any zero-operation shape) is a legal no-op: the Agent checked and
+ *  nothing durable changed. Zero-operation patches normalize to
+ *  `{ upsert: [], remove: [] }`.
  *
  *  D4 limits are code constants (policy is not a channel for cognition):
  *  - id: `^[a-z0-9][a-z0-9._-]{0,63}$`
@@ -137,10 +141,10 @@ function structuralIssues(raw) {
         }
     }
     const operations = upsert.length + remove.length;
-    if (operations === 0) {
-        push("memory_patch", "empty_patch", "a memory_patch must contain at least one upsert or remove operation");
-    }
-    else if (operations > LOOP_MEMORY_LIMITS.patchMaxOperations) {
+    // A zero-operation patch is a legal no-op ("checked; nothing durable
+    // changed"). It is not the same as a missing patch, which the submission
+    // boundary rejects.
+    if (operations > LOOP_MEMORY_LIMITS.patchMaxOperations) {
         push("memory_patch", "patch_too_large", `a memory_patch may contain at most ${LOOP_MEMORY_LIMITS.patchMaxOperations} operations`);
     }
     return {
@@ -356,6 +360,11 @@ export function loopMemoryEffect(before, patch) {
         .filter((id) => afterMap.has(id) && beforeMap.get(id) !== afterMap.get(id));
     const removed = (patch.remove ?? [])
         .filter((id) => beforeMap.has(id) && !afterMap.has(id));
+    // A required-but-empty patch (and a same-text "upsert") changed nothing.
+    // Reporting a zero-effect object would add per-round noise to every
+    // model-facing receipt; null means "no memory effect".
+    if (upserted.length === 0 && removed.length === 0)
+        return null;
     return {
         upserted,
         removed,

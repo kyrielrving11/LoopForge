@@ -16,6 +16,7 @@ import {
 } from "./round-lifecycle.js";
 import { OperationInterruptedError } from "../operation.js";
 import {
+  NEXT_CONTEXTS,
   PROMPT_CONTEXT_MODES,
   PROMPT_CONTEXT_REASONS,
 } from "../protocol.js";
@@ -221,18 +222,19 @@ const TOOL_BASE_SCHEMAS = [
               // can answer recovery_invalid (a recovery patch is upsert-only).
               additionalProperties: true,
               description:
-                "Optional upsert-only Loop Memory patch committed atomically with " +
-                "the directive; visible only on the child branch. `remove` is " +
-                "rejected as recovery_invalid — remove entries in the redo round.",
+                "Required upsert-only Loop Memory patch committed atomically with " +
+                "the directive; visible only on the child branch. `{}` means no " +
+                "new recovery cognition. `remove` is rejected as recovery_invalid " +
+                "— remove entries in the redo round.",
             },
           },
-          required: ["target_checkpoint_id", "reason"],
+          required: ["target_checkpoint_id", "reason", "memory_patch"],
           additionalProperties: false,
         },
         evaluation: {
           type: "object" as const,
           description: "Structured self-evaluation for this round. Required when recovery is absent. Free-text or embedded evaluation blocks are not accepted.",
-          required: ["outcome", "should_continue"],
+          required: ["outcome", "should_continue", "memory_patch"],
           properties: {
             outcome: {
               type: "string" as const,
@@ -302,17 +304,19 @@ const TOOL_BASE_SCHEMAS = [
               description: fieldGuideDescription("gate_ids"),
               items: { type: "string" as const },
             },
-            // v4.1.1: the ONE cognitive channel. Legal shape is
-            // { upsert?: [{ id, text }], remove?: [id] }; the description
-            // carries the scope, host-memory boundary and limits.
+            // v4.1.2: the ONE cognitive channel, required every round. Legal
+            // shape is { upsert?: [{ id, text }], remove?: [id] }; the
+            // description carries the scope, host-memory boundary and limits.
+            // It stays description-only on the wire so the runtime answers
+            // with the retryable evaluation_invalid envelope.
             memory_patch: {
               type: "object" as const,
               description: fieldGuideDescription("memory_patch"),
             },
-            context_request: {
+            next_context: {
               type: "string" as const,
-              enum: ["fresh_invocation"],
-              description: fieldGuideDescription("context_request"),
+              enum: [...NEXT_CONTEXTS],
+              description: fieldGuideDescription("next_context"),
             },
           },
         },
@@ -417,8 +421,9 @@ const TOOL_BASE_SCHEMAS = [
       "live session, or loopId to replay straight from the vault (works after " +
       "a process restart). Returns the last 10 committed rounds by default; " +
       "pass start/end for an explicit window (at most 50 rounds). Each round " +
-      "carries its context boundary, committed report, retracted constraints, " +
-      "blocker, memory effect and acceptance facts. Read-only projection.",
+      "carries its context boundary, the committed next_context decision, " +
+      "committed report, retracted constraints, blocker, memory effect and " +
+      "acceptance facts. Read-only projection.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -848,10 +853,11 @@ function closeObjectSchemas(schema: JsonSchema): JsonSchema {
 }
 
 
-/** Keep the four authoritative fields schema-strict while leaving optional
- * reporting fields available for buildSelfEvaluation's lossy normalization.
- * Their descriptions remain in tools/list, but malformed optional values do
- * not become JSON-RPC argument failures before the runtime can ignore them. */
+/** Keep the schema-strict decision fields strict while leaving every other
+ * evaluation field available for runtime validation and lossy optional-field
+ * normalization. Their descriptions remain in tools/list, but malformed
+ * values do not become JSON-RPC argument failures before the runtime can
+ * answer with its retryable `evaluation_invalid` envelope. */
 function prepareInputSchema(name: string, schema: JsonSchema): JsonSchema {
   const result = closeObjectSchemas(schema);
   if (name !== "loopforge_next" || !isRecord(result.properties)) return result;

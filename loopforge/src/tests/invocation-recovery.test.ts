@@ -79,6 +79,7 @@ function continuingEvaluation(): SelfEvaluation {
     outcome: "failed",
     output_summary: "partial progress",
     should_continue: true,
+    next_context: "same_invocation",
     execution_report: makeExecutionReport({
       files_changed: [],
 

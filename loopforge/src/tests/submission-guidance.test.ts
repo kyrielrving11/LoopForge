@@ -213,13 +213,12 @@ describe("v3.9.2 — compact trigger guidance", () => {
   it("keeps one level-independent optional-field set in FIELD_ORDER", () => {
     const compact = promptedFieldPaths(facts({ criteria: [criterion] }));
     assert.deepEqual(compact, [
+      "output_summary",
       "execution_report.files_changed",
       "execution_report.claims",
       "objective_refinement",
       "discovered_constraints",
       "retracted_constraints",
-      "memory_patch",
-      "context_request",
       "worker_results",
       "blocker",
     ]);
@@ -240,7 +239,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     );
   });
 
-  it("renders the two-field base plus optional names and a schema pointer", () => {
+  it("renders the two legal shapes, optional names and a schema pointer", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
@@ -248,9 +247,13 @@ describe("v3.9.2 — compact trigger guidance", () => {
       criteria: [criterion],
     };
     const block = renderSelfEvalBlock(ctx);
-    assert.match(block, /Base: `\{"outcome":"partial","should_continue":true\}`/);
+    assert.match(block,
+      /Continuing: \{"outcome":"partial","should_continue":true,"next_context":"same_invocation","memory_patch":\{\}\}/);
+    assert.match(block,
+      /Stopping: \{"outcome":"success","should_continue":false,"memory_patch":\{\}\}/);
     assert.match(block, /Optional: execution_report, objective_refinement/);
-    assert.match(block, /memory_patch/);
+    assert.match(block, /memory_patch` is required every round/);
+    assert.match(block, /next_context` appears only while continuing/);
     assert.match(block, /`loopforge_next` tool schema/);
     assert.doesNotMatch(block, /cr-12345678/,
       "field semantics and criterion ids stay in tools/list and the prompt body");
@@ -273,7 +276,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
       assert.match(block, new RegExp(path.replace(/\./g, "\\.")),
         `the prompt must name the applicable field ${path}`);
     }
-    assert.match(block, /context_request: "fresh_invocation"/);
+    assert.match(block, /next_context` appears only while continuing/);
     assert.doesNotMatch(block, /→ `objective_refinement`/,
       "the prompt no longer carries per-field trigger lines");
   });

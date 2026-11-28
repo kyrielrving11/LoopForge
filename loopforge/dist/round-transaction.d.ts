@@ -31,8 +31,12 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  legacy and never decoded.
  *  v4.1.1: schema 12 removes the contract binding snapshot; the immutable
  *  Operator acceptance carries `criterion_bindings` and the frozen command
- *  hashes instead. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 12;
+ *  hashes instead.
+ *  v4.1.2: schema 13 makes `memory_patch` required on every committed
+ *  evaluation and on every rollback directive, and replaces the optional
+ *  `context_request` with the conditional `next_context`. Every earlier
+ *  version is reported as legacy; there is no migration. */
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 13;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -191,6 +195,9 @@ export interface RecoveryTransactionInput {
     actualEvidence: MachineObservation[];
     /** See RoundTransactionInput. */
     lease: LeaseToken;
+    /** v4.1.2: the request-phase snapshot, so the directive's memory patch is
+     *  validated against its real base without a second history read. */
+    history?: import("./history.js").CommittedHistory;
 }
 /** v3.8/v3.9.1: The round's observation delta (before → after). Each entry
  *  carries raw before/after references; Git's `changedFiles` is the only
@@ -245,6 +252,7 @@ export declare function isEvidencePosture(value: unknown): value is EvidencePost
  *  legal on a rejected attempt or its held retry prompt. */
 export declare function isRetryContext(value: unknown): value is RetryContext;
 export declare function isProcessResult(value: unknown): value is RoundProcessResult;
+export declare function isRecoveryDirective(value: unknown): value is RecoveryDirective;
 /** Parse a persisted snapshot without trusting arbitrary vault data.
  *
  *  A persisted Git observation is a schema-3 boundary reference; the returned

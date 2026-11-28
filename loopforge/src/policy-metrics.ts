@@ -8,7 +8,7 @@
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { CommittedHistory } from "./history.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
-import { CORE_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
+import { REQUIRED_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
 import type {
   EvidencePostureStatus,
   FilesReconciliation,
@@ -353,7 +353,7 @@ export function derivePolicyMetrics(
       metric.filesReconciliation[posture.files.reconciliation]++;
     }
     for (const path of round.submittedFields) {
-      if (!CORE_SELF_EVALUATION_FIELDS.has(path)) {
+      if (!REQUIRED_SELF_EVALUATION_FIELDS.has(path)) {
         increment(metric.attemptedFieldUsage, path);
       }
     }
@@ -367,7 +367,7 @@ export function derivePolicyMetrics(
     } else {
       metric.fieldAccountingRounds++;
       for (const path of accounting.retained) {
-        if (!CORE_SELF_EVALUATION_FIELDS.has(path)) {
+        if (!REQUIRED_SELF_EVALUATION_FIELDS.has(path)) {
           increment(metric.retainedFieldUsage, path);
         }
       }

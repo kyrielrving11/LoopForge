@@ -1,11 +1,12 @@
 /** Structured self-evaluation parsing and normalization — pure functions.
  * The MCP boundary validates required fields before these helpers run.
  */
-import { makeExecutionReport, makeSelfEvaluation, } from "./protocol.js";
+import { isNextContext, makeExecutionReport, makeSelfEvaluation, } from "./protocol.js";
 import { loopMemoryStructureIssues, normalizeLoopMemoryPatch, } from "./loop-memory.js";
+import { EvaluationContractError } from "./errors.js";
 import { submittedFieldPaths, unknownExecutionReportEntryFields, unknownTopLevelFields, } from "./submission-guidance.js";
 import { DIAG_ALL_ENTRIES_DROPPED, DIAG_EMPTY_VALUE, } from "./submission-diagnostics.js";
-import { criterionRefMatches } from "./token-utils.js";
+import { criterionRefMatches, isRecord } from "./token-utils.js";
 const DIAGNOSTICS_LIMIT = 100;
 class DiagnosticsCollector {
     entries = [];
@@ -247,83 +248,97 @@ export function parseWorkerResults(raw, sink) {
 export { effectiveOutcome, effectiveSuccess, declaresBlocked, } from "./round-outcome.js";
 export const OBJECTIVE_REFINEMENT_MAX = 1000;
 export const BLOCKER_MAX = 500;
-export function validateCoreSelfEvaluation(raw) {
-    const missing = [];
-    const invalid = [];
-    const required = ["outcome", "should_continue"];
-    for (const field of required) {
-        if (!(field in raw))
-            missing.push(field);
+/** THE one no-baseline evaluation contract. It answers only what can be
+ *  decided from the payload itself: the decision fields, the REQUIRED Loop
+ *  Memory patch (shape + static limits; a zero-operation patch is legal), the
+ *  conditional `next_context`, and the outcome/blocker/refinement
+ *  combinations. Base-dependent memory rules (remove existence, produced
+ *  entry/char ceilings) stay in `validateLoopMemoryPatch`.
+ *
+ *  The conditional `next_context` rule runs only when `should_continue` is a
+ *  boolean: when that root field is missing or malformed, reporting a second
+ *  consequence of the same cause would obscure the fix. */
+export function evaluationContractIssues(raw) {
+    const issues = [];
+    const push = (path, code, detail) => {
+        issues.push({ path, code, detail });
+    };
+    if (!isRecord(raw)) {
+        push("evaluation", "invalid_value", "expected an evaluation object");
+        return issues;
+    }
+    if (!("outcome" in raw)) {
+        push("outcome", "required", "core field is required");
+    }
+    else if (raw.outcome !== "success" && raw.outcome !== "partial" &&
+        raw.outcome !== "failed" && raw.outcome !== "blocked") {
+        push("outcome", "invalid_value", "success | partial | failed | blocked");
     }
     const outcome = raw.outcome;
-    if ("outcome" in raw &&
-        (outcome !== "success" && outcome !== "partial" &&
-            outcome !== "failed" && outcome !== "blocked")) {
-        invalid.push({
-            field: "outcome",
-            expected: "success | partial | failed | blocked",
-        });
+    if (!("should_continue" in raw)) {
+        push("should_continue", "required", "core field is required");
     }
-    if ("should_continue" in raw && typeof raw.should_continue !== "boolean") {
-        invalid.push({ field: "should_continue", expected: "boolean" });
+    else if (typeof raw.should_continue !== "boolean") {
+        push("should_continue", "invalid_value", "boolean");
     }
-    // v4.1.1: the Agent's opt-in to a clean NEXT invocation. It is a positive
-    // request only, and a stopping round has no successor to deliver it to.
-    if (raw.context_request !== undefined) {
-        if (raw.context_request !== "fresh_invocation") {
-            invalid.push({
-                field: "context_request",
-                expected: '"fresh_invocation"',
-            });
+    if (!("memory_patch" in raw) || raw.memory_patch === undefined) {
+        push("memory_patch", "required", "memory_patch is required; {} means checked and nothing durable changed");
+    }
+    else {
+        for (const issue of loopMemoryStructureIssues(raw.memory_patch)) {
+            push(issue.path, issue.code, issue.detail);
         }
-        if (raw.should_continue === false) {
-            invalid.push({
-                field: "context_request",
-                expected: "context_request requires should_continue=true",
-            });
+    }
+    if (raw.should_continue === true) {
+        if (!("next_context" in raw) || raw.next_context === undefined) {
+            push("next_context", "required", "next_context is required when should_continue=true");
         }
+        else if (!isNextContext(raw.next_context)) {
+            push("next_context", "invalid_value", "same_invocation | fresh_invocation");
+        }
+    }
+    else if (raw.should_continue === false &&
+        "next_context" in raw && raw.next_context !== undefined) {
+        push("next_context", "invalid_value", "next_context must be omitted when should_continue=false");
     }
     // v4.0.6: strict outcome/blocker combinations. A non-blocked blocker is NOT
     // rejected — it is dropped with a diagnostic by the parser.
     if (outcome === "success" && raw.should_continue === true) {
-        invalid.push({
-            field: "outcome",
-            expected: "outcome=success requires should_continue=false",
-        });
+        push("outcome", "invalid_value", "outcome=success requires should_continue=false");
     }
     if (outcome === "blocked") {
         if (raw.should_continue === true) {
-            invalid.push({
-                field: "outcome",
-                expected: "outcome=blocked requires should_continue=false",
-            });
+            push("outcome", "invalid_value", "outcome=blocked requires should_continue=false");
         }
         if (typeof raw.blocker !== "string" || raw.blocker.trim().length === 0) {
-            invalid.push({
-                field: "blocker",
-                expected: "a non-empty blocker string is required when outcome=blocked",
-            });
+            push("blocker", "invalid_value", "a non-empty blocker string is required when outcome=blocked");
         }
         else if (raw.blocker.length > BLOCKER_MAX) {
-            invalid.push({
-                field: "blocker",
-                expected: `a string of at most ${BLOCKER_MAX} chars when outcome=blocked`,
-            });
+            push("blocker", "invalid_value", `a string of at most ${BLOCKER_MAX} chars when outcome=blocked`);
         }
     }
     if (raw.objective_refinement !== undefined) {
         const refinement = raw.objective_refinement;
         if (typeof refinement !== "string" || refinement.trim().length === 0) {
-            invalid.push({
-                field: "objective_refinement",
-                expected: "a non-empty string",
-            });
+            push("objective_refinement", "invalid_value", "a non-empty string");
         }
         else if (refinement.length > OBJECTIVE_REFINEMENT_MAX) {
-            invalid.push({
-                field: "objective_refinement",
-                expected: `a string of at most ${OBJECTIVE_REFINEMENT_MAX} chars`,
-            });
+            push("objective_refinement", "invalid_value", `a string of at most ${OBJECTIVE_REFINEMENT_MAX} chars`);
+        }
+    }
+    return issues;
+}
+/** The submission boundary's `{missing, invalid}` projection of the ONE
+ *  contract validator. */
+export function validateCoreSelfEvaluation(raw) {
+    const missing = [];
+    const invalid = [];
+    for (const issue of evaluationContractIssues(raw)) {
+        if (issue.code === "required") {
+            missing.push(issue.path);
+        }
+        else {
+            invalid.push({ field: issue.path, expected: issue.detail });
         }
     }
     return { missing, invalid };
@@ -343,22 +358,22 @@ export function parseLoopMemoryPatch(raw, sink) {
 /** Build a SelfEvaluation from a parsed JSON object.
  *  Lenient parsing: missing optional fields get sensible defaults. When a
  *  diagnostic sink is supplied, every drop/truncation/normalization is
- *  reported; without one (the engine's historical payload parse) the values
- *  are normalized as before. */
+ *  reported; without one the values are normalized as before.
+ *
+ *  The REQUIRED contract fields are different: a payload that violates
+ *  `evaluationContractIssues` throws `EvaluationContractError` instead of
+ *  being defaulted. The MCP boundary converts the same issues into a
+ *  retryable `evaluation_invalid` envelope before this function runs. */
 export function buildSelfEvaluation(raw, sink, facts) {
+    const contractIssues = evaluationContractIssues(raw);
+    if (contractIssues.length > 0) {
+        throw new EvaluationContractError(contractIssues);
+    }
     const executionReport = parseExecutionReport(raw.execution_report, sink, facts?.knownCriterionRefs);
     const retractedConstraints = boundedStringArray(raw.retracted_constraints, 50, 500, sink, "retracted_constraints");
     const workerResults = parseWorkerResults(raw.worker_results, sink);
     if (raw.output_summary !== undefined && typeof raw.output_summary !== "string") {
         sink?.push("output_summary", "invalid_value", "dropped", "expected a string; the value was dropped");
-    }
-    if (raw.should_continue !== undefined && typeof raw.should_continue !== "boolean") {
-        sink?.push("should_continue", "invalid_value", "dropped", "expected a boolean; normalized to true (core validation rejects it)");
-    }
-    if (raw.outcome !== undefined &&
-        raw.outcome !== "success" && raw.outcome !== "partial" &&
-        raw.outcome !== "failed" && raw.outcome !== "blocked") {
-        sink?.push("outcome", "invalid_enum", "dropped", "expected success | partial | failed | blocked; the value was dropped (core validation rejects it)");
     }
     if (raw.objective_refinement !== undefined) {
         if (typeof raw.objective_refinement !== "string") {
@@ -389,26 +404,23 @@ export function buildSelfEvaluation(raw, sink, facts) {
     if (raw.no_change_reason === "") {
         sink?.push("no_change_reason", DIAG_EMPTY_VALUE, "dropped", "empty reason was dropped");
     }
-    let contextRequest;
-    if (raw.context_request !== undefined) {
-        if (raw.context_request === "fresh_invocation" &&
-            raw.should_continue !== false) {
-            contextRequest = "fresh_invocation";
-        }
-        else {
-            sink?.push("context_request", "invalid_value", "dropped", "expected \"fresh_invocation\" with should_continue=true; the value " +
-                "was dropped (core validation rejects it)");
-        }
+    const nextContext = isNextContext(raw.next_context) ? raw.next_context : undefined;
+    const memoryPatch = parseLoopMemoryPatch(raw.memory_patch, sink);
+    if (!memoryPatch) {
+        // The contract check above guarantees this is unreachable; fail loudly
+        // rather than fabricating a no-op.
+        throw new EvaluationContractError([{
+                path: "memory_patch",
+                code: "invalid_value",
+                detail: "a valid memory_patch is required",
+            }]);
     }
     return makeSelfEvaluation({
-        outcome: raw.outcome === "success" || raw.outcome === "partial" ||
-            raw.outcome === "failed" || raw.outcome === "blocked"
-            ? raw.outcome
-            : "failed",
+        outcome: raw.outcome,
         output_summary: typeof raw.output_summary === "string"
             ? raw.output_summary
             : undefined,
-        should_continue: typeof raw.should_continue === "boolean" ? raw.should_continue : true,
+        should_continue: raw.should_continue,
         discovered_constraints: boundedStringArray(raw.discovered_constraints, facts?.maxDiscoveredConstraints ?? 50, 500, sink, "discovered_constraints"),
         execution_report: executionReport,
         retracted_constraints: retractedConstraints,
@@ -423,8 +435,8 @@ export function buildSelfEvaluation(raw, sink, facts) {
             : undefined,
         gate_ids: boundedStringArray(raw.gate_ids, 20, 64, sink, "gate_ids"),
         no_change_reason: noChangeReason || undefined,
-        memory_patch: parseLoopMemoryPatch(raw.memory_patch, sink),
-        context_request: contextRequest,
+        memory_patch: memoryPatch,
+        next_context: nextContext,
     });
 }
 /** Normalize a raw submission and report every lossy decision. Unknown fields

@@ -143,7 +143,7 @@ export function deriveRecoveryDirective(input) {
         target,
         skipped_files: [...observedSkippedFiles].sort(),
         abandoned_rounds: input.abandonedRounds.map((view) => view.round),
-        ...(input.memoryPatch ? { memory_patch: input.memoryPatch } : {}),
+        memory_patch: input.memoryPatch,
         transaction_id: input.transactionId,
     };
 }

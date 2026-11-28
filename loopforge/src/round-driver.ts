@@ -29,6 +29,7 @@ import type {
   SelfEvaluation,
   SubmissionDiagnostic,
 } from "./protocol.js";
+import { loadCommittedHistory } from "./history.js";
 import type { CommittedHistory } from "./history.js";
 import type { OperationHooks } from "./operation.js";
 import {
@@ -109,6 +110,9 @@ export interface CompleteRecoveryInput {
   loopId: string;
   /** The owner+epoch allowed to commit this directive. */
   lease: import("./lease.js").LeaseToken;
+  /** v4.1.2: the request-phase snapshot, so the directive's memory patch is
+   *  validated against its real base without a second history read. */
+  history?: CommittedHistory;
   /** Built after the after-phase evidence has been collected, because the
    *  directive's skipped-file facts depend on it. */
   buildRecovery: (
@@ -507,7 +511,10 @@ export class RoundDriver {
       task: input.task,
       maxRounds: input.maxRounds,
       lease: input.lease,
-      ...(input.history ? { history: input.history } : {}),
+      // v4.1.2: the commit path always sees the committed branch so the
+      // transaction can validate the memory patch against its real base.
+      history: input.history ??
+        loadCommittedHistory(this.store, input.loopId),
       selfEval: input.selfEval,
       consecutiveRejections: input.consecutiveRejections,
       lastRejectionCheck: input.lastRejectionCheck,
@@ -543,6 +550,7 @@ export class RoundDriver {
       recovery,
       actualEvidence,
       lease: input.lease,
+      ...(input.history ? { history: input.history } : {}),
     });
     return { outcome, actualEvidence };
   }

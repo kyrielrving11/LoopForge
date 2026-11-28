@@ -185,8 +185,9 @@ export function deriveRecoveryDirective(input: {
   targetBoundary: WorkspaceBoundaryObject;
   abandonedRounds: ReadonlyArray<CommittedRoundView>;
   currentAfterEvidence: ReadonlyArray<MachineObservation>;
-  /** v4.1.1: the validated, normalized upsert-only memory patch. */
-  memoryPatch?: import("./protocol.js").LoopMemoryPatch;
+  /** v4.1.2: the validated, normalized upsert-only memory patch. `{}` is a
+   *  legal no-op ("no new recovery cognition"). */
+  memoryPatch: import("./protocol.js").LoopMemoryPatch;
 }): RecoveryDirective {
   const targetFingerprints: Record<string, string> = {};
   for (const [path, fingerprint] of input.targetBoundary.fingerprints) {
@@ -224,7 +225,7 @@ export function deriveRecoveryDirective(input: {
     target,
     skipped_files: [...observedSkippedFiles].sort(),
     abandoned_rounds: input.abandonedRounds.map((view) => view.round),
-    ...(input.memoryPatch ? { memory_patch: input.memoryPatch } : {}),
+    memory_patch: input.memoryPatch,
     transaction_id: input.transactionId,
   };
 }

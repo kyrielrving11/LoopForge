@@ -107,6 +107,8 @@ function evalFor(opts: {
     outcome,
     output_summary: "Completed the task successfully.",
     should_continue: shouldContinue,
+    memory_patch: { upsert: [], remove: [] },
+    ...(shouldContinue ? { next_context: "same_invocation" as const } : {}),
     execution_report: success
       ? {
           files_changed: ["src/test.ts"],

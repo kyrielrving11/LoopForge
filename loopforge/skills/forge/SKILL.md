@@ -72,15 +72,16 @@ its header. Read them with the round-boundary rules (the MCP instructions and
 the fresh prompt's `## Round Boundary`); never infer the boundary from prompt
 size or an older transcript.
 
-- `same_invocation` is the default next round: continue the current model
-  conversation. The prompt carries the position, changed facts, active ids with
-  state-file pointers, hard constraints, findings, and your Loop Memory.
-- `fresh_invocation` starts a new model conversation at L2. The first round, a
+- Every continuing round states your `next_context`; a stopping round omits it.
+- `same_invocation` continues the current model conversation. The prompt
+  carries the position, changed facts, active ids with state-file pointers,
+  hard constraints, findings, and your Loop Memory.
+- `fresh_invocation` starts a new model conversation at L2. Choose it with
+  `next_context: "fresh_invocation"` on a continuing round; the first round, a
   committed recovery redo, a rejection escalation, and a declared lost
-  invocation are fresh; you may also request it with
-  `context_request: "fresh_invocation"` on a continuing round. It is not a
-  host-runtime restart requirement and not a workspace reset: Loop Memory and
-  governance carry over, the transcript does not.
+  invocation are fresh regardless. It is not a host-runtime restart requirement
+  and not a workspace reset: Loop Memory and governance carry over, the
+  transcript does not.
 - `same_round_retry` is in-context repair at L0. Continue the original
   invocation if it exists; the rejection notice and findings are already in the
   prompt. If that invocation is gone, use `loopforge_resume(loopId,
@@ -88,7 +89,8 @@ size or an older transcript.
 
 The context boundary decides prompt density; density never decides the
 boundary. LoopForge does not read token counts, compression events, provider
-summaries or cache state. Keep Loop Memory current with `memory_patch`; it is
+summaries or cache state. Every evaluation carries a `memory_patch` (`{}` when
+nothing durable changed); it is
 the one cognition that survives a new conversation.
 
 ## Start or resume
@@ -135,9 +137,9 @@ The prompt's submission contract, its header `guidanceId`, and the live
 `tools/list` schema define required fields, applicability, real ids, legal
 shapes, and usable commands. Include an optional field only when its event
 happened; a claim alone never verifies anything, and only machine observations
-do. Never invent an id. Update Loop Memory with `memory_patch` only when durable
-cognition changed, and use `context_request` when the next round should start
-in a new conversation.
+do. Never invent an id. Every evaluation carries `memory_patch` (`{}` means you
+checked and nothing durable changed), and every continuing round states
+`next_context`: `same_invocation` or `fresh_invocation`.
 
 Use the evidence/acceptance reference before interpreting machine acceptance,
 and the recovery reference before requesting or interpreting a recovery.

@@ -7,8 +7,8 @@
 import { observationVersionIssue } from "./evidence-provider.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, makeLoopRoundResult, } from "./protocol.js";
-import { ROUND_TRANSACTION_SCHEMA_VERSION, deriveRoundObservationDelta, isProcessResult, parseRoundTransactionSnapshot, rootBranchId, transactionSchemaVersionOf, } from "./round-transaction.js";
-import { effectiveOutcome } from "./self-eval.js";
+import { ROUND_TRANSACTION_SCHEMA_VERSION, deriveRoundObservationDelta, isProcessResult, isRecoveryDirective, parseRoundTransactionSnapshot, rootBranchId, transactionSchemaVersionOf, } from "./round-transaction.js";
+import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 function committedAction(value) {
@@ -419,9 +419,11 @@ export function legacyTransactionRounds(entries) {
             ...(Array.isArray(snapshot.beforeEvidence) ? snapshot.beforeEvidence : []),
             ...(Array.isArray(snapshot.afterEvidence) ? snapshot.afterEvidence : []),
         ];
+        let observationBroken = false;
         for (const item of observations) {
             if (!isRecord(item)) {
                 out.push({ round, schemaVersion: -1, envelope: "observation" });
+                observationBroken = true;
                 break;
             }
             // v3.9.9: the SAME version judgment the transaction parser uses.
@@ -432,8 +434,31 @@ export function legacyTransactionRounds(entries) {
                     schemaVersion: issue.schemaVersion,
                     envelope: "observation",
                 });
+                observationBroken = true;
                 break;
             }
+        }
+        if (observationBroken)
+            continue;
+        // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
+        // a current-version round cannot silently vanish from history.
+        if (snapshot.kind === "rollback") {
+            if (!isRecoveryDirective(snapshot.recovery)) {
+                out.push({
+                    round,
+                    schemaVersion: version ?? -1,
+                    envelope: "recovery",
+                });
+            }
+        }
+        else if (snapshot.evaluation !== undefined &&
+            (!isRecord(snapshot.evaluation) ||
+                evaluationContractIssues(snapshot.evaluation).length > 0)) {
+            out.push({
+                round,
+                schemaVersion: version ?? -1,
+                envelope: "evaluation",
+            });
         }
     }
     return out.sort((a, b) => a.round - b.round);

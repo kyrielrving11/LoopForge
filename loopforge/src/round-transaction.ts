@@ -34,6 +34,7 @@ import {
 } from "./round-coordinator.js";
 import { logEvent } from "./observability.js";
 import { isRecord } from "./token-utils.js";
+import { EvaluationContractError } from "./errors.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
   isPromptContextMode,
@@ -41,7 +42,13 @@ import {
 } from "./protocol.js";
 import type { PromptContextMode, PromptContextReason } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { isLoopMemoryPatchStructure } from "./loop-memory.js";
+import {
+  deriveLoopMemory,
+  isLoopMemoryPatchStructure,
+  validateLoopMemoryPatch,
+} from "./loop-memory.js";
+import { evaluationContractIssues } from "./self-eval.js";
+import { loadCommittedHistory } from "./history.js";
 import { policyMetrics } from "./policy-metrics.js";
 import type { LeaseToken } from "./lease.js";
 import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
@@ -72,8 +79,12 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  legacy and never decoded.
  *  v4.1.1: schema 12 removes the contract binding snapshot; the immutable
  *  Operator acceptance carries `criterion_bindings` and the frozen command
- *  hashes instead. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 12 as const;
+ *  hashes instead.
+ *  v4.1.2: schema 13 makes `memory_patch` required on every committed
+ *  evaluation and on every rollback directive, and replaces the optional
+ *  `context_request` with the conditional `next_context`. Every earlier
+ *  version is reported as legacy; there is no migration. */
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 13 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -274,6 +285,9 @@ export interface RecoveryTransactionInput {
   actualEvidence: MachineObservation[];
   /** See RoundTransactionInput. */
   lease: LeaseToken;
+  /** v4.1.2: the request-phase snapshot, so the directive's memory patch is
+   *  validated against its real base without a second history read. */
+  history?: import("./history.js").CommittedHistory;
 }
 
 /** v3.8/v3.9.1: The round's observation delta (before → after). Each entry
@@ -812,7 +826,7 @@ function isRecoveryTarget(value: unknown): value is RecoveryTarget {
   return true;
 }
 
-function isRecoveryDirective(value: unknown): value is RecoveryDirective {
+export function isRecoveryDirective(value: unknown): value is RecoveryDirective {
   if (!isRecord(value)) return false;
   if (typeof value.reason !== "string" ||
       typeof value.transaction_id !== "string" ||
@@ -825,8 +839,10 @@ function isRecoveryDirective(value: unknown): value is RecoveryDirective {
       !value.abandoned_rounds.every((item) => Number.isInteger(item))) {
     return false;
   }
-  if (value.memory_patch !== undefined &&
-      !isLoopMemoryPatchStructure(value.memory_patch)) {
+  // v4.1.2: a committed directive always carries its patch, and a recovery
+  // patch is upsert-only. `{}` is a legal no-op.
+  if (!isLoopMemoryPatchStructure(value.memory_patch)) return false;
+  if (((value.memory_patch as { remove?: string[] }).remove?.length ?? 0) > 0) {
     return false;
   }
   return true;
@@ -942,15 +958,14 @@ export function parseRoundTransactionSnapshot(
   if (value.compiled !== undefined && !isCompiledRoundFacts(value.compiled)) {
     return null;
   }
-  // v4.1.1: a committed memory_patch is structure-checked even though the
-  // rest of the evaluation shape is accepted as-written. A malformed patch
-  // invalidates the document (reported as legacy), it is never folded.
+  // v4.1.2: a committed/evaluated snapshot must satisfy the SAME no-baseline
+  // evaluation contract the submission boundary enforced: required
+  // memory_patch (empty is a no-op), conditional next_context, and the
+  // existing outcome/blocker/refinement rules. A violation is not history;
+  // the legacy reporter makes the loss visible.
   if (value.evaluation !== undefined) {
     if (!isRecord(value.evaluation)) return null;
-    const memoryPatch = value.evaluation.memory_patch;
-    if (memoryPatch !== undefined && !isLoopMemoryPatchStructure(memoryPatch)) {
-      return null;
-    }
+    if (evaluationContractIssues(value.evaluation).length > 0) return null;
   }
   if (value.kind === "rollback") {
     if (!isRecoveryDirective(value.recovery)) return null;
@@ -1190,14 +1205,25 @@ export class RoundTransactionCoordinator {
         `Round snapshot identity mismatch: ${snapshot.roundId} !== ${expectedRoundId}`,
       );
     }
-    // v4.1.1: the commit store refuses to write a malformed Loop Memory
-    // patch. Direct/library callers bypass the MCP boundary; the persisted
-    // document still may not contain one.
-    if (input.selfEval.memory_patch !== undefined &&
-        !isLoopMemoryPatchStructure(input.selfEval.memory_patch)) {
+    // v4.1.2: direct/library callers bypass the MCP boundary. Enforce the
+    // same evaluation contract here, then validate the patch against the
+    // committed branch it will be folded into. A non-composing patch must
+    // never reach the Vault: the next read would throw loop_memory_invalid.
+    const contractIssues = evaluationContractIssues(input.selfEval);
+    if (contractIssues.length > 0) {
+      throw new EvaluationContractError(contractIssues);
+    }
+    const memoryHistory = input.history ??
+      loadCommittedHistory(this.store, snapshot.loopId);
+    const memoryIssues = validateLoopMemoryPatch(
+      input.selfEval.memory_patch,
+      deriveLoopMemory(memoryHistory, snapshot.round),
+      { allowRemove: true },
+    ).issues;
+    if (memoryIssues.length > 0) {
       throw new Error(
-        "Refusing a round with a malformed memory_patch: " +
-        "the patch does not satisfy the structural limits",
+        "Refusing a round with a non-composing memory_patch: " +
+        memoryIssues.map((issue) => `${issue.path} ${issue.code}`).join("; "),
       );
     }
 
@@ -1352,6 +1378,33 @@ export class RoundTransactionCoordinator {
     if (existing) {
       policyMetrics.recordRound(input.loopId, existing.result, true);
       return existing;
+    }
+
+    // v4.1.2: a recovery patch is required, upsert-only, and must compose
+    // with the base visible at its fork point. Direct/library callers bypass
+    // the MCP boundary; the Vault must never receive a directive that the
+    // next fold would reject.
+    if (!isLoopMemoryPatchStructure(recovery.memory_patch)) {
+      throw new Error(
+        "Refusing a rollback directive with a malformed memory_patch: " +
+        "the patch does not satisfy the structural limits",
+      );
+    }
+    const recoveryMemoryIssues = validateLoopMemoryPatch(
+      recovery.memory_patch,
+      deriveLoopMemory(
+        input.history ?? loadCommittedHistory(this.store, input.loopId),
+        recovery.target.redo_round,
+      ),
+      { allowRemove: false },
+    ).issues;
+    if (recoveryMemoryIssues.length > 0) {
+      throw new Error(
+        "Refusing a rollback directive with a non-composing memory_patch: " +
+        recoveryMemoryIssues
+          .map((issue) => `${issue.path} ${issue.code}`)
+          .join("; "),
+      );
     }
 
     const committedSnapshot: RoundTransactionSnapshot = {

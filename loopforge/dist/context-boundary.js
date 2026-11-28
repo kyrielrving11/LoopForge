@@ -1,7 +1,7 @@
-/** v4.1.1 — derive the ONE context boundary of a prompt delivery.
+/** v4.1.2 — derive the ONE context boundary of a prompt delivery.
  *
- *  The Agent owns the semantic decision to start a new conversation
- *  (`context_request`); LoopForge owns the deterministic boundaries and the
+ *  The Agent owns the semantic decision about the next round's context
+ *  (`next_context`); LoopForge owns the deterministic boundaries and the
  *  derivation. The boundary decides prompt density:
  *
  *  - `fresh_invocation` → L2
@@ -41,9 +41,10 @@ export function levelForContext(mode) {
  *  3. recovery boundary                        → fresh / recovery_redo
  *  4. round 1, no prior committed round        → fresh / first_round
  *  5. round > 1, no prior committed round      → fail closed
- *  6. previous committed evaluation requested  → fresh / agent_requested
- *     a fresh invocation
- *  7. otherwise                                → same_invocation / agent_continuation
+ *  6. previous committed next_context = fresh  → fresh / agent_requested
+ *  7. previous committed next_context = same   → same_invocation / agent_continuation
+ *  8. a prior committed round with no legal
+ *     next_context                              → fail closed
  *
  *  Overlay: when the host declared the invocation lost and the base boundary
  *  is not already fresh, it becomes fresh / invocation_recovery. A fresh base
@@ -75,7 +76,10 @@ function baseBoundary(input) {
     if (!input.hasPreviousCommittedRound) {
         throw new ContextBoundaryUnresolvedError(input.round);
     }
-    if (input.previousCommittedContextRequest) {
+    if (input.previousCommittedNextContext === null) {
+        throw new ContextBoundaryUnresolvedError(input.round, "the previous committed evaluation carries no legal next_context");
+    }
+    if (input.previousCommittedNextContext === "fresh_invocation") {
         return { mode: "fresh_invocation", reason: "agent_requested" };
     }
     return { mode: "same_invocation", reason: "agent_continuation" };

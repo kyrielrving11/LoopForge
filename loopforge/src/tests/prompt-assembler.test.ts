@@ -702,7 +702,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       contextReason: "agent_requested",
     }));
     assert.match(artifact.renderedPrompt,
-      /Context: clean context — agent requested/);
+      /Context: clean context — agent chose fresh/);
     assert.ok(artifact.renderedPrompt.includes("not a workspace reset"));
     assert.ok(artifact.renderedPrompt.includes("workspace and committed history continue"));
     assert.ok(artifact.renderedPrompt.includes("transcript and uncommitted reasoning are gone"));

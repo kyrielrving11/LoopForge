@@ -39,6 +39,8 @@ function flatEvaluation() {
     outcome: "failed",
     output_summary: "no change",
     should_continue: true,
+    next_context: "same_invocation",
+    memory_patch: { upsert: [], remove: [] },
     execution_report: {
       files_changed: [] as string[],
 
@@ -125,6 +127,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       const failed = await mgr.recover(heldHandle, {
         target_checkpoint_id: targetRef.checkpointId,
         reason: "abandon the stalled approach",
+        memory_patch: {},
       });
       assert.equal(failed.prompt, null, "no redo prompt is issued without a verified restore");
       assert.equal(failed.submissionError?.code, "recovery_unavailable");
@@ -144,6 +147,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       const retried = await mgr.recover(resumed!.submissionHandle, {
         target_checkpoint_id: targetRef.checkpointId,
         reason: "abandon the stalled approach",
+        memory_patch: {},
       });
       assert.ok(retried.prompt, "the repaired checkpoint restores and redoes");
       assert.equal(retried.recovery?.target_checkpoint_id, targetRef.checkpointId);

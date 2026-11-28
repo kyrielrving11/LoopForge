@@ -34,7 +34,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 1,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: false,
       }),
       { mode: "same_round_retry", reason: "enforcement_retry" },
@@ -49,7 +49,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 2,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: false,
       }),
       { mode: "fresh_invocation", reason: "rejection_escalation" },
@@ -64,7 +64,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: false,
       }),
       { mode: "fresh_invocation", reason: "recovery_redo" },
@@ -79,7 +79,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: false,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: false,
       }),
       { mode: "fresh_invocation", reason: "first_round" },
@@ -94,14 +94,14 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: false,
       }),
       { mode: "same_invocation", reason: "agent_continuation" },
     );
   });
 
-  it("a committed context_request makes the next round fresh/agent_requested", () => {
+  it("a committed next_context makes the next round fresh/agent_requested", () => {
     assert.deepEqual(
       derivePromptContextBoundary({
         round: 4,
@@ -109,7 +109,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: true,
+        previousCommittedNextContext: "fresh_invocation",
         invocationRecovery: false,
       }),
       { mode: "fresh_invocation", reason: "agent_requested" },
@@ -124,7 +124,23 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: false,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
+        invocationRecovery: false,
+      }),
+      (error: unknown) =>
+        (error as { code?: string }).code === "context_boundary_unresolved",
+    );
+  });
+
+  it("a committed predecessor without a legal next_context fails closed", () => {
+    assert.throws(
+      () => derivePromptContextBoundary({
+        round: 2,
+        attempt: 1,
+        consecutiveRejections: 0,
+        recoveryBoundary: false,
+        hasPreviousCommittedRound: true,
+        previousCommittedNextContext: null,
         invocationRecovery: false,
       }),
       (error: unknown) =>
@@ -140,7 +156,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: true,
       }),
       { mode: "fresh_invocation", reason: "invocation_recovery" },
@@ -152,7 +168,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: true,
+        previousCommittedNextContext: "fresh_invocation",
         invocationRecovery: true,
       }),
       { mode: "fresh_invocation", reason: "agent_requested" },
@@ -180,12 +196,12 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.prompt_artifact?.invocationStartRound, 1);
   });
 
-  it("a committed context_request opens the next round in fresh context", () => {
+  it("a committed next_context opens the next round in fresh context", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [committedFeedbackRound(1, {
         loopId,
-        contextRequest: "fresh_invocation",
+        nextContext: "fresh_invocation",
       })],
     }, { round: 2 });
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
@@ -292,7 +308,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 1,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: true,
       }),
       { mode: "fresh_invocation", reason: "invocation_recovery" },
@@ -307,7 +323,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 2,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: true,
       }),
       { mode: "fresh_invocation", reason: "rejection_escalation" },
@@ -322,7 +338,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: false,
       }),
       { mode: "same_round_retry", reason: "enforcement_retry" },
@@ -337,7 +353,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
-        previousCommittedContextRequest: false,
+        previousCommittedNextContext: "same_invocation",
         invocationRecovery: true,
       }),
       { mode: "fresh_invocation", reason: "invocation_recovery" },
@@ -416,7 +432,7 @@ describe("the boundary chooses density; density never chooses the boundary", () 
     const requested = compile({
       results: [committedFeedbackRound(1, {
         loopId,
-        contextRequest: "fresh_invocation",
+        nextContext: "fresh_invocation",
       })],
     }, { round: 2 });
     assert.equal(requested.prompt_artifact?.contextMode, "fresh_invocation");

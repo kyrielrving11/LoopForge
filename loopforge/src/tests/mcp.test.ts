@@ -64,6 +64,8 @@ function evalParam(opts: {
     outcome,
     output_summary: opts.body ?? "Completed the task successfully.",
     should_continue: shouldContinue,
+    memory_patch: { upsert: [], remove: [] },
+    ...(shouldContinue ? { next_context: "same_invocation" as const } : {}),
     // Include minimal execution evidence so enforcement gate R3
     // (empty success) doesn't reject valid test rounds.
     execution_report: hasSuccess ? {
@@ -492,6 +494,7 @@ describe("MCP — multi-round lifecycle", async () => {
         outcome: "maybe",
         output_summary: "invalid core types",
         should_continue: "yes",
+        memory_patch: {},
       },
     });
     assert.equal(result.error, "evaluation_invalid");
@@ -510,6 +513,77 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.equal(status?.roundSnapshot?.roundId, (start.submissionHandle as { roundId?: string } | null)?.roundId, "round not consumed");
   });
 
+  it("v4.1.2: missing required contract fields are refused with zero side effects", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Required contract" });
+    const sessionId = String(start.sessionId);
+    const entriesBefore = store.listEntries().length;
+    const roundBefore = mgr.get(sessionId)?.currentRound;
+    const handleBefore = mgr.getSubmissionHandle(sessionId);
+
+    const missingPatch = await TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: start.submissionHandle,
+      evaluation: { outcome: "failed", should_continue: false },
+    });
+    assert.equal(missingPatch.error, "evaluation_invalid");
+    assert.ok(
+      ((missingPatch.details as { missing?: string[] }).missing ?? [])
+        .includes("memory_patch"),
+    );
+
+    const missingNext = await TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        outcome: "failed",
+        should_continue: true,
+        memory_patch: {},
+      },
+    });
+    assert.equal(missingNext.error, "evaluation_invalid");
+    assert.ok(
+      ((missingNext.details as { missing?: string[] }).missing ?? [])
+        .includes("next_context"),
+    );
+
+    const stopWithNext = await TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        outcome: "failed",
+        should_continue: false,
+        next_context: "same_invocation",
+        memory_patch: {},
+      },
+    });
+    assert.equal(stopWithNext.error, "evaluation_invalid");
+
+    assert.equal(mgr.get(sessionId)?.currentRound, roundBefore);
+    assert.deepEqual(mgr.getSubmissionHandle(sessionId), handleBefore);
+    assert.equal(store.listEntries().length, entriesBefore,
+      "a required-field refusal writes nothing");
+  });
+
+  it("v4.1.2: an empty memory_patch commits as a no-op without a receipt effect", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Empty memory no-op" });
+    const sessionId = String(start.sessionId);
+    const result = await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      evaluation: {
+        outcome: "failed",
+        should_continue: true,
+        next_context: "same_invocation",
+        memory_patch: {},
+      },
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.round, 2);
+    const receipt = result.submission_receipt as {
+      effects?: { memory?: unknown };
+    } | undefined;
+    assert.equal(receipt?.effects?.memory, undefined,
+      "a no-op patch is not a receipt effect");
+    assert.match(String(result.prompt), /0 entries/);
+  });
+
   it("normalizes malformed optional fields instead of rejecting the round", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Optional validation" });
     const result = await toolNext(mgr, {
@@ -519,6 +593,8 @@ describe("MCP — multi-round lifecycle", async () => {
         outcome: "failed",
         output_summary: "core report is valid",
         should_continue: true,
+        next_context: "same_invocation",
+        memory_patch: {},
         blocker: ["invalid optional value"],
       },
     });
@@ -587,7 +663,7 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.match(String(accepted.prompt), /- \[plan\] fixed/);
   });
 
-  it("v4.1.1: context_request opens the next round in fresh context", async () => {
+  it("v4.1.2: next_context fresh_invocation opens the next round in fresh context", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Fresh request" });
     const sessionId = String(start.sessionId);
     const continued = await toolNext(mgr, {
@@ -595,7 +671,7 @@ describe("MCP — multi-round lifecycle", async () => {
       submissionHandle: start.submissionHandle,
       evaluation: {
         ...evalParam({ outcome: "failed", shouldContinue: true }),
-        context_request: "fresh_invocation",
+        next_context: "fresh_invocation",
       },
     });
     assert.equal(continued.error, undefined);
@@ -607,7 +683,7 @@ describe("MCP — multi-round lifecycle", async () => {
       /Invocation: started round 2; 1 round\(s\) so far/);
   });
 
-  it("v4.1.1: context_request on a stopping or invalid evaluation is refused", async () => {
+  it("v4.1.2: next_context on a stopping or invalid evaluation is refused", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Bad request" });
     const sessionId = String(start.sessionId);
     const roundBefore = mgr.get(sessionId)?.currentRound;
@@ -617,7 +693,7 @@ describe("MCP — multi-round lifecycle", async () => {
       submissionHandle: start.submissionHandle,
       evaluation: {
         ...evalParam({ outcome: "success", shouldContinue: false }),
-        context_request: "fresh_invocation",
+        next_context: "fresh_invocation",
       },
     });
     assert.equal(stopping.error, "evaluation_invalid");
@@ -626,7 +702,7 @@ describe("MCP — multi-round lifecycle", async () => {
       submissionHandle: start.submissionHandle,
       evaluation: {
         ...evalParam({ outcome: "failed", shouldContinue: true }),
-        context_request: "continue",
+        next_context: "continue",
       },
     });
     assert.equal(invalid.error, "evaluation_invalid");
@@ -1516,6 +1592,8 @@ describe("MCP P0 lifecycle regressions", () => {
     outcome: "failed",
     output_summary: "partial",
     should_continue: true,
+    memory_patch: { upsert: [], remove: [] },
+    next_context: "same_invocation",
     execution_report: {
       files_changed: [],
 
@@ -1600,6 +1678,8 @@ describe("MCP P0 lifecycle regressions", () => {
       outcome: "failed",
       output_summary: "partial",
       should_continue: true,
+      memory_patch: { upsert: [], remove: [] },
+      next_context: "same_invocation",
       execution_report: {
         files_changed: [],
 
@@ -1733,6 +1813,7 @@ describe("MCP P0 lifecycle regressions", () => {
       outcome: "success",
       output_summary: "premature success",
       should_continue: false,
+      memory_patch: { upsert: [], remove: [] },
       execution_report: {
         files_changed: ["src/change.ts"],
 
@@ -2129,9 +2210,20 @@ describe("MCP — tool contract (v3.2.1)", async () => {
         recovery: {
           target_checkpoint_id: `ck-${"a".repeat(24)}`,
           reason: "abandon this branch",
+          memory_patch: {},
         },
       });
     });
+
+    assert.throws(() => {
+      validateToolInput("loopforge_next", {
+        submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
+        recovery: {
+          target_checkpoint_id: `ck-${"a".repeat(24)}`,
+          reason: "no recovery cognition declared",
+        },
+      });
+    }, /memory_patch is required/);
 
     assert.throws(() => {
       validateToolInput("loopforge_next", {
@@ -2173,6 +2265,8 @@ describe("MCP — tool contract (v3.2.1)", async () => {
           outcome: "failed",
           output_summary: "valid core",
           should_continue: true,
+          next_context: "same_invocation",
+          memory_patch: {},
           execution_report: "malformed optional value",
         },
       });

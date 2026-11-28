@@ -10,6 +10,26 @@ import {
   validateCoreSelfEvaluation,
 } from "../self-eval.js";
 
+/** v4.1.2: a minimal contract-valid payload. A stopping round drops the
+ *  otherwise-required next_context. */
+const CONTRACT_BASE = {
+  outcome: "failed" as const,
+  output_summary: "x",
+  should_continue: true,
+  next_context: "same_invocation" as const,
+  memory_patch: { upsert: [], remove: [] },
+};
+
+function rawWith(raw: Record<string, unknown>): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...CONTRACT_BASE, ...raw };
+  if (merged.should_continue !== true) delete merged.next_context;
+  return merged;
+}
+
+function buildValid(raw: Record<string, unknown>) {
+  return buildSelfEvaluation(rawWith(raw));
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // parseExecutionReport
 // ═══════════════════════════════════════════════════════════════════════════
@@ -60,18 +80,16 @@ describe("parseExecutionReport", () => {
 
 describe("buildSelfEvaluation", () => {
   it("builds from a complete raw object", () => {
-    const raw: Record<string, unknown> = {
+    const result = buildValid({
       outcome: "partial",
       output_summary: "Fixed 3 bugs",
-      should_continue: true,
       discovered_constraints: ["use SafeERC20"],
       execution_report: {
         files_changed: ["token.sol"],
 
         claims: criterionClaims(["no reentrancy"], []),
       },
-    };
-    const result = buildSelfEvaluation(raw);
+    });
     assert.equal(result.outcome, "partial");
     assert.equal(result.output_summary, "Fixed 3 bugs");
     assert.deepEqual(result.discovered_constraints, ["use SafeERC20"]);
@@ -79,43 +97,50 @@ describe("buildSelfEvaluation", () => {
     assert.equal("progress_estimate" in result.execution_report!, false);
   });
 
-  it("uses sensible defaults for missing fields", () => {
-    const result = buildSelfEvaluation({
-      outcome: "failed",
-      output_summary: "",
-      should_continue: true,
-    });
+  it("uses sensible defaults for present optional fields", () => {
+    const result = buildValid({});
     assert.equal(result.outcome, "failed");
     assert.deepEqual(result.discovered_constraints, []);
+    assert.deepEqual(result.memory_patch, { upsert: [], remove: [] });
+    assert.equal(result.next_context, "same_invocation");
   });
 
-  it("defaults a missing outcome to failed, never success", () => {
-    const result = buildSelfEvaluation({
+  it("rejects a missing outcome instead of defaulting it", () => {
+    assert.throws(() => buildSelfEvaluation({
       output_summary: "done",
       should_continue: false,
-    });
-    assert.equal(result.outcome, "failed");
+      memory_patch: { upsert: [], remove: [] },
+    }));
+  });
+
+  it("rejects a missing memory_patch", () => {
+    assert.throws(() => buildSelfEvaluation({
+      outcome: "failed",
+      should_continue: false,
+    }));
+  });
+
+  it("rejects a continuing round without next_context", () => {
+    assert.throws(() => buildSelfEvaluation({
+      outcome: "failed",
+      should_continue: true,
+      memory_patch: { upsert: [], remove: [] },
+    }));
   });
 
   it("keeps an absent or invalid optional output_summary undefined", () => {
     assert.equal(
-      buildSelfEvaluation({ outcome: "failed", should_continue: true }).output_summary,
+      buildValid({ output_summary: undefined }).output_summary,
       undefined,
     );
     assert.equal(
-      buildSelfEvaluation({
-        outcome: "failed",
-        should_continue: true,
-        output_summary: 42,
-      }).output_summary,
+      buildValid({ output_summary: 42 }).output_summary,
       undefined,
     );
   });
 
   it("parses a valid objective_refinement", () => {
-    const result = buildSelfEvaluation({
-      outcome: "failed",
-      output_summary: "done",
+    const result = buildValid({
       should_continue: false,
       objective_refinement: "  the overall objective now covers migration  ",
     });
@@ -123,12 +148,10 @@ describe("buildSelfEvaluation", () => {
   });
 
   it("drops a non-blocked blocker instead of rejecting the round", () => {
-    const result = normalizeSelfEvaluation({
-      outcome: "failed",
-      output_summary: "done",
+    const result = normalizeSelfEvaluation(rawWith({
       should_continue: false,
       blocker: "not blocked",
-    });
+    }));
     assert.equal(result.evaluation.blocker, undefined);
     assert.ok(result.diagnostics.some((diagnostic) =>
       diagnostic.path === "blocker" &&
@@ -144,28 +167,37 @@ describe("buildSelfEvaluation", () => {
 
 describe("v2.12 outcome parsing", () => {
   it("preserves a valid declared outcome", () => {
-    const eval_ = buildSelfEvaluation({ outcome: "partial" });
+    const eval_ = buildValid({ outcome: "partial" });
     assert.equal(eval_.outcome, "partial");
   });
 
-  it("falls back to failed on an invalid outcome value", () => {
-    const eval_ = buildSelfEvaluation({ outcome: "completed" });
-    assert.equal(eval_.outcome, "failed");
-    assert.equal(effectiveOutcome(eval_), "failed");
+  it("rejects an invalid outcome value", () => {
+    assert.throws(() => buildValid({ outcome: "completed" }));
   });
 
   it("keeps a valid declared outcome", () => {
-    assert.equal(effectiveOutcome(buildSelfEvaluation({ outcome: "success" })), "success");
-    assert.equal(effectiveOutcome(buildSelfEvaluation({ outcome: "failed" })), "failed");
+    assert.equal(
+      effectiveOutcome(buildValid({ outcome: "success", should_continue: false })),
+      "success",
+    );
+    assert.equal(effectiveOutcome(buildValid({ outcome: "failed" })), "failed");
   });
 
-  it("trims empty blocker to undefined", () => {
+  it("rejects an empty blocker for a blocked round", () => {
+    assert.throws(() => buildValid({
+      outcome: "blocked",
+      should_continue: false,
+      blocker: "   ",
+    }));
+  });
+
+  it("keeps a valid blocker for a blocked round", () => {
     assert.equal(
-      buildSelfEvaluation({ outcome: "blocked", blocker: "   " }).blocker,
-      undefined,
-    );
-    assert.equal(
-      buildSelfEvaluation({ outcome: "blocked", blocker: "waiting on CI" }).blocker,
+      buildValid({
+        outcome: "blocked",
+        should_continue: false,
+        blocker: "waiting on CI",
+      }).blocker,
       "waiting on CI",
     );
   });
@@ -177,13 +209,23 @@ describe("v2.12 outcome parsing", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("core evaluation validation", () => {
-  it("reports only the two required field gaps", () => {
+  it("reports only the two decision-field gaps when memory is present", () => {
     const validation = validateCoreSelfEvaluation({
       output_summary: "ok",
       outcome: 42, // wrong type
+      memory_patch: { upsert: [], remove: [] },
     });
     assert.deepEqual(validation.missing, ["should_continue"]);
     assert.deepEqual(validation.invalid.map((g) => g.field), ["outcome"]);
+  });
+
+  it("reports a missing memory_patch and a continuing next_context", () => {
+    const validation = validateCoreSelfEvaluation({
+      outcome: "failed",
+      should_continue: true,
+    });
+    assert.deepEqual(validation.missing.sort(), ["memory_patch", "next_context"]);
+    assert.deepEqual(validation.invalid, []);
   });
 });
 
@@ -193,12 +235,7 @@ describe("core evaluation validation", () => {
 
 describe("v3.7.1 — worker_results parsing (outcome is the single fact)", () => {
   function build(worker_results: unknown) {
-    return buildSelfEvaluation({
-      outcome: "failed",
-      output_summary: "x",
-      should_continue: true,
-      worker_results,
-    });
+    return buildValid({ worker_results });
   }
 
   it("accepts an absent worker_results array (the main agent did not delegate)", () => {
@@ -267,6 +304,7 @@ describe("v3.9.1 — normalization diagnostics", () => {
     outcome: "success",
     output_summary: "done",
     should_continue: false,
+    memory_patch: { upsert: [], remove: [] },
   };
 
   it("diagnoses and drops unknown/retired fields", () => {
@@ -322,13 +360,12 @@ describe("v3.9.1 — normalization diagnostics", () => {
     assert.match(details.get("prompt_requests") ?? "", /not a declared evaluation field/);
   });
 
-  it("diagnoses wrong types, caps, truncation and invalid enums", () => {
+  it("diagnoses wrong types, caps and truncation in optional fields", () => {
     const result = normalizeSelfEvaluation({
       ...base,
       discovered_constraints: "not an array",
       retracted_constraints: Array.from({ length: 55 }, (_, index) => `c${index}`),
       wrong_assumptions: ["a deleted field"],
-      outcome: "maybe",
       execution_report: {
         files_changed: "not an array",
         claims: "not an array",
@@ -343,7 +380,6 @@ describe("v3.9.1 — normalization diagnostics", () => {
     assert.equal(byPath.get("discovered_constraints")?.code, "not_array");
     assert.equal(byPath.get("retracted_constraints")?.code, "too_many");
     assert.equal(byPath.get("wrong_assumptions")?.code, "unknown_field");
-    assert.equal(byPath.get("outcome")?.code, "invalid_enum");
     assert.equal(byPath.get("execution_report.files_changed")?.code, "not_array");
     assert.equal(byPath.get("execution_report.claims")?.code, "not_array");
     assert.equal(byPath.get("execution_report.unknown_report_key")?.code, "unknown_field");
@@ -384,6 +420,8 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
     outcome: "failed",
     output_summary: "made progress",
     should_continue: true,
+    next_context: "same_invocation",
+    memory_patch: { upsert: [], remove: [] },
   };
   const known = { id: "cr-12345678", text: "All tests pass" };
   const payload = (claims: Array<{ id: string; outcome: string }>) => ({

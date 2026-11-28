@@ -1,5 +1,61 @@
 # Changelog
 
+## 4.1.2 (unreleased)
+
+**The Agent-owned context intent release.**
+Every evaluation now carries the Agent's Loop Memory patch, and every
+continuing round carries the Agent's explicit `next_context` decision. `{}` is
+a valid no-op memory patch; a missing required field is `evaluation_invalid`,
+never a silent default.
+
+This is a **breaking schema release with no migration**:
+`ROUND_TRANSACTION_SCHEMA_VERSION` is 13; 4.1.1 and earlier rounds are reported
+as legacy and are never rewritten.
+
+### Required evaluation contract
+
+- `SelfEvaluation.memory_patch` is required. `{}` (or any zero-operation shape)
+  is a legal no-op meaning "checked; nothing durable changed"; it normalizes to
+  `{ upsert: [], remove: [] }`. `undefined`, `null`, malformed shapes,
+  over-limit patches and unknown remove ids are rejected with
+  `evaluation_invalid`.
+- `SelfEvaluation.context_request` is deleted. `next_context:
+  "same_invocation" | "fresh_invocation"` is required when
+  `should_continue=true` and must be omitted when false. The next compile maps
+  it to `same_invocation / agent_continuation` or
+  `fresh_invocation / agent_requested`.
+- Hard boundaries still win: retry, rejection escalation, recovery redo, the
+  first round and invocation recovery override the Agent's value.
+- A rejected attempt's `memory_patch`/`next_context` never enters history, Loop
+  Memory or the next boundary; the retry prompt says so.
+
+### Recovery
+
+- `RecoveryRequest.memory_patch` and `RecoveryDirective.memory_patch` are
+  required and upsert-only. `{}` on an existing pending redo is an idempotent
+  "no new recovery cognition" and continues the pending restore/redelivery; a
+  non-empty patch on a pending redo is `recovery_invalid`.
+
+### Validation and storage
+
+- One no-baseline contract validator is shared by the MCP transport, the
+  submission boundary, the transaction coordinator, the committed snapshot
+  decoder and the legacy reporter. The transaction also validates the patch
+  against the committed branch it folds into.
+- A current-schema snapshot with an invalid evaluation or directive shape is
+  reported as legacy (`evaluation` / `recovery`), never silently dropped.
+- `PROMPT_ARTIFACT_SCHEMA_VERSION` stays 13 (no artifact shape change);
+  `GUIDANCE_ID` changes because the field meaning and the base contract changed.
+
+### Prompt and read surfaces
+
+- L2 publishes two minimal legal shapes (continuing / stopping); L1/L0 keep one
+  line. `memory_patch` and `next_context` are no longer listed as optional.
+- `replay` and `explain` expose the committed `next_context`; a no-op memory
+  patch produces no receipt `effects.memory` entry.
+- `CORE_SELF_EVALUATION_FIELDS` (schema-strict) and
+  `REQUIRED_SELF_EVALUATION_FIELDS` (contract/metrics) are separate sets.
+
 ## 4.1.1 (unreleased)
 
 **The Agent-led Loop Memory, delta-first prompt and Operator acceptance release.**

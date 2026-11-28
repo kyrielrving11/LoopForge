@@ -165,6 +165,8 @@ describe("Git workspace progress", () => {
       outcome: "failed",
       output_summary: "nothing",
       should_continue: true,
+      next_context: "same_invocation",
+      memory_patch: {},
       progress: "changed",
     });
     assert.equal("progress" in normalized.evaluation, false);

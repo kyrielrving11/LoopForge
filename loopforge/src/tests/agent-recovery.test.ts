@@ -176,6 +176,7 @@ describe("v3.9.7 — checkpoint selection predicates", () => {
         "keep.ts": "mode:2",
         "new.ts": "mode:new",
       })],
+      memoryPatch: { upsert: [], remove: [] },
     });
     assert.deepEqual(directive.skipped_files, ["a.ts", "new.ts"]);
     assert.equal(directive.target.redo_round, 2);
@@ -364,7 +365,11 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
 
       const redo = await mgr.recover(
         heldHandle,
-        { target_checkpoint_id: round2Before.checkpointId, reason: "abandon this approach" },
+        {
+          target_checkpoint_id: round2Before.checkpointId,
+          reason: "abandon this approach",
+          memory_patch: {},
+        },
       );
       assert.ok(redo.prompt, "the redo prompt is delivered only after restore");
       assert.equal(redo.round, 2);
@@ -382,7 +387,11 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
 
       const repeat = await mgr.recover(
         redo.submissionHandle ?? undefined,
-        { target_checkpoint_id: round2Before.checkpointId, reason: "repeat" },
+        {
+          target_checkpoint_id: round2Before.checkpointId,
+          reason: "repeat",
+          memory_patch: {},
+        },
       );
       assert.ok(repeat.prompt, "a repeated recovery returns the held redo prompt");
       assert.equal(readOnlyRollbacks(readEntries()).length, 1,
@@ -434,6 +443,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         {
           target_checkpoint_id: round2View!.beforeCheckpoint!.checkpointId,
           reason: "go deeper",
+          memory_patch: {},
         },
       );
       assert.ok(deep.prompt, "deep recovery returns a redo prompt");
@@ -511,6 +521,22 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         "an invalid recovery patch writes nothing");
       assert.equal(readOnlyRollbacks(readEntries()).length, 0);
 
+      const missing = await mgr.recover(handle, {
+        target_checkpoint_id: round2Before.checkpointId,
+        reason: "no recovery cognition declared",
+      });
+      assert.equal(missing.submissionError?.code, "recovery_invalid");
+      assert.equal(
+        (missing.submissionError?.details as { reason_code?: string }).reason_code,
+        "memory_patch_required",
+      );
+      assert.equal(missing.prompt, null);
+      assert.equal(mgr.get(sessionId)?.currentRound, 2);
+      assert.deepEqual(mgr.getSubmissionHandle(sessionId), handle);
+      assert.equal(readEntries().length, entriesBefore,
+        "a missing required recovery patch writes nothing");
+      assert.equal(readOnlyRollbacks(readEntries()).length, 0);
+
       const redo = await mgr.recover(handle, {
         target_checkpoint_id: round2Before.checkpointId,
         reason: "keep this lesson",
@@ -578,7 +604,11 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
 
       const recovery = await mgr.recover(
         started.submissionHandle ?? undefined,
-        { target_checkpoint_id: before.checkpointId, reason: "retry from known state" },
+        {
+          target_checkpoint_id: before.checkpointId,
+          reason: "retry from known state",
+          memory_patch: {},
+        },
       );
       assert.equal(recovery.prompt, null);
       assert.equal(recovery.submissionError?.code, "recovery_unavailable");

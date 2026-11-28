@@ -1,4 +1,10 @@
 /*
+ * v4.1.1-era tool. The model schema and prompts below still encode the
+ * OPTIONAL `memory_patch` / `context_request` contract; they are NOT
+ * compatible with 4.1.2 (required `memory_patch` and `next_context`). Update
+ * them before running this experiment against a 4.1.2 build, or its payloads
+ * will be rejected and its data will be about the old contract.
+ *
  * Opt-in behavior experiment. Run after `npm run build` with:
  *   node --experimental-strip-types scripts/real-field-usage-experiment.ts
  *

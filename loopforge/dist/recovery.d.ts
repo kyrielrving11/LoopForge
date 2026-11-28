@@ -53,7 +53,8 @@ export declare function deriveRecoveryDirective(input: {
     targetBoundary: WorkspaceBoundaryObject;
     abandonedRounds: ReadonlyArray<CommittedRoundView>;
     currentAfterEvidence: ReadonlyArray<MachineObservation>;
-    /** v4.1.1: the validated, normalized upsert-only memory patch. */
-    memoryPatch?: import("./protocol.js").LoopMemoryPatch;
+    /** v4.1.2: the validated, normalized upsert-only memory patch. `{}` is a
+     *  legal no-op ("no new recovery cognition"). */
+    memoryPatch: import("./protocol.js").LoopMemoryPatch;
 }): RecoveryDirective;
 //# sourceMappingURL=recovery.d.ts.map

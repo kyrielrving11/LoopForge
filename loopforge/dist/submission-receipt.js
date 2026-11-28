@@ -285,6 +285,7 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         outcome: view.agentOutcome ?? "failed",
         output_summary: "",
         should_continue: view.action === "continue",
+        memory_patch: { upsert: [], remove: [] },
     };
     const fallbackPosture = view.evidencePosture ?? {
         // A hand-built view that predates the posture carries no machine claim;

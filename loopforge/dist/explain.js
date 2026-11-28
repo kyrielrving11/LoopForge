@@ -101,6 +101,7 @@ export function buildExplain(loopId, history, round) {
                     userInstruction: view.promptArtifact.currentUserInstruction ?? null,
                 }
                 : null,
+            nextContext: view.evaluation?.next_context ?? null,
             report: view.evaluation
                 ? {
                     output_summary: reportText.text,

@@ -39,15 +39,23 @@ export interface FieldGuide {
   /** v4.0.3: the persisted value is an array. Field accounting reads this
    *  flag instead of keeping a second hardcoded path list. */
   array?: true;
-  /** One of the two strict core fields. */
+  /** One of the two schema-strict decision fields. The MCP transport keeps
+   *  the full declared schema for these; every other evaluation field is
+   *  reduced to its description so the runtime can answer with the retryable
+   *  `evaluation_invalid` envelope instead of a JSON-RPC argument error. */
   core?: boolean;
+  /** v4.1.2: required by the submission contract (`next_context` is
+   *  conditionally required). Excluded from the optional-field name list. */
+  required?: true;
 }
 
 /** Field order used by the prompt, guidance and receipts. Core fields first,
  *  then the execution report, then the report/control fields, then terminal
  *  fields. Deterministic by design. */
-/** v4.1.1: THE two required evaluation fields. The MCP input schema, the
- *  prompt template and field accounting read this one set. */
+/** v4.1.2: the two schema-STRICT decision fields. This is not the full
+ *  required set — `memory_patch` is always required and `next_context` is
+ *  required while continuing; those are delivered as descriptions so the
+ *  runtime validates them and answers with `evaluation_invalid`. */
 export const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string> = new Set([
   "outcome",
   "should_continue",
@@ -63,7 +71,7 @@ export const FIELD_ORDER = [
   "discovered_constraints",
   "retracted_constraints",
   "memory_patch",
-  "context_request",
+  "next_context",
   "worker_results",
   "gate_ids",
   "blocker",
@@ -92,6 +100,7 @@ const GUIDES: FieldGuide[] = [
       OUTCOME_COMBINATIONS + " This is the ONE " +
       "round conclusion.",
     core: true,
+    required: true,
   },
   {
     path: "should_continue",
@@ -103,6 +112,7 @@ const GUIDES: FieldGuide[] = [
       "Required. false ONLY when the ENTIRE task is complete or a stop is " +
       "required. Partial progress = true.",
     core: true,
+    required: true,
   },
   {
     path: "output_summary",
@@ -113,7 +123,6 @@ const GUIDES: FieldGuide[] = [
     toolDescription:
       "Optional. Specific, actionable summary of what was DONE this round — " +
       "not what was attempted. Do not restate the plan.",
-    core: true,
   },
   {
     path: "execution_report.files_changed",
@@ -187,15 +196,16 @@ const GUIDES: FieldGuide[] = [
     path: "memory_patch",
     purpose: "Your Loop Memory — the loop's persistent cognition.",
     when:
-      "When a plan, decision context, lesson or reminder should survive into " +
-      "later rounds; omit when nothing durable changed.",
+      "Every evaluation. Use {} when you checked and nothing durable changed; " +
+      "keep only what later rounds cannot re-read.",
     nature: "report",
     downstream:
       "Folded into Loop Memory when this round commits; a rejected attempt " +
       "changes nothing.",
     toolDescription:
-      "Optional. The ONE channel for your Loop Memory: upsert { id, text } " +
-      "adds or replaces an entry by id; remove deletes an existing id. It " +
+      "Required. The ONE channel for your Loop Memory: upsert { id, text } " +
+      "adds or replaces an entry by id; remove deletes an existing id. {} is " +
+      "a legal no-op meaning you checked and nothing durable changed. It " +
       "belongs to THIS loop's current branch, is rendered in every prompt, and " +
       "is applied atomically only when this round commits. Keep only what " +
       "future rounds cannot re-read from the workspace, committed facts or " +
@@ -208,26 +218,30 @@ const GUIDES: FieldGuide[] = [
       "^[a-z0-9][a-z0-9._-]{0,63}$; text ≤ 1,000 chars; ≤ 32 entries; ≤ 12,000 " +
       "total chars; ≤ 16 operations per patch; remove must name an existing id, " +
       "and one id cannot be both upserted and removed in the same patch.",
+    required: true,
   },
   {
-    path: "context_request",
-    purpose: "Ask for the NEXT round to start in a new model conversation.",
+    path: "next_context",
+    purpose:
+      "Decide whether the NEXT round continues this model conversation or " +
+      "starts a new one.",
     when:
-      "Only when the next round should start clean (should_continue=true); " +
-      "omit to continue the current invocation.",
+      "Required when should_continue=true; omit when should_continue=false.",
     nature: "control",
     downstream:
-      "The next compile derives fresh_invocation / agent_requested (L2); " +
-      "Loop Memory and governance carry over, the transcript does not.",
+      "The next compile derives same_invocation / agent_continuation (L1) or " +
+      "fresh_invocation / agent_requested (L2).",
     toolDescription:
-      "Optional. Set to \"fresh_invocation\" to have the NEXT round start in " +
-      "a new model conversation (L2): Loop Memory, governance and the " +
-      "workspace carry over; this transcript does not. Omit to continue the " +
-      "current invocation (the default). Legal only with should_continue=true; " +
-      "a stopping round that carries it is evaluation_invalid. The last " +
-      "configured round accepts the request with no successor to consume it. " +
+      "Required when should_continue=true; omit when should_continue=false. " +
+      "same_invocation continues this model conversation; fresh_invocation " +
+      "starts the next round in a new one (L2): Loop Memory, governance and " +
+      "the workspace carry over, this transcript does not. The choice is " +
+      "committed fact and is audited; hard boundaries (retry, rejection " +
+      "escalation, recovery redo, first round, invocation recovery) override " +
+      "it. The last configured round accepts the value with no successor. " +
       "LoopForge never reads token counts, compression events, provider " +
       "summaries or cache state to make this boundary.",
+    required: true,
   },
   {
     path: "worker_results",
@@ -282,12 +296,29 @@ const GUIDES: FieldGuide[] = [
 
 const GUIDE_BY_PATH = new Map(GUIDES.map((guide) => [guide.path, guide]));
 
+/** v4.1.2: every field the submission contract requires. `next_context` is
+ *  conditionally required (continuing rounds only); it is still listed here
+ *  so prompt templates and metrics never treat it as an optional opportunity. */
+export const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string> = new Set(
+  GUIDES.filter((guide) => guide.required === true).map((guide) => guide.path),
+);
+
+/** v4.1.2: the two minimal legal evaluation shapes. They are the base
+ *  templates the L2 submission contract publishes; the L1/L0 one-line
+ *  contract names the required fields without re-printing both objects. */
+export const SUBMISSION_CONTINUE_BASE =
+  '{"outcome":"partial","should_continue":true,' +
+  '"next_context":"same_invocation","memory_patch":{}}';
+export const SUBMISSION_STOP_BASE =
+  '{"outcome":"success","should_continue":false,"memory_patch":{}}';
+
 /** v4.1.1 (D7): the stable id of the field-meaning table. It is a hash of the
- *  normalized, path-sorted guide facts; a semantic change to any field meaning
+ *  normalized, path-sorted guide facts plus the base contract shapes; a
+ *  semantic change to any field meaning or to what the prompt requires
  *  changes the id, which tells the host to refresh tools/list. */
 export const GUIDANCE_ID = "g-" + createHash("sha256")
-  .update(JSON.stringify(
-    [...GUIDES]
+  .update(JSON.stringify({
+    fields: [...GUIDES]
       .sort((left, right) =>
         left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
       .map((guide) => ({
@@ -299,9 +330,12 @@ export const GUIDANCE_ID = "g-" + createHash("sha256")
         array: guide.array === true,
         reportOnly: guide.reportOnly === true,
         core: guide.core === true,
+        required: guide.required === true,
         toolDescription: guide.toolDescription,
       })),
-  ))
+    continueBase: SUBMISSION_CONTINUE_BASE,
+    stopBase: SUBMISSION_STOP_BASE,
+  }))
   .digest("hex")
   .slice(0, 16);
 
@@ -356,6 +390,8 @@ export function fieldExample(
       return ["<new constraint>"];
     case "retracted_constraints":
       return ["<c- id or exact text>"];
+    case "memory_patch": return {};
+    case "next_context": return "same_invocation";
     case "worker_results":
       return [{
         agentId: "<worker id>",
@@ -400,12 +436,12 @@ export function isFieldApplicable(path: string, facts: SelfEvalPromptContext): b
   }
 }
 
-/** Optional-field membership: a non-core, applicable field. The level is
- *  deliberately absent — L0/L1/L2 offer the same fields; only state density
- *  changes. */
+/** Optional-field membership: a non-core, non-required, applicable field.
+ *  The level is deliberately absent — L0/L1/L2 offer the same fields; only
+ *  state density changes. */
 export function isFieldPrompted(path: string, facts: SelfEvalPromptContext): boolean {
   const guide = GUIDE_BY_PATH.get(path);
-  if (!guide || guide.core) return false;
+  if (!guide || guide.core || guide.required) return false;
   return isFieldApplicable(path, facts);
 }
 
@@ -426,32 +462,33 @@ export interface SelfEvalPromptContext {
   criteria?: ReadonlyArray<CriterionStatus>;
 }
 
-/** The required-field template every submission contract names. */
-const SUBMISSION_BASE = '`{"outcome":"partial","should_continue":true}`';
-
 /** The applicable optional top-level field NAMES, in one fixed order. Their
- *  meaning lives only in the tool schema. */
+ *  meaning lives only in the tool schema. Required fields are not listed:
+ *  they appear in the two base shapes. */
 function optionalSubmissionFields(ctx: SelfEvalPromptContext): string[] {
   const paths = promptedFieldPaths(ctx);
   const topLevel = new Set(paths.map((path) => path.split(".")[0]!));
   return [
     "execution_report", "objective_refinement", "discovered_constraints",
-    "retracted_constraints", "worker_results", "memory_patch",
-    "context_request", "gate_ids", "blocker", "no_change_reason",
+    "retracted_constraints", "worker_results", "gate_ids", "blocker",
+    "no_change_reason",
   ].filter((path) => topLevel.has(path));
 }
 
-/** The fresh-conversation (L2) submission contract: the two required fields,
- *  the optional field NAMES, and one sentence for the context request. */
+/** The fresh-conversation (L2) submission contract: two minimal legal shapes,
+ *  the optional field NAMES, and one sentence for the context decision. */
 export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
   return [
     "### LoopForge Evaluation (Required)",
     "",
-    `Base: ${SUBMISSION_BASE}`,
+    `Continuing: ${SUBMISSION_CONTINUE_BASE}`,
+    `Stopping: ${SUBMISSION_STOP_BASE}`,
     "Optional: " + optionalSubmissionFields(ctx).join(", ") +
       " → `loopforge_next` tool schema (tools/list)",
-    '`context_request: "fresh_invocation"` starts the next round in a new model ' +
-      "conversation; Loop Memory and governance carry over, the transcript does not.",
+    "`memory_patch` is required every round; `{}` means checked and nothing " +
+      "durable changed. `next_context` appears only while continuing; " +
+      "`fresh_invocation` starts the next round in a new model conversation " +
+      "(Loop Memory and governance carry over; the transcript does not).",
   ].join("\n");
 }
 
@@ -459,8 +496,9 @@ export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
 export function renderSubmitLine(ctx: SelfEvalPromptContext): string {
-  return "`loopforge_next(submissionHandle, evaluation)` · required " +
-    `${SUBMISSION_BASE} · optional: ` +
+  return "`loopforge_next(submissionHandle, evaluation)` · required outcome, " +
+    "should_continue, memory_patch, next_context when continuing · stop omits " +
+    "next_context · `{}` = no memory change · optional: " +
     optionalSubmissionFields(ctx).join(", ") + " → tools/list";
 }
 

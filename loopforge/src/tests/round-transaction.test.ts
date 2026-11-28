@@ -58,6 +58,8 @@ function continuingEvaluation(): SelfEvaluation {
     outcome: "failed",
     output_summary: "partial progress",
     should_continue: true,
+    memory_patch: { upsert: [], remove: [] },
+    next_context: "same_invocation",
     execution_report: {
       files_changed: [],
 
@@ -73,6 +75,7 @@ function rejectedEvaluation(): SelfEvaluation {
     outcome: "success",
     output_summary: "claimed completion",
     should_continue: false,
+    memory_patch: { upsert: [], remove: [] },
     execution_report: {
       files_changed: ["src/change.ts"],
       claims: criterionClaims([], ["still open"]),
@@ -209,6 +212,30 @@ describe("RoundTransactionCoordinator", () => {
     assert.notEqual(makeRoundId("stable", 2), makeRoundId("stable", 3));
   });
 
+  it("v4.1.2: refuses a memory patch that does not compose with the committed branch", () => {
+    const store = new MemoryLoopStore();
+    store.appendEntry(committedFeedbackRound(1, {
+      loopId: "tx-memory",
+      memoryPatch: { upsert: [{ id: "plan", text: "keep me" }] },
+    }));
+    const coordinator = new RoundTransactionCoordinator(store);
+    assert.throws(
+      () => coordinator.process({
+        snapshot: prepare("tx-memory", 2, []),
+        task: "Transaction memory",
+        maxRounds: 3,
+        selfEval: {
+          ...continuingEvaluation(),
+          memory_patch: { remove: ["ghost"] },
+        },
+        consecutiveRejections: 0,
+        actualEvidence: [],
+        lease: { ownerId: "transaction-test", leaseEpoch: 0 },
+      }),
+      /non-composing memory_patch/,
+    );
+  });
+
   it("rejects with zero commit, then commits and replays exactly once", () => {
     resetPolicyMetrics();
     const store = new MemoryLoopStore();
@@ -287,9 +314,12 @@ describe("backtrack commit replay", () => {
         outcome: "failed",
         output_summary: "stalled",
         should_continue: true,
+        memory_patch: { upsert: [], remove: [] },
+        next_context: "same_invocation",
       },
       submittedFields: [
-        "outcome", "output_summary", "should_continue",
+        "outcome", "output_summary", "should_continue", "memory_patch",
+        "next_context",
       ],
       result: {
         action: "recovery",
@@ -343,6 +373,7 @@ describe("backtrack commit replay", () => {
           },
           skipped_files: [],
           abandoned_rounds: [3, 4, 5],
+          memory_patch: { upsert: [], remove: [] },
           transaction_id: "tx-rollback-bt-recover-5",
         },
         agentSuccessClaim: false,

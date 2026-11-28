@@ -45,6 +45,7 @@ const partialEval = () => makeSelfEvaluation({
   outcome: "failed",
   output_summary: "partial",
   should_continue: true,
+  next_context: "same_invocation",
 });
 
 describe("v4.0.0 submission-handle boundary", () => {
@@ -266,6 +267,7 @@ describe("v4.0.0 submission-handle boundary", () => {
       output_summary: "Claimed success while admitting a violation.",
       constraint_violations: ["Do not break the public API"],
       should_continue: false,
+      memory_patch: {},
       execution_report: {
         files_changed: [],
 

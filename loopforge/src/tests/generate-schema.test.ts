@@ -160,7 +160,9 @@ describe("Generated JSON Schema — top-level", () => {
     // Operator binding types joined (79 → 76). v4.1.1 WP5: SubGoal and
     // SubGoalUpdate were deleted with the sub-goal channel (76 → 74).
     // v4.1.1: the model-facing SubmissionReceiptSummary joined (74 → 75).
-    assert.equal(names.length, 75, `expected 75, got ${names.length}: ${names.join(", ")}`);
+    // v4.1.2: NextContext joined (75 → 76).
+    assert.equal(names.length, 76, `expected 76, got ${names.length}: ${names.join(", ")}`);
+    assert.ok(names.includes("NextContext"));
     assert.ok(names.includes("SubmissionReceiptSummary"));
     assert.ok(names.includes("WorkspaceBoundaryObject"));
     assert.ok(names.includes("WorkspaceBoundaryHash"));

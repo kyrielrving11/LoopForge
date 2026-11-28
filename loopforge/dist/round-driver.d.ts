@@ -72,6 +72,9 @@ export interface CompleteRecoveryInput {
     loopId: string;
     /** The owner+epoch allowed to commit this directive. */
     lease: import("./lease.js").LeaseToken;
+    /** v4.1.2: the request-phase snapshot, so the directive's memory patch is
+     *  validated against its real base without a second history read. */
+    history?: CommittedHistory;
     /** Built after the after-phase evidence has been collected, because the
      *  directive's skipped-file facts depend on it. */
     buildRecovery: (actualEvidence: MachineObservation[]) => import("./protocol.js").RecoveryDirective;

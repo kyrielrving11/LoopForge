@@ -78,6 +78,8 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
       outcome: "failed",
       output_summary: "still working",
       should_continue: true,
+      next_context: "same_invocation",
+      memory_patch: {},
       blocker: "this is not a blocked round",
     });
     assert.equal(result.submissionError, undefined);
@@ -95,6 +97,7 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
       outcome: "blocked",
       output_summary: "cannot proceed",
       should_continue: false,
+      memory_patch: {},
       blocker: "needs a human decision on the target database",
     });
     assert.equal(result.stopReason, "blocked");
@@ -123,6 +126,8 @@ describe("v4.0.6 — tests_reported is gone from every surface", () => {
         outcome: "failed",
         output_summary: "ran the suite",
         should_continue: true,
+        next_context: "same_invocation",
+        memory_patch: {},
         execution_report: {
           files_changed: [],
           tests_reported: { passed: 9, failed: 1, skipped: 0 },

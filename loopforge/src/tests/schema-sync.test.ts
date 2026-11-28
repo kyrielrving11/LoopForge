@@ -111,7 +111,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
   });
 
-  it("keeps the evaluation object open with the required core fields pinned", () => {
+  it("keeps the evaluation object open with the required fields pinned", () => {
     const evaluation = evaluationSchema();
     assert.equal(
       evaluation.additionalProperties,
@@ -120,7 +120,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
     assert.deepEqual(
       [...(evaluation.required as string[])].sort(),
-      ["outcome", "should_continue"],
+      ["memory_patch", "outcome", "should_continue"],
     );
   });
 
@@ -157,7 +157,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (boundaryProps.schemaVersion as SchemaNode).const,
       WORKSPACE_BOUNDARY_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 12);
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 13);
     assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 11);
     assert.equal(POLICY_SCHEMA_VERSION, "12");
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 2);

@@ -379,6 +379,15 @@ function committedRecoveryBrief(loopId, round, context, restoreVerified, resolve
         recoveryRoundId: `loop:${loopId}:round:${record.target.redo_round}`,
     });
 }
+/** v4.1.2: the previous committed round's Agent-chosen next context, or null
+ *  when the committed value is absent/invalid. The boundary fails closed on
+ *  null; it never defaults to continuation. */
+function previousCommittedNextContext(view) {
+    const value = view?.evaluation?.next_context;
+    return value === "same_invocation" || value === "fresh_invocation"
+        ? value
+        : null;
+}
 /** v4.1.1 (D5): the round the current invocation began at. A fresh boundary
  *  starts a new invocation at this round; a continuation inherits the previous
  *  committed artifact's value; an in-context retry carries it in the request
@@ -432,17 +441,16 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     const previous = resolvePreviousRoundFacts(request, entries, windowRounds, pendingDirective !== null);
     const objective = evolveObjective(request, context, operatorAcceptance, history);
     const goalId = deriveGoalId(request.loop_id, objective.objective);
-    // v4.1.1: the ONE context boundary. The Agent's committed `context_request`
-    // is an input; every other rule is a deterministic fact. Density follows
-    // from the boundary, never the reverse.
+    // v4.1.2: the ONE context boundary. The Agent's committed `next_context`
+    // is an input for ordinary rounds; every other rule is a deterministic
+    // fact. Density follows from the boundary, never the reverse.
     const boundary = derivePromptContextBoundary({
         round: request.round,
         attempt: request.attempt,
         consecutiveRejections: request.consecutive_rejections,
         recoveryBoundary: previous.recoveryBoundary,
         hasPreviousCommittedRound: windowRounds.length > 0,
-        previousCommittedContextRequest: windowRounds[windowRounds.length - 1]?.evaluation?.context_request ===
-            "fresh_invocation",
+        previousCommittedNextContext: previousCommittedNextContext(windowRounds[windowRounds.length - 1]),
         invocationRecovery: request.invocation_recovery === true,
     });
     const level = levelForContext(boundary.mode);

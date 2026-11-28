@@ -52,7 +52,7 @@ Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明�
 
 ### 上下文边界由边界事实决定
 
-正常的下一轮会延续当前模型对话（`same_invocation`）。Agent 可以在继续轮提交 `context_request: "fresh_invocation"`，请求下一轮使用干净对话；首轮、已提交恢复的 redo、重复同类拒绝升级以及宿主声明 invocation 丢失时，无论请求与否都会使用干净上下文。上下文边界决定 prompt 密度（L2 / L1 / L0），而不是反过来；LoopForge 不读取 token 数量、压缩事件、provider 摘要或 cache 状态。
+每个继续轮都必须声明 Agent 的 `next_context`：`"same_invocation"` 延续当前模型对话，`"fresh_invocation"` 让下一轮使用干净对话；停止轮省略该字段。首轮、已提交恢复的 redo、重复同类拒绝升级以及宿主声明 invocation 丢失时，无论 Agent 选择什么都使用干净上下文。上下文边界决定 prompt 密度（L2 / L1 / L0），而不是反过来；LoopForge 不读取 token 数量、压缩事件、provider 摘要或 cache 状态。
 
 `fresh_invocation` 在 L2 开启新的模型对话，上一轮的 transcript、工具输出和未提交推理不会带入。它不是宿主重启或工作区重置：同一个 loop 身份和当前已修改的工作区继续；宿主进程仍可保持 MCP 连接、工具和已安装的 skill 文件可用。
 
@@ -62,11 +62,11 @@ Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明�
 
 当 Agent 判断当前方向应当放弃时，可以请求恢复到可用的工作区检查点。LoopForge 记录 rollback directive，还原文件和 Git 状态，并在发出 redo prompt 前验证完整的恢复边界。LoopForge 不会自行选择目标或还原工作区：只有 Agent 显式发起的 recovery 才会执行 restore。
 
-恢复不会伪造成功评估，也不会把还原当成进展。directive 只记录原因、目标、机器观察到的 skipped files、abandoned rounds，以及可选的仅 upsert 的 Loop Memory patch；它不会复制废弃分支上的 Agent 假设或自报发现。Redo 从已验证的工作区和当前分支的 Loop Memory 继续。
+恢复不会伪造成功评估，也不会把还原当成进展。directive 只记录原因、目标、机器观察到的 skipped files、abandoned rounds，以及必填的仅 upsert 的 Loop Memory patch（`{}` 表示没有新的 recovery 认知）；它不会复制废弃分支上的 Agent 假设或自报发现。Redo 从已验证的工作区和当前分支的 Loop Memory 继续。
 
 ### Loop Memory，而不是宿主记忆
 
-Loop Memory 是 Agent 属于单个 loop 当前分支的认知。它通过已提交的 `memory_patch` 维护，每个 prompt 都完整重现，并像分支上的其他事实一样受提交与回滚围栏约束。它是声明，不是指令或机器证据。LoopForge 从不读取、导入、导出或写入宿主原生记忆（`CLAUDE.md`、`AGENTS.md` 或 provider 记忆），loop 连续性也从不依赖它。
+Loop Memory 是 Agent 属于单个 loop 当前分支的认知。每个评估都必须提交 `memory_patch`（`{}` 是合法 no-op：已检查且没有需要持久化的变化），每个 prompt 都完整重现，并像分支上的其他事实一样受提交与回滚围栏约束。它是声明，不是指令或机器证据。LoopForge 从不读取、导入、导出或写入宿主原生记忆（`CLAUDE.md`、`AGENTS.md` 或 provider 记忆），loop 连续性也从不依赖它。
 
 ## 职责边界
 

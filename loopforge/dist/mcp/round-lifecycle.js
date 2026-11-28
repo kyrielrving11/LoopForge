@@ -921,6 +921,7 @@ export class RoundLifecycle {
                 outcome: "failed",
                 output_summary: "",
                 should_continue: true,
+                memory_patch: { upsert: [], remove: [] },
             },
             pr,
             actualEvidence: [],
@@ -2287,7 +2288,7 @@ export class RoundLifecycle {
                     code: "evaluation_invalid",
                     details: {
                         detail: "A structured evaluation object is required. Resubmit the same " +
-                            "submissionHandle with outcome and should_continue.",
+                            "submissionHandle with the required fields named by the tool schema.",
                     },
                 },
                 stopDetail: "A structured evaluation object is required. Resubmit the same " +
@@ -2609,15 +2610,14 @@ export class RoundLifecycle {
                 target,
                 reason: recovery.reason,
                 abandonedRounds: abandoned.map((view) => view.round),
-                ...(recovery.memory_patch
-                    ? { memoryPatch: recovery.memory_patch }
-                    : {}),
+                memoryPatch: recovery.memory_patch,
             },
         });
         const completed = await new RoundDriver(session.engine, this.store, store).completeRecovery({
             snapshot: held,
             loopId: session.loopId,
             lease: this.requireLease(session),
+            history: requestHistory,
             buildRecovery: (actualEvidence) => deriveRecoveryDirective({
                 reason: recovery.reason,
                 transactionId: directiveTransactionId,
@@ -2625,9 +2625,7 @@ export class RoundLifecycle {
                 targetBoundary,
                 abandonedRounds: abandoned,
                 currentAfterEvidence: actualEvidence,
-                ...(recovery.memory_patch
-                    ? { memoryPatch: recovery.memory_patch }
-                    : {}),
+                memoryPatch: recovery.memory_patch,
             }),
             ...(operation
                 ? {
@@ -2646,9 +2644,7 @@ export class RoundLifecycle {
                 target,
                 skipped_files: [],
                 abandoned_rounds: abandoned.map((view) => view.round),
-                ...(recovery.memory_patch
-                    ? { memory_patch: recovery.memory_patch }
-                    : {}),
+                memory_patch: recovery.memory_patch,
                 transaction_id: directiveTransactionId,
             }, "directive_unavailable", "the committed rollback directive could not be read back", operation);
         }

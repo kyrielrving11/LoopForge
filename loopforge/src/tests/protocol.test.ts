@@ -3,6 +3,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   AgentStatus,
+  NEXT_CONTEXTS,
+  PROMPT_CONTEXT_MODES,
+  isNextContext,
   makeLoopObjective,
   makeLoopRoundResult,
   makeLoopCompileRequest,
@@ -15,6 +18,20 @@ describe("Protocol — Enums", () => {
     assert.equal(AgentStatus.OK, "ok");
     assert.equal(AgentStatus.ERROR, "error");
     assert.equal(AgentStatus.STALLED, "stalled");
+  });
+});
+
+describe("Protocol — NextContext", () => {
+  it("uses only prompt-context values", () => {
+    for (const value of NEXT_CONTEXTS) {
+      assert.ok(
+        (PROMPT_CONTEXT_MODES as readonly string[]).includes(value),
+        `${value} must remain a PromptContextMode`,
+      );
+      assert.equal(isNextContext(value), true);
+    }
+    assert.equal(isNextContext("same_round_retry"), false);
+    assert.equal(isNextContext("continue"), false);
   });
 });
 
@@ -35,9 +52,11 @@ describe("Protocol — Factory functions", () => {
     assert.deepEqual(resp.warnings, []);
   });
 
-  it("makeSelfEvaluation includes worker_results default", () => {
+  it("makeSelfEvaluation includes worker_results and empty-memory defaults", () => {
     const se = makeSelfEvaluation();
     assert.deepEqual(se.worker_results, []);
+    assert.deepEqual(se.memory_patch, { upsert: [], remove: [] });
+    assert.equal(se.next_context, undefined);
   });
 
   it("makeSelfEvaluation accepts worker_results override", () => {

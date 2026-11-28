@@ -16,6 +16,8 @@ const base = {
   outcome: "failed",
   output_summary: "made progress",
   should_continue: true,
+  next_context: "same_invocation",
+  memory_patch: {},
 };
 
 interface Opportunity {
@@ -48,7 +50,7 @@ const OPPORTUNITIES: Opportunity[] = [
     field: "objective_refinement",
   },
   {
-    name: "a Loop Memory entry was recorded",
+    name: "a durable Loop Memory entry was recorded",
     payload: { memory_patch: { upsert: [{ id: "plan", text: "keep the parser first" }] } },
     field: "memory_patch",
   },
@@ -58,6 +60,7 @@ const OPPORTUNITIES: Opportunity[] = [
       outcome: "blocked",
       blocker: "missing credentials",
       should_continue: false,
+      next_context: undefined,
     },
     field: "outcome",
   },
@@ -90,7 +93,8 @@ describe("v3.9.1 — labeled field opportunities", () => {
     const normalized = normalizeSelfEvaluation({ ...base });
     assert.deepEqual(normalized.diagnostics, []);
     assert.deepEqual(normalized.submittedFields, [
-      "outcome", "should_continue", "output_summary",
+      "outcome", "should_continue", "output_summary", "memory_patch",
+      "next_context",
     ]);
   });
 

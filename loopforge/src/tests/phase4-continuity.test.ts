@@ -361,6 +361,7 @@ describe("v4.0.3 — recovery digest provenance", () => {
     targetBoundary,
     abandonedRounds: abandoned(),
     currentAfterEvidence: [],
+    memoryPatch: { upsert: [], remove: [] },
   });
 
   it("derives machine skipped files and abandoned rounds only", () => {

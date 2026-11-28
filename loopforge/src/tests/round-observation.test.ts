@@ -126,9 +126,12 @@ function feedbackEntry(
             outcome: "partial",
             output_summary: `round ${round}`,
             should_continue: true,
+            next_context: "same_invocation",
+            memory_patch: { upsert: [], remove: [] },
           },
           submittedFields: [
             "outcome", "output_summary", "should_continue",
+            "next_context", "memory_patch",
           ],
           createdAt: 0,
           updatedAt: 0,

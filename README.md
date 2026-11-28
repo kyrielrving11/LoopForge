@@ -94,13 +94,14 @@ all verified is labelled `incomplete`, not rejected.
 
 ### Context is an explicit, boundary-owned decision
 
-A normal next round continues the current model conversation
-(`same_invocation`). The agent may ask for a clean conversation by submitting
-`context_request: "fresh_invocation"` on a continuing round; the first round, a
-committed recovery redo, a repeated same-check rejection escalation, and a
-host-declared lost invocation are fresh regardless. The context boundary
-decides prompt density (L2 / L1 / L0), never the reverse; LoopForge does not read
-token counts, compression events, provider summaries, or cache state.
+Every continuing round states the agent's `next_context`:
+`"same_invocation"` continues the current model conversation, while
+`"fresh_invocation"` starts the next round clean. A stopping round omits it. The
+first round, a committed recovery redo, a repeated same-check rejection
+escalation, and a host-declared lost invocation are fresh regardless. The
+context boundary decides prompt density (L2 / L1 / L0), never the reverse;
+LoopForge does not read token counts, compression events, provider summaries, or
+cache state.
 
 `fresh_invocation` starts a new model conversation at L2; the previous
 transcript, tool outputs, and uncommitted reasoning do not carry into it. It is
@@ -129,16 +130,18 @@ executes a restore.
 
 Recovery does not fabricate a successful evaluation or treat a restore as
 progress. The directive records the reason, target, machine-observed skipped
-files, abandoned rounds, and any upsert-only Loop Memory patch; it copies no
-Agent assumptions or reported discoveries from the abandoned branch. The redo
-continues from the verified workspace and the current branch's Loop Memory.
+files, abandoned rounds, and the required upsert-only Loop Memory patch (`{}`
+means no new recovery cognition); it copies no Agent assumptions or reported
+discoveries from the abandoned branch. The redo continues from the verified
+workspace and the current branch's Loop Memory.
 
 ### Loop Memory, not host memory
 
-Loop Memory is the agent's own cognition for one loop's current branch. It is
-maintained through committed `memory_patch` operations, re-rendered in full in
-every prompt, and fenced by commit and rollback like the rest of the branch. It
-is a declaration, never an instruction or machine evidence. LoopForge never
+Loop Memory is the agent's own cognition for one loop's current branch. Every
+evaluation commits a required `memory_patch` (`{}` is a legal no-op: "checked;
+nothing durable changed"), re-rendered in full in every prompt, and fenced by
+commit and rollback like the rest of the branch. It is a declaration, never an
+instruction or machine evidence. LoopForge never
 reads, imports, exports or writes host-native memory such as `CLAUDE.md`,
 `AGENTS.md`, or provider memory, and loop continuity never depends on it.
 

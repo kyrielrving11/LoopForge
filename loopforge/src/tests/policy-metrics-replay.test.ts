@@ -139,6 +139,8 @@ describe("derivePolicyMetrics", () => {
         outcome: "failed",
         output_summary: "made progress",
         should_continue: true,
+        next_context: "same_invocation",
+        memory_patch: { upsert: [], remove: [] },
         discovered_constraints: ["commands must not touch prod"],
         execution_report: {
           files_changed: ["src/a.ts"],
@@ -181,6 +183,8 @@ describe("derivePolicyMetrics", () => {
         outcome: "failed",
         output_summary: "made progress",
         should_continue: true,
+        next_context: "same_invocation",
+        memory_patch: { upsert: [], remove: [] },
       }, [{
         path: "blocker",
         code: "invalid_value",
@@ -331,6 +335,8 @@ describe("v3.9.2 — files reconciliation metrics", () => {
     outcome: "failed",
     output_summary: "made progress",
     should_continue: true,
+    next_context: "same_invocation",
+    memory_patch: { upsert: [], remove: [] },
     execution_report: {
       files_changed: filesChanged,
 

@@ -36,6 +36,13 @@ export declare function claimedRemainingCriteria(report: ExecutionReport | undef
  *  delegation can never be rejected over worker fields. */
 export declare function parseWorkerResults(raw: unknown, sink?: DiagnosticSink): import("./protocol.js").WorkerResult[];
 export { effectiveOutcome, effectiveSuccess, declaresBlocked, } from "./round-outcome.js";
+/** v4.1.2: one no-baseline evaluation-contract defect. `code: "required"`
+ *  means the field is absent; every other code is a value/shape defect. */
+export interface EvaluationContractIssue {
+    path: string;
+    code: string;
+    detail: string;
+}
 /** Required evaluation fields are the only format boundary. Optional fields
  * are deliberately normalized by buildSelfEvaluation instead of rejecting a
  * round for a non-authoritative reporting detail. */
@@ -48,13 +55,30 @@ export interface EvaluationValidation {
 }
 export declare const OBJECTIVE_REFINEMENT_MAX = 1000;
 export declare const BLOCKER_MAX = 500;
+/** THE one no-baseline evaluation contract. It answers only what can be
+ *  decided from the payload itself: the decision fields, the REQUIRED Loop
+ *  Memory patch (shape + static limits; a zero-operation patch is legal), the
+ *  conditional `next_context`, and the outcome/blocker/refinement
+ *  combinations. Base-dependent memory rules (remove existence, produced
+ *  entry/char ceilings) stay in `validateLoopMemoryPatch`.
+ *
+ *  The conditional `next_context` rule runs only when `should_continue` is a
+ *  boolean: when that root field is missing or malformed, reporting a second
+ *  consequence of the same cause would obscure the fix. */
+export declare function evaluationContractIssues(raw: unknown): EvaluationContractIssue[];
+/** The submission boundary's `{missing, invalid}` projection of the ONE
+ *  contract validator. */
 export declare function validateCoreSelfEvaluation(raw: Record<string, unknown>): EvaluationValidation;
 export declare function parseLoopMemoryPatch(raw: unknown, sink?: DiagnosticSink): LoopMemoryPatch | undefined;
 /** Build a SelfEvaluation from a parsed JSON object.
  *  Lenient parsing: missing optional fields get sensible defaults. When a
  *  diagnostic sink is supplied, every drop/truncation/normalization is
- *  reported; without one (the engine's historical payload parse) the values
- *  are normalized as before. */
+ *  reported; without one the values are normalized as before.
+ *
+ *  The REQUIRED contract fields are different: a payload that violates
+ *  `evaluationContractIssues` throws `EvaluationContractError` instead of
+ *  being defaulted. The MCP boundary converts the same issues into a
+ *  retryable `evaluation_invalid` envelope before this function runs. */
 export declare function buildSelfEvaluation(raw: Record<string, unknown>, sink?: DiagnosticSink, facts?: NormalizationFacts): SelfEvaluation;
 /** v3.9.1: normalization result used by the submission boundary. */
 export interface NormalizationResult {

@@ -40,6 +40,33 @@ const CLI_PATH = resolve(
   "cli.js",
 );
 
+/** v4.1.2: the e2e fixtures predate the required contract fields; a test
+ *  submission is contract-valid unless it explicitly overrides a field. */
+function withRequiredContractArgs(
+  name: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (name !== "loopforge_next") return args;
+  let out = args;
+  const evaluation = args.evaluation;
+  if (evaluation && typeof evaluation === "object" && !Array.isArray(evaluation)) {
+    const raw = { ...(evaluation as Record<string, unknown>) };
+    if (!("memory_patch" in raw)) raw.memory_patch = { upsert: [], remove: [] };
+    if (raw.should_continue === true && !("next_context" in raw)) {
+      raw.next_context = "same_invocation";
+    }
+    out = { ...out, evaluation: raw };
+  }
+  const recovery = args.recovery;
+  if (recovery && typeof recovery === "object" && !Array.isArray(recovery)) {
+    const raw = { ...(recovery as Record<string, unknown>) };
+    if (!("memory_patch" in raw)) {
+      out = { ...out, recovery: { ...raw, memory_patch: {} } };
+    }
+  }
+  return out;
+}
+
 class McpClient {
   private proc: ChildProcess;
   private rl: Interface;
@@ -121,7 +148,10 @@ class McpClient {
 
   /** Call a LoopForge tool by name. */
   async tool(name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-    const result = await this.call("tools/call", { name, arguments: args });
+    const result = await this.call("tools/call", {
+      name,
+      arguments: withRequiredContractArgs(name, args),
+    });
     // Extract structured content from MCP tool result envelope.
     if (result.structuredContent && typeof result.structuredContent === "object") {
       return result.structuredContent as Record<string, unknown>;
@@ -529,7 +559,10 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
     name: string,
     args: Record<string, unknown>,
   ): Promise<{ chars: number; meta: Record<string, unknown> }> {
-    const result = await client.call("tools/call", { name, arguments: args });
+    const result = await client.call("tools/call", {
+      name,
+      arguments: withRequiredContractArgs(name, args),
+    });
     const texts = (result.content as Array<{ text?: string }>)
       .map((item) => item.text ?? "");
     return {

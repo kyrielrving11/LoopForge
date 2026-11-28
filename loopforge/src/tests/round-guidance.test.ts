@@ -142,7 +142,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     ];
     assert.deepEqual(labels, [
       "clean context — first round (fresh_invocation)",
-      "clean context — agent requested (fresh_invocation; agent_requested; Loop Memory and governance carried)",
+      "clean context — agent chose fresh (fresh_invocation; agent_requested; Loop Memory and governance carried)",
       "clean context after restore (fresh_invocation; recovery_redo; lessons carried)",
       "clean context repair (fresh_invocation; rejection_escalation; same logical round; rejected posture is attempt-time only)",
       "clean context repair + recovery retry (fresh_invocation; rejection_escalation; recovery lessons carried)",

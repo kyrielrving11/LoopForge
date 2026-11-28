@@ -1,7 +1,7 @@
-/** v4.1.1 — derive the ONE context boundary of a prompt delivery.
+/** v4.1.2 — derive the ONE context boundary of a prompt delivery.
  *
- *  The Agent owns the semantic decision to start a new conversation
- *  (`context_request`); LoopForge owns the deterministic boundaries and the
+ *  The Agent owns the semantic decision about the next round's context
+ *  (`next_context`); LoopForge owns the deterministic boundaries and the
  *  derivation. The boundary decides prompt density:
  *
  *  - `fresh_invocation` → L2
@@ -15,6 +15,7 @@
  */
 
 import type {
+  NextContext,
   PromptContextMode,
   PromptContextReason,
 } from "./protocol.js";
@@ -50,8 +51,10 @@ export interface ContextBoundaryInput {
   recoveryBoundary: boolean;
   /** A committed evaluation round exists on the branch before this one. */
   hasPreviousCommittedRound: boolean;
-  /** The last committed evaluation asked for a fresh invocation. */
-  previousCommittedContextRequest: boolean;
+  /** The last committed evaluation's Agent-chosen next context. It is
+   *  required whenever a previous committed round exists; `null` fails
+   *  closed instead of defaulting to continuation. */
+  previousCommittedNextContext: NextContext | null;
   /** The host declared the original in-context invocation lost. Required —
    *  every caller states the fact explicitly, so no silent default can turn a
    *  cold handoff back into an in-context retry. */
@@ -75,9 +78,10 @@ export function levelForContext(mode: PromptContextMode): PromptLevel {
  *  3. recovery boundary                        → fresh / recovery_redo
  *  4. round 1, no prior committed round        → fresh / first_round
  *  5. round > 1, no prior committed round      → fail closed
- *  6. previous committed evaluation requested  → fresh / agent_requested
- *     a fresh invocation
- *  7. otherwise                                → same_invocation / agent_continuation
+ *  6. previous committed next_context = fresh  → fresh / agent_requested
+ *  7. previous committed next_context = same   → same_invocation / agent_continuation
+ *  8. a prior committed round with no legal
+ *     next_context                              → fail closed
  *
  *  Overlay: when the host declared the invocation lost and the base boundary
  *  is not already fresh, it becomes fresh / invocation_recovery. A fresh base
@@ -114,7 +118,13 @@ function baseBoundary(
   if (!input.hasPreviousCommittedRound) {
     throw new ContextBoundaryUnresolvedError(input.round);
   }
-  if (input.previousCommittedContextRequest) {
+  if (input.previousCommittedNextContext === null) {
+    throw new ContextBoundaryUnresolvedError(
+      input.round,
+      "the previous committed evaluation carries no legal next_context",
+    );
+  }
+  if (input.previousCommittedNextContext === "fresh_invocation") {
     return { mode: "fresh_invocation", reason: "agent_requested" };
   }
   return { mode: "same_invocation", reason: "agent_continuation" };

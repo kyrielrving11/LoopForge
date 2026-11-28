@@ -16,6 +16,7 @@ import type {
   EvidencePosture,
   GitObservation,
   MachineObservation,
+  NextContext,
   PromptContextMode,
   PromptContextReason,
   RoundOutcome,
@@ -75,6 +76,10 @@ export interface ExplainRound {
     reason: PromptContextReason;
     userInstruction: string | null;
   } | null;
+  /** v4.1.2: the Agent's committed choice for the NEXT round's context (null
+   *  on a stopping round). `context` above is THIS round's derived prompt
+   *  boundary; this field is the decision that produced the next one. */
+  nextContext: NextContext | null;
   /** The agent's own report, quoted back for audit. Present whenever the
    *  committed evaluation exists, even without an execution_report. */
   report: {
@@ -298,6 +303,7 @@ export function buildExplain(
               view.promptArtifact.currentUserInstruction ?? null,
           }
         : null,
+      nextContext: view.evaluation?.next_context ?? null,
       report: view.evaluation
         ? {
             output_summary: reportText.text,

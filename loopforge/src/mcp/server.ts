@@ -98,9 +98,10 @@ export const SERVER_INSTRUCTIONS = [
   // v4.0.4: a round boundary is the Agent's coherent-slice boundary, never a
   // process/session/clock boundary.
   "At a round boundary, call loopforge_next with the ",
-  "`submissionHandle` returned with the held prompt and one honest evaluation: ",
-  "the strict core fields named by the tool schema, plus only the optional fields ",
-  "whose event actually occurred. ",
+  "`submissionHandle` returned with the held prompt and one honest evaluation. ",
+  "Every evaluation carries `memory_patch` (`{}` = checked, nothing durable ",
+  "changed); a continuing round also states `next_context`. Include an optional ",
+  "field only when its event actually occurred. ",
   "Call loopforge_checkpoint with the same handle to create an explicit mid-round ",
   "savepoint; it adds no round and no progress. ",
   "A stale handle never submits work. ",

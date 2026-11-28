@@ -33,6 +33,8 @@ const CONTINUE_EVALUATION = {
   outcome: "failed",
   output_summary: "still working",
   should_continue: true,
+  next_context: "same_invocation",
+  memory_patch: { upsert: [], remove: [] },
 };
 
 beforeEach(() => {
@@ -118,6 +120,7 @@ describe("v4.1.0 — history read budget", () => {
           outcome: "success",
           output_summary: "premature",
           should_continue: false,
+          memory_patch: {},
         },
       );
       assert.equal(result.enforcementAction, "reject");
@@ -157,6 +160,7 @@ describe("v4.1.0 — history read budget", () => {
           outcome: "success",
           output_summary: "premature",
           should_continue: false,
+          memory_patch: {},
         });
         if (result.enforcementAction === "terminate") break;
       }
@@ -211,7 +215,14 @@ describe("v4.1.0 — history read budget", () => {
       const result = await mgr.advance(
         handle,
         "",
-        { outcome: "not-an-outcome", output_summary: "x", should_continue: true },
+        {
+          outcome: "failed",
+          output_summary: "x",
+          should_continue: false,
+          // Structurally valid, but it cannot compose with the empty branch:
+          // the boundary must read history once to observe that base.
+          memory_patch: { remove: ["ghost"] },
+        },
       );
       assert.equal(result.submissionError?.code, "evaluation_invalid");
       assert.equal(store.countListEntries("read-invalid"), 1);
@@ -415,6 +426,7 @@ describe("v4.1.0 — recovery read budget", () => {
       const recovered = await mgr.recover(handle, {
         target_checkpoint_id: String(checkpoint.checkpointId),
         reason: "read budget",
+        memory_patch: {},
       });
       assert.ok(recovered.recovery, "the committed directive and verified restore are reported");
       assert.equal(typeof recovered.prompt, "string");

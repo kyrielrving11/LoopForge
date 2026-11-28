@@ -94,7 +94,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       committedFeedbackRound(1, {
         loopId,
         evidencePosture: richPosture(1),
-        contextRequest: "fresh_invocation",
+        nextContext: "fresh_invocation",
       }),
     ]);
     const prompt = response.prompt;
@@ -154,7 +154,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       committedFeedbackRound(1, {
         loopId,
         evidencePosture: richPosture(1),
-        contextRequest: "fresh_invocation",
+        nextContext: "fresh_invocation",
       }),
     ]);
     assert.equal(response.state_file_content, undefined);
@@ -233,7 +233,7 @@ describe("v4.0.3 — state file recovery surface", () => {
     const state = stateFixture();
     assert.equal(state.schemaVersion, CANONICAL_STATE_SCHEMA_VERSION);
     const md = renderCanonicalStateMarkdown(state);
-    assert.match(md, /## Invocation[\s\S]*agent requested/);
+    assert.match(md, /## Invocation[\s\S]*agent chose fresh/);
     assert.match(md, /## Evidence[\s\S]*R2: status insufficient/);
     assert.match(md, /## Evidence[\s\S]*observed changes 2/);
     assert.match(md, /\*\*Loop Memory \(summary\)\*\*: 0 entries/);

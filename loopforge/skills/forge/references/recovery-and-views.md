@@ -21,9 +21,10 @@ leaves the directive pending and the session stalled; `resume` retries the same
 directive. A restore is not round progress and never satisfies a redo-time
 verification check.
 
-A recovery request may carry an upsert-only `memory_patch`. It commits
-atomically with the directive and is visible only on the new child branch; a
-`remove` operation is rejected. The directive records the Agent's reason, the
+A recovery request must carry an upsert-only `memory_patch` (`{}` means no new
+recovery cognition). It commits atomically with the directive and is visible
+only on the new child branch; a `remove` operation is rejected. The directive
+records the Agent's reason, the
 target, machine-observed skipped files, abandoned rounds, the carried memory
 entries, and the transaction binding. It does not copy approaches, assumptions,
 or reported discoveries: those were declarations, and the abandoned branch is
@@ -64,11 +65,12 @@ Every prompt's header declares `contextMode`, `contextReason`, and a strategy
 label. The context boundary decides density; density never decides the boundary.
 Read the live values; do not infer them from prompt size or an older transcript.
 
-- `fresh_invocation` (L2) starts a new model conversation. The first round, a
-  committed recovery redo, a repeated same-check rejection escalation, and a
-  host-declared lost invocation are fresh; the Agent can request it with
-  `context_request: "fresh_invocation"` on a continuing round. The prompt
-  inlines governance text once and carries 2–3 principles.
+- Every continuing round states `next_context`; a stopping round omits it.
+- `fresh_invocation` (L2) starts a new model conversation. The Agent chooses it
+  with `next_context: "fresh_invocation"`; the first round, a committed recovery
+  redo, a repeated same-check rejection escalation, and a host-declared lost
+  invocation are fresh regardless. The prompt inlines governance text once and
+  carries 2–3 principles.
 - `same_invocation` (L1) continues the current conversation for the next
   round. Governance renders as the complete set of active ids plus a pointer to
   the state file; hard constraints stay inline.

@@ -72,11 +72,12 @@ tool processes warm and the installed skill files available. LoopForge does not
 manage provider prompt/KV caches or implicit Agent habits; continuity that must
 survive belongs in the prompt's committed projection, and host-side state
 outside it is explicit host configuration, not a LoopForge fact.
-The next round continues the current conversation (`same_invocation`); submit
-`context_request: "fresh_invocation"` on a continuing round to start the next
-one clean (`fresh_invocation` / `agent_requested`). The first round, a committed
-recovery redo, a repeated same-check rejection escalation and invocation
-recovery are fresh as well, and may describe the SAME logical round.
+Every continuing round states `next_context`: `"same_invocation"` continues the
+current conversation, `"fresh_invocation"` starts the next one clean
+(`fresh_invocation` / `agent_requested`); a stopping round omits it. The first
+round, a committed recovery redo, a repeated same-check rejection escalation
+and invocation recovery are fresh regardless, and may describe the SAME logical
+round.
 `same_round_retry` (in-context repair) continues the original invocation with
 the failure lessons injected. If that invocation is gone, call
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
@@ -150,9 +151,10 @@ invocation (L1/L0) already holds those, so it ends with one submit line. Field m
 usable commands stay in the stable `initialize`/`tools/list` surface, tagged by
 `guidanceId`; they are not repeated every round.
 
-The `loopforge_next` tool schema is the authoritative field interface. The
-prompt carries only `outcome` and `should_continue` as required fields plus the
-optional field names; an optional event field is included only when its event
+The `loopforge_next` tool schema is the authoritative field interface. Every
+evaluation requires `outcome`, `should_continue` and `memory_patch` (`{}` is a
+no-op); a continuing round also requires `next_context`. The prompt names the
+optional fields; an optional event field is included only when its event
 actually happened. Read surfaces keep Agent claims (`agentOutcome`,
 `agentSuccessClaim`) separate from machine facts (`evidencePosture`,
 `machineBackedSuccess`, `acceptance`); they are never merged.
@@ -215,8 +217,9 @@ restore leaves the directive pending and the session resumable. LoopForge does
 not choose the target, restore the workspace on its own, or interpret the
 Agent's reason: only an explicit Agent recovery request executes a restore.
 Redo uses a child branch and is excluded from the active branch history. A
-recovery request may carry an upsert-only `memory_patch`, committed atomically
-with the directive and visible only on the new child branch. The directive
+recovery request must carry an upsert-only `memory_patch` (`{}` means no new
+recovery cognition), committed atomically with the directive and visible only
+on the new child branch. The directive
 records the Agent's reason, the target, machine-observed skipped files,
 abandoned rounds, the carried memory entries and the transaction binding; it
 copies no Agent assumptions or reported discoveries from the abandoned branch.

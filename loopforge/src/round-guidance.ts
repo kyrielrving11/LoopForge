@@ -26,8 +26,9 @@ export const ROUND_BOUNDARY_SIZING =
   "Keep coupled work together; split when unsafe to verify.";
 
 export const ROUND_BOUNDARY_SUBMISSION =
-  "Agent chooses continuation via should_continue; a stopping round ends the " +
-  "loop, a rejection retries the round (+1), maxRounds stops.";
+  "Agent chooses continuation via should_continue and the next invocation via " +
+  "next_context; a stopping round ends the loop, a rejection retries the round " +
+  "(+1), maxRounds stops.";
 
 export const ROUND_BOUNDARY_NON_BOUNDARIES =
   "Time, invocation/session/stage changes, redelivery, checkpoints, restores, " +
@@ -91,11 +92,11 @@ export const CONTEXT_MODE_DESCRIPTION =
   "host runtime: the previous transcript, tool outputs and uncommitted " +
   "reasoning are not carried; the invocation keeps the same loopId, logical " +
   "session and workspace. It covers first_round, agent_requested (the " +
-  "previous committed round carried context_request), recovery_redo, " +
-  "rejection_escalation and invocation_recovery. same_invocation " +
-  "(agent_continuation) continues the current conversation for the next " +
-  "round (the default); the Agent opts into fresh_invocation with " +
-  "context_request. same_round_retry " +
+  "previous committed round carried next_context: \"fresh_invocation\"), " +
+  "recovery_redo, rejection_escalation and invocation_recovery. " +
+  "same_invocation (agent_continuation) continues the current conversation " +
+  "for the next round; the Agent's committed next_context: " +
+  "\"same_invocation\" selects it. same_round_retry " +
   "(enforcement_retry) continues the original invocation below the repeated " +
   "same-check rejection threshold. The boundary decides prompt density (L2 / " +
   "L1 / L0); density never decides the boundary. LoopForge does not read " +
@@ -112,10 +113,11 @@ export const CONTEXT_CONTINUITY_RULES =
   "boundary. Clean context is not a workspace reset: the current modified " +
   "workspace continues. " +
   HOST_INVOCATION_CONTRACT + " " +
-  "A normal next round continues the current conversation (same_invocation); " +
-  "the Agent may instead submit context_request: \"fresh_invocation\" to have " +
-  "the next round start clean. Loop Memory and current governance carry over " +
-  "either way; the transcript does not. Below the repeated same-check " +
+  "Every continuing round states next_context: \"same_invocation\" continues " +
+  "the current conversation; \"fresh_invocation\" starts the next round " +
+  "clean. A stopping round omits next_context. Loop Memory and current " +
+  "governance carry over either way; the transcript does not. Below the " +
+  "repeated same-check " +
   "rejection threshold, continue the original invocation and inject the " +
   "rejection notice and findings. If that invocation (or the conversation a " +
   "same_invocation prompt continues) is gone, " +
@@ -180,7 +182,7 @@ export function formatContextBoundaryLabel(
       "original invocation if alive; lessons injected)";
   }
   if (reason === "agent_requested") {
-    return "clean context — agent requested (fresh_invocation; " +
+    return "clean context — agent chose fresh (fresh_invocation; " +
       "agent_requested; Loop Memory and governance carried)";
   }
   if (reason === "rejection_escalation") {

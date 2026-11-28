@@ -23,7 +23,7 @@ import { buildExplain } from "../explain.js";
 import { deriveCommittedSubmissionView } from "../submission-receipt.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { freezeBoundCommandHashes, validateCriterionBindings, } from "../acceptance.js";
-import { deriveLoopMemory, validateLoopMemoryPatch, } from "../loop-memory.js";
+import { deriveLoopMemory, loopMemoryStructureIssues, normalizeLoopMemoryPatch, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { isRecord, unique } from "../token-utils.js";
 import { ReplayBackend } from "../replay.js";
 import { FileLoopStore } from "../loop-store.js";
@@ -1949,6 +1949,44 @@ export class SessionManager {
             recovery.reason.length > 500) {
             return invalid("reason must be a non-empty string of at most 500 characters");
         }
+        // v4.1.2: the recovery patch is part of the required contract. It is
+        // structurally validated before the queue/lease; the base-dependent
+        // checks (remove policy, produced entry/char ceilings) run once the
+        // committed target is known. `{}` is a legal no-op.
+        if (!("memory_patch" in recovery) || recovery.memory_patch === undefined) {
+            return {
+                sessionId: session.sessionId,
+                round: session.currentRound,
+                submissionHandle: check.handle,
+                prompt: null,
+                submissionError: {
+                    code: "recovery_invalid",
+                    details: {
+                        reason_code: "memory_patch_required",
+                        detail: "memory_patch is required; {} means no new recovery cognition.",
+                    },
+                },
+            };
+        }
+        const requestedPatch = normalizeLoopMemoryPatch(recovery.memory_patch);
+        if (!requestedPatch) {
+            const issues = loopMemoryStructureIssues(recovery.memory_patch);
+            return {
+                sessionId: session.sessionId,
+                round: session.currentRound,
+                submissionHandle: check.handle,
+                prompt: null,
+                submissionError: {
+                    code: "recovery_invalid",
+                    details: {
+                        reason_code: "memory_patch_invalid",
+                        memory_errors: issues,
+                        detail: "memory_patch is malformed or over its structural limits: " +
+                            issues.map((issue) => `${issue.path} ${issue.detail}`).join("; "),
+                    },
+                },
+            };
+        }
         const targetCheckpointId = recovery.target_checkpoint_id;
         const reason = recovery.reason;
         const validatedRecovery = {
@@ -1999,13 +2037,17 @@ export class SessionManager {
                 }
                 targetRef = resolved;
             }
-            // v4.1.1 (D3/D10): a recovery patch is validated against the entry set
-            // visible at the fork point, AFTER the target is known and BEFORE any
-            // governance write or lease renewal. A patch on an already-verified
-            // pending redo is refused rather than re-delivering the held prompt.
-            let recoveryMemoryPatch;
-            if (recovery.memory_patch !== undefined) {
-                if (context.history.pendingDirective) {
+            // v4.1.2: a zero-operation patch on an existing pending redo is the
+            // idempotent "no new recovery cognition" signal: continue the pending
+            // restore/redelivery. A non-empty patch cannot be added to that
+            // directive. Without a pending directive the patch is validated against
+            // the entry set visible at the fork point, AFTER the target is known
+            // and BEFORE any governance write or lease renewal.
+            let recoveryMemoryPatch = requestedPatch;
+            const patchOperations = (requestedPatch.upsert?.length ?? 0) +
+                (requestedPatch.remove?.length ?? 0);
+            if (context.history.pendingDirective) {
+                if (patchOperations > 0) {
                     return {
                         sessionId: current.sessionId,
                         round: current.currentRound,
@@ -2021,7 +2063,9 @@ export class SessionManager {
                         },
                     };
                 }
-                const validation = validateLoopMemoryPatch(recovery.memory_patch, deriveLoopMemory(context.history, targetRef.ref.redoRound), { allowRemove: false });
+            }
+            else {
+                const validation = validateLoopMemoryPatch(requestedPatch, deriveLoopMemory(context.history, targetRef.ref.redoRound), { allowRemove: false });
                 if (validation.issues.length > 0 || !validation.patch) {
                     return {
                         sessionId: current.sessionId,
@@ -2056,9 +2100,7 @@ export class SessionManager {
                 operation.guardSession(current);
                 return await this.lifecycle.recover(current.sessionId, {
                     ...validatedRecovery,
-                    ...(recoveryMemoryPatch
-                        ? { memory_patch: recoveryMemoryPatch }
-                        : {}),
+                    memory_patch: recoveryMemoryPatch,
                 }, normalizedInputs, operation, context);
             }
             catch (error) {

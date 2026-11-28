@@ -11,6 +11,7 @@ import { writeStateFile } from "./policy.js";
 import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
 import { REJECTION_ESCALATION_THRESHOLD } from "./context-boundary.js";
+import { loadCommittedHistory } from "./history.js";
 import { prepareRejectedAttempt, prepareRoundTransaction, rebindHeldPrompt, RoundTransactionCoordinator, } from "./round-transaction.js";
 import { buildCheckpointRef, CHECKPOINT_MAX_PATHS, } from "./workspace-checkpoint.js";
 export class RoundDriver {
@@ -284,7 +285,10 @@ export class RoundDriver {
             task: input.task,
             maxRounds: input.maxRounds,
             lease: input.lease,
-            ...(input.history ? { history: input.history } : {}),
+            // v4.1.2: the commit path always sees the committed branch so the
+            // transaction can validate the memory patch against its real base.
+            history: input.history ??
+                loadCommittedHistory(this.store, input.loopId),
             selfEval: input.selfEval,
             consecutiveRejections: input.consecutiveRejections,
             lastRejectionCheck: input.lastRejectionCheck,
@@ -317,6 +321,7 @@ export class RoundDriver {
             recovery,
             actualEvidence,
             lease: input.lease,
+            ...(input.history ? { history: input.history } : {}),
         });
         return { outcome, actualEvidence };
     }

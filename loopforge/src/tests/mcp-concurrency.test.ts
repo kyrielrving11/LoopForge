@@ -58,6 +58,7 @@ const STOP_EVALUATION = {
   outcome: "failed",
   output_summary: "no more work",
   should_continue: false,
+  memory_patch: { upsert: [], remove: [] },
 };
 
 afterEach(() => {

@@ -173,6 +173,7 @@ describe("v4.1.0 — stop during a destructive restore", () => {
       const recovering = loop.mgr.recover(loop.handle, {
         target_checkpoint_id: loop.checkpointId,
         reason: "control test",
+        memory_patch: {},
       });
       assert.ok(await waitForCritical(loop.mgr, loop.loopId),
         "the restore reached its destructive region");

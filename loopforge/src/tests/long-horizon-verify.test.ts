@@ -6,7 +6,7 @@
  *   Context boundary decides density:
  *     - R1 L2 first_round
  *     - R2 L1 same_invocation / agent_continuation (the default next round)
- *     - R3 L2 agent_requested (R2's evaluation carried context_request)
+ *     - R3 L2 agent_requested (R2's evaluation carried next_context)
  *     - R4–R7 L1 continuation; the invocation span counts from R3
  *     - R6 L0 same_round_retry after an enforcement rejection
  *   Loop Memory: upsert, carried into the fresh invocation, a rejected
@@ -173,7 +173,14 @@ describe("Long-Horizon Verification", () => {
   after(() => { client.close(); try { rmSync(storeDir, { recursive: true }); } catch { /* ok */ } });
 
   async function next(evaluation: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const r = await client.tool("loopforge_next", { submissionHandle, evaluation });
+    const patched = { ...evaluation };
+    if (!("memory_patch" in patched)) {
+      patched.memory_patch = { upsert: [], remove: [] };
+    }
+    if (patched.should_continue === true && !("next_context" in patched)) {
+      patched.next_context = "same_invocation";
+    }
+    const r = await client.tool("loopforge_next", { submissionHandle, evaluation: patched });
     assert.ok(!r.error, `unexpected error: ${JSON.stringify(r.error ?? null)}`);
     if (r.submissionHandle !== undefined) submissionHandle = r.submissionHandle;
     if (typeof r.prompt === "string") {
@@ -229,12 +236,12 @@ describe("Long-Horizon Verification", () => {
     assert.deepEqual(receipt.effects?.constraints_declared, [ESM_DISCOVERY]);
   });
 
-  it("R3 L2 — context_request starts the next round in a fresh invocation", async () => {
+  it("R3 L2 — next_context fresh_invocation starts the next round clean", async () => {
     const r = await next({
       outcome: "partial", should_continue: true,
       output_summary: "Wrote tests for isPalindrome and capitalize; capitalize fails on empty input.",
       discovered_constraints: [EMPTY_STRING_DISCOVERY],
-      context_request: "fresh_invocation",
+      next_context: "fresh_invocation",
       memory_patch: { upsert: [
         { id: "plan", text: "1) DONE core 2) fix capitalize empty input 3) truncate + toCamelCase 4) pipeline" },
       ] },
@@ -244,7 +251,7 @@ describe("Long-Horizon Verification", () => {
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "agent_requested");
     const p = String(r.prompt ?? "");
-    assert.match(p, /Context: clean context — agent requested/);
+    assert.match(p, /Context: clean context — agent chose fresh/);
     assert.match(p, /Invocation: started round 3; 1 round\(s\) so far/);
     assert.ok(p.includes("Machine Evidence — previous committed round R2"));
     assert.ok(p.includes("- [plan] 1) DONE core"), "Loop Memory carries into the new conversation");
@@ -420,7 +427,7 @@ describe("Long-Horizon Verification", () => {
       "  Mechanisms exercised:",
       "    L2 first_round              ✓ R1  fresh invocation, empty Loop Memory",
       "    L1 agent_continuation       ✓ R2,R4-R7  the default next round",
-      "    L2 agent_requested          ✓ R3  context_request from R2's evaluation",
+      "    L2 agent_requested          ✓ R3  next_context from R2's evaluation",
       "    invocation span             ✓ R4/R7  counted from the R3 start",
       "    L0 same_round_retry         ✓ R6  rejected false success claim",
       "    Loop Memory                 ✓ upsert, carry across the boundary, remove",

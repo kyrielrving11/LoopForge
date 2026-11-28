@@ -27,8 +27,8 @@ import type { OperatorAcceptance } from "../protocol.js";
 import type { CommittedHistory } from "../history.js";
 import { historyWindow, loadCommittedHistory } from "../history.js";
 import {
+  evaluationContractIssues,
   normalizeSelfEvaluation,
-  validateCoreSelfEvaluation,
 } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
 import {
@@ -165,7 +165,8 @@ function rejectedDiagnostic(
 
 const EVALUATION_REQUIRED =
   "A structured evaluation object is required. Resubmit the same submissionHandle " +
-  "with outcome and should_continue.";
+  "with outcome, should_continue, and memory_patch (plus next_context while " +
+  "continuing).";
 /** THE submission boundary. Every check runs before anything durable happens.
  *
  *  `memory_patch` is validated against the current branch and rejected whole
@@ -199,19 +200,38 @@ export function validateSubmission(
       },
     };
   }
-  const core = validateCoreSelfEvaluation(submission);
-  if (core.missing.length > 0 || core.invalid.length > 0) {
+  const contractIssues = evaluationContractIssues(submission);
+  const isMemoryIssue = (issue: { path: string }): boolean =>
+    issue.path === "memory_patch" || issue.path.startsWith("memory_patch.");
+  const otherIssues = contractIssues.filter((issue) => !isMemoryIssue(issue));
+  const memoryContractIssues = contractIssues.filter(isMemoryIssue);
+  if (otherIssues.length > 0 || memoryContractIssues.length > 0) {
+    const missing = contractIssues
+      .filter((issue) => issue.code === "required")
+      .map((issue) => issue.path);
+    const invalid = contractIssues
+      .filter((issue) => issue.code !== "required")
+      .map((issue) => ({ field: issue.path, expected: issue.detail }));
     return {
       ok: false,
-      stopDetail: EVALUATION_REQUIRED,
+      stopDetail: memoryContractIssues.length > 0 && otherIssues.length === 0
+        ? "memory_patch is malformed or over its limits. Fix the entries and " +
+          "resubmit the same submissionHandle."
+        : EVALUATION_REQUIRED,
       submissionError: {
         code: "evaluation_invalid",
         details: {
-          ...core,
+          missing,
+          invalid,
+          // A memory contract defect keeps its dedicated `memory_errors`
+          // shape. The patch is never truncated or partially applied.
+          ...(memoryContractIssues.length > 0
+            ? { memory_errors: memoryContractIssues }
+            : {}),
           diagnostics: [
-            ...core.missing.map((field) =>
+            ...missing.map((field) =>
               rejectedDiagnostic(field, "required", "core field is required")),
-            ...core.invalid.map((item) =>
+            ...invalid.map((item) =>
               rejectedDiagnostic(item.field, "invalid_value",
                 `expected ${item.expected}`)),
           ],
@@ -225,20 +245,17 @@ export function validateSubmission(
   const facts = session && referenceHistory
     ? referenceFactsFor(referenceHistory, session)
     : null;
-  // v4.1.1: Loop Memory is validated against the same committed branch the
-  // prompt was compiled from. A malformed patch is a structural defect: the
-  // round is refused with zero side effects (no memory change, no Vault
-  // write, no round advance). Recovery requests validate their upsert-only
-  // patch the same way in the recovery action.
-  const memoryIssues = submission.memory_patch === undefined
-    ? []
-    : validateLoopMemoryPatch(
-        submission.memory_patch,
-        session && referenceHistory
-          ? deriveLoopMemory(referenceHistory, session.currentRound)
-          : emptyLoopMemoryView(),
-        { allowRemove: true },
-      ).issues;
+  // v4.1.2: the patch is validated against the same committed branch the
+  // prompt was compiled from. The no-baseline contract already passed above;
+  // this arm adds the base-dependent rules (remove existence, produced
+  // entry/char ceilings). A defect refuses the round with zero side effects.
+  const memoryIssues = validateLoopMemoryPatch(
+    submission.memory_patch,
+    session && referenceHistory
+      ? deriveLoopMemory(referenceHistory, session.currentRound)
+      : emptyLoopMemoryView(),
+    { allowRemove: true },
+  ).issues;
   if (memoryIssues.length > 0) {
     return {
       ok: false,

@@ -110,11 +110,11 @@ describe("cognitive-state compiler", () => {
     }), {
       results: [committedFeedbackRound(1, {
         loopId: "levels",
-        contextRequest: "fresh_invocation",
+        nextContext: "fresh_invocation",
       })],
     });
     assert.equal(requested.prompt_artifact?.level, "l2",
-      "a committed context_request opens the next round clean");
+      "a committed next_context opens the next round clean");
 
     const retry = compileLoop(makeLoopCompileRequest({
       loop_id: "levels", round: 2, attempt: 2, task: "Do work",
@@ -785,7 +785,8 @@ describe("L7 — state file disabled cross-knob guard", () => {
       loop_id: loopId,
       task: "Continue the migration",
       output_summary: "Round 1 done",
-      outcome: "success",
+      // v4.1.2: a continuing round cannot claim success.
+      outcome: "partial",
       loop_lineage: {
         loop_id: loopId,
         round: 1,
@@ -852,7 +853,7 @@ describe("v3.9.2 — compact criteria guidance", () => {
         loopId: "criteria-prompt",
         task: "Build a parser",
         criteria: ["Parser complete", "Tests pass"],
-        contextRequest: "fresh_invocation",
+        nextContext: "fresh_invocation",
       })],
     });
     const criterionId = deriveCriterionId("Parser complete");
@@ -960,7 +961,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
     const freshContext = {
       results: [committed(loopId, 2, {
         memory_patch: memory,
-        context_request: "fresh_invocation",
+        next_context: "fresh_invocation",
       })],
     };
     for (const [level, context] of [
@@ -1127,8 +1128,8 @@ describe("3.9.3 — committed-fact prompt level", () => {
     const loopId = "deep-restore";
     const context = {
       results: [
-        committed(loopId, 1, {}, true),
-        committed(loopId, 2, {}, true),
+        committed(loopId, 1),
+        committed(loopId, 2),
         // Abandoned branch above the redo round: must not leak its objective.
         withTransaction({
           loop_id: loopId,
@@ -1138,7 +1139,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
             constraints_active: [],
             committed_action: "continue",
           },
-          outcome: "success",
+          outcome: "partial",
           loop_objective: makeLoopObjective({
             loop_id: loopId,
             objective: "ABANDONED branch",

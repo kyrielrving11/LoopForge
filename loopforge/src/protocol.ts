@@ -21,22 +21,50 @@ export enum AgentStatus {
 
 // ── Agent Self-Evaluation (autonomous loop feedback) ────────────────────────
 
+/** v4.1.2: the Agent's committed decision about the NEXT round's context.
+ *
+ *  It is a semantics decision, never a LoopForge derivation: the Agent decides
+ *  whether another round is worth continuing in this model conversation or
+ *  should start in a new one. The compiler reads the committed value and maps
+ *  it to `same_invocation / agent_continuation` or
+ *  `fresh_invocation / agent_requested`. It never overrides a hard boundary
+ *  (retry, rejection escalation, recovery redo, first round, invocation
+ *  recovery).
+ *
+ *  The value is a strict subset of `PromptContextMode`; the two vocabularies
+ *  must not drift (pinned by a test). */
+export type NextContext = "same_invocation" | "fresh_invocation";
+
+/** The ONE runtime whitelist for `SelfEvaluation.next_context`. */
+export const NEXT_CONTEXTS = [
+  "same_invocation",
+  "fresh_invocation",
+] as const satisfies readonly NextContext[];
+
+export function isNextContext(value: unknown): value is NextContext {
+  return value === "same_invocation" || value === "fresh_invocation";
+}
+
 /** Structured self-evaluation submitted at the round boundary.
  *  The agent outputs this after completing each round.
  *
- *  v4.1.1: the required set is exactly two fields — `outcome` and
- *  `should_continue`. `output_summary` is a genuinely optional report, not a
- *  checklist item. `execution_report.claims` is the ONE claims channel
- *  (`cr-` only); `memory_patch` is the ONE cognitive channel;
- *  `context_request` is the Agent's opt-in to a fresh next invocation. The
- *  Round Contract channel and the old cognitive forms (`wrong_assumptions`,
- *  `open_questions`, `subtask_boundary`, `retroactiveClaims`, sub-goals) are
- *  deleted — Loop Memory carries plans, lessons and reminders.
+ *  v4.1.2: every evaluation carries `memory_patch` (the ONE cognitive
+ *  channel) and — only while continuing — `next_context`, the Agent's
+ *  explicit choice for the next round's model conversation. `{}` is a legal
+ *  no-op patch: "I checked and nothing durable changed". `output_summary`
+ *  remains a genuinely optional report. `execution_report.claims` is the ONE
+ *  claims channel (`cr-` only). The Round Contract channel and the old
+ *  cognitive forms (`wrong_assumptions`, `open_questions`, `subtask_boundary`,
+ *  `retroactiveClaims`, sub-goals) are deleted — Loop Memory carries plans,
+ *  lessons and reminders.
  *
  *  Optional fields are normalized leniently and never dropped silently: the
  *  normalizer returns stable diagnostics for every correction, and a committed
  *  transaction persists them with the submitted-field manifest. Unknown
  *  fields (including every deleted field) are dropped with `unknown_field`.
+ *  The required contract fields are different: a missing/invalid
+ *  `memory_patch` or `next_context` is a hard `evaluation_invalid`, never a
+ *  default.
  *
  *  `objective_refinement` evolves the OVERALL starting objective (the working
  *  version of `OperatorAcceptance.task`), not the current round's task. It is
@@ -81,8 +109,8 @@ export interface SelfEvaluation {
   output_summary?: string;
   /** The Agent's logical round-boundary decision: false stops the loop after
    *  this accepted round; true asks the runner to prepare a successor round.
-   *  `context_request` may ask for that successor to start clean.
-   *  `maxRounds` remains the runner's hard stop. */
+   *  A continuing round must also carry `next_context`; a stopping round must
+   *  omit it. `maxRounds` remains the runner's hard stop. */
   should_continue: boolean;
   /** P0: New constraints discovered during this round that were not
    *  known before. Merged into the active constraint set by the compiler.
@@ -126,29 +154,34 @@ export interface SelfEvaluation {
    *  the round is rejected. Safe pre-work (investigation, dry-runs,
    *  rollback evidence) never needs a gate. */
   gate_ids?: string[];
-  /** v4.1.1: the Agent's request that the NEXT round start in a new model
-   *  conversation. Omitted means "continue this invocation". Only
-   *  `"fresh_invocation"` is legal, and only with `should_continue=true`; a
-   *  stopping round that carries it is `evaluation_invalid`. The request is
+  /** v4.1.2: the Agent's decision about the NEXT round's context.
+   *
+   *  REQUIRED when `should_continue=true`; MUST be omitted when
+   *  `should_continue=false` (`null` is an invalid value, not an omission).
+   *  `"same_invocation"` continues the current model conversation;
+   *  `"fresh_invocation"` starts the next round in a new one. The choice is
    *  committed fact (survives resume/replay); the next compile derives
-   *  `fresh_invocation / agent_requested` from it. The last configured round
-   *  accepts it with no consumer. LoopForge never reads token counts,
-   *  compression events, provider summaries or cache state to make this
-   *  boundary. */
-  context_request?: "fresh_invocation";
-  /** v4.1.1: the ONE cognitive channel. Keep only what future rounds need and
-   *  cannot re-read from the workspace, committed facts or tool results:
-   *  plans, decision context, failure lessons, reminders. It is agent-authored
-   *  and Agent-scoped to this loop's current branch — a declaration, never an
-   *  instruction; it cannot override Operator Acceptance, hard constraints or
-   *  the current user instruction. LoopForge never reads or writes host memory
-   *  (CLAUDE.md/AGENTS.md or provider-native memory), and holds are NEVER
-   *  mirrored into it. Applied atomically only when the round commits; a
-   *  rejected attempt changes nothing. Bounded by code constants: ids match
-   *  `^[a-z0-9][a-z0-9._-]{0,63}$`, one entry ≤ 1,000 chars, ≤ 32 entries,
-   *  ≤ 12,000 total chars, ≤ 16 operations per patch. Over-limit patches are
-   *  rejected, never truncated. */
-  memory_patch?: LoopMemoryPatch;
+   *  `same_invocation / agent_continuation` or
+   *  `fresh_invocation / agent_requested` from it. It never overrides a hard
+   *  boundary (retry, escalation, recovery, first round, invocation recovery).
+   *  The last configured round accepts the value with no successor. LoopForge
+   *  never reads token counts, compression events, provider summaries or cache
+   *  state to make this boundary. */
+  next_context?: NextContext;
+  /** v4.1.2: the ONE cognitive channel. REQUIRED on every evaluation; `{}` is
+   *  a legal no-op meaning "checked, nothing durable changed". Keep only what
+   *  future rounds need and cannot re-read from the workspace, committed facts
+   *  or tool results: plans, decision context, failure lessons, reminders. It
+   *  is agent-authored and Agent-scoped to this loop's current branch — a
+   *  declaration, never an instruction; it cannot override Operator Acceptance,
+   *  hard constraints or the current user instruction. LoopForge never reads
+   *  or writes host memory (CLAUDE.md/AGENTS.md or provider-native memory),
+   *  and holds are NEVER mirrored into it. Applied atomically only when the
+   *  round commits; a rejected attempt changes nothing. Bounded by code
+   *  constants: ids match `^[a-z0-9][a-z0-9._-]{0,63}$`, one entry ≤ 1,000
+   *  chars, ≤ 32 entries, ≤ 12,000 total chars, ≤ 16 operations per patch.
+   *  Over-limit patches are rejected, never truncated. */
+  memory_patch: LoopMemoryPatch;
 }
 
 /** v3.9.7: the kind of recovery material a checkpoint represents. `before` is
@@ -285,11 +318,12 @@ export interface WorkspaceCheckpointManifest {
 export interface RecoveryRequest {
   target_checkpoint_id: string;
   reason: string;
-  /** v4.1.1 (D3/D10): an upsert-only Loop Memory patch committed atomically
-   *  with the directive and visible only on the child branch. `remove` is
-   *  rejected as `recovery_invalid`: the Agent sees the entries already
-   *  rendered in the redo prompt and can remove them in the redo round. */
-  memory_patch?: LoopMemoryPatch;
+  /** v4.1.2: REQUIRED upsert-only Loop Memory patch, committed atomically with
+   *  the directive and visible only on the child branch. `{}` is a legal
+   *  no-op ("no new recovery cognition"). `remove` is rejected as
+   *  `recovery_invalid`: the Agent sees the entries already rendered in the
+   *  redo prompt and can remove them in the redo round. */
+  memory_patch: LoopMemoryPatch;
 }
 
 /** v4.1.1: an Operator-declared machine check for one success criterion.
@@ -368,10 +402,10 @@ export interface RecoveryDirective {
   skipped_files: string[];
   /** Every committed round abandoned by the directive. */
   abandoned_rounds: number[];
-  /** v4.1.1: the Agent's upsert-only Loop Memory patch, applied atomically
-   *  with the directive and visible only on the child branch (position
-   *  `(redo_round, 0)`). */
-  memory_patch?: LoopMemoryPatch;
+  /** v4.1.2: the Agent's REQUIRED upsert-only Loop Memory patch, applied
+   *  atomically with the directive and visible only on the child branch
+   *  (position `(redo_round, 0)`). `{}` is a legal no-op. */
+  memory_patch: LoopMemoryPatch;
   /** The directive transaction; also the child branch identity. */
   transaction_id: string;
 }
@@ -646,8 +680,7 @@ export function makeSelfEvaluation(
     objective_refinement: undefined,
     blocker: undefined,
     no_change_reason: undefined,
-    memory_patch: undefined,
-    context_request: undefined,
+    memory_patch: { upsert: [], remove: [] },
     ...overrides,
   };
 }
@@ -948,8 +981,8 @@ export interface PromptCoverage {
  *  committed/derived facts it carries; the previous transcript, tool logs and
  *  uncommitted reasoning are NOT part of it. It is not a new loop and not a
  *  workspace reset. Reasons: `first_round`, `agent_requested` (the previous
- *  committed evaluation carried `context_request`), `recovery_redo`,
- *  `rejection_escalation` and `invocation_recovery`.
+ *  committed evaluation carried `next_context: "fresh_invocation"`),
+ *  `recovery_redo`, `rejection_escalation` and `invocation_recovery`.
  *
  *  What `fresh_invocation` clears is MODEL CONVERSATION STATE. It does NOT
  *  require the host to restart its process, MCP connection, tool services,
@@ -961,8 +994,9 @@ export interface PromptCoverage {
  *  neither clears nor depends on it.
  *
  *  `same_invocation` (`agent_continuation`) means the next round continues the
- *  current model conversation. It is the DEFAULT for a normal next round; the
- *  Agent must opt into a clean invocation with `context_request`.
+ *  current model conversation. It is what the Agent's committed
+ *  `next_context: "same_invocation"` selects for a normal next round; a clean
+ *  invocation is `next_context: "fresh_invocation"`.
  *
  *  `same_round_retry` (`enforcement_retry`) means IN-CONTEXT REPAIR: a retry
  *  below the repeated rejection escalation threshold. The host injects the

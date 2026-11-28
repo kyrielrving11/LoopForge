@@ -92,3 +92,26 @@ export class OperatorAcceptanceConflictError extends Error {
     this.name = "OperatorAcceptanceConflictError";
   }
 }
+
+/** A raw evaluation violates the submission contract (missing/invalid
+ *  `memory_patch`, missing/illegal `next_context`, ...). The MCP boundary
+ *  turns the same issues into a retryable `evaluation_invalid` envelope;
+ *  direct library callers get this error instead of a silently defaulted
+ *  evaluation. */
+export class EvaluationContractError extends Error {
+  readonly code = "evaluation_contract_invalid" as const;
+  constructor(
+    readonly issues: ReadonlyArray<{
+      path: string;
+      code: string;
+      detail: string;
+    }>,
+  ) {
+    super(
+      "Evaluation contract violation: " +
+      issues.map((issue) => `${issue.path} ${issue.code}: ${issue.detail}`)
+        .join("; "),
+    );
+    this.name = "EvaluationContractError";
+  }
+}

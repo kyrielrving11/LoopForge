@@ -1,12 +1,16 @@
-/** v4.1.1 — Loop Memory: the ONE cognitive source.
+/** v4.1.2 — Loop Memory: the ONE cognitive source.
  *
- *  The Agent maintains its own loop cognition through committed
- *  `memory_patch` operations (in an accepted round's evaluation, or in a
- *  committed rollback directive). This module is a pure function over the
- *  committed branch: it validates patch structure and limits, folds committed
+ *  The Agent maintains its own loop cognition through a REQUIRED committed
+ *  `memory_patch` (in every accepted round's evaluation, or in a committed
+ *  rollback directive). This module is a pure function over the committed
+ *  branch: it validates patch structure and limits, folds committed
  *  operations deterministically, and formats the projection. It performs no
  *  I/O, keeps no store, summarizes nothing, infers no ordering or category,
  *  and never feeds a gate, success, acceptance or machine evidence.
+ *
+ *  `{}` (or any zero-operation shape) is a legal no-op: the Agent checked and
+ *  nothing durable changed. Zero-operation patches normalize to
+ *  `{ upsert: [], remove: [] }`.
  *
  *  D4 limits are code constants (policy is not a channel for cognition):
  *  - id: `^[a-z0-9][a-z0-9._-]{0,63}$`

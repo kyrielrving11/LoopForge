@@ -1,5 +1,10 @@
 # Field-usage evaluation (manual protocol)
 
+> v4.1.1-era protocol. The opportunity table below treats `memory_patch` and
+> `context_request` as optional. Under 4.1.2, `memory_patch` is required every
+> round and `next_context` is required while continuing; update the control
+> round and opportunity table before reusing this protocol.
+
 This is the behavior-validity protocol for prompt density, Loop Memory, and the
 field-decision channel. It is deliberately separate from `npm test`: unit tests
 prove the mechanism, but only real agent runs can show that an agent reports the

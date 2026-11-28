@@ -9,7 +9,7 @@
  * with truncation metadata, so replay/explain are the complete-observation
  * read surfaces the prompt intentionally points at.
  */
-import type { EvidencePosture, PromptContextMode, PromptContextReason, RoundOutcome, StopReason, SubmissionReceipt } from "./protocol.js";
+import type { EvidencePosture, NextContext, PromptContextMode, PromptContextReason, RoundOutcome, StopReason, SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
 export interface ExplainObservation {
     providerId: string;
@@ -58,6 +58,10 @@ export interface ExplainRound {
         reason: PromptContextReason;
         userInstruction: string | null;
     } | null;
+    /** v4.1.2: the Agent's committed choice for the NEXT round's context (null
+     *  on a stopping round). `context` above is THIS round's derived prompt
+     *  boundary; this field is the decision that produced the next one. */
+    nextContext: NextContext | null;
     /** The agent's own report, quoted back for audit. Present whenever the
      *  committed evaluation exists, even without an execution_report. */
     report: {

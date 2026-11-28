@@ -5,7 +5,7 @@
  *  read-time re-derivation. Git file/head facts use the shared union selector.
  */
 import { deriveFieldAccounting } from "./field-accounting.js";
-import { CORE_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
+import { REQUIRED_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
 function zeroPostureCounts() {
     return {
         verified: 0,
@@ -286,7 +286,7 @@ export function derivePolicyMetrics(loopId, history) {
             metric.filesReconciliation[posture.files.reconciliation]++;
         }
         for (const path of round.submittedFields) {
-            if (!CORE_SELF_EVALUATION_FIELDS.has(path)) {
+            if (!REQUIRED_SELF_EVALUATION_FIELDS.has(path)) {
                 increment(metric.attemptedFieldUsage, path);
             }
         }
@@ -301,7 +301,7 @@ export function derivePolicyMetrics(loopId, history) {
         else {
             metric.fieldAccountingRounds++;
             for (const path of accounting.retained) {
-                if (!CORE_SELF_EVALUATION_FIELDS.has(path)) {
+                if (!REQUIRED_SELF_EVALUATION_FIELDS.has(path)) {
                     increment(metric.retainedFieldUsage, path);
                 }
             }

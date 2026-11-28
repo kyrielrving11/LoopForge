@@ -20,6 +20,8 @@ function continuing(refinement?: string): Record<string, unknown> {
     outcome: "failed",
     output_summary: "made progress",
     should_continue: true,
+    next_context: "same_invocation",
+    memory_patch: {},
     ...(refinement !== undefined ? { objective_refinement: refinement } : {}),
   };
 }

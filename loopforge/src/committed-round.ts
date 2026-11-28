@@ -36,12 +36,13 @@ import {
   ROUND_TRANSACTION_SCHEMA_VERSION,
   deriveRoundObservationDelta,
   isProcessResult,
+  isRecoveryDirective,
   parseRoundTransactionSnapshot,
   rootBranchId,
   transactionSchemaVersionOf,
 } from "./round-transaction.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
-import { effectiveOutcome } from "./self-eval.js";
+import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -529,12 +530,16 @@ export interface LegacyRound {
    *  must be REPORTED, not just the transaction one.
    *  v3.9.1 adds "observation": a transaction whose embedded Git/command
    *  observation schema is unsupported. v4.0.4 adds "prompt_context": the
-   *  artifact has the current schema but an illegal context-boundary pair. */
+   *  artifact has the current schema but an illegal context-boundary pair.
+   *  v4.1.2 adds "evaluation" / "recovery": a current-version snapshot whose
+   *  evaluation contract or rollback directive shape is invalid. */
   envelope:
     | "transaction"
     | "prompt_artifact"
     | "prompt_context"
-    | "observation";
+    | "observation"
+    | "evaluation"
+    | "recovery";
 }
 
 export function legacyTransactionRounds(entries: unknown[]): LegacyRound[] {
@@ -615,9 +620,11 @@ export function legacyTransactionRounds(entries: unknown[]): LegacyRound[] {
       ...(Array.isArray(snapshot.beforeEvidence) ? snapshot.beforeEvidence : []),
       ...(Array.isArray(snapshot.afterEvidence) ? snapshot.afterEvidence : []),
     ];
+    let observationBroken = false;
     for (const item of observations) {
       if (!isRecord(item)) {
         out.push({ round, schemaVersion: -1, envelope: "observation" });
+        observationBroken = true;
         break;
       }
       // v3.9.9: the SAME version judgment the transaction parser uses.
@@ -629,8 +636,29 @@ export function legacyTransactionRounds(entries: unknown[]): LegacyRound[] {
           schemaVersion: issue.schemaVersion,
           envelope: "observation",
         });
+        observationBroken = true;
         break;
       }
+    }
+    if (observationBroken) continue;
+    // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
+    // a current-version round cannot silently vanish from history.
+    if (snapshot.kind === "rollback") {
+      if (!isRecoveryDirective(snapshot.recovery)) {
+        out.push({
+          round,
+          schemaVersion: version ?? -1,
+          envelope: "recovery",
+        });
+      }
+    } else if (snapshot.evaluation !== undefined &&
+        (!isRecord(snapshot.evaluation) ||
+         evaluationContractIssues(snapshot.evaluation).length > 0)) {
+      out.push({
+        round,
+        schemaVersion: version ?? -1,
+        envelope: "evaluation",
+      });
     }
   }
   return out.sort((a, b) => a.round - b.round);

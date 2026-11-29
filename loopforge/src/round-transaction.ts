@@ -1205,6 +1205,21 @@ export class RoundTransactionCoordinator {
         `Round snapshot identity mismatch: ${snapshot.roundId} !== ${expectedRoundId}`,
       );
     }
+    // Idempotency is decided from the held transaction identity before any
+    // request payload is inspected. A retry after a client crash may carry a
+    // malformed or incomplete payload; once the same transaction is already
+    // committed, returning that durable result is the only safe outcome.
+    // The transaction id check inside readCommitted still keeps a redo on the
+    // same numeric round from replaying an abandoned branch.
+    const committed = this.readCommitted(snapshot);
+    if (committed) {
+      logEvent("round_transaction_replay", {
+        loopId: snapshot.loopId,
+        round: snapshot.round,
+        roundId: snapshot.roundId,
+      });
+      return finish(committed);
+    }
     // v4.1.2: direct/library callers bypass the MCP boundary. Enforce the
     // same evaluation contract here, then validate the patch against the
     // committed branch it will be folded into. A non-composing patch must
@@ -1225,20 +1240,6 @@ export class RoundTransactionCoordinator {
         "Refusing a round with a non-composing memory_patch: " +
         memoryIssues.map((issue) => `${issue.path} ${issue.code}`).join("; "),
       );
-    }
-
-    // v3.2.1: idempotency replay skips committed recovery decisions — a
-    // recovery rolls the round back for a redo; the redo submission carries
-    // the same roundId and must be evaluated, not replayed as the old
-    // roll-back directive (which would discard the agent's fix forever).
-    const committed = this.readCommitted(snapshot);
-    if (committed) {
-      logEvent("round_transaction_replay", {
-        loopId: snapshot.loopId,
-        round: snapshot.round,
-        roundId: snapshot.roundId,
-      });
-      return finish(committed);
     }
 
     const attempt = snapshot.phase === "rejected"

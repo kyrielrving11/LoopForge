@@ -297,6 +297,37 @@ describe("RoundTransactionCoordinator", () => {
     assert.equal(metrics.replayedTransactions, 1);
     assert.equal(metrics.acceptanceRate, 0.5);
   });
+
+  it("replays a committed transaction before validating a malformed retry payload", () => {
+    const store = new MemoryLoopStore();
+    const coordinator = new RoundTransactionCoordinator(store);
+    const prepared = prepare("tx-malformed-replay", 1, []);
+    const committed = coordinator.process({
+      snapshot: prepared,
+      task: "Malformed replay",
+      maxRounds: 3,
+      selfEval: continuingEvaluation(),
+      consecutiveRejections: 0,
+      actualEvidence: [],
+      lease: { ownerId: "transaction-test", leaseEpoch: 0 },
+    });
+    assert.equal(committed.replayed, false);
+
+    const replayed = coordinator.process({
+      snapshot: prepared,
+      task: "Malformed replay",
+      maxRounds: 3,
+      selfEval: {
+        ...continuingEvaluation(),
+        memory_patch: { remove: ["ghost"] },
+      },
+      consecutiveRejections: 0,
+      actualEvidence: [],
+      lease: { ownerId: "transaction-test", leaseEpoch: 0 },
+    });
+    assert.equal(replayed.replayed, true);
+    assert.equal(replayed.result.action, committed.result.action);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

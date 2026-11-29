@@ -1,5 +1,27 @@
 # Changelog
 
+## 4.1.3 (unreleased)
+
+**The Loop Memory contract visibility and mechanical metrics release.**
+
+- `tools/list` now publishes the legal `memory_patch` tree on both evaluation
+  and recovery: optional `upsert` entries of `{ id, text }`, optional `remove`
+  ids, and a concrete example. The hint is model-facing guidance only; the MCP
+  dispatch schema stubs both payloads, so every inner defect reaches the
+  runtime's retryable `evaluation_invalid` / `recovery_invalid` envelope with
+  the held handle.
+- `execution_report` publishes its `files_changed` / `claims` meanings from the
+  same field guides instead of claiming descriptions the schema did not carry.
+- `loopforge_status` policy metrics add a `loopMemory` block derived from
+  committed current-branch patches: evaluation/recovery patch counts,
+  empty/no-effect/effective partitions, and added/rewritten/no-op/removed entry
+  counts. It is read-only, branch-fenced, and `null` on a live-only snapshot.
+  No new tool or persisted ledger.
+- `LOOP_MEMORY_LIMITS` is the only numeric limit source; guidance text and
+  protocol comments no longer restate the values.
+- Version 4.1.3. No persisted round-transaction shape change and no round
+  schema migration.
+
 ## 4.1.2 (unreleased)
 
 **The Agent-owned context intent release.**

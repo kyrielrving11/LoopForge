@@ -2,18 +2,23 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  GUIDANCE_ID,
   allFieldGuidePaths,
+  computeGuidanceId,
   fieldExample,
   fieldGuide,
   fieldGuideDescription,
+  guidanceIdFacts,
   isFieldApplicable,
   isFieldPrompted,
   promptedFieldPaths,
   renderSelfEvalBlock,
+  renderSubmitLine,
   submittedFieldPaths,
   unknownExecutionReportFields,
   unknownTopLevelFields,
 } from "../submission-guidance.js";
+import { LOOP_MEMORY_LIMITS } from "../loop-memory.js";
 import type {
   SelfEvalPromptContext,
 } from "../submission-guidance.js";
@@ -122,6 +127,105 @@ describe("v3.9.1 — FIELD_GUIDES and tool schema", () => {
       .evaluation as Record<string, unknown>;
     assert.equal(evaluation.additionalProperties, true,
       "the runtime, not the transport, diagnoses unknown optional fields");
+  });
+});
+
+describe("v4.1.3 — model-visible memory and execution-report structure", () => {
+  type SchemaNode = Record<string, unknown>;
+
+  function nextEvaluation(): SchemaNode {
+    const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next");
+    assert.ok(next, "loopforge_next schema exists");
+    return (next.inputSchema.properties as SchemaNode).evaluation as SchemaNode;
+  }
+
+  function memoryNode(read: SchemaNode): SchemaNode {
+    return (read.properties as SchemaNode).memory_patch as SchemaNode;
+  }
+
+  it("publishes the same nested memory shape for evaluation and recovery", () => {
+    const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next")!;
+    const evaluation = nextEvaluation();
+    const recovery = (next.inputSchema.properties as SchemaNode).recovery as SchemaNode;
+    for (const node of [memoryNode(evaluation), memoryNode(recovery)]) {
+      assert.equal(node.type, "object");
+      assert.equal(node.additionalProperties, true);
+      assert.equal(node.required, undefined);
+      assert.deepEqual(
+        Object.keys(node.properties as SchemaNode).sort(),
+        ["remove", "upsert"],
+      );
+      const upsert = (node.properties as SchemaNode).upsert as SchemaNode;
+      assert.equal(upsert.type, undefined);
+      assert.equal(upsert.required, undefined);
+      const entry = upsert.items as SchemaNode;
+      assert.equal(entry.required, undefined);
+      assert.deepEqual(
+        Object.keys(entry.properties as SchemaNode).sort(),
+        ["id", "text"],
+      );
+      const remove = (node.properties as SchemaNode).remove as SchemaNode;
+      assert.equal((remove.items as SchemaNode).type, undefined);
+      assert.equal(Array.isArray(node.examples), true);
+    }
+  });
+
+  it("generates the limits text from LOOP_MEMORY_LIMITS, not a second copy", () => {
+    const memory = memoryNode(nextEvaluation());
+    assert.equal(memory.description, fieldGuideDescription("memory_patch"));
+    const description = String(memory.description);
+    assert.ok(description.includes(LOOP_MEMORY_LIMITS.idPattern.source));
+    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.entryMaxChars)));
+    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.maxEntries)));
+    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.totalMaxChars)));
+    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.patchMaxOperations)));
+  });
+
+  it("publishes execution_report child meanings from the field guides", () => {
+    const report = (nextEvaluation().properties as SchemaNode)
+      .execution_report as SchemaNode;
+    assert.equal(report.type, undefined);
+    assert.deepEqual(
+      Object.keys(report.properties as SchemaNode).sort(),
+      ["claims", "files_changed"],
+    );
+    const files = (report.properties as SchemaNode).files_changed as SchemaNode;
+    const claims = (report.properties as SchemaNode).claims as SchemaNode;
+    assert.equal(files.description,
+      fieldGuideDescription("execution_report.files_changed"));
+    assert.equal(claims.description,
+      fieldGuideDescription("execution_report.claims"));
+    assert.deepEqual(
+      Object.keys((claims.items as SchemaNode).properties as SchemaNode).sort(),
+      ["id", "outcome"],
+    );
+    assert.equal(Array.isArray(report.examples), true);
+  });
+
+  it("covers both rendered hints in GUIDANCE_ID", () => {
+    const facts = guidanceIdFacts();
+    assert.equal(computeGuidanceId(facts), GUIDANCE_ID);
+    const memoryChanged = guidanceIdFacts();
+    const memoryHint = (memoryChanged.memoryPatch as SchemaNode)
+      .evaluationHint as SchemaNode;
+    ((memoryHint.properties as SchemaNode).upsert as SchemaNode).description =
+      "changed";
+    assert.notEqual(computeGuidanceId(memoryChanged), GUIDANCE_ID);
+    const reportChanged = guidanceIdFacts();
+    const reportHint = (reportChanged.executionReport as SchemaNode)
+      .hint as SchemaNode;
+    ((reportHint.properties as SchemaNode).claims as SchemaNode).description =
+      "changed";
+    assert.notEqual(computeGuidanceId(reportChanged), GUIDANCE_ID);
+  });
+
+  it("does not render the schema tree into the prompt submission block", () => {
+    const block = renderSelfEvalBlock({ round: 1, commands: [] });
+    const line = renderSubmitLine({ round: 1, commands: [] });
+    for (const text of [block, line]) {
+      assert.doesNotMatch(text, /"upsert"/);
+      assert.doesNotMatch(text, /"remove"/);
+    }
   });
 });
 

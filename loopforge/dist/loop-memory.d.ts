@@ -12,13 +12,9 @@
  *  nothing durable changed. Zero-operation patches normalize to
  *  `{ upsert: [], remove: [] }`.
  *
- *  D4 limits are code constants (policy is not a channel for cognition):
- *  - id: `^[a-z0-9][a-z0-9._-]{0,63}$`
- *  - one entry text: ≤ 1,000 chars (trimmed)
- *  - entries: ≤ 32
- *  - total entry text: ≤ 12,000 chars
- *  - one patch: ≤ 16 operations (upsert entries + removals)
- *  Over-limit patches are REJECTED, never truncated.
+ *  The ONE numeric limit source is `LOOP_MEMORY_LIMITS` below. Guidance text,
+ *  schema hints and validation all read it; no comment or copy restates the
+ *  values. Over-limit patches are REJECTED, never truncated.
  */
 import type { CommittedRoundView } from "./committed-round.js";
 import type { LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, RecoveryDirective } from "./protocol.js";
@@ -67,15 +63,34 @@ export declare function normalizeLoopMemoryPatch(raw: unknown): LoopMemoryPatch 
  *  (rounds) or `recovery_invalid` (recovery requests). Patches are never
  *  truncated. */
 export declare function validateLoopMemoryPatch(raw: unknown, base: LoopMemoryView, options: LoopMemoryValidationOptions): LoopMemoryValidation;
+/** The exact ids a valid patch changes, in patch order. Counts are derived
+ *  from these buckets, never from a second text comparison. */
+export interface LoopMemoryPatchClassification {
+    /** Added or rewritten ids, in patch order. */
+    upsertedIds: string[];
+    addedIds: string[];
+    rewrittenIds: string[];
+    /** Same id and same normalized text: a legal zero-effect upsert. */
+    noOpUpsertIds: string[];
+    removedIds: string[];
+}
+/** Classify a patch against the base it applies to. The caller owns the
+ *  provenance label (evaluation vs recovery); the facts are source-independent.
+ *  A recovery caller passes `allowRemove: false`. */
+export declare function classifyLoopMemoryPatch(before: LoopMemoryView, patch: LoopMemoryPatch, options: LoopMemoryValidationOptions): LoopMemoryPatchClassification;
+/** Committed rollback directives whose memory patch is still on the current
+ *  branch, in chain order. A fenced directive is excluded: its patch belongs
+ *  to an abandoned branch, even though the directive remains in the chain. */
+export declare function survivingMemoryDirectives(history: {
+    directives: ReadonlyArray<CommittedRoundView>;
+}): CommittedRoundView[];
 /** Fold every committed memory operation at a position BEFORE `(round, 1)`.
  *
  *  - an evaluation's patch lives at `(evaluation.round, 1)`;
  *  - a directive's patch lives at `(target.redo_round, 0)`, so a redo's own
  *    compile and submission both see it;
  *  - equal `(redo_round, 0)` positions fold in directive-chain order;
- *  - a directive patch survives only when every later directive on the chain
- *    redoes at or after its redo round — the same fence `resolveBranchViews`
- *    applies to rounds.
+ *  - a directive patch survives only through `directivePatchSurvives`.
  *
  *  The baseline for a redo is this same function with `round = redo_round`:
  *  one fold, no second derivation. */
@@ -102,15 +117,21 @@ export interface LoopMemoryEffect {
     chars_after: number;
 }
 /** The receipt's memory effect: what the committed patch actually changed
- *  relative to the entry set it was validated against. */
-export declare function loopMemoryEffect(before: LoopMemoryView, patch: LoopMemoryPatch | undefined): LoopMemoryEffect | null;
-/** The memory effect of a rollback directive's patch, measured against the
- *  entry set that patch was validated with: the fold at the directive's
- *  `redo_round` over the rounds and ONLY the directives that precede it on the
- *  chain. The directive itself (and anything after it) is excluded, or its
+ *  relative to the entry set it was validated against. Evaluation callers use
+ *  the default allowRemove; a recovery caller passes false so a corrupt
+ *  directive never applies a removal. */
+export declare function loopMemoryEffect(before: LoopMemoryView, patch: LoopMemoryPatch | undefined, options?: LoopMemoryValidationOptions): LoopMemoryEffect | null;
+/** The baseline a rollback directive's patch was validated with: the fold at
+ *  its `redo_round` over the rounds and ONLY the directives that precede it on
+ *  the chain. The directive itself (and anything after it) is excluded, or its
  *  own upserts would read as no-ops. Before the directive is committed it is
- *  simply absent from the chain, so the live recover path and every committed
- *  read surface share this one baseline. */
+ *  simply absent from the chain, so the live recover path, receipts and
+ *  metrics share this one baseline. */
+export declare function recoveryLoopMemoryBase(history: {
+    rounds: ReadonlyArray<CommittedRoundView>;
+    directives: ReadonlyArray<CommittedRoundView>;
+}, directive: RecoveryDirective): LoopMemoryView;
+/** The memory effect of a rollback directive's patch. */
 export declare function recoveryMemoryEffect(history: {
     rounds: ReadonlyArray<CommittedRoundView>;
     directives: ReadonlyArray<CommittedRoundView>;

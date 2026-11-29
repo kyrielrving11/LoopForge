@@ -13,6 +13,7 @@ import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
 import {
   committedBacktrackRound,
+  committedFeedbackRound,
   fixtureBeforeCheckpointError,
   fixtureEvidencePosture,
   historyOf,
@@ -382,5 +383,270 @@ describe("v3.9.2 — files reconciliation metrics", () => {
     assert.equal(metrics.filesReconciliation.mismatch, 1);
     assert.equal(metrics.filesReconciliation.unknown, 0);
     assert.equal(metrics.filesReconciliation.not_applicable, 0);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// v4.1.3 — Loop Memory mechanical metrics
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("v4.1.3 — Loop Memory mechanical metrics", () => {
+  function branchOf(entry: VaultEntry): string {
+    const lineage = entry.loop_lineage as Record<string, unknown>;
+    const transaction = lineage.round_transaction as Record<string, unknown>;
+    const snapshot = transaction.snapshot as Record<string, unknown>;
+    return (snapshot.recovery as Record<string, unknown>).transaction_id as string;
+  }
+
+  it("counts evaluation patch facts and partitions zero-operation from zero-effect", () => {
+    const loopId = "lm-eval";
+    const metrics = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, { loopId, memoryPatch: { upsert: [
+        { id: "a", text: "A" }, { id: "b", text: "B" },
+      ] } }),
+      committedFeedbackRound(2, { loopId, memoryPatch: { upsert: [
+        { id: "a", text: "A" },
+        { id: "b", text: "B2" },
+        { id: "c", text: "C" },
+      ] } }),
+      committedFeedbackRound(3, { loopId, memoryPatch: { remove: ["b"] } }),
+      committedFeedbackRound(4, { loopId, memoryPatch: {} }),
+    ]));
+    assert.deepEqual(metrics.loopMemory, {
+      projectionIncomplete: false,
+      projectionError: null,
+      evaluationPatches: 4,
+      recoveryPatches: 0,
+      emptyPatches: 1,
+      noEffectPatches: 0,
+      effectivePatches: 3,
+      addedEntries: 3,
+      rewrittenEntries: 1,
+      noOpUpserts: 1,
+      removedEntries: 1,
+    });
+    assert.equal(metrics.committedRounds, 4);
+    assert.equal(
+      metrics.loopMemory!.emptyPatches +
+        metrics.loopMemory!.noEffectPatches +
+        metrics.loopMemory!.effectivePatches,
+      metrics.loopMemory!.evaluationPatches +
+        metrics.loopMemory!.recoveryPatches,
+    );
+  });
+
+  it("reports an all-no-op declared patch as noEffect, not empty", () => {
+    const loopId = "lm-noeffect";
+    const metrics = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+      committedFeedbackRound(2, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+    ]));
+    assert.equal(metrics.loopMemory?.emptyPatches, 0);
+    assert.equal(metrics.loopMemory?.noEffectPatches, 1);
+    assert.equal(metrics.loopMemory?.effectivePatches, 1);
+    assert.equal(metrics.loopMemory?.noOpUpserts, 1);
+  });
+
+  it("counts a pending directive once and the redo against its directive base", () => {
+    const loopId = "lm-recovery";
+    const directive = committedBacktrackRound(3, loopId, 2, {
+      memoryPatch: { upsert: [{ id: "lesson", text: "L" }] },
+    });
+    const branch = branchOf(directive);
+    const root = [
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+      committedFeedbackRound(2, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "b", text: "B" }] },
+      }),
+      directive,
+    ];
+    const pending = derivePolicyMetrics(loopId, historyOf(root));
+    assert.equal(pending.committedRounds, 2,
+      "a directive is not a committed round");
+    assert.equal(pending.loopMemory?.recoveryPatches, 1);
+    assert.equal(pending.loopMemory?.addedEntries, 3);
+
+    const redone = derivePolicyMetrics(loopId, historyOf([
+      ...root,
+      committedFeedbackRound(3, {
+        loopId,
+        branchId: branch,
+        memoryPatch: { upsert: [{ id: "lesson", text: "L" }] },
+      }),
+    ]));
+    assert.equal(redone.committedRounds, 3);
+    assert.equal(redone.loopMemory?.evaluationPatches, 3);
+    assert.equal(redone.loopMemory?.recoveryPatches, 1);
+    assert.equal(redone.loopMemory?.noEffectPatches, 1,
+      "the redo repeats the directive exact text");
+    assert.equal(redone.loopMemory?.noOpUpserts, 1);
+    assert.equal(redone.loopMemory?.addedEntries, 3);
+    assert.equal(redone.loopMemory?.removedEntries, 0);
+  });
+
+  it("excludes a directive fenced by a later rollback", () => {
+    const loopId = "lm-fence";
+    const first = committedBacktrackRound(3, loopId, 1, {
+      memoryPatch: { upsert: [{ id: "early", text: "E" }] },
+    });
+    const firstChild = branchOf(first);
+    const second = committedBacktrackRound(4, loopId, 2, {
+      branchId: firstChild,
+      memoryPatch: { upsert: [{ id: "fenced", text: "F" }] },
+    });
+    const secondChild = branchOf(second);
+    const third = committedBacktrackRound(5, loopId, 1, {
+      branchId: secondChild,
+      memoryPatch: { upsert: [{ id: "latest", text: "L" }] },
+    });
+    const finalBranch = branchOf(third);
+    const metrics = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "root", text: "R" }] },
+      }),
+      committedFeedbackRound(2, {
+        loopId,
+        branchId: firstChild,
+        memoryPatch: { upsert: [{ id: "b1", text: "X" }] },
+      }),
+      first,
+      committedFeedbackRound(3, {
+        loopId,
+        branchId: secondChild,
+        memoryPatch: { upsert: [{ id: "b2", text: "Y" }] },
+      }),
+      second,
+      committedFeedbackRound(2, {
+        loopId,
+        branchId: finalBranch,
+        memoryPatch: { upsert: [{ id: "redo", text: "Z" }] },
+      }),
+      third,
+    ]));
+    assert.equal(metrics.loopMemory?.recoveryPatches, 2,
+      "only the first and third directives survive the final fence");
+    assert.equal(metrics.loopMemory?.evaluationPatches, 2);
+    assert.equal(metrics.loopMemory?.addedEntries, 4);
+  });
+
+  it("keeps live-only snapshots null and never overlays live counts", () => {
+    const loopId = "lm-live";
+    const derived = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+    ]));
+    assert.equal(policyMetrics.snapshot(loopId).loopMemory, null);
+    policyMetrics.recordRound(loopId, {
+      action: "reject",
+      verificationFlags: [],
+      agentSuccessClaim: false,
+      agentOutcome: "failed",
+      gateContradicted: false,
+      shouldPushSuccessTrajectory: false,
+    } as never);
+    policyMetrics.recordRound(loopId, {
+      action: "terminate",
+      verificationFlags: [],
+      agentSuccessClaim: false,
+      agentOutcome: "failed",
+      gateContradicted: false,
+      shouldPushSuccessTrajectory: false,
+    } as never);
+    const merged = mergePolicyMetrics(derived, policyMetrics.snapshot(loopId));
+    assert.deepEqual(merged.loopMemory, derived.loopMemory);
+  });
+
+  it("marks memory-only gaps in the block without touching the global flag", () => {
+    const loopId = "lm-incomplete";
+    const legacy = committedFeedbackRound(2, { loopId });
+    const legacySnapshot = (
+      (legacy.loop_lineage as Record<string, unknown>)
+        .round_transaction as Record<string, unknown>
+    ).snapshot as Record<string, unknown>;
+    legacySnapshot.schemaVersion = 4;
+    const legacyMetrics = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+      legacy,
+    ]));
+    assert.equal(legacyMetrics.loopMemory?.projectionIncomplete, true);
+    assert.match(String(legacyMetrics.loopMemory?.projectionError), /legacy/);
+    assert.equal(legacyMetrics.projectionIncomplete, false);
+    assert.notEqual(legacyMetrics.acceptanceRate, null);
+
+    const missing = committedFeedbackRound(3, { loopId });
+    const missingSnapshot = (
+      (missing.loop_lineage as Record<string, unknown>)
+        .round_transaction as Record<string, unknown>
+    ).snapshot as Record<string, unknown>;
+    delete missingSnapshot.evaluation;
+    const missingMetrics = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+      missing,
+    ]));
+    assert.equal(missingMetrics.loopMemory?.projectionIncomplete, true);
+    assert.match(String(missingMetrics.loopMemory?.projectionError), /round 3/);
+    assert.equal(missingMetrics.projectionIncomplete, false);
+
+    const corrupt = committedFeedbackRound(1, {
+      loopId,
+      memoryPatch: { remove: ["ghost"] },
+    });
+    const corruptMetrics = derivePolicyMetrics(loopId, historyOf([corrupt]));
+    assert.equal(corruptMetrics.loopMemory?.projectionIncomplete, true);
+    assert.match(
+      String(corruptMetrics.loopMemory?.projectionError),
+      /loop_memory_invalid/,
+    );
+    assert.equal(corruptMetrics.projectionIncomplete, false);
+  });
+
+  it("excludes the required memory_patch from optional field usage", () => {
+    const loopId = "lm-field";
+    const metrics = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+    ]));
+    assert.equal(metrics.attemptedFieldUsage.memory_patch, undefined);
+    assert.equal(metrics.retainedFieldUsage.memory_patch, undefined);
+    assert.equal(metrics.fieldAccountingRounds, 1);
+  });
+
+  it("is deterministic from Vault and returns an isolated block", () => {
+    const loopId = "lm-copy";
+    const entries = [
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+    ];
+    const first = derivePolicyMetrics(loopId, historyOf(entries));
+    const second = derivePolicyMetrics(loopId, historyOf(entries));
+    assert.deepEqual(first.loopMemory, second.loopMemory);
+    first.loopMemory!.addedEntries = 99;
+    assert.notEqual(
+      derivePolicyMetrics(loopId, historyOf(entries)).loopMemory?.addedEntries,
+      99,
+    );
   });
 });

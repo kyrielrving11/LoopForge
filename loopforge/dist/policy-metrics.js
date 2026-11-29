@@ -5,6 +5,7 @@
  *  read-time re-derivation. Git file/head facts use the shared union selector.
  */
 import { deriveFieldAccounting } from "./field-accounting.js";
+import { classifyLoopMemoryPatch, deriveLoopMemory, recoveryLoopMemoryBase, survivingMemoryDirectives, } from "./loop-memory.js";
 import { REQUIRED_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
 function zeroPostureCounts() {
     return {
@@ -25,6 +26,97 @@ function zeroObservationCounts() {
         error: 0,
         aborted: 0,
     };
+}
+function zeroLoopMemoryMetrics() {
+    return {
+        projectionIncomplete: false,
+        projectionError: null,
+        evaluationPatches: 0,
+        recoveryPatches: 0,
+        emptyPatches: 0,
+        noEffectPatches: 0,
+        effectivePatches: 0,
+        addedEntries: 0,
+        rewrittenEntries: 0,
+        noOpUpserts: 0,
+        removedEntries: 0,
+    };
+}
+function markLoopMemoryIncomplete(metrics, reason) {
+    if (metrics.projectionIncomplete)
+        return;
+    metrics.projectionIncomplete = true;
+    metrics.projectionError = reason;
+}
+function addLoopMemoryClassification(metrics, classification, source) {
+    const operations = classification.upsertedIds.length +
+        classification.noOpUpsertIds.length +
+        classification.removedIds.length;
+    const effectiveOperations = classification.upsertedIds.length +
+        classification.removedIds.length;
+    if (source === "evaluation")
+        metrics.evaluationPatches++;
+    else
+        metrics.recoveryPatches++;
+    if (operations === 0)
+        metrics.emptyPatches++;
+    else if (effectiveOperations === 0)
+        metrics.noEffectPatches++;
+    else
+        metrics.effectivePatches++;
+    metrics.addedEntries += classification.addedIds.length;
+    metrics.rewrittenEntries += classification.rewrittenIds.length;
+    metrics.noOpUpserts += classification.noOpUpsertIds.length;
+    metrics.removedEntries += classification.removedIds.length;
+}
+/** The ONE Loop Memory metrics derivation. It reads the same committed views
+ *  and baselines receipts use; a memory-only gap marks the block incomplete and
+ *  never the global projection flag. */
+function deriveLoopMemoryMetrics(loopId, history) {
+    const metrics = zeroLoopMemoryMetrics();
+    if (history.legacyRounds.length > 0) {
+        markLoopMemoryIncomplete(metrics, `${history.legacyRounds.length} legacy round(s) are not decoded`);
+    }
+    for (const round of history.rounds) {
+        if (round.loopId !== loopId)
+            continue;
+        const patch = round.evaluation?.memory_patch;
+        if (!round.evaluation || !patch) {
+            markLoopMemoryIncomplete(metrics, `round ${round.round} has no decodable evaluation/memory_patch`);
+            continue;
+        }
+        try {
+            const before = deriveLoopMemory(history, round.round);
+            const classification = classifyLoopMemoryPatch(before, patch, { allowRemove: true });
+            addLoopMemoryClassification(metrics, classification, "evaluation");
+        }
+        catch (error) {
+            markLoopMemoryIncomplete(metrics, `round ${round.round}: ${error instanceof Error ? error.message : String(error)}`);
+            // A non-composing fold makes later evaluation baselines unreliable.
+            break;
+        }
+    }
+    for (const directive of survivingMemoryDirectives(history)) {
+        if (directive.loopId !== loopId)
+            continue;
+        const recovery = directive.recovery;
+        const patch = recovery?.memory_patch;
+        if (!recovery || !patch) {
+            markLoopMemoryIncomplete(metrics, `rollback directive at round ${directive.round} has no memory_patch`);
+            continue;
+        }
+        try {
+            const before = recoveryLoopMemoryBase(history, recovery);
+            const classification = classifyLoopMemoryPatch(before, patch, { allowRemove: false });
+            addLoopMemoryClassification(metrics, classification, "recovery");
+        }
+        catch (error) {
+            markLoopMemoryIncomplete(metrics, `rollback directive at round ${directive.round}: ` +
+                (error instanceof Error ? error.message : String(error)));
+            break;
+        }
+    }
+    return metrics;
 }
 function empty(loopId) {
     return {
@@ -68,6 +160,8 @@ function empty(loopId) {
             unknown: 0,
             not_applicable: 0,
         },
+        // A live-only collector has not derived committed Loop Memory facts.
+        loopMemory: null,
     };
 }
 function increment(target, key) {
@@ -204,6 +298,7 @@ function snapshotFrom(source) {
         evidenceOutcomesByProvider: { ...source.evidenceOutcomesByProvider },
         levels: { ...source.levels },
         filesReconciliation: { ...source.filesReconciliation },
+        loopMemory: source.loopMemory ? { ...source.loopMemory } : null,
         acceptanceRate: incomplete
             ? null
             : attempts === 0 ? 0 : source.committedRounds / attempts,
@@ -220,6 +315,9 @@ export function derivePolicyMetrics(loopId, history) {
     const metric = empty(loopId);
     metric.projectionIncomplete = !history.governance.valid;
     metric.projectionError = history.governance.invalidReason;
+    // v4.1.3: a memory-only gap stays inside the block; the global
+    // projectionIncomplete/rates keep their governance/history meaning.
+    metric.loopMemory = deriveLoopMemoryMetrics(loopId, history);
     let rejectedAttempts = 0;
     for (const event of history.governance.valid ? history.governanceEvents : []) {
         if (event.loopId !== loopId)
@@ -351,6 +449,9 @@ export function mergePolicyMetrics(derived, live) {
         fieldAccountingRounds: derived.fieldAccountingRounds,
         fieldAccountingIncompleteRounds: derived.fieldAccountingIncompleteRounds,
         filesReconciliation: { ...derived.filesReconciliation },
+        // Only the committed-history derivation owns this block; the live
+        // collector never contributes or overwrites a count.
+        loopMemory: derived.loopMemory ? { ...derived.loopMemory } : null,
     };
     return snapshotFrom(merged);
 }

@@ -124,6 +124,63 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
   });
 
+  it("v4.1.3: the memory hint mirrors the protocol shape without assertions", () => {
+    const evaluation = evaluationSchema();
+    const memory = (evaluation.properties as SchemaNode).memory_patch as SchemaNode;
+    const defs = schema.$defs as SchemaNode;
+    const patch = defs.LoopMemoryPatch as SchemaNode;
+    const entry = defs.LoopMemoryEntry as SchemaNode;
+    assert.equal(memory.type, "object");
+    assert.equal(memory.additionalProperties, true);
+    assert.deepEqual(
+      Object.keys(memory.properties as SchemaNode).sort(),
+      Object.keys(patch.properties as SchemaNode).sort(),
+    );
+    const upsert = (memory.properties as SchemaNode).upsert as SchemaNode;
+    const remove = (memory.properties as SchemaNode).remove as SchemaNode;
+    const upsertEntry = upsert.items as SchemaNode;
+    assert.deepEqual(
+      Object.keys(upsertEntry.properties as SchemaNode).sort(),
+      Object.keys(entry.properties as SchemaNode).sort(),
+    );
+    const nodes = [
+      upsert,
+      upsertEntry,
+      (upsertEntry.properties as SchemaNode).id as SchemaNode,
+      (upsertEntry.properties as SchemaNode).text as SchemaNode,
+      remove,
+      remove.items as SchemaNode,
+    ];
+    for (const node of nodes) {
+      for (const key of [
+        "type", "required", "enum", "pattern", "minLength", "maxLength",
+        "minItems", "maxItems", "additionalProperties",
+      ]) {
+        assert.equal(key in node, false,
+          `nested memory hint must not carry ${key}`);
+      }
+    }
+    assert.equal(Array.isArray(memory.examples), true);
+  });
+
+  it("v4.1.3: the execution_report hint mirrors the protocol shape without assertions", () => {
+    const evaluation = evaluationSchema();
+    const report = (evaluation.properties as SchemaNode).execution_report as SchemaNode;
+    const defs = schema.$defs as SchemaNode;
+    const protocolReport = defs.ExecutionReport as SchemaNode;
+    assert.equal(report.type, undefined);
+    assert.deepEqual(
+      Object.keys(report.properties as SchemaNode).sort(),
+      Object.keys(protocolReport.properties as SchemaNode).sort(),
+    );
+    const claims = (report.properties as SchemaNode).claims as SchemaNode;
+    assert.deepEqual(
+      Object.keys((claims.items as SchemaNode).properties as SchemaNode).sort(),
+      ["id", "outcome"],
+    );
+    assert.equal(Array.isArray(report.examples), true);
+  });
+
   it("publishes every evidence-posture status, including not_applicable", () => {
     const defs = schema.$defs as SchemaNode;
     const status = defs.EvidencePostureStatus as SchemaNode;

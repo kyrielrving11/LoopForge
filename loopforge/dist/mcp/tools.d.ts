@@ -17,7 +17,8 @@ import type { SessionManager } from "./session.js";
 export declare const START_INPUT_KEYS: readonly ["task", "loopId", "maxRounds", "constraints", "criteria", "criterionBindings"];
 type JsonSchema = Record<string, unknown>;
 export declare const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema>;
-/** MCP tool contracts include strict input and structured output schemas. */
+/** MCP tool contracts include the model-visible input and structured output
+ *  schemas. The dispatch layer is separate and never published. */
 export declare const TOOL_SCHEMAS: ({
     inputSchema: JsonSchema;
     outputSchema: JsonSchema;
@@ -67,13 +68,12 @@ export declare const TOOL_SCHEMAS: ({
 export declare class ToolInputValidationError extends Error {
     constructor(message: string);
 }
-export declare function validateToolInput(name: string, input: Record<string, unknown>): void;
-/** Validate a server dispatch without turning a malformed evaluation into a
- * JSON-RPC transport error. The advertised schema stays strict so clients can
- * construct valid calls; the runtime envelope validates every outer argument,
- * then lets loopforge_next return its retryable evaluation_invalid payload for
- * core evaluation mistakes. Once the core is valid, the full schema still
- * rejects unknown fields and other contract violations. */
+/** Validate a server dispatch against the separate admissibility schema.
+ *  The advertised schema is never used here: for loopforge_next the evaluation
+ *  and recovery payloads are stubbed, so every inner defect reaches the
+ *  runtime and is answered with the retryable evaluation_invalid /
+ *  recovery_invalid envelope. The outer call, handle and scalar arguments stay
+ *  strict. */
 export declare function validateToolDispatchInput(name: string, input: Record<string, unknown>): void;
 /** Validate a handler's output against the tool's declared output schema.
  *  v2.14: the schemas were advertised in tools/list but never enforced —

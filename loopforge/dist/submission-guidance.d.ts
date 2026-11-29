@@ -48,6 +48,31 @@ export interface FieldGuide {
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "execution_report.files_changed", "execution_report.claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "gate_ids", "blocker", "no_change_reason"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
+/** The ONE memory_patch shape descriptor. The guide text, the tools/list
+ *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
+ *  no other module restates the shape or the numeric limits. */
+export declare const MEMORY_PATCH_GUIDANCE: {
+    readonly shape: {
+        readonly rootFields: readonly ["upsert", "remove"];
+        readonly entryFields: readonly ["id", "text"];
+    };
+    readonly limits: {
+        readonly idPattern: string;
+        readonly entryMaxChars: 1000;
+        readonly maxEntries: 32;
+        readonly totalMaxChars: 12000;
+        readonly patchMaxOperations: 16;
+    };
+    readonly example: {
+        readonly upsert: readonly [{
+            readonly id: "plan";
+            readonly text: "<what later rounds cannot re-read>";
+        }];
+        readonly remove: readonly [];
+    };
+    readonly evaluationDescription: string;
+    readonly recoveryDescription: string;
+};
 /** v4.1.2: every field the submission contract requires. `next_context` is
  *  conditionally required (continuing rounds only); it is still listed here
  *  so prompt templates and metrics never treat it as an optional opportunity. */
@@ -57,17 +82,45 @@ export declare const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
  *  contract names the required fields without re-printing both objects. */
 export declare const SUBMISSION_CONTINUE_BASE: string;
 export declare const SUBMISSION_STOP_BASE = "{\"outcome\":\"success\",\"should_continue\":false,\"memory_patch\":{}}";
-/** v4.1.1 (D7): the stable id of the field-meaning table. It is a hash of the
- *  normalized, path-sorted guide facts plus the base contract shapes; a
- *  semantic change to any field meaning or to what the prompt requires
- *  changes the id, which tells the host to refresh tools/list. */
-export declare const GUIDANCE_ID: string;
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
 export declare const ARRAY_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare function fieldGuide(path: string): FieldGuide | undefined;
 export declare function fieldGuideDescription(path: string): string;
+/** The execution_report structure hint. Its child descriptions come from the
+ *  same field guides the prompt and receipts use. Like the memory hint it is
+ *  annotation-only below the root: the runtime normalizes optional reports, so
+ *  the advertised schema must not pre-reject them. */
+export declare const EXECUTION_REPORT_GUIDANCE: {
+    readonly description: string;
+    readonly example: {
+        readonly files_changed: readonly ["src/a.ts"];
+        readonly claims: readonly [{
+            readonly id: "cr-12345678";
+            readonly outcome: "met";
+        }];
+    };
+};
+/** The model-facing memory_patch tree. The root is typed only so the field is
+ *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
+ *  no nested assertion here can become a transport rejection. */
+export declare function memoryPatchSchemaHint(variant: "evaluation" | "recovery"): Record<string, unknown>;
+/** The model-facing execution_report tree. Child descriptions are the field
+ *  guide's own text; no nested type/required/enum assertion is published. */
+export declare function executionReportSchemaHint(): Record<string, unknown>;
+/** Hash the exact stable field-meaning facts. Kept pure so a test can prove
+ *  that a hint/limit change moves GUIDANCE_ID. */
+export declare function computeGuidanceId(payload: unknown): string;
+/** A fresh, JSON-safe copy of everything GUIDANCE_ID covers: the field guide
+ *  facts, both shape hints (including their examples and generated limits),
+ *  and the two base contract shapes. */
+export declare function guidanceIdFacts(): Record<string, unknown>;
+/** v4.1.1 (D7): the stable id of the field-meaning table. It covers the
+ *  normalized, path-sorted guide facts, both model-visible shape hints (with
+ *  their limits/examples), and the base contract shapes; a semantic change to
+ *  any of them tells the host to refresh tools/list. */
+export declare const GUIDANCE_ID: string;
 /** The current SelfEvaluation + ExecutionReport paths, for a schema-sync test. */
 export declare function allFieldGuidePaths(): string[];
 export interface FieldExampleContext {

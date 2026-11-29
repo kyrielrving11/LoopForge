@@ -328,21 +328,6 @@ export function evaluationContractIssues(raw) {
     }
     return issues;
 }
-/** The submission boundary's `{missing, invalid}` projection of the ONE
- *  contract validator. */
-export function validateCoreSelfEvaluation(raw) {
-    const missing = [];
-    const invalid = [];
-    for (const issue of evaluationContractIssues(raw)) {
-        if (issue.code === "required") {
-            missing.push(issue.path);
-        }
-        else {
-            invalid.push({ field: issue.path, expected: issue.detail });
-        }
-    }
-    return { missing, invalid };
-}
 export function parseLoopMemoryPatch(raw, sink) {
     if (raw === undefined)
         return undefined;

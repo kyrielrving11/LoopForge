@@ -77,7 +77,11 @@ function evalParam(opts: {
 
 import { SessionManager } from "../mcp/session.js";
 import { LegacyHistoryError } from "../errors.js";
-import { TOOL_HANDLERS, validateToolInput, validateToolOutput } from "../mcp/tools.js";
+import {
+  TOOL_HANDLERS,
+  validateToolDispatchInput,
+  validateToolOutput,
+} from "../mcp/tools.js";
 import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { resetPolicy, getPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
@@ -1562,6 +1566,83 @@ describe("MCP — resume / list-vault / health", async () => {
     assert.ok("policy_metrics" in result);
   });
 
+  it("loopforge_status exposes the derived Loop Memory block on both read paths", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, {
+      task: "Memory metrics",
+      loopId: "memory-metrics",
+    });
+    const sessionId = String(start.sessionId);
+    await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      output: agentOutput({ outcome: "partial", shouldContinue: true }),
+      evaluation: {
+        ...evalParam({ outcome: "partial", shouldContinue: true }),
+        memory_patch: {
+          upsert: [{ id: "plan", text: "keep the parser first" }],
+        },
+      },
+    });
+
+    const live = await TOOL_HANDLERS.loopforge_status(mgr, { sessionId });
+    const liveBlock = (
+      (live.metrics as Record<string, unknown>).policy as Record<string, unknown>
+    ).loopMemory as Record<string, unknown>;
+    assert.equal(liveBlock.evaluationPatches, 1);
+    assert.equal(liveBlock.addedEntries, 1);
+    assert.equal(liveBlock.projectionIncomplete, false);
+
+    const loop = await TOOL_HANDLERS.loopforge_status(mgr, {
+      view: "loop",
+      loopId: "memory-metrics",
+    });
+    const loopBlock = (
+      loop.policy_metrics as Record<string, unknown>
+    ).loopMemory as Record<string, unknown>;
+    assert.deepEqual(loopBlock, liveBlock,
+      "view=session and view=loop expose the same derived block");
+  });
+
+  it("view=loop exposes the Loop Memory block after a restart; the stopped summary does not", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, {
+      task: "Stopped memory metrics",
+      loopId: "stopped-memory",
+    });
+    const sessionId = String(start.sessionId);
+    await toolNext(mgr, {
+      sessionId,
+      submissionHandle: start.submissionHandle,
+      output: agentOutput({ outcome: "failed", shouldContinue: false }),
+      evaluation: {
+        ...evalParam({ outcome: "failed", shouldContinue: false }),
+        memory_patch: {
+          upsert: [{ id: "plan", text: "keep the parser first" }],
+        },
+      },
+    });
+    mgr.close();
+
+    const restarted = new SessionManager(store);
+    try {
+      const stopped = await TOOL_HANDLERS.loopforge_status(restarted, {
+        loopId: "stopped-memory",
+      });
+      assert.equal(stopped.metrics, undefined,
+        "a cold stopped summary does not fabricate a metrics block");
+      const loop = await TOOL_HANDLERS.loopforge_status(restarted, {
+        view: "loop",
+        loopId: "stopped-memory",
+      });
+      const block = (
+        loop.policy_metrics as Record<string, unknown>
+      ).loopMemory as Record<string, unknown>;
+      assert.equal(block.evaluationPatches, 1);
+      assert.equal(block.addedEntries, 1);
+    } finally {
+      restarted.close();
+    }
+  });
+
   it("loopforge_health returns error for unknown loop", async () => {
     const result = await TOOL_HANDLERS.loopforge_status(mgr, { view: "loop",
       loopId: "nonexistent",
@@ -2171,17 +2252,17 @@ describe("MCP — tool contract (v3.2.1)", async () => {
 
   it("loopforge_checkpoint requires the held submissionHandle", () => {
     assert.doesNotThrow(() => {
-      validateToolInput("loopforge_checkpoint", {
+      validateToolDispatchInput("loopforge_checkpoint", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
       });
     });
     assert.throws(() => {
-      validateToolInput("loopforge_checkpoint", {
+      validateToolDispatchInput("loopforge_checkpoint", {
         submissionHandle: { sessionId: "s1", roundId: "r1" },
       });
     }, /transactionId is required/);
     assert.throws(() => {
-      validateToolInput("loopforge_checkpoint", {
+      validateToolDispatchInput("loopforge_checkpoint", {
         sessionId: "s1",
         roundId: "r1",
         transactionId: "tx-1",
@@ -2189,23 +2270,23 @@ describe("MCP — tool contract (v3.2.1)", async () => {
     }, /submissionHandle is required|is not allowed/);
   });
 
-  it("loopforge_next schema accepts evaluation or recovery", () => {
+  it("loopforge_next dispatch admits payloads for runtime validation", () => {
     assert.doesNotThrow(() => {
-      validateToolInput("loopforge_next", {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         output: "## Round Output",
       });
     });
 
     assert.doesNotThrow(() => {
-      validateToolInput("loopforge_next", {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         evaluation: evalParam({ outcome: "failed", shouldContinue: true }),
       });
     });
 
     assert.doesNotThrow(() => {
-      validateToolInput("loopforge_next", {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         recovery: {
           target_checkpoint_id: `ck-${"a".repeat(24)}`,
@@ -2215,32 +2296,35 @@ describe("MCP — tool contract (v3.2.1)", async () => {
       });
     });
 
-    assert.throws(() => {
-      validateToolInput("loopforge_next", {
+    // Payload internals are the runtime's authority: a missing memory_patch
+    // or an old recovery shape must reach the handler and become a retryable
+    // recovery_invalid, not a JSON-RPC argument error.
+    assert.doesNotThrow(() => {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         recovery: {
           target_checkpoint_id: `ck-${"a".repeat(24)}`,
           reason: "no recovery cognition declared",
         },
       });
-    }, /memory_patch is required/);
+    });
 
-    assert.throws(() => {
-      validateToolInput("loopforge_next", {
+    assert.doesNotThrow(() => {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         recovery: { target_round: 2, reason: "old shape" },
       });
-    }, /target_checkpoint_id is required|target_round is not allowed/);
+    });
 
     assert.throws(() => {
-      validateToolInput("loopforge_next", {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1" },
         output: "missing transaction anchor",
       });
     }, /transactionId is required/);
 
     assert.throws(() => {
-      validateToolInput("loopforge_next", {
+      validateToolDispatchInput("loopforge_next", {
         sessionId: "s1",
         roundId: "r1",
         transactionId: "tx-1",
@@ -2248,18 +2332,32 @@ describe("MCP — tool contract (v3.2.1)", async () => {
       });
     }, /submissionHandle is required|is not allowed/);
 
-    assert.throws(() => {
-      validateToolInput("loopforge_next", {
+    assert.doesNotThrow(() => {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         evaluation: {
           output_summary: "invalid core",
           should_continue: true,
         },
       });
-    }, /evaluation\.outcome is required/);
+    }, "a missing outcome must reach evaluation_invalid, not a transport error");
+
+    // The nested memory shape is guidance only at the transport: malformed
+    // values must reach the runtime's memory_errors envelope.
+    assert.doesNotThrow(() => {
+      validateToolDispatchInput("loopforge_next", {
+        submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
+        evaluation: {
+          outcome: "failed",
+          should_continue: true,
+          next_context: "same_invocation",
+          memory_patch: { upsert: "not an array", remove: [{ id: "nested" }] },
+        },
+      });
+    }, "memory_patch internals are never a transport constraint");
 
     assert.doesNotThrow(() => {
-      validateToolInput("loopforge_next", {
+      validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
         evaluation: {
           outcome: "failed",
@@ -2274,7 +2372,7 @@ describe("MCP — tool contract (v3.2.1)", async () => {
 
     // submissionHandle remains required.
     assert.throws(() => {
-      validateToolInput("loopforge_next", { output: "no anchors" });
+      validateToolDispatchInput("loopforge_next", { output: "no anchors" });
     }, /submissionHandle is required/);
   });
 });
@@ -2301,7 +2399,7 @@ describe("MCP — Operator criterion bindings", async () => {
 
   it("the start schema accepts a well-formed binding", () => {
     assert.doesNotThrow(() => {
-      validateToolInput("loopforge_start", {
+      validateToolDispatchInput("loopforge_start", {
         task: "Build the auth module",
         criterionBindings: [{
           criterion: "login works",

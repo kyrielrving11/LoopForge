@@ -209,7 +209,10 @@ export {
   getPolicyMetrics,
   resetPolicyMetrics,
 } from "./policy-metrics.js";
-export type { PolicyMetricsSnapshot } from "./policy-metrics.js";
+export type {
+  LoopMemoryMetrics,
+  PolicyMetricsSnapshot,
+} from "./policy-metrics.js";
 
 // Unified round transaction (v1.19)
 export {

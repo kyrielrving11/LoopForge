@@ -43,16 +43,6 @@ export interface EvaluationContractIssue {
     code: string;
     detail: string;
 }
-/** Required evaluation fields are the only format boundary. Optional fields
- * are deliberately normalized by buildSelfEvaluation instead of rejecting a
- * round for a non-authoritative reporting detail. */
-export interface EvaluationValidation {
-    missing: string[];
-    invalid: Array<{
-        field: string;
-        expected: string;
-    }>;
-}
 export declare const OBJECTIVE_REFINEMENT_MAX = 1000;
 export declare const BLOCKER_MAX = 500;
 /** THE one no-baseline evaluation contract. It answers only what can be
@@ -66,9 +56,6 @@ export declare const BLOCKER_MAX = 500;
  *  boolean: when that root field is missing or malformed, reporting a second
  *  consequence of the same cause would obscure the fix. */
 export declare function evaluationContractIssues(raw: unknown): EvaluationContractIssue[];
-/** The submission boundary's `{missing, invalid}` projection of the ONE
- *  contract validator. */
-export declare function validateCoreSelfEvaluation(raw: Record<string, unknown>): EvaluationValidation;
 export declare function parseLoopMemoryPatch(raw: unknown, sink?: DiagnosticSink): LoopMemoryPatch | undefined;
 /** Build a SelfEvaluation from a parsed JSON object.
  *  Lenient parsing: missing optional fields get sensible defaults. When a

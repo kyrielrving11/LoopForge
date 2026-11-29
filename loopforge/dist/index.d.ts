@@ -43,7 +43,7 @@ export type { ProgressWindow, RoundProgress, } from "./progress.js";
 export { logEvent, } from "./observability.js";
 export type { LogEventData, } from "./observability.js";
 export { PolicyMetricsCollector, policyMetrics, getPolicyMetrics, resetPolicyMetrics, } from "./policy-metrics.js";
-export type { PolicyMetricsSnapshot } from "./policy-metrics.js";
+export type { LoopMemoryMetrics, PolicyMetricsSnapshot, } from "./policy-metrics.js";
 export { ROUND_TRANSACTION_SCHEMA_VERSION, RoundTransactionCoordinator, makeRoundId, prepareRoundTransaction, parseRoundTransactionSnapshot, } from "./round-transaction.js";
 export type { RoundTransactionPhase, RoundTransactionSnapshot, RoundTransactionInput, RoundTransactionOutcome, RetryContext, } from "./round-transaction.js";
 export { FileWorkspaceCheckpointStore, buildCheckpointRef, checkpointContentHash, deriveCheckpointId, parseCheckpointManifest, CHECKPOINT_SCHEMA_VERSION, } from "./workspace-checkpoint.js";

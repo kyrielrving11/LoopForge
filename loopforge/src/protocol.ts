@@ -177,10 +177,9 @@ export interface SelfEvaluation {
    *  hard constraints or the current user instruction. LoopForge never reads
    *  or writes host memory (CLAUDE.md/AGENTS.md or provider-native memory),
    *  and holds are NEVER mirrored into it. Applied atomically only when the
-   *  round commits; a rejected attempt changes nothing. Bounded by code
-   *  constants: ids match `^[a-z0-9][a-z0-9._-]{0,63}$`, one entry ≤ 1,000
-   *  chars, ≤ 32 entries, ≤ 12,000 total chars, ≤ 16 operations per patch.
-   *  Over-limit patches are rejected, never truncated. */
+   *  round commits; a rejected attempt changes nothing. Shape and limits are
+   *  enforced by the runtime; `LOOP_MEMORY_LIMITS` in `loop-memory.ts` is the
+   *  only numeric source. Over-limit patches are rejected, never truncated. */
   memory_patch: LoopMemoryPatch;
 }
 

@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CountingLoopStore } from "./_helpers.js";
+import { CountingLoopStore, committedFeedbackRound } from "./_helpers.js";
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
@@ -27,7 +27,8 @@ import {
   refreshHistoryContext,
   type PostWriteHistoryContext,
 } from "../history-context.js";
-import { loadCommittedHistory } from "../history.js";
+import { buildCommittedHistory, loadCommittedHistory } from "../history.js";
+import { derivePolicyMetrics } from "../policy-metrics.js";
 
 const CONTINUE_EVALUATION = {
   outcome: "failed",
@@ -72,6 +73,24 @@ describe("v4.1.0 — history read budget", () => {
     } finally {
       mgr.close();
     }
+  });
+
+  it("v4.1.3: Loop Memory metrics never resolve boundary objects", () => {
+    let reads = 0;
+    const resolver = () => {
+      reads++;
+      throw new Error("Loop Memory metrics must not read a boundary");
+    };
+    const history = buildCommittedHistory([
+      committedFeedbackRound(1, {
+        loopId: "lm-read-budget",
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+    ], resolver as never);
+    reads = 0;
+    const metrics = derivePolicyMetrics("lm-read-budget", history);
+    assert.equal(reads, 0);
+    assert.equal(metrics.loopMemory?.evaluationPatches, 1);
   });
 
   it("a successful next reads exactly twice (request + one post-write refresh)", async () => {

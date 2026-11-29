@@ -7,7 +7,7 @@ import {
   normalizeSelfEvaluation,
   parseExecutionReport,
   effectiveOutcome,
-  validateCoreSelfEvaluation,
+  evaluationContractIssues,
 } from "../self-eval.js";
 
 /** v4.1.2: a minimal contract-valid payload. A stopping round drops the
@@ -210,22 +210,35 @@ describe("v2.12 outcome parsing", () => {
 
 describe("core evaluation validation", () => {
   it("reports only the two decision-field gaps when memory is present", () => {
-    const validation = validateCoreSelfEvaluation({
+    const issues = evaluationContractIssues({
       output_summary: "ok",
       outcome: 42, // wrong type
       memory_patch: { upsert: [], remove: [] },
     });
-    assert.deepEqual(validation.missing, ["should_continue"]);
-    assert.deepEqual(validation.invalid.map((g) => g.field), ["outcome"]);
+    assert.deepEqual(
+      issues.filter((issue) => issue.code === "required").map((issue) => issue.path),
+      ["should_continue"],
+    );
+    assert.deepEqual(
+      issues.filter((issue) => issue.code !== "required").map((issue) => issue.path),
+      ["outcome"],
+    );
   });
 
   it("reports a missing memory_patch and a continuing next_context", () => {
-    const validation = validateCoreSelfEvaluation({
+    const issues = evaluationContractIssues({
       outcome: "failed",
       should_continue: true,
     });
-    assert.deepEqual(validation.missing.sort(), ["memory_patch", "next_context"]);
-    assert.deepEqual(validation.invalid, []);
+    assert.deepEqual(
+      issues.filter((issue) => issue.code === "required")
+        .map((issue) => issue.path).sort(),
+      ["memory_patch", "next_context"],
+    );
+    assert.deepEqual(
+      issues.filter((issue) => issue.code !== "required"),
+      [],
+    );
   });
 });
 

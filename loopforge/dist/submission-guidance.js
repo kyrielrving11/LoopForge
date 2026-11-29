@@ -10,6 +10,7 @@
  * remains the only validator.
  */
 import { createHash } from "node:crypto";
+import { LOOP_MEMORY_LIMITS } from "./loop-memory.js";
 /** Field order used by the prompt, guidance and receipts. Core fields first,
  *  then the execution report, then the report/control fields, then terminal
  *  fields. Deterministic by design. */
@@ -41,6 +42,61 @@ const OUTCOME_COMBINATIONS = "success/blocked require should_continue=false; blo
     "non-empty blocker. partial/failed may continue or stop.";
 const FILES_CHANGED_BOUNDARY = "Net content/type change from round start, including deletions; a commit " +
     "alone adds nothing. Include only tracked and non-ignored untracked paths.";
+/** The ONE memory_patch shape descriptor. The guide text, the tools/list
+ *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
+ *  no other module restates the shape or the numeric limits. */
+export const MEMORY_PATCH_GUIDANCE = {
+    shape: {
+        rootFields: ["upsert", "remove"],
+        entryFields: ["id", "text"],
+    },
+    limits: {
+        idPattern: LOOP_MEMORY_LIMITS.idPattern.source,
+        entryMaxChars: LOOP_MEMORY_LIMITS.entryMaxChars,
+        maxEntries: LOOP_MEMORY_LIMITS.maxEntries,
+        totalMaxChars: LOOP_MEMORY_LIMITS.totalMaxChars,
+        patchMaxOperations: LOOP_MEMORY_LIMITS.patchMaxOperations,
+    },
+    example: {
+        upsert: [{
+                id: "plan",
+                text: "<what later rounds cannot re-read>",
+            }],
+        remove: [],
+    },
+    evaluationDescription: memoryPatchDescription("evaluation"),
+    recoveryDescription: memoryPatchDescription("recovery"),
+};
+function memoryPatchDescription(variant) {
+    const limits = LOOP_MEMORY_LIMITS;
+    return [
+        "Required. The ONE channel for your Loop Memory.",
+        "Legal shape: {\"upsert\":[{\"id\":\"<id>\",\"text\":\"<text>\"}]," +
+            "\"remove\":[\"<id>\"]}; both keys are optional; {} is a legal no-op " +
+            "meaning you checked and nothing durable changed.",
+        "upsert adds or replaces an entry by stable id; remove deletes an " +
+            "existing id.",
+        variant === "recovery"
+            ? "A recovery patch is upsert-only: remove is rejected as " +
+                "recovery_invalid; remove entries in the redo round instead."
+            : "It belongs to THIS loop's current branch, is rendered in every " +
+                "prompt, and is applied atomically only when this round commits.",
+        "Keep only what future rounds cannot re-read from the workspace, " +
+            "committed facts or tool results: plans, decision context, failure " +
+            "lessons, reminders.",
+        "It is your declaration, never an instruction, and cannot override " +
+            "Operator Acceptance, hard constraints or the current user instruction.",
+        "LoopForge never reads, imports, exports or writes host memory " +
+            "(CLAUDE.md / AGENTS.md or provider-native memory), and Loop Memory is " +
+            "never mirrored into it.",
+        "Limits (over-limit patches are rejected, never truncated): " +
+            `id ${limits.idPattern.source}; text <= ${limits.entryMaxChars} chars; ` +
+            `<= ${limits.maxEntries} entries; <= ${limits.totalMaxChars} total ` +
+            `chars; <= ${limits.patchMaxOperations} operations per patch; remove ` +
+            "must name an existing id, and one id cannot be both upserted and " +
+            "removed in the same patch.",
+    ].join(" ");
+}
 const GUIDES = [
     {
         path: "outcome",
@@ -141,21 +197,7 @@ const GUIDES = [
         nature: "report",
         downstream: "Folded into Loop Memory when this round commits; a rejected attempt " +
             "changes nothing.",
-        toolDescription: "Required. The ONE channel for your Loop Memory: upsert { id, text } " +
-            "adds or replaces an entry by id; remove deletes an existing id. {} is " +
-            "a legal no-op meaning you checked and nothing durable changed. It " +
-            "belongs to THIS loop's current branch, is rendered in every prompt, and " +
-            "is applied atomically only when this round commits. Keep only what " +
-            "future rounds cannot re-read from the workspace, committed facts or " +
-            "tool results: plans, decision context, failure lessons, reminders. It " +
-            "is your declaration, never an instruction, and cannot override Operator " +
-            "Acceptance, hard constraints or the current user instruction. LoopForge " +
-            "never reads, imports, exports or writes host memory (CLAUDE.md / " +
-            "AGENTS.md or provider-native memory), and Loop Memory is never mirrored " +
-            "into it. Limits (over-limit patches are rejected, never truncated): id " +
-            "^[a-z0-9][a-z0-9._-]{0,63}$; text ≤ 1,000 chars; ≤ 32 entries; ≤ 12,000 " +
-            "total chars; ≤ 16 operations per patch; remove must name an existing id, " +
-            "and one id cannot be both upserted and removed in the same patch.",
+        toolDescription: MEMORY_PATCH_GUIDANCE.evaluationDescription,
         required: true,
     },
     {
@@ -233,31 +275,6 @@ export const REQUIRED_SELF_EVALUATION_FIELDS = new Set(GUIDES.filter((guide) => 
 export const SUBMISSION_CONTINUE_BASE = '{"outcome":"partial","should_continue":true,' +
     '"next_context":"same_invocation","memory_patch":{}}';
 export const SUBMISSION_STOP_BASE = '{"outcome":"success","should_continue":false,"memory_patch":{}}';
-/** v4.1.1 (D7): the stable id of the field-meaning table. It is a hash of the
- *  normalized, path-sorted guide facts plus the base contract shapes; a
- *  semantic change to any field meaning or to what the prompt requires
- *  changes the id, which tells the host to refresh tools/list. */
-export const GUIDANCE_ID = "g-" + createHash("sha256")
-    .update(JSON.stringify({
-    fields: [...GUIDES]
-        .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
-        .map((guide) => ({
-        path: guide.path,
-        purpose: guide.purpose,
-        when: guide.when,
-        nature: guide.nature,
-        downstream: guide.downstream,
-        array: guide.array === true,
-        reportOnly: guide.reportOnly === true,
-        core: guide.core === true,
-        required: guide.required === true,
-        toolDescription: guide.toolDescription,
-    })),
-    continueBase: SUBMISSION_CONTINUE_BASE,
-    stopBase: SUBMISSION_STOP_BASE,
-}))
-    .digest("hex")
-    .slice(0, 16);
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
@@ -268,6 +285,129 @@ export function fieldGuide(path) {
 export function fieldGuideDescription(path) {
     return GUIDE_BY_PATH.get(path)?.toolDescription ?? "";
 }
+/** The execution_report structure hint. Its child descriptions come from the
+ *  same field guides the prompt and receipts use. Like the memory hint it is
+ *  annotation-only below the root: the runtime normalizes optional reports, so
+ *  the advertised schema must not pre-reject them. */
+export const EXECUTION_REPORT_GUIDANCE = {
+    description: "Optional. Structured execution report: files_changed lists this " +
+        "round's boundary net change; claims is the ONE advisory cr- claims " +
+        "channel. Omit it when there is nothing to report.",
+    example: {
+        files_changed: ["src/a.ts"],
+        claims: [{ id: "cr-12345678", outcome: "met" }],
+    },
+};
+/** The model-facing memory_patch tree. The root is typed only so the field is
+ *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
+ *  no nested assertion here can become a transport rejection. */
+export function memoryPatchSchemaHint(variant) {
+    const description = variant === "recovery"
+        ? MEMORY_PATCH_GUIDANCE.recoveryDescription
+        : MEMORY_PATCH_GUIDANCE.evaluationDescription;
+    return {
+        type: "object",
+        additionalProperties: true,
+        description,
+        properties: {
+            upsert: {
+                description: "Optional. Entries to add or replace by stable id; each entry is " +
+                    "{ id, text }.",
+                items: {
+                    description: "One entry: { id, text }.",
+                    properties: {
+                        id: {
+                            description: "Stable id; exact matching only. Must match the limit below.",
+                        },
+                        text: {
+                            description: "Entry text; kept trimmed and rendered in every prompt.",
+                        },
+                    },
+                },
+            },
+            remove: {
+                description: variant === "recovery"
+                    ? "Optional in shape, but a recovery patch is upsert-only; remove " +
+                        "is rejected as recovery_invalid."
+                    : "Optional. Existing entry ids to delete on this branch.",
+                items: { description: "An existing entry id." },
+            },
+        },
+        examples: [structuredClone(MEMORY_PATCH_GUIDANCE.example)],
+    };
+}
+/** The model-facing execution_report tree. Child descriptions are the field
+ *  guide's own text; no nested type/required/enum assertion is published. */
+export function executionReportSchemaHint() {
+    return {
+        description: EXECUTION_REPORT_GUIDANCE.description,
+        properties: {
+            files_changed: {
+                description: fieldGuideDescription("execution_report.files_changed"),
+                items: { description: "A changed workspace-relative path." },
+            },
+            claims: {
+                description: fieldGuideDescription("execution_report.claims"),
+                items: {
+                    description: "One { id, outcome } claim.",
+                    properties: {
+                        id: {
+                            description: "A real cr-XXXXXXXX criterion id rendered in this prompt; " +
+                                "never invent one.",
+                        },
+                        outcome: { description: "met | remaining." },
+                    },
+                },
+            },
+        },
+        examples: [structuredClone(EXECUTION_REPORT_GUIDANCE.example)],
+    };
+}
+/** Hash the exact stable field-meaning facts. Kept pure so a test can prove
+ *  that a hint/limit change moves GUIDANCE_ID. */
+export function computeGuidanceId(payload) {
+    return "g-" + createHash("sha256")
+        .update(JSON.stringify(payload))
+        .digest("hex")
+        .slice(0, 16);
+}
+/** A fresh, JSON-safe copy of everything GUIDANCE_ID covers: the field guide
+ *  facts, both shape hints (including their examples and generated limits),
+ *  and the two base contract shapes. */
+export function guidanceIdFacts() {
+    return structuredClone({
+        fields: [...GUIDES]
+            .sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
+            .map((guide) => ({
+            path: guide.path,
+            purpose: guide.purpose,
+            when: guide.when,
+            nature: guide.nature,
+            downstream: guide.downstream,
+            array: guide.array === true,
+            reportOnly: guide.reportOnly === true,
+            core: guide.core === true,
+            required: guide.required === true,
+            toolDescription: guide.toolDescription,
+        })),
+        memoryPatch: {
+            descriptor: MEMORY_PATCH_GUIDANCE,
+            evaluationHint: memoryPatchSchemaHint("evaluation"),
+            recoveryHint: memoryPatchSchemaHint("recovery"),
+        },
+        executionReport: {
+            descriptor: EXECUTION_REPORT_GUIDANCE,
+            hint: executionReportSchemaHint(),
+        },
+        continueBase: SUBMISSION_CONTINUE_BASE,
+        stopBase: SUBMISSION_STOP_BASE,
+    });
+}
+/** v4.1.1 (D7): the stable id of the field-meaning table. It covers the
+ *  normalized, path-sorted guide facts, both model-visible shape hints (with
+ *  their limits/examples), and the base contract shapes; a semantic change to
+ *  any of them tells the host to refresh tools/list. */
+export const GUIDANCE_ID = computeGuidanceId(guidanceIdFacts());
 /** The current SelfEvaluation + ExecutionReport paths, for a schema-sync test. */
 export function allFieldGuidePaths() {
     return GUIDES.map((guide) => guide.path);

@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   LOOP_MEMORY_LIMITS,
+  classifyLoopMemoryPatch,
   deriveLoopMemory,
   emptyLoopMemoryView,
   formatLoopMemoryPrompt,
@@ -16,7 +17,9 @@ import {
   isLoopMemoryPatchStructure,
   loopMemoryEffect,
   loopMemoryView,
+  recoveryLoopMemoryBase,
   recoveryMemoryEffect,
+  survivingMemoryDirectives,
   validateLoopMemoryPatch,
 } from "../loop-memory.js";
 import { buildCommittedHistory } from "../history.js";
@@ -401,6 +404,125 @@ describe("Loop Memory — deterministic committed fold", () => {
     const fenced = deriveLoopMemory(
       { rounds: [], directives: [first, second, third] }, 6);
     assert.deepEqual(fenced.entries.map((entry) => entry.id), ["early", "latest"]);
+  });
+});
+
+describe("Loop Memory — patch classification", () => {
+  it("returns id buckets for added, rewritten, unchanged and removed entries", () => {
+    const before = loopMemoryView([
+      { id: "a", text: "A" },
+      { id: "b", text: "B" },
+      { id: "c", text: "C" },
+    ]);
+    const classification = classifyLoopMemoryPatch(before, {
+      upsert: [
+        { id: "d", text: "D" },
+        { id: "b", text: "B2" },
+        { id: "c", text: "C" },
+      ],
+      remove: ["a"],
+    }, { allowRemove: true });
+    assert.deepEqual(classification.upsertedIds, ["d", "b"]);
+    assert.deepEqual(classification.addedIds, ["d"]);
+    assert.deepEqual(classification.rewrittenIds, ["b"]);
+    assert.deepEqual(classification.noOpUpsertIds, ["c"]);
+    assert.deepEqual(classification.removedIds, ["a"]);
+    // A same-text entry is still a declared operation but not an effective one.
+    assert.equal(
+      classification.upsertedIds.length +
+        classification.noOpUpsertIds.length +
+        classification.removedIds.length,
+      4,
+    );
+    assert.equal(
+      classification.upsertedIds.length + classification.removedIds.length,
+      3,
+    );
+    // The receipt projection uses exactly the same buckets.
+    assert.deepEqual(
+      loopMemoryEffect(before, {
+        upsert: [
+          { id: "d", text: "D" },
+          { id: "b", text: "B2" },
+          { id: "c", text: "C" },
+        ],
+        remove: ["a"],
+      }),
+      { upserted: ["d", "b"], removed: ["a"], entries_after: 3, chars_after: 4 },
+    );
+  });
+
+  it("classifies an empty patch and a capacity swap", () => {
+    const empty = classifyLoopMemoryPatch(emptyLoopMemoryView(), {}, {
+      allowRemove: true,
+    });
+    assert.deepEqual(empty, {
+      upsertedIds: [],
+      addedIds: [],
+      rewrittenIds: [],
+      noOpUpsertIds: [],
+      removedIds: [],
+    });
+    assert.equal(loopMemoryEffect(emptyLoopMemoryView(), {}), null);
+
+    const full = Array.from(
+      { length: LOOP_MEMORY_LIMITS.maxEntries },
+      (_, index) => ({ id: `e-${index}`, text: "x" }),
+    );
+    const swap = classifyLoopMemoryPatch(loopMemoryView(full), {
+      remove: ["e-0"],
+      upsert: [{ id: "fresh", text: "y" }],
+    }, { allowRemove: true });
+    assert.deepEqual(swap.removedIds, ["e-0"]);
+    assert.deepEqual(swap.addedIds, ["fresh"]);
+    assert.deepEqual(swap.rewrittenIds, []);
+  });
+
+  it("enforces upsert-only when classifying a recovery patch", () => {
+    const base = loopMemoryView([{ id: "a", text: "A" }]);
+    assert.throws(
+      () => loopMemoryEffect(base, { remove: ["a"] }, { allowRemove: false }),
+      /remove_not_allowed/,
+    );
+    const directive = committedBacktrackRound(2, LOOP, 1, {
+      memoryPatch: { upsert: [{ id: "lesson", text: "L" }] },
+    });
+    const history = historyOf([
+      committedFeedbackRound(1, { loopId: LOOP }),
+      directive,
+    ]);
+    assert.deepEqual(
+      recoveryLoopMemoryBase(
+        history, history.directives.at(-1)!.recovery!,
+      ).entries,
+      [],
+    );
+    assert.deepEqual(
+      recoveryMemoryEffect(history, history.directives.at(-1)!.recovery!),
+      { upserted: ["lesson"], removed: [], entries_after: 1, chars_after: 1 },
+    );
+  });
+
+  it("exposes exactly the directives that survive the current branch fence", () => {
+    const first = roundViews([committedBacktrackRound(3, LOOP, 1, {
+      memoryPatch: { upsert: [{ id: "early", text: "early" }] },
+    })])[0]!;
+    const second = decodeCommittedRecord(committedBacktrackRound(4, LOOP, 2, {
+      memoryPatch: { upsert: [{ id: "late", text: "late" }] },
+    }))!;
+    const third = decodeCommittedRecord(committedBacktrackRound(5, LOOP, 1, {
+      memoryPatch: { upsert: [{ id: "latest", text: "latest" }] },
+    }))!;
+    const surviving = survivingMemoryDirectives({
+      directives: [first, second, third],
+    });
+    assert.deepEqual(surviving.map((view) => view.round), [3, 5]);
+    // The third redo (2) fences the second (3); the first (2) survives.
+    assert.deepEqual(
+      deriveLoopMemory({ rounds: [], directives: [first, second, third] }, 6)
+        .entries.map((entry) => entry.id),
+      ["early", "latest"],
+    );
   });
 });
 

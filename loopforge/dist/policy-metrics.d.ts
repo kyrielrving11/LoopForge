@@ -7,6 +7,32 @@
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { CommittedHistory } from "./history.js";
 import type { EvidencePostureStatus, FilesReconciliation, ObservationStatus } from "./protocol.js";
+/** Mechanical Loop Memory maintenance, derived ONLY from committed current-
+ *  branch patches. It is a read-only projection: no counter is persisted and
+ *  no content is judged. Counts are a deterministic prefix when
+ *  `projectionIncomplete` is true; they are never a complete ledger then. */
+export interface LoopMemoryMetrics {
+    /** True when legacy/undecodable/missing/non-composing committed memory facts
+     *  prevent a complete replay. The global projectionIncomplete flag is NOT
+     *  set by a memory-only gap. */
+    projectionIncomplete: boolean;
+    projectionError: string | null;
+    /** Committed evaluation patches on the current branch. */
+    evaluationPatches: number;
+    /** Committed, surviving rollback-directive patches on the current branch. */
+    recoveryPatches: number;
+    /** Zero-operation patch: {} / empty arrays. */
+    emptyPatches: number;
+    /** Declared operations but zero state change (e.g. same-text upsert only). */
+    noEffectPatches: number;
+    /** At least one operation changed the current state. */
+    effectivePatches: number;
+    addedEntries: number;
+    rewrittenEntries: number;
+    /** Entry-level same-id/same-text upserts; may coexist with an effective patch. */
+    noOpUpserts: number;
+    removedEntries: number;
+}
 export interface PolicyMetricsSnapshot {
     loopId?: string;
     /** The durable history window was incomplete and durable counters are partial. */
@@ -57,6 +83,11 @@ export interface PolicyMetricsSnapshot {
     fieldAccountingIncompleteRounds: number;
     /** v3.9.2: read-only file-report reconciliation counts. */
     filesReconciliation: Record<FilesReconciliation["status"], number>;
+    /** v4.1.3: mechanical Loop Memory maintenance from committed facts. `null`
+     *  means this snapshot was not derived from committed history (for example
+     *  the public live-only collector); it is never reported as an all-zero
+     *  complete block. */
+    loopMemory: LoopMemoryMetrics | null;
     /** v4.1.0: null when the durable projection is incomplete. Unknown is never
      *  reported as 0 (which would read as "every attempt was rejected"). */
     acceptanceRate: number | null;

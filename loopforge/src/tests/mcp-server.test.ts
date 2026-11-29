@@ -244,6 +244,75 @@ describe("MCP stdio input boundary", () => {
     }
   });
 
+  it("returns a retryable evaluation_invalid for a malformed nested memory patch", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "loopforge-rpc-memory-"));
+    const rpc = spawnRpcServer(workspace);
+    try {
+      await rpc.request("initialize", { protocolVersion: "2025-06-18" });
+      const started = await rpc.request("tools/call", {
+        name: "loopforge_start",
+        arguments: { task: "nested memory shape" },
+      });
+      const startContent = (started.result as Record<string, unknown>)
+        .content as Array<{ text: string }>;
+      const startMeta = JSON.parse(startContent[1]!.text) as Record<string, unknown>;
+      const handle = startMeta.submissionHandle as Record<string, unknown>;
+      assert.ok(handle);
+
+      const malformed = await rpc.request("tools/call", {
+        name: "loopforge_next",
+        arguments: {
+          submissionHandle: handle,
+          evaluation: {
+            outcome: "failed",
+            should_continue: true,
+            next_context: "same_invocation",
+            memory_patch: { upsert: "not an array", remove: [{ id: "x" }] },
+          },
+        },
+      });
+      assert.equal(malformed.error, undefined,
+        "a nested memory defect must not become a JSON-RPC argument error");
+      const malformedResult = malformed.result as Record<string, unknown>;
+      assert.equal(malformedResult.isError, true);
+      const errorContent = malformedResult.content as Array<{ text: string }>;
+      const envelope = JSON.parse(errorContent[0]!.text) as Record<string, unknown>;
+      assert.equal(envelope.ok, false);
+      const toolError = envelope.error as Record<string, unknown>;
+      assert.equal(toolError.code, "evaluation_invalid");
+      assert.equal(toolError.retryable, true);
+      assert.deepEqual(toolError.submissionHandle, handle,
+        "the refusal carries the current held handle");
+      const details = toolError.details as Record<string, unknown>;
+      assert.ok(Array.isArray(details.memory_errors));
+      assert.ok((details.memory_errors as unknown[]).length > 0);
+
+      // The same handle retries the same round once the shape is fixed.
+      const retry = await rpc.request("tools/call", {
+        name: "loopforge_next",
+        arguments: {
+          submissionHandle: handle,
+          evaluation: {
+            outcome: "partial",
+            should_continue: true,
+            next_context: "same_invocation",
+            memory_patch: {},
+          },
+        },
+      });
+      assert.equal(retry.error, undefined);
+      const retryResult = retry.result as Record<string, unknown>;
+      assert.notEqual(retryResult.isError, true);
+      const retryContent = retryResult.content as Array<{ text: string }>;
+      assert.ok(retryContent.length >= 2, "the accepted retry carries the next prompt");
+      const retryMeta = JSON.parse(retryContent[1]!.text) as Record<string, unknown>;
+      assert.ok(retryMeta.submissionHandle);
+    } finally {
+      await rpc.close();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
   it("answers every in-band error with a stable code and a separate human message", async () => {
     const rpc = spawnRpcServer();
     try {

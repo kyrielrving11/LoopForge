@@ -28,13 +28,14 @@ import {
   OperatorAcceptanceConflictError,
   StartFailureError,
 } from "../errors.js";
-import { validateCoreSelfEvaluation } from "../self-eval.js";
 import { isRecord } from "../token-utils.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import {
   CORE_SELF_EVALUATION_FIELDS,
+  executionReportSchemaHint,
   fieldGuideDescription,
+  memoryPatchSchemaHint,
 } from "../submission-guidance.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { CONTEXT_MODE_DESCRIPTION } from "../round-guidance.js";
@@ -217,15 +218,11 @@ const TOOL_BASE_SCHEMAS = [
               description: "The Agent's reason for abandoning the branch. Recorded verbatim; never judged.",
             },
             memory_patch: {
+              // The advertised schema replaces this with the shared
+              // memoryPatchSchemaHint(recovery). The dispatch schema stubs
+              // recovery entirely; the runtime owns the upsert-only rule.
               type: "object" as const,
-              // Open at the transport: `remove` must reach the runtime so it
-              // can answer recovery_invalid (a recovery patch is upsert-only).
               additionalProperties: true,
-              description:
-                "Required upsert-only Loop Memory patch committed atomically with " +
-                "the directive; visible only on the child branch. `{}` means no " +
-                "new recovery cognition. `remove` is rejected as recovery_invalid " +
-                "— remove entries in the redo round.",
             },
           },
           required: ["target_checkpoint_id", "reason", "memory_patch"],
@@ -254,13 +251,11 @@ const TOOL_BASE_SCHEMAS = [
               items: { type: "string" as const },
               description: fieldGuideDescription("discovered_constraints"),
             },
-            // prepareInputSchema reduces non-core evaluation fields to their
-            // description on the wire; this description is the field's
-            // published meaning. Keeping the nested schema here would be a
-            // second, unreachable copy.
+            // The advertised schema replaces this with the shared
+            // executionReportSchemaHint(); dispatch never descends into the
+            // evaluation payload.
             execution_report: {
               type: "object" as const,
-              description: "Optional. Structured execution report; the field descriptions in this schema state what files_changed and claims mean.",
             },
             retracted_constraints: {
               type: "array" as const,
@@ -304,11 +299,11 @@ const TOOL_BASE_SCHEMAS = [
               description: fieldGuideDescription("gate_ids"),
               items: { type: "string" as const },
             },
-            // v4.1.2: the ONE cognitive channel, required every round. Legal
-            // shape is { upsert?: [{ id, text }], remove?: [id] }; the
-            // description carries the scope, host-memory boundary and limits.
-            // It stays description-only on the wire so the runtime answers
-            // with the retryable evaluation_invalid envelope.
+            // v4.1.2: the ONE cognitive channel, required every round. The
+            // advertised schema replaces this base with the shared
+            // memoryPatchSchemaHint(); the dispatch schema stubs evaluation,
+            // so every inner defect reaches the runtime's retryable
+            // evaluation_invalid envelope.
             memory_patch: {
               type: "object" as const,
               description: fieldGuideDescription("memory_patch"),
@@ -832,8 +827,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
 function closeObjectSchemas(schema: JsonSchema): JsonSchema {
   const result: JsonSchema = { ...schema };
   if (result.type === "object") {
-    // An explicitly open object stays open (the recovery memory_patch must
-    // reach the runtime so `remove` can be answered with recovery_invalid).
+    // An explicitly open object stays open (the shared memory hint keeps
+    // additionalProperties:true so this walk never closes it).
     if (result.additionalProperties !== true) {
       result.additionalProperties = false;
     }
@@ -852,41 +847,72 @@ function closeObjectSchemas(schema: JsonSchema): JsonSchema {
   return result;
 }
 
-
-/** Keep the schema-strict decision fields strict while leaving every other
- * evaluation field available for runtime validation and lossy optional-field
- * normalization. Their descriptions remain in tools/list, but malformed
- * values do not become JSON-RPC argument failures before the runtime can
- * answer with its retryable `evaluation_invalid` envelope. */
-function prepareInputSchema(name: string, schema: JsonSchema): JsonSchema {
+/** The advertised schema: exactly what `tools/list` publishes to the model.
+ *  Core decision fields stay strict so their contract is visible; every other
+ *  evaluation field remains description-only (optional reports are normalized,
+ *  never rejected by the client), except the two shared structure hints.
+ *  `additionalProperties: true` keeps unknown evaluation keys diagnosable by
+ *  the runtime instead of turning them into a JSON-RPC argument error. */
+function advertisedInputSchema(name: string, schema: JsonSchema): JsonSchema {
   const result = closeObjectSchemas(schema);
   if (name !== "loopforge_next" || !isRecord(result.properties)) return result;
   const evaluation = result.properties.evaluation;
   if (!isRecord(evaluation) || !isRecord(evaluation.properties)) return result;
   evaluation.properties = Object.fromEntries(
     Object.entries(evaluation.properties).map(([field, value]) => {
-      if (CORE_SELF_EVALUATION_FIELDS.has(field) || !isRecord(value)) return [field, value];
-      return [field, typeof value.description === "string"
+      if (CORE_SELF_EVALUATION_FIELDS.has(field)) return [field, value];
+      if (field === "memory_patch") {
+        return [field, memoryPatchSchemaHint("evaluation")];
+      }
+      if (field === "execution_report") {
+        return [field, executionReportSchemaHint()];
+      }
+      return [field, isRecord(value) && typeof value.description === "string"
         ? { description: value.description }
         : {}];
     }),
   );
-  // v3.9.1: unknown evaluation keys must reach the runtime normalizer so it
-  // can diagnose and drop them (e.g. a retired progress_estimate) instead of
-  // failing as a JSON-RPC argument error. The runtime boundary remains the
-  // authority; the four core fields above stay strict.
   evaluation.additionalProperties = true;
+  const recovery = result.properties.recovery;
+  if (isRecord(recovery) && isRecord(recovery.properties)) {
+    recovery.properties = {
+      ...recovery.properties,
+      memory_patch: memoryPatchSchemaHint("recovery"),
+    };
+  }
   return result;
 }
 
-/** MCP tool contracts include strict input and structured output schemas. */
+/** The dispatch schema: transport admissibility only. For loopforge_next the
+ *  two payloads are stubbed, so every inner defect (memory_patch type,
+ *  requiredness, limits, recovery remove, missing fields) reaches the runtime
+ *  and is answered with the retryable evaluation_invalid/recovery_invalid
+ *  envelope. The outer call, the handle and the scalar arguments stay strict. */
+function dispatchInputSchema(name: string, schema: JsonSchema): JsonSchema {
+  const result = closeObjectSchemas(schema);
+  if (name !== "loopforge_next" || !isRecord(result.properties)) return result;
+  result.properties = {
+    ...result.properties,
+    evaluation: {},
+    recovery: {},
+  };
+  return result;
+}
+
+/** MCP tool contracts include the model-visible input and structured output
+ *  schemas. The dispatch layer is separate and never published. */
 export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
   ...schema,
-  inputSchema: prepareInputSchema(schema.name, schema.inputSchema),
+  inputSchema: advertisedInputSchema(schema.name, schema.inputSchema),
   outputSchema: TOOL_OUTPUT_SCHEMAS[schema.name] ?? {
     type: "object",
     additionalProperties: true,
   },
+}));
+
+const TOOL_DISPATCH_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
+  name: schema.name,
+  inputSchema: dispatchInputSchema(schema.name, schema.inputSchema),
 }));
 
 export class ToolInputValidationError extends Error {
@@ -972,43 +998,18 @@ function validateSchema(value: unknown, schema: JsonSchema, path: string): void 
   }
 }
 
-export function validateToolInput(
-  name: string,
-  input: Record<string, unknown>,
-): void {
-  const contract = TOOL_SCHEMAS.find((schema) => schema.name === name);
-  if (!contract) throw new ToolInputValidationError(`Unknown tool: ${name}`);
-  validateSchema(input, contract.inputSchema, "arguments");
-}
-
-/** Validate a server dispatch without turning a malformed evaluation into a
- * JSON-RPC transport error. The advertised schema stays strict so clients can
- * construct valid calls; the runtime envelope validates every outer argument,
- * then lets loopforge_next return its retryable evaluation_invalid payload for
- * core evaluation mistakes. Once the core is valid, the full schema still
- * rejects unknown fields and other contract violations. */
+/** Validate a server dispatch against the separate admissibility schema.
+ *  The advertised schema is never used here: for loopforge_next the evaluation
+ *  and recovery payloads are stubbed, so every inner defect reaches the
+ *  runtime and is answered with the retryable evaluation_invalid /
+ *  recovery_invalid envelope. The outer call, handle and scalar arguments stay
+ *  strict. */
 export function validateToolDispatchInput(
   name: string,
   input: Record<string, unknown>,
 ): void {
-  if (name !== "loopforge_next") {
-    validateToolInput(name, input);
-    return;
-  }
-  const contract = TOOL_SCHEMAS.find((schema) => schema.name === name);
+  const contract = TOOL_DISPATCH_SCHEMAS.find((schema) => schema.name === name);
   if (!contract) throw new ToolInputValidationError(`Unknown tool: ${name}`);
-  const properties = isRecord(contract.inputSchema.properties)
-    ? contract.inputSchema.properties
-    : {};
-  validateSchema(input, {
-    ...contract.inputSchema,
-    required: ["submissionHandle"],
-    properties: { ...properties, evaluation: {} },
-  }, "arguments");
-
-  if (!isRecord(input.evaluation)) return;
-  const validation = validateCoreSelfEvaluation(input.evaluation);
-  if (validation.missing.length > 0 || validation.invalid.length > 0) return;
   validateSchema(input, contract.inputSchema, "arguments");
 }
 

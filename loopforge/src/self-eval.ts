@@ -368,14 +368,6 @@ export interface EvaluationContractIssue {
   detail: string;
 }
 
-/** Required evaluation fields are the only format boundary. Optional fields
- * are deliberately normalized by buildSelfEvaluation instead of rejecting a
- * round for a non-authoritative reporting detail. */
-export interface EvaluationValidation {
-  missing: string[];
-  invalid: Array<{ field: string; expected: string }>;
-}
-
 export const OBJECTIVE_REFINEMENT_MAX = 1000;
 export const BLOCKER_MAX = 500;
 
@@ -463,24 +455,6 @@ export function evaluationContractIssues(
   }
   return issues;
 }
-
-/** The submission boundary's `{missing, invalid}` projection of the ONE
- *  contract validator. */
-export function validateCoreSelfEvaluation(
-  raw: Record<string, unknown>,
-): EvaluationValidation {
-  const missing: string[] = [];
-  const invalid: Array<{ field: string; expected: string }> = [];
-  for (const issue of evaluationContractIssues(raw)) {
-    if (issue.code === "required") {
-      missing.push(issue.path);
-    } else {
-      invalid.push({ field: issue.path, expected: issue.detail });
-    }
-  }
-  return { missing, invalid };
-}
-
 
 export function parseLoopMemoryPatch(
   raw: unknown,

@@ -223,7 +223,7 @@ function extract(result: Json): Json {
 
 function fields(evaluation: Json | null): string[] {
   if (!evaluation) return [];
-  return ["outcome", "should_continue", "output_summary", "discovered_constraints", "worker_results", "objective_refinement", "blocker", "no_change_reason", "execution_report", "memory_patch", "next_context"]
+  return ["outcome", "should_continue", "output_summary", "claims", "discovered_constraints", "retracted_constraints", "worker_results", "objective_refinement", "blocker", "gate_ids", "memory_patch", "next_context"]
     .filter((key) => evaluation[key] !== undefined);
 }
 

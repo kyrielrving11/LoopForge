@@ -9,15 +9,17 @@ is not a second rule set.
 
 - **Required:** `outcome`, `should_continue`, and `memory_patch`. A continuing
   round also requires `next_context`; a stopping round must omit it.
-- **Reports:** `output_summary`, `execution_report` (including its one `claims`
-  channel), `worker_results`, and `no_change_reason`.
+- **Reports:** `output_summary`, `claims` (top-level, advisory), and
+  `worker_results`.
 - **State transitions:** `discovered_constraints` and `retracted_constraints`
   (Agent-discovered constraints only; operator criteria and hard constraints
   are immutable).
 - **Cognition:** `memory_patch` — the one Loop Memory channel. It adds or
   replaces entries by id and removes existing ids; `{}` is a legal no-op
   ("checked; nothing durable changed"). It applies atomically only when the
-  round commits.
+  round commits. `loopforge_dream` rewrites the same channel inside the held
+  round (64 operations per dream, four per round); it adds no round and returns
+  a recompiled prompt with a new handle. A recovery discards held dreams.
 - **Context:** `next_context` — `same_invocation` continues this conversation;
   `fresh_invocation` starts the next one clean. Required while continuing,
   omitted when stopping.
@@ -29,34 +31,28 @@ required contract fields are never optional. The tool schema decides current
 applicability and the exact legal shape. Reports feed the committed record,
 replay, and explain; they never become machine evidence.
 
-## Operator acceptance bindings
+## Operator criterion bindings
 
 The Operator declares immutable `criterion_bindings` once at loop start. Each
-binding names one success criterion and the configured, enabled, after-capable
-commands that machine-check it. The Agent cannot add, change or remove a
-binding.
+binding names one success criterion and configured, enabled, after-capable
+command ids. The Agent cannot add, change or remove a binding.
 
-Every round, LoopForge evaluates EVERY binding from that round's after
-observations and persists the result in `EvidencePosture.acceptance`:
-
-- `verified`: every bound command passed under an observable Git boundary and
-  the binding's command configuration is unchanged since loop start.
-- `insufficient`: no observation, a reconfigured command, an indeterminate
-  command status, or an unobservable Git boundary.
-- `contradicted`: a bound command failed, or its entrypoint changed during the
-  round.
-
-Acceptance produces facts and deterministic labels only; it never rejects a
-round. Strictness comes from configuring a bound command as `required: true`:
-the existing verification rule rejects a success claim when required command
-evidence did not pass. A success stop whose bindings are not all `verified` is
-labelled `incomplete`; it is a label, not a rejection. An unbound criterion
-stays an Agent claim.
+Bindings are declaration metadata. The runtime renders each one beside its
+criterion as `verify_with` and never labels the criterion, evaluates bindings
+per round, freezes command hashes or derives a stop reason from them.
+Strictness comes only from a command's own `required: true` flag: the round gate
+rejects a success claim contradicted by a failed required after-phase command.
+An unbound criterion stays an Agent claim.
 
 There is no per-round Agent contract. The prompt does not require work items or
-acceptance proposals. `execution_report.claims` is advisory: it cites real
+acceptance proposals. The top-level `claims` channel is advisory: it cites real
 `cr-` criterion ids from the prompt; unknown or stale entries are dropped with a
 diagnostic and a claim never verifies anything by itself.
+
+The evidence posture is a pure observation: command status/exit code/`required`,
+three-state `entrypointChanged`, workspace delta and inter-round drift. It
+carries no status, success boolean, acceptance label or findings. A `completed`
+stop passed the round gate; it is not a proof of correctness.
 
 ## Evidence commands
 
@@ -68,15 +64,14 @@ The live policy and tool schema own the executable/argument form, workspace
 confinement, phase, timeout, output cap, success exit codes, and configuration
 hash. `loopforge doctor` statically checks configured commands and never
 executes one. A command disabled or reconfigured after loop start does not
-rewrite a historical observation; it makes the current binding read
-`insufficient` and appears as a capability warning.
+rewrite a historical observation; it appears as a current capability fact.
 
 A command's **entrypoint** is the file it names plus `package.json` when a
-package manager runs it. It must already be part of the workspace when the
-round starts and must not change during the round that runs it. The runtime
-records and compares those files; a changed entrypoint makes the observation
-untrustworthy. Do not author the verification script inside the round you
-expect it to verify.
+package manager runs it. The runtime compares those files with the round-start
+baseline and records `entrypointChanged` as `true`, `false` or `null` (unknown).
+It is a fact, never a rejection: changing an entrypoint is allowed, but the
+observation states that it changed. Do not author the verification script
+inside the round you expect it to verify if you want a clean entrypoint fact.
 
 To keep a script that must survive a rollback, make it part of the committed
 workspace before the round that depends on it. Restoring to an earlier

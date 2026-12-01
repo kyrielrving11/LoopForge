@@ -1,7 +1,10 @@
 # Field-usage evaluation (manual protocol)
 
-This protocol targets LoopForge 4.1.2. Every evaluation carries `memory_patch`
+This protocol targets LoopForge 4.1.4. Every evaluation carries `memory_patch`
 (`{}` is a valid no-op); every continuing evaluation also carries `next_context`.
+Machine evidence is observation only; the round gate has exactly two vetoes.
+An Agent may also call `loopforge_dream` between evaluations to rewrite its own
+Loop Memory against the committed record without ending the round.
 
 This is the behavior-validity protocol for prompt density, Loop Memory, and the
 field-decision channel. It is deliberately separate from `npm test`: unit tests
@@ -13,8 +16,8 @@ unit-test result and the real-run result separately.
 
 ## What to compare
 
-Run the same sample tasks against the pre-change build (4.1.1) and the
-post-change build (4.1.2), with the same agent/model/harness and the same task
+Run the same sample tasks against the pre-change build (4.1.3) and the
+post-change build (4.1.4), with the same agent/model/harness and the same task
 text. Keep at least three runs per build when the task is stochastic.
 
 ## Prompt-level sequence
@@ -26,18 +29,22 @@ For every run, record per round:
 - whether the committed evaluation satisfied the required `memory_patch`
   contract, using `{}` for a checked round with no durable change, and whether
   any entry it targeted was new, corrected, or removed;
-- whether the next prompt rendered the full Loop Memory (all ids and text) and
-  used the state pointer only for unchanged governance text;
-- whether an Operator-bound criterion reached a machine status (`verified` /
-  `insufficient` / `contradicted`) and whether a success stop with unverified
-  bindings was labelled `incomplete`;
+- whether the next prompt rendered the full Loop Memory (all ids, text and
+  `(rN)` source rounds) and used the state pointer only for unchanged
+  governance text;
+- whether Operator bindings rendered only as `verify_with` metadata, and
+  whether a success claim contradicted by a failed required command was
+  rejected by the round gate (the gate never rejects on entrypoint changes,
+  stalls or non-required command results);
 - whether the Agent's `next_context` decision produced `fresh_invocation` /
   `agent_requested` on the next round;
 - whether the overall working objective genuinely evolved and was reported as
   `objective_refinement` (event-driven, never a per-round requirement);
-- whether a files mismatch (the full receipt's `files_reconciliation:
-  mismatch`, surfaced as an `evidence_integrity` finding) produced a concrete
-  fix action in the next prompt and disappeared after a corrected report.
+- whether the Agent used `loopforge_dream` on its own judgment before a fresh
+  invocation (or another moment it judged useful), and whether the rewritten
+  entries then carried the current source round;
+- whether the observed workspace delta was read as a machine fact (there is no
+  Agent `files_changed` report to reconcile).
 
 Choose sample tasks that naturally contain these evidence opportunities. Do
 not tell the agent which field to use, when to use it, or how many rounds to
@@ -53,8 +60,9 @@ agent's choices afterward.
 | The Agent judges a clean next conversation worthwhile | `next_context: "fresh_invocation"` | The next prompt reports fresh context with `agent_requested`; Loop Memory and governance are still present |
 | A worker result returns | `worker_results` | The report is stored; its `discoveredConstraints` does **not** enter the active set |
 | The overall objective genuinely evolves | `objective_refinement` | The text becomes the working objective on the next prompt/goalId; criteria and hard constraints still come from operator acceptance |
-| A criterion is claimed met | `execution_report.claims` with a `cr-` id | The claim cites a real `cr-` id from the prompt; unknown references are dropped with a diagnostic; machine status comes only from Operator bindings |
-| Files changed | `execution_report.files_changed` | The full receipt's (`loopforge_status` → `last_submission`) `files_reconciliation` reports match/mismatch/unknown/not_applicable with reported/observed sets |
+| A criterion is claimed met | top-level `claims` with a `cr-` id | The claim cites a real `cr-` id from the prompt; unknown references are dropped with a diagnostic; the claim never verifies anything |
+| The Agent's memory is stale against committed facts | `loopforge_dream` with one `memory_patch` | No round advances; the held prompt is recompiled with a new handle; replay/explain show the dream, and later entries carry `(rN)` |
+| Files changed | none (machine observation) | `loopforge_replay` / `view: explain` show the Git workspace delta and `entrypointChanged` facts; no Agent report to reconcile |
 | A round is blocked | `outcome`, `blocker` | The Agent declares `outcome=blocked` with `should_continue=false` and a non-empty blocker; the blocker is retained |
 | No event in this round | `memory_patch: {}`; if continuing, an Agent-chosen `next_context` | No durable memory change or unsupported optional claim is fabricated; a continuing round still has a valid context decision |
 
@@ -62,10 +70,12 @@ Control rounds: include at least one round per task where no labeled event
 occurs. The required no-op memory patch is not an invented memory entry. A
 continuing control round still requires `next_context`, whose choice is judged
 from the work and the Agent's stated reasoning. Invented discoveries, memory
-changes or unsupported context changes fail the run. Removed fields (`round_contract`, `wrong_assumptions`,
-`open_questions`, `subtask_boundary`, `retroactiveClaims`, sub-goal fields) are
-unknown fields: an attempt to use one is dropped with a diagnostic, and using
-one as an opportunity point is a harness error, not a model failure.
+changes or unsupported context changes fail the run. Removed fields
+(`round_contract`, `wrong_assumptions`, `open_questions`, `subtask_boundary`,
+`retroactiveClaims`, sub-goal fields, `execution_report`, `files_changed`,
+`no_change_reason`) are unknown fields: an attempt to use one is dropped with a
+diagnostic, and using one as an opportunity point is a harness error, not a
+model failure.
 
 Metric basis: required-field compliance is reported separately from field
 adoption. For `memory_patch`, report valid submissions and distinguish no-op
@@ -112,10 +122,11 @@ context intent for those measurements.
 1. Prepare the sample task and constraints. Record the evidence opportunities
    it naturally creates without assigning them to specific rounds or telling
    the agent which fields to submit.
-2. Run the agent loop with LoopForge 4.1.1; store each `loopforge_next`
+2. Run the agent loop with LoopForge 4.1.3; store each `loopforge_next`
    response's evaluation, context mode/reason, and enforcement result.
-3. Run the same task with 4.1.2; store each response plus `guidanceId`,
-   `submission_receipt`, and the rendered Loop Memory.
+3. Run the same task with 4.1.4; store each response plus `guidanceId`,
+   `submission_receipt`, the rendered Loop Memory, and any `loopforge_dream`
+   call with its `dream` block.
 4. For every labeled opportunity, record:
    - reported correctly (field present, structurally valid, content accurate);
    - entered the expected derived state (memory/constraint/checkpoint;

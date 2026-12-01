@@ -25,10 +25,18 @@ boundary. Do not grow this file with behavior that a test can state instead.
   LoopForge-derived Working Memory, open questions / `wrong_assumptions` /
   `subtask_boundary` / `retroactiveClaims`, sub-goals (`sg-`,
   `emerged_subtasks`, `subgoal_updates`), automatic preservation of
-  abandoned-branch discoveries, or the per-round `submission_guidance`
-  payload. `objective_refinement` is a supported field again in 4.0.6: it
-  evolves only the WORKING objective text and never the operator acceptance,
-  criteria or hard constraints.
+  abandoned-branch discoveries, the per-round `submission_guidance`
+  payload, the verification/enforcement gate modules and their extra checks,
+  machine-backed success, status/acceptance/findings fields in the evidence
+  posture, frozen binding hashes and per-round binding evaluation,
+  `execution_report` / `files_changed` / `no_change_reason`, success
+  trajectories, recurring flags, `MachineStatus`, the progress-window/stall
+  rules, per-round rejection counters and `max_rejections`, or compatibility
+  shims for retired fields (unknown fields are discarded with a diagnostic;
+  older loops are reported as legacy, never migrated).
+  `objective_refinement` is a supported field again in 4.0.6: it evolves only
+  the WORKING objective text and never the operator acceptance, criteria or
+  hard constraints.
 
 ## Boundaries
 
@@ -47,14 +55,18 @@ progress. Replay, Audit, Metrics and Explain are read-only views: they must not
 write history or derive an independent rule.
 
 The ONE cognitive source is the Agent's committed `memory_patch` — required on
-every evaluation and on every committed rollback directive (`{}` is a legal
-no-op: "checked; nothing durable changed").
+every evaluation, on every committed rollback directive, and rewritable inside
+the held round by `loopforge_dream` (`{}` is a legal no-op: "checked; nothing
+durable changed"). A dream is not a second store or a second cognitive source:
+its patch lives in the held transaction snapshot and commits atomically with
+the round; a rollback directive discards it and commits `dreams: []`.
 `LoopMemoryView` is the deterministic replay projection over the current branch,
-never a second store, never summarized, ranked or semantically classified by
-LoopForge, and never an input to a gate, success, acceptance or machine
-evidence. LoopForge never reads, imports, exports or writes host-native memory
-(CLAUDE.md/AGENTS.md or provider memory); host memory is the host's environment,
-not a LoopForge fact, and Loop Memory is never mirrored into it.
+never summarized, ranked or semantically classified by LoopForge, and never an
+input to a gate, success, acceptance or machine evidence. Every view entry names
+the round that last changed it (`(rN)`); the hash covers it. LoopForge never
+reads, imports, exports or writes host-native memory (CLAUDE.md/AGENTS.md or
+provider memory); host memory is the host's environment, not a LoopForge fact,
+and Loop Memory is never mirrored into it.
 
 ### 2. Stable identity only
 
@@ -63,26 +75,25 @@ content hash. Never reintroduce similarity matching or fuzzy identity.
 
 ### 3. Agent reports are claims, never machine evidence
 
-`SelfEvaluation.outcome`, `execution_report` (including its one `claims`
-channel), `output_summary`, `worker_results`, `no_change_reason`,
-`objective_refinement` and Loop Memory text are Agent claims/declarations. A
-read surface names them `agentSuccessClaim`/`agentOutcome` or labels them as
-reports; it never displays them as machine evidence. There is no Agent-reported
-test count: command observations are the test fact (`tests_reported` was
-removed). Loop Memory is a declaration, never an instruction or evidence.
+`SelfEvaluation.outcome`, the top-level `claims`, `output_summary`,
+`worker_results`, `objective_refinement` and Loop Memory text are Agent
+claims/declarations. A read surface names them as claims/reports; it never
+displays them as machine evidence. There is no Agent-reported test count:
+command observations are the test fact. A claim never verifies anything by
+itself; Loop Memory is a declaration, never an instruction or evidence.
 
-`machineBackedSuccess` has exactly ONE definition and ONE source: the
-verification gate's `VerificationResult`, derived from an effective success
-claim plus an untampered passed after-phase command. It is persisted only inside
-the round's `EvidencePosture`; no consumer re-derives it. `completed` remains
-the Agent's stop declaration passing the existing gates, not a machine
-verification verdict.
+Machine evidence is the persisted `EvidencePosture` observation projection —
+command status, exit code, `required`, the three-state `entrypointChanged`,
+the Git workspace delta and inter-round drift. It records what was observed; it
+carries no status, success boolean, acceptance label, findings or file list.
 
-A success claim needs an independent machine observation, normally a passed
-after-phase command whose entrypoint and configuration are untampered.
-`no_change_reason` is an escape only when no verification command is configured.
-A configured provider always records its outcome, including `unavailable`,
-`timeout`, `error` and `aborted`; never filter a failed observation out.
+The ONLY machine vetoes are the round gate's two rules: a success claim
+contradicted by a failed required after-phase command, and — only when
+`policy.gate.enabled` — a cited user gate with no approval. `completed` is the
+Agent's success stop that passed that gate, never a machine verification
+verdict. A configured provider always records its outcome, including
+`unavailable`, `timeout`, `error` and `aborted`; never filter a failed
+observation out.
 
 ### 4. The submission handle is a derived projection
 
@@ -93,7 +104,9 @@ A stale handle has zero side effects. `transactionId` derives from `promptHash`,
 so embedding the handle in a prompt would be circular. The handle is not a
 security token: the session lease plus exact comparison remain the authority.
 Responses and transaction recovery stay idempotent; an old handle never
-re-submits a committed round.
+re-submits a committed round. `loopforge_dream` and `loopforge_checkpoint`
+share the handle: a stale dream returns `submission_handle_mismatch` and never
+re-delivers a prompt or applies its patch.
 
 ### 5. Recovery and checkpoints are not history or progress
 
@@ -104,21 +117,21 @@ snapshot, never a manifest alone. LoopForge never chooses a recovery target or
 changes the workspace on its own: only a committed Agent recovery directive
 executes a restore. A restore is not round progress and never satisfies a
 redo-time verification check. A rollback directive is never overwritten by its
-redo.
+redo. Dreams are not progress either: they live in the held snapshot, and a
+recovery abandons them (the directive commits `dreams: []` and reports
+`discardedDreams`).
 
-### 6. Operator criterion bindings are facts and labels, not a gate
+### 6. Operator criterion bindings are declaration metadata
 
 The Operator declares immutable `criterion_bindings` once at loop start: each
-binds one success criterion to configured, enabled, after-capable commands.
-The runtime validates structure and references, freezes every bound command's
-configuration hash at start, and evaluates EVERY binding on EVERY round from
-that round's after observations into `EvidencePosture.acceptance` (`verified` /
-`insufficient` / `contradicted`). It never judges whether a command is the
-"right" acceptance test, never rejects, terminates or blocks a round, and never
-renames a criterion. Strictness comes only from the existing `required: true`
-command rule in the verification gate; a bound-but-not-required failure is a
-recorded fact. A success stop whose bindings are not all `verified` is labelled
-`incomplete`, not rejected. An unbound criterion stays an Agent claim.
+binds one success criterion to configured, enabled, after-capable command ids.
+The runtime validates structure and references and renders each binding beside
+its criterion as `verify_with` metadata. It never labels a criterion, freezes
+command hashes, evaluates bindings per round, rejects/terminates/blocks a round
+or derives a stop reason from them. Strictness comes only from the command's
+own `required: true` flag, which the round gate reads as machine evidence; a
+bound-but-not-required failure is a recorded fact. An unbound criterion stays
+an Agent claim.
 
 Operator criteria and hard constraints are immutable; the Agent may retract only
 an active Agent-discovered constraint. There is no per-round Agent contract and
@@ -136,11 +149,11 @@ contract and the round-boundary rules once per conversation; a continuing
 invocation (L1/L0) already holds them — and the MCP instructions carry the
 same rules — so it gets a one-line submit contract, a one-line lost-invocation
 check and the bare state-file path. The state file is a derived pull reference, never
-authority: governance text and provenance, the dual-axis criterion table,
-recent evidence, recovery lineage, invocation facts, capability/binding hashes
-and finding history. It never carries the Loop Memory body, field semantics,
-round instructions or rule prose. Loop Memory is the only cognition channel.
-The tool schema carries field meaning (see §8).
+authority: governance text and provenance, criterion claim rows, recent
+evidence, recovery lineage, invocation facts, capability facts and finding
+history. It never carries the Loop Memory body, field semantics, round
+instructions or rule prose. Loop Memory is the only cognition channel. The tool
+schema carries field meaning (see §8).
 
 Machine Evidence is the previous committed round's persisted `EvidencePosture`.
 It is protected, declares no normative ids and is never re-derived by a read
@@ -171,11 +184,16 @@ reports that effect.
 
 Loop Memory is the Agent's declaration for this loop's current branch, rendered
 in full in every prompt (empty is "0 entries"), never truncated by the budget
-and never a gate input. When the host declares the in-context invocation lost
-(`invocationLost`), LoopForge recompiles the SAME round and attempt as
-`fresh_invocation / invocation_recovery` at L2; it is not a new round, attempt,
-recovery or restore. LoopForge never reads or writes host memory; loop
-continuity never depends on it.
+and never a gate input. Each entry names the round that last changed it as
+`(rN)`. `loopforge_dream` rewrites it inside the held round against the
+committed record: no round, attempt, evidence, command or workspace change; the
+held prompt is recompiled and a new handle returned. Dreams commit with the
+round, survive a retry and a recompile, and are discarded by a recovery. When
+the host declares the in-context invocation lost (`invocationLost`), LoopForge
+recompiles the SAME round and attempt as `fresh_invocation /
+invocation_recovery` at L2; it is not a new round, attempt, recovery or
+restore. LoopForge never reads or writes host memory; loop continuity never
+depends on it.
 
 The current user instruction is invocation input, not loop identity: it
 projects into one prompt/artifact and never rewrites `session.task`,
@@ -199,9 +217,11 @@ coverage checklist.
 
 `[]` is an observed no-change; `null` is unknown; `not_applicable` means the
 provider did not participate. `unknown` never reads as empty, as no-change or as
-a pass, and never changes a context boundary or prompt density. An evidence
-posture's `unknown` never degrades to `verified` or to an empty result. A commit
-alone adds no change when content is unchanged.
+a pass, and never changes a context boundary or prompt density. The posture's
+`entrypointChanged` is `true`/`false`/`null`: `null` means the round-start
+baseline or the current content could not be observed. It is a fact, never a
+gate, and an observed change never rejects a round. A commit alone adds no
+change when content is unchanged.
 
 ### 10. Persistence boundaries
 
@@ -211,16 +231,16 @@ state is separate from committed rounds and from the session document. Schema
 versions are boundaries: older documents are reported, never silently migrated
 or dropped. An invalid policy is never merged over the defaults.
 
-### 11. Evidence posture is a transaction projection, not a second store
+### 11. Evidence posture is an observation projection
 
 `EvidencePosture` is derived ONCE by the coordinator from one round's raw
 facts, persisted inside that round's result, and read by every surface. It is
-not a second factual source and must never be re-derived by a read surface.
-The acceptance snapshot inside it is the binding fact at commit time; later
-policy or command-configuration changes must not rewrite it. Current
-compile-time acceptance status is a separate `current verification capability`
-projection. Rejected attempts keep a transient posture only in `RetryContext`;
-it never enters the Vault or Loop Memory.
+not a second factual source and must never be re-derived by a read surface. It
+is a pure observation of that round: command status, exit code, `required`, the
+three-state `entrypointChanged`, the workspace delta and inter-round drift. It
+carries no status, success boolean, acceptance snapshot, findings or file list;
+no consumer treats it as a verdict. Rejected attempts keep a transient posture
+only in `RetryContext`; it never enters the Vault or Loop Memory.
 
 ## Changing a boundary
 

@@ -1,5 +1,57 @@
 # Changelog
 
+## 4.1.4 (unreleased)
+
+**The facts-not-verdicts and dreaming release.**
+
+This is a **breaking schema release with no migration**: round transaction
+schema 14, canonical state 12, policy `"13"`. 4.1.3 and earlier rounds are
+reported as legacy; a 4.1.3 held snapshot fails closed on resume.
+
+### Machine evidence is observation, not a verdict
+
+- `EvidencePosture` is now a pure observation projection: command status, exit
+  code, the `required` flag, the three-state `entrypointChanged` fact, the Git
+  workspace delta and inter-round drift. Status, `machineBackedSuccess`,
+  acceptance labels, findings and file lists are removed.
+- The only machine vetoes are the round gate's two rules: a success claim
+  contradicted by a failed required after-phase command, and an opt-in cited
+  user gate with no approval. The stall rule, entrypoint/test-file rules, the
+  per-round rejection counter, `max_rejections` and the extra gate modules are
+  deleted.
+- `completed` means the Agent's success stop passed the round gate;
+  `incomplete` means a `partial` stop. Success trajectories, recurring flags,
+  `MachineStatus`, `execution_report`, `files_changed`, `no_change_reason` and
+  file reconciliation are deleted. Claims live in the top-level `claims`
+  channel; Operator criterion bindings are declaration metadata rendered as
+  `verify_with`.
+
+### Dreaming
+
+- New `loopforge_dream` tool: rewrite Loop Memory inside the held round against
+  the committed record without ending the round. Up to 64 operations per dream
+  and four dreams per round; `{}` or a same-text upsert returns
+  `applied: false / no_effect`; the held prompt is recompiled and a new handle
+  returned.
+- Dreams are stored in the held transaction snapshot and commit atomically with
+  the round. Fold order is rollback directive → dreams → evaluation; every
+  place that measures an evaluation patch uses the dream-aware baseline. A
+  recovery discards the held round's dreams and reports `discardedDreams`.
+- Memory view entries carry their source round `(rN)`, included in the hash.
+  Replay, explain, audit, metrics and receipts expose committed dreams.
+- Held-prompt recompiles refuse a round that already committed
+  (`round_already_committed`) and re-sync the rejection cache from committed
+  governance events after a restart.
+
+### Cleanup
+
+- Removed: `deriveProgressWindow` / `ProgressWindow`,
+  `listOpenGateDescriptions`, the unused dispatch classifier,
+  `ReplayBackend.timeline`, `isConfiguredCommand`, `claimedMetCriteria` and
+  `isPassedAfterObservation`.
+- `ToolErrorCode` adds `dream_invalid`, `governance_write_failed`,
+  `governance_attempt_already_decided` and `loop_already_terminal`.
+
 ## 4.1.3 (unreleased)
 
 **The Loop Memory contract visibility and mechanical metrics release.**

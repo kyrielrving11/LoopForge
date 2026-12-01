@@ -2,7 +2,7 @@
 name: forge
 description: "LoopForge user manual: drive multi-round coding tasks through LoopForge MCP so objectives, constraints, evidence, and decisions survive context loss and restarts. The external Agent remains responsible for planning, file changes, tools, and execution. Not for one-pass edits."
 when_to_use: "多轮任务, 长任务, 上下文压缩, 上下文丢失, 断点续跑, 会话恢复, 可审计过程, 机器验证, 漂移, 回滚, LoopForge, long-running coding task, multi-round, context loss, resume, machine-verified, auditable evidence, backtrack, drift"
-dispatch_intent: "Drive long-running coding work through LoopForge so it survives restarts and is machine-verified round by round"
+dispatch_intent: "Drive long-running coding work through LoopForge so it survives restarts and is machine-observed round by round"
 ---
 
 # Forge
@@ -17,7 +17,7 @@ restate executable rules.
 
 Use Forge when work needs several meaningful slices, must survive a restart or
 context loss, carries constraints or acceptance criteria across rounds, or
-needs machine-backed observations and an auditable record.
+needs machine observations and an auditable record.
 
 LoopForge has one factual source: committed typed round documents in the Vault.
 Canonical State is compiled from those documents. Loop Memory is the one
@@ -31,7 +31,7 @@ choice to recover.
 | Channel | Role |
 | --- | --- |
 | Prompt | This round's action surface: position, what changed, hard constraints, active ids, Loop Memory, a minimal submission contract, and pointers. |
-| State file | Derived pull reference: governance text, criteria and bindings, evidence history, recovery lineage, invocation facts, capability, findings. Never authority. |
+| State file | Derived pull reference: governance text, criterion claims and binding metadata, evidence history, recovery lineage, invocation facts, capability, findings. Never authority. |
 | Loop Memory | Your own cognition for this loop's current branch, rendered in full in every prompt. A declaration, never an instruction or machine evidence. |
 | `tools/list` + `guidanceId` | Field meaning, applicability, and legal shapes; refresh tools/list when `guidanceId` changes. |
 
@@ -44,6 +44,18 @@ never mirrored into it. Keep loop work state in `memory_patch`; only knowledge
 that must outlive the loop belongs in host memory or instruction files. A
 branch-specific lesson can only live in Loop Memory. A `memory_patch` applies
 atomically only when its round commits; a rejected attempt changes nothing.
+
+## Dreaming
+
+A dream is an explicit rewrite of your own Loop Memory inside the held round,
+without ending it. Call `loopforge_dream` with the current `submissionHandle`
+and one `memory_patch`; the committed record is the ground truth — read it with
+`loopforge_replay` and `loopforge_status view=explain`. A dream adds no round,
+runs no command, changes only Loop Memory, and returns a recompiled held prompt
+with a new handle. Limits: 64 operations per dream and four dreams per held
+round; `{}` or a same-text upsert is `no_effect`. Recorded dreams survive a
+rejected retry and a restart; a recovery discards them. When to dream is your
+judgment — LoopForge never prompts or triggers it.
 
 ## Round lifecycle definitions
 
@@ -141,8 +153,9 @@ do. Never invent an id. Every evaluation carries `memory_patch` (`{}` means you
 checked and nothing durable changed), and every continuing round states
 `next_context`: `same_invocation` or `fresh_invocation`.
 
-Use the evidence/acceptance reference before interpreting machine acceptance,
-and the recovery reference before requesting or interpreting a recovery.
+Use the evidence/acceptance reference before interpreting machine observations
+or Operator bindings, and the recovery reference before requesting or
+interpreting a recovery.
 Recovery is an action, not an evaluation; LoopForge restores and verifies the
 target before issuing the redo prompt. Only your explicit recovery request can
 trigger a restore. Never restore the workspace yourself.
@@ -156,14 +169,14 @@ trigger a restore. Never restore the workspace yourself.
 - `submission_receipt` is a summary: the disposition, the submitted fields
   that were not simply saved, and the derived state the submission changed
   (constraints, Loop Memory, rollback). It never echoes your own report.
-- Machine Evidence and the Operator `acceptance` facts are in the next prompt
-  (or a terminal `stopDetail`); `machineBackedSuccess` is the gate's single
-  machine-backed success fact. `loopforge_status` returns the full posture and
+- Machine observations and Operator binding metadata are in the next prompt
+  (or a terminal `stopDetail`). `loopforge_status` returns the full posture and
   the full receipt (`last_submission`). Keep machine facts separate from your
-  own claims.
-- A success stop whose Operator bindings are not all verified is labelled
-  `incomplete`; the label adds no rejection.
-- `completed` is a lifecycle result, not universal proof of correctness.
+  own claims. The only machine vetoes are the round gate's: a failed required
+  command under a success claim, and an unresolved cited user gate when the
+  gate layer is enabled.
+- `completed` is the lifecycle result of a success stop that passed the gate,
+  not universal proof of correctness.
 
 ## References
 

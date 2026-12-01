@@ -122,16 +122,20 @@ Round results keep three kinds of facts separate: the **Agent report**
 `loop_stop_reason`, `enforcement_reason`), and the persisted **Machine
 evidence** (the round's `evidencePosture`). Explain, a terminal `stopDetail` and
 `resume` of a stopped loop render the same blocks. `completed` means the Agent's
-stop declaration passed the gates; it does not imply machine-backed success.
-`outcome` is the Agent's ONE round conclusion; there is no separate Agent stop
-reason, and `blocker` is its text explanation.
+success stop passed the round gate; it does not imply a machine verification
+verdict. `outcome` is the Agent's ONE round conclusion; there is no separate
+Agent stop reason, and `blocker` is its text explanation.
 
 Prompts carry compact Machine Evidence (the previous committed round's evidence
-posture: workspace/change counts, provider and command statuses, acceptance
-statuses, and stable finding ids) and the full Loop Memory. The state file is a
-derived pull reference: governance text and provenance, the dual-axis criterion
-table, recent evidence, recovery lineage, invocation facts, capability/binding
-hashes and finding history; it carries only a Loop Memory summary line. A
+posture: workspace/change counts, provider and command facts, entrypoint-change
+facts) and the full Loop Memory. The state file is a derived pull reference:
+governance text and provenance, criterion claim rows, recent evidence, recovery
+lineage, invocation facts, capability facts and finding history; it carries only
+a Loop Memory summary line. Each Loop Memory entry names the round that last
+changed it (`(rN)`). Between evaluations, `loopforge_dream` rewrites Loop
+Memory inside the held round against the committed record (up to 64 operations
+per dream, four dreams per round); it adds no round, runs no command and changes
+no workspace, and the held prompt is recompiled with a new handle. A
 continuing invocation renders active governance as a complete id list plus a
 pointer into the state file, while hard constraints stay inline; L2 inlines the
 governance body once. With the state file disabled, the prompt falls back to
@@ -155,9 +159,9 @@ The `loopforge_next` tool schema is the authoritative field interface. Every
 evaluation requires `outcome`, `should_continue` and `memory_patch` (`{}` is a
 no-op); a continuing round also requires `next_context`. The prompt names the
 optional fields; an optional event field is included only when its event
-actually happened. Read surfaces keep Agent claims (`agentOutcome`,
-`agentSuccessClaim`) separate from machine facts (`evidencePosture`,
-`machineBackedSuccess`, `acceptance`); they are never merged.
+actually happened. Read surfaces keep Agent claims (`agentOutcome`, top-level
+`claims`) separate from machine observations (`evidencePosture`); they are never
+merged.
 
 The model reads the response JSON beside the prompt every round, so
 `loopforge_start`, `loopforge_next` and `loopforge_resume` return only what the
@@ -168,42 +172,43 @@ state the submission changed). They never echo the Agent's report or repeat
 the evidence posture; `loopforge_status` returns the full posture and the full
 receipt (`last_submission`), and explain/replay keep the committed history.
 
-The server also provides status, stop, pause, resume, and replay tools. Two gate
-tools are available only when `policy.gate.enabled` is true. See the MCP tool
-schemas for exact input and output shapes.
+The server also provides dream, status, stop, pause, resume, and replay tools.
+Two gate tools are available only when `policy.gate.enabled` is true. See the
+MCP tool schemas for exact input and output shapes.
 
 ## Evidence and acceptance
 
-Configured observations and commands let LoopForge compare Agent reports with
-machine-visible facts. Git observes the complete tracked and non-ignored
-untracked workspace boundary. Explicitly configured commands run with an
-executable and argument list, without a shell, and are restricted to the
-workspace. Command evidence is disabled by default. Unavailable or unknown
-observations remain unknown; they are not treated as a pass or an empty diff.
+Configured observations and commands let LoopForge record machine-visible facts
+beside Agent claims. Git observes the complete tracked and non-ignored untracked
+workspace boundary. Explicitly configured commands run with an executable and
+argument list, without a shell, and are restricted to the workspace. Command
+evidence is disabled by default. Unavailable or unknown observations remain
+unknown; they are not treated as a pass or an empty diff.
+
+The persisted evidence posture is a pure observation: command status, exit code,
+`required`, the three-state `entrypointChanged` fact, the Git workspace delta,
+and inter-round drift. It carries no verdict, success boolean, acceptance label,
+findings or file list. The only machine vetoes are the round gate's two rules: a
+success claim contradicted by a failed required after-phase command, and an
+opt-in cited user gate with no approval.
 
 The Operator may bind success criteria to configured, enabled, after-capable
-commands at loop start (`criterionBindings`). Bindings are immutable and every
-binding is evaluated on every round from that round's after observations. The
-result is persisted as `verified` / `insufficient` / `contradicted` facts in
-`EvidencePosture.acceptance`, together with the start-time frozen command
-configuration hashes. Acceptance never rejects a round; strictness comes from
-configuring a bound command as `required: true`, which lets the existing
-verification rule reject a success claim without passed command evidence. A
-success stop whose bindings are not all verified is labelled `incomplete`; an
-unbound criterion stays an Agent claim. A command disabled or reconfigured
-later does not rewrite a historical observation; it makes the current binding
-read `insufficient` and appears as a capability warning. LoopForge does not
-judge whether a command is semantically the right acceptance test.
+command ids at loop start (`criterionBindings`). Bindings are immutable
+declaration metadata rendered beside the criterion as `verify_with`; LoopForge
+does not label criteria, evaluate bindings per round, freeze command hashes or
+derive a stop reason from them. Strictness comes only from configuring a
+command as `required: true`. An unbound criterion stays an Agent claim.
 
 There is no per-round Agent contract. The Agent does not propose work items or
 acceptance conditions, and a continuing round is never rejected for lacking a
-contract. `execution_report.claims` is advisory and cites `cr-` criterion ids
-only; a claim never verifies anything by itself.
+contract. The top-level `claims` channel is advisory and cites `cr-` criterion
+ids only; a claim never verifies anything by itself.
 
-Progress is a Git workspace fact with an explicit coverage range. The stall rule
-consumes only that fixed coverage. A custom observation is
-an ordinary report: it is shown in replay and explain as raw observation data,
-but it cannot supply a progress fact or affect stall or any other decision.
+Progress is a Git workspace fact with an explicit coverage range. There is no
+window verdict or stall rule: replay renders each round's own progress fact. A
+custom observation is an ordinary report: it is shown in replay and explain as
+raw observation data, but it cannot supply a progress fact or affect any
+decision.
 
 ## Recovery and durable history
 

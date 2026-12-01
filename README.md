@@ -78,19 +78,20 @@ verify a result, and an unavailable observation remains unknown. The persisted
 evidence posture is derived once at commit and reused by prompts, receipts, and
 read-only views.
 
-When an effective success claim is supported by an after-phase command whose
-entrypoint and configuration are untampered and whose result passed, the
-verification gate persists `machineBackedSuccess` in that round's evidence
-posture. Read surfaces reuse this fact instead of re-deriving it. A loop
-reported as `completed` has passed its configured stop gates; that lifecycle
-result is not a universal proof that the task is correct.
+The persisted evidence posture is a pure observation: command status, exit
+code, `required`, the three-state `entrypointChanged` fact, the Git workspace
+delta, and inter-round drift. It carries no verdict, success boolean,
+acceptance label, or findings. The only machine vetoes are the round gate's two
+rules — a success claim contradicted by a failed required after-phase command,
+and an opt-in cited user gate with no approval. A loop reported as `completed`
+is the agent's success stop that passed that gate; it is not a universal proof
+that the task is correct.
 
-When the operator wants machine-checked acceptance, loop start can bind success
-criteria to configured after-capable commands. Bindings are immutable,
-evaluated on every round, and recorded as facts and deterministic labels in the
-round's evidence posture; no binding rejects a round by itself. Strictness comes
-from the existing required-command rule. A success stop whose bindings are not
-all verified is labelled `incomplete`, not rejected.
+Loop start can bind success criteria to configured after-capable command ids.
+Bindings are immutable declaration metadata rendered beside the criterion as
+`verify_with`; LoopForge does not label criteria from them, evaluate them per
+round, or derive a stop reason from them. Strictness comes only from a command's
+own `required: true` flag.
 
 ### Context is an explicit, boundary-owned decision
 
@@ -140,10 +141,21 @@ workspace and the current branch's Loop Memory.
 Loop Memory is the agent's own cognition for one loop's current branch. Every
 evaluation commits a required `memory_patch` (`{}` is a legal no-op: "checked;
 nothing durable changed"), re-rendered in full in every prompt, and fenced by
-commit and rollback like the rest of the branch. It is a declaration, never an
-instruction or machine evidence. LoopForge never
-reads, imports, exports or writes host-native memory such as `CLAUDE.md`,
-`AGENTS.md`, or provider memory, and loop continuity never depends on it.
+commit and rollback like the rest of the branch. Each entry names the round that
+last changed it (`(rN)`). It is a declaration, never an instruction or machine
+evidence.
+
+Between evaluations, the agent can call `loopforge_dream` with the held
+`submissionHandle` to rewrite Loop Memory against the committed record
+(`loopforge_replay` / `loopforge_status view=explain`) without ending the round.
+A dream adds no round, runs no command, and changes no workspace: up to 64
+operations per dream and four dreams per round, the held prompt is recompiled,
+and a new handle is returned. Committed dreams survive retries and restarts and
+are discarded when a recovery abandons the round. The committed record is the
+ground truth; machine observations are facts, earlier reports are claims.
+LoopForge never reads, imports, exports or writes host-native memory such as
+`CLAUDE.md`, `AGENTS.md`, or provider memory, and loop continuity never depends
+on it.
 
 ## Responsibility boundary
 

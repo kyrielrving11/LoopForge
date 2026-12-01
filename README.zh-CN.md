@@ -44,11 +44,9 @@ LoopForge 将已提交轮次保存为 Vault 中的类型化记录。这些记录
 
 ### Agent 报告与机器证据分开
 
-Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明保存。Git 工作区观察和明确配置的验证命令提供机器可见的证据。声明本身不能验证结果；观察不可用时，状态仍是未知。证据状态在提交时派生一次，之后由 prompt、receipt 和只读视图共同读取。
+Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明保存。Git 工作区观察和明确配置的验证命令提供机器可见的证据。声明本身不能验证结果；观察不可用时，状态仍是未知。持久化的证据状态是纯观察：命令状态、exit code、`required`、三态 `entrypointChanged`、Git 工作区变化和轮次间漂移。它不携带判决、成功布尔值、验收标签或 findings。唯一的两条机器否决是 round gate 的规则：成功声明被失败的 required after 命令否定；以及仅当启用 gate 时，引用了未获批准的用户 gate。`completed` 只表示 Agent 的成功停止通过了该 gate，并不普遍证明任务正确。
 
-当操作者需要机器验收时，可以在 loop 启动时把成功标准绑定到已配置的 after 阶段命令。绑定不可变，每轮都会评估，并作为事实与确定性标签写入该轮证据状态；绑定本身不会拒绝轮次，严格度来自现有的 required 命令规则。成功停止时若绑定未全部 verified，只标记为 `incomplete`，不会被拒绝。
-
-当有效的成功声明由 after 阶段通过、且入口与配置未被篡改的命令支持时，verification gate 会将 `machineBackedSuccess` 持久化在该轮的证据状态中。只读视图直接读取这一事实，不会重新推导。`completed` 只表示 Agent 的停止声明通过了已配置的 gate，并不普遍证明任务正确。
+loop 启动时可以把成功标准绑定到已配置的 after 阶段命令 id。绑定是不可变的声明元数据，作为 `verify_with` 渲染在对应成功标准旁；LoopForge 不据此给标准打标签、不逐轮评估，也不从绑定派生停止原因。严格度只来自命令自身的 `required: true`。
 
 ### 上下文边界由边界事实决定
 
@@ -66,7 +64,9 @@ Agent 报告自己认为完成了什么；LoopForge 将这些内容作为声明�
 
 ### Loop Memory，而不是宿主记忆
 
-Loop Memory 是 Agent 属于单个 loop 当前分支的认知。每个评估都必须提交 `memory_patch`（`{}` 是合法 no-op：已检查且没有需要持久化的变化），每个 prompt 都完整重现，并像分支上的其他事实一样受提交与回滚围栏约束。它是声明，不是指令或机器证据。LoopForge 从不读取、导入、导出或写入宿主原生记忆（`CLAUDE.md`、`AGENTS.md` 或 provider 记忆），loop 连续性也从不依赖它。
+Loop Memory 是 Agent 属于单个 loop 当前分支的认知。每个评估都必须提交 `memory_patch`（`{}` 是合法 no-op：已检查且没有需要持久化的变化），每个 prompt 都完整重现，并像分支上的其他事实一样受提交与回滚围栏约束。每条记忆显示最后改动它的轮次 `(rN)`。它是声明，不是指令或机器证据。
+
+在两次评估之间，Agent 可以带当前 `submissionHandle` 调用 `loopforge_dream`，对照已提交记录（`loopforge_replay` / `loopforge_status view=explain`）重写 Loop Memory，而不结束当前轮。dream 不新增轮次、不运行命令、不改变工作区：每次最多 64 个操作、每轮最多 4 次，重新编译当前持有的 prompt 并返回新 handle。已提交的 dream 随 round 一起提交，在被拒重试与重启后保留；recovery 放弃该轮时一并丢弃。LoopForge 从不读取、导入、导出或写入宿主原生记忆（`CLAUDE.md`、`AGENTS.md` 或 provider 记忆），loop 连续性也从不依赖它。
 
 ## 职责边界
 

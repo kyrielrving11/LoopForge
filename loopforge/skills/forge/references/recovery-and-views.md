@@ -18,8 +18,8 @@ target is recovery material rather than proof of progress. LoopForge commits
 the rollback directive, executes the restore itself, verifies the complete Git
 boundary and recorded HEAD, then compiles the redo prompt. A failed restore
 leaves the directive pending and the session stalled; `resume` retries the same
-directive. A restore is not round progress and never satisfies a redo-time
-verification check.
+directive. A restore is not round progress and never counts as command
+evidence.
 
 A recovery request must carry an upsert-only `memory_patch` (`{}` means no new
 recovery cognition). It commits atomically with the directive and is visible
@@ -53,8 +53,7 @@ and blobs hold only what HEAD cannot reproduce.
 - A checkpoint creates no round, no commit, and no progress. It is visible as a
   recovery target only through the held transaction's ref list.
 - A successful checkpoint leaves the `submissionHandle` unchanged.
-- Checkpoints never feed Canonical State, prompts, acceptance, progress, or
-  stall.
+- Checkpoints never feed Canonical State, prompts, progress, or any decision.
 
 The live tool schema and migration rules own idempotence, caps, and manifest
 validation. Do not infer them from this concept page.
@@ -85,8 +84,9 @@ SAME round and attempt as a cold-context prompt.
 
 Loop Memory is rendered in full in every prompt, last and protected, and is
 never shortened by the prompt budget. The state file is a derived pull
-reference: its fixed sections cover governance, criteria and bindings,
-evidence, recovery, invocation, capability, and findings. It carries only a
+reference: its fixed sections cover governance, criterion claims and binding
+metadata, evidence, recovery, invocation, capability, and findings. It carries
+only a
 summary line for Loop Memory and never repeats field semantics, rule prose, or
 this round's instructions. A state hash that differs from the prompt header
 means the file is stale; re-align with status or resume.
@@ -102,24 +102,24 @@ infer it from an old task or transcript.
 Use these to inspect, never to advance:
 
 - `loopforge_status` `view: "session"`: live session status, current round, the
-  current held `submissionHandle`, machine-backed success trajectory,
-  evidence posture and acceptance facts, checkpoints, capability, the current
-  `guidanceId`, and the latest committed receipt. Accepts the live `sessionId`
-  or durable `loopId`. A persisted STOPPED loop is readable by `loopId` without
-  resuming. A running/paused/stalled loop without a live session means call
-  `loopforge_resume`. It never returns the held prompt.
+  current held `submissionHandle`, evidence posture, checkpoints, capability,
+  the current `guidanceId`, and the latest committed receipt. Accepts the live
+  `sessionId` or durable `loopId`. A persisted STOPPED loop is readable by
+  `loopId` without resuming. A running/paused/stalled loop without a live
+  session means call `loopforge_resume`. It never returns the held prompt.
 - `loopforge_status` `view: "loop"`: committed health counts.
 - `loopforge_status` `view: "all"`: every persisted loop summary.
-- `loopforge_status` `view: "audit"`: end-of-loop verification completeness per
-  bound criterion; unbound criteria are `claim_only`.
+- `loopforge_status` `view: "audit"`: end-of-loop record integrity, per-round
+  facts, gate decisions, command failures and entrypoint changes.
 - `loopforge_status` `view: "explain"` (with `round`): the per-round "why" view
   over committed facts, including the committed report, context boundary,
-  persisted evidence posture, command observations, acceptance facts,
-  checkpoints and restore marker, and rollback digest facts.
+  persisted observation posture, command observations, criterion claims, dream
+  operations, checkpoints and restore marker, and rollback digest facts.
 - `loopforge_replay`: committed round timeline and diffs. The live tool schema
   states the accepted window. Each round carries its attempt, context mode and
-  reason, outcome, report, retracted constraints, blocker, and memory effect.
-  Legacy envelope rows stay visible instead of disappearing.
+  reason, outcome, report, retracted constraints, blocker, memory effect and
+  committed dream operations. Legacy envelope rows stay visible instead of
+  disappearing.
 
 The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
 Read it when the prompt points to it, but never treat it as a second source of

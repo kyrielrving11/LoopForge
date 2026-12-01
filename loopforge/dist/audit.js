@@ -75,6 +75,7 @@ export function buildAudit(loopId, history, store) {
                 id: claim.id,
                 outcome: claim.outcome,
             })),
+            memoryDreams: view.dreams.length,
             checkpoints: [
                 ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
                 ...view.checkpoints,

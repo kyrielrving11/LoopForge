@@ -532,7 +532,18 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         "a missing required recovery patch writes nothing");
       assert.equal(readOnlyRollbacks(readEntries()).length, 0);
 
-      const redo = await mgr.recover(handle, {
+      // v4.1.4: a dream recorded in the held round is abandoned by the
+      // recovery and must be reported, never leaked into the directive.
+      const dreamed = await TOOL_HANDLERS.loopforge_dream(mgr, {
+        submissionHandle: mgr.getSubmissionHandle(sessionId),
+        memory_patch: {
+          upsert: [{ id: "dream-only", text: "DISCARDED_DREAM_MARKER" }],
+        },
+      });
+      assert.equal(dreamed.error, undefined);
+      assert.ok(dreamed.prompt);
+
+      const redo = await mgr.recover(mgr.getSubmissionHandle(sessionId), {
         target_checkpoint_id: round2Before.checkpointId,
         reason: "keep this lesson",
         memory_patch: {
@@ -556,6 +567,12 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         { id: "lesson", text: "the flaky test needs a clean HOME" },
       ]);
       assert.deepEqual(directive.recovery?.memory_patch?.remove ?? [], []);
+      assert.equal(redo.discardedDreams, 1,
+        "the recovery reports the dream it abandoned");
+      assert.deepEqual(directive.dreams, [],
+        "a rollback directive never carries the held round's dreams");
+      assert.doesNotMatch(String(redo.prompt), /DISCARDED_DREAM_MARKER/,
+        "the redo prompt and directive baseline exclude the discarded dream");
 
       const pendingPatch = await mgr.recover(redo.submissionHandle ?? undefined, {
         target_checkpoint_id: round2Before.checkpointId,

@@ -29,6 +29,8 @@ export interface AuditRound {
         id: string;
         outcome: string;
     }>;
+    /** v4.1.4: how many dreams this round committed. */
+    memoryDreams: number;
     /** Committed recovery material that history can still discover. */
     checkpoints: Array<{
         checkpoint_id: string;

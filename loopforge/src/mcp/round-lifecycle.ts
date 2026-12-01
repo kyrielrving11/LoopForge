@@ -94,8 +94,11 @@ import {
 } from "../history-context.js";
 import {
   evaluationMemoryBase,
+  LOOP_MEMORY_LIMITS,
   loopMemoryEffect,
   recoveryMemoryEffect,
+  validateLoopMemoryPatch,
+  type LoopMemoryEffect,
 } from "../loop-memory.js";
 import {
   heldPromptSnapshot,
@@ -390,6 +393,16 @@ export function normalizeStartCriteria(raw: unknown): {
  *  terminal reason". One constant keeps the response and the sink aligned. */
 export const MANUAL_STOP_REASON = "cancelled" as const;
 
+/** v4.1.4: the dream block on a dream response. The three legal outcomes
+ *  (applied, no_effect, refused) are distinguishable without inspecting the
+ *  error envelope: `applied` plus `reason`. */
+export interface DreamOutcome {
+  applied: boolean;
+  reason: string;
+  memory: LoopMemoryEffect | null;
+  dreams_this_round: number;
+}
+
 export interface AdvanceResult {
   sessionId: string;
   /** Durable loop identity, returned with the held prompt so a restarted
@@ -463,6 +476,13 @@ export interface AdvanceResult {
       verified_at: number;
     };
   };
+  /** v4.1.4: dreams the held round had recorded when a recovery abandoned it.
+   *  A recovery patch is upsert-only, so those operations cannot be carried
+   *  into the rollback document; this is the honest count. */
+  discardedDreams?: number;
+  /** v4.1.4: the outcome of one `loopforge_dream` call. `applied` is true only
+   *  when the held snapshot was recompiled, saved and a new handle returned. */
+  dream?: DreamOutcome;
   /** v3.8.1: set when the RUNTIME refused the submission before touching any
    *  state — the same `ToolErrorCode` as `stopReason`, plus the structured
    *  details a transport maps onto its error envelope. Produced by
@@ -491,7 +511,9 @@ export interface AdvanceResult {
       | "projection_incomplete"
       | "governance_write_failed"
       | "governance_attempt_already_decided"
-      | "loop_already_terminal";
+      | "loop_already_terminal"
+      /** v4.1.4: a dream's patch, cap, compile or save refused it. */
+      | "dream_invalid";
     details: Record<string, unknown>;
   };
   /** v3.9.4: a prompt-projection code defect. This is NOT a submission
@@ -519,6 +541,9 @@ interface ReceiptBase {
    *  BEFORE the commit: once the child round commits it is no longer pending. */
   recoveryDirective: RecoveryDirective | null;
   replayed: boolean;
+  /** v4.1.4: the held round's dream count captured BEFORE the commit, so a
+   *  recovery can report how many dreams it abandoned. */
+  discardedDreams?: number;
 }
 
 /** Narrow view of the session registry the lifecycle may touch. The owning
@@ -1649,6 +1674,201 @@ export class RoundLifecycle {
     );
   }
 
+  /** v4.1.4 (D22): the guards every REPLACE path for a held prompt shares —
+   *  the dream path and the instruction recompile. Sync the rejection cache
+   *  from committed governance events, refuse a held round that already
+   *  committed, and refuse an attempt whose rejection is already decided.
+   *  ONE history read is supplied by the caller. */
+  dreamGuard(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    history: CommittedHistory,
+  ): AdvanceResult | null {
+    this.syncGovernanceCache(session, history);
+    const committedHeld = history.rounds.find((view) =>
+      view.round === held.round &&
+      (view.branchId ?? rootBranchId(held.loopId)) === held.branchId);
+    if (committedHeld) {
+      return this.committedHeldResult(session, held, committedHeld);
+    }
+    const decided = governanceRejectionAtOrAfterAttempt(
+      history, held.branchId, held.round, held.attempt);
+    if (decided && held.retryContext?.rejectedAttempt !== decided.attempt) {
+      const handle = makeSubmissionHandle(session);
+      return {
+        sessionId: session.sessionId,
+        round: session.currentRound,
+        ...(handle ? { submissionHandle: handle } : {}),
+        prompt: null,
+        stopDetail:
+          `Attempt ${decided.round}.${decided.attempt} already has a committed rejection (${decided.checkId}). ` +
+          "Call loopforge_resume to recover the retry state.",
+        submissionError: {
+          code: "governance_attempt_already_decided",
+          details: {
+            reason_code: "governance_attempt_already_decided",
+            event_id: decided.eventId,
+          },
+        },
+      };
+    }
+    return null;
+  }
+
+  /** v4.1.4: apply ONE dream to the held round. It never advances the round,
+   *  collects evidence, writes a Vault round or runs a command. The candidate
+   *  snapshot (held + this dream) is compiled first and installed only after
+   *  the compile and the session save succeed; a failure reverts everything
+   *  and never stalls the session (P6). */
+  async dream(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    rawPatch: unknown,
+    operation?: OperationContext,
+    context?: HistoryContext,
+  ): Promise<AdvanceResult> {
+    if (held.dreams.length >= LOOP_MEMORY_LIMITS.maxDreamsPerRound) {
+      return this.dreamInvalid(
+        session,
+        held,
+        "dream_limit",
+        `This held round already records ${held.dreams.length} dreams; at ` +
+        `most ${LOOP_MEMORY_LIMITS.maxDreamsPerRound} may commit with it.`,
+      );
+    }
+    const history = context?.history ??
+      loadCommittedHistory(this.store, session.loopId);
+    const base = evaluationMemoryBase(history, held.round, held.dreams);
+    const validation = validateLoopMemoryPatch(rawPatch, base, {
+      allowRemove: true,
+      maxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
+    });
+    if (validation.issues.length > 0 || !validation.patch) {
+      return this.dreamInvalid(
+        session,
+        held,
+        "invalid_patch",
+        "The dream's memory_patch is malformed or over its limits. Fix the " +
+        "entries and retry the same submissionHandle.",
+        validation.issues,
+      );
+    }
+    const effect = loopMemoryEffect(base, validation.patch);
+    if (!effect) {
+      return {
+        sessionId: session.sessionId,
+        round: session.currentRound,
+        ...this.heldHandle(session),
+        prompt: null,
+        dream: {
+          applied: false,
+          reason: "no_effect",
+          memory: null,
+          dreams_this_round: held.dreams.length,
+        },
+      };
+    }
+    const candidate: RoundTransactionSnapshot = {
+      ...held,
+      dreams: [...held.dreams, validation.patch],
+    };
+    // v4.1.4 (P15): the current instruction comes from the HELD artifact, not
+    // from mutable session state. Every other compile input is unchanged.
+    const instruction = held.promptArtifact?.currentUserInstruction;
+    const request = buildLoopRequest(
+      session,
+      instruction !== undefined
+        ? { currentUserInstruction: instruction }
+        : undefined,
+    );
+    let prepared: PreparedRound;
+    try {
+      prepared = await this.driver(session.engine, session.loopId)
+        .recompileHeld(request, candidate, operation, history);
+    } catch (error) {
+      if (error instanceof OperationInterruptedError) throw error;
+      return this.dreamInvalid(
+        session,
+        held,
+        "compile_failed",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+    operation?.guardSession(session);
+    // The candidate is installed ONLY after the compile succeeded. A save
+    // failure reverts it without persisting or stalling (P6).
+    const previousSnapshot = session.roundSnapshot;
+    session.roundSnapshot = prepared.snapshot;
+    try {
+      this.saveWithOperation(session, operation);
+    } catch (error) {
+      session.roundSnapshot = previousSnapshot;
+      if (error instanceof OperationInterruptedError ||
+          error instanceof SessionLeaseConflictError) {
+        throw error;
+      }
+      logEvent("session_save_failed", {
+        loopId: session.loopId,
+        round: session.currentRound,
+        error: String(error),
+      });
+      return this.dreamInvalid(
+        session,
+        held,
+        "save_failed",
+        "The recompiled prompt could not be saved: " +
+        `${String(error).slice(0, 300)}. The held prompt and handle are unchanged.`,
+      );
+    }
+    return {
+      sessionId: session.sessionId,
+      round: session.currentRound,
+      ...this.heldHandle(session),
+      ...this.transactionFacts(session),
+      ...this.contextFacts(prepared.snapshot.promptArtifact),
+      prompt: prepared.prompt,
+      level: prepared.level,
+      warnings: this.resumeWarnings(session, prepared.warnings),
+      dream: {
+        applied: true,
+        reason: "applied",
+        memory: effect,
+        dreams_this_round: prepared.snapshot.dreams.length,
+      },
+    };
+  }
+
+  private dreamInvalid(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    reason: string,
+    detail: string,
+    issues?: ReadonlyArray<{ path: string; code: string; detail: string }>,
+  ): AdvanceResult {
+    return {
+      sessionId: session.sessionId,
+      round: session.currentRound,
+      ...this.heldHandle(session),
+      prompt: null,
+      stopDetail: detail,
+      submissionError: {
+        code: "dream_invalid",
+        details: {
+          reason_code: reason,
+          ...(issues && issues.length > 0
+            ? { memory_errors: [...issues] }
+            : {}),
+        },
+      },
+      dream: {
+        applied: false,
+        reason,
+        memory: null,
+        dreams_this_round: held.dreams.length,
+      },
+    };
+  }
+
   /** v4.0.5: compile the retry prompt for a rejected attempt that has no held
    *  prompt (its retry compile failed before). This is the one path that
    *  creates the next attempt for such a session. */
@@ -2640,6 +2860,7 @@ export class RoundLifecycle {
         enforcementAction: "recovery",
         evidencePosture: pr.evidencePosture,
         enforcementReason: pr.reason ?? pr.enforcementReason,
+        discardedDreams: receiptBase.discardedDreams ?? 0,
       };
     }
     const { restore, prepared } = outcome;
@@ -2662,6 +2883,7 @@ export class RoundLifecycle {
       enforcementAction: "recovery",
       evidencePosture: pr.evidencePosture,
       enforcementReason: pr.reason ?? pr.enforcementReason,
+      discardedDreams: receiptBase.discardedDreams ?? 0,
       recovery: {
         reason: directive.reason,
         target_checkpoint_id: directive.target.checkpoint_id,
@@ -3269,6 +3491,8 @@ export class RoundLifecycle {
     // Capture the before facts from the shared compile window BEFORE the
     // transaction commits (a replay sees the same window: rounds < R).
     const beforeFacts = this.beforeFactsFor(session, history);
+    // v4.1.4: captured before the transaction replaces the held snapshot.
+    const discardedDreams = session.roundSnapshot?.dreams.length ?? 0;
     let tx;
     try {
       tx = await this.executeRoundTransaction(
@@ -3335,6 +3559,7 @@ export class RoundLifecycle {
 
       recoveryDirective: beforeFacts.recoveryDirective,
       replayed: tx.replayed,
+      discardedDreams,
     };
 
     // ── 4. Route disposition ─────────────────────────────────────────────
@@ -3670,12 +3895,17 @@ export class RoundLifecycle {
     operation?: OperationContext,
     context?: HistoryContext,
   ): Promise<AdvanceResult> {
+    // v4.1.4: the held round's dreams are abandoned by the committed
+    // directive; capture the count before the redo snapshot replaces it.
+    const discardedDreams = session.roundSnapshot?.dreams.length ?? 0;
     const outcome = await this.runRestoreAndPrepare(session, directive, {
       ...(inputs ? { inputs } : {}),
       operation,
       ...(context ? { history: context.history } : {}),
     });
-    if (!outcome.ok) return outcome.result;
+    if (!outcome.ok) {
+      return { ...outcome.result, discardedDreams };
+    }
     const { restore, prepared } = outcome;
     operation?.guardSession(session);
     const result = this.persistPrepared(
@@ -3696,6 +3926,7 @@ export class RoundLifecycle {
     );
     return {
       ...result,
+      discardedDreams,
       recovery: {
         reason: directive.reason,
         target_checkpoint_id: directive.target.checkpoint_id,

@@ -91,6 +91,15 @@ export interface ExplainRound {
         }>;
         removed: string[];
     } | null;
+    /** v4.1.4: the dreams committed with this round, in submission order, full
+     *  text (Explain is the full-history read surface). */
+    memoryDreams: Array<{
+        upserted: Array<{
+            id: string;
+            text: string;
+        }>;
+        removed: string[];
+    }>;
     /** v4.0.2: committed Agent reports, bounded for display. */
     retractedConstraints: string[];
     blocker: string | null;

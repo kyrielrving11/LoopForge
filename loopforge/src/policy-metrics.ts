@@ -11,6 +11,7 @@ import { deriveFieldAccounting } from "./field-accounting.js";
 import {
   classifyLoopMemoryPatch,
   evaluationMemoryBase,
+  LOOP_MEMORY_LIMITS,
   recoveryLoopMemoryBase,
   survivingMemoryDirectives,
   type LoopMemoryPatchClassification,
@@ -32,6 +33,10 @@ export interface LoopMemoryMetrics {
   projectionError: string | null;
   /** Committed evaluation patches on the current branch. */
   evaluationPatches: number;
+  /** v4.1.4: committed dreams on the current branch. */
+  dreamPatches: number;
+  /** v4.1.4: dreams whose patch changed at least one entry. */
+  effectiveDreamPatches: number;
   /** Committed, surviving rollback-directive patches on the current branch. */
   recoveryPatches: number;
   /** Zero-operation patch: {} / empty arrays. */
@@ -120,6 +125,8 @@ function zeroLoopMemoryMetrics(): LoopMemoryMetrics {
     projectionIncomplete: false,
     projectionError: null,
     evaluationPatches: 0,
+    dreamPatches: 0,
+    effectiveDreamPatches: 0,
     recoveryPatches: 0,
     emptyPatches: 0,
     noEffectPatches: 0,
@@ -155,6 +162,15 @@ function addLoopMemoryClassification(
   if (operations === 0) metrics.emptyPatches++;
   else if (effectiveOperations === 0) metrics.noEffectPatches++;
   else metrics.effectivePatches++;
+  addLoopMemoryEntryCounts(metrics, classification);
+}
+
+/** v4.1.4: entry-level counts are source-independent. Dreams and the
+ *  evaluation patch they precede share the same ledger. */
+function addLoopMemoryEntryCounts(
+  metrics: LoopMemoryMetrics,
+  classification: LoopMemoryPatchClassification,
+): void {
   metrics.addedEntries += classification.addedIds.length;
   metrics.rewrittenEntries += classification.rewrittenIds.length;
   metrics.noOpUpserts += classification.noOpUpsertIds.length;
@@ -187,8 +203,23 @@ function deriveLoopMemoryMetrics(
     }
     try {
       // v4.1.4 (P2): the same base every receipt uses — the committed fold
-      // plus this round's committed dreams.
-      const before = evaluationMemoryBase(history, round.round, round.dreams);
+      // plus this round's committed dreams, applied in submission order. Each
+      // dream's entries count in the same ledger as the evaluation patch; the
+      // patch counters themselves stay evaluation/dream-specific.
+      let before = evaluationMemoryBase(history, round.round, []);
+      for (const [index, dream] of round.dreams.entries()) {
+        const classification = classifyLoopMemoryPatch(before, dream, {
+          allowRemove: true,
+          maxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
+        });
+        metrics.dreamPatches++;
+        if (classification.upsertedIds.length + classification.removedIds.length > 0) {
+          metrics.effectiveDreamPatches++;
+        }
+        addLoopMemoryEntryCounts(metrics, classification);
+        before = evaluationMemoryBase(
+          history, round.round, round.dreams.slice(0, index + 1));
+      }
       const classification = classifyLoopMemoryPatch(
         before, patch, { allowRemove: true });
       addLoopMemoryClassification(metrics, classification, "evaluation");

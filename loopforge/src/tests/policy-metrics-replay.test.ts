@@ -388,6 +388,8 @@ describe("v4.1.3 — Loop Memory mechanical metrics", () => {
       projectionIncomplete: false,
       projectionError: null,
       evaluationPatches: 4,
+      dreamPatches: 0,
+      effectiveDreamPatches: 0,
       recoveryPatches: 0,
       emptyPatches: 1,
       noEffectPatches: 0,
@@ -405,6 +407,27 @@ describe("v4.1.3 — Loop Memory mechanical metrics", () => {
       metrics.loopMemory!.evaluationPatches +
         metrics.loopMemory!.recoveryPatches,
     );
+  });
+
+  it("v4.1.4: counts dreams and folds their entry effects into the same ledger", () => {
+    const loopId = "lm-dreams";
+    const metrics = derivePolicyMetrics(loopId, historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        dreams: [
+          { upsert: [{ id: "x", text: "X" }] },
+          { upsert: [{ id: "x", text: "X" }] },
+        ],
+        memoryPatch: { upsert: [{ id: "y", text: "Y" }] },
+      }),
+    ]));
+    assert.equal(metrics.loopMemory?.evaluationPatches, 1);
+    assert.equal(metrics.loopMemory?.dreamPatches, 2);
+    assert.equal(metrics.loopMemory?.effectiveDreamPatches, 1,
+      "the same-text dream changed nothing");
+    assert.equal(metrics.loopMemory?.addedEntries, 2,
+      "one entry from the dream, one from the evaluation");
+    assert.equal(metrics.loopMemory?.projectionIncomplete, false);
   });
 
   it("reports an all-no-op declared patch as noEffect, not empty", () => {

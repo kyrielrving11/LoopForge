@@ -103,6 +103,12 @@ export interface ExplainRound {
     upserted: Array<{ id: string; text: string }>;
     removed: string[];
   } | null;
+  /** v4.1.4: the dreams committed with this round, in submission order, full
+   *  text (Explain is the full-history read surface). */
+  memoryDreams: Array<{
+    upserted: Array<{ id: string; text: string }>;
+    removed: string[];
+  }>;
   /** v4.0.2: committed Agent reports, bounded for display. */
   retractedConstraints: string[];
   blocker: string | null;
@@ -320,6 +326,11 @@ export function buildExplain(
             removed: [...(view.evaluation.memory_patch.remove ?? [])],
           }
         : null,
+      memoryDreams: view.dreams.map((patch) => ({
+        upserted: (patch.upsert ?? [])
+          .map((entry) => ({ id: entry.id, text: entry.text })),
+        removed: [...(patch.remove ?? [])],
+      })),
       retractedConstraints: retracted.values,
       blocker: view.evaluation?.blocker ? blocker.text : null,
       observations: {
@@ -503,6 +514,17 @@ export function renderExplain(result: ExplainResult): string {
         lines.push(`    discovered constraint (Agent report): ${discovered.slice(0, 160)}`);
       }
     }
+    // v4.1.4: dreams are printed before the evaluation patch, in the order
+    // they folded. Each operation names the dream it belongs to.
+    round.memoryDreams.forEach((dream, index) => {
+      for (const entry of dream.upserted) {
+        lines.push(
+          `  loop memory upsert [${entry.id}] (Agent memory, dream ${index + 1}): ${entry.text}`);
+      }
+      for (const id of dream.removed) {
+        lines.push(`  loop memory remove: ${id} (Agent memory, dream ${index + 1})`);
+      }
+    });
     if (round.memoryPatch) {
       for (const entry of round.memoryPatch.upserted) {
         lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);

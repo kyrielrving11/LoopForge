@@ -1700,7 +1700,11 @@ export type ToolErrorCode =
   | "checkpoint_failed"
   | "checkpoint_limit"
   | "restore_failed"
-  | "restore_pending";
+  | "restore_pending"
+  /** v4.1.4: the dream's memory_patch is malformed/over its limits, the
+   *  per-round dream cap is reached, or the recompile/save failed. Retryable
+   *  with the same handle (a stale handle is `submission_handle_mismatch`). */
+  | "dream_invalid";
 
 /** v3.8: The structured error inside the uniform `{ok: false}` envelope. */
 export interface ToolError {

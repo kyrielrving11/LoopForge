@@ -151,7 +151,11 @@ export type { StopReason } from "./protocol.js";
 // MCP (v1.3)
 export { McpServer } from "./mcp/server.js";
 export { SessionManager } from "./mcp/session.js";
-export type { McpSession, McpSessionSummary } from "./mcp/session.js";
+export type {
+  McpSession,
+  McpSessionSummary,
+  DreamOutcome,
+} from "./mcp/session.js";
 export type {
   InvocationInputs,
   ResumeInputs,

@@ -1,6 +1,6 @@
 /** LoopForge MCP — Tool definitions and handlers.
  *
- * 10 tools: start, next, status, stop, pause, resume, replay,
+ * 11 tools: start, next, dream, status, stop, pause, resume, replay,
  *           checkpoint, gate_check, gate_resolve.
  * status is the unified inspection tool (view=session|loop|all|audit|explain).
  * Each handler receives SessionManager + parsed input, returns the output object.
@@ -33,6 +33,7 @@ import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import {
   CORE_SELF_EVALUATION_FIELDS,
+  DREAM_TOOL_DESCRIPTION,
   claimsSchemaHint,
   fieldGuideDescription,
   memoryPatchSchemaHint,
@@ -313,6 +314,25 @@ const TOOL_BASE_SCHEMAS = [
         },
       },
       required: ["submissionHandle"],
+    },
+  },
+  {
+    name: "loopforge_dream",
+    description: DREAM_TOOL_DESCRIPTION,
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
+        memory_patch: {
+          // The advertised schema replaces this with the shared
+          // memoryPatchSchemaHint("dream"); the dispatch schema stubs it so
+          // the runtime owns the dream shape/limits.
+          type: "object" as const,
+          description: fieldGuideDescription("memory_patch"),
+        },
+      },
+      required: ["submissionHandle", "memory_patch"],
+      additionalProperties: false,
     },
   },
   {
@@ -655,6 +675,12 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
       description:
         "Committed rollback directive facts and the verified restore that produced the redo prompt.",
     },
+    discardedDreams: {
+      type: "number",
+      description:
+        "v4.1.4: dreams the held round had recorded when this recovery abandoned it. " +
+        "A recovery patch is upsert-only, so they cannot be carried into the directive.",
+    },
     submission_receipt: {
       type: ["object", "null"],
       additionalProperties: true,
@@ -697,9 +723,49 @@ const CHECKPOINT_OUTPUT_SCHEMA: JsonSchema = {
   additionalProperties: true,
 };
 
+/** v4.1.4: a dream response never changes the round, so it has no stop
+ *  reason or receipt; it reports the dream outcome and, when applied, the
+ *  recompiled prompt with a new handle. */
+const DREAM_OUTPUT_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
+    error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+    details: { type: "object", additionalProperties: true },
+    sessionId: { type: "string" },
+    loopId: { type: "string" },
+    round: { type: "number" },
+    submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
+    dream: {
+      type: "object",
+      additionalProperties: true,
+      properties: {
+        applied: { type: "boolean" },
+        reason: { type: "string" },
+        memory: { type: ["object", "null"], additionalProperties: true },
+        dreams_this_round: { type: "number" },
+      },
+      required: ["applied", "reason", "memory", "dreams_this_round"],
+    },
+    prompt: { type: ["string", "null"] },
+    level: { type: ["string", "null"] },
+    contextMode: {
+      enum: [...PROMPT_CONTEXT_MODES],
+      description: CONTEXT_MODE_DESCRIPTION,
+    },
+    contextReason: {
+      enum: [...PROMPT_CONTEXT_REASONS],
+      description: "Why the context boundary was selected.",
+    },
+    warnings: { type: "array", items: { type: "string" } },
+  },
+  additionalProperties: true,
+};
+
 export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_start: ADVANCE_OUTPUT_SCHEMA,
   loopforge_next: ADVANCE_OUTPUT_SCHEMA,
+  loopforge_dream: DREAM_OUTPUT_SCHEMA,
   loopforge_resume: ADVANCE_OUTPUT_SCHEMA,
   loopforge_checkpoint: CHECKPOINT_OUTPUT_SCHEMA,
   loopforge_status: {
@@ -846,6 +912,10 @@ function closeObjectSchemas(schema: JsonSchema): JsonSchema {
  *  the runtime instead of turning them into a JSON-RPC argument error. */
 function advertisedInputSchema(name: string, schema: JsonSchema): JsonSchema {
   const result = closeObjectSchemas(schema);
+  if (name === "loopforge_dream" && isRecord(result.properties)) {
+    result.properties.memory_patch = memoryPatchSchemaHint("dream");
+    return result;
+  }
   if (name !== "loopforge_next" || !isRecord(result.properties)) return result;
   const evaluation = result.properties.evaluation;
   if (!isRecord(evaluation) || !isRecord(evaluation.properties)) return result;
@@ -881,6 +951,12 @@ function advertisedInputSchema(name: string, schema: JsonSchema): JsonSchema {
  *  envelope. The outer call, the handle and the scalar arguments stay strict. */
 function dispatchInputSchema(name: string, schema: JsonSchema): JsonSchema {
   const result = closeObjectSchemas(schema);
+  if (name === "loopforge_dream" && isRecord(result.properties)) {
+    // Transport admissibility only: the runtime validates the dream patch and
+    // answers with the retryable dream_invalid envelope.
+    result.properties.memory_patch = {};
+    return result;
+  }
   if (name !== "loopforge_next" || !isRecord(result.properties)) return result;
   result.properties = {
     ...result.properties,
@@ -1311,6 +1387,36 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       };
     }
 
+    return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
+  },
+
+  async loopforge_dream(mgr, input): Promise<Record<string, unknown>> {
+    let result: AdvanceResult;
+    try {
+      result = await mgr.dream(input.submissionHandle, input.memory_patch);
+    } catch (error) {
+      const interrupted = interruptedResult(error);
+      if (interrupted) return interrupted;
+      const projectionFailure = projectionErrorResult(error);
+      if (projectionFailure) return projectionFailure;
+      const stateFailure = stateErrorResult(error);
+      if (stateFailure) return stateFailure;
+      throw error;
+    }
+    const loopId = result.sessionId
+      ? mgr.get(result.sessionId)?.loopId
+      : undefined;
+    if (result.submissionError) {
+      return {
+        error: result.submissionError.code,
+        errorMessage: result.stopDetail ?? "the dream was refused",
+        details: result.submissionError.details,
+        ...(result.sessionId ? { sessionId: result.sessionId } : {}),
+        ...(loopId ? { loopId } : {}),
+        ...(result.submissionHandle ? { submissionHandle: result.submissionHandle } : {}),
+        ...(result.dream ? { dream: result.dream } : {}),
+      };
+    }
     return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
   },
 

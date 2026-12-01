@@ -3254,7 +3254,8 @@
         "checkpoint_failed",
         "checkpoint_limit",
         "restore_failed",
-        "restore_pending"
+        "restore_pending",
+        "dream_invalid"
       ]
     },
     "ToolError": {

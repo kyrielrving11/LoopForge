@@ -18,6 +18,7 @@ const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
  *  Everything else is a state/transport condition. */
 const RETRYABLE_ERROR_CODES = new Set([
     "evaluation_invalid",
+    "dream_invalid",
     "recovery_invalid",
     "policy_invalid",
     "start_failed",
@@ -93,6 +94,8 @@ export const SERVER_INSTRUCTIONS = [
     "field only when its event actually occurred. ",
     "Call loopforge_checkpoint with the same handle to create an explicit mid-round ",
     "savepoint; it adds no round and no progress. ",
+    "Call loopforge_dream with the held handle to rewrite Loop Memory against the ",
+    "committed record; it never ends the round. ",
     "A stale handle never submits work. ",
     LOST_HANDLE_ROUTING,
     " Never edit or reconstruct a handle. ",

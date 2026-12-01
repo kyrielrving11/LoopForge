@@ -21,7 +21,7 @@ import type { PolicyMetricsSnapshot } from "../policy-metrics.js";
 import type { SessionStateStore } from "../storage.js";
 import type { McpSession, McpSessionSummary, StartInput, AdvanceResult, InvocationInputs, ResumeInputs, SessionRegistry } from "./round-lifecycle.js";
 import { type HistoryContext } from "../history-context.js";
-export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, } from "./round-lifecycle.js";
+export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, DreamOutcome, } from "./round-lifecycle.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
 export declare class SessionClosedError extends Error {
@@ -253,6 +253,20 @@ export declare class SessionManager implements SessionRegistry {
      *  preserved. The handle is re-checked inside the queue before the lease is
      *  renewed, so a stale handle has zero side effects. */
     recompileHeld(handle: unknown, instruction: string): Promise<AdvanceResult>;
+    /** v4.1.4: rewrite the held round's Loop Memory without ending the round.
+     *
+     *  The handle is the only anchor (stale → `submission_handle_mismatch`
+     *  without re-delivering a prompt). Inside the queue, one history read feeds
+     *  the D22 guards, the restore/governance guards, the dream validation and
+     *  the recompile. A dream writes only the session's held snapshot: no Vault
+     *  round, evidence, checkpoint, governance event or round/attempt change. */
+    dream(handle: unknown, memoryPatch: unknown): Promise<AdvanceResult>;
+    /** v4.1.4: a dream refusal never re-delivers a prompt; the current handle
+     *  rides the result so the caller can re-anchor. */
+    private dreamMismatchResult;
+    /** v4.1.4: stamp the dream block on a refusal so applied / no_effect /
+     *  refused are distinguishable without inspecting the error envelope. */
+    private dreamRefusal;
     /** v3.9.7: submit an Agent-initiated recovery. v4.0.0: the handle is the
      *  only anchor; shape and target visibility are checked before the
      *  queue/lease, and the exact handle is re-checked before lease renewal. */

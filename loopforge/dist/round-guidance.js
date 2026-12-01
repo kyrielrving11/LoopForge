@@ -19,7 +19,7 @@ export const ROUND_BOUNDARY_SUBMISSION = "Agent chooses continuation via should_
     "next_context; a stopping round ends the loop, a rejection retries the round " +
     "(+1), maxRounds stops.";
 export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, invocation/session/stage changes, redelivery, checkpoints, restores, " +
-    "status, resume and unpause do not end rounds.";
+    "dreams, status, resume and unpause do not end rounds.";
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between

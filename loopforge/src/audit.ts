@@ -39,6 +39,8 @@ export interface AuditRound {
   evidencePosture: EvidencePosture | null;
   /** The Agent's advisory criterion claims, verbatim declarations. */
   claims: Array<{ id: string; outcome: string }>;
+  /** v4.1.4: how many dreams this round committed. */
+  memoryDreams: number;
   /** Committed recovery material that history can still discover. */
   checkpoints: Array<{
     checkpoint_id: string;
@@ -193,6 +195,7 @@ export function buildAudit(
         id: claim.id,
         outcome: claim.outcome,
       })),
+      memoryDreams: view.dreams.length,
       checkpoints: [
         ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
         ...view.checkpoints,

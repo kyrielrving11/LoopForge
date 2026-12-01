@@ -52,6 +52,8 @@ export const MEMORY_PATCH_GUIDANCE = {
         maxEntries: LOOP_MEMORY_LIMITS.maxEntries,
         totalMaxChars: LOOP_MEMORY_LIMITS.totalMaxChars,
         patchMaxOperations: LOOP_MEMORY_LIMITS.patchMaxOperations,
+        dreamPatchMaxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
+        maxDreamsPerRound: LOOP_MEMORY_LIMITS.maxDreamsPerRound,
     },
     example: {
         upsert: [{
@@ -62,7 +64,19 @@ export const MEMORY_PATCH_GUIDANCE = {
     },
     evaluationDescription: memoryPatchDescription("evaluation"),
     recoveryDescription: memoryPatchDescription("recovery"),
+    dreamDescription: memoryPatchDescription("dream"),
 };
+/** v4.1.4: the ONE model-facing description of `loopforge_dream`. It states
+ *  purpose only — never a per-round hint or a fixed checklist. */
+export const DREAM_TOOL_DESCRIPTION = "Rewrite your Loop Memory without ending the round. Loop Memory is your " +
+    "cognition for later rounds of this loop on this branch; a dream lets you " +
+    "check it against the committed record and keep it accurate and useful. " +
+    "The committed record is the ground truth — read it with loopforge_replay " +
+    "and loopforge_status view=explain; machine observations are facts, your " +
+    "earlier reports are claims. Submit one memory_patch with the held " +
+    "submissionHandle. A dream adds no round, runs no command and changes only " +
+    "Loop Memory; the held prompt is recompiled and a new submissionHandle " +
+    "returned.";
 function memoryPatchDescription(variant) {
     const limits = LOOP_MEMORY_LIMITS;
     return [
@@ -75,8 +89,12 @@ function memoryPatchDescription(variant) {
         variant === "recovery"
             ? "A recovery patch is upsert-only: remove is rejected as " +
                 "recovery_invalid; remove entries in the redo round instead."
-            : "It belongs to THIS loop's current branch, is rendered in every " +
-                "prompt, and is applied atomically only when this round commits.",
+            : variant === "dream"
+                ? "A dream is an explicit rewrite inside the held round: it adds no " +
+                    "round, runs no command and changes only Loop Memory; the held " +
+                    "prompt is recompiled and a new submissionHandle returned."
+                : "It belongs to THIS loop's current branch, is rendered in every " +
+                    "prompt, and is applied atomically only when this round commits.",
         "Keep only what future rounds cannot re-read from the workspace, " +
             "committed facts or tool results: plans, decision context, failure " +
             "lessons, reminders.",
@@ -88,9 +106,11 @@ function memoryPatchDescription(variant) {
         "Limits (over-limit patches are rejected, never truncated): " +
             `id ${limits.idPattern.source}; text <= ${limits.entryMaxChars} chars; ` +
             `<= ${limits.maxEntries} entries; <= ${limits.totalMaxChars} total ` +
-            `chars; <= ${limits.patchMaxOperations} operations per patch; remove ` +
-            "must name an existing id, and one id cannot be both upserted and " +
-            "removed in the same patch.",
+            `chars; <= ${limits.patchMaxOperations} operations per round/recovery ` +
+            `patch, or <= ${limits.dreamPatchMaxOperations} per dream; a held round ` +
+            `records at most ${limits.maxDreamsPerRound} dreams; remove must name ` +
+            "an existing id, and one id cannot be both upserted and removed in the " +
+            "same patch.",
     ].join(" ");
 }
 const GUIDES = [
@@ -275,7 +295,9 @@ export const CLAIMS_GUIDANCE = {
 export function memoryPatchSchemaHint(variant) {
     const description = variant === "recovery"
         ? MEMORY_PATCH_GUIDANCE.recoveryDescription
-        : MEMORY_PATCH_GUIDANCE.evaluationDescription;
+        : variant === "dream"
+            ? MEMORY_PATCH_GUIDANCE.dreamDescription
+            : MEMORY_PATCH_GUIDANCE.evaluationDescription;
     return {
         type: "object",
         additionalProperties: true,
@@ -356,6 +378,7 @@ export function guidanceIdFacts() {
             descriptor: MEMORY_PATCH_GUIDANCE,
             evaluationHint: memoryPatchSchemaHint("evaluation"),
             recoveryHint: memoryPatchSchemaHint("recovery"),
+            dreamHint: memoryPatchSchemaHint("dream"),
         },
         claims: {
             descriptor: CLAIMS_GUIDANCE,

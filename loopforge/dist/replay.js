@@ -213,6 +213,11 @@ export class ReplayBackend {
                 memory_upserted_ids: (view.evaluation?.memory_patch?.upsert ?? [])
                     .map((entry) => entry.id),
                 memory_removed_ids: [...(view.evaluation?.memory_patch?.remove ?? [])],
+                // v4.1.4: the dreams committed with this round, in submission order.
+                memory_dreams: view.dreams.map((patch) => ({
+                    upserted_ids: (patch.upsert ?? []).map((entry) => entry.id),
+                    removed_ids: [...(patch.remove ?? [])],
+                })),
                 retracted_constraints: retractedConstraints.values,
                 blocker: view.evaluation?.blocker ? blocker.text : null,
                 // v3.9.1/v4.0.3: the shared round delta and Git boundary facts, from

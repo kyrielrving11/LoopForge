@@ -32,7 +32,7 @@ export const ROUND_BOUNDARY_SUBMISSION =
 
 export const ROUND_BOUNDARY_NON_BOUNDARIES =
   "Time, invocation/session/stage changes, redelivery, checkpoints, restores, " +
-  "status, resume and unpause do not end rounds.";
+  "dreams, status, resume and unpause do not end rounds.";
 
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules

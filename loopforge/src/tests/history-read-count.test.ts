@@ -251,6 +251,28 @@ describe("v4.1.0 — history read budget", () => {
     }
   });
 
+  it("v4.1.4: a dream reads history once", async () => {
+    const { store, mgr } = freshManager();
+    try {
+      const started = await mgr.create({
+        task: "read budget dream",
+        loopId: "read-dream",
+      });
+      const handle = mgr.getSubmissionHandle(started.sessionId);
+      store.resetListEntries();
+      const result = await mgr.dream(handle, {
+        upsert: [{ id: "plan", text: "P" }],
+      });
+      assert.equal(result.dream?.applied, true);
+      assert.equal(store.countListEntries("read-dream"), 1,
+        "the guards, validation and compile share one request-phase snapshot");
+      assert.equal(store.readRound("read-dream", 1), null,
+        "a dream writes no Vault round");
+    } finally {
+      mgr.close();
+    }
+  });
+
   it("a stale handle performs zero history reads", async () => {
     const { store, mgr } = freshManager();
     try {

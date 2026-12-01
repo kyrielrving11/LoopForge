@@ -13,7 +13,9 @@ import { LoopForgeEngine } from "../engine.js";
 import type { CheckpointRef, EvidencePosture, LoopCompileRequest, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
+import { type CommittedHistory } from "../history.js";
 import { type HistoryContext } from "../history-context.js";
+import { type LoopMemoryEffect } from "../loop-memory.js";
 import type { LoopStore, VaultEntry } from "../loop-store.js";
 import type { SessionSaveOptions, SessionStateStore } from "../storage.js";
 import { type OperationHooks } from "../operation.js";
@@ -153,6 +155,15 @@ export declare function normalizeStartCriteria(raw: unknown): {
  *  round fact, so status/resume after a restart still report "no committed
  *  terminal reason". One constant keeps the response and the sink aligned. */
 export declare const MANUAL_STOP_REASON: "cancelled";
+/** v4.1.4: the dream block on a dream response. The three legal outcomes
+ *  (applied, no_effect, refused) are distinguishable without inspecting the
+ *  error envelope: `applied` plus `reason`. */
+export interface DreamOutcome {
+    applied: boolean;
+    reason: string;
+    memory: LoopMemoryEffect | null;
+    dreams_this_round: number;
+}
 export interface AdvanceResult {
     sessionId: string;
     /** Durable loop identity, returned with the held prompt so a restarted
@@ -229,6 +240,13 @@ export interface AdvanceResult {
             verified_at: number;
         };
     };
+    /** v4.1.4: dreams the held round had recorded when a recovery abandoned it.
+     *  A recovery patch is upsert-only, so those operations cannot be carried
+     *  into the rollback document; this is the honest count. */
+    discardedDreams?: number;
+    /** v4.1.4: the outcome of one `loopforge_dream` call. `applied` is true only
+     *  when the held snapshot was recompiled, saved and a new handle returned. */
+    dream?: DreamOutcome;
     /** v3.8.1: set when the RUNTIME refused the submission before touching any
      *  state — the same `ToolErrorCode` as `stopReason`, plus the structured
      *  details a transport maps onto its error envelope. Produced by
@@ -240,7 +258,9 @@ export interface AdvanceResult {
          *  session error, not a loop terminal reason. */
          | "lease_conflict"
         /** v4.0.9: the committed governance projection cannot be read safely. */
-         | "projection_incomplete" | "governance_write_failed" | "governance_attempt_already_decided" | "loop_already_terminal";
+         | "projection_incomplete" | "governance_write_failed" | "governance_attempt_already_decided" | "loop_already_terminal"
+        /** v4.1.4: a dream's patch, cap, compile or save refused it. */
+         | "dream_invalid";
         details: Record<string, unknown>;
     };
     /** v3.9.4: a prompt-projection code defect. This is NOT a submission
@@ -418,6 +438,19 @@ export declare class RoundLifecycle {
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     private recompileHeldPrompt;
+    /** v4.1.4 (D22): the guards every REPLACE path for a held prompt shares —
+     *  the dream path and the instruction recompile. Sync the rejection cache
+     *  from committed governance events, refuse a held round that already
+     *  committed, and refuse an attempt whose rejection is already decided.
+     *  ONE history read is supplied by the caller. */
+    dreamGuard(session: McpSession, held: RoundTransactionSnapshot, history: CommittedHistory): AdvanceResult | null;
+    /** v4.1.4: apply ONE dream to the held round. It never advances the round,
+     *  collects evidence, writes a Vault round or runs a command. The candidate
+     *  snapshot (held + this dream) is compiled first and installed only after
+     *  the compile and the session save succeed; a failure reverts everything
+     *  and never stalls the session (P6). */
+    dream(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    private dreamInvalid;
     /** v4.0.5: compile the retry prompt for a rejected attempt that has no held
      *  prompt (its retry compile failed before). This is the one path that
      *  creates the next attempt for such a session. */

@@ -62,6 +62,8 @@ export declare const MEMORY_PATCH_GUIDANCE: {
         readonly maxEntries: 32;
         readonly totalMaxChars: 12000;
         readonly patchMaxOperations: 16;
+        readonly dreamPatchMaxOperations: 64;
+        readonly maxDreamsPerRound: 4;
     };
     readonly example: {
         readonly upsert: readonly [{
@@ -72,7 +74,11 @@ export declare const MEMORY_PATCH_GUIDANCE: {
     };
     readonly evaluationDescription: string;
     readonly recoveryDescription: string;
+    readonly dreamDescription: string;
 };
+/** v4.1.4: the ONE model-facing description of `loopforge_dream`. It states
+ *  purpose only — never a per-round hint or a fixed checklist. */
+export declare const DREAM_TOOL_DESCRIPTION: string;
 /** v4.1.2: every field the submission contract requires. `next_context` is
  *  conditionally required (continuing rounds only); it is still listed here
  *  so prompt templates and metrics never treat it as an optional opportunity. */
@@ -102,7 +108,7 @@ export declare const CLAIMS_GUIDANCE: {
 /** The model-facing memory_patch tree. The root is typed only so the field is
  *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
  *  no nested assertion here can become a transport rejection. */
-export declare function memoryPatchSchemaHint(variant: "evaluation" | "recovery"): Record<string, unknown>;
+export declare function memoryPatchSchemaHint(variant: "evaluation" | "recovery" | "dream"): Record<string, unknown>;
 /** The model-facing claims tree. Child descriptions are the field guide's own
  *  text; no nested type/required/enum assertion is published. */
 export declare function claimsSchemaHint(): Record<string, unknown>;

@@ -57,6 +57,13 @@ export class SessionClosedError extends Error {
     }
 }
 const SESSION_STATUSES = new Set(["running", "stopped", "stalled", "paused"]);
+/** v4.1.4: the stable reason a dream guard refused a call. */
+function dreamRefusalReason(result) {
+    const reason = result.submissionError?.details.reason_code;
+    if (typeof reason === "string" && reason.length > 0)
+        return reason;
+    return result.submissionError?.code ?? "refused";
+}
 // ── SessionManager ─────────────────────────────────────────────────────────
 export class SessionManager {
     sessions = new Map();
@@ -1881,6 +1888,113 @@ export class SessionManager {
                 throw error;
             }
         });
+    }
+    /** v4.1.4: rewrite the held round's Loop Memory without ending the round.
+     *
+     *  The handle is the only anchor (stale → `submission_handle_mismatch`
+     *  without re-delivering a prompt). Inside the queue, one history read feeds
+     *  the D22 guards, the restore/governance guards, the dream validation and
+     *  the recompile. A dream writes only the session's held snapshot: no Vault
+     *  round, evidence, checkpoint, governance event or round/attempt change. */
+    async dream(handle, memoryPatch) {
+        const parsed = parseSubmissionHandle(handle);
+        if (!parsed) {
+            return this.dreamRefusal(this.handleRequiredResult(), undefined, "submission_handle_required");
+        }
+        const session = this.sessions.get(parsed.sessionId);
+        if (!session) {
+            return this.dreamRefusal(this.sessionNotFoundResult(parsed.sessionId), undefined, "session_not_found");
+        }
+        if (session.status !== "running" && session.status !== "stalled") {
+            return this.dreamRefusal(this.sessionStateResult(session), session.roundSnapshot ?? undefined, "session_state");
+        }
+        const check = validateSubmissionHandle(parsed, session);
+        if (!check.ok)
+            return this.dreamMismatchResult(check, session);
+        return this.runLoopMutation(session.loopId, "dream", async (operation) => {
+            const current = this.sessions.get(session.sessionId);
+            if (!current) {
+                return this.dreamRefusal(this.sessionNotFoundResult(session.sessionId), undefined, "session_not_found");
+            }
+            if (current.status !== "running" && current.status !== "stalled") {
+                return this.dreamRefusal(this.sessionStateResult(current), current.roundSnapshot ?? undefined, "session_state");
+            }
+            const inside = validateSubmissionHandle(parsed, current);
+            if (!inside.ok)
+                return this.dreamMismatchResult(inside, current);
+            const held = inside.snapshot;
+            // ONE request-phase history snapshot for every guard, the validation
+            // and the compile.
+            const context = loadHistoryContext(this.loopStore, current.loopId);
+            const guard = this.lifecycle.dreamGuard(current, held, context.history);
+            if (guard) {
+                return this.dreamRefusal(guard, held, dreamRefusalReason(guard));
+            }
+            const pending = this.restorePendingResult(current, context.history);
+            if (pending)
+                return this.dreamRefusal(pending, held, "restore_pending");
+            const governance = this.governanceMutationGuard(current, context);
+            if (governance)
+                return this.dreamRefusal(governance, held, "loop_terminal");
+            if (!current.leaseToken ||
+                !this.renewSessionLease(current.loopId, current.leaseToken)) {
+                this.invalidateLoop(current.loopId, "lease_lost");
+                return this.dreamRefusal(this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId)), held, "lease_conflict");
+            }
+            try {
+                operation.guardSession(current);
+                return await this.lifecycle.dream(current, held, memoryPatch, operation, context);
+            }
+            catch (error) {
+                if (error instanceof OperationInterruptedError) {
+                    if (error.reason === "lease") {
+                        return this.dreamRefusal(this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId)), held, "lease_conflict");
+                    }
+                    return this.dreamRefusal(this.sessionStateResult(current), held, "operation_interrupted");
+                }
+                if (this.isLeaseConflict(error)) {
+                    if (current.status === "paused" ||
+                        current.status === "stopped") {
+                        return this.dreamRefusal(this.sessionStateResult(current), held, "session_state");
+                    }
+                    return this.dreamRefusal(this.leaseConflictResult(error.loopId, this.findSessionEntry(error.loopId)), held, "lease_conflict");
+                }
+                throw error;
+            }
+        });
+    }
+    /** v4.1.4: a dream refusal never re-delivers a prompt; the current handle
+     *  rides the result so the caller can re-anchor. */
+    dreamMismatchResult(check, session) {
+        return this.dreamRefusal({
+            sessionId: session.sessionId,
+            round: session.currentRound,
+            ...(check.current ? { submissionHandle: check.current } : {}),
+            prompt: null,
+            stopDetail: check.detail,
+            submissionError: {
+                code: "submission_handle_mismatch",
+                details: {
+                    reason_code: check.reason,
+                    ...(check.mismatched.length > 0
+                        ? { mismatched: [...check.mismatched] }
+                        : {}),
+                },
+            },
+        }, session.roundSnapshot ?? undefined, "submission_handle_mismatch");
+    }
+    /** v4.1.4: stamp the dream block on a refusal so applied / no_effect /
+     *  refused are distinguishable without inspecting the error envelope. */
+    dreamRefusal(result, held, reason) {
+        return {
+            ...result,
+            dream: {
+                applied: false,
+                reason,
+                memory: null,
+                dreams_this_round: held?.dreams.length ?? 0,
+            },
+        };
     }
     /** v3.9.7: submit an Agent-initiated recovery. v4.0.0: the handle is the
      *  only anchor; shape and target visibility are checked before the

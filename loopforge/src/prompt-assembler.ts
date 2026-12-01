@@ -406,7 +406,7 @@ function commonMandatorySections(
       text: section("Rejected attempt", [
         ...(notice.length > 0 ? [notice] : []),
         ...(findings.length > 0 ? [verificationText(state)] : []),
-        "- A `memory_patch` or `next_context` submitted with the rejected attempt did not take effect.",
+        "- A `memory_patch` or `next_context` submitted with the rejected attempt did not take effect; dreams recorded for this round remain.",
       ].join("\n")),
       mandatory: true,
       coverageIds: findings.map((flag) => deriveFindingId(flag)),

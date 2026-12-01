@@ -19,6 +19,10 @@ export interface LoopMemoryMetrics {
     projectionError: string | null;
     /** Committed evaluation patches on the current branch. */
     evaluationPatches: number;
+    /** v4.1.4: committed dreams on the current branch. */
+    dreamPatches: number;
+    /** v4.1.4: dreams whose patch changed at least one entry. */
+    effectiveDreamPatches: number;
     /** Committed, surviving rollback-directive patches on the current branch. */
     recoveryPatches: number;
     /** Zero-operation patch: {} / empty arrays. */

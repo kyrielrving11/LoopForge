@@ -281,10 +281,6 @@ export class ReplayBackend {
             },
         };
     }
-    /** Backwards-compatible array view. Defaults to the same bounded page. */
-    timeline(loopId, opts, loaded) {
-        return this.page(loopId, opts, loaded).timeline;
-    }
     /** v3.9.1: explicit legacy-envelope report for the tool envelope. */
     legacyRounds(loopId, loaded) {
         return (loaded ?? loadCommittedHistory(this.store, loopId)).legacyRounds;

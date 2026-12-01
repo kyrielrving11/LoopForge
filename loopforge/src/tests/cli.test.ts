@@ -283,7 +283,7 @@ describe("loopforge CLI", () => {
       assert.ok(evidence, "the evidence posture is reported");
       assert.equal(evidence!.ok, false);
       assert.equal(evidence!.required, false, "a verification-less loop is legitimate");
-      assert.match(evidence!.detail, /machine verification is unavailable/);
+      assert.match(evidence!.detail, /machine command evidence is unavailable/);
 
       // With an after-capable command configured it flips to ready.
       writeFileSync(join(root, "loop_policy.json"), JSON.stringify({

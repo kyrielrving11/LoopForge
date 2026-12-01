@@ -12,8 +12,8 @@
  *  held snapshot) BEFORE this boundary and before its queue/lease heartbeat.
  *  A stale handle short-circuits; only a matching handle's payload is judged
  *  here. AGENTS.md's durable-effect invariant is unchanged: an invalid
- *  evaluation must not save session state, write the Vault, run verification
- *  or enforcement gates, increment rejection state, or record metrics. The
+ *  evaluation must not save session state, write the Vault, run the round
+ *  gate, increment rejection state, collect evidence or record metrics. The
  *  whole boundary still runs before the session queue and before the lease
  *  heartbeat.
  *

@@ -13,10 +13,7 @@ import {
   legacyTransactionRounds,
 } from "../committed-round.js";
 import { gitMotionSignal } from "../git-motion.js";
-import {
-  deriveProgressWindow,
-  deriveRoundProgress,
-} from "../progress.js";
+import { deriveRoundProgress } from "../progress.js";
 import type {
   CustomObservation,
   GitObservation,
@@ -307,9 +304,9 @@ describe("Git progress facts under the explicit selector", () => {
   });
 });
 
-describe("progress window under the Git selector", () => {
+describe("per-round progress under the Git selector", () => {
   it("counts clean committed slices as motion when HEAD advances", () => {
-    const views = [
+    const states = [
       feedbackEntry(1, {
         before: [gitObservation([], {}, "000000")],
         after: [gitObservation([], {}, "aaa111")],
@@ -322,13 +319,9 @@ describe("progress window under the Git selector", () => {
         before: [gitObservation([], {}, "bbb222")],
         after: [gitObservation([], {}, "ccc333")],
       }),
-    ].flatMap((entry) => derivationRounds([entry]));
-    const window = deriveProgressWindow(views, 4, 3);
-    assert.equal(window.state, "changed");
-    assert.deepEqual(
-      window.roundStates.map((entry) => entry.state),
-      ["changed", "changed", "changed"],
-    );
+    ].flatMap((entry) => derivationRounds([entry]))
+      .map((view) => deriveRoundProgress(view.observationDelta).state);
+    assert.deepEqual(states, ["changed", "changed", "changed"]);
   });
 
   it("treats failed Git captures as unknown and never derives a file delta", () => {
@@ -338,13 +331,11 @@ describe("progress window under the Git selector", () => {
           before: [gitObservation(["a.ts"])],
           after: [{ ...gitObservation([]), status }],
         }),
-        feedbackEntry(2, { after: [gitObservation([])] }),
-        feedbackEntry(3, { after: [gitObservation([])] }),
       ]);
       assert.equal(views[0].observationDelta[0].changedFiles, null,
         "an unobservable after boundary must not manufacture a delta");
       assert.equal(
-        deriveProgressWindow(views, 4, 3).state,
+        deriveRoundProgress(views[0].observationDelta).state,
         "unknown",
         status,
       );
@@ -358,11 +349,16 @@ describe("progress window under the Git selector", () => {
         after: [gitObservation([], {}, "same")],
       }),
       feedbackEntry(2, { after: [gitObservation([], {}, "same")] }),
-      feedbackEntry(3, { after: [gitObservation([], {}, "same")] }),
     ]);
     assert.equal(
-      deriveProgressWindow(views, 4, 3).state,
+      deriveRoundProgress(views[0]!.observationDelta).state,
+      "unchanged",
+      "a complete before/after pair with no motion is an unchanged fact",
+    );
+    assert.equal(
+      deriveRoundProgress(views[1]!.observationDelta).state,
       "unknown",
+      "an after-only round is never 'no progress'",
     );
   });
 });
@@ -513,10 +509,8 @@ describe("v3.8 — read-model observation fields", () => {
         after: [gitObservation(["c.ts"], { "c.ts": "m:1" }, "h2")],
       }),
     ]);
-    const window = deriveProgressWindow(rounds, 4, 3);
-    assert.equal(window.state, "changed");
     assert.deepEqual(
-      window.roundStates.map((entry) => entry.state),
+      rounds.map((view) => deriveRoundProgress(view.observationDelta).state),
       ["changed", "unchanged", "changed"],
     );
   });

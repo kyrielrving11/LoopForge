@@ -414,7 +414,7 @@ export declare function makeGateDecision(overrides?: Partial<GateDecision>): Gat
  *  they are never written to history. */
 export type SubmissionDiagnosticHandling = "dropped" | "truncated" | "normalized" | "rejected";
 export interface SubmissionDiagnostic {
-    /** Dotted field path, e.g. `execution_report.files_changed`. */
+    /** Dotted field path, e.g. `memory_patch.upsert[0].id`. */
     path: string;
     /** Stable reason code (e.g. `unknown_field`, `not_array`, `too_many`). */
     code: string;
@@ -765,7 +765,7 @@ export interface PromptCoverage {
  *
  *  `same_round_retry` (`enforcement_retry`) means IN-CONTEXT REPAIR: a retry
  *  below the repeated rejection escalation threshold. The host injects the
- *  rejection notice and Verification Gate findings. If the invocation is
+ *  rejection notice and the round gate's findings. If the invocation is
  *  gone, the host calls `loopforge_resume(loopId, invocationLost: true)`:
  *  LoopForge recompiles the SAME round/attempt (or the next round whose
  *  invocation disappeared) as `fresh_invocation / invocation_recovery`.
@@ -819,9 +819,9 @@ export declare function isPromptContextReason(value: unknown): value is PromptCo
  *  boundary.
  *
  *  v4.0.6: schema 12 is a BREAKING shape break — the evaluation block renders
- *  `outcome` plus one `execution_report.claims` channel and the contract
- *  coverage requirement, and the old `success` / `agent_stop_reason` /
- *  `contract_transition` / `tests_reported` paths are gone. Older artifacts
+ *  `outcome` plus one claims channel and the contract coverage requirement,
+ *  and the old `success` / `agent_stop_reason` / `contract_transition` /
+ *  `tests_reported` paths are gone. Older artifacts
  *  are a HARD break — a round whose artifact does not parse is not committed
  *  history, and `legacyTransactionRounds` reports the loss rather than letting
  *  it vanish. There is no migration.
@@ -1045,9 +1045,8 @@ export interface RejectionGovernanceView {
     consecutive: number;
     lastEventId: string | null;
 }
-/** A single flag raised during self-evaluation verification.
- *  Each flag identifies a specific inconsistency between the agent's
- *  self-reported data and the committed round history. */
+/** A single finding raised by the round gate on a rejected/terminated
+ *  attempt. Accepted rounds carry none. */
 export interface VerificationFlag {
     /** info | warn | error — determines how aggressively the compiler reacts. */
     severity: "info" | "warn" | "error";
@@ -1352,7 +1351,11 @@ export type ToolErrorCode = "evaluation_invalid" | "policy_invalid" | "projectio
 /** v4.1.4: the dream's memory_patch is malformed/over its limits, the
  *  per-round dream cap is reached, or the recompile/save failed. Retryable
  *  with the same handle (a stale handle is `submission_handle_mismatch`). */
- | "dream_invalid";
+ | "dream_invalid"
+/** v4.1.4 (D21): `AdvanceResult` already produced these; they were missing
+ *  from the wire error vocabulary. All are state conditions, never payload
+ *  defects. */
+ | "governance_write_failed" | "governance_attempt_already_decided" | "loop_already_terminal";
 /** v3.8: The structured error inside the uniform `{ok: false}` envelope. */
 export interface ToolError {
     code: ToolErrorCode;

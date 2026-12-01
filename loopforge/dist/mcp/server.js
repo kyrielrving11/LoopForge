@@ -149,15 +149,10 @@ function errorResponse(id, code, message) {
 function okResponse(id, result) {
     return id === undefined ? "" : JSON.stringify({ jsonrpc: "2.0", id, result });
 }
-const READ_ONLY_TOOLS = new Set(["loopforge_status", "loopforge_replay"]);
-const CONTROL_TOOLS = new Set(["loopforge_pause", "loopforge_stop"]);
-function dispatchClass(toolName) {
-    if (toolName && READ_ONLY_TOOLS.has(toolName))
-        return "read-only";
-    if (toolName && CONTROL_TOOLS.has(toolName))
-        return "control";
-    return "mutation";
-}
+/** v4.1.0: every request is handled independently. JSON-RPC ids attribute
+ *  responses; the per-loop queue and the synchronous control lane provide the
+ *  ordering that matters. A global request promise chain would make one slow
+ *  evidence command block status/pause/stop. */
 /** v4.1.0: a single writer for stdout with backpressure and EPIPE tolerance.
  *  Concurrent handlers may complete out of order; the writer keeps whole
  *  lines intact and shutdown drains it. */
@@ -327,11 +322,9 @@ export class McpServer {
         if ("task" in params) {
             throw new JsonRpcError(-32602, "LoopForge tools do not support MCP Tasks; let the Agent drive the loop");
         }
-        // The lane is a transport property: read-only tools never queue, control
-        // tools bump the loop generation synchronously, and mutations use the
-        // per-loop FIFO. Their handlers own the scheduling; this call documents
-        // the classification at the boundary.
-        dispatchClass(params.name);
+        // Scheduling is a transport property: read-only tools never queue,
+        // control tools bump the loop generation synchronously, and mutations use
+        // the per-loop FIFO. The handlers own the scheduling.
         return this.executeTool(params.name, params.arguments ?? {});
     }
     async executeTool(name, args) {

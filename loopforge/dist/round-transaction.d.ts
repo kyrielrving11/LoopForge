@@ -18,8 +18,8 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  `RetryContext`. v4.0.4: schema 8 embeds the schema-10 PromptArtifact
  *  (`fresh_invocation`) and the renamed `SelfEvaluation.agent_stop_reason`.
  *  v4.0.6: schema 9 is a BREAKING shape break — the committed evaluation
- *  carries a required `outcome`, one `execution_report.claims` channel
- *  (`cr-`/`rci-`) and `round_contract.supersedes`; `success`,
+ *  carries a required `outcome`, one claims channel (`cr-`/`rci-`) and
+ *  `round_contract.supersedes`; `success`,
  *  `agent_stop_reason`, `contract_transition`, `tests_reported`,
  *  `criterion_claims` and `contract_item_claims` are gone. Every earlier
  *  version is reported as legacy by `legacyTransactionRounds`; there is no
@@ -79,7 +79,7 @@ export interface RetryContext {
     /** The next attempt; equals `rejectedAttempt + 1`. */
     attempt: number;
     rejectedAttempt: number;
-    /** The enforcement gate's protected rejection notice. */
+    /** The round gate's protected rejection notice. */
     rejectionNotice: string;
     /** Findings from the rejected attempt — authority for the retry, never for
      *  committed history. */

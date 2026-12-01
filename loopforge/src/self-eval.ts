@@ -171,13 +171,6 @@ function claimedCriteria(
     .map((claim) => claim.id);
 }
 
-/** v4.0.6: The criterion ids the agent claims met this round. */
-export function claimedMetCriteria(
-  claims: ReadonlyArray<CriterionClaim> | undefined | null,
-): string[] {
-  return claimedCriteria(claims, "met");
-}
-
 /** v4.0.6: The criterion ids the agent declares still outstanding. */
 export function claimedRemainingCriteria(
   claims: ReadonlyArray<CriterionClaim> | undefined | null,
@@ -338,9 +331,9 @@ export function parseWorkerResults(
   });
 }
 
-// v3.9.7: the outcome predicates live in round-outcome.ts so contract
-// closure, the walker, the verification gate and the coordinator share one
-// definition. Re-exported for the existing public surface.
+// v3.9.7: the outcome predicates live in round-outcome.ts so the round gate
+// and the coordinator share one definition. Re-exported for the existing
+// public surface.
 export {
   effectiveOutcome,
   effectiveSuccess,

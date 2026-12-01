@@ -5,7 +5,6 @@ import {
   capabilityWarnings,
   deriveEvidenceCapability,
   deriveObservedCapability,
-  isPassedAfterObservation,
   registerEvidenceProvider,
   unregisterEvidenceProvider,
 } from "../evidence-provider.js";
@@ -14,7 +13,6 @@ import {
   deriveConfiguredCapability,
   DEFAULT_POLICY,
   getPolicy,
-  isConfiguredCommand,
   resetPolicy,
   setPolicyForTest,
 } from "../policy.js";
@@ -133,9 +131,6 @@ describe("v3.8 — ConfiguredCapability", () => {
       commands: [{ ...command, name: "  verify  " }],
     }));
     try {
-      assert.equal(isConfiguredCommand("verify"), true);
-      assert.equal(isConfiguredCommand(" verify "), true);
-      assert.equal(isConfiguredCommand("missing"), false);
       assert.equal(
         deriveConfiguredCapability(getPolicy()).commands[0].commandId,
         "verify",
@@ -202,8 +197,8 @@ describe("v3.8 — ObservedCapability and warnings", () => {
     assert.ok(warnings.some((warning) => warning.includes("No evidence provider")));
     assert.ok(warnings.some((warning) => warning.includes("No enabled verification command")));
     assert.ok(warnings.some((warning) =>
-      warning.includes("stall rule has no workspace evidence basis")),
-      "v3.9.9: the missing Git provider is stated as a stall-coverage fact");
+      warning.includes("no workspace delta is observed this loop")),
+      "the missing Git provider is stated as a workspace-coverage fact");
   });
 
   it("v3.8.2: warns when a configured command's true entrypoint is unobservable", () => {
@@ -239,8 +234,8 @@ describe("v3.8 — ObservedCapability and warnings", () => {
       !disabledWarnings.some((warning) => warning.includes("package manager")),
       "a disabled command cannot run — it states no hole");
     assert.deepEqual(disabledWarnings, [
-      "No enabled verification command is configured — machine verification " +
-      "is unavailable; success claims will be recorded as insufficient.",
+      "No enabled verification command is configured — machine command " +
+      "evidence is unavailable this loop.",
     ], "the absent-capability warning is the one that speaks here");
   });
 
@@ -256,47 +251,6 @@ describe("v3.8 — ObservedCapability and warnings", () => {
     ], configured);
     const warnings = capabilityWarnings(configured, configuredPolicy, observed);
     assert.ok(warnings.some((warning) => warning.includes("Evidence provider(s) unavailable: git")));
-  });
-});
-
-describe("v3.8 — the single machine-backed predicate", () => {
-  it("accepts only after-phase passed commands", () => {
-    assert.equal(isPassedAfterObservation(commandObservation("passed"), gitState()), true);
-    assert.equal(isPassedAfterObservation(commandObservation("failed"), gitState()), false);
-    assert.equal(
-      isPassedAfterObservation({ ...commandObservation("passed"), phase: "before" }, gitState()),
-      false,
-      "a before-phase baseline is never evidence",
-    );
-  });
-
-  it("excludes a command whose entrypoint changed this round", () => {
-    const observation = commandObservation("passed", { entrypointFiles: ["package.json"] });
-    assert.equal(isPassedAfterObservation(observation, gitState(["package.json"])), false);
-    assert.equal(isPassedAfterObservation(observation, gitState(["src/a.ts"])), true);
-    assert.equal(
-      isPassedAfterObservation(observation, gitState()),
-      true,
-      "no git provider → the entrypoint arm is not applicable",
-    );
-    assert.equal(
-      isPassedAfterObservation(observation, gitState(null)),
-      false,
-      "an applicable but unobservable boundary cannot prove the entrypoint clean",
-    );
-  });
-
-  it("never treats non-command observations as machine-backed", () => {
-    const git: MachineObservation = {
-      schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
-      startedAt: 0, finishedAt: 0, status: "passed", files: [],
-      data: {
-        dirty: [],
-        fingerprints: {},
-        coverage: "tracked_and_non_ignored_untracked",
-      },
-    };
-    assert.equal(isPassedAfterObservation(git, gitState()), false);
   });
 });
 

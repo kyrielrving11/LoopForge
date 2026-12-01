@@ -122,9 +122,8 @@ export function criterionRefMatches(
 
 /** v3.9.4: the stable identity of one machine finding for prompt coverage.
  *  It is a DERIVED audit key — never persisted as a second finding source and
- *  never read by compile/decision code. `(check, field, ref)` is the same
- *  subject vocabulary `RecurringFlag` groups on; JSON encoding keeps it
- *  unambiguous and deterministic. */
+ *  never read by compile/decision code. `(check, field, ref)` names the
+ *  finding's subject; JSON encoding keeps it unambiguous and deterministic. */
 export function findingKey(flag: {
   check: string;
   field: string;
@@ -155,8 +154,8 @@ export function normalizeText(text: string): string {
 // ── File-path token extraction ──────────────────────────────────────────────
 
 /** File-path-like token pattern (e.g. "src/auth/login.ts"). Previously
- *  duplicated as literals in verification-gate.ts and enforcement-gate.ts;
- *  consolidation must not change the pattern (deterministic matching). */
+ *  duplicated as literals across the removed gate modules; consolidation
+ *  must not change the pattern (deterministic matching). */
 const FILE_PATH_TOKEN_RE = /[\w./-]+\.[a-z]{2,6}\b/gi;
 
 /** Extract the distinct file-path-like tokens from text. The module-local

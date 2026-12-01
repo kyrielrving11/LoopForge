@@ -20,8 +20,6 @@ export interface NormalizationFacts {
      *  defensive slice remains for library callers. */
     maxDiscoveredConstraints?: number;
 }
-/** v4.0.6: The criterion ids the agent claims met this round. */
-export declare function claimedMetCriteria(claims: ReadonlyArray<CriterionClaim> | undefined | null): string[];
 /** v4.0.6: The criterion ids the agent declares still outstanding. */
 export declare function claimedRemainingCriteria(claims: ReadonlyArray<CriterionClaim> | undefined | null): string[];
 /** v4.1.4 (D8): the ONE success-conflict predicate.

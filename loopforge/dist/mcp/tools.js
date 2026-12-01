@@ -317,7 +317,7 @@ const TOOL_BASE_SCHEMAS = [
         name: "loopforge_status",
         description: "Read-only inspection. view=session (default): live session status, " +
             "round identity, the current held submissionHandle when one exists, " +
-            "success trajectory and the latest committed receipt. It never returns " +
+            "the latest committed receipt and policy metrics. It never returns " +
             "the held prompt; a paused or stalled session must resume before " +
             "submitting. view=loop: committed round counts, evidence-status " +
             "distribution and policy metrics. view=all: " +
@@ -353,7 +353,7 @@ const TOOL_BASE_SCHEMAS = [
     },
     {
         name: "loopforge_stop",
-        description: "Manually stop a loop session and return its final trajectory. The " +
+        description: "Manually stop a loop session and return its final committed facts. The " +
             "returned `success` is tool-call success, not a task-success verdict.",
         inputSchema: {
             type: "object",

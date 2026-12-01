@@ -358,15 +358,6 @@ export class ReplayBackend {
     };
   }
 
-  /** Backwards-compatible array view. Defaults to the same bounded page. */
-  timeline(
-    loopId: string,
-    opts?: ReplayWindowOptions,
-    loaded?: import("./history.js").CommittedHistory,
-  ): Record<string, unknown>[] {
-    return this.page(loopId, opts, loaded).timeline;
-  }
-
   /** v3.9.1: explicit legacy-envelope report for the tool envelope. */
   legacyRounds(
     loopId: string,

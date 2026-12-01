@@ -1488,20 +1488,6 @@ export class RoundLifecycle {
             warnings: prepared.warnings ?? [],
         }, this.resumeWarnings(session, prepared.warnings), false, operation);
     }
-    /** Undecided user gate descriptions for a loop (recorded but unresolved). */
-    listOpenGateDescriptions(loopId) {
-        const gatePrefix = `loop:${loopId}:gate:`;
-        const entries = loadCommittedHistory(this.store, loopId).entries
-            .filter((entry) => String(entry.task_id ?? "").startsWith(gatePrefix));
-        const decided = new Set(entries.filter((entry) => entry.task_type === "gate_decision")
-            .map((entry) => String(entry.gate_id ?? "")));
-        return entries
-            .filter((entry) => entry.task_type === "gate_opened" &&
-            !decided.has(String(entry.gate_id ?? "")))
-            .map((entry) => typeof entry.gate_action === "string"
-            ? entry.gate_action
-            : String(entry.gate_id ?? ""));
-    }
     /** The boundary supplies the typed evaluation. Free-text parsing is
      *  deliberately not part of the round state machine. */
     extractEvaluation(_output, preExtractedEval) {

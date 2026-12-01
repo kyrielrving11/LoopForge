@@ -164,9 +164,9 @@ export function isPromptContextReason(value) {
  *  boundary.
  *
  *  v4.0.6: schema 12 is a BREAKING shape break — the evaluation block renders
- *  `outcome` plus one `execution_report.claims` channel and the contract
- *  coverage requirement, and the old `success` / `agent_stop_reason` /
- *  `contract_transition` / `tests_reported` paths are gone. Older artifacts
+ *  `outcome` plus one claims channel and the contract coverage requirement,
+ *  and the old `success` / `agent_stop_reason` / `contract_transition` /
+ *  `tests_reported` paths are gone. Older artifacts
  *  are a HARD break — a round whose artifact does not parse is not committed
  *  history, and `legacyTransactionRounds` reports the loss rather than letting
  *  it vanish. There is no migration.

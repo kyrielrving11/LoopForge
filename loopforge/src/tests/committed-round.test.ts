@@ -12,7 +12,6 @@ import {
 } from "../progress.js";
 import type { MachineObservation } from "../protocol.js";
 import { committedBacktrackRound, committedFeedbackRound, withTransaction } from "./_helpers.js";
-import { claimedMetCriteria } from "../self-eval.js";
 import { deriveCriterionId } from "../token-utils.js";
 
 /** The durable session document — the frontier a read-only view reads. */
@@ -39,7 +38,9 @@ describe("CommittedRoundView", () => {
     assert.equal(durable.round, 2);
     assert.equal(durable.attempt, 3);
     assert.equal(durable.agentOutcome, "partial");
-    assert.deepEqual(claimedMetCriteria(durable.claims), [deriveCriterionId("criterion")]);
+    assert.deepEqual(durable.claims, [
+      { id: deriveCriterionId("criterion"), outcome: "met" },
+    ]);
     assert.equal(durable.sequence, 2);
   });
 

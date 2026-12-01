@@ -119,7 +119,7 @@ const GUIDES = [
         purpose: "The ONE round conclusion.",
         when: "Every round: success | partial | failed | blocked. " + OUTCOME_COMBINATIONS,
         nature: "claim",
-        downstream: "Stop/success trajectory; a claim, not evidence.",
+        downstream: "Stop reason; a claim, not evidence.",
         toolDescription: "Required. success | partial | failed | blocked. " +
             OUTCOME_COMBINATIONS + " This is the ONE " +
             "round conclusion.",

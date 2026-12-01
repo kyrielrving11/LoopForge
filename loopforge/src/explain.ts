@@ -61,8 +61,8 @@ export interface ExplainRound {
   agentOutcome: RoundOutcome | null;
   /** v4.0.6: the Agent's declared should_continue. */
   agentShouldContinue: boolean | null;
-  /** v4.0.3: the ONE persisted posture. `machineBackedSuccess` lives only
-   *  inside it; Explain no longer repeats it at the top level. */
+  /** v4.0.3: the ONE persisted observation posture. v4.1.4: it carries
+   *  facts only — no status, success boolean or acceptance verdict. */
   evidencePosture: EvidencePosture | null;
   /** v4.0.4: the committed enforcement reason, when one was recorded. */
   enforcementReason: string | null;
@@ -79,7 +79,7 @@ export interface ExplainRound {
    *  boundary; this field is the decision that produced the next one. */
   nextContext: NextContext | null;
   /** The agent's own report, quoted back for audit. Present whenever the
-   *  committed evaluation exists, even without an execution_report. */
+   *  committed evaluation exists. */
   report: {
     output_summary: string;
     /** v4.0.6: the working objective the Agent refined this round, verbatim. */

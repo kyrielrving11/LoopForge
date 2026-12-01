@@ -12,7 +12,7 @@
 import type { CriterionStatus } from "./protocol.js";
 export type FieldNature = "report" | "claim" | "proposal" | "transition" | "control";
 export interface FieldGuide {
-    /** Dotted path, e.g. `execution_report.files_changed`. */
+    /** Dotted path, e.g. `memory_patch.upsert[0].id`. */
     path: string;
     /** One-line meaning. */
     purpose: string;

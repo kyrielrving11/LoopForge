@@ -192,11 +192,11 @@ function evolveConstraints(objective, previous, windowRounds, roundOnePlan) {
 // ═══════════════════════════════════════════════════════════════════════════
 // Hierarchical Summary (v2.1)
 // ═══════════════════════════════════════════════════════════════════════════
-/** v3.2: Derive per-criterion status — the "goal → criteria → evidence"
- *  vertical view. Each objective criterion gets claimed/remaining/unknown
- *  (from the `cr-` entries of per-round execution_report.claims, ID-first or
- *  normalized-exact matching) and the round it was first reported met. Zero
- *  persistence — re-derived from committed rounds every compile.
+/** v3.2: Derive per-criterion status — the "goal → criteria" vertical view.
+ *  Each objective criterion gets the Agent's latest claim (`met`/`remaining`)
+ *  from the top-level `claims` channel (ID-first or normalized-exact
+ *  matching) and the round it was first reported. Zero persistence —
+ *  re-derived from committed rounds every compile.
  *
  *  v3.9.6: the derivation lives in `criterion-status.ts` so the submission
  *  boundary and guidance can read the same rows without importing this module
@@ -248,11 +248,10 @@ function manageConstraintLifecycle(active, provenance) {
         const source = provenance.get(text) ?? { source: "unrecorded" };
         // v3.3.1: one text, one identity — a success-criterion text that also
         // lives in the merged active set belongs to the cr-XXXXXXXX namespace
-        // (its own Success Criteria section and the verification gate's
-        // criteriaMatch are ID-first on cr-). Rendering it under c-XXXXXXXX in
-        // the active list meant the same text carried two IDs in one prompt,
-        // and an agent echoing the active-list ID into its criterion claims
-        // could never match.
+        // (its own Success Criteria section and criterion claims are ID-first on
+        // cr-). Rendering it under c-XXXXXXXX in the active list meant the same
+        // text carried two IDs in one prompt, and an agent echoing the
+        // active-list ID into its criterion claims could never match.
         metadata.push(makeConstraintMeta({
             id: source.source === "criteria" ? deriveCriterionId(text) : deriveConstraintId(text),
             text,

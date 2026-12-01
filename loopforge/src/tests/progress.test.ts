@@ -8,7 +8,6 @@ import {
 import type { ObservationDelta } from "../evidence-provider.js";
 import {
   deriveRoundProgress,
-  deriveProgressWindow,
   GIT_WORKSPACE_COVERAGE,
 } from "../progress.js";
 import type {
@@ -200,24 +199,5 @@ describe("Git workspace progress", () => {
       unregisterEvidenceProvider("test-custom-report");
       resetPolicy();
     }
-  });
-});
-
-describe("progress window", () => {
-  it("marks a missing round unknown, never unchanged", () => {
-    const view = {
-      round: 1,
-      observationDelta: delta(
-        [git("before", {}, "aaa")],
-        [git("after", {}, "aaa")],
-      ),
-    } as unknown as import("../committed-round.js").CommittedRoundView;
-    const window = deriveProgressWindow([view], 3, 2);
-    assert.equal(window.incomplete, true);
-    assert.equal(window.state, "unknown");
-
-    const complete = deriveProgressWindow([view], 2, 1);
-    assert.equal(complete.incomplete, false);
-    assert.equal(complete.state, "unchanged");
   });
 });

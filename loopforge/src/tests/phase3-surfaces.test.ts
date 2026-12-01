@@ -148,7 +148,7 @@ describe("v4.0.3 — replay surfaces", () => {
     });
     const store = new MemoryLoopStore();
     store.appendEntry(entry);
-    const [row] = new ReplayBackend(store).timeline(loopId);
+    const [row] = new ReplayBackend(store).page(loopId).timeline;
     assert.ok(row);
     assert.equal(row.agent_outcome, "success");
     assert.equal("agent_success_claim" in row, false,
@@ -191,7 +191,7 @@ describe("v4.0.3 — replay surfaces", () => {
     });
     const store = new MemoryLoopStore();
     store.appendEntry(entry);
-    const [row] = new ReplayBackend(store).timeline(loopId);
+    const [row] = new ReplayBackend(store).page(loopId).timeline;
     assert.equal(row.git_change_state, "observed");
     assert.deepEqual(
       [...(row.files_changed as string[])].sort(),

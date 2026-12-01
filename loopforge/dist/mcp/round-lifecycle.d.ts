@@ -485,8 +485,6 @@ export declare class RoundLifecycle {
      *  or compile the next prompt from the committed window. v4.0.5: the same
      *  invocation inputs and cold-handoff recompile apply here. */
     unpause(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
-    /** Undecided user gate descriptions for a loop (recorded but unresolved). */
-    listOpenGateDescriptions(loopId: string): string[];
     /** The boundary supplies the typed evaluation. Free-text parsing is
      *  deliberately not part of the round state machine. */
     private extractEvaluation;

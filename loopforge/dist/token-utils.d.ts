@@ -54,9 +54,8 @@ export declare function criterionRefMatches(ref: string, criterion: string | {
 }): boolean;
 /** v3.9.4: the stable identity of one machine finding for prompt coverage.
  *  It is a DERIVED audit key — never persisted as a second finding source and
- *  never read by compile/decision code. `(check, field, ref)` is the same
- *  subject vocabulary `RecurringFlag` groups on; JSON encoding keeps it
- *  unambiguous and deterministic. */
+ *  never read by compile/decision code. `(check, field, ref)` names the
+ *  finding's subject; JSON encoding keeps it unambiguous and deterministic. */
 export declare function findingKey(flag: {
     check: string;
     field: string;

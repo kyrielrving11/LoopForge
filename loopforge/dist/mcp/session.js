@@ -2510,7 +2510,7 @@ export class SessionManager {
     replayByLoop(loopId, context) {
         validateLoopId(loopId);
         const replay = new ReplayBackend(this.loopStore);
-        const timeline = replay.timeline(loopId, undefined, context?.history);
+        const timeline = replay.page(loopId, undefined, context?.history).timeline;
         return timeline.length > 0 ? timeline : null;
     }
     /** v4.0.2: a bounded replay page with its window metadata. `null` only when

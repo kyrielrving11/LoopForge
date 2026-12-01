@@ -135,7 +135,7 @@ describe("ReplayBackend", () => {
       beforeEvidence: [git("before", "aaa")],
       roundEvidence: [git("after", "bbb")],
     });
-    const [row] = replay.timeline("test");
+    const [row] = replay.page("test").timeline;
     assert.equal(row?.machine_progress, "changed");
     assert.deepEqual(row?.progress_facts, [{
       kind: "git",
@@ -163,7 +163,7 @@ describe("ReplayBackend", () => {
         }],
       }),
     });
-    const [row] = replay.timeline("test");
+    const [row] = replay.page("test").timeline;
     assert.deepEqual(
       (row?.evidence_posture as { commands: unknown }).commands,
       [{
@@ -180,7 +180,7 @@ describe("ReplayBackend", () => {
   it("returns a sorted factual timeline with compile facts", () => {
     appendRound(store, 3);
     appendRound(store, 1);
-    const timeline = replay.timeline("test");
+    const timeline = replay.page("test").timeline;
     assert.deepEqual(timeline.map((row) => row.round), [1, 3]);
     assert.equal(timeline[0]?.recompile_level, "l2");
     assert.equal(timeline[1]?.recompile_level, "l1");
@@ -192,7 +192,7 @@ describe("ReplayBackend", () => {
     appendRound(store, 1, {
       objectiveRefinement: "Deliver the portal with migration tooling",
     });
-    const [row] = replay.timeline("test");
+    const [row] = replay.page("test").timeline;
     assert.equal(row?.objective_refinement,
       "Deliver the portal with migration tooling");
   });
@@ -205,7 +205,7 @@ describe("ReplayBackend", () => {
       calls++;
       return original(loopId, opts);
     };
-    const timeline = replay.timeline("test");
+    const timeline = replay.page("test").timeline;
     assert.equal(timeline.length, 4);
     assert.equal(calls, 1);
   });
@@ -217,7 +217,7 @@ describe("ReplayBackend", () => {
       .round_transaction as Record<string, unknown>;
     (transaction.snapshot as Record<string, unknown>).schemaVersion = 5;
     store.appendEntry(legacy);
-    const timeline = replay.timeline("test");
+    const timeline = replay.page("test").timeline;
     assert.deepEqual(timeline.map((row) => row.round), [1, 2]);
     assert.equal(timeline[1]?.legacy, true);
     assert.equal(timeline[1]?.envelope, "transaction");
@@ -226,7 +226,7 @@ describe("ReplayBackend", () => {
   it("returns empty views for an unknown loop", () => {
     assert.equal(replay.getRound("missing", 1), null);
     assert.deepEqual(replay.replay("missing"), []);
-    assert.deepEqual(replay.timeline("missing"), []);
+    assert.deepEqual(replay.page("missing").timeline, []);
   });
 });
 
@@ -292,7 +292,7 @@ describe("v4.0.2 — bounded replay window", () => {
       retractedConstraints: ["old rule"],
       blocker: "needs input",
     }));
-    const [row] = replay.timeline("test");
+    const [row] = replay.page("test").timeline;
     assert.equal(row?.context_mode, "same_round_retry");
     assert.equal(row?.context_reason, "enforcement_retry");
     assert.equal(row?.loop_stop_reason, null);

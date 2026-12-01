@@ -46,11 +46,11 @@ export declare function getPreviousRound(round: number, context: Record<string, 
  *  Read-only callers that only need criteria/hard constraints read those
  *  fields; they must not treat `objective` as the operator acceptance text. */
 export declare function latestObjective(loopId: string, context: Record<string, unknown> | null, decodedHistory?: CommittedHistory): LoopObjective | null;
-/** v3.2: Derive per-criterion status — the "goal → criteria → evidence"
- *  vertical view. Each objective criterion gets claimed/remaining/unknown
- *  (from the `cr-` entries of per-round execution_report.claims, ID-first or
- *  normalized-exact matching) and the round it was first reported met. Zero
- *  persistence — re-derived from committed rounds every compile.
+/** v3.2: Derive per-criterion status — the "goal → criteria" vertical view.
+ *  Each objective criterion gets the Agent's latest claim (`met`/`remaining`)
+ *  from the top-level `claims` channel (ID-first or normalized-exact
+ *  matching) and the round it was first reported. Zero persistence —
+ *  re-derived from committed rounds every compile.
  *
  *  v3.9.6: the derivation lives in `criterion-status.ts` so the submission
  *  boundary and guidance can read the same rows without importing this module

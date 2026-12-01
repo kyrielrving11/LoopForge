@@ -2941,7 +2941,8 @@ export class SessionManager implements SessionRegistry {
   ): Record<string, unknown>[] | null {
     validateLoopId(loopId);
     const replay = new ReplayBackend(this.loopStore);
-    const timeline = replay.timeline(loopId, undefined, context?.history);
+    const timeline = replay.page(
+      loopId, undefined, context?.history).timeline;
     return timeline.length > 0 ? timeline : null;
   }
 

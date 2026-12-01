@@ -1,8 +1,9 @@
 /** In-process policy effectiveness metrics with no runtime dependency.
  *
- *  v4.0.3: Agent claims and machine-backed success are separate counters.
- *  Evidence posture counts come from the persisted posture, never from a
- *  read-time re-derivation. Git file/head facts use the shared union selector.
+ *  v4.1.4: counts are derived only from committed facts. The evidence posture
+ *  comes from the persisted observation projection, never a read-time
+ *  re-derivation; Git file/head facts use the shared union selector; Loop
+ *  Memory counts fold dreams and evaluation patches in one ledger.
  */
 import { deriveFieldAccounting } from "./field-accounting.js";
 import { classifyLoopMemoryPatch, evaluationMemoryBase, LOOP_MEMORY_LIMITS, recoveryLoopMemoryBase, survivingMemoryDirectives, } from "./loop-memory.js";

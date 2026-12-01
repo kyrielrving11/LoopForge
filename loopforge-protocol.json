@@ -2372,7 +2372,7 @@
         "check",
         "detail"
       ],
-      "description": "A single flag raised during self-evaluation verification.\nEach flag identifies a specific inconsistency between the agent's\nself-reported data and the committed round history."
+      "description": "A single finding raised by the round gate on a rejected/terminated\nattempt. Accepted rounds carry none."
     },
     "CriterionClaim": {
       "type": "object",
@@ -3255,7 +3255,10 @@
         "checkpoint_limit",
         "restore_failed",
         "restore_pending",
-        "dream_invalid"
+        "dream_invalid",
+        "governance_write_failed",
+        "governance_attempt_already_decided",
+        "loop_already_terminal"
       ]
     },
     "ToolError": {

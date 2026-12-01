@@ -169,7 +169,6 @@ export {
   registerEvidenceProvider,
   unregisterEvidenceProvider,
   isProviderRegistered,
-  isPassedAfterObservation,
   deriveObservationDeltas,
   gitDeltaState,
   observationVersionIssue,
@@ -188,14 +187,10 @@ export type {
   GitDeltaState,
 } from "./evidence-provider.js";
 export {
-  deriveProgressWindow,
   deriveRoundProgress,
   GIT_WORKSPACE_COVERAGE,
 } from "./progress.js";
-export type {
-  ProgressWindow,
-  RoundProgress,
-} from "./progress.js";
+export type { RoundProgress } from "./progress.js";
 
 // Structured tracing and policy effectiveness metrics (v1.20)
 export {

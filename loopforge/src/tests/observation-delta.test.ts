@@ -10,7 +10,6 @@ import {
   afterObservations,
   deriveObservationDeltas,
   gitDeltaState,
-  isPassedAfterObservation,
 } from "../evidence-provider.js";
 import type {
   CommandObservation,
@@ -244,28 +243,5 @@ describe("gitDeltaState — applicability vs observability", () => {
       state: "observed",
       changedFiles: new Set(),
     });
-  });
-});
-
-describe("isPassedAfterObservation — tri-state entrypoint arm", () => {
-  it("is not applicable when Git never participated", () => {
-    assert.equal(isPassedAfterObservation(command("passed"), gitState()), true);
-  });
-
-  it("does not verify a passed command when Git is applicable but unknown", () => {
-    assert.equal(isPassedAfterObservation(command("passed"), gitState(null)), false);
-  });
-
-  it("rejects an observed entrypoint change", () => {
-    const observation = command("passed");
-    observation.data.entrypointFiles = ["package.json"];
-    assert.equal(
-      isPassedAfterObservation(observation, gitState(["package.json"])),
-      false,
-    );
-    assert.equal(
-      isPassedAfterObservation(observation, gitState(["src/a.ts"])),
-      true,
-    );
   });
 });

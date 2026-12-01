@@ -190,43 +190,6 @@ export function commandEntrypointChanged(
   return null;
 }
 
-// ── The single machine-backed predicate ────────────────────────────────────
-
-/** v3.8: The ONE machine-backed predicate. A command observation proves a
- *  claim only when it is an after-phase command that PASSED and whose
- *  entrypoint was not modified in the same round. Before-phase observations
- *  are the baseline and never evidence.
- *
- *  `not_applicable` (no Git provider participated) leaves the entrypoint arm
- *  out; `unknown` (a Git boundary existed but its change set is unobservable)
- *  is NOT a pass — the boundary cannot rule out entrypoint tampering.
- *
- *  v3.8 replaced two divergent implementations (the gate excluded tampered
- *  commands, evidence-claims did not) with this single function. */
-export function isPassedAfterObservation(
-  observation: MachineObservation,
-  git: GitDeltaState,
-  /** v4.1.0: entrypoints whose current content differs from the round-start
-   *  trust baseline. An entrypoint git cannot see (gitignored node_modules) is
-   *  still a fact this arm can prove. */
-  drifted: ReadonlySet<string> = new Set(),
-): boolean {
-  if (observation.kind !== "command") return false;
-  if (observation.phase !== "after") return false;
-  if (observation.status !== "passed") return false;
-  if (git.state === "unknown") return false;
-  const entrypoints = Array.isArray(observation.data.entrypointFiles)
-    ? observation.data.entrypointFiles.filter(
-        (file): file is string => typeof file === "string")
-    : [];
-  if (entrypoints.some((file) =>
-    drifted.has(file) ||
-    (git.state === "observed" && git.changedFiles.has(file)))) {
-    return false;
-  }
-  return true;
-}
-
 /** v3.8: Live capability derived from observations. Rendered only — never
  *  hashed, never persisted independently (it is a pure function of the
  *  observations it is given). */
@@ -287,22 +250,21 @@ export function capabilityWarnings(
   }
   if (!configured.verificationConfigured) {
     warnings.push(
-      "No enabled verification command is configured — machine verification " +
-      "is unavailable; success claims will be recorded as insufficient.",
+      "No enabled verification command is configured — machine command " +
+      "evidence is unavailable this loop.",
     );
   }
-  // v3.9.9: the stall rule selects Git workspace coverage explicitly. Without
-  // the Git provider configured there is no workspace evidence basis for a
-  // stall verdict — other providers' facts remain visible but cannot affect
-  // that rule. This is a fact statement, not a blocker.
+  // v4.1.4: the workspace delta comes from the Git provider. Without it there
+  // is no workspace evidence basis; other providers' facts remain visible but
+  // produce no workspace delta. This is a fact statement, not a blocker.
   const providerNames = Array.isArray(policy.evidence.providers)
     ? policy.evidence.providers
     : [];
   if (!providerNames.includes("git")) {
     warnings.push(
-      "The Git workspace evidence provider is not configured — the stall rule " +
-      "has no workspace evidence basis this loop. Progress facts from other " +
-      "providers are recorded and displayed but cannot affect stall decisions.",
+      "The Git workspace evidence provider is not configured — no workspace " +
+      "delta is observed this loop. Facts from other providers are recorded " +
+      "and displayed only.",
     );
   }
   // v3.8.2: a configured command whose harness is named in package.json. The

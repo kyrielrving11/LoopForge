@@ -23,7 +23,7 @@ import { LOOP_MEMORY_LIMITS } from "./loop-memory.js";
 export type FieldNature = "report" | "claim" | "proposal" | "transition" | "control";
 
 export interface FieldGuide {
-  /** Dotted path, e.g. `execution_report.files_changed`. */
+  /** Dotted path, e.g. `memory_patch.upsert[0].id`. */
   path: string;
   /** One-line meaning. */
   purpose: string;
@@ -170,7 +170,7 @@ const GUIDES: FieldGuide[] = [
     purpose: "The ONE round conclusion.",
     when: "Every round: success | partial | failed | blocked. " + OUTCOME_COMBINATIONS,
     nature: "claim",
-    downstream: "Stop/success trajectory; a claim, not evidence.",
+    downstream: "Stop reason; a claim, not evidence.",
     toolDescription:
       "Required. success | partial | failed | blocked. " +
       OUTCOME_COMBINATIONS + " This is the ONE " +

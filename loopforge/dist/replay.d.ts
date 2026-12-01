@@ -60,8 +60,6 @@ export declare class ReplayBackend {
     page(loopId: string, opts?: ReplayWindowOptions,
     /** v4.1.0: the request's ONE history snapshot, when the caller has one. */
     loaded?: import("./history.js").CommittedHistory): ReplayPage;
-    /** Backwards-compatible array view. Defaults to the same bounded page. */
-    timeline(loopId: string, opts?: ReplayWindowOptions, loaded?: import("./history.js").CommittedHistory): Record<string, unknown>[];
     /** v3.9.1: explicit legacy-envelope report for the tool envelope. */
     legacyRounds(loopId: string, loaded?: import("./history.js").CommittedHistory): LegacyRound[];
 }

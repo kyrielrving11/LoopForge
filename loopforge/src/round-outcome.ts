@@ -1,8 +1,8 @@
 /** v3.9.7 / v4.0.6: the ONE round-outcome predicates.
  *
- *  Kept in a neutral module so contract closure, the contract walker, the
- *  verification gate, the coordinator and the gate record all share the same
- *  blocked definition without an import cycle through self-eval.
+ *  Kept in a neutral module so the round gate, the coordinator and the gate
+ *  record all share the same blocked definition without an import cycle
+ *  through self-eval.
  *
  *  v4.0.6: `outcome` is the SOLE round conclusion — `success` and
  *  `agent_stop_reason` are gone, so these predicates read one field.

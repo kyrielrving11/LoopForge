@@ -101,22 +101,6 @@ export declare function isProviderRegistered(name: string): boolean;
  *  entrypoint or neither a baseline nor a comparable Git boundary exists.
  *  `null` is never treated as "unchanged". */
 export declare function commandEntrypointChanged(observation: MachineObservation, git: GitDeltaState, drifted?: ReadonlySet<string>, baselineAvailable?: boolean): boolean | null;
-/** v3.8: The ONE machine-backed predicate. A command observation proves a
- *  claim only when it is an after-phase command that PASSED and whose
- *  entrypoint was not modified in the same round. Before-phase observations
- *  are the baseline and never evidence.
- *
- *  `not_applicable` (no Git provider participated) leaves the entrypoint arm
- *  out; `unknown` (a Git boundary existed but its change set is unobservable)
- *  is NOT a pass — the boundary cannot rule out entrypoint tampering.
- *
- *  v3.8 replaced two divergent implementations (the gate excluded tampered
- *  commands, evidence-claims did not) with this single function. */
-export declare function isPassedAfterObservation(observation: MachineObservation, git: GitDeltaState,
-/** v4.1.0: entrypoints whose current content differs from the round-start
- *  trust baseline. An entrypoint git cannot see (gitignored node_modules) is
- *  still a fact this arm can prove. */
-drifted?: ReadonlySet<string>): boolean;
 /** v3.8: Live capability derived from observations. Rendered only — never
  *  hashed, never persisted independently (it is a pure function of the
  *  observations it is given). */

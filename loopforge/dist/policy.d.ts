@@ -143,12 +143,6 @@ export declare function deriveConfiguredCapability(policy: LoopPolicy): Configur
  *  gate all read this, so none can disagree about whether the runtime had a
  *  machine-verifiable path this round. */
 export declare function isVerificationConfigured(policy?: LoopPolicy): boolean;
-/** v3.3/v3.8/v4.1.1: Whether a command name may back a criterion binding. The
- *  comparison is on the normalized (trimmed) name, so a policy entry with
- *  incidental whitespace is still the same command everywhere. An enabled
- *  after-capable command is what the runtime can actually observe at
- *  evaluation time. */
-export declare function isConfiguredCommand(name: string): boolean;
 export declare function validateLoopId(loopId: string): void;
 export declare function resolveStateDirectory(workspaceRoot: string, configuredDirectory: string): string;
 export declare function writeStateFile(loopId: string, content: string | undefined): void;

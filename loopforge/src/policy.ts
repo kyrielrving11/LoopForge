@@ -437,22 +437,6 @@ export function isVerificationConfigured(policy: LoopPolicy = getPolicy()): bool
   });
 }
 
-/** v3.3/v3.8/v4.1.1: Whether a command name may back a criterion binding. The
- *  comparison is on the normalized (trimmed) name, so a policy entry with
- *  incidental whitespace is still the same command everywhere. An enabled
- *  after-capable command is what the runtime can actually observe at
- *  evaluation time. */
-export function isConfiguredCommand(name: string): boolean {
-  const wanted = typeof name === "string" ? name.trim() : "";
-  if (!wanted) return false;
-  const commands = getPolicy().evidence?.commands ?? [];
-  return commands.some((command) => {
-    const normalized = normalizeCommandConfig(command);
-    return normalized.enabled && normalized.name === wanted &&
-      (normalized.phase === "after" || normalized.phase === "both");
-  });
-}
-
 const LOOP_ID_RE = /^[a-zA-Z0-9][-a-zA-Z0-9_:.]{0,127}$/;
 
 export function validateLoopId(loopId: string): void {

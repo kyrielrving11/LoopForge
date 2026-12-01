@@ -280,9 +280,9 @@ function commonMandatorySections(state, level, recoveryBrief) {
     }
     // A retry prompt (L0, or a fresh escalation / invocation recovery of a
     // retry) states its rejected attempt ONCE: the decision, then the attempt's
-    // findings with one action per check. Otherwise the findings are the
-    // previous committed round's Verification Gate. An in-context continuation
-    // (L1) never carries a rejected attempt.
+    // gate findings with one action per check. An accepted round carries no
+    // findings, so no other prompt level renders this section. An in-context
+    // continuation (L1) never carries a rejected attempt.
     const findings = state.verificationFlags;
     const notice = state.rejectionNotice?.trim() ?? "";
     if (level === "l0" || (level === "l2" && notice.length > 0)) {

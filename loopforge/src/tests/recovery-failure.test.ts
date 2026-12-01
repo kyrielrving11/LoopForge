@@ -17,6 +17,7 @@ import { FileLoopStore } from "../loop-store.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
 import { resetPolicy } from "../policy.js";
 import { readOnlyRollbacks } from "../committed-round.js";
+import { evaluationFor } from "./_helpers.js";
 
 const GIT_ENV = {
   ...process.env,
@@ -35,17 +36,11 @@ function git(dir: string, ...args: string[]): void {
 }
 
 function flatEvaluation() {
-  return {
+  return evaluationFor({
     outcome: "failed",
-    output_summary: "no change",
-    should_continue: true,
-    next_context: "same_invocation",
-    memory_patch: { upsert: [], remove: [] },
-    execution_report: {
-      files_changed: [] as string[],
-
-    },
-  };
+    outputSummary: "no change",
+    files: [],
+  });
 }
 
 describe("v3.9.7 — failed restore stays pending and resumes", () => {

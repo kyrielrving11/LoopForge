@@ -14,11 +14,7 @@ import {
   getPolicy,
   resetPolicy,
 } from "../policy.js";
-import {
-  makeExecutionReport,
-  makeSelfEvaluation,
-  type SelfEvaluation,
-} from "../protocol.js";
+import { type SelfEvaluation } from "../protocol.js";
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 import {
@@ -26,8 +22,10 @@ import {
   advanceWithHeld,
   committedFeedbackRound,
   criterionClaims,
+  evaluationFor,
   fixtureEvidencePosture,
   historyOf,
+  installFailingRequiredCommand,
   installTestCommandProvider,
   promptArtifact } from "./_helpers.js";
 import { registerEvidenceProvider } from "../evidence-provider.js";
@@ -59,33 +57,19 @@ function snapshotOf(entry: VaultEntryLike): VaultEntryLike {
 afterEach(() => resetPolicy());
 
 function rejectedEvaluation(): SelfEvaluation {
-  // v4.0.6: success+stop with an unmet criterion still reaches the enforcement
-  // gate, which rejects the round before the stop decision.
-  return makeSelfEvaluation({
+  // v4.1.4: a success declaration contradicted by a failed required command
+  // reaches the gate, which rejects the round before the stop decision.
+  return evaluationFor({
     outcome: "success",
-    output_summary: "claimed completion",
-    should_continue: false,
-    execution_report: makeExecutionReport({
-      files_changed: [],
-
-      claims: criterionClaims(
-        [], ["Task goal achieved with verifiable evidence"]),
-    }),
+    outputSummary: "claimed completion",
+    shouldContinue: false,
   });
 }
 
 function continuingEvaluation(): SelfEvaluation {
-  return makeSelfEvaluation({
+  return evaluationFor({
     outcome: "failed",
-    output_summary: "partial progress",
-    should_continue: true,
-    next_context: "same_invocation",
-    execution_report: makeExecutionReport({
-      files_changed: [],
-
-      claims: criterionClaims(
-        [], ["Task goal achieved with verifiable evidence"]),
-    }),
+    outputSummary: "partial progress",
   });
 }
 
@@ -111,7 +95,9 @@ function countingProvider(): { name: string; reset: () => number } {
   }));
   getPolicy().evidence.providers = ["cold-baseline"];
   getPolicy().state_file.enabled = false;
-  installTestCommandProvider();
+  // The rejection fixture is a success claim contradicted by a failed
+  // required command; every other submission in these tests is non-success.
+  installFailingRequiredCommand();
   return { name: "cold-baseline", reset: () => captures };
 }
 
@@ -562,7 +548,7 @@ describe("v4.1.1 — Loop Memory across a rejection", () => {
   it("a rejected attempt's patch has zero effect; the retry's patch applies atomically", async () => {
     resetPolicy();
     getPolicy().state_file.enabled = false;
-    installTestCommandProvider();
+    installFailingRequiredCommand();
     const store = new MemoryLoopStore();
     const mgr = new SessionManager(store);
     try {

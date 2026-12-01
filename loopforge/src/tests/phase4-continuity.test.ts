@@ -19,8 +19,6 @@ import {
   setPolicyForTest,
 } from "../policy.js";
 import {
-  makeExecutionReport,
-  makeSelfEvaluation,
   makeVerificationFlag,
   type CheckpointRef,
   type SelfEvaluation,
@@ -38,8 +36,10 @@ import {
   committedBacktrackRound,
   committedFeedbackRound,
   criterionClaims,
+  evaluationFor,
   fixtureEvidencePosture,
   historyOf,
+  installFailingRequiredCommand,
   installTestCommandProvider,
   advanceWithHeld,
 } from "./_helpers.js";
@@ -56,32 +56,20 @@ import { CompileFailureError } from "../errors.js";
 afterEach(() => resetPolicy());
 
 function rejectedEvaluation(): SelfEvaluation {
-  // success+stop with an unmet criterion reaches the enforcement gate, which
-  // rejects the round before the stop decision.
-  return makeSelfEvaluation({
+  // v4.1.4: a success declaration contradicted by a failed required command
+  // reaches the enforcement gate, which rejects the round before the stop
+  // decision.
+  return evaluationFor({
     outcome: "success",
-    output_summary: "claimed completion",
-    should_continue: false,
-    execution_report: makeExecutionReport({
-      files_changed: [],
-
-      claims: criterionClaims(
-        [], ["Task goal achieved with verifiable evidence"]),
-    }),
+    outputSummary: "claimed completion",
+    shouldContinue: false,
   });
 }
 
 function continuingEvaluation(): SelfEvaluation {
-  return makeSelfEvaluation({
+  return evaluationFor({
     outcome: "failed",
-    output_summary: "partial progress",
-    should_continue: true,
-    execution_report: makeExecutionReport({
-      files_changed: [],
-
-      claims: criterionClaims(
-        [], ["Task goal achieved with verifiable evidence"]),
-    }),
+    outputSummary: "partial progress",
   });
 }
 
@@ -103,7 +91,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     }));
     getPolicy().evidence.providers = ["retry-baseline"];
     getPolicy().state_file.enabled = false;
-    installTestCommandProvider();
+    installFailingRequiredCommand();
     const loopId = "failed-retry-compile";
     const store = new MemoryLoopStore();
     const mgr = new SessionManager(store);
@@ -177,7 +165,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
 
   it("keeps attempt, notice, findings and posture across a restart", async () => {
     resetPolicy();
-    installTestCommandProvider();
+    installFailingRequiredCommand();
     const store = new MemoryLoopStore();
     const mgr = new SessionManager(store);
     const started = await mgr.create({
@@ -214,7 +202,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     assert.equal(resumedSession.roundSnapshot?.retryContext?.attempt, 2);
     assert.ok(
       resumedSession.roundSnapshot?.retryContext?.verificationFlags.some(
-        (finding) => finding.check === "success_with_remaining_criteria"),
+        (finding) => finding.check === "required_command_failed"),
       "the retry's own findings survive the restart",
     );
 
@@ -241,7 +229,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
 
   it("rejection escalation starts clean context and labels posture as attempt-time", async () => {
     resetPolicy();
-    installTestCommandProvider();
+    installFailingRequiredCommand();
     const store = new MemoryLoopStore();
     const mgr = new SessionManager(store);
     const started = await mgr.create({

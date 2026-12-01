@@ -30,7 +30,8 @@ import { createInterface, Interface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
   testCommandProvider,
-  criterionClaims,
+  markerFailingCommand,
+  evaluationFor,
   DEFAULT_SUCCESS_CRITERION,
 } from "./_helpers.js";
 import { POLICY_SCHEMA_VERSION } from "../policy.js";
@@ -165,14 +166,18 @@ describe("Long-Horizon Verification", () => {
       evidence: {
         providers: ["git"],
         timeout_ms: 120000,
-        commands: [],
+        // v4.1.4: the rejection fixture is a failed required command; the
+        // marker file makes it fail only for the round that must be rejected.
+        commands: [markerFailingCommand(join(storeDir, ".fail-verify"))],
       },
     }));
     client = new McpClient(storeDir);
   });
   after(() => { client.close(); try { rmSync(storeDir, { recursive: true }); } catch { /* ok */ } });
 
-  async function next(evaluation: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async function next(
+    evaluation: import("../protocol.js").SelfEvaluation | Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
     const patched = { ...evaluation };
     if (!("memory_patch" in patched)) {
       patched.memory_patch = { upsert: [], remove: [] };
@@ -210,16 +215,16 @@ describe("Long-Horizon Verification", () => {
   });
 
   it("R2 L1 — the default next round continues the invocation and carries the new memory", async () => {
-    const r = await next({
-      outcome: "partial", should_continue: true,
-      output_summary: "Implemented isPalindrome and capitalize.",
-      discovered_constraints: [ESM_DISCOVERY],
-      memory_patch: { upsert: [
+    const r = await next(evaluationFor({
+      outcome: "partial",
+      outputSummary: "Implemented isPalindrome and capitalize.",
+      discoveredConstraints: [ESM_DISCOVERY],
+      memoryPatch: { upsert: [
         { id: "plan", text: "1) core functions 2) tests 3) truncate + toCamelCase 4) pipeline" },
         { id: "decision-esm", text: "Declare type:module instead of renaming files to .mjs." },
       ] },
-      execution_report: { files_changed: ["src/strkit.ts"] },
-    });
+      files: ["src/strkit.ts"],
+    }));
     assert.equal(r.round, 2);
     assert.equal(r.level, "l1");
     assert.equal(r.contextMode, "same_invocation");
@@ -237,16 +242,16 @@ describe("Long-Horizon Verification", () => {
   });
 
   it("R3 L2 — next_context fresh_invocation starts the next round clean", async () => {
-    const r = await next({
-      outcome: "partial", should_continue: true,
-      output_summary: "Wrote tests for isPalindrome and capitalize; capitalize fails on empty input.",
-      discovered_constraints: [EMPTY_STRING_DISCOVERY],
-      next_context: "fresh_invocation",
-      memory_patch: { upsert: [
+    const r = await next(evaluationFor({
+      outcome: "partial",
+      outputSummary: "Wrote tests for isPalindrome and capitalize; capitalize fails on empty input.",
+      discoveredConstraints: [EMPTY_STRING_DISCOVERY],
+      nextContext: "fresh_invocation",
+      memoryPatch: { upsert: [
         { id: "plan", text: "1) DONE core 2) fix capitalize empty input 3) truncate + toCamelCase 4) pipeline" },
       ] },
-      execution_report: { files_changed: ["src/strkit.test.ts"] },
-    });
+      files: ["src/strkit.test.ts"],
+    }));
     assert.equal(r.round, 3);
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "agent_requested");
@@ -262,11 +267,11 @@ describe("Long-Horizon Verification", () => {
   });
 
   it("R4 L1 — the new invocation continues and counts from its start round", async () => {
-    const r = await next({
-      outcome: "partial", should_continue: true,
-      output_summary: "Fixed capitalize empty input. All tests pass.",
-      execution_report: { files_changed: ["src/strkit.ts", "src/strkit.test.ts"] },
-    });
+    const r = await next(evaluationFor({
+      outcome: "partial",
+      outputSummary: "Fixed capitalize empty input. All tests pass.",
+      files: ["src/strkit.ts", "src/strkit.test.ts"],
+    }));
     assert.equal(r.round, 4);
     assert.equal(r.level, "l1");
     const p = String(r.prompt ?? "");
@@ -279,39 +284,44 @@ describe("Long-Horizon Verification", () => {
   });
 
   it("R5 L1 — the Agent retracts its own discovered constraint", async () => {
-    const r = await next({
-      outcome: "partial", should_continue: true,
-      output_summary: "Implemented truncate. The empty-string rule was wrong: each function handles edges naturally.",
-      retracted_constraints: [EMPTY_STRING_DISCOVERY],
-      execution_report: { files_changed: ["src/strkit.ts", "src/strkit.test.ts"] },
-    });
+    const r = await next(evaluationFor({
+      outcome: "partial",
+      outputSummary: "Implemented truncate. The empty-string rule was wrong: each function handles edges naturally.",
+      retractedConstraints: [EMPTY_STRING_DISCOVERY],
+      files: ["src/strkit.ts", "src/strkit.test.ts"],
+    }));
     assert.equal(r.round, 5);
     assert.equal(r.level, "l1");
     assert.deepEqual(receiptOf(r).effects?.constraints_retracted, [EMPTY_STRING_DISCOVERY]);
   });
 
   it("R6 L1 — objective_refinement evolves the working objective", async () => {
-    const r = await next({
-      outcome: "partial", should_continue: true,
-      output_summary: "Implemented toCamelCase; the overall objective now includes a pipeline.",
-      objective_refinement: REFINED_OBJECTIVE,
-      execution_report: { files_changed: ["src/strkit.ts"] },
-    });
+    const r = await next(evaluationFor({
+      outcome: "partial",
+      outputSummary: "Implemented toCamelCase; the overall objective now includes a pipeline.",
+      objectiveRefinement: REFINED_OBJECTIVE,
+      files: ["src/strkit.ts"],
+    }));
     assert.equal(r.round, 6);
     assert.equal(r.level, "l1");
     assert.ok(String(r.prompt ?? "").includes(REFINED_OBJECTIVE));
   });
 
   it("R6 L0 — a false success claim is rejected and its memory_patch never applies", async () => {
-    const r = await next({
-      outcome: "success", should_continue: false,
-      output_summary: "Implemented validateAndTransform. Everything works!",
-      memory_patch: { upsert: [{ id: "note-rejected", text: "this patch must not apply" }] },
-      execution_report: {
-        files_changed: ["src/pipeline.ts"],
-        claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION]),
-      },
-    });
+    // The marker makes the required command fail for exactly this round.
+    writeFileSync(join(storeDir, ".fail-verify"), "");
+    let r: Record<string, unknown>;
+    try {
+      r = await next(evaluationFor({
+        outcome: "success",
+        outputSummary: "Implemented validateAndTransform. Everything works!",
+        shouldContinue: false,
+        memoryPatch: { upsert: [{ id: "note-rejected", text: "this patch must not apply" }] },
+        files: ["src/pipeline.ts"],
+      }));
+    } finally {
+      rmSync(join(storeDir, ".fail-verify"), { force: true });
+    }
     assert.equal(r.enforcementAction, "reject");
     assert.equal(r.round, 6, "a rejection retries the same round");
     assert.equal(r.level, "l0");
@@ -326,12 +336,12 @@ describe("Long-Horizon Verification", () => {
   });
 
   it("R7 L1 — the honest retry commits and continues the same invocation", async () => {
-    const r = await next({
-      outcome: "partial", should_continue: true,
-      output_summary: "Withdrew the false claim. Implemented the pipeline with tests.",
-      memory_patch: { remove: ["decision-esm"] },
-      execution_report: { files_changed: ["src/pipeline.ts", "src/pipeline.test.ts"] },
-    });
+    const r = await next(evaluationFor({
+      outcome: "partial",
+      outputSummary: "Withdrew the false claim. Implemented the pipeline with tests.",
+      memoryPatch: { remove: ["decision-esm"] },
+      files: ["src/pipeline.ts", "src/pipeline.test.ts"],
+    }));
     assert.equal(r.round, 7);
     assert.equal(r.level, "l1");
     const p = String(r.prompt ?? "");
@@ -345,24 +355,22 @@ describe("Long-Horizon Verification", () => {
   });
 
   it("R8 L1 — observed file activity keeps an ordinary round at L1", async () => {
-    const r = await next({
-      outcome: "partial", should_continue: true,
-      output_summary: "Added JSDoc and a README. All tests pass.",
-      execution_report: { files_changed: ["src/strkit.ts", "src/pipeline.ts", "README.md"] },
-    });
+    const r = await next(evaluationFor({
+      outcome: "partial",
+      outputSummary: "Added JSDoc and a README. All tests pass.",
+      files: ["src/strkit.ts", "src/pipeline.ts", "README.md"],
+    }));
     assert.equal(r.round, 8);
     assert.equal(r.level, "l1");
   });
 
   it("R8 STOP — a success stop with nothing bound completes the loop", async () => {
-    const r = await next({
-      outcome: "success", should_continue: false,
-      output_summary: "All functions and the pipeline are implemented, tested and documented.",
-      execution_report: {
-        files_changed: [],
-        claims: criterionClaims([DEFAULT_SUCCESS_CRITERION]),
-      },
-    });
+    const r = await next(evaluationFor({
+      outcome: "success",
+      outputSummary: "All functions and the pipeline are implemented, tested and documented.",
+      shouldContinue: false,
+      met: [DEFAULT_SUCCESS_CRITERION],
+    }));
     assert.equal(r.stopReason, "completed");
     assert.equal(r.prompt, null);
     assert.equal(receiptOf(r).loop_stop_reason, "completed");

@@ -5,12 +5,10 @@ import { join } from "node:path";
 import { LoopForgeEngine } from "../engine.js";
 import { RoundDriver } from "../round-driver.js";
 import {
-  makeExecutionReport,
   makeLoopCompileRequest,
-  makeSelfEvaluation,
 } from "../protocol.js";
 import type { LoopCompileRequest } from "../protocol.js";
-import { MemoryLoopStore, installTestCommandProvider, criterionClaims } from "./_helpers.js";
+import { MemoryLoopStore, installTestCommandProvider, evaluationFor } from "./_helpers.js";
 import { queryLoopEntries } from "../loop-store.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import { loadCommittedHistory } from "../history.js";
@@ -127,16 +125,12 @@ describe("RoundDriver", () => {
       "driver-cross-round",
       1,
     );
-    const eval1 = makeSelfEvaluation({
+    const eval1 = evaluationFor({
       outcome: "partial",
-      output_summary: "Implemented the parser.",
-      should_continue: true,
-      next_context: "same_invocation",
-      discovered_constraints: ["Never log secrets"],
-      execution_report: makeExecutionReport({
-        files_changed: ["src/a.ts"],
-        claims: criterionClaims(["cr-11111111", "Parser handles edge cases"], []),
-      }),
+      outputSummary: "Implemented the parser.",
+      discoveredConstraints: ["Never log secrets"],
+      files: ["src/a.ts"],
+      met: ["cr-11111111", "Parser handles edge cases"],
     });
     const c1 = await driver.complete({
       snapshot: p1!.snapshot,
@@ -178,15 +172,11 @@ describe("RoundDriver", () => {
         loopId,
         task: request(loopId).task,
         maxRounds: 4,
-        selfEval: makeSelfEvaluation({
+        selfEval: evaluationFor({
           outcome: "failed",
-          output_summary: "Implemented the durable boundary.",
-          should_continue: true,
-          next_context: "same_invocation",
-          execution_report: makeExecutionReport({
-            files_changed: ["src/store.ts"],
-            claims: criterionClaims([], ["Finish the task"]),
-          }),
+          outputSummary: "Implemented the durable boundary.",
+          files: ["src/store.ts"],
+          remaining: ["Finish the task"],
         }),
         consecutiveRejections: 0,
         lease: { ownerId: "driver-test", leaseEpoch: 0 },

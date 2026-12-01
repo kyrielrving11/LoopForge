@@ -10,7 +10,7 @@ import {
 } from "../round-transaction.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
-import type { SelfEvaluation } from "../protocol.js";
+import type { MachineObservation, SelfEvaluation } from "../protocol.js";
 import { queryLoopEntries } from "../loop-store.js";
 import { decodeCommittedRound } from "../committed-round.js";
 import { VaultRoundCommitStore } from "../storage.js";
@@ -19,6 +19,7 @@ import {
   committedBacktrackRound,
   committedFeedbackRound,
   criterionClaims,
+  evaluationFor,
   fixtureEvidencePosture,
   fixtureRollbackEvidencePosture,
 } from "./_helpers.js";
@@ -54,31 +55,51 @@ function prepare(
 }
 
 function continuingEvaluation(): SelfEvaluation {
-  return {
+  return evaluationFor({
     outcome: "failed",
-    output_summary: "partial progress",
-    should_continue: true,
-    memory_patch: { upsert: [], remove: [] },
-    next_context: "same_invocation",
-    execution_report: {
-      files_changed: [],
-
-      claims: criterionClaims([], ["remaining"]),
-    },
-  };
+    outputSummary: "partial progress",
+    remaining: ["remaining"],
+  });
 }
 
 function rejectedEvaluation(): SelfEvaluation {
-  // success+stop with an unmet criterion reaches the enforcement gate, which
-  // rejects the round before the stop decision.
-  return {
+  // v4.1.4: a success declaration contradicted by a failed required command
+  // reaches the enforcement gate, which rejects the round before the stop
+  // decision.
+  return evaluationFor({
     outcome: "success",
-    output_summary: "claimed completion",
-    should_continue: false,
-    memory_patch: { upsert: [], remove: [] },
-    execution_report: {
-      files_changed: ["src/change.ts"],
-      claims: criterionClaims([], ["still open"]),
+    outputSummary: "claimed completion",
+    shouldContinue: false,
+    files: ["src/change.ts"],
+  });
+}
+
+/** The after observation that contradicts a success declaration. */
+function failedRequiredObservation(): MachineObservation {
+  return {
+    schemaVersion: 1,
+    providerId: "command:fail-verify",
+    kind: "command",
+    phase: "after",
+    startedAt: 0,
+    finishedAt: 0,
+    status: "failed",
+    files: [],
+    data: {
+      commandId: "fail-verify",
+      argv: [process.execPath, "-e", "process.exit(1)"],
+      cwd: ".",
+      configHash: "0".repeat(64),
+      required: true,
+      exitCode: 1,
+      signal: null,
+      durationMs: 1,
+      stdoutSha256: "0".repeat(64),
+      stderrSha256: "0".repeat(64),
+      stdoutExcerpt: "",
+      stderrExcerpt: "",
+      truncated: false,
+      entrypointFiles: [],
     },
   };
 }
@@ -249,7 +270,7 @@ describe("RoundTransactionCoordinator", () => {
       maxRounds: 3,
       selfEval: rejectedEvaluation(),
       consecutiveRejections: 0,
-      actualEvidence: [],
+      actualEvidence: [failedRequiredObservation()],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
 
@@ -281,7 +302,7 @@ describe("RoundTransactionCoordinator", () => {
       maxRounds: 3,
       selfEval: rejectedEvaluation(),
       consecutiveRejections: 1,
-      actualEvidence: [],
+      actualEvidence: [failedRequiredObservation()],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
     assert.equal(replayed.replayed, true);

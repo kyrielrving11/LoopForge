@@ -13,9 +13,9 @@ import {
   setPolicyForTest,
 } from "../policy.js";
 import {
-  DEFAULT_SUCCESS_CRITERION,
   MemoryLoopStore,
-  criterionClaims,
+  evaluationFor,
+  installFailingRequiredCommand,
   installTestCommandProvider,
 } from "./_helpers.js";
 
@@ -262,18 +262,14 @@ describe("v4.0.0 submission-handle boundary", () => {
   it("a rejection rotates the handle; the old handle only returns the retry prompt", async () => {
     const started = await mgr.create({ task: "Rejection rotation", loopId: "handle-reject" });
     const current = started.submissionHandle!;
-    const rejected = await mgr.advance(current, "", {
+    // v4.1.4: a success declaration contradicted by a failed required command
+    // is the rejection fixture.
+    installFailingRequiredCommand();
+    const rejected = await mgr.advance(current, "", evaluationFor({
       outcome: "success",
-      output_summary: "Claimed success while admitting a violation.",
-      constraint_violations: ["Do not break the public API"],
-      should_continue: false,
-      memory_patch: {},
-      execution_report: {
-        files_changed: [],
-
-        claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION]),
-      },
-    });
+      outputSummary: "Claimed success while admitting a violation.",
+      shouldContinue: false,
+    }));
 
     assert.equal(rejected.enforcementAction, "reject");
     const next = rejected.submissionHandle!;

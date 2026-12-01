@@ -15,7 +15,11 @@ import { RoundTransactionCoordinator, prepareRoundTransaction } from "../round-t
 import { buildCancelledEvent } from "../governance-events.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION, type SelfEvaluation } from "../protocol.js";
 import { resetPolicy } from "../policy.js";
-import { committedBacktrackRound, committedFeedbackRound } from "./_helpers.js";
+import {
+  committedBacktrackRound,
+  committedFeedbackRound,
+  evaluationFor,
+} from "./_helpers.js";
 
 const cleanup: string[] = [];
 
@@ -27,14 +31,10 @@ afterEach(() => {
 });
 
 function continuingEvaluation(): SelfEvaluation {
-  return {
+  return evaluationFor({
     outcome: "failed",
-    output_summary: "partial progress",
-    should_continue: true,
-    memory_patch: { upsert: [], remove: [] },
-    next_context: "same_invocation",
-    execution_report: { files_changed: [], claims: [] },
-  };
+    outputSummary: "partial progress",
+  });
 }
 
 describe("cross-process commit fencing", () => {

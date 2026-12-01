@@ -34,7 +34,7 @@ import { VaultSessionStateStore } from "../storage.js";
 import { queryLoopEntries } from "../loop-store.js";
 import { getPolicy, resetPolicy, setPolicyForTest } from "../policy.js";
 import { MemoryLoopStore } from "./_helpers.js";
-import { advanceWithHeld } from "./_helpers.js";
+import { advanceWithHeld, evaluationFor } from "./_helpers.js";
 import {
   pendingRollbackDirective,
   readOnlyRollbacks,
@@ -295,14 +295,10 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         feedbackOnly: true,
       }),
     ];
-    const evaluation = (file: string) => ({
+    const evaluation = (file: string) => evaluationFor({
       outcome: "failed",
-      output_summary: `worked on ${file}`,
-      should_continue: true,
-      execution_report: {
-        files_changed: [file],
-
-      },
+      outputSummary: `worked on ${file}`,
+      files: [file],
     });
     try {
       const started = await mgr.create({
@@ -482,11 +478,10 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         feedbackOnly: true,
       }),
     ];
-    const evaluation = (file: string) => ({
+    const evaluation = (file: string) => evaluationFor({
       outcome: "failed",
-      output_summary: `worked on ${file}`,
-      should_continue: true,
-      execution_report: { files_changed: [file] },
+      outputSummary: `worked on ${file}`,
+      files: [file],
     });
     try {
       const started = await mgr.create({

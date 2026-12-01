@@ -268,6 +268,79 @@ export function fixtureBeforeCheckpointError(observations: unknown): {
     : {};
 }
 
+/** v4.1.4: THE evaluation constructor for tests. Every fixture that builds a
+ *  round evaluation goes through this ONE function, so removing a field or
+ *  moving `claims` to the top level (4.1.4) is a change in one place rather
+ *  than dozens of object literals. It always produces a contract-valid
+ *  evaluation: required `memory_patch` and, while continuing, `next_context`. */
+export interface EvaluationFixtureOptions {
+  outcome?: RoundOutcome;
+  shouldContinue?: boolean;
+  outputSummary?: string;
+  /** 4.1.3 report shape: files the fixture claims to have changed. */
+  files?: string[];
+  /** Criterion claims by text/id; `met` and `remaining` build the ONE channel. */
+  met?: string[];
+  remaining?: string[];
+  claims?: ExecutionClaim[];
+  memoryPatch?: import("../protocol.js").LoopMemoryPatch;
+  nextContext?: import("../protocol.js").NextContext;
+  discoveredConstraints?: string[];
+  retractedConstraints?: string[];
+  objectiveRefinement?: string;
+  blocker?: string;
+  gateIds?: string[];
+  workerResults?: import("../protocol.js").WorkerResult[];
+  noChangeReason?: string;
+  /** Omit the execution report entirely (the 4.1.3 "reporting gap" shape). */
+  noReport?: boolean;
+}
+
+export function evaluationFor(
+  opts: EvaluationFixtureOptions = {},
+): SelfEvaluation {
+  const shouldContinue = opts.shouldContinue ?? true;
+  const outcome: RoundOutcome = opts.outcome ?? "failed";
+  const claims = opts.claims ?? criterionClaims(opts.met ?? [], opts.remaining ?? []);
+  const wantsReport = opts.noReport !== true &&
+    (opts.files !== undefined || opts.met !== undefined ||
+      opts.remaining !== undefined || opts.claims !== undefined);
+  return {
+    outcome,
+    ...(opts.outputSummary !== undefined ? { output_summary: opts.outputSummary } : {}),
+    should_continue: shouldContinue,
+    ...(opts.discoveredConstraints !== undefined
+      ? { discovered_constraints: [...opts.discoveredConstraints] }
+      : {}),
+    ...(wantsReport
+      ? {
+          execution_report: makeExecutionReport({
+            files_changed: opts.files ?? [],
+            claims,
+          }),
+        }
+      : {}),
+    ...(opts.retractedConstraints !== undefined
+      ? { retracted_constraints: [...opts.retractedConstraints] }
+      : {}),
+    ...(opts.workerResults !== undefined
+      ? { worker_results: [...opts.workerResults] }
+      : {}),
+    ...(opts.objectiveRefinement !== undefined
+      ? { objective_refinement: opts.objectiveRefinement }
+      : {}),
+    ...(opts.blocker !== undefined ? { blocker: opts.blocker } : {}),
+    ...(opts.noChangeReason !== undefined
+      ? { no_change_reason: opts.noChangeReason }
+      : {}),
+    ...(opts.gateIds !== undefined ? { gate_ids: [...opts.gateIds] } : {}),
+    ...(shouldContinue
+      ? { next_context: opts.nextContext ?? ("same_invocation" as const) }
+      : {}),
+    memory_patch: opts.memoryPatch ?? {},
+  };
+}
+
 /** v3.8 / v4.0.6: Build the claims an evaluation submits. The helper keeps its
  *  historical name (tests call it for `cr-` claims), but the entries use the
  *  ONE `{ id, outcome }` claims shape. */
@@ -949,6 +1022,42 @@ export function testCommandProvider(): {
     timeout_ms: 5000,
     max_output_chars: 2000,
     success_exit_codes: [0],
+  };
+}
+
+/** v4.1.4: a required after-capable command that always fails. A success
+ *  declaration in the same round is rejected by `required_command_failed`;
+ *  non-success rounds are unaffected. This is the shared rejection fixture
+ *  that replaces the removed success+remaining-criteria rule. */
+export function failingRequiredCommand(): ReturnType<typeof testCommandProvider> {
+  return {
+    ...testCommandProvider(),
+    name: "fail-verify",
+    args: ["-e", "process.exit(1)"],
+    required: true,
+  };
+}
+
+/** Install the failing required command on the current policy. Call after any
+ *  resetPolicy()/setPolicyForTest() in the same test setup. */
+export function installFailingRequiredCommand(): void {
+  getPolicy().evidence.commands = [failingRequiredCommand()];
+}
+
+/** v4.1.4: a required command that fails only while a marker file exists in
+ *  the workspace. Subprocess suites use it to produce a required-command
+ *  rejection on demand without breaking the success stops around it. */
+export function markerFailingCommand(
+  marker = ".loopforge-fail-verify",
+): ReturnType<typeof testCommandProvider> {
+  return {
+    ...testCommandProvider(),
+    name: "verify",
+    args: [
+      "-e",
+      `process.exit(require("node:fs").existsSync(${JSON.stringify(marker)}) ? 1 : 0)`,
+    ],
+    required: true,
   };
 }
 

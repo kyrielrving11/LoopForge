@@ -8,7 +8,12 @@ import {
   StartCriteriaError,
   normalizeStartCriteria,
 } from "../mcp/round-lifecycle.js";
-import { MemoryLoopStore, DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
+import {
+  MemoryLoopStore,
+  DEFAULT_SUCCESS_CRITERION,
+  evaluationFor,
+  installFailingRequiredCommand,
+} from "./_helpers.js";
 import { toolNext } from "./_helpers.js";
 import { resetPolicy, getPolicy } from "../policy.js";
 import { deriveCriterionId } from "../token-utils.js";
@@ -98,18 +103,18 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
       });
       const sessionId = String(started.sessionId);
       const roundId = String(started.roundId);
+      // v4.1.4: a success declaration contradicted by a failed required
+      // command is the rejection fixture.
+      installFailingRequiredCommand();
       const rejected = await toolNext(mgr, {
         sessionId,
         roundId,
-        evaluation: {
+        evaluation: evaluationFor({
           outcome: "success",
-          output_summary: "Claimed success with the criterion still open.",
-          should_continue: false,
-          execution_report: {
-            files_changed: [],
-            claims: [{ id: AUTH_ID, outcome: "remaining" }],
-          },
-        },
+          outputSummary: "Claimed success with the criterion still open.",
+          shouldContinue: false,
+          remaining: [AUTH_ID],
+        }),
       });
       assert.equal(rejected.enforcementAction, "reject");
       const retryPrompt = String(rejected.prompt ?? "");

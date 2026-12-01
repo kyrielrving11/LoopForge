@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import {
   MemoryLoopStore,
   installTestCommandProvider,
-  criterionClaims,
+  evaluationFor,
   promptArtifact,
 } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
@@ -101,21 +101,12 @@ function evalFor(opts: {
   shouldContinue?: boolean;
 }): SelfEvaluation {
   const outcome = opts.outcome ?? (opts.success ?? true ? "success" : "failed");
-  const success = outcome === "success";
-  const shouldContinue = opts.shouldContinue ?? true;
-  return {
+  return evaluationFor({
     outcome,
-    output_summary: "Completed the task successfully.",
-    should_continue: shouldContinue,
-    memory_patch: { upsert: [], remove: [] },
-    ...(shouldContinue ? { next_context: "same_invocation" as const } : {}),
-    execution_report: success
-      ? {
-          files_changed: ["src/test.ts"],
-          claims: criterionClaims([], []),
-        }
-      : undefined,
-  } as SelfEvaluation;
+    outputSummary: "Completed the task successfully.",
+    shouldContinue: opts.shouldContinue ?? true,
+    ...(outcome === "success" ? { files: ["src/test.ts"] } : {}),
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

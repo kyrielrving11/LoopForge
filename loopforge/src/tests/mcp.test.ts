@@ -13,7 +13,9 @@ import { join } from "node:path";
 import {
   MemoryLoopStore,
   installTestCommandProvider,
+  installFailingRequiredCommand,
   criterionClaims,
+  evaluationFor,
   DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
 import { toolNext } from "./_helpers.js";
@@ -58,21 +60,14 @@ function evalParam(opts: {
   body?: string;
 }): SelfEvaluation {
   const outcome = opts.outcome ?? (opts.success ?? true ? "success" : "failed");
-  const hasSuccess = outcome === "success";
-  const shouldContinue = opts.shouldContinue ?? true;
-  return {
+  return evaluationFor({
     outcome,
-    output_summary: opts.body ?? "Completed the task successfully.",
-    should_continue: shouldContinue,
-    memory_patch: { upsert: [], remove: [] },
-    ...(shouldContinue ? { next_context: "same_invocation" as const } : {}),
-    // Include minimal execution evidence so enforcement gate R3
-    // (empty success) doesn't reject valid test rounds.
-    execution_report: hasSuccess ? {
-      files_changed: ["src/test.ts"],
-      claims: criterionClaims([], []),
-    } : undefined,
-  };
+    outputSummary: opts.body ?? "Completed the task successfully.",
+    shouldContinue: opts.shouldContinue ?? true,
+    // A success claim carries a minimal machine-observed report so the
+    // verification gate sees a normal, accepted round.
+    ...(outcome === "success" ? { files: ["src/test.ts"] } : {}),
+  });
 }
 
 import { SessionManager } from "../mcp/session.js";
@@ -839,34 +834,28 @@ describe("MCP — multi-round lifecycle", async () => {
     const r1 = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      evaluation: {
+      evaluation: evaluationFor({
         outcome: "failed",
-        output_summary: "Found 2 reentrancy bugs, fixed 1.",
-        should_continue: true,
-        discovered_constraints: ["All external calls must use SafeERC20"],
-        execution_report: {
-          files_changed: ["Token.sol"],
-
-          claims: criterionClaims(["Reentrancy guard added to withdraw()"], ["Reentrancy guard for deposit()", "Access control audit"]),
-        },
-      },
+        outputSummary: "Found 2 reentrancy bugs, fixed 1.",
+        discoveredConstraints: ["All external calls must use SafeERC20"],
+        files: ["Token.sol"],
+        met: ["Reentrancy guard added to withdraw()"],
+        remaining: ["Reentrancy guard for deposit()", "Access control audit"],
+      }),
     });
     assert.equal(r1.stopReason, undefined);
 
-    // Round 2 → stop (v1.17: must include execution_report for success=true)
+    // Round 2 → stop
     const r2 = await toolNext(mgr, {
       sessionId,
       submissionHandle: r1.submissionHandle,
-      evaluation: {
+      evaluation: evaluationFor({
         outcome: "success",
-        output_summary: "All reentrancy bugs fixed. 24/24 tests pass.",
-        should_continue: false,
-        execution_report: {
-          files_changed: ["Token.sol"],
-
-          claims: criterionClaims(["Reentrancy guard for deposit()", "Access control audit"], []),
-        },
-      },
+        outputSummary: "All reentrancy bugs fixed. 24/24 tests pass.",
+        shouldContinue: false,
+        files: ["Token.sol"],
+        met: ["Reentrancy guard for deposit()", "Access control audit"],
+      }),
     });
     assert.equal(r2.prompt, null);
     assert.equal(r2.stopReason, "completed");
@@ -1238,16 +1227,12 @@ describe("MCP — session persistence (save / resume)", async () => {
     // Create a session and complete it so vault records status="stopped".
     const start = await mgr.create({ task: "Stopped test", loopId: "auto-resume-stopped" });
     const sid = String(start.sessionId);
-    await advanceWithHeld(mgr, sid, "done", {
+    await advanceWithHeld(mgr, sid, "done", evaluationFor({
       outcome: "success",
-      output_summary: "All done",
-      should_continue: false,  // triggers completed → status="stopped"
-      execution_report: {
-        files_changed: ["src/test.ts"],
-
-        claims: criterionClaims([], []),
-      },
-    } as SelfEvaluation);
+      outputSummary: "All done",
+      shouldContinue: false,  // triggers completed → status="stopped"
+      files: ["src/test.ts"],
+    }));
 
     // Simulate restart — vault should have status="stopped"
     const mgr2 = new SessionManager(store);
@@ -1669,17 +1654,10 @@ describe("MCP P0 lifecycle regressions", () => {
   let store: MemoryLoopStore;
   let mgr: SessionManager;
 
-  const continuingEvaluation = (): SelfEvaluation => ({
+  const continuingEvaluation = (): SelfEvaluation => evaluationFor({
     outcome: "failed",
-    output_summary: "partial",
-    should_continue: true,
-    memory_patch: { upsert: [], remove: [] },
-    next_context: "same_invocation",
-    execution_report: {
-      files_changed: [],
-
-      claims: criterionClaims([], ["remaining"]),
-    },
+    outputSummary: "partial",
+    remaining: ["remaining"],
   });
 
   beforeEach(() => {
@@ -1755,18 +1733,11 @@ describe("MCP P0 lifecycle regressions", () => {
       maxRounds: 30,
     });
     const sessionId = started.sessionId;
-    const evaluation = {
+    const evaluation: SelfEvaluation = evaluationFor({
       outcome: "failed",
-      output_summary: "partial",
-      should_continue: true,
-      memory_patch: { upsert: [], remove: [] },
-      next_context: "same_invocation",
-      execution_report: {
-        files_changed: [],
-
-        claims: criterionClaims([], ["remaining"]),
-      },
-    } as SelfEvaluation;
+      outputSummary: "partial",
+      remaining: ["remaining"],
+    });
 
     const first = advanceWithHeld(mgr, sessionId, "", evaluation);
     const second = advanceWithHeld(mgr, sessionId, "", evaluation);
@@ -1890,18 +1861,16 @@ describe("MCP P0 lifecycle regressions", () => {
       loopId: "rejected-round-recovery",
       maxRounds: 3,
     });
-    const rejectedEvaluation: SelfEvaluation = {
+    // v4.1.4: rejection = a success declaration contradicted by a failed
+    // required command. Only this attempt claims success.
+    installFailingRequiredCommand();
+    const rejectedEvaluation: SelfEvaluation = evaluationFor({
       outcome: "success",
-      output_summary: "premature success",
-      should_continue: false,
-      memory_patch: { upsert: [], remove: [] },
-      execution_report: {
-        files_changed: ["src/change.ts"],
-
-        claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION]),
-      },
-    };
-    const rejected = await advanceWithHeld(mgr, 
+      outputSummary: "premature success",
+      shouldContinue: false,
+      files: ["src/change.ts"],
+    });
+    const rejected = await advanceWithHeld(mgr,
       started.sessionId,
       "",
       rejectedEvaluation,

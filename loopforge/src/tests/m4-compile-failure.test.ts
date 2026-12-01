@@ -26,20 +26,14 @@ import { FileLoopStore } from "../loop-store.js";
 import { SessionManager } from "../mcp/session.js";
 import { resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
 import type { SelfEvaluation } from "../protocol.js";
-import { criterionClaims } from "./_helpers.js";
+import { evaluationFor } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
 
-const continuingEvaluation = (): SelfEvaluation => ({
+const continuingEvaluation = (): SelfEvaluation => evaluationFor({
   outcome: "failed",
-  output_summary: "made progress",
-  should_continue: true,
-  memory_patch: { upsert: [], remove: [] },
-  next_context: "same_invocation",
-  execution_report: {
-    files_changed: ["src/a.ts"],
-
-    claims: criterionClaims([], ["more"]),
-  },
+  outputSummary: "made progress",
+  files: ["src/a.ts"],
+  remaining: ["more"],
 });
 
 describe("M4 — post-commit compile failure stalls, never skips", () => {

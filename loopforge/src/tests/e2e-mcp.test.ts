@@ -13,7 +13,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -21,6 +21,7 @@ import { createInterface, Interface } from "node:readline";
 import {
   writeMachineBackedPolicy,
   criterionClaims,
+  markerFailingCommand,
   DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
 import { fileURLToPath } from "node:url";
 
@@ -194,9 +195,12 @@ describe("E2E MCP lifecycle", () => {
     // machine-backed policy (passing verification command) so success
     // claims with self-reported test results are not rejected by R8.
     // v4.0.6/v4.1.1: this suite exercises lifecycle/tool transport, not
-    // Operator acceptance. With no after-capable command, no criterion is
-    // bound and the historical levels/assertions stay meaningful.
-    writeMachineBackedPolicy(storeDir, { commands: [] });
+    // Operator acceptance. The required command fails on demand (while the
+    // marker file exists) to produce a genuine required-command rejection
+    // without breaking the success stops around it.
+    writeMachineBackedPolicy(storeDir, {
+      commands: [markerFailingCommand(join(storeDir, ".fail-verify"))],
+    });
     client = new McpClient(storeDir);
   });
 
@@ -341,23 +345,23 @@ describe("E2E MCP lifecycle", () => {
 
   // ── Round 2 (attempt 2): Constraint violation → rejected ────────────────────
 
-  it("enforcement rejects a round that violates a constraint", async () => {
-    // Agent claims success but admits violating a constraint AND leaves
-    // success criteria unmet — this triggers rejection via the combined
-    // verification checks.
-    const result = await client.tool("loopforge_next", {
-      submissionHandle,
-      evaluation: {
-        outcome: "success",
-        output_summary: "Changed internal function signature.",
-        should_continue: false,
-        execution_report: {
-          files_changed: [],
-
-          claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION]),
+  it("enforcement rejects a round whose required command fails", async () => {
+    // v4.1.4: the rejection fixture is a success declaration contradicted by
+    // a failed required command (the marker makes `verify` exit non-zero).
+    writeFileSync(join(storeDir, ".fail-verify"), "");
+    let result: Record<string, unknown>;
+    try {
+      result = await client.tool("loopforge_next", {
+        submissionHandle,
+        evaluation: {
+          outcome: "success",
+          output_summary: "Changed internal function signature.",
+          should_continue: false,
         },
-      },
-    });
+      });
+    } finally {
+      rmSync(join(storeDir, ".fail-verify"), { force: true });
+    }
 
     assert.ok(!result.error, `unexpected error: ${String(result.error)}`);
     assert.equal(result.sessionId, sessionId);
@@ -545,7 +549,9 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
 
   before(() => {
     storeDir = join(tmpdir(), `loopforge-budget-${randomUUID()}`);
-    writeMachineBackedPolicy(storeDir, { commands: [] });
+    writeMachineBackedPolicy(storeDir, {
+      commands: [markerFailingCommand(join(storeDir, ".fail-verify"))],
+    });
     client = new McpClient(storeDir);
   });
 
@@ -594,17 +600,21 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
     // prose, a full receipt or the evidence posture.
     assert.ok(continuing.chars <= 2_400,
       `an L1 round put ${continuing.chars} chars on the wire`);
-    // An in-context retry: the L0 prompt plus the rejection response.
-    const rejected = await onWire("loopforge_next", {
-      submissionHandle: continuing.meta.submissionHandle,
-      evaluation: {
-        outcome: "success",
-        should_continue: false,
-        execution_report: {
-          claims: criterionClaims([], [DEFAULT_SUCCESS_CRITERION]),
+    // An in-context retry: the L0 prompt plus the rejection response. The
+    // marker makes the required command fail, so the success stop is rejected.
+    writeFileSync(join(storeDir, ".fail-verify"), "");
+    let rejected: Awaited<ReturnType<typeof onWire>>;
+    try {
+      rejected = await onWire("loopforge_next", {
+        submissionHandle: continuing.meta.submissionHandle,
+        evaluation: {
+          outcome: "success",
+          should_continue: false,
         },
-      },
-    });
+      });
+    } finally {
+      rmSync(join(storeDir, ".fail-verify"), { force: true });
+    }
     assert.equal(rejected.meta.level, "l0");
     assert.equal(rejected.meta.enforcementAction, "reject");
     t.diagnostic(`L0 retry on the wire: ${rejected.chars} chars`);

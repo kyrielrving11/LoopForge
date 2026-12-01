@@ -18,11 +18,9 @@
  * side-effect free and accepted decisions can be replayed idempotently.
  */
 import { emptyCommittedHistory, historyWindow, loadCommittedHistory, } from "./history.js";
-import { CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE, verifySelfEvaluation, } from "./verification-gate.js";
-import { deriveInterRoundDrift, driftedEntrypoints } from "./evidence-provider.js";
+import { afterObservations, deriveInterRoundDrift, driftedEntrypoints, gitDeltaState, isPassedAfterObservation, } from "./evidence-provider.js";
 import { declaresBlocked, effectiveOutcome, effectiveSuccess, } from "./round-outcome.js";
-import { deriveRoundProgress, } from "./progress.js";
-import { enforceRound, buildRejectionPrompt, } from "./enforcement-gate.js";
+import { buildRejectionPrompt, evaluateRoundGate } from "./round-gate.js";
 import { logEvent } from "./observability.js";
 import { getPolicy, isVerificationConfigured } from "./policy.js";
 import { evaluateAcceptance, } from "./acceptance.js";
@@ -37,7 +35,7 @@ import { deriveFilesReconciliation } from "./files-reconciliation.js";
  *  blocked outcome, an unbacked success claim, a contradicted gate and any
  *  bound criterion that is not machine-verified all keep the round out.
  *  This does not change `completed` — it only keeps progress metrics honest. */
-function shouldPushSuccess(selfEval, gateContradicted, verificationFlags, machineBackedSuccess, acceptance) {
+function shouldPushSuccess(selfEval, gateContradicted, _verificationFlags, machineBackedSuccess, acceptance) {
     if (!effectiveSuccess(selfEval))
         return false;
     if (!machineBackedSuccess)
@@ -50,8 +48,7 @@ function shouldPushSuccess(selfEval, gateContradicted, verificationFlags, machin
         (acceptance.insufficientCount > 0 || acceptance.contradictedCount > 0)) {
         return false;
     }
-    return !verificationFlags.some((flag) => flag.severity === "warn" &&
-        flag.check === CHECK_SUCCESS_WITHOUT_VERIFIED_EVIDENCE);
+    return true;
 }
 /** v3.8.3: Completion truth as a guard, not a convention.
  *
@@ -122,14 +119,11 @@ export class RoundCoordinator {
         const history = input.history ?? (this.store
             ? loadCommittedHistory(this.store, loopId)
             : emptyCommittedHistory(loopId));
-        const vaultEntries = history.entries;
-        // v3.9.6: the previous evaluation is the last committed branch round,
-        // never a session copy.
+        // The previous committed branch round, never a session copy.
         const committedRounds = historyWindow(history, currentRound);
         const previousCommittedView = committedRounds.length > 0
             ? committedRounds[committedRounds.length - 1]
             : null;
-        const previousCommitted = previousCommittedView?.evaluation ?? null;
         const interRoundDrift = deriveInterRoundDrift({
             previousRound: previousCommittedView?.round ?? null,
             previousAfter: previousCommittedView?.afterEvidence ?? null,
@@ -142,23 +136,30 @@ export class RoundCoordinator {
         // verifies the restore before issuing the redo prompt; a redo submission
         // is ordinary work, so its after boundary must never be compared to the
         // restore target.
-        // v4.1.1: the entrypoint drift is derived ONCE and shared by the gate and
-        // the Operator acceptance evaluation. It reads the filesystem, so a second
-        // call could disagree with itself.
+        // The entrypoint drift is derived ONCE and shared by the round gate's
+        // machine-backed fact and the Operator acceptance facts. It reads the
+        // filesystem, so a second call could disagree with itself.
         const drifted = driftedEntrypoints(input.entrypointTrust);
-        const verifyResult = verifySelfEvaluation(selfEval, currentRound, previousCommitted, evidenceDeltas ?? [],
-        // v3.7.1: gate records live under the gate: prefix — outside the round
-        // entries above — and are passed separately to the gate check.
-        history.entries.filter((entry) => String(entry.task_id ?? "").startsWith(`loop:${loopId}:gate:`)),
-        // v3.8.3: the absolute arm of the entrypoint check, derived once above.
-        drifted,
-        // v3.9.4: the SAME manifest basis the receipt uses. An omitted
-        // files_changed field is not silently treated as "a report exists".
-        input.submittedFields
-            ? input.submittedFields.includes("execution_report.files_changed")
-            : undefined);
-        const verificationFlags = verifyResult.flags;
-        const gateContradicted = verifyResult.verdict === "contradicted";
+        // v4.1.4: ONE round gate. Gate records live under the gate: prefix —
+        // outside the round entries — and are passed separately.
+        const roundGate = evaluateRoundGate({
+            selfEval,
+            afterEvidence: afterObservations(evidenceDeltas ?? []),
+            gateEntries: history.entries.filter((entry) => String(entry.task_id ?? "").startsWith(`loop:${loopId}:gate:`)),
+            rejectionStreak: {
+                checkId: input.lastRejectionCheck ?? null,
+                consecutive: consecutiveRejections,
+            },
+        });
+        const verificationFlags = roundGate.findings;
+        const gateContradicted = verificationFlags.some((flag) => flag.severity === "error");
+        // v4.1.4 interim fact: an effective success claim backed by a passed,
+        // untampered after command. The 4.1.4 read surfaces stop deriving a
+        // success verdict; this fact survives only inside the legacy posture
+        // shape until the posture becomes a pure observation projection.
+        const driftedSet = new Set(drifted.map((entry) => entry.file));
+        const machineBackedSuccess = effectiveSuccess(selfEval) &&
+            afterObservations(evidenceDeltas ?? []).some((observation) => isPassedAfterObservation(observation, gitDeltaState(evidenceDeltas ?? []), driftedSet));
         // v4.1.1: the Operator bindings are evaluated UNCONDITIONALLY on every
         // round, from this round's after observations. The result feeds the stop
         // label, the success trajectory and the persisted posture; it never
@@ -195,7 +196,7 @@ export class RoundCoordinator {
             afterEvidence: input.afterEvidence ?? [],
             evidenceDeltas: evidenceDeltas ?? [],
             verificationFlags,
-            machineBackedSuccess: verifyResult.machineBackedSuccess,
+            machineBackedSuccess,
             acceptance,
             verificationConfigured,
             filesReconciliation,
@@ -213,17 +214,10 @@ export class RoundCoordinator {
                 flags: verificationFlags.map((f) => f.check),
             });
         }
-        // ── 3. Enforcement gate ──────────────────────────────────────────
-        // v3.3.1: extraction failures stall the round upstream (round-lifecycle,
-        // v2.6 design — the runtime never guesses state from text), so every
-        // transaction reaches enforcement with a fully extracted self-evaluation.
-        // The old v2.5 "heuristic partial enforcement" plumbing (extractionSucceeded
-        // flag, enforcement skipEvidenceRules mode) was removed as unreachable.
-        const enforceResult = enforceRound(selfEval, verifyResult, currentRound, vaultEntries, consecutiveRejections, input.lastRejectionCheck ?? "",
-        // v3.9.9: what THIS round moved, under the SAME Git workspace selector
-        // the committed window uses. Unknown/not_applicable never gains the
-        // stall excuse, and no other provider's fact can change this verdict.
-        deriveRoundProgress(evidenceDeltas ?? []), historyWindow(history, currentRound));
+        // ── 3. Round gate ────────────────────────────────────────────────
+        // v4.1.4: two checks and ONE ladder — the decision was derived above
+        // together with the findings it is based on.
+        const enforceResult = roundGate.decision;
         if (enforceResult.action === "reject") {
             const newRejections = consecutiveRejections + 1;
             const rejectionPrompt = buildRejectionPrompt(currentRound, enforceResult, verificationFlags);
@@ -312,7 +306,7 @@ export class RoundCoordinator {
                     : verificationFlags,
                 agentSuccessClaim,
                 gateContradicted,
-                shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, verifyResult.machineBackedSuccess, acceptance),
+                shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, machineBackedSuccess, acceptance),
             });
         }
         // 5c. Max rounds reached
@@ -326,7 +320,7 @@ export class RoundCoordinator {
                 verificationFlags,
                 agentSuccessClaim,
                 gateContradicted,
-                shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, verifyResult.machineBackedSuccess, acceptance),
+                shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, machineBackedSuccess, acceptance),
             });
         }
         // ── 6. Continue — caller compiles next round ────────────────────────
@@ -336,7 +330,7 @@ export class RoundCoordinator {
             enforcementAction: "accept",
             agentSuccessClaim,
             gateContradicted,
-            shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, verifyResult.machineBackedSuccess, acceptance),
+            shouldPushSuccessTrajectory: shouldPushSuccess(selfEval, gateContradicted, verificationFlags, machineBackedSuccess, acceptance),
         });
     }
 }

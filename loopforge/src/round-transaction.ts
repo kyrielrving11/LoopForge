@@ -47,7 +47,7 @@ import {
   isLoopMemoryPatchStructure,
   validateLoopMemoryPatch,
 } from "./loop-memory.js";
-import { evaluationContractIssues } from "./self-eval.js";
+import { evaluationContractIssues, successClaimConflict } from "./self-eval.js";
 import { loadCommittedHistory } from "./history.js";
 import { policyMetrics } from "./policy-metrics.js";
 import type { LeaseToken } from "./lease.js";
@@ -1229,6 +1229,18 @@ export class RoundTransactionCoordinator {
     const contractIssues = evaluationContractIssues(input.selfEval);
     if (contractIssues.length > 0) {
       throw new EvaluationContractError(contractIssues);
+    }
+    // v4.1.4 (D8): direct/library callers bypass the MCP boundary. A success
+    // declaration with a remaining criterion claim can never be committed.
+    const remainingUnderSuccess = successClaimConflict(input.selfEval);
+    if (remainingUnderSuccess.length > 0) {
+      throw new EvaluationContractError([{
+        path: "execution_report.claims",
+        code: "success_with_remaining_claim",
+        detail:
+          "outcome=success cannot carry a remaining criterion claim: " +
+          remainingUnderSuccess.join(", "),
+      }]);
     }
     const memoryHistory = input.history ??
       loadCommittedHistory(this.store, snapshot.loopId);

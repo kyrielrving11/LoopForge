@@ -42,9 +42,8 @@ export interface PromptAssemblyInput {
      *  without a driver-side post-fix. */
     warnings?: string[];
 }
-/** 3.9.3: The action table lives in a neutral module so the evaluation-field
- *  guidance can quote the same wording without depending on a renderer.
- *  Re-exported here for the existing CHECK_* coverage test. */
-export { verificationActionFor } from "./verification-actions.js";
+/** v4.1.4: the round gate owns the ONE action table for its two checks.
+ *  Re-exported here for the existing coverage test. */
+export { roundGateActionFor } from "./round-gate.js";
 export declare function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifact;
 //# sourceMappingURL=prompt-assembler.d.ts.map

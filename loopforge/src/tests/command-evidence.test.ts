@@ -1,11 +1,10 @@
 import { describe, it } from "node:test";
-import { criterionClaims, deltasFrom } from "./_helpers.js";
+import { evaluationFor } from "./_helpers.js";
 import assert from "node:assert/strict";
 import { CommandEvidenceProvider, resolveEntrypointFiles } from "../evidence-provider.js";
 import type { CommandEvidencePolicy } from "../policy.js";
-import { resetPolicy, getPolicy } from "../policy.js";
-import { makeSelfEvaluation } from "../protocol.js";
-import { verifySelfEvaluation } from "../verification-gate.js";
+import { resetPolicy } from "../policy.js";
+import { evaluateRoundGate } from "../round-gate.js";
 
 function config(overrides: Partial<CommandEvidencePolicy> = {}): CommandEvidencePolicy {
   return {
@@ -184,55 +183,13 @@ describe("CommandEvidenceProvider", () => {
 });
 
 describe("required command verification", () => {
-  it("contradicts a success claim when a required command failed", () => {
-    const evaluation = makeSelfEvaluation({ outcome: "success" });
-    const result = verifySelfEvaluation(evaluation, 1, null, deltasFrom([{
-      schemaVersion: 1,
-      providerId: "command:test",
-      kind: "command",
-      phase: "after",
-      startedAt: 0,
-      finishedAt: 0,
-      status: "failed",
-      files: [],
-      data: {
-        commandId: "tests",
-        argv: ["npm", "test"],
-        cwd: ".",
-        configHash: "0".repeat(64),
-        required: true,
-        exitCode: 1,
-        signal: null,
-        durationMs: 1,
-        stdoutSha256: "0".repeat(64),
-        stderrSha256: "0".repeat(64),
-        stdoutExcerpt: "",
-        stderrExcerpt: "",
-        truncated: false,
-        entrypointFiles: [],
-      },
-    }]));
-    assert.equal(result.verdict, "contradicted");
-    assert.equal(result.flags.some((flag) => flag.check === "required_command_failed"), true);
-  });
-
-  it("does not contradict optional command failures", () => {
-    resetPolicy();
-    // v3.8: an optional (required=false) bound command failing does not
-    // reject the round — the required_command_failed check only fires for
-    // required commands.
-    try {
-      const evaluation = makeSelfEvaluation({
-        outcome: "success",
-        execution_report: {
-          files_changed: ["src/a.ts"],
-
-          claims: criterionClaims([], []),
-        },
-      });
-      const result = verifySelfEvaluation(evaluation, 1, null, deltasFrom([{
+  it("rejects a success claim when a required command failed", () => {
+    const evaluation = evaluationFor({ outcome: "success", shouldContinue: false });
+    const result = evaluateRoundGate({
+      selfEval: evaluation,
+      afterEvidence: [{
         schemaVersion: 1,
-        providerId: "command:optional",
+        providerId: "command:test",
         kind: "command",
         phase: "after",
         startedAt: 0,
@@ -240,11 +197,11 @@ describe("required command verification", () => {
         status: "failed",
         files: [],
         data: {
-          commandId: "lint",
-          argv: ["npm", "run", "lint"],
+          commandId: "tests",
+          argv: ["npm", "test"],
           cwd: ".",
           configHash: "0".repeat(64),
-          required: false,
+          required: true,
           exitCode: 1,
           signal: null,
           durationMs: 1,
@@ -255,10 +212,57 @@ describe("required command verification", () => {
           truncated: false,
           entrypointFiles: [],
         },
-      }]));
-      // v3.2: optional failure + claimed success = unverified success — the
-      // round is suspect (success_unverified warn), not contradicted (error).
-      assert.equal(result.verdict, "suspect");
+      }],
+      gateEntries: [],
+      rejectionStreak: { checkId: null, consecutive: 0 },
+    });
+    assert.equal(result.decision.action, "reject");
+    assert.equal(
+      result.findings.some((flag) => flag.check === "required_command_failed"),
+      true,
+    );
+  });
+
+  it("does not reject optional command failures", () => {
+    resetPolicy();
+    try {
+      const evaluation = evaluationFor({
+        outcome: "success",
+        shouldContinue: false,
+        files: ["src/a.ts"],
+      });
+      const result = evaluateRoundGate({
+        selfEval: evaluation,
+        afterEvidence: [{
+          schemaVersion: 1,
+          providerId: "command:optional",
+          kind: "command",
+          phase: "after",
+          startedAt: 0,
+          finishedAt: 0,
+          status: "failed",
+          files: [],
+          data: {
+            commandId: "lint",
+            argv: ["npm", "run", "lint"],
+            cwd: ".",
+            configHash: "0".repeat(64),
+            required: false,
+            exitCode: 1,
+            signal: null,
+            durationMs: 1,
+            stdoutSha256: "0".repeat(64),
+            stderrSha256: "0".repeat(64),
+            stdoutExcerpt: "",
+            stderrExcerpt: "",
+            truncated: false,
+            entrypointFiles: [],
+          },
+        }],
+        gateEntries: [],
+        rejectionStreak: { checkId: null, consecutive: 0 },
+      });
+      assert.equal(result.decision.action, "accept");
     } finally {
       resetPolicy();
     }

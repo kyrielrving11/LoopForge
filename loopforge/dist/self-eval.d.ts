@@ -29,6 +29,15 @@ export declare function parseExecutionReport(raw: Record<string, unknown> | unde
 export declare function claimedMetCriteria(report: ExecutionReport | undefined | null): string[];
 /** v4.0.6: The criterion ids the agent declares still outstanding. */
 export declare function claimedRemainingCriteria(report: ExecutionReport | undefined | null): string[];
+/** v4.1.4 (D8): the ONE success-conflict predicate.
+ *
+ *  `outcome: "success"` and a remaining criterion claim contradict each
+ *  other: success means the round is done. This is a payload contract, not a
+ *  gate — it runs on a NORMALIZED evaluation (claims trimmed, id-shaped and
+ *  filtered to the active criteria), so every entry it sees is one the prompt
+ *  could have produced. Returns the conflicting `cr-` ids; an empty array
+ *  means no conflict. */
+export declare function successClaimConflict(evaluation: SelfEvaluation): string[];
 /** Parse WorkerResult[] from a raw JSON array.
  *  v3.7.1: `outcome` is the single fact. An entry without a valid outcome
  *  is dropped (not derived, not defaulted) — the array stays informational:

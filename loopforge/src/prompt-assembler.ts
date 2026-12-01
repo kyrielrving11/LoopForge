@@ -44,7 +44,7 @@ import {
   deriveItemId,
   normalizeText,
 } from "./token-utils.js";
-import { verificationActionFor } from "./verification-actions.js";
+import { roundGateActionFor } from "./round-gate.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import {
@@ -123,10 +123,9 @@ function bullets(values: string[], prefix = "- "): string {
   return values.map((value) => `${prefix}${value}`).join("\n");
 }
 
-/** 3.9.3: The action table lives in a neutral module so the evaluation-field
- *  guidance can quote the same wording without depending on a renderer.
- *  Re-exported here for the existing CHECK_* coverage test. */
-export { verificationActionFor } from "./verification-actions.js";
+/** v4.1.4: the round gate owns the ONE action table for its two checks.
+ *  Re-exported here for the existing coverage test. */
+export { roundGateActionFor } from "./round-gate.js";
 
 /** v3.9.7: the ONE finding renderer. The `f-` id is the stable handle the
  *  Agent can cite; the detail is a machine fact. Actions are attached by
@@ -151,9 +150,14 @@ function verificationText(state: CanonicalLoopState): string {
     if (flag.severity === "info") continue;
     const existing = actions.get(flag.check);
     if (!existing || flag.severity === "error") {
+      const action = roundGateActionFor(flag.check);
+      if (action === null) {
+        actions.delete(flag.check);
+        continue;
+      }
       actions.set(flag.check, {
         label: flag.severity === "error" ? "Fix" : "Action",
-        action: verificationActionFor(flag.check),
+        action,
       });
     }
   }

@@ -19,6 +19,7 @@ import {
   normalizeLoopMemoryPatch,
 } from "./loop-memory.js";
 import { EvaluationContractError } from "./errors.js";
+import { effectiveSuccess } from "./round-outcome.js";
 import {
   submittedFieldPaths,
   unknownExecutionReportEntryFields,
@@ -209,6 +210,19 @@ export function claimedRemainingCriteria(
   report: ExecutionReport | undefined | null,
 ): string[] {
   return claimedCriteria(report, "remaining");
+}
+
+/** v4.1.4 (D8): the ONE success-conflict predicate.
+ *
+ *  `outcome: "success"` and a remaining criterion claim contradict each
+ *  other: success means the round is done. This is a payload contract, not a
+ *  gate — it runs on a NORMALIZED evaluation (claims trimmed, id-shaped and
+ *  filtered to the active criteria), so every entry it sees is one the prompt
+ *  could have produced. Returns the conflicting `cr-` ids; an empty array
+ *  means no conflict. */
+export function successClaimConflict(evaluation: SelfEvaluation): string[] {
+  if (!effectiveSuccess(evaluation)) return [];
+  return claimedRemainingCriteria(evaluation.execution_report);
 }
 
 /** v4.1.1: LENIENT parse of the ONE claims channel. `cr-` claims are

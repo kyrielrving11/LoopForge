@@ -57,4 +57,26 @@ export declare function deriveRecoveryDirective(input: {
      *  legal no-op ("no new recovery cognition"). */
     memoryPatch: import("./protocol.js").LoopMemoryPatch;
 }): RecoveryDirective;
+/** v3.8.1 / v4.1.4: the ONE Recovery Brief renderer, moved here with the
+ *  round gate so the shared fact renderer for the prompt's protected
+ *  `recovery` section and the state file's Recent tier lives beside the
+ *  recovery facts it describes. Every directive is an Agent recovery, so the
+ *  initiator/trigger are fixed facts. */
+export declare function recoveryBriefLines(input: {
+    /** The first round of the child branch. The workspace was restored to the
+     *  selected checkpoint BEFORE this prompt was compiled. */
+    redoRound: number;
+    checkpointId?: string;
+    restoreVerified?: boolean;
+    /** The Agent's reason, recorded verbatim (report only). */
+    reason?: string;
+    /** Rounds abandoned by the directive. */
+    abandonedRounds: number[];
+    /** Machine-observed files differing from the restored checkpoint. Only the
+     *  COUNT renders here; the state file's recovery reference carries the list. */
+    skippedFilesCount?: number;
+    /** Loop Memory entries the directive carried (ids only). */
+    memoryUpsertedIds?: string[];
+    recoveryRoundId?: string;
+}): string[];
 //# sourceMappingURL=recovery.d.ts.map

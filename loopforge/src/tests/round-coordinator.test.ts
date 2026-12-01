@@ -27,10 +27,12 @@ function se(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
   });
 }
 
-/** v3.3: A passed after-phase command whose stdout matches the se() fixture
- *  counts (Tests: 10 passed) — success claims need machine-backed evidence,
- *  so rounds without a command snapshot get rejected by R8. */
-function commandSnap(): CommandObservation {
+/** v3.3/v4.1.4: an after-phase command observation. The default is passed and
+ *  optional; a rejection fixture passes `failed` and `required: true`. */
+function cmdSnap(
+  status: CommandObservation["status"] = "passed",
+  overrides: { required?: boolean } = {},
+): CommandObservation {
   return {
     schemaVersion: 1,
     providerId: "command:verify",
@@ -38,15 +40,15 @@ function commandSnap(): CommandObservation {
     phase: "after",
     startedAt: 0,
     finishedAt: 0,
-    status: "passed",
+    status,
     files: [],
     data: {
       commandId: "verify",
       argv: ["npm", "run", "verify"],
       cwd: ".",
       configHash: "0".repeat(64),
-      required: false,
-      exitCode: 0,
+      required: overrides.required ?? false,
+      exitCode: status === "passed" ? 0 : 1,
       signal: null,
       durationMs: 10,
       stdoutSha256: "0".repeat(64),
@@ -82,7 +84,7 @@ function minimalInput(overrides: Partial<RoundProcessInput> = {}): RoundProcessI
     maxRounds: 20,
     selfEval: se(),
     consecutiveRejections: 0,
-    evidenceDeltas: deltasFrom([commandSnap()]),
+    evidenceDeltas: deltasFrom([cmdSnap()]),
     ...overrides,
   };
 }
@@ -235,7 +237,7 @@ describe("RoundCoordinator — stop conditions", () => {
     // declared stop wins and the loop never reports `completed`.
     const result = coordinator.processRound(minimalInput({
       operatorAcceptance: boundAcceptance(),
-      afterEvidence: [commandSnap()],
+      afterEvidence: [cmdSnap()],
       selfEval: se({
         outcome: "blocked",
         should_continue: false,
@@ -268,18 +270,15 @@ describe("RoundCoordinator — stop conditions", () => {
 describe("RoundCoordinator — rejection", () => {
   const coordinator = new RoundCoordinator();
 
-  it("rejects when success=true but criteria remain unmet", () => {
+  it("rejects a success declaration contradicted by a failed required command", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "success",
-        execution_report: makeExecutionReport({
-          claims: criterionClaims([], ["unfinished criteria"]),
-        }),
-      }),
+      selfEval: se({ outcome: "success" }),
+      evidenceDeltas: deltasFrom([cmdSnap("failed", { required: true })]),
     }));
     assert.equal(result.action, "reject");
     assert.ok(result.rejectionPrompt);
     assert.match(result.rejectionPrompt, /The enforcement gate rejected round \d+/);
+    assert.equal(result.rejectionCheck, "required_command_failed");
     assert.equal(result.shouldPushSuccessTrajectory, false);
   });
 });
@@ -310,16 +309,13 @@ describe("RoundCoordinator — verification flags", () => {
     assert.ok(Array.isArray(result.verificationFlags));
   });
 
-  it("sets gateContradicted when verdict is contradicted", () => {
+  it("sets gateContradicted when the gate fires", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "success",
-        execution_report: makeExecutionReport({
-          claims: criterionClaims([], ["unmet criteria", "more unmet"]),
-        }),
-      }),
+      selfEval: se({ outcome: "success" }),
+      evidenceDeltas: deltasFrom([cmdSnap("failed", { required: true })]),
     }));
-    // success_with_remaining_criteria is error level → contradicted
+    // A fired check is an error finding → contradicted (4.1.3 fact; the
+    // 4.1.4 posture is a pure observation projection).
     assert.equal(result.gateContradicted, true);
   });
 });
@@ -363,7 +359,7 @@ describe("round-coordinator — v2.12 outcome stop mapping", () => {
   it("maps outcome=blocked + should_continue=false to stopReason blocked", () => {
     const result = new RoundCoordinator().processRound({
       loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([commandSnap()]),
+      evidenceDeltas: deltasFrom([cmdSnap()]),
       selfEval: outcomeEval("blocked"),
       consecutiveRejections: 0,
     });
@@ -374,7 +370,7 @@ describe("round-coordinator — v2.12 outcome stop mapping", () => {
   it("keeps completed for effective success", () => {
     const result = new RoundCoordinator().processRound({
       loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([commandSnap()]),
+      evidenceDeltas: deltasFrom([cmdSnap()]),
       selfEval: outcomeEval("success"),
       consecutiveRejections: 0,
     });
@@ -385,7 +381,7 @@ describe("round-coordinator — v2.12 outcome stop mapping", () => {
   it("maps outcome=partial + should_continue=false to incomplete", () => {
     const result = new RoundCoordinator().processRound({
       loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([commandSnap()]),
+      evidenceDeltas: deltasFrom([cmdSnap()]),
       selfEval: outcomeEval("partial"),
       consecutiveRejections: 0,
     });
@@ -396,7 +392,7 @@ describe("round-coordinator — v2.12 outcome stop mapping", () => {
   it("does not stop when outcome=blocked but should_continue=true", () => {
     const result = new RoundCoordinator().processRound({
       loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([commandSnap()]),
+      evidenceDeltas: deltasFrom([cmdSnap()]),
       selfEval: { ...outcomeEval("blocked"), should_continue: true },
       consecutiveRejections: 0,
     });

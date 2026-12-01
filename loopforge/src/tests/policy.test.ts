@@ -23,8 +23,12 @@ describe("Policy — Defaults", () => {
     assert.equal("max_objective_versions" in DEFAULT_POLICY.evolution, false);
   });
 
-  it("DEFAULT_POLICY has the stall lookback window", () => {
-    assert.equal(DEFAULT_POLICY.engine.stall_lookback_rounds, 3);
+  it("v4.1.4: the engine carries no stall window and no escalation switch", () => {
+    assert.deepEqual(
+      Object.keys(DEFAULT_POLICY.engine).sort(),
+      ["agent_recovery_enabled", "max_rounds"],
+      "the stall lookback and the escalation switch are removed",
+    );
   });
 
   it("uses the typed LoopStore root", () => {

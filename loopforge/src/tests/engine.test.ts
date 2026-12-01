@@ -195,10 +195,10 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
     const result = engine.invokeLoopCompile({
       ...req,
       verification_flags: [
-        { severity: "error", field: "success", check: "success_with_remaining_criteria",
-          detail: "Agent claims success but 2 criteria remain unmet: Access control, Overflow" },
-        { severity: "warn", field: "execution_report.files_changed", check: "test_files_modified",
-          detail: "test files changed in the same round the command passed" },
+        { severity: "error", field: "evaluation", check: "user_gate_unresolved",
+          detail: "The round cites gates without an approved human decision" },
+        { severity: "warn", field: "outcome", check: "required_command_failed",
+          detail: "required command \"verify\" failed (exit 1)" },
       ],
     });
     assert.equal(result.status, AgentStatus.OK);
@@ -208,11 +208,11 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
       "a retry states its findings once, inside the rejected-attempt section");
     assert.ok(prompt.includes("🚫"), "Error flag icon missing");
     assert.ok(prompt.includes("CONTRADICTED"), "Contradicted verdict message missing");
-    assert.ok(prompt.includes("test_files_modified"), "Warn flag check name missing");
-    // v3.2: error/warn flags carry actionable continuation lines.
-    assert.ok(prompt.includes("→ Fix: Complete the remaining criteria"),
+    assert.ok(prompt.includes("required_command_failed"), "Warn flag check name missing");
+    // v4.1.4: the two surviving checks carry actionable continuation lines.
+    assert.ok(prompt.includes("→ Fix: The round cites a high-risk action"),
       "error flag must carry a Fix instruction");
-    assert.ok(prompt.includes("→ Action: Re-run the verification command"),
+    assert.ok(prompt.includes("→ Action: Re-run the required verification command"),
       "warn flag must carry an Action instruction");
   });
 });

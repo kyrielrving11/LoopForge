@@ -13,7 +13,7 @@ import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js
 import { deriveProgressWindow, } from "./progress.js";
 import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./criterion-status.js";
 import { boundCommandDrift, criterionMachineFacts, formatBoundCommandDrift, } from "./acceptance.js";
-import { recoveryBriefLines } from "./enforcement-gate.js";
+import { recoveryBriefLines } from "./recovery.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "./constraint-lifecycle.js";
 import { assemblePromptArtifact } from "./prompt-assembler.js";
 import { ContextBoundaryUnresolvedError, derivePromptContextBoundary, levelForContext, } from "./context-boundary.js";
@@ -244,7 +244,10 @@ export function deriveRecurringFlags(committedRounds) {
  *  R4/R5 exculpatory signal. */
 function deriveMachineStatus(rounds, currentRound) {
     // v3.9.9: the dashboard shows the SAME fact the stall rule consumes.
-    const window = deriveProgressWindow(rounds, currentRound, getPolicy().engine.stall_lookback_rounds);
+    // v4.1.4: the stall policy knob is gone with the stall rule. This dead
+    // display projection keeps the historical 3-round width until it is
+    // deleted with `MachineStatus`; nothing acts on it.
+    const window = deriveProgressWindow(rounds, currentRound, 3);
     if (window.incomplete || window.state === "not_applicable")
         return undefined;
     const changedRounds = window.roundStates.filter((entry) => entry.state === "changed").length;

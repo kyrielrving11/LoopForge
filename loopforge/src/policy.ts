@@ -15,17 +15,8 @@ import { containInWorkspace } from "./workspace.js";
 import type { ConfiguredCapability } from "./protocol.js";
 
 export interface EnginePolicy {
-  /** v3.9.7: the ONE progress-stall window, in contiguous committed rounds.
-   *  A stall verdict requires both this window and the in-flight round to be
-   *  `unchanged`; unknown/not_applicable never stalls. Default: 3. */
-  stall_lookback_rounds: number;
+  /** The Operator's hard round budget. */
   max_rounds: number;
-  /** v2.7: When true, enforcement rules that would terminate (R4 2nd strike,
-   *  R5 flatline, R6 max rejections) instead issue one final escalated
-   *  rejection with a "Seek Human Guidance" notice before terminating.
-   *  This gives the agent one extra chance to course-correct with human
-   *  input rather than being terminated immediately. Default: true. */
-  enforcement_escalation_enabled: boolean;
   /** v3.9.6: allow the Agent to submit a top-level recovery request. Default:
    *  true. */
   agent_recovery_enabled: boolean;
@@ -110,7 +101,7 @@ export interface LoopPolicy {
 
 export const DEFAULT_POLICY: LoopPolicy = {
   version: POLICY_SCHEMA_VERSION,
-  engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true },
+  engine: { max_rounds: 200, agent_recovery_enabled: true },
   prompt: {
     l0_max_chars: 20000,
     // Fresh L1/L2 contexts receive the complete bounded projection. These

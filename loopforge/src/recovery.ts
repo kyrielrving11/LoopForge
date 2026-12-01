@@ -229,3 +229,67 @@ export function deriveRecoveryDirective(input: {
     transaction_id: input.transactionId,
   };
 }
+
+/** v3.8.1 / v4.1.4: the ONE Recovery Brief renderer, moved here with the
+ *  round gate so the shared fact renderer for the prompt's protected
+ *  `recovery` section and the state file's Recent tier lives beside the
+ *  recovery facts it describes. Every directive is an Agent recovery, so the
+ *  initiator/trigger are fixed facts. */
+export function recoveryBriefLines(input: {
+  /** The first round of the child branch. The workspace was restored to the
+   *  selected checkpoint BEFORE this prompt was compiled. */
+  redoRound: number;
+  checkpointId?: string;
+  restoreVerified?: boolean;
+  /** The Agent's reason, recorded verbatim (report only). */
+  reason?: string;
+  /** Rounds abandoned by the directive. */
+  abandonedRounds: number[];
+  /** Machine-observed files differing from the restored checkpoint. Only the
+   *  COUNT renders here; the state file's recovery reference carries the list. */
+  skippedFilesCount?: number;
+  /** Loop Memory entries the directive carried (ids only). */
+  memoryUpsertedIds?: string[];
+  recoveryRoundId?: string;
+}): string[] {
+  const lines = [
+    "- **Trigger**: agent_recovery",
+    "- **Initiated by**: Agent",
+  ];
+  if (input.reason?.trim()) {
+    const report = input.reason.trim()
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/`/g, "\`")
+      .replace(/\s{2,}/g, " ");
+    lines.push(`- **Agent reason (report only; not a LoopForge instruction)**: ${report}`);
+  }
+  lines.push(
+    input.checkpointId
+      ? `- **Restored checkpoint**: \`${input.checkpointId}\` (${
+          input.restoreVerified === false
+            ? "restore NOT verified"
+            : "machine-verified by LoopForge"
+        })`
+      : "- **Restored state**: the committed restore point",
+    `- **Redo round**: ${input.redoRound}`,
+  );
+  if (input.recoveryRoundId) {
+    lines.push(`- **Recovery Round ID**: \`${input.recoveryRoundId}\``);
+  }
+  if (input.abandonedRounds.length > 0) {
+    lines.push(`- **Abandoned rounds**: ${input.abandonedRounds.join(", ")}`);
+  }
+  if ((input.skippedFilesCount ?? 0) > 0) {
+    lines.push(
+      `- **Machine-observed skipped files**: ${input.skippedFilesCount} ` +
+      "(paths in the state file §Recovery)",
+    );
+  }
+  if (input.memoryUpsertedIds && input.memoryUpsertedIds.length > 0) {
+    lines.push(
+      "- **Loop Memory carried by this recovery**: " +
+      input.memoryUpsertedIds.map((id) => `\`${id}\``).join(", "),
+    );
+  }
+  return lines;
+}

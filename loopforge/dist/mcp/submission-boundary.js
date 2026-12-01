@@ -22,7 +22,7 @@
  *  the boundary cannot disagree about them.
  */
 import { historyWindow, loadCommittedHistory } from "../history.js";
-import { evaluationContractIssues, normalizeSelfEvaluation, } from "../self-eval.js";
+import { evaluationContractIssues, normalizeSelfEvaluation, successClaimConflict, } from "../self-eval.js";
 import { deriveLoopMemory, emptyLoopMemoryView, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { deriveCriterionId, isRecord, uniqueNormalized, } from "../token-utils.js";
 import { latestObjective } from "../loop-compiler.js";
@@ -202,6 +202,33 @@ history) {
         knownCriterionRefs: facts?.criteria ?? null,
         maxDiscoveredConstraints: getPolicy().evolution.max_discovered_constraints_per_round,
     });
+    // v4.1.4 (D8): the success declaration and a remaining criterion claim
+    // contradict each other. This runs on the NORMALIZED claims (trimmed,
+    // cr-shaped and filtered to the criteria the prompt rendered), so it never
+    // fires on a stale or malformed advisory entry. Zero side effects; the same
+    // submissionHandle may retry.
+    const remainingUnderSuccess = successClaimConflict(normalized.evaluation);
+    if (remainingUnderSuccess.length > 0) {
+        const detail = "outcome=success cannot carry a remaining criterion claim: " +
+            remainingUnderSuccess.join(", ");
+        return {
+            ok: false,
+            stopDetail: "outcome=success cannot carry remaining criterion claims. Finish the " +
+                "criteria, or declare outcome=partial/failed and say what remains; " +
+                "resubmit the same submissionHandle.",
+            submissionError: {
+                code: "evaluation_invalid",
+                details: {
+                    missing: [],
+                    invalid: [{
+                            field: "execution_report.claims",
+                            expected: "no remaining claim when outcome=success",
+                        }],
+                    diagnostics: [rejectedDiagnostic("execution_report.claims", "success_with_remaining_claim", detail)],
+                },
+            },
+        };
+    }
     return {
         ok: true,
         evaluation: normalized.evaluation,

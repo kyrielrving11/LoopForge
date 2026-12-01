@@ -1,7 +1,7 @@
 /** Tests for prompt-assembler — single-pass prompt rendering. */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assemblePromptArtifact, DEFAULT_PROMPT_BUDGETS, verificationActionFor } from "../prompt-assembler.js";
+import { assemblePromptArtifact, DEFAULT_PROMPT_BUDGETS, roundGateActionFor } from "../prompt-assembler.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import type { PromptAssemblyInput } from "../prompt-assembler.js";
@@ -16,11 +16,9 @@ import { deriveItemId } from "../token-utils.js";
 import { deriveConfiguredCapability, getPolicy, resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
 import { GUIDANCE_ID } from "../submission-guidance.js";
 import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
-// Namespace import of the verification-gate CHECK_* constants: the coverage
-// test below iterates them so a new constant can never silently lack an
-// action entry. (Tests may import verification-gate freely — only the src
-// modules must respect the prompt-assembler ← verification-gate cycle rule.)
-import * as verificationGate from "../verification-gate.js";
+// The round gate's stable check list: the coverage test below iterates it so
+// a new check can never silently lack an action entry.
+import { ROUND_GATE_CHECKS } from "../round-gate.js";
 import {
   HOST_INVOCATION_CONTRACT,
   ROUND_BOUNDARY_PRINCIPLE,
@@ -116,7 +114,7 @@ describe("assemblePromptArtifact — L0", () => {
       verificationFlags: [{
         severity: "error",
         field: "outcome",
-        check: "success_with_remaining_criteria",
+        check: "required_command_failed",
         detail: "UNIQUE_FINDING_DETAIL",
       }],
     });
@@ -402,37 +400,28 @@ describe("v3.2 — verification flag actions", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l1",
       state: minimalState({
-        verificationFlags: [flag("error", "success_with_remaining_criteria")],
+        verificationFlags: [flag("error", "required_command_failed")],
       }),
     }));
-    assert.match(artifact.renderedPrompt, /→ Fix: Complete the remaining criteria/);
-    // The base line keeps its machine prefix (and now carries the f- id).
+    assert.match(artifact.renderedPrompt,
+      /→ Fix: Re-run the required verification command/);
+    // The base line keeps its machine prefix (and carries the f- id).
     assert.match(
       artifact.renderedPrompt,
-      /🚫 \[success_with_remaining_criteria\] `field` — detail for success_with_remaining_criteria\n  → Fix:/,
+      /🚫 \[required_command_failed\] `field` — detail for required_command_failed\n  → Fix:/,
     );
-  });
-
-  it("appends an Action continuation to warn flags in L2", () => {
-    const artifact = assemblePromptArtifact(input({
-      level: "l2",
-      state: minimalState({
-        verificationFlags: [flag("warn", "success_without_verified_evidence")],
-      }),
-    }));
-    assert.match(artifact.renderedPrompt, /→ Action: Back the success claim with machine-observable evidence/);
   });
 
   it("does not append a continuation to info flags", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
       state: minimalState({
-        verificationFlags: [flag("info", "duplicate_constraint_discovery")],
+        verificationFlags: [flag("info", "user_gate_unresolved")],
       }),
     }));
     assert.ok(!artifact.renderedPrompt.includes("→ Fix:"), "info flags must not carry a Fix continuation");
     assert.ok(!artifact.renderedPrompt.includes("→ Action:"), "info flags must not carry an Action continuation");
-    assert.match(artifact.renderedPrompt, /ℹ️ \[duplicate_constraint_discovery\]/);
+    assert.match(artifact.renderedPrompt, /ℹ️ \[user_gate_unresolved\]/);
   });
 
   it("L0 verification gate carries the action too", () => {
@@ -440,13 +429,15 @@ describe("v3.2 — verification flag actions", () => {
       level: "l0",
       state: minimalState({
         verificationFlags: [
-          flag("error", "success_with_remaining_criteria"),
-          flag("warn", "blocked_without_blocker"),
+          flag("error", "required_command_failed"),
+          flag("error", "user_gate_unresolved"),
         ],
       }),
     }));
-    assert.match(artifact.renderedPrompt, /→ Fix: Complete the remaining criteria/);
-    assert.match(artifact.renderedPrompt, /→ Action: Re-examine the flagged claim/);
+    assert.match(artifact.renderedPrompt,
+      /→ Fix: Re-run the required verification command/);
+    assert.match(artifact.renderedPrompt,
+      /→ Fix: The round cites a high-risk action/);
     assert.ok(artifact.renderedPrompt.includes("🚫"));
     assert.ok(artifact.renderedPrompt.includes("CONTRADICTED"));
   });
@@ -461,42 +452,31 @@ describe("v3.2 — verification flag actions", () => {
     assert.ok(artifact.renderedPrompt.includes("Gate Verdict: CONTRADICTED"));
   });
 
-  it("falls back to a generic action for unmapped checks", () => {
+  it("adds no action for an unmapped check", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l1",
       state: minimalState({
         verificationFlags: [flag("error", "future_check_name")],
       }),
     }));
-    assert.match(artifact.renderedPrompt, /→ Fix: Re-examine the flagged claim/);
+    assert.ok(!artifact.renderedPrompt.includes("→ Fix:"));
   });
 
-  it("covers every verification check constant (no name drift)", () => {
-    // v3.3: iterate the module's CHECK_* exports instead of a hardcoded
-    // list — a new constant can never silently miss an action entry again
-    // (the pre-v3.3 list had already drifted behind by three v3.3 checks).
-    // v3.7: the flag set converged 27 → 24 (progress_regression and
-    // empty_change_with_passing removed, success_claim_conflict merged into
-    // outcome_success_contradiction) — the floor follows the surviving set.
-    const exports = verificationGate as unknown as Record<string, unknown>;
-    const checks = Object.keys(exports)
-      .filter((key) => key.startsWith("CHECK_") && typeof exports[key] === "string")
-      .map((key) => exports[key] as string);
-    // v3.7 note: CHECK_DOMAIN (the domain map) is also a CHECK_-prefixed
-    // export but is not a check id — filtered above by the string check.
-    // v4.1.1: 9 — the contract-coverage checks, the claim/retroactive checks
-    // and the recurring-violation check were removed.
-    assert.ok(checks.length === 9,
-      `expected the 9 surviving CHECK_* constants, got ${checks.length}`);
-    for (const check of checks) {
-      const action = verificationActionFor(check);
+  it("covers every round-gate check (no name drift)", () => {
+    assert.deepEqual(
+      [...ROUND_GATE_CHECKS],
+      ["required_command_failed", "user_gate_unresolved"],
+      "the round gate has exactly two checks",
+    );
+    for (const check of ROUND_GATE_CHECKS) {
+      const action = roundGateActionFor(check);
       assert.ok(
         typeof action === "string" && action.length > 10,
         `missing action for check "${check}"`,
       );
-      assert.notEqual(action, verificationActionFor("__unknown__"),
-        `check "${check}" must not fall back to the generic action`);
     }
+    assert.equal(roundGateActionFor("__unknown__"), null,
+      "an unmapped check has no action rather than a generic one");
   });
 });
 

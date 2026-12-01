@@ -49,7 +49,7 @@ import {
   formatBoundCommandDrift,
 } from "./acceptance.js";
 import type { AcceptanceStatus } from "./protocol.js";
-import { recoveryBriefLines } from "./enforcement-gate.js";
+import { recoveryBriefLines } from "./recovery.js";
 import {
   deriveConstraintProvenance,
   resolveConstraintRetractions,
@@ -384,11 +384,10 @@ function deriveMachineStatus(
   currentRound: number,
 ): MachineStatus | undefined {
   // v3.9.9: the dashboard shows the SAME fact the stall rule consumes.
-  const window = deriveProgressWindow(
-    rounds,
-    currentRound,
-    getPolicy().engine.stall_lookback_rounds,
-  );
+  // v4.1.4: the stall policy knob is gone with the stall rule. This dead
+  // display projection keeps the historical 3-round width until it is
+  // deleted with `MachineStatus`; nothing acts on it.
+  const window = deriveProgressWindow(rounds, currentRound, 3);
   if (window.incomplete || window.state === "not_applicable") return undefined;
   const changedRounds = window.roundStates.filter(
     (entry) => entry.state === "changed",

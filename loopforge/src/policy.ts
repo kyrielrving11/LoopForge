@@ -92,8 +92,9 @@ export interface GatePolicy {
 }
 
 /** v3.8.1: the policy schema version. A policy file that does not declare
- *  exactly this version is REJECTED — see loadPolicy. */
-export const POLICY_SCHEMA_VERSION = "12";
+ *  exactly this version is REJECTED — see loadPolicy. v4.1.4 removed the
+ *  stall lookback and the enforcement escalation switch. */
+export const POLICY_SCHEMA_VERSION = "13";
 
 export interface LoopPolicy {
   version: string;

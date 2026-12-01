@@ -43,9 +43,11 @@ import { lazyGitObservationData, runtimeFingerprintsOf, } from "./workspace-boun
  *  hashes instead.
  *  v4.1.2: schema 13 makes `memory_patch` required on every committed
  *  evaluation and on every rollback directive, and replaces the optional
- *  `context_request` with the conditional `next_context`. Every earlier
- *  version is reported as legacy; there is no migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 13;
+ *  `context_request` with the conditional `next_context`.
+ *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
+ *  observations and adds the held round's `dreams`. Every earlier version is
+ *  reported as legacy; there is no migration. */
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 14;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */

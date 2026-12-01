@@ -4,8 +4,9 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { resolve } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 /** v3.8.1: the policy schema version. A policy file that does not declare
- *  exactly this version is REJECTED — see loadPolicy. */
-export const POLICY_SCHEMA_VERSION = "12";
+ *  exactly this version is REJECTED — see loadPolicy. v4.1.4 removed the
+ *  stall lookback and the enforcement escalation switch. */
+export const POLICY_SCHEMA_VERSION = "13";
 export const DEFAULT_POLICY = {
     version: POLICY_SCHEMA_VERSION,
     engine: { stall_lookback_rounds: 3, max_rounds: 200, enforcement_escalation_enabled: true, agent_recovery_enabled: true },

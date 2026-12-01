@@ -17,10 +17,12 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  (`fresh_invocation`) in the derived declaration and stateHash. v4.0.5:
  *  schema 9 adds the optional `currentUserInstruction` projection; schema 10
  *  (v4.0.6) makes the objective the WORKING objective, falls back to it for
- *  the Current Task, and removes the Agent-reported test counts. The state
- *  file is regenerated every round; an older file is a stale view, not a
- *  legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 11;
+ *  the Current Task, and removes the Agent-reported test counts.
+ *  v4.1.4: schema 12 replaces the aggregated machine status with the last
+ *  observed workspace-change round and renders Loop Memory source rounds.
+ *  The state file is regenerated every round; an older file is a stale view,
+ *  not a legacy document to decode. */
+export const CANONICAL_STATE_SCHEMA_VERSION = 12;
 /** v4.0.5: the protected section's fixed authority note. The instruction is
  *  invocation input; it never edits the loop's objective or acceptance. */
 export const CURRENT_USER_INSTRUCTION_AUTHORITY = "Host-provided current user instruction for this invocation. It does not " +

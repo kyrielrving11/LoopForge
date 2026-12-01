@@ -49,6 +49,7 @@ import {
   workspaceBoundaryHash,
 } from "../workspace-boundary.js";
 import {
+  ROUND_TRANSACTION_SCHEMA_VERSION,
   parseRoundTransactionSnapshot,
 } from "../round-transaction.js";
 import {
@@ -328,7 +329,7 @@ describe("v4.1.0 — immutable boundary objects", () => {
     const before = parseRefObservation("before", hash);
     const after = parseRefObservation("after", otherHash);
     const parsed = parseRoundTransactionSnapshot({
-      schemaVersion: 13,
+      schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
       kind: "evaluation",
       branchId: "loop:x:branch:root",
       transactionId: "tx-1",
@@ -361,7 +362,7 @@ describe("v4.1.0 — immutable boundary objects", () => {
     const boundary = boundaryFixture({ "a.ts": `33188:${"a".repeat(64)}` }, "head");
     const hash = resolver.put(boundary);
     const parsed = parseRoundTransactionSnapshot({
-      schemaVersion: 13,
+      schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
       kind: "evaluation",
       branchId: "loop:x:branch:root",
       transactionId: "tx-1",
@@ -409,7 +410,7 @@ describe("v4.1.0 — immutable boundary objects", () => {
     const mismatched = boundaryFixture({ "a.ts": `33188:${"d".repeat(64)}` }, "other-head");
     const mismatchedHash = resolver.put(mismatched);
     const mismatchParsed = parseRoundTransactionSnapshot({
-      schemaVersion: 13,
+      schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
       kind: "evaluation",
       branchId: "loop:x:branch:root",
       transactionId: "tx-1",

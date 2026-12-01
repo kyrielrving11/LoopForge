@@ -55,8 +55,9 @@ export function isNextContext(value: unknown): value is NextContext {
  *  remains a genuinely optional report. `claims` is the ONE claims channel
  *  (`cr-` only, advisory). The Round Contract channel and the old
  *  cognitive forms (`wrong_assumptions`, `open_questions`, `subtask_boundary`,
- *  `retroactiveClaims`, sub-goals) are deleted — Loop Memory carries plans,
- *  lessons and reminders.
+ *  `retroactiveClaims`, sub-goals) are deleted — Loop Memory is the one
+ *  cognitive channel. Guidance states what it is for, never a list of what
+ *  to save (v4.1.4 D19).
  *
  *  Optional fields are normalized leniently and never dropped silently: the
  *  normalizer returns stable diagnostics for every correction, and a committed
@@ -178,9 +179,8 @@ export interface SelfEvaluation {
   next_context?: NextContext;
   /** v4.1.2: the ONE cognitive channel. REQUIRED on every evaluation; `{}` is
    *  a legal no-op meaning "checked, nothing durable changed". Keep only what
-   *  future rounds need and cannot re-read from the workspace, committed facts
-   *  or tool results: plans, decision context, failure lessons, reminders. It
-   *  is agent-authored and Agent-scoped to this loop's current branch — a
+   *  later rounds need and cannot re-read from the workspace, committed facts
+   *  or tool results. It is agent-authored and Agent-scoped to this loop's current branch — a
    *  declaration, never an instruction; it cannot override Operator Acceptance,
    *  hard constraints or the current user instruction. LoopForge never reads
    *  or writes host memory (CLAUDE.md/AGENTS.md or provider-native memory),
@@ -333,10 +333,11 @@ export interface RecoveryRequest {
   memory_patch: LoopMemoryPatch;
 }
 
-/** v4.1.1: an Operator-declared machine check for one success criterion.
- *  `criterion` must match exactly one `success_criteria` text (normalized
- *  exact match); `verify_with` names configured after-capable commands. The
- *  Agent can never add, change or remove a binding. */
+/** v4.1.1 / v4.1.4: Operator-declared metadata relating one success criterion
+ *  to the commands that check it. `criterion` must match exactly one
+ *  `success_criteria` text (normalized exact match); `verify_with` names
+ *  configured after-capable commands. It is rendered beside the criterion and
+ *  never labels it. The Agent can never add, change or remove a binding. */
 export interface CriterionVerificationBinding {
   criterion: string;
   verify_with: string[];
@@ -1549,6 +1550,11 @@ export interface CommandObservationData {
   stdoutExcerpt: string;
   stderrExcerpt: string;
   truncated: boolean;
+  /** Workspace-relative files the command depends on: the script it names
+   *  on its own command line, plus package.json for a package manager.
+   *  v4.1.4: an after-phase observation also keeps an entrypoint that existed
+   *  at the trusted round start but was deleted during the round, so the
+   *  posture's `entrypointChanged` reports the deletion as a change. */
   entrypointFiles: string[];
 }
 
@@ -1607,12 +1613,14 @@ export interface ConfiguredCapability {
 }
 
 /** v3.8: Live observation capability. Rendered only — never hashed, never
- *  persisted independently of the observations it is derived from. */
+ *  persisted independently of the observations it is derived from.
+ *  v4.1.4: `status` is null when the observations carry none for this entry:
+ *  unknown, never `unavailable` (which a capture must actually report). */
 export interface ObservedCapability {
-  providers: Array<{ providerId: string; status: ObservationStatus }>;
+  providers: Array<{ providerId: string; status: ObservationStatus | null }>;
   commands: Array<{
     commandId: string;
-    status: ObservationStatus;
+    status: ObservationStatus | null;
     configHash: string;
   }>;
 }
@@ -1633,7 +1641,9 @@ export interface EvidenceCapability {
     providerId: string;
     /** A factory for this name is registered in this runtime. */
     available: boolean;
-    status: ObservationStatus;
+    /** The provider's latest observed status; null when it has not been
+     *  observed (unknown — not `unavailable`). */
+    status: ObservationStatus | null;
   }>;
   commands: Array<{
     commandId: string;
@@ -1709,7 +1719,12 @@ export type ToolErrorCode =
    *  defects. */
   | "governance_write_failed"
   | "governance_attempt_already_decided"
-  | "loop_already_terminal";
+  | "loop_already_terminal"
+  /** v4.1.4 (D22): a held-prompt recompile (dream, instruction-only next) met
+   *  a held round that is already committed on its branch — a crash landed
+   *  between the Vault commit and the session save. A state condition, never
+   *  retryable with the same handle: `loopforge_resume` reconciles it. */
+  | "round_already_committed";
 
 /** v3.8: The structured error inside the uniform `{ok: false}` envelope. */
 export interface ToolError {

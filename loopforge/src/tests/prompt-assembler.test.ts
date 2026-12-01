@@ -138,6 +138,24 @@ describe("assemblePromptArtifact — L0", () => {
     assert.ok(!prompt.includes("## ⛔"), "no nested top-level rejection heading");
   });
 
+  it("states a rejected attempt's findings as facts without a verdict line", () => {
+    const state = minimalState({
+      rejectionNotice: "the round gate rejected round 1",
+      verificationFlags: [{
+        severity: "error",
+        field: "outcome",
+        check: "required_command_failed",
+        detail: "Agent claims success but required command \"test\" failed (exit 1)",
+      }],
+    });
+    const prompt = assemblePromptArtifact(input({ level: "l0", state }))
+      .renderedPrompt;
+    assert.ok(prompt.includes("required command \"test\" failed (exit 1)"),
+      "the finding renders as the machine fact");
+    assert.doesNotMatch(prompt, /Gate Verdict/i);
+    assert.doesNotMatch(prompt, /CONTRADICTED/);
+  });
+
   it("keeps L0 prompts within the L0 budget", () => {
     const artifact = assemblePromptArtifact(input({ level: "l0" }));
     assert.ok(artifact.renderedPrompt.length <= DEFAULT_PROMPT_BUDGETS.l0);
@@ -419,6 +437,21 @@ describe("v3.2 — verification flag actions", () => {
       artifact.renderedPrompt,
       /🚫 \[required_command_failed\] `field` — detail for required_command_failed\n  → Fix:/,
     );
+  });
+
+  it("an L0 retry cites the finding's machine ref", () => {
+    const artifact = assemblePromptArtifact(input({
+      level: "l0",
+      state: minimalState({
+        rejectionNotice: "fix it",
+        verificationFlags: [{
+          ...flag("error", "required_command_failed"),
+          ref: "verify",
+        }],
+      }),
+    }));
+    assert.match(artifact.renderedPrompt,
+      /— detail for required_command_failed \[ref: `verify`\]\n  → Fix:/);
   });
 
   it("does not append a continuation to info flags", () => {

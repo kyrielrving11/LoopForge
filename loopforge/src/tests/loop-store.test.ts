@@ -123,8 +123,7 @@ describe("FileLoopStore", () => {
               snapshot,
               result: {
                 action: "continue",
-                verificationFlags: [],
-                agentSuccessClaim: true,
+                agentOutcome: "success",
               },
             },
           },

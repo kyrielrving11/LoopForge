@@ -19,6 +19,17 @@ import type { LoopMemoryView } from "./protocol.js";
  *  The state file is regenerated every round; an older file is a stale view,
  *  not a legacy document to decode. */
 export declare const CANONICAL_STATE_SCHEMA_VERSION: 12;
+/** v4.1.4: one committed governance rejection, as the state file's finding
+ *  history lists it. Projected from the event; never re-derived. */
+export interface RejectionFact {
+    round: number;
+    attempt: number;
+    checkId: string;
+    /** The gate's reason: the machine fact that contradicted the declaration. */
+    reason: string;
+    /** The stable `f-` ids of the attempt's findings. */
+    findingIds: string[];
+}
 /** v4.0.5: the protected section's fixed authority note. The instruction is
  *  invocation input; it never edits the loop's objective or acceptance. */
 export declare const CURRENT_USER_INSTRUCTION_AUTHORITY: string;
@@ -97,7 +108,11 @@ export interface CanonicalLoopState {
     }>;
     /** v4.0.3: compiler warnings — machine/compile facts, not Agent reports. */
     warnings: string[];
+    /** The held retry's findings: the prompt's rejected-attempt section only. */
     verificationFlags: VerificationFlag[];
+    /** v4.1.4: the committed governance rejection events, in event order — the
+     *  state file's finding history. Present only when one exists. */
+    rejectionHistory?: RejectionFact[];
     /** v4.1.4: Derived per-criterion rows (verify_with metadata + claim). */
     criterionStatuses: CriterionStatus[];
     /** v4.1.4: the latest committed round whose observation saw a workspace
@@ -180,5 +195,7 @@ derived?: {
      *  state file's reference sections. */
     evidenceHistory?: EvidencePosture[];
     recoveryHistory?: CanonicalLoopState["recoveryHistory"];
+    /** v4.1.4: committed governance rejection events (finding history). */
+    rejectionHistory?: RejectionFact[];
 }): CanonicalLoopState;
 //# sourceMappingURL=canonical-state.d.ts.map

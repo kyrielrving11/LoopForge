@@ -32,7 +32,6 @@ import { advanceWithHeld } from "./_helpers.js";
 const continuingEvaluation = (): SelfEvaluation => evaluationFor({
   outcome: "failed",
   outputSummary: "made progress",
-  files: ["src/a.ts"],
   remaining: ["more"],
 });
 

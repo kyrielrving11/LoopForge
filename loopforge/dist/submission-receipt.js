@@ -199,7 +199,7 @@ export function deriveSubmissionReceipt(input) {
             evidence_posture: posture,
             // Only a rejected/terminated attempt carries findings.
             checks: (disposition === "rejected" || disposition === "terminated"
-                ? pr.verificationFlags
+                ? pr.verificationFlags ?? []
                 : []).map((flag) => ({
                 field: flag.field,
                 check: flag.check,
@@ -284,7 +284,6 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
     const pr = view.result ?? {
         action: view.action,
         ...(view.recovery ? { reason: view.recovery.reason, recovery: view.recovery } : {}),
-        verificationFlags: [],
         agentOutcome: view.agentOutcome,
         evidencePosture: fallbackPosture,
     };

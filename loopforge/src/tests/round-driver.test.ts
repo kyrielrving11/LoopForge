@@ -128,7 +128,6 @@ describe("RoundDriver", () => {
       outcome: "partial",
       outputSummary: "Implemented the parser.",
       discoveredConstraints: ["Never log secrets"],
-      files: ["src/a.ts"],
       met: ["cr-11111111", "Parser handles edge cases"],
     });
     const c1 = await driver.complete({
@@ -172,7 +171,6 @@ describe("RoundDriver", () => {
         selfEval: evaluationFor({
           outcome: "failed",
           outputSummary: "Implemented the durable boundary.",
-          files: ["src/store.ts"],
           remaining: ["Finish the task"],
         }),
         consecutiveRejections: 0,

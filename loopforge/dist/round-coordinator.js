@@ -132,7 +132,6 @@ export class RoundCoordinator {
             return evaluationResult({
                 action: "stop",
                 stopReason: reason,
-                verificationFlags: [],
             });
         }
         // Max rounds is an independent hard boundary.
@@ -140,13 +139,11 @@ export class RoundCoordinator {
             return evaluationResult({
                 action: "stop",
                 stopReason: "max_rounds",
-                verificationFlags: [],
             });
         }
         // ── 5. Continue — caller compiles next round ────────────────────────
         return evaluationResult({
             action: "continue",
-            verificationFlags: [],
         });
     }
 }

@@ -122,7 +122,6 @@ function committedFeedback(
           ],
           result: {
             action,
-            verificationFlags: [],
             agentOutcome: normalized.outcome ?? "failed",
             evidencePosture: posture,
           },
@@ -131,7 +130,6 @@ function committedFeedback(
         },
         result: {
           action,
-          verificationFlags: [],
           agentOutcome: normalized.outcome ?? "failed",
           evidencePosture: posture,
         },

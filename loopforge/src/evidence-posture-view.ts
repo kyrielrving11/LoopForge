@@ -44,6 +44,14 @@ export function lastObservedWorkspaceChange(
   return null;
 }
 
+/** v4.1.4: the ONE rendering of the last observed workspace change. It is a
+ *  fact about the branch, not about one posture, so a section that lists
+ *  several postures prints it once. */
+export function formatLastWorkspaceChangeLine(round: number | null): string {
+  return "- last observed workspace change: " +
+    (round === null ? "none observed" : `R${round}`);
+}
+
 function workspaceText(posture: EvidencePosture): string {
   switch (posture.workspace.status) {
     case "observed": {
@@ -101,12 +109,7 @@ export function formatEvidencePostureLines(
   lines.push(`- workspace: ${workspaceText(posture)}`);
 
   if (options.lastWorkspaceChangeRound !== undefined) {
-    lines.push(
-      "- last observed workspace change: " +
-      (options.lastWorkspaceChangeRound === null
-        ? "none observed"
-        : `R${options.lastWorkspaceChangeRound}`),
-    );
+    lines.push(formatLastWorkspaceChangeLine(options.lastWorkspaceChangeRound));
   }
 
   if (!compact) {

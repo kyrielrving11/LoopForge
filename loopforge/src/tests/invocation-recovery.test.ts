@@ -17,6 +17,7 @@ import {
 import { type SelfEvaluation } from "../protocol.js";
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
+import { applyToolEnvelope } from "../mcp/server.js";
 import {
   MemoryLoopStore,
   advanceWithHeld,
@@ -781,6 +782,92 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
     }
   });
 
+  it("v4.1.4: a stalled session points every write at loopforge_resume, never at a phantom lease owner", async () => {
+    const store = new MemoryLoopStore();
+    const loopId = "stalled-writes";
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Stalled writes", loopId });
+      const sessionId = started.sessionId;
+      const session = mgr.get(sessionId)!;
+      const handle = mgr.getSubmissionHandle(sessionId)!;
+      const original = session.engine.invokeLoopCompile;
+      session.engine.invokeLoopCompile = () => {
+        throw new CompileFailureError("injected recompile failure");
+      };
+      const stalled = await TOOL_HANDLERS.loopforge_next(mgr, {
+        submissionHandle: handle,
+        currentUserInstruction: "Does not compile",
+      });
+      session.engine.invokeLoopCompile = original;
+      assert.equal(stalled.stopReason, "stalled");
+      assert.equal(session.status, "stalled");
+      const entriesBefore = store.listEntries(loopId).length;
+
+      const submitted = await TOOL_HANDLERS.loopforge_next(mgr, {
+        submissionHandle: handle,
+        evaluation: continuingEvaluation(),
+      });
+      const instructed = await TOOL_HANDLERS.loopforge_next(mgr, {
+        submissionHandle: handle,
+        currentUserInstruction: "Try again",
+      });
+      const dreamed = await TOOL_HANDLERS.loopforge_dream(mgr, {
+        submissionHandle: handle,
+        memory_patch: { upsert: [{ id: "plan", text: "not now" }] },
+      });
+      for (const [label, result] of [
+        ["next", submitted],
+        ["instruction recompile", instructed],
+        ["dream", dreamed],
+      ] as const) {
+        assert.equal(result.error, undefined, `${label}: not a lease conflict`);
+        assert.equal(result.sessionStatus, "stalled", label);
+        assert.match(String(result.stopDetail), /loopforge_resume/, label);
+      }
+      assert.equal((dreamed.dream as { reason?: string }).reason, "session_state");
+      assert.equal(store.listEntries(loopId).length, entriesBefore,
+        "a refused write writes nothing");
+
+      const resumed = await mgr.resume(loopId);
+      assert.ok(resumed?.prompt, "resume is the way back");
+      const accepted = await advanceWithHeld(
+        mgr, sessionId, "", continuingEvaluation(), resumed!.submissionHandle,
+      );
+      assert.equal(accepted.round, 2);
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("v4.1.4: a released lease is reported as released, and resume re-claims it", async () => {
+    const store = new MemoryLoopStore();
+    const loopId = "released-lease";
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Released lease", loopId });
+      const session = mgr.get(started.sessionId)!;
+      assert.ok(new VaultSessionStateStore(store).releaseLease(loopId, session.leaseToken!));
+
+      const refused = await mgr.advance(
+        started.submissionHandle, "", continuingEvaluation());
+      assert.equal(refused.submissionError?.code, "lease_conflict");
+      assert.match(String(refused.stopDetail), /No process holds the lease/);
+      assert.match(String(refused.stopDetail), /loopforge_resume/);
+      assert.doesNotMatch(String(refused.stopDetail), /Another process/,
+        "there is no other owner to wait for");
+
+      const resumed = await mgr.resume(loopId);
+      assert.ok(resumed?.prompt);
+      const accepted = await advanceWithHeld(
+        mgr, resumed!.sessionId, "", continuingEvaluation(), resumed!.submissionHandle,
+      );
+      assert.equal(accepted.round, 2);
+    } finally {
+      mgr.close();
+    }
+  });
+
   it("keeps the old snapshot and handle when the session save fails", async () => {
     const provider = countingProvider();
     const store = new MemoryLoopStore();
@@ -889,10 +976,15 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
         submissionHandle: mgr.getSubmissionHandle(sessionId),
         currentUserInstruction: "Overwrite the committed round",
       });
-      assert.equal(recompiled.error, "invalid_argument");
+      assert.equal(recompiled.error, "round_already_committed");
       assert.equal(
         (recompiled.details as { reason_code?: string }).reason_code,
         "round_already_committed",
+      );
+      assert.equal(
+        (applyToolEnvelope(recompiled).error as { retryable?: boolean }).retryable,
+        false,
+        "a committed held round is a state condition, not a payload to resend",
       );
       assert.ok(!recompiled.prompt, "no prompt is delivered on the refused path");
       assert.match(String(recompiled.errorMessage), /loopforge_resume/);
@@ -915,6 +1007,48 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
         2,
         "no session save happens on the refused path",
       );
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("v4.1.4 D22: refuses a recovery from a stale held prompt whose round already committed", async () => {
+    const store = new MemoryLoopStore();
+    const loopId = "committed-held-recovery";
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Stale recovery", loopId });
+      const sessionId = started.sessionId;
+      const roundOneHeld = mgr.get(sessionId)!.roundSnapshot!;
+      const accepted = await advanceWithHeld(
+        mgr, sessionId, "", continuingEvaluation(), started.submissionHandle,
+      );
+      assert.ok(accepted.prompt);
+      // The crash window: the Vault commit landed, the session save did not.
+      const session = mgr.get(sessionId)!;
+      session.currentRound = roundOneHeld.round;
+      session.roundSnapshot = roundOneHeld;
+      const entriesBefore = store.listEntries(loopId).length;
+      const evaluationBefore = structuredClone(snapshotOf(
+        queryFeedback(store, loopId)[0] as VaultEntryLike).evaluation);
+
+      const recovery = await TOOL_HANDLERS.loopforge_next(mgr, {
+        submissionHandle: mgr.getSubmissionHandle(sessionId),
+        recovery: {
+          target_checkpoint_id: `ck-${"d".repeat(24)}`,
+          reason: "roll back what I believe is uncommitted work",
+          memory_patch: {},
+        },
+      });
+      assert.equal(recovery.error, "round_already_committed");
+      assert.match(String(recovery.errorMessage), /loopforge_resume/);
+      assert.equal(store.listEntries(loopId).length, entriesBefore,
+        "no rollback directive is committed from a stale view");
+      assert.deepEqual(
+        snapshotOf(queryFeedback(store, loopId)[0] as VaultEntryLike).evaluation,
+        evaluationBefore,
+        "the committed round is not abandoned");
+      assert.equal(session.roundSnapshot, roundOneHeld);
     } finally {
       mgr.close();
     }

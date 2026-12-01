@@ -58,6 +58,20 @@ function protocolSelfEvalProps(): SchemaNode {
 }
 
 describe("MCP schema ↔ protocol schema sync", () => {
+  it("v4.1.4: no tool or output description names a removed verdict concept", () => {
+    const published = JSON.stringify([TOOL_SCHEMAS, TOOL_OUTPUT_SCHEMAS]);
+    for (const removed of [
+      /machine facts for that criterion/,
+      /evidence-status/,
+      /verification audit/,
+      /acceptance facts/,
+      /never a verified fact/,
+      /recorded as insufficient/,
+    ]) {
+      assert.doesNotMatch(published, removed);
+    }
+  });
+
   it("evaluation schema exposes every SelfEvaluation protocol field", () => {
     const evalProps = evaluationProps();
     const protocolProps = protocolSelfEvalProps();
@@ -185,10 +199,42 @@ describe("MCP schema ↔ protocol schema sync", () => {
     const props = posture.properties as SchemaNode;
     for (const key of [
       "status", "machineBackedSuccess", "verificationConfigured", "files",
-      "acceptance", "findings",
+      "acceptance", "findings", "no_change_reason", "execution_report",
+      "files_changed", "bound_command_hashes", "agent_success_claim",
     ]) {
       assert.equal(key in props, false, `${key} is not a posture field`);
     }
+    // The removed verdicts and self-reports are gone from EVERY published
+    // shape, not only from the posture. (`status`, `files` and
+    // `verificationConfigured` remain legitimate observation/capability
+    // fields elsewhere.)
+    const removed = new Set([
+      "machineBackedSuccess", "machine_backed_success", "no_change_reason",
+      "execution_report", "files_changed", "bound_command_hashes",
+      "agent_success_claim", "agentSuccessClaim", "gateContradicted",
+      "files_reconciliation",
+    ]);
+    const found: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (Array.isArray(node)) {
+        node.forEach((item, index) => walk(item, `${path}[${index}]`));
+        return;
+      }
+      if (node === null || typeof node !== "object") return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "properties" && value !== null && typeof value === "object") {
+          for (const name of Object.keys(value)) {
+            if (removed.has(name)) found.push(`${path}.${name}`);
+          }
+        }
+        walk(value, `${path}.${key}`);
+      }
+    };
+    walk(schema, "$");
+    walk(TOOL_SCHEMAS, "tools");
+    walk(TOOL_OUTPUT_SCHEMAS, "outputs");
+    assert.deepEqual(found, [], "no published shape carries a removed verdict field");
+    assert.equal(defs.VerificationResult, undefined, "the verdict type is gone");
     const commands = (props.commands as SchemaNode).items as SchemaNode;
     const commandProps = commands.properties as SchemaNode;
     assert.ok("exitCode" in commandProps);

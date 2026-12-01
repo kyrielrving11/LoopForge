@@ -9,7 +9,7 @@
  * Built-in: GitEvidenceProvider — git file state capture with parallel async
  * execution (v2.0.1), plus explicitly configured shell-free command providers.
  */
-import type { CommandObservation, ConfiguredCapability, EvidenceCapability, MachineObservation, ObservedCapability, ProgressCoverage } from "./protocol.js";
+import type { CommandObservation, ConfiguredCapability, EvidenceCapability, MachineObservation, ObservationStatus, ObservedCapability, ProgressCoverage } from "./protocol.js";
 import type { BoundaryCapture, BoundaryMaterializer } from "./git-boundary.js";
 import type { BoundaryObjectStore } from "./workspace-boundary.js";
 export { captureGitFileStateAsync } from "./git-boundary.js";
@@ -42,6 +42,10 @@ export interface EvidenceCaptureContext {
      *  failure yields a non-observed synthetic observation — never an inline
      *  fallback. */
     boundaryStore?: BoundaryObjectStore;
+    /** v4.1.4: the trusted round-start entrypoint fingerprints. A command's
+     *  after-phase observation keeps an entrypoint that existed at round start
+     *  but was deleted during the round, so the deletion is a recorded change. */
+    entrypointTrust?: Readonly<Record<string, string>>;
 }
 export type EvidenceCaptureResult = MachineObservation | null | Promise<MachineObservation | null>;
 export interface EvidenceProvider {
@@ -75,6 +79,8 @@ export interface EvidenceCollectOptions {
     /** v4.1.0: content-addressed boundary store; see
      *  EvidenceCaptureContext.boundaryStore. */
     boundaryStore?: BoundaryObjectStore;
+    /** v4.1.4: see EvidenceCaptureContext.entrypointTrust. */
+    entrypointTrust?: Readonly<Record<string, string>>;
     /** Internal restore verification override. The public before/after contract
      *  keeps its normal ordering; a restore baseline may need commands/custom
      *  providers to settle before the final Git boundary. */
@@ -103,7 +109,9 @@ export declare function isProviderRegistered(name: string): boolean;
 export declare function commandEntrypointChanged(observation: MachineObservation, git: GitDeltaState, drifted?: ReadonlySet<string>, baselineAvailable?: boolean): boolean | null;
 /** v3.8: Live capability derived from observations. Rendered only — never
  *  hashed, never persisted independently (it is a pure function of the
- *  observations it is given). */
+ *  observations it is given). v4.1.4: an entry the observations do not
+ *  cover is unknown (`null`), never `unavailable`: only a capture can report
+ *  a provider unavailable. */
 export declare function deriveObservedCapability(observations: ReadonlyArray<MachineObservation>, configured: ConfiguredCapability): ObservedCapability;
 /** v3.8: Human-readable capability warnings for start/resume/status. A loop
  *  with no machine verification can still run — its success claims are simply
@@ -127,8 +135,6 @@ export declare function capabilityWarnings(configured: ConfiguredCapability, pol
  *  and reported by `doctor`, never hashed. The hashed half stays
  *  `deriveConfiguredCapability(policy)` inside the canonical state. */
 export declare function deriveEvidenceCapability(policy: LoopPolicy, observations?: ReadonlyArray<MachineObservation>): EvidenceCapability;
-/** v3.8: Build the observation a failed capture resolves to. The status names
- *  the machine fact; `detail` explains it for the audit trail. */
 /** v3.9.9: THE per-kind base observation schema table. Custom observations
  *  keep base 1; only their nested progress snapshot moved to inner 2. */
 export declare function expectedObservationSchemaVersion(kind: "git" | "command" | "custom"): 1 | 3;
@@ -219,7 +225,13 @@ export declare function deriveInterRoundDrift(input: {
  *  cannot be spawned without a shell, and the runtime uses `shell: false`). */
 export declare function resolveEntrypointFiles(executable: string, args: string[], cwd: string, workspace?: string,
 /** Test/portability seam; the runtime always uses the host platform. */
-platform?: NodeJS.Platform): string[];
+platform?: NodeJS.Platform,
+/** v4.1.4: the trusted round-start fingerprints (`captureEntrypointTrust`).
+ *  A candidate that is absent NOW but was present when the round started
+ *  was deleted during the round. It stays in the set, so the posture
+ *  reports the deletion as `entrypointChanged: true` instead of dropping
+ *  the file and reading "unchanged" (or "unknown") from what remains. */
+roundStartTrust?: Readonly<Record<string, string>>): string[];
 /** Explicit, shell-free verification command. Disabled unless configured. */
 export declare class CommandEvidenceProvider implements EvidenceProvider {
     readonly name: string;
@@ -228,6 +240,12 @@ export declare class CommandEvidenceProvider implements EvidenceProvider {
     private readonly configHash;
     constructor(config: CommandEvidencePolicy);
     capture(context?: EvidenceCaptureContext): Promise<CommandObservation | null>;
+    /** v4.1.4: the observation for a capture the collector ended instead of
+     *  this provider (see `failedCapture`). It still names this command —
+     *  `commandId`, `required`, argv and config hash — so the failure stays
+     *  attributable: the posture lists it, and a required command that did not
+     *  pass still contradicts a success claim. */
+    failedObservation(phase: "before" | "after", startedAt: number, status: ObservationStatus, detail: string): CommandObservation;
     private observation;
 }
 export declare class GitEvidenceProvider implements EvidenceProvider {

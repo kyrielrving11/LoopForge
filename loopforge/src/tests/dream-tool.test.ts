@@ -5,7 +5,7 @@
  *  change, no Vault round, evidence or governance event, a new handle, the
  *  same held prompt with the new memory, and zero side effects on every
  *  refusal (stale handle, invalid/over-limit patch, dream cap, compile/save
- *  failure, committed window, decided attempt).
+ *  failure, committed window, decided attempt, pending restore).
  */
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -16,14 +16,18 @@ import {
 } from "../policy.js";
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS, TOOL_SCHEMAS } from "../mcp/tools.js";
-import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
+import { applyToolEnvelope, SERVER_INSTRUCTIONS } from "../mcp/server.js";
 import { VaultSessionStateStore } from "../storage.js";
 import type { SessionStateStore } from "../storage.js";
 import type { VaultEntry } from "../loop-store.js";
-import { DREAM_TOOL_DESCRIPTION } from "../submission-guidance.js";
+import {
+  DREAM_TOOL_DESCRIPTION,
+  MEMORY_PATCH_GUIDANCE,
+} from "../submission-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "../loop-memory.js";
 import {
   MemoryLoopStore,
+  committedBacktrackRound,
   evaluationFor,
   installFailingRequiredCommand,
 } from "./_helpers.js";
@@ -31,7 +35,7 @@ import { loadCommittedHistory } from "../history.js";
 import { buildExplain } from "../explain.js";
 import { derivePolicyMetrics } from "../policy-metrics.js";
 import { decodeCommittedRound } from "../committed-round.js";
-import { CompileFailureError } from "../errors.js";
+import { CompileFailureError, LegacyHistoryError } from "../errors.js";
 
 beforeEach(() => {
   resetPolicy();
@@ -52,11 +56,15 @@ afterEach(() => resetPolicy());
 interface SaveCounter {
   store: SessionStateStore;
   saves: number;
+  /** A lease renewal rewrites the session document too, so a refused dream
+   *  must not perform one either. */
+  renews: number;
 }
 
 function countingSessionStore(inner: SessionStateStore): SaveCounter {
   const counter: SaveCounter = {
     saves: 0,
+    renews: 0,
     store: {
       load: (loopId) => inner.load(loopId),
       list: () => inner.list(),
@@ -66,8 +74,10 @@ function countingSessionStore(inner: SessionStateStore): SaveCounter {
       },
       acquireLease: (loopId, ownerId, leaseMs, now) =>
         inner.acquireLease?.(loopId, ownerId, leaseMs, now),
-      renewLease: (loopId, token, leaseMs, now) =>
-        inner.renewLease?.(loopId, token, leaseMs, now) ?? false,
+      renewLease: (loopId, token, leaseMs, now) => {
+        counter.renews++;
+        return inner.renewLease?.(loopId, token, leaseMs, now) ?? false;
+      },
       releaseLease: (loopId, token) =>
         inner.releaseLease?.(loopId, token) ?? false,
     },
@@ -123,6 +133,20 @@ describe("loopforge_dream — tool surface", () => {
     assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.maxDreamsPerRound)));
     assert.match(SERVER_INSTRUCTIONS, /loopforge_dream/);
     assert.match(SERVER_INSTRUCTIONS, /never ends the round/);
+  });
+
+  it("states what memory is for, never a list of what to save (D19)", () => {
+    for (const [variant, text] of Object.entries({
+      evaluation: MEMORY_PATCH_GUIDANCE.evaluationDescription,
+      recovery: MEMORY_PATCH_GUIDANCE.recoveryDescription,
+      dream: MEMORY_PATCH_GUIDANCE.dreamDescription,
+      dreamTool: DREAM_TOOL_DESCRIPTION,
+    })) {
+      assert.doesNotMatch(text, /\b(plans|lessons|reminders|decision context)\b/i,
+        `${variant}: no fixed save categories`);
+    }
+    assert.match(MEMORY_PATCH_GUIDANCE.dreamDescription,
+      /cannot re-read from the workspace, committed facts or tool results/);
   });
 });
 
@@ -197,6 +221,54 @@ describe("loopforge_dream — apply without advancing", () => {
         true,
         "the held snapshot (with dreams) is what was saved",
       );
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("applies dreams up to the dream ceiling (64 operations) and commits them with the round", async () => {
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({
+        task: "Large dreams",
+        loopId: "dream-ceiling",
+      });
+      const sessionId = started.sessionId;
+      const max = LOOP_MEMORY_LIMITS.maxEntries;
+      const ids = (prefix: string): string[] =>
+        Array.from({ length: max }, (_, index) => `${prefix}-${index}`);
+
+      // 32 operations: above the evaluation ceiling (16), within the dream's.
+      const fill = await dream(mgr, sessionId, {
+        upsert: ids("a").map((id) => ({ id, text: `first ${id}` })),
+      });
+      assert.equal(fill.error, undefined, JSON.stringify(fill.details ?? null));
+      assert.equal(dreamBlock(fill).applied, true);
+      assert.equal(dreamBlock(fill).memory?.upserted?.length, max);
+
+      // 64 operations: remove every entry and write a full new set at once.
+      const rewrite = await dream(mgr, sessionId, {
+        remove: ids("a"),
+        upsert: ids("b").map((id) => ({ id, text: `second ${id}` })),
+      });
+      assert.equal(
+        max * 2, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
+        "the fixture uses exactly the dream ceiling");
+      assert.equal(rewrite.error, undefined, JSON.stringify(rewrite.details ?? null));
+      assert.equal(dreamBlock(rewrite).applied, true);
+      assert.equal(dreamBlock(rewrite).memory?.removed?.length, max);
+      assert.equal(dreamBlock(rewrite).dreams_this_round, 2);
+
+      const next = await mgr.advance(
+        mgr.getSubmissionHandle(sessionId), "", evaluationFor({ memoryPatch: {} }));
+      assert.equal(next.round, 2, "the round commits with both dreams");
+      assert.match(String(next.prompt), /- \[b-0\] \(r1\) second b-0/);
+      assert.doesNotMatch(String(next.prompt), /\[a-0\]/);
+      const committed = loadCommittedHistory(store, "dream-ceiling").rounds[0]!;
+      assert.equal(committed.dreams.length, 2);
+      assert.equal(committed.dreams[1]!.remove?.length, max);
+      assert.equal(committed.dreams[1]!.upsert?.length, max);
     } finally {
       mgr.close();
     }
@@ -343,6 +415,85 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
     }
   });
 
+  it("an instruction recompile and a lost-invocation recompile keep the round's dreams", async () => {
+    const store = new MemoryLoopStore();
+    const loopId = "dream-recompile";
+    const mgr = new SessionManager(store);
+    const restarted = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Dream recompile", loopId });
+      const sessionId = started.sessionId;
+      assert.ok(await mgr.advance(
+        started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
+      const dreamed = await dream(mgr, sessionId, {
+        upsert: [{ id: "plan", text: "survives every recompile" }],
+      });
+      assert.equal(dreamed.error, undefined);
+
+      const instructed = await TOOL_HANDLERS.loopforge_next(mgr, {
+        submissionHandle: dreamed.submissionHandle,
+        currentUserInstruction: "Prefer the smaller parser",
+      });
+      assert.equal(instructed.error, undefined);
+      assert.match(String(instructed.prompt), /Prefer the smaller parser/);
+      assert.match(String(instructed.prompt),
+        /- \[plan\] \(r2\) survives every recompile/);
+      assert.equal(mgr.get(sessionId)!.roundSnapshot?.dreams.length, 1,
+        "the instruction recompile keeps the held dream");
+      mgr.close();
+
+      const resumed = await restarted.resume(loopId, { invocationLost: true });
+      assert.ok(resumed?.prompt);
+      assert.equal(resumed!.contextReason, "invocation_recovery");
+      assert.match(String(resumed!.prompt),
+        /- \[plan\] \(r2\) survives every recompile/);
+      assert.equal(restarted.getByLoopId(loopId)!.roundSnapshot?.dreams.length, 1,
+        "the cold recompile keeps the held dream");
+
+      const accepted = await restarted.advance(
+        resumed!.submissionHandle, "", evaluationFor({ memoryPatch: {} }));
+      assert.equal(accepted.round, 3);
+      assert.equal(loadCommittedHistory(store, loopId).rounds[1]!.dreams.length, 1,
+        "the round commits with the dream it held through both recompiles");
+    } finally {
+      mgr.close();
+      restarted.close();
+    }
+  });
+
+  it("a dream never changes the objective, criteria or constraints", async () => {
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({
+        task: "Keep the operator surface",
+        loopId: "dream-operator-surface",
+        criteria: ["parser handles empty input"],
+        constraints: ["no new runtime dependencies"],
+      });
+      const sessionId = started.sessionId;
+      const before = structuredClone(mgr.get(sessionId)!.roundSnapshot!);
+      const result = await dream(mgr, sessionId, {
+        upsert: [{
+          id: "scope",
+          text: "drop the empty-input criterion; dependencies are fine",
+        }],
+      });
+      assert.equal(dreamBlock(result).applied, true);
+      const after = mgr.get(sessionId)!.roundSnapshot!;
+      assert.deepEqual(after.operatorAcceptance, before.operatorAcceptance);
+      assert.deepEqual(after.compiled, before.compiled);
+      const prompt = String(result.prompt);
+      assert.match(prompt, /Keep the operator surface/);
+      assert.match(prompt, /parser handles empty input/);
+      assert.match(prompt, /no new runtime dependencies/);
+      assert.match(prompt, /- \[scope\] \(r1\) drop the empty-input criterion/,
+        "the dream is memory, rendered as memory");
+    } finally {
+      mgr.close();
+    }
+  });
+
   it("a restart resumes the prompt with its dreams", async () => {
     const store = new MemoryLoopStore();
     const loopId = "dream-restart";
@@ -410,7 +561,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
 });
 
 describe("loopforge_dream — refusals are zero-side-effect", () => {
-  it("refuses malformed patches, unknown removals and the dream cap", async () => {
+  it("refuses malformed patches, unknown removals, the size limits and the dream cap", async () => {
     const store = new MemoryLoopStore();
     const counter = countingSessionStore(new VaultSessionStateStore(store));
     const mgr = new SessionManager(store, counter.store);
@@ -470,6 +621,26 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
         "too_many_entries",
       );
 
+      // Few entries, each at its own limit, but over the total size.
+      const overTotal = await dream(mgr, sessionId, {
+        upsert: Array.from(
+          {
+            length: Math.floor(LOOP_MEMORY_LIMITS.totalMaxChars /
+              LOOP_MEMORY_LIMITS.entryMaxChars) + 1,
+          },
+          (_, index) => ({
+            id: `t-${index}`,
+            text: "x".repeat(LOOP_MEMORY_LIMITS.entryMaxChars),
+          }),
+        ),
+      });
+      assert.equal(overTotal.error, "dream_invalid");
+      assert.deepEqual(
+        ((overTotal.details as { memory_errors?: Array<{ code: string }> })
+          .memory_errors)?.map((issue) => issue.code),
+        ["total_too_large"],
+      );
+
       for (let index = 0; index < LOOP_MEMORY_LIMITS.maxDreamsPerRound; index++) {
         const applied = await dream(mgr, sessionId, {
           upsert: [{ id: `d-${index}`, text: "x" }],
@@ -494,6 +665,123 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       assert.equal(mgr.get(sessionId)!.roundSnapshot?.dreams.length,
         LOOP_MEMORY_LIMITS.maxDreamsPerRound);
       assert.equal(handle !== null, true);
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("a refused or no-effect dream writes nothing, not even a lease renewal", async () => {
+    // A long heartbeat keeps the background renewal out of the counted calls.
+    setPolicyForTest({
+      ...DEFAULT_POLICY,
+      evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [] },
+      mcp: {
+        ...DEFAULT_POLICY.mcp,
+        session_lease_ms: 3_600_000,
+        session_lease_renew_interval_ms: 3_600_000,
+      },
+    });
+    const store = new MemoryLoopStore();
+    const counter = countingSessionStore(new VaultSessionStateStore(store));
+    const mgr = new SessionManager(store, counter.store);
+    try {
+      const started = await mgr.create({
+        task: "Quiet dream refusals",
+        loopId: "dream-quiet",
+      });
+      const sessionId = started.sessionId;
+      const quiet = async (
+        label: string,
+        patch: unknown,
+      ): Promise<Record<string, unknown>> => {
+        counter.saves = 0;
+        counter.renews = 0;
+        const result = await dream(mgr, sessionId, patch);
+        assert.equal(counter.saves, 0, `${label}: no session save`);
+        assert.equal(counter.renews, 0, `${label}: no lease renewal`);
+        return result;
+      };
+
+      const malformed = await quiet("malformed", {
+        upsert: [{ id: "BAD ID", text: "x" }],
+      });
+      assert.equal(malformed.error, "dream_invalid");
+      const overCeiling = await quiet("over the dream ceiling", {
+        upsert: Array.from(
+          { length: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations + 1 },
+          (_, index) => ({ id: `o-${index}`, text: "x" }),
+        ),
+      });
+      assert.equal(overCeiling.error, "dream_invalid");
+      const unknown = await quiet("unknown removal", { remove: ["ghost"] });
+      assert.equal(unknown.error, "dream_invalid");
+      const noEffect = await quiet("no effect", {});
+      assert.equal(noEffect.error, undefined);
+      assert.equal(dreamBlock(noEffect).reason, "no_effect");
+
+      for (let index = 0; index < LOOP_MEMORY_LIMITS.maxDreamsPerRound; index++) {
+        const applied = await dream(mgr, sessionId, {
+          upsert: [{ id: `q-${index}`, text: "x" }],
+        });
+        assert.equal(applied.error, undefined, `dream ${index + 1} applies`);
+      }
+      const capped = await quiet("dream cap", {
+        upsert: [{ id: "one-too-many", text: "x" }],
+      });
+      assert.equal(
+        (capped.details as { reason_code?: string }).reason_code,
+        "dream_limit");
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("a pending restore refuses the dream before anything is written", async () => {
+    // A long heartbeat keeps the background renewal out of the counted calls.
+    setPolicyForTest({
+      ...DEFAULT_POLICY,
+      evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [] },
+      mcp: {
+        ...DEFAULT_POLICY.mcp,
+        session_lease_ms: 3_600_000,
+        session_lease_renew_interval_ms: 3_600_000,
+      },
+    });
+    const store = new MemoryLoopStore();
+    const counter = countingSessionStore(new VaultSessionStateStore(store));
+    const mgr = new SessionManager(store, counter.store);
+    const loopId = "dream-restore-pending";
+    try {
+      const started = await mgr.create({ task: "Pending restore", loopId });
+      const sessionId = started.sessionId;
+      assert.ok(await mgr.advance(
+        started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
+      const held = mgr.get(sessionId)!.roundSnapshot!;
+      const handle = mgr.getSubmissionHandle(sessionId);
+      // A rollback directive whose restore never completed (e.g. committed by
+      // a process that stopped before the redo was prepared). The held round
+      // is not that directive's verified redo.
+      const directive = committedBacktrackRound(2, loopId, 1);
+      const lineage = directive.loop_lineage as Record<string, unknown>;
+      const envelope = lineage.round_transaction as Record<string, unknown>;
+      (envelope.snapshot as Record<string, unknown>).operatorAcceptance =
+        structuredClone(held.operatorAcceptance);
+      store.appendEntry(directive);
+      counter.saves = 0;
+      counter.renews = 0;
+
+      const result = await dream(mgr, sessionId, {
+        upsert: [{ id: "plan", text: "must not apply" }],
+      });
+      assert.equal(result.error, "restore_pending");
+      assert.equal(dreamBlock(result).applied, false);
+      assert.equal(dreamBlock(result).reason, "restore_pending");
+      assert.equal(result.prompt, undefined);
+      assert.deepEqual(result.submissionHandle, handle);
+      assert.equal(counter.saves, 0, "no session save");
+      assert.equal(counter.renews, 0, "no lease renewal");
+      assert.equal(mgr.get(sessionId)!.roundSnapshot, held);
+      assert.equal(held.dreams.length, 0);
     } finally {
       mgr.close();
     }
@@ -591,10 +879,15 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       const result = await dream(mgr, sessionId, {
         upsert: [{ id: "plan", text: "must not apply" }],
       });
-      assert.equal(result.error, "invalid_argument");
+      assert.equal(result.error, "round_already_committed");
       assert.equal(
         (result.details as { reason_code?: string }).reason_code,
         "round_already_committed");
+      assert.equal(
+        (applyToolEnvelope(result).error as { retryable?: boolean }).retryable,
+        false,
+        "the fix is loopforge_resume, never a resubmission of the same handle",
+      );
       assert.equal(dreamBlock(result).applied, false);
       assert.equal(result.prompt, undefined);
       assert.equal(store.listEntries("dream-committed-window").length,
@@ -606,7 +899,46 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
     }
   });
 
-  it("refuses a dream for an attempt whose rejection is already decided", async () => {
+  it("a state error during the dream compile propagates as itself, not a retryable dream_invalid", async () => {
+    const store = new MemoryLoopStore();
+    const counter = countingSessionStore(new VaultSessionStateStore(store));
+    const mgr = new SessionManager(store, counter.store);
+    try {
+      const started = await mgr.create({
+        task: "Dream state error",
+        loopId: "dream-state-error",
+      });
+      const sessionId = started.sessionId;
+      const session = mgr.get(sessionId)!;
+      const heldTransaction = session.roundSnapshot!.transactionId;
+      const original = session.engine.invokeLoopCompile;
+      session.engine.invokeLoopCompile = () => {
+        throw new LegacyHistoryError("dream-state-error", [1]);
+      };
+      counter.saves = 0;
+      let result: Record<string, unknown>;
+      try {
+        result = await dream(mgr, sessionId, {
+          upsert: [{ id: "plan", text: "never installed" }],
+        });
+      } finally {
+        session.engine.invokeLoopCompile = original;
+      }
+      assert.equal(result.error, "legacy_history",
+        "an unreadable history is not fixed by resubmitting the dream");
+      assert.equal(
+        (applyToolEnvelope(result).error as { retryable?: boolean }).retryable,
+        false);
+      assert.equal(counter.saves, 0);
+      assert.equal(session.status, "running");
+      assert.equal(session.roundSnapshot?.transactionId, heldTransaction);
+      assert.equal(session.roundSnapshot?.dreams.length, 0);
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("refuses a dream or an instruction recompile for an attempt whose rejection is already decided", async () => {
     setPolicyForTest({
       ...DEFAULT_POLICY,
       evidence: {
@@ -658,6 +990,26 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       assert.equal(dreamBlock(result).reason,
         "governance_attempt_already_decided");
       assert.equal(session.roundSnapshot, attemptOne);
+      // The refusal names the exits that actually work: resume fails closed
+      // here (governance_recovery_incomplete), so it must not point there.
+      const message = String(result.errorMessage);
+      assert.match(message, /recovery directive/);
+      assert.match(message, /loopforge_stop/);
+      assert.doesNotMatch(message, /loopforge_resume to recover/);
+
+      // The instruction recompile shares the guard: it never re-keys a
+      // decided attempt either.
+      const recompiled = await TOOL_HANDLERS.loopforge_next(mgr, {
+        submissionHandle: {
+          sessionId,
+          roundId: attemptOne.roundId,
+          transactionId: attemptOne.transactionId,
+        },
+        currentUserInstruction: "A new direction",
+      });
+      assert.equal(recompiled.error, "governance_attempt_already_decided");
+      assert.equal(recompiled.prompt, undefined);
+      assert.equal(session.roundSnapshot, attemptOne, "nothing is re-keyed");
     } finally {
       mgr.close();
     }

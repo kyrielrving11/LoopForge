@@ -10,7 +10,7 @@
  * session ownership, queues, and leases remain in SessionManager.
  */
 import { LoopForgeEngine } from "../engine.js";
-import type { CheckpointRef, EvidencePosture, LoopCompileRequest, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
+import type { CheckpointRef, EvidencePosture, LoopCompileRequest, LoopMemoryPatch, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
 import { type CommittedHistory } from "../history.js";
@@ -164,6 +164,13 @@ export interface DreamOutcome {
     memory: LoopMemoryEffect | null;
     dreams_this_round: number;
 }
+/** v4.1.4: a dream that passed every read-only check and will change Loop
+ *  Memory: the normalized patch and its effect on the held round's baseline. */
+export interface DreamPlan {
+    kind: "apply";
+    patch: LoopMemoryPatch;
+    effect: LoopMemoryEffect;
+}
 export interface AdvanceResult {
     sessionId: string;
     /** Durable loop identity, returned with the held prompt so a restarted
@@ -260,7 +267,9 @@ export interface AdvanceResult {
         /** v4.0.9: the committed governance projection cannot be read safely. */
          | "projection_incomplete" | "governance_write_failed" | "governance_attempt_already_decided" | "loop_already_terminal"
         /** v4.1.4: a dream's patch, cap, compile or save refused it. */
-         | "dream_invalid";
+         | "dream_invalid"
+        /** v4.1.4 (D22): the held round already committed; resume reconciles. */
+         | "round_already_committed";
         details: Record<string, unknown>;
     };
     /** v3.9.4: a prompt-projection code defect. This is NOT a submission
@@ -428,28 +437,71 @@ export declare class RoundLifecycle {
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
     recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
-    /** v4.1.4 (D22): a held prompt must never be re-keyed when its round is
-     *  already committed. That window exists after a crash between the Vault
-     *  commit and the session save: `autoResumeAll` restores the OLD held
-     *  snapshot, and re-keying it would bypass the transactionId replay check,
-     *  so the next submission would overwrite the committed evaluation. Resume
-     *  reconciles the commit instead. */
+    /** v4.1.4 (D22): the committed view of a held round on its own branch. A
+     *  held prompt whose round already committed is a STALE view: a crash
+     *  landed between the Vault commit and the session save, and
+     *  `autoResumeAll` restored the OLD held snapshot. */
+    private committedHeldView;
+    /** v4.1.4 (D22): refuse to act on a stale held prompt. Re-keying it (dream,
+     *  instruction recompile) would bypass the transactionId replay check, so
+     *  the next submission would overwrite the committed evaluation; a recovery
+     *  from it would abandon a committed round the Agent has not seen. Resume
+     *  reconciles the commit instead. SessionManager runs it for a recovery
+     *  BEFORE the target lookup, so a stale view never reaches target checks,
+     *  a lease renewal or a directive. */
+    committedHeldGuard(session: McpSession, held: RoundTransactionSnapshot, history: CommittedHistory): AdvanceResult | null;
     private committedHeldResult;
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     private recompileHeldPrompt;
-    /** v4.1.4 (D22): the guards every REPLACE path for a held prompt shares —
-     *  the dream path and the instruction recompile. Sync the rejection cache
-     *  from committed governance events, refuse a held round that already
+    /** v4.1.4 (D22): the guards every path that REPLACES a held prompt shares —
+     *  `loopforge_dream` and every held recompile (instruction-only next, a new
+     *  resume/unpause instruction, a lost invocation). The rejection counter is
+     *  a cache derived from committed governance events and is not persisted:
+     *  after a restart it is 0, which would compile an escalated retry as
+     *  `same_round_retry`. So: re-sync it, refuse a held round that already
      *  committed, and refuse an attempt whose rejection is already decided.
      *  ONE history read is supplied by the caller. */
-    dreamGuard(session: McpSession, held: RoundTransactionSnapshot, history: CommittedHistory): AdvanceResult | null;
-    /** v4.1.4: apply ONE dream to the held round. It never advances the round,
-     *  collects evidence, writes a Vault round or runs a command. The candidate
-     *  snapshot (held + this dream) is compiled first and installed only after
-     *  the compile and the session save succeed; a failure reverts everything
-     *  and never stalls the session (P6). */
-    dream(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    heldRecompileGuard(session: McpSession, held: RoundTransactionSnapshot, history: CommittedHistory): AdvanceResult | null;
+    /** v4.1.4: the committed rejection that already decided the held attempt
+     *  while the session has not moved to its retry, or null. A crash between
+     *  the governance event and the retry snapshot's save leaves exactly this
+     *  state. */
+    private decidedRejection;
+    /** v4.1.4: refuse a submission for a decided attempt. SessionManager runs it
+     *  before the lease heartbeat too, so the refusal writes nothing and a
+     *  stalled session gets this answer rather than a lease conflict. */
+    decidedAttemptGuard(session: McpSession, history: CommittedHistory): AdvanceResult | null;
+    /** v4.1.4: the ONE refusal for a held attempt whose rejection is committed
+     *  but whose retry state was never saved (a crash between the governance
+     *  event and the session save). The attempt cannot be resubmitted, and
+     *  resume fails closed rather than fabricate the rejected attempt's findings
+     *  or posture — so the refusal names the exits that work. */
+    private decidedAttemptResult;
+    /** v4.1.4: resume/unpause fail closed on a committed rejection without its
+     *  retry state. The held handle rides the stalled result, because a
+     *  recovery directive is one of the two exits that still work. */
+    private governanceRecoveryIncompleteResult;
+    /** v4.1.4 (plan §二.2 step 1): the structural half of a dream's validation
+     *  — shape and the DREAM operation ceiling. It needs no history, so
+     *  SessionManager runs it before the queue and the lease heartbeat: a
+     *  malformed patch has zero side effects and the same handle stays valid. */
+    dreamStructureRefusal(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown): AdvanceResult | null;
+    /** v4.1.4: every dream decision that only READS — the per-round cap, the
+     *  patch against the held round's dream-aware baseline, and no_effect.
+     *  SessionManager runs it inside the queue but BEFORE the lease heartbeat,
+     *  so a refused or no-effect dream writes nothing at all (not even the
+     *  lease renewal). ONE history read is supplied by the caller. */
+    planDream(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown, context?: HistoryContext): {
+        kind: "result";
+        result: AdvanceResult;
+    } | DreamPlan;
+    /** v4.1.4: apply ONE planned dream to the held round. It never advances the
+     *  round, collects evidence, writes a Vault round or runs a command. The
+     *  candidate snapshot (held + this dream) is compiled first and installed
+     *  only after the compile and the session save succeed; a failure reverts
+     *  everything and never stalls the session (P6). */
+    applyDream(session: McpSession, held: RoundTransactionSnapshot, plan: DreamPlan, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     private dreamInvalid;
     /** v4.0.5: compile the retry prompt for a rejected attempt that has no held
      *  prompt (its retry compile failed before). This is the one path that

@@ -22,9 +22,13 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import {
   captureEntrypointTrust,
+  CommandEvidenceProvider,
+  commandEntrypointChanged,
   driftedEntrypoints,
+  EvidenceCollector,
   resolveEntrypointFiles,
 } from "../evidence-provider.js";
+import type { CommandObservation } from "../protocol.js";
 import { getPolicy } from "../policy.js";
 
 /** A policy whose one enabled command names `script` on its own command line.
@@ -50,6 +54,30 @@ function workspace(): string {
   const dir = join(tmpdir(), `lf-entry-${Math.random().toString(36).slice(2)}`);
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+/** One enabled after-phase command whose own command line is `args`. */
+function policyWithArgs(args: string[]): ReturnType<typeof getPolicy> {
+  const policy = policyWithEntrypoint(args[0] ?? "");
+  policy.evidence.commands = [{ ...policy.evidence.commands[0]!, args }];
+  return policy;
+}
+
+async function afterObservation(
+  policy: ReturnType<typeof getPolicy>,
+  dir: string,
+  trust?: Record<string, string>,
+): Promise<CommandObservation> {
+  const provider = new CommandEvidenceProvider(policy.evidence.commands[0]!);
+  const observation = await provider.capture({
+    signal: new AbortController().signal,
+    timeoutMs: 5000,
+    phase: "after",
+    cwd: dir,
+    ...(trust ? { entrypointTrust: trust } : {}),
+  });
+  assert.ok(observation && observation.kind === "command");
+  return observation as CommandObservation;
 }
 
 describe("v3.8.3 — entrypoint trust baseline", () => {
@@ -213,6 +241,62 @@ describe("v3.8.3 — entrypoint trust baseline", () => {
           roundStart: "present",
         },
       ]);
+    } finally {
+      policy.evidence.commands = [];
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("v4.1.4: an entrypoint deleted during the round stays an entrypoint and reads as changed", async () => {
+    const dir = workspace();
+    const policy = policyWithArgs(["a.js", "b.js"]);
+    try {
+      writeFileSync(join(dir, "a.js"), "process.exit(0);\n");
+      writeFileSync(join(dir, "b.js"), "process.exit(0);\n");
+      const trust = captureEntrypointTrust(policy, dir);
+      const unknownGit = { state: "unknown" as const };
+
+      // One of two entrypoints deleted: the remaining one must not make the
+      // command read as "observably unchanged".
+      rmSync(join(dir, "b.js"));
+      const oneDeleted = await afterObservation(policy, dir, trust);
+      assert.deepEqual([...oneDeleted.data.entrypointFiles].sort(), ["a.js", "b.js"]);
+      const drifted = new Set(driftedEntrypoints(trust, dir).map((entry) => entry.file));
+      assert.equal(
+        commandEntrypointChanged(oneDeleted, unknownGit, drifted, true), true);
+
+      // Every entrypoint deleted: a change, never "no resolvable entrypoint".
+      rmSync(join(dir, "a.js"));
+      const allDeleted = await afterObservation(policy, dir, trust);
+      assert.deepEqual([...allDeleted.data.entrypointFiles].sort(), ["a.js", "b.js"]);
+      const driftedAll = new Set(driftedEntrypoints(trust, dir).map((entry) => entry.file));
+      assert.equal(
+        commandEntrypointChanged(allDeleted, unknownGit, driftedAll, true), true);
+
+      // The collector carries the baseline to the command provider.
+      const collected = await new EvidenceCollector([
+        new CommandEvidenceProvider(policy.evidence.commands[0]!),
+      ]).collectAsync({ phase: "after", cwd: dir, entrypointTrust: trust });
+      const command = collected.find((item) => item.kind === "command") as
+        CommandObservation | undefined;
+      assert.deepEqual([...(command?.data.entrypointFiles ?? [])].sort(), ["a.js", "b.js"]);
+    } finally {
+      policy.evidence.commands = [];
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("v4.1.4: a candidate absent at round start and now is an argument, not an entrypoint", async () => {
+    const dir = workspace();
+    const policy = policyWithArgs(["-e", "process.exit(0)"]);
+    try {
+      const trust = captureEntrypointTrust(policy, dir);
+      const observation = await afterObservation(policy, dir, trust);
+      assert.deepEqual(observation.data.entrypointFiles, []);
+      assert.equal(
+        commandEntrypointChanged(observation, { state: "unknown" }, new Set(), true),
+        null,
+        "no resolvable entrypoint stays unknown, never 'unchanged'");
     } finally {
       policy.evidence.commands = [];
       rmSync(dir, { recursive: true, force: true });

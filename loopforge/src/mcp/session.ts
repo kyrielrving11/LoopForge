@@ -448,9 +448,12 @@ export class SessionManager implements SessionRegistry {
       sessionId: "",
       round: typeof lineage.current_round === "number" ? lineage.current_round : 0,
       prompt: null,
-      stopDetail:
-        `Another process (PID ${String(owner)}) holds the lease for loop ` +
-        `"${loopId}". Wait for the lease to expire or stop the other process.`,
+      // v4.1.4: a released lease has no owner to wait for; resume re-claims it.
+      stopDetail: owner === ""
+        ? `No process holds the lease for loop "${loopId}" (it was released). ` +
+          "Call loopforge_resume to re-claim it."
+        : `Another process (PID ${String(owner)}) holds the lease for loop ` +
+          `"${loopId}". Wait for the lease to expire or stop the other process.`,
       submissionError: {
         code: "lease_conflict",
         details: { loopId, owner: String(owner) },
@@ -1197,7 +1200,19 @@ export class SessionManager implements SessionRegistry {
       if (claimed?.token) target.leaseToken = claimed.token;
       // Resume is a recovery attempt: set running so the lease is renewed while
       // the (possibly long) restore executes. A failure saves stalled again.
-      if (target.status === "stalled") target.status = "running";
+      // v4.1.4: the transition is durable at once. A re-delivered held prompt
+      // writes nothing, and the commit stores refuse a stalled session
+      // document, so the next submission would otherwise be refused.
+      if (target.status === "stalled") {
+        target.status = "running";
+        try {
+          this.lifecycle.save(target);
+        } catch (error) {
+          if (!this.isLeaseConflict(error)) throw error;
+          target.status = "stalled";
+          return this.leaseConflictResult(loopId, this.findSessionEntry(loopId));
+        }
+      }
       target.pendingControl = undefined;
       if (target !== live) this.sessions.set(target.sessionId, target);
       this.controlIntents.delete(loopId);
@@ -1957,10 +1972,20 @@ export class SessionManager implements SessionRegistry {
       ...(handle ? { submissionHandle: handle } : {}),
       prompt: null,
       sessionStatus: session.status,
-      stopDetail:
-        `Session is ${session.status}. Use loopforge_resume to restart a ` +
-        "paused session, or loopforge_start for a new task.",
+      stopDetail: session.status === "stalled"
+        ? "Session is stalled. Call loopforge_resume to continue it, or " +
+          "loopforge_stop to end it."
+        : `Session is ${session.status}. Use loopforge_resume to restart a ` +
+          "paused session, or loopforge_start for a new task.",
     };
+  }
+
+  /** v4.1.4: a stalled session holds no lease (its stalled save released
+   *  it), and loopforge_resume is how it continues. A write on it is refused
+   *  with that fact, never reported as another owner's lease. Recovery and
+   *  stop re-claim the lease themselves. */
+  private stalledWithoutLease(session: McpSession): boolean {
+    return session.status === "stalled" && !session.leaseToken;
   }
 
   /** v4.0.0: one stored-prompt re-delivery for next/recover. A held prompt is
@@ -2107,6 +2132,12 @@ export class SessionManager implements SessionRegistry {
       }
       const governance = this.governanceMutationGuard(current, context);
       if (governance) return governance;
+      // v4.1.4: a decided attempt is refused before the lease, so the refusal
+      // writes nothing and a stalled session gets it instead of a lease
+      // conflict.
+      const decided = this.lifecycle.decidedAttemptGuard(current, context.history);
+      if (decided) return decided;
+      if (this.stalledWithoutLease(current)) return this.sessionStateResult(current);
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
         this.invalidateLoop(current.loopId, "lease_lost");
@@ -2197,6 +2228,13 @@ export class SessionManager implements SessionRegistry {
       if (pendingInside) return pendingInside;
       const governance = this.governanceMutationGuard(current, context);
       if (governance) return governance;
+      // v4.1.4: the held-prompt guards run before the lease, as for a dream:
+      // a refused recompile writes nothing, and a stalled decided attempt gets
+      // its refusal (with the exits) rather than a lease conflict.
+      const heldGuard = this.lifecycle.heldRecompileGuard(
+        current, inside.snapshot, context.history);
+      if (heldGuard) return heldGuard;
+      if (this.stalledWithoutLease(current)) return this.sessionStateResult(current);
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
         this.invalidateLoop(current.loopId, "lease_lost");
@@ -2240,10 +2278,12 @@ export class SessionManager implements SessionRegistry {
   /** v4.1.4: rewrite the held round's Loop Memory without ending the round.
    *
    *  The handle is the only anchor (stale → `submission_handle_mismatch`
-   *  without re-delivering a prompt). Inside the queue, one history read feeds
-   *  the D22 guards, the restore/governance guards, the dream validation and
-   *  the recompile. A dream writes only the session's held snapshot: no Vault
-   *  round, evidence, checkpoint, governance event or round/attempt change. */
+   *  without re-delivering a prompt). The patch's structure is checked before
+   *  the queue; inside it, one history read feeds the D22 guards, the
+   *  restore/governance guards, the dream validation (all before the lease
+   *  heartbeat) and the recompile. A dream writes only the session's held
+   *  snapshot: no Vault round, evidence, checkpoint, governance event or
+   *  round/attempt change. */
   async dream(
     handle: unknown,
     memoryPatch: unknown,
@@ -2267,6 +2307,11 @@ export class SessionManager implements SessionRegistry {
     }
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.dreamMismatchResult(check, session);
+    // A malformed or over-ceiling patch is refused BEFORE the queue and the
+    // lease heartbeat: zero side effects, and the same handle stays valid.
+    const malformed = this.lifecycle.dreamStructureRefusal(
+      session, check.snapshot, memoryPatch);
+    if (malformed) return malformed;
 
     return this.runLoopMutation(session.loopId, "dream", async (operation) => {
       const current = this.sessions.get(session.sessionId);
@@ -2287,7 +2332,7 @@ export class SessionManager implements SessionRegistry {
       // ONE request-phase history snapshot for every guard, the validation
       // and the compile.
       const context = loadHistoryContext(this.loopStore, current.loopId);
-      const guard = this.lifecycle.dreamGuard(current, held, context.history);
+      const guard = this.lifecycle.heldRecompileGuard(current, held, context.history);
       if (guard) {
         return this.dreamRefusal(
           guard, held, dreamRefusalReason(guard));
@@ -2296,6 +2341,15 @@ export class SessionManager implements SessionRegistry {
       if (pending) return this.dreamRefusal(pending, held, "restore_pending");
       const governance = this.governanceMutationGuard(current, context);
       if (governance) return this.dreamRefusal(governance, held, "loop_terminal");
+      // The dream cap, the dream-aware validation and no_effect only READ.
+      // They are decided before the lease heartbeat, so a refused or no-op
+      // dream writes nothing — not even a lease renewal.
+      const plan = this.lifecycle.planDream(current, held, memoryPatch, context);
+      if (plan.kind === "result") return plan.result;
+      if (this.stalledWithoutLease(current)) {
+        return this.dreamRefusal(
+          this.sessionStateResult(current), held, "session_state");
+      }
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
         this.invalidateLoop(current.loopId, "lease_lost");
@@ -2310,8 +2364,8 @@ export class SessionManager implements SessionRegistry {
       }
       try {
         operation.guardSession(current);
-        return await this.lifecycle.dream(
-          current, held, memoryPatch, operation, context);
+        return await this.lifecycle.applyDream(
+          current, held, plan, operation, context);
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           if (error.reason === "lease") {
@@ -2498,6 +2552,13 @@ export class SessionManager implements SessionRegistry {
       // the same restore and never commits a second directive.
       let targetRef: ReturnType<typeof findCheckpointRef> | null = null;
       if (!context.history.pendingDirective) {
+        // v4.1.4 (D22): a recovery from a stale held prompt (its round
+        // already committed: a crash between the Vault commit and the session
+        // save) would abandon a committed round the Agent has not seen. It is
+        // refused before the target is even read; resume reconciles first.
+        const stale = this.lifecycle.committedHeldGuard(
+          current, inside.snapshot, context.history);
+        if (stale) return stale;
         const resolved = findCheckpointRef({
           entries: context.history.entries,
           held: inside.snapshot,
@@ -2580,6 +2641,30 @@ export class SessionManager implements SessionRegistry {
       if (governance) return governance;
       if (!getPolicy().engine.agent_recovery_enabled) {
         return this.recoveryDisabledResult(inside.handle, current);
+      }
+      // v4.1.4: a stalled save released the lease. A recovery directive is a
+      // recovery attempt, like resume: re-claim the lease before any write (a
+      // takeover by another process still fails it) and run as running so the
+      // heartbeat covers the restore; a failure saves stalled again. The
+      // commit stores accept a directive only from a running session
+      // document, so the attempt is durable as running before it starts. This
+      // is the exit a governance_recovery_incomplete stall names.
+      if (current.status === "stalled" && !current.leaseToken) {
+        const claimed = this.claimSessionEntry(current.loopId);
+        if (claimed?.token) {
+          current.leaseToken = claimed.token;
+          current.status = "running";
+          try {
+            this.lifecycle.save(current, { expectedStatus: "stalled" });
+          } catch (error) {
+            if (!this.isLeaseConflict(error)) throw error;
+            // The document moved on (another owner resumed it): give back
+            // the lease just claimed and report the conflict below.
+            this.sessionStore?.releaseLease?.(current.loopId, claimed.token);
+            current.leaseToken = undefined;
+            current.status = "stalled";
+          }
+        }
       }
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {

@@ -510,8 +510,11 @@ export class RoundDriver {
   }
 
   async complete(input: CompleteRoundInput): Promise<CompletedRound> {
+    // v4.1.4: the round-start entrypoint baseline lets a command observation
+    // keep an entrypoint deleted during the round (a recorded change).
     const actualEvidence = await this.withWorkspace(input.operation, () =>
-      this.collectEvidence(input.loopId, "after", input.operation));
+      this.collectEvidence(input.loopId, "after", input.operation,
+        input.entrypointTrust ? { entrypointTrust: input.entrypointTrust } : undefined));
     // The commit point is synchronous. Revalidate control + lease HERE, after
     // the evidence await and immediately before the transaction runs.
     input.preCommitGuard?.();
@@ -578,6 +581,7 @@ export class RoundDriver {
       materializer?: import("./git-boundary.js").BoundaryMaterializer;
       boundarySink?: (boundary: BoundaryCapture) => void;
       maxPaths?: number;
+      entrypointTrust?: Record<string, string>;
     },
   ): Promise<MachineObservation[]> {
     return EvidenceCollector.fromPolicy().collectAsync({
@@ -588,6 +592,7 @@ export class RoundDriver {
       ...(opts?.materializer ? { materializer: opts.materializer } : {}),
       ...(opts?.boundarySink ? { boundarySink: opts.boundarySink } : {}),
       ...(opts?.maxPaths !== undefined ? { maxPaths: opts.maxPaths } : {}),
+      ...(opts?.entrypointTrust ? { entrypointTrust: opts.entrypointTrust } : {}),
     });
   }
 }

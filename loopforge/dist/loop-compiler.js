@@ -498,6 +498,20 @@ export function compileLoop(request, context, options = {}, committedHistory) {
             memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
                 .map((entry) => entry.id),
         })),
+        // v4.1.4: the finding history is the committed governance rejection
+        // events, exactly as explain lists them (an unreadable projection lists
+        // none, as metrics do).
+        rejectionHistory: (history.governance.valid ? history.governanceEvents : [])
+            .flatMap((event) => event.kind === "enforcement_rejected" &&
+            event.loopId === request.loop_id
+            ? [{
+                    round: event.round,
+                    attempt: event.attempt,
+                    checkId: event.checkId,
+                    reason: event.reason,
+                    findingIds: [...event.findingIds],
+                }]
+            : []),
     });
     const commandNames = configuredCapability.commands
         .filter((command) => command.enabled)

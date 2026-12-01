@@ -149,9 +149,10 @@ Between evaluations, the agent can call `loopforge_dream` with the held
 `submissionHandle` to rewrite Loop Memory against the committed record
 (`loopforge_replay` / `loopforge_status view=explain`) without ending the round.
 A dream adds no round, runs no command, and changes no workspace: up to 64
-operations per dream and four dreams per round, the held prompt is recompiled,
-and a new handle is returned. Committed dreams survive retries and restarts and
-are discarded when a recovery abandons the round. The committed record is the
+operations per dream and four dreams per round. A dream that changes memory
+recompiles the held prompt and returns a new handle; `{}` or a same-text upsert
+is `no_effect` and keeps the handle. Held dreams survive retries and restarts,
+commit with the round, and are discarded when a recovery abandons the round. The committed record is the
 ground truth; machine observations are facts, earlier reports are claims.
 LoopForge never reads, imports, exports or writes host-native memory such as
 `CLAUDE.md`, `AGENTS.md`, or provider memory, and loop continuity never depends

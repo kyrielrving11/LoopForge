@@ -26,9 +26,14 @@ import {
   committedBacktrackRound,
   mergedLineageRound,
   criterionClaims,
+  fixtureEvidencePosture,
   withTransaction,
 } from "./_helpers.js";
-import type { MachineObservation, VerificationFlag } from "../protocol.js";
+import type {
+  EvidencePosture,
+  MachineObservation,
+  VerificationFlag,
+} from "../protocol.js";
 import { renderSelfEvalBlock, type SelfEvalPromptContext } from "../submission-guidance.js";
 import { OperatorAcceptanceConflictError } from "../errors.js";
 
@@ -122,6 +127,42 @@ describe("cognitive-state compiler", () => {
     }), continuationContext);
     assert.equal(retry.prompt_artifact?.level, "l0",
       "an in-context retry keeps the conversation at L0 density");
+  });
+
+  it("v4.1.4: names the last committed round that observably changed the workspace", () => {
+    const loopId = "last-change";
+    const posture = (
+      round: number,
+      workspace: EvidencePosture["workspace"],
+    ) => fixtureEvidencePosture(round, { workspace });
+    const response = compileLoop(makeLoopCompileRequest({
+      loop_id: loopId, round: 4, task: "Do work",
+    }), {
+      results: [
+        committedFeedbackRound(1, {
+          loopId,
+          evidencePosture: posture(1, {
+            status: "observed", changedPathCount: 2, headMoved: false,
+          }),
+        }),
+        committedFeedbackRound(2, {
+          loopId,
+          evidencePosture: posture(2, {
+            status: "observed", changedPathCount: 0, headMoved: false,
+          }),
+        }),
+        committedFeedbackRound(3, {
+          loopId,
+          nextContext: "fresh_invocation",
+          evidencePosture: posture(3, {
+            status: "unknown", changedPathCount: 0, headMoved: null,
+          }),
+        }),
+      ],
+    });
+    assert.equal(response.prompt_artifact?.level, "l2");
+    assert.match(response.prompt, /- last observed workspace change: R1\b/,
+      "an unchanged round and an unknown round never move the marker");
   });
 
   it("renders one hashed prompt artifact without a reasoning technique", () => {

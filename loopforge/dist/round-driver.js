@@ -286,7 +286,9 @@ export class RoundDriver {
         return new RoundTransactionCoordinator(this.store);
     }
     async complete(input) {
-        const actualEvidence = await this.withWorkspace(input.operation, () => this.collectEvidence(input.loopId, "after", input.operation));
+        // v4.1.4: the round-start entrypoint baseline lets a command observation
+        // keep an entrypoint deleted during the round (a recorded change).
+        const actualEvidence = await this.withWorkspace(input.operation, () => this.collectEvidence(input.loopId, "after", input.operation, input.entrypointTrust ? { entrypointTrust: input.entrypointTrust } : undefined));
         // The commit point is synchronous. Revalidate control + lease HERE, after
         // the evidence await and immediately before the transaction runs.
         input.preCommitGuard?.();
@@ -346,6 +348,7 @@ export class RoundDriver {
             ...(opts?.materializer ? { materializer: opts.materializer } : {}),
             ...(opts?.boundarySink ? { boundarySink: opts.boundarySink } : {}),
             ...(opts?.maxPaths !== undefined ? { maxPaths: opts.maxPaths } : {}),
+            ...(opts?.entrypointTrust ? { entrypointTrust: opts.entrypointTrust } : {}),
         });
     }
 }

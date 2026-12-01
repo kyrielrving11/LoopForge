@@ -86,9 +86,11 @@ export interface RoundProcessResult {
   stopReason?: StopReason;
   /** Rejection prompt (set when action is "reject"). */
   rejectionPrompt?: string;
-  /** The rejected/terminated attempt's findings. An accepted round carries
-   *  none: the gate has no warn/info checks. */
-  verificationFlags: VerificationFlag[];
+  /** The rejected/terminated attempt's findings. v4.1.4 (D14): present ONLY
+   *  on a rejected or terminated attempt. An accepted round, a stop and a
+   *  rollback directive commit without it — the gate has no warn/info
+   *  checks, so there is nothing to commit. */
+  verificationFlags?: VerificationFlag[];
   /** Enforcement reason (set when rejected or terminated). */
   enforcementReason?: string;
   /** The Agent-declared outcome; null only for a rollback directive. */
@@ -236,7 +238,6 @@ export class RoundCoordinator {
       return evaluationResult({
         action: "stop",
         stopReason: reason,
-        verificationFlags: [],
       });
     }
 
@@ -245,14 +246,12 @@ export class RoundCoordinator {
       return evaluationResult({
         action: "stop",
         stopReason: "max_rounds",
-        verificationFlags: [],
       });
     }
 
     // ── 5. Continue — caller compiles next round ────────────────────────
     return evaluationResult({
       action: "continue",
-      verificationFlags: [],
     });
   }
 }

@@ -5,13 +5,19 @@ import assert from "node:assert/strict";
 
 import { RoundCoordinator } from "../round-coordinator.js";
 import type { RoundProcessInput } from "../round-coordinator.js";
-import { emptyCommittedHistory } from "../history.js";
+import { emptyCommittedHistory, loadCommittedHistory } from "../history.js";
 import type {
   CommandObservation,
   MachineObservation,
   SelfEvaluation,
 } from "../protocol.js";
-import { deltasFrom, evaluationFor, MemoryLoopStore } from "./_helpers.js";
+import {
+  committedFeedbackRound,
+  deltasFrom,
+  evaluationFor,
+  fixtureEvidencePosture,
+  MemoryLoopStore,
+} from "./_helpers.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
@@ -65,6 +71,25 @@ function failingRequired(): CommandObservation {
   return cmdSnap("failed", { required: true });
 }
 
+/** An observed after-phase Git change set (empty: nothing changed). */
+function gitAfter(files: string[]): MachineObservation {
+  return {
+    schemaVersion: 3,
+    providerId: "git",
+    kind: "git",
+    phase: "after",
+    startedAt: 0,
+    finishedAt: 0,
+    status: "observed",
+    files,
+    data: {
+      dirty: files,
+      fingerprints: Object.fromEntries(files.map((file) => [file, "33188:abc"])),
+      coverage: "tracked_and_non_ignored_untracked",
+    },
+  } as unknown as MachineObservation;
+}
+
 function minimalInput(overrides: Partial<RoundProcessInput> = {}): RoundProcessInput {
   return {
     loopId: "test-loop",
@@ -107,7 +132,8 @@ describe("v4.1.4 — stop declaration mapping", () => {
   it("accepts a normal round and returns continue", () => {
     const result = coordinator.processRound(minimalInput());
     assert.equal(result.action, "continue");
-    assert.deepEqual(result.verificationFlags, [], "an accepted round has no findings");
+    assert.equal("verificationFlags" in result, false,
+      "an accepted round commits no findings field at all (D14)");
     assert.equal(result.agentOutcome, "failed");
   });
 
@@ -212,8 +238,8 @@ describe("v4.1.4 — rejection", () => {
     assert.ok(result.rejectionPrompt);
     assert.match(result.rejectionPrompt, /The enforcement gate rejected round 2/);
     assert.equal(result.rejectionCheck, "required_command_failed");
-    assert.equal(result.verificationFlags.length, 1);
-    assert.equal(result.verificationFlags[0]!.severity, "error");
+    assert.equal(result.verificationFlags?.length, 1);
+    assert.equal(result.verificationFlags?.[0]!.severity, "error");
   });
 
   it("terminates on the third consecutive same-check rejection", () => {
@@ -225,6 +251,60 @@ describe("v4.1.4 — rejection", () => {
     }));
     assert.equal(result.action, "terminate");
     assert.equal(result.stopReason, "enforcement_terminated");
+  });
+
+  it("never rejects a partial declaration, even with a failed required command whose entrypoint changed", () => {
+    const git = gitAfter(["scripts/verify.mjs"]);
+    const required = failingRequired();
+    const command = {
+      ...required,
+      data: { ...required.data, entrypointFiles: ["scripts/verify.mjs"] },
+    };
+    for (const shouldContinue of [true, false]) {
+      const result = coordinator.processRound(minimalInput({
+        selfEval: se({ outcome: "partial", should_continue: shouldContinue }),
+        evidenceDeltas: deltasFrom([git, command]),
+      }));
+      assert.equal(result.action, shouldContinue ? "continue" : "stop");
+      if (!shouldContinue) assert.equal(result.stopReason, "incomplete");
+      assert.equal(result.verificationFlags, undefined,
+        "an accepted round commits no findings");
+      const observed = result.evidencePosture.commands[0]!;
+      assert.equal(observed.status, "failed");
+      assert.equal(observed.required, true);
+      assert.equal(observed.entrypointChanged, true,
+        "the change is recorded as a fact, not judged");
+    }
+    const contrast = coordinator.processRound(minimalInput({
+      selfEval: se({ outcome: "success", should_continue: false }),
+      evidenceDeltas: deltasFrom([git, command]),
+    }));
+    assert.equal(contrast.action, "reject",
+      "the same evidence rejects only a success declaration");
+  });
+
+  it("never rejects rounds that leave the workspace unchanged", () => {
+    const store = new MemoryLoopStore();
+    const summary = "Investigated the failure; no change yet.";
+    for (let round = 1; round <= 8; round++) {
+      const result = coordinator.processRound(minimalInput({
+        currentRound: round,
+        selfEval: se({ outcome: "failed", output_summary: summary }),
+        evidenceDeltas: deltasFrom([gitAfter([]), cmdSnap()]),
+        history: loadCommittedHistory(store, "test-loop"),
+      }));
+      assert.equal(result.action, "continue",
+        `round ${round} is accepted after ${round - 1} unchanged rounds`);
+      assert.equal(result.evidencePosture.workspace.status, "observed");
+      assert.equal(result.evidencePosture.workspace.changedPathCount, 0);
+      store.appendEntry(committedFeedbackRound(round, {
+        loopId: "test-loop",
+        outputSummary: summary,
+        evidencePosture: fixtureEvidencePosture(round, {
+          workspace: { status: "observed", changedPathCount: 0, headMoved: false },
+        }),
+      }));
+    }
   });
 
   it("accepts a clean retry regardless of the persisted streak", () => {

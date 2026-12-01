@@ -15,6 +15,7 @@ import { join } from "node:path";
 import {
   deriveRecoveryDirective,
   findCheckpointRef,
+  recoveryBriefLines,
   validateCheckpointManifest,
 } from "../recovery.js";
 import type { CheckpointRef, MachineObservation } from "../protocol.js";
@@ -104,6 +105,20 @@ function ref(input: {
     createdAt: 0,
   };
 }
+
+describe("v4.1.4 — Recovery Brief report escaping", () => {
+  it("escapes backticks in the Agent's recovery reason so it cannot open inline code", () => {
+    const lines = recoveryBriefLines({
+      redoRound: 2,
+      reason: "rerun `npm test`\nfrom   the clean state",
+      abandonedRounds: [2],
+    });
+    const reasonLine = lines.find((line) => line.includes("Agent reason"));
+    assert.ok(reasonLine, "the reason is reported");
+    assert.ok(reasonLine.endsWith("rerun \\`npm test\\` from the clean state"),
+      `every backtick is escaped and whitespace collapsed: ${reasonLine}`);
+  });
+});
 
 describe("v3.9.7 — checkpoint selection predicates", () => {
   it("finds a held before-image and ignores an unknown id", () => {
@@ -298,7 +313,6 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
     const evaluation = (file: string) => evaluationFor({
       outcome: "failed",
       outputSummary: `worked on ${file}`,
-      files: [file],
     });
     try {
       const started = await mgr.create({
@@ -481,7 +495,6 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
     const evaluation = (file: string) => evaluationFor({
       outcome: "failed",
       outputSummary: `worked on ${file}`,
-      files: [file],
     });
     try {
       const started = await mgr.create({

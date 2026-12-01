@@ -46,6 +46,7 @@ import {
 import { derivationRounds } from "../committed-round.js";
 import { deriveRecoveryDirective } from "../recovery.js";
 import { compileLoop } from "../loop-compiler.js";
+import { loadCommittedHistory } from "../history.js";
 import { makeLoopCompileRequest } from "../protocol.js";
 import { derivePolicyMetrics } from "../policy-metrics.js";
 import { deriveRoundObservationDelta } from "../round-transaction.js";
@@ -326,18 +327,10 @@ describe("v4.0.3 — recovery digest provenance", () => {
     committedFeedbackRound(1, {
       loopId,
       outputSummary: "approach one",
-      files: ["src/a.ts"],
-      verificationFlags: [makeVerificationFlag({
-        severity: "error",
-        field: "round",
-        check: "stall",
-        detail: "flat",
-      })],
     }),
     committedFeedbackRound(2, {
       loopId,
       outputSummary: "approach two",
-      files: ["src/b.ts"],
     }),
   ], 3);
   const directive = () => deriveRecoveryDirective({
@@ -558,5 +551,46 @@ describe("v4.0.3 — a restore is not progress", () => {
     const metrics = derivePolicyMetrics(loopId, historyOf([entry]));
     assert.equal(metrics.filesChangedRounds, 0);
     assert.equal(metrics.headMoveRounds, 0);
+  });
+});
+
+describe("v4.1.4 — the state file's finding history", () => {
+  it("the retry compile lists the committed governance rejection, not a copy of the retry", async () => {
+    installFailingRequiredCommand();
+    const loopId = "finding-history";
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Finding history", loopId });
+      const rejected = await advanceWithHeld(
+        mgr, started.sessionId, "", rejectedEvaluation(), started.submissionHandle,
+      );
+      assert.equal(rejected.enforcementAction, "reject");
+      const session = mgr.get(started.sessionId)!;
+      const history = loadCommittedHistory(store, loopId);
+      const event = history.governanceEvents.find(
+        (item) => item.kind === "enforcement_rejected");
+      assert.ok(event && event.kind === "enforcement_rejected");
+      // The retry compile the session ran, rebuilt: a retry continues the
+      // invocation its held artifact started.
+      const request = buildLoopRequest(session);
+      request.invocation_start_round =
+        session.roundSnapshot!.promptArtifact!.invocationStartRound;
+      const response = compileLoop(
+        request,
+        null,
+        { operatorAcceptance: session.operatorAcceptance! },
+        history,
+      );
+      const content = String(response.state_file_content ?? "");
+      const findings = content.slice(content.indexOf("## Findings"));
+      assert.ok(findings.includes(
+        `- R1.1 rejected \`required_command_failed\`: ${event.reason}`), findings);
+      for (const id of event.findingIds) {
+        assert.ok(findings.includes(`\`${id}\``), `finding ${id} is cited`);
+      }
+    } finally {
+      mgr.close();
+    }
   });
 });

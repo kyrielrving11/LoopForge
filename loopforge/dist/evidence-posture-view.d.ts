@@ -20,6 +20,10 @@ export declare function lastObservedWorkspaceChange(rounds: ReadonlyArray<{
     round: number;
     evidencePosture?: EvidencePosture | null;
 }>): number | null;
+/** v4.1.4: the ONE rendering of the last observed workspace change. It is a
+ *  fact about the branch, not about one posture, so a section that lists
+ *  several postures prints it once. */
+export declare function formatLastWorkspaceChangeLine(round: number | null): string;
 /** Render the body lines of a Machine Evidence section. The caller owns the
  *  heading and the authority sentence. */
 export declare function formatEvidencePostureLines(posture: EvidencePosture, options?: EvidencePostureViewOptions): string[];

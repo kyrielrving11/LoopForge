@@ -19,6 +19,7 @@ import {
   NEXT_CONTEXTS,
   PROMPT_CONTEXT_MODES,
   PROMPT_CONTEXT_REASONS,
+  type MachineObservation,
 } from "../protocol.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
 import {
@@ -148,8 +149,9 @@ const TOOL_BASE_SCHEMAS = [
               criterion: {
                 type: "string" as const,
                 description:
-                  "One of the success criteria (normalized-exact match); its " +
-                  "bound command results become machine facts for that criterion.",
+                  "One of the success criteria (normalized-exact match). The " +
+                  "binding is rendered beside it as verify_with metadata; it " +
+                  "never labels the criterion.",
               },
               verifyWith: {
                 type: "array" as const,
@@ -360,10 +362,11 @@ const TOOL_BASE_SCHEMAS = [
       "round identity, the current held submissionHandle when one exists, " +
       "the latest committed receipt and policy metrics. It never returns " +
       "the held prompt; a paused or stalled session must resume before " +
-      "submitting. view=loop: committed round counts, evidence-status " +
+      "submitting. view=loop: committed round counts, workspace-observation " +
       "distribution and policy metrics. view=all: " +
-      "summary of every persisted loop. view=audit: end-of-loop verification " +
-      "audit. view=explain: per-round \"why\" view over committed facts.",
+      "summary of every persisted loop. view=audit: end-of-loop record " +
+      "integrity audit with the observed facts listed. view=explain: " +
+      "per-round \"why\" view over committed facts.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -433,8 +436,9 @@ const TOOL_BASE_SCHEMAS = [
       "a process restart). Returns the last 10 committed rounds by default; " +
       "pass start/end for an explicit window (at most 50 rounds). Each round " +
       "carries its context boundary, the committed next_context decision, " +
-      "committed report, retracted constraints, blocker, memory effect and " +
-      "acceptance facts. Read-only projection.",
+      "committed report, retracted constraints, blocker, memory operations " +
+      "(including the round's dreams) and machine observations. Read-only " +
+      "projection.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -691,7 +695,7 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
         "fields not simply saved (dropped, truncated, normalized, saved without " +
         "effect), and effects for derived state it changed (constraints, Loop " +
         "Memory, rollback). Keys appear only when they carry something; a saved " +
-        "report is never a verified fact. Machine evidence is in the prompt; " +
+        "report stays your claim. Machine evidence is in the prompt; " +
         "loopforge_status returns the full receipt as last_submission.",
     },
     warnings: { type: "array", items: { type: "string" } },
@@ -1100,13 +1104,18 @@ export function validateToolOutput(
 export type ToolHandler = (mgr: SessionManager, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 /** v3.8: capability warnings for the current policy, merged with the compile's
- *  own warnings. Derived through the SAME function `RoundDriver.prepare()`
- *  uses, so the start/resume banner and the prepared round cannot tell two
- *  different stories about what the runtime can observe. Never persisted. */
-function capabilityWarningList(existing?: string[]): string[] {
+ *  own warnings, through the ONE capability derivation status also reads.
+ *  v4.1.4: the live half comes from the observations the held round actually
+ *  captured (its before-evidence): a provider is reported unavailable only
+ *  when its capture said so, never because nothing was passed in. Never
+ *  persisted. */
+function capabilityWarningList(
+  existing: string[] | undefined,
+  observations: ReadonlyArray<MachineObservation>,
+): string[] {
   return [...new Set([
     ...(existing ?? []),
-    ...deriveEvidenceCapability(getPolicy()).warnings,
+    ...deriveEvidenceCapability(getPolicy(), observations).warnings,
   ])];
 }
 
@@ -1308,7 +1317,10 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     // insufficient instead of verified, and the agent is told so up front.
     return advanceOutput({
       ...result,
-      warnings: capabilityWarningList(result.warnings),
+      warnings: capabilityWarningList(
+        result.warnings,
+        mgr.get(result.sessionId)?.roundSnapshot?.beforeEvidence ?? [],
+      ),
     });
   },
 

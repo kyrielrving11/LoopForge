@@ -69,9 +69,9 @@ function commandEntries(observations, deltas, drifted, baselineAvailable) {
     for (const observation of observations) {
         if (observation.kind !== "command")
             continue;
-        // A collector-synthesized failure observation (unavailable/timeout/error)
-        // may carry no per-command data. It is still a provider-level fact, but it
-        // cannot be attributed to a command id, so it does not invent one.
+        // Every command observation names its command, including a failure the
+        // collector recorded (v4.1.4). One without an id is malformed; the
+        // posture never invents one.
         const commandId = observation.data.commandId;
         if (typeof commandId !== "string" || commandId.length === 0)
             continue;

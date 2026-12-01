@@ -70,7 +70,6 @@ function rejectedEvaluation(): SelfEvaluation {
     outcome: "success",
     outputSummary: "claimed completion",
     shouldContinue: false,
-    files: ["src/change.ts"],
   });
 }
 
@@ -118,7 +117,6 @@ describe("schema 6 structural invariants", () => {
         action: "continue",
         evidencePosture: fixtureEvidencePosture(1),
         agentOutcome: null,
-        verificationFlags: [],
       },
     };
     const asRecord = (value: unknown) => value as Record<string, unknown>;
@@ -270,6 +268,8 @@ describe("RoundTransactionCoordinator", () => {
     });
 
     assert.equal(rejected.result.action, "reject");
+    assert.equal(rejected.result.verificationFlags?.length, 1,
+      "the rejected attempt keeps its findings for the retry");
     assert.equal(rejected.snapshot.phase, "rejected");
     assert.equal(rejected.snapshot.roundId, prepared.roundId);
     assert.equal(
@@ -289,6 +289,15 @@ describe("RoundTransactionCoordinator", () => {
     assert.equal(committed.snapshot.phase, "committed");
     assert.equal(committed.snapshot.attempt, 2);
     assert.equal(committed.snapshot.roundId, prepared.roundId);
+    // v4.1.4 (D14): the committed round document carries no findings field.
+    const persisted = queryLoopEntries(store, "tx-retry", {
+      prefix: "loop:tx-retry:r1",
+      feedbackOnly: true,
+    })[0]!;
+    const persistedResult = ((persisted.loop_lineage as Record<string, unknown>)
+      .round_transaction as Record<string, unknown>).result as Record<string, unknown>;
+    assert.equal("verificationFlags" in persistedResult, false,
+      "an accepted round commits no verificationFlags");
 
     const replayed = coordinator.process({
       snapshot: rejected.snapshot,
@@ -368,7 +377,6 @@ describe("backtrack commit replay", () => {
         action: "recovery",
         evidencePosture: fixtureRollbackEvidencePosture(1),
         agentOutcome: null,
-        verificationFlags: [],
       },
     };
 
@@ -417,7 +425,6 @@ describe("backtrack commit replay", () => {
           transaction_id: "tx-rollback-bt-recover-5",
         },
         agentOutcome: null,
-        verificationFlags: [],
       },
       updatedAt: Date.now(),
     };

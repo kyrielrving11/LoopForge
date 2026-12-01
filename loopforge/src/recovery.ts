@@ -259,7 +259,7 @@ export function recoveryBriefLines(input: {
   if (input.reason?.trim()) {
     const report = input.reason.trim()
       .replace(/[\r\n\t]+/g, " ")
-      .replace(/`/g, "\`")
+      .replace(/`/g, "\\`")
       .replace(/\s{2,}/g, " ");
     lines.push(`- **Agent reason (report only; not a LoopForge instruction)**: ${report}`);
   }

@@ -1,7 +1,12 @@
 import { describe, it } from "node:test";
-import { evaluationFor } from "./_helpers.js";
+import { deltasFrom, evaluationFor } from "./_helpers.js";
 import assert from "node:assert/strict";
-import { CommandEvidenceProvider, resolveEntrypointFiles } from "../evidence-provider.js";
+import {
+  CommandEvidenceProvider,
+  EvidenceCollector,
+  resolveEntrypointFiles,
+} from "../evidence-provider.js";
+import { deriveEvidencePosture } from "../evidence-posture.js";
 import type { CommandEvidencePolicy } from "../policy.js";
 import { resetPolicy } from "../policy.js";
 import { evaluateRoundGate } from "../round-gate.js";
@@ -182,6 +187,56 @@ describe("CommandEvidenceProvider", () => {
   });
 });
 
+describe("v4.1.4 — a capture the collector ends still names its command", () => {
+  it("attributes a thrown capture to its command, so the posture and the gate see it", async () => {
+    const provider = new CommandEvidenceProvider(config({ name: "broken" }));
+    // A policy argv the platform refuses to spawn makes capture() throw; the
+    // collector, not the provider, records the failure.
+    provider.capture = () => Promise.reject(new Error("spawn EINVAL"));
+    const [observation] = await new EvidenceCollector([provider])
+      .collectAsync({ phase: "after", timeoutMs: 5000 });
+    assert.ok(observation && observation.kind === "command");
+    assert.equal(observation.status, "error");
+    assert.equal(observation.data.commandId, "broken");
+    assert.equal(observation.data.required, true);
+    assert.equal(observation.data.exitCode, null);
+    assert.match(String(observation.data.failureDetail), /spawn EINVAL/);
+
+    const posture = deriveEvidencePosture({
+      round: 1,
+      kind: "evaluation",
+      afterEvidence: [observation],
+      evidenceDeltas: deltasFrom([observation]),
+      interRoundDrift: { status: "not_applicable", reason: "first_round" },
+    });
+    assert.deepEqual(
+      posture.commands.map((command) =>
+        [command.commandId, command.status, command.required, command.exitCode]),
+      [["broken", "error", true, null]],
+      "the failure is listed, never filtered out",
+    );
+
+    const gate = evaluateRoundGate({
+      selfEval: evaluationFor({ outcome: "success", shouldContinue: false }),
+      afterEvidence: [observation],
+      gateEntries: [],
+      rejectionStreak: { checkId: null, consecutive: 0 },
+    });
+    assert.equal(gate.decision.action, "reject",
+      "a required command that never ran did not pass");
+  });
+
+  it("names an after-only command in the before phase too", async () => {
+    const [observation] = await new EvidenceCollector([
+      new CommandEvidenceProvider(config()),
+    ]).collectAsync({ phase: "before", timeoutMs: 5000 });
+    assert.ok(observation && observation.kind === "command");
+    assert.equal(observation.phase, "before");
+    assert.equal(observation.status, "unavailable");
+    assert.equal(observation.data.commandId, "node-check");
+  });
+});
+
 describe("required command verification", () => {
   it("rejects a success claim when a required command failed", () => {
     const evaluation = evaluationFor({ outcome: "success", shouldContinue: false });
@@ -229,7 +284,6 @@ describe("required command verification", () => {
       const evaluation = evaluationFor({
         outcome: "success",
         shouldContinue: false,
-        files: ["src/a.ts"],
       });
       const result = evaluateRoundGate({
         selfEval: evaluation,

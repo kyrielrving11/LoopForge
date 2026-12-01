@@ -268,17 +268,6 @@ describe("createCanonicalLoopState", () => {
     assert.ok(!md.includes("### Discoveries"));
   });
 
-  it("renders verification flags under Findings", () => {
-    const state = createCanonicalLoopState(request({
-      verification_flags: [
-        { severity: "warn", field: "x", check: "test", detail: "detail text" },
-      ],
-    }), response(), "test.md");
-    const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("## Findings"));
-    assert.ok(md.includes("detail text"));
-  });
-
 
   it("always ends with a newline", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md");
@@ -312,7 +301,80 @@ describe("state-file tiering (v3.7.1)", () => {
     const evidence = md.slice(md.indexOf("## Evidence"), md.indexOf("## Recovery"));
     assert.ok(evidence.includes("- commands: none"),
       "the evidence row states its observations");
+    assert.ok(evidence.includes("- R2\n"), "the row is labeled with its round");
     assert.ok(!evidence.includes("R2: R2:"), "the round prefix is not duplicated");
+  });
+
+  it("lists committed governance rejections as the finding history, never the in-flight retry", () => {
+    const state = createCanonicalLoopState(request({
+      verification_flags: [{
+        severity: "error",
+        field: "outcome",
+        check: "required_command_failed",
+        detail: "IN_FLIGHT_DETAIL",
+      }],
+    }), response(), "test.md", {
+      rejectionHistory: [{
+        round: 2,
+        attempt: 1,
+        checkId: "required_command_failed",
+        reason: "Agent claims success but required command \"unit\" failed (exit 1)",
+        findingIds: ["f-1234abcd"],
+      }],
+    });
+    const md = renderCanonicalStateMarkdown(state);
+    const findings = md.slice(md.indexOf("## Findings"));
+    assert.ok(findings.includes(
+      "- R2.1 rejected `required_command_failed`: Agent claims success but " +
+      "required command \"unit\" failed (exit 1) [`f-1234abcd`]"),
+    findings);
+    assert.ok(!findings.includes("IN_FLIGHT_DETAIL"),
+      "the held retry's findings live in the retry prompt only");
+  });
+
+  it("states no findings without a committed rejection and caps a long history", () => {
+    const none = renderCanonicalStateMarkdown(createCanonicalLoopState(request({
+      verification_flags: [{
+        severity: "error", field: "outcome", check: "required_command_failed",
+        detail: "IN_FLIGHT_DETAIL",
+      }],
+    }), response(), "test.md"));
+    assert.ok(none.slice(none.indexOf("## Findings")).startsWith("## Findings\n\n- none"));
+
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      round: index + 1,
+      attempt: 1,
+      checkId: "required_command_failed",
+      reason: `reason <${index + 1}>`,
+      findingIds: [],
+    }));
+    const md = renderCanonicalStateMarkdown(createCanonicalLoopState(
+      request(), response(), "test.md", { rejectionHistory: many }));
+    const findings = md.slice(md.indexOf("## Findings"));
+    assert.ok(findings.includes("(+2 earlier rejection(s);"));
+    assert.ok(!findings.includes("reason <1>") && !findings.includes("reason <2>"));
+    assert.ok(findings.includes("reason <3>") && findings.includes("reason <12>"));
+  });
+
+  it("labels every listed posture by round and states the last workspace change once", () => {
+    const changed = { status: "observed" as const, changedPathCount: 1, headMoved: false };
+    const state = createCanonicalLoopState(request(), response(), "test.md", {
+      evidenceHistory: [
+        fixtureEvidencePosture(1, { workspace: changed }),
+        fixtureEvidencePosture(2, { workspace: changed }),
+        fixtureEvidencePosture(3),
+      ],
+      lastWorkspaceChangeRound: 2,
+    });
+    const md = renderCanonicalStateMarkdown(state);
+    const evidence = md.slice(md.indexOf("## Evidence"), md.indexOf("## Recovery"));
+    for (const round of [1, 2, 3]) {
+      assert.ok(evidence.includes(`- R${round}\n`), `R${round} is labeled`);
+    }
+    assert.equal(
+      evidence.split("last observed workspace change").length - 1, 1,
+      "the branch-level fact renders exactly once");
+    assert.ok(evidence.includes("- last observed workspace change: R2"));
   });
 
   it("renders the fixed reference sections in order", () => {

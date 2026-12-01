@@ -6,42 +6,94 @@
 
 This is a **breaking schema release with no migration**: round transaction
 schema 14, canonical state 12, policy `"13"`. 4.1.3 and earlier rounds are
-reported as legacy; a 4.1.3 held snapshot fails closed on resume.
+reported as legacy; a 4.1.3 held snapshot fails closed on resume. The policy
+keys `engine.stall_lookback_rounds` and `engine.enforcement_escalation_enabled`
+are removed; a policy that still sets them is rejected as unknown keys.
 
 ### Machine evidence is observation, not a verdict
 
 - `EvidencePosture` is now a pure observation projection: command status, exit
   code, the `required` flag, the three-state `entrypointChanged` fact, the Git
   workspace delta and inter-round drift. Status, `machineBackedSuccess`,
-  acceptance labels, findings and file lists are removed.
+  acceptance labels, findings and file lists are removed. An entrypoint deleted
+  during the round counts as changed. A command capture the collector had to
+  end (it threw, returned nothing, hit the collector's deadline or was
+  cancelled) still names its command, so the posture lists it and a required
+  command that did not pass still contradicts a success claim; it used to be
+  dropped from both.
 - The only machine vetoes are the round gate's two rules: a success claim
   contradicted by a failed required after-phase command, and an opt-in cited
-  user gate with no approval. The stall rule, entrypoint/test-file rules, the
-  per-round rejection counter, `max_rejections` and the extra gate modules are
-  deleted.
+  user gate with no approval. One ladder counts each check's own consecutive
+  rejections: reject, reject with escalation (fresh invocation), terminate. The
+  stall rule, entrypoint/test-file rules, the catch-all rejection counter
+  (`max_rejections`) and the extra gate modules are deleted.
+- A `success` evaluation that also claims a criterion `remaining` is now an
+  `evaluation_invalid` payload (`success_with_remaining_claim`): zero side
+  effects, and the same handle may retry. It no longer reaches the gate.
+- Accepted rounds commit no findings: `verificationFlags` exists only on a
+  rejected or terminated attempt (its retry context and governance event). The
+  retry prompt states the findings as facts, with no verdict line.
 - `completed` means the Agent's success stop passed the round gate;
   `incomplete` means a `partial` stop. Success trajectories, recurring flags,
   `MachineStatus`, `execution_report`, `files_changed`, `no_change_reason` and
   file reconciliation are deleted. Claims live in the top-level `claims`
   channel; Operator criterion bindings are declaration metadata rendered as
   `verify_with`.
+- Read surfaces state facts only. Audit reports record `integrity`
+  (`intact` / `broken`) instead of a `verdict`. Metrics drop
+  `machineBackedSuccessRounds`, `gateContradictedRounds`,
+  `evidenceStatusCounts`, `filesReconciliation`, `verificationFlags` and
+  `agentClaimedSuccessRounds`. `loopforge_status`, `loopforge_stop` and the
+  terminal event drop `machineBackedSuccess*` and the `completed` boolean. The
+  prompt and the state file name the last round that observed a workspace
+  change; the state file's Findings list the committed governance rejections.
+- Capability reports only what was observed. A configured provider or command
+  without an observation has `status: null` (unknown), never `unavailable`;
+  the start banner reads the observations round 1 actually captured, so it no
+  longer warns "Evidence provider(s) unavailable: git." on every start and
+  names a provider only when its capture really was unavailable.
 
 ### Dreaming
 
 - New `loopforge_dream` tool: rewrite Loop Memory inside the held round against
   the committed record without ending the round. Up to 64 operations per dream
-  and four dreams per round; `{}` or a same-text upsert returns
-  `applied: false / no_effect`; the held prompt is recompiled and a new handle
-  returned.
+  and four dreams per round. A dream that changes memory recompiles the held
+  prompt and returns a new handle; `{}` or a same-text upsert returns
+  `applied: false / no_effect` with the same handle. A refused or no-effect
+  dream writes nothing, not even a lease renewal.
 - Dreams are stored in the held transaction snapshot and commit atomically with
   the round. Fold order is rollback directive → dreams → evaluation; every
   place that measures an evaluation patch uses the dream-aware baseline. A
   recovery discards the held round's dreams and reports `discardedDreams`.
 - Memory view entries carry their source round `(rN)`, included in the hash.
   Replay, explain, audit, metrics and receipts expose committed dreams.
-- Held-prompt recompiles refuse a round that already committed
-  (`round_already_committed`) and re-sync the rejection cache from committed
-  governance events after a restart.
+- Held-prompt recompiles (`loopforge_dream`, an instruction-only
+  `loopforge_next`) and recovery directives refuse a held round that already
+  committed with the non-retryable `round_already_committed` error;
+  `loopforge_resume` reconciles that round instead. Recompiles also refuse an
+  attempt whose rejection is already committed
+  (`governance_attempt_already_decided`) and re-sync the rejection cache from
+  committed governance events after a restart. A state error during a dream's
+  compile, such as `legacy_history`, is returned as itself rather than as a
+  retryable `dream_invalid`.
+- A rejection committed without its retry snapshot still stops
+  `loopforge_resume` with `governance_recovery_incomplete`. That result and the
+  `governance_attempt_already_decided` refusal now carry the held handle and
+  name the two exits, and both work from the stalled state: a stalled save now
+  drops the in-memory lease token with the store lease, so `loopforge_stop`
+  re-claims the lease instead of failing its fenced write, and a recovery
+  directive re-claims it and runs as `running`, as resume does. A resubmission
+  or instruction recompile of the decided attempt is refused before the lease
+  heartbeat, so it gets this refusal instead of a `lease_conflict`.
+- Any other stalled session points back to `loopforge_resume`: a submission, an
+  instruction recompile or a dream on it answers `sessionStatus: stalled`
+  instead of a `lease_conflict` naming no owner, and a lease conflict on a
+  released lease says so. `loopforge_resume` now persists a stalled session's
+  return to `running` at once; when it only re-delivered the held prompt, the
+  next submission used to be refused as a lease conflict.
+- Memory guidance states what Loop Memory is for — what later rounds cannot
+  re-read from the workspace, committed facts or tool results — and no longer
+  lists categories to save.
 
 ### Cleanup
 
@@ -50,7 +102,8 @@ reported as legacy; a 4.1.3 held snapshot fails closed on resume.
   `ReplayBackend.timeline`, `isConfiguredCommand`, `claimedMetCriteria` and
   `isPassedAfterObservation`.
 - `ToolErrorCode` adds `dream_invalid`, `governance_write_failed`,
-  `governance_attempt_already_decided` and `loop_already_terminal`.
+  `governance_attempt_already_decided`, `loop_already_terminal` and
+  `round_already_committed`.
 
 ## 4.1.3 (unreleased)
 

@@ -223,7 +223,6 @@ describe("Long-Horizon Verification", () => {
         { id: "plan", text: "1) core functions 2) tests 3) truncate + toCamelCase 4) pipeline" },
         { id: "decision-esm", text: "Declare type:module instead of renaming files to .mjs." },
       ] },
-      files: ["src/strkit.ts"],
     }));
     assert.equal(r.round, 2);
     assert.equal(r.level, "l1");
@@ -250,7 +249,6 @@ describe("Long-Horizon Verification", () => {
       memoryPatch: { upsert: [
         { id: "plan", text: "1) DONE core 2) fix capitalize empty input 3) truncate + toCamelCase 4) pipeline" },
       ] },
-      files: ["src/strkit.test.ts"],
     }));
     assert.equal(r.round, 3);
     assert.equal(r.level, "l2");
@@ -270,7 +268,6 @@ describe("Long-Horizon Verification", () => {
     const r = await next(evaluationFor({
       outcome: "partial",
       outputSummary: "Fixed capitalize empty input. All tests pass.",
-      files: ["src/strkit.ts", "src/strkit.test.ts"],
     }));
     assert.equal(r.round, 4);
     assert.equal(r.level, "l1");
@@ -288,7 +285,6 @@ describe("Long-Horizon Verification", () => {
       outcome: "partial",
       outputSummary: "Implemented truncate. The empty-string rule was wrong: each function handles edges naturally.",
       retractedConstraints: [EMPTY_STRING_DISCOVERY],
-      files: ["src/strkit.ts", "src/strkit.test.ts"],
     }));
     assert.equal(r.round, 5);
     assert.equal(r.level, "l1");
@@ -300,7 +296,6 @@ describe("Long-Horizon Verification", () => {
       outcome: "partial",
       outputSummary: "Implemented toCamelCase; the overall objective now includes a pipeline.",
       objectiveRefinement: REFINED_OBJECTIVE,
-      files: ["src/strkit.ts"],
     }));
     assert.equal(r.round, 6);
     assert.equal(r.level, "l1");
@@ -317,7 +312,6 @@ describe("Long-Horizon Verification", () => {
         outputSummary: "Implemented validateAndTransform. Everything works!",
         shouldContinue: false,
         memoryPatch: { upsert: [{ id: "note-rejected", text: "this patch must not apply" }] },
-        files: ["src/pipeline.ts"],
       }));
     } finally {
       rmSync(join(storeDir, ".fail-verify"), { force: true });
@@ -340,7 +334,6 @@ describe("Long-Horizon Verification", () => {
       outcome: "partial",
       outputSummary: "Withdrew the false claim. Implemented the pipeline with tests.",
       memoryPatch: { remove: ["decision-esm"] },
-      files: ["src/pipeline.ts", "src/pipeline.test.ts"],
     }));
     assert.equal(r.round, 7);
     assert.equal(r.level, "l1");
@@ -358,7 +351,6 @@ describe("Long-Horizon Verification", () => {
     const r = await next(evaluationFor({
       outcome: "partial",
       outputSummary: "Added JSDoc and a README. All tests pass.",
-      files: ["src/strkit.ts", "src/pipeline.ts", "README.md"],
     }));
     assert.equal(r.round, 8);
     assert.equal(r.level, "l1");

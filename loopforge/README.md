@@ -50,8 +50,8 @@ the package-owned skill tree (including its `references/` files).
 The core loop is `loopforge_start` followed by `loopforge_next` for each held
 round. Every response that holds a round returns a `submissionHandle` and the
 durable `loopId`; keep both. Pass the handle unchanged to `loopforge_next`,
-`loopforge_checkpoint`, and `loopforge_gate_check`. Never edit or reconstruct
-it. A rejection keeps the logical round but returns a new handle; an invalid
+`loopforge_dream`, `loopforge_checkpoint`, and `loopforge_gate_check`. Never
+edit or reconstruct it. A rejection keeps the logical round but returns a new handle; an invalid
 evaluation keeps the same handle. A stale handle never submits work: if only the
 handle was lost while the current prompt is still in context, re-anchor it with
 `loopforge_status` using the live `sessionId` or durable `loopId`; if the prompt
@@ -118,7 +118,7 @@ rewrites the loop task, objective, criteria, constraints or goal identity;
 omitting it makes the prompt state that none was provided.
 
 Round results keep three kinds of facts separate: the **Agent report**
-(`success_claim`, `outcome`, `blocker`), the **LoopForge decision** (`action`,
+(`outcome`, `should_continue`, `blocker`), the **LoopForge decision** (`action`,
 `loop_stop_reason`, `enforcement_reason`), and the persisted **Machine
 evidence** (the round's `evidencePosture`). Explain, a terminal `stopDetail` and
 `resume` of a stopped loop render the same blocks. `completed` means the Agent's
@@ -135,7 +135,8 @@ a Loop Memory summary line. Each Loop Memory entry names the round that last
 changed it (`(rN)`). Between evaluations, `loopforge_dream` rewrites Loop
 Memory inside the held round against the committed record (up to 64 operations
 per dream, four dreams per round); it adds no round, runs no command and changes
-no workspace, and the held prompt is recompiled with a new handle. A
+no workspace. A dream that changes memory recompiles the held prompt with a new
+handle; `{}` or a same-text upsert is `no_effect` and keeps the handle. A
 continuing invocation renders active governance as a complete id list plus a
 pointer into the state file, while hard constraints stay inline; L2 inlines the
 governance body once. With the state file disabled, the prompt falls back to

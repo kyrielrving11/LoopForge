@@ -66,7 +66,7 @@ loop 启动时可以把成功标准绑定到已配置的 after 阶段命令 id�
 
 Loop Memory 是 Agent 属于单个 loop 当前分支的认知。每个评估都必须提交 `memory_patch`（`{}` 是合法 no-op：已检查且没有需要持久化的变化），每个 prompt 都完整重现，并像分支上的其他事实一样受提交与回滚围栏约束。每条记忆显示最后改动它的轮次 `(rN)`。它是声明，不是指令或机器证据。
 
-在两次评估之间，Agent 可以带当前 `submissionHandle` 调用 `loopforge_dream`，对照已提交记录（`loopforge_replay` / `loopforge_status view=explain`）重写 Loop Memory，而不结束当前轮。dream 不新增轮次、不运行命令、不改变工作区：每次最多 64 个操作、每轮最多 4 次，重新编译当前持有的 prompt 并返回新 handle。已提交的 dream 随 round 一起提交，在被拒重试与重启后保留；recovery 放弃该轮时一并丢弃。LoopForge 从不读取、导入、导出或写入宿主原生记忆（`CLAUDE.md`、`AGENTS.md` 或 provider 记忆），loop 连续性也从不依赖它。
+在两次评估之间，Agent 可以带当前 `submissionHandle` 调用 `loopforge_dream`，对照已提交记录（`loopforge_replay` / `loopforge_status view=explain`）重写 Loop Memory，而不结束当前轮。dream 不新增轮次、不运行命令、不改变工作区：每次最多 64 个操作、每轮最多 4 次。改变了记忆的 dream 会重新编译当前持有的 prompt 并返回新 handle；`{}` 或同文 upsert 是 `no_effect`，handle 不变。持有中的 dream 在被拒重试与重启后保留，随 round 一起提交；recovery 放弃该轮时一并丢弃。已提交记录是 ground truth：机器观测是事实，之前的报告是声明。LoopForge 从不读取、导入、导出或写入宿主原生记忆（`CLAUDE.md`、`AGENTS.md` 或 provider 记忆），loop 连续性也从不依赖它。
 
 ## 职责边界
 

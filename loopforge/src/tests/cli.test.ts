@@ -158,7 +158,6 @@ describe("loopforge CLI", () => {
             },
             result: {
               action: "continue",
-              verificationFlags: [],
               evidencePosture: fixtureEvidencePosture(1),
             },
           },
@@ -232,8 +231,6 @@ describe("loopforge CLI", () => {
             },
             result: {
               action: "continue",
-              verificationFlags: [],
-              agentSuccessClaim: false,
               agentOutcome: "failed",
               evidencePosture: fixtureEvidencePosture(1),
             },

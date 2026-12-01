@@ -18,9 +18,11 @@ import {
 } from "../protocol.js";
 import type {
   CheckpointRef,
+  EnforcementRejectedEvent,
   EvidencePosture,
   LoopCompileRequest,
   LoopCompileResponse,
+  LoopMemoryPatch,
   OperatorAcceptance,
   PromptArtifact,
   PromptContextMode,
@@ -96,6 +98,7 @@ import {
   evaluationMemoryBase,
   LOOP_MEMORY_LIMITS,
   loopMemoryEffect,
+  loopMemoryStructureIssues,
   recoveryMemoryEffect,
   validateLoopMemoryPatch,
   type LoopMemoryEffect,
@@ -154,24 +157,37 @@ export function parseOperatorAcceptance(value: unknown): OperatorAcceptance | un
       !value.hard_constraints.every((item) => typeof item === "string")) {
     return undefined;
   }
-  // v4.1.1: the Operator bindings and frozen hashes travel with the immutable
-  // acceptance; a malformed shape is not decoded into a partial acceptance.
-  if (value.criterion_bindings !== undefined &&
-      (!Array.isArray(value.criterion_bindings) ||
-        !value.criterion_bindings.every((binding) =>
+  // v4.1.1: the Operator bindings travel with the immutable acceptance (as
+  // declaration metadata); a malformed shape is not decoded into a partial
+  // acceptance.
+  const bindings = value.criterion_bindings;
+  if (bindings !== undefined &&
+      (!Array.isArray(bindings) ||
+        !bindings.every((binding) =>
           isRecord(binding) &&
           typeof binding.criterion === "string" &&
           Array.isArray(binding.verify_with) &&
           binding.verify_with.every((item) => typeof item === "string")))) {
     return undefined;
   }
-  if (value.bound_command_hashes !== undefined &&
-      (!isRecord(value.bound_command_hashes) ||
-        !Object.values(value.bound_command_hashes)
-          .every((entry) => typeof entry === "string"))) {
-    return undefined;
-  }
-  return value as unknown as OperatorAcceptance;
+  // Built from the known fields only: a key this version does not define
+  // never rides the cursor into a later compile or save.
+  return {
+    task: value.task,
+    success_criteria: [...value.success_criteria as string[]],
+    hard_constraints: [...value.hard_constraints as string[]],
+    ...(bindings !== undefined
+      ? {
+          criterion_bindings: (bindings as Array<{
+            criterion: string;
+            verify_with: string[];
+          }>).map((binding) => ({
+            criterion: binding.criterion,
+            verify_with: [...binding.verify_with],
+          })),
+        }
+      : {}),
+  };
 }
 
 export interface McpSession {
@@ -403,6 +419,33 @@ export interface DreamOutcome {
   dreams_this_round: number;
 }
 
+/** v4.1.4: a dream that passed every read-only check and will change Loop
+ *  Memory: the normalized patch and its effect on the held round's baseline. */
+export interface DreamPlan {
+  kind: "apply";
+  patch: LoopMemoryPatch;
+  effect: LoopMemoryEffect;
+}
+
+/** The ONE retry sentence for a malformed or over-limit dream patch. */
+const DREAM_INVALID_PATCH_DETAIL =
+  "The dream's memory_patch is malformed or over its limits. Fix the " +
+  "entries and retry the same submissionHandle.";
+
+/** v4.1.4: the ONE statement of the exits from an attempt whose rejection is
+ *  committed but whose retry state was never saved. Both exits are real
+ *  paths: a recovery directive is not refused for a decided attempt, and
+ *  `loopforge_stop` ends the loop. */
+function governanceRecoveryExits(hasHandle: boolean): string {
+  return "Its retry state was not saved before the process stopped, so the " +
+    "attempt cannot be resubmitted. To continue, " +
+    (hasHandle
+      ? "submit a recovery directive with this submissionHandle " +
+        "(loopforge_next with recovery), or "
+      : "") +
+    "end the loop with loopforge_stop.";
+}
+
 export interface AdvanceResult {
   sessionId: string;
   /** Durable loop identity, returned with the held prompt so a restarted
@@ -513,7 +556,9 @@ export interface AdvanceResult {
       | "governance_attempt_already_decided"
       | "loop_already_terminal"
       /** v4.1.4: a dream's patch, cap, compile or save refused it. */
-      | "dream_invalid";
+      | "dream_invalid"
+      /** v4.1.4 (D22): the held round already committed; resume reconciles. */
+      | "round_already_committed";
     details: Record<string, unknown>;
   };
   /** v3.9.4: a prompt-projection code defect. This is NOT a submission
@@ -896,6 +941,10 @@ export class RoundLifecycle {
     // released on close, stop or expiry.
     if (session.status === "stopped" || session.status === "stalled") {
       this.sessionStore.releaseLease?.(session.loopId, token);
+      // v4.1.4: the in-memory token goes with the store lease. A later stop
+      // or recovery re-claims the lease instead of writing with a released
+      // token (which the fence rejects).
+      session.leaseToken = undefined;
     }
   }
 
@@ -1433,7 +1482,6 @@ export class RoundLifecycle {
       action: "recovery",
       reason: directive.reason,
       recovery: directive,
-      verificationFlags: [],
       agentOutcome: null,
       evidencePosture: rollbackEvidencePosture(directive.target.redo_round),
     };
@@ -1589,12 +1637,35 @@ export class RoundLifecycle {
     }, operation, context);
   }
 
-  /** v4.1.4 (D22): a held prompt must never be re-keyed when its round is
-   *  already committed. That window exists after a crash between the Vault
-   *  commit and the session save: `autoResumeAll` restores the OLD held
-   *  snapshot, and re-keying it would bypass the transactionId replay check,
-   *  so the next submission would overwrite the committed evaluation. Resume
-   *  reconciles the commit instead. */
+  /** v4.1.4 (D22): the committed view of a held round on its own branch. A
+   *  held prompt whose round already committed is a STALE view: a crash
+   *  landed between the Vault commit and the session save, and
+   *  `autoResumeAll` restored the OLD held snapshot. */
+  private committedHeldView(
+    held: RoundTransactionSnapshot,
+    history: CommittedHistory,
+  ): CommittedRoundView | undefined {
+    return history.rounds.find((view) =>
+      view.round === held.round &&
+      (view.branchId ?? rootBranchId(held.loopId)) === held.branchId);
+  }
+
+  /** v4.1.4 (D22): refuse to act on a stale held prompt. Re-keying it (dream,
+   *  instruction recompile) would bypass the transactionId replay check, so
+   *  the next submission would overwrite the committed evaluation; a recovery
+   *  from it would abandon a committed round the Agent has not seen. Resume
+   *  reconciles the commit instead. SessionManager runs it for a recovery
+   *  BEFORE the target lookup, so a stale view never reaches target checks,
+   *  a lease renewal or a directive. */
+  committedHeldGuard(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    history: CommittedHistory,
+  ): AdvanceResult | null {
+    const committed = this.committedHeldView(held, history);
+    return committed ? this.committedHeldResult(session, held, committed) : null;
+  }
+
   private committedHeldResult(
     session: McpSession,
     held: RoundTransactionSnapshot,
@@ -1602,14 +1673,16 @@ export class RoundLifecycle {
   ): AdvanceResult {
     const detail =
       `Round ${held.round} is already committed on this branch; the held ` +
-      "prompt cannot be re-keyed. Call loopforge_resume to reconcile the " +
-      "committed round before continuing.";
+      "prompt is stale. Call loopforge_resume to reconcile the committed " +
+      "round before continuing.";
     return {
       sessionId: session.sessionId,
       round: session.currentRound,
       prompt: null,
       submissionError: {
-        code: "invalid_argument",
+        // Its own code: the fix is loopforge_resume, never a resubmission, so
+        // it must not ride a retryable payload code (invalid_argument).
+        code: "round_already_committed",
         details: {
           reason_code: "round_already_committed",
           round: held.round,
@@ -1630,20 +1703,12 @@ export class RoundLifecycle {
     operation?: OperationContext,
     context?: HistoryContext,
   ): Promise<AdvanceResult> {
-    // v4.1.4 (D22): ONE history read before the compile. The rejection
-    // counter/check are a CACHE derived from committed governance events and
-    // are not persisted; after a restart they are 0, which would compile an
-    // escalated retry as `same_round_retry` and make `rebindHeldPrompt`
-    // throw an unmapped error. Re-sync first, then refuse a committed round.
+    // v4.1.4 (D22): ONE history read before the compile, and the SAME guards
+    // the dream path runs (cache re-sync, committed round, decided attempt).
     const history = context?.history ??
       loadCommittedHistory(this.store, session.loopId);
-    this.syncGovernanceCache(session, history);
-    const committedHeld = history.rounds.find((view) =>
-      view.round === held.round &&
-      (view.branchId ?? rootBranchId(held.loopId)) === held.branchId);
-    if (committedHeld) {
-      return this.committedHeldResult(session, held, committedHeld);
-    }
+    const guard = this.heldRecompileGuard(session, held, history);
+    if (guard) return guard;
     const request = buildLoopRequest(session, inputs);
     if (inputs.invocationRecovery) request.invocation_recovery = true;
     let prepared: PreparedRound;
@@ -1674,103 +1739,215 @@ export class RoundLifecycle {
     );
   }
 
-  /** v4.1.4 (D22): the guards every REPLACE path for a held prompt shares —
-   *  the dream path and the instruction recompile. Sync the rejection cache
-   *  from committed governance events, refuse a held round that already
+  /** v4.1.4 (D22): the guards every path that REPLACES a held prompt shares —
+   *  `loopforge_dream` and every held recompile (instruction-only next, a new
+   *  resume/unpause instruction, a lost invocation). The rejection counter is
+   *  a cache derived from committed governance events and is not persisted:
+   *  after a restart it is 0, which would compile an escalated retry as
+   *  `same_round_retry`. So: re-sync it, refuse a held round that already
    *  committed, and refuse an attempt whose rejection is already decided.
    *  ONE history read is supplied by the caller. */
-  dreamGuard(
+  heldRecompileGuard(
     session: McpSession,
     held: RoundTransactionSnapshot,
     history: CommittedHistory,
   ): AdvanceResult | null {
     this.syncGovernanceCache(session, history);
-    const committedHeld = history.rounds.find((view) =>
-      view.round === held.round &&
-      (view.branchId ?? rootBranchId(held.loopId)) === held.branchId);
-    if (committedHeld) {
-      return this.committedHeldResult(session, held, committedHeld);
-    }
+    const committed = this.committedHeldGuard(session, held, history);
+    if (committed) return committed;
     const decided = governanceRejectionAtOrAfterAttempt(
       history, held.branchId, held.round, held.attempt);
     if (decided && held.retryContext?.rejectedAttempt !== decided.attempt) {
-      const handle = makeSubmissionHandle(session);
-      return {
-        sessionId: session.sessionId,
-        round: session.currentRound,
-        ...(handle ? { submissionHandle: handle } : {}),
-        prompt: null,
-        stopDetail:
-          `Attempt ${decided.round}.${decided.attempt} already has a committed rejection (${decided.checkId}). ` +
-          "Call loopforge_resume to recover the retry state.",
-        submissionError: {
-          code: "governance_attempt_already_decided",
-          details: {
-            reason_code: "governance_attempt_already_decided",
-            event_id: decided.eventId,
-          },
-        },
-      };
+      return this.decidedAttemptResult(session, decided);
     }
     return null;
   }
 
-  /** v4.1.4: apply ONE dream to the held round. It never advances the round,
-   *  collects evidence, writes a Vault round or runs a command. The candidate
-   *  snapshot (held + this dream) is compiled first and installed only after
-   *  the compile and the session save succeed; a failure reverts everything
-   *  and never stalls the session (P6). */
-  async dream(
+  /** v4.1.4: the committed rejection that already decided the held attempt
+   *  while the session has not moved to its retry, or null. A crash between
+   *  the governance event and the retry snapshot's save leaves exactly this
+   *  state. */
+  private decidedRejection(
+    session: McpSession,
+    history: CommittedHistory,
+  ): EnforcementRejectedEvent | null {
+    const held = session.roundSnapshot;
+    const activeBranch = history.branch.branchId || rootBranchId(session.loopId);
+    const decided = held
+      ? governanceRejectionAtOrAfterAttempt(
+          history, held.branchId, held.round, held.attempt)
+      : governanceRejectionAtOrAfterAttempt(
+          history, activeBranch, session.currentRound, 1);
+    return decided && held?.retryContext?.rejectedAttempt !== decided.attempt
+      ? decided
+      : null;
+  }
+
+  /** v4.1.4: refuse a submission for a decided attempt. SessionManager runs it
+   *  before the lease heartbeat too, so the refusal writes nothing and a
+   *  stalled session gets this answer rather than a lease conflict. */
+  decidedAttemptGuard(
+    session: McpSession,
+    history: CommittedHistory,
+  ): AdvanceResult | null {
+    const decided = this.decidedRejection(session, history);
+    return decided ? this.decidedAttemptResult(session, decided) : null;
+  }
+
+  /** v4.1.4: the ONE refusal for a held attempt whose rejection is committed
+   *  but whose retry state was never saved (a crash between the governance
+   *  event and the session save). The attempt cannot be resubmitted, and
+   *  resume fails closed rather than fabricate the rejected attempt's findings
+   *  or posture — so the refusal names the exits that work. */
+  private decidedAttemptResult(
+    session: McpSession,
+    decided: EnforcementRejectedEvent,
+  ): AdvanceResult {
+    const handle = makeSubmissionHandle(session);
+    return {
+      sessionId: session.sessionId,
+      round: session.currentRound,
+      ...(handle ? { submissionHandle: handle } : {}),
+      prompt: null,
+      stopDetail:
+        `Attempt ${decided.round}.${decided.attempt} already has a committed ` +
+        `rejection (${decided.checkId}). ${governanceRecoveryExits(handle !== null)}`,
+      submissionError: {
+        code: "governance_attempt_already_decided",
+        details: {
+          reason_code: "governance_attempt_already_decided",
+          event_id: decided.eventId,
+        },
+      },
+    };
+  }
+
+  /** v4.1.4: resume/unpause fail closed on a committed rejection without its
+   *  retry state. The held handle rides the stalled result, because a
+   *  recovery directive is one of the two exits that still work. */
+  private governanceRecoveryIncompleteResult(
+    session: McpSession,
+    decided: EnforcementRejectedEvent,
+    operation?: OperationContext,
+  ): AdvanceResult {
+    const handle = makeSubmissionHandle(session);
+    return {
+      ...this.stalledAfterCommit(
+        session.sessionId,
+        session,
+        `Attempt ${decided.round}.${decided.attempt} has a committed rejection ` +
+        `(${decided.checkId}), but its retry snapshot is missing. Resume is ` +
+        `blocked (governance_recovery_incomplete). ${governanceRecoveryExits(handle !== null)}`,
+        {
+          code: "projection_incomplete",
+          details: {
+            reason_code: "governance_recovery_incomplete",
+            event_id: decided.eventId,
+          },
+        },
+        operation,
+      ),
+      ...(handle ? { submissionHandle: handle } : {}),
+    };
+  }
+
+  /** v4.1.4 (plan §二.2 step 1): the structural half of a dream's validation
+   *  — shape and the DREAM operation ceiling. It needs no history, so
+   *  SessionManager runs it before the queue and the lease heartbeat: a
+   *  malformed patch has zero side effects and the same handle stays valid. */
+  dreamStructureRefusal(
     session: McpSession,
     held: RoundTransactionSnapshot,
     rawPatch: unknown,
-    operation?: OperationContext,
+  ): AdvanceResult | null {
+    const issues = loopMemoryStructureIssues(
+      rawPatch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations);
+    if (issues.length === 0) return null;
+    return this.dreamInvalid(
+      session, held, "invalid_patch", DREAM_INVALID_PATCH_DETAIL, issues);
+  }
+
+  /** v4.1.4: every dream decision that only READS — the per-round cap, the
+   *  patch against the held round's dream-aware baseline, and no_effect.
+   *  SessionManager runs it inside the queue but BEFORE the lease heartbeat,
+   *  so a refused or no-effect dream writes nothing at all (not even the
+   *  lease renewal). ONE history read is supplied by the caller. */
+  planDream(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    rawPatch: unknown,
     context?: HistoryContext,
-  ): Promise<AdvanceResult> {
+  ): { kind: "result"; result: AdvanceResult } | DreamPlan {
     if (held.dreams.length >= LOOP_MEMORY_LIMITS.maxDreamsPerRound) {
-      return this.dreamInvalid(
-        session,
-        held,
-        "dream_limit",
-        `This held round already records ${held.dreams.length} dreams; at ` +
-        `most ${LOOP_MEMORY_LIMITS.maxDreamsPerRound} may commit with it.`,
-      );
+      return {
+        kind: "result",
+        result: this.dreamInvalid(
+          session,
+          held,
+          "dream_limit",
+          `This held round already records ${held.dreams.length} dreams; at ` +
+          `most ${LOOP_MEMORY_LIMITS.maxDreamsPerRound} may commit with it.`,
+        ),
+      };
     }
     const history = context?.history ??
       loadCommittedHistory(this.store, session.loopId);
     const base = evaluationMemoryBase(history, held.round, held.dreams);
-    const validation = validateLoopMemoryPatch(rawPatch, base, {
+    // The dream ceiling (64) applies to EVERY validation of this patch,
+    // including the effect classification below; the default (16) is the
+    // evaluation/directive ceiling and would reject a legal dream.
+    const options = {
       allowRemove: true,
       maxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
-    });
+    };
+    const validation = validateLoopMemoryPatch(rawPatch, base, options);
     if (validation.issues.length > 0 || !validation.patch) {
-      return this.dreamInvalid(
-        session,
-        held,
-        "invalid_patch",
-        "The dream's memory_patch is malformed or over its limits. Fix the " +
-        "entries and retry the same submissionHandle.",
-        validation.issues,
-      );
+      return {
+        kind: "result",
+        result: this.dreamInvalid(
+          session, held, "invalid_patch", DREAM_INVALID_PATCH_DETAIL,
+          validation.issues),
+      };
     }
-    const effect = loopMemoryEffect(base, validation.patch);
+    const effect = loopMemoryEffect(base, validation.patch, options);
     if (!effect) {
       return {
-        sessionId: session.sessionId,
-        round: session.currentRound,
-        ...this.heldHandle(session),
-        prompt: null,
-        dream: {
-          applied: false,
-          reason: "no_effect",
-          memory: null,
-          dreams_this_round: held.dreams.length,
+        kind: "result",
+        result: {
+          sessionId: session.sessionId,
+          round: session.currentRound,
+          ...this.heldHandle(session),
+          prompt: null,
+          dream: {
+            applied: false,
+            reason: "no_effect",
+            memory: null,
+            dreams_this_round: held.dreams.length,
+          },
         },
       };
     }
+    return { kind: "apply", patch: validation.patch, effect };
+  }
+
+  /** v4.1.4: apply ONE planned dream to the held round. It never advances the
+   *  round, collects evidence, writes a Vault round or runs a command. The
+   *  candidate snapshot (held + this dream) is compiled first and installed
+   *  only after the compile and the session save succeed; a failure reverts
+   *  everything and never stalls the session (P6). */
+  async applyDream(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    plan: DreamPlan,
+    operation?: OperationContext,
+    context?: HistoryContext,
+  ): Promise<AdvanceResult> {
+    const history = context?.history ??
+      loadCommittedHistory(this.store, session.loopId);
+    const effect = plan.effect;
     const candidate: RoundTransactionSnapshot = {
       ...held,
-      dreams: [...held.dreams, validation.patch],
+      dreams: [...held.dreams, plan.patch],
     };
     // v4.1.4 (P15): the current instruction comes from the HELD artifact, not
     // from mutable session state. Every other compile input is unchanged.
@@ -1787,12 +1964,13 @@ export class RoundLifecycle {
         .recompileHeld(request, candidate, operation, history);
     } catch (error) {
       if (error instanceof OperationInterruptedError) throw error;
-      return this.dreamInvalid(
-        session,
-        held,
-        "compile_failed",
-        error instanceof Error ? error.message : String(error),
-      );
+      // Only a compile-pipeline failure is a dream refusal worth retrying —
+      // the same classification `compileStalledResult` uses. A projection
+      // defect or an unreadable/legacy history is a state condition: it
+      // propagates to the transport's non-retryable mapping. Nothing was
+      // installed or saved, so every path keeps zero side effects.
+      if (!(error instanceof CompileFailureError)) throw error;
+      return this.dreamInvalid(session, held, "compile_failed", error.message);
     }
     operation?.guardSession(session);
     // The candidate is installed ONLY after the compile succeeded. A save
@@ -2075,30 +2253,10 @@ export class RoundLifecycle {
     operation?.guardSession(session);
     const governance = this.governanceGuard(session, context);
     if (governance) return governance;
-    const resumeHistory = context?.history ??
-      loadCommittedHistory(this.store, session.loopId);
-    const held = session.roundSnapshot;
-    const activeBranch = resumeHistory.branch.branchId || rootBranchId(session.loopId);
-    const decided = held
-      ? governanceRejectionAtOrAfterAttempt(
-          resumeHistory, held.branchId, held.round, held.attempt)
-      : governanceRejectionAtOrAfterAttempt(
-          resumeHistory, activeBranch, session.currentRound, 1);
-    if (decided && held?.retryContext?.rejectedAttempt !== decided.attempt) {
-      return this.stalledAfterCommit(
-        session.sessionId,
-        session,
-        `Attempt ${decided.round}.${decided.attempt} has a committed rejection (${decided.checkId}), ` +
-        "but its retry snapshot is missing. Resume is blocked (governance_recovery_incomplete).",
-        {
-          code: "projection_incomplete",
-          details: {
-            reason_code: "governance_recovery_incomplete",
-            event_id: decided.eventId,
-          },
-        },
-        operation,
-      );
+    const decided = this.decidedRejection(
+      session, context?.history ?? loadCommittedHistory(this.store, session.loopId));
+    if (decided) {
+      return this.governanceRecoveryIncompleteResult(session, decided, operation);
     }
     const pendingRecovery = await this.completePendingRecovery(
       session, inputs, operation, context);
@@ -2166,30 +2324,10 @@ export class RoundLifecycle {
     operation?.guardSession(session);
     const governance = this.governanceGuard(session, context);
     if (governance) return governance;
-    const resumeHistory = context?.history ??
-      loadCommittedHistory(this.store, session.loopId);
-    const held = session.roundSnapshot;
-    const activeBranch = resumeHistory.branch.branchId || rootBranchId(session.loopId);
-    const decided = held
-      ? governanceRejectionAtOrAfterAttempt(
-          resumeHistory, held.branchId, held.round, held.attempt)
-      : governanceRejectionAtOrAfterAttempt(
-          resumeHistory, activeBranch, session.currentRound, 1);
-    if (decided && held?.retryContext?.rejectedAttempt !== decided.attempt) {
-      return this.stalledAfterCommit(
-        session.sessionId,
-        session,
-        `Attempt ${decided.round}.${decided.attempt} has a committed rejection (${decided.checkId}), ` +
-        "but its retry snapshot is missing. Resume is blocked (governance_recovery_incomplete).",
-        {
-          code: "projection_incomplete",
-          details: {
-            reason_code: "governance_recovery_incomplete",
-            event_id: decided.eventId,
-          },
-        },
-        operation,
-      );
+    const decided = this.decidedRejection(
+      session, context?.history ?? loadCommittedHistory(this.store, session.loopId));
+    if (decided) {
+      return this.governanceRecoveryIncompleteResult(session, decided, operation);
     }
     const pendingRecovery = await this.completePendingRecovery(
       session, inputs, operation, context);
@@ -2205,7 +2343,7 @@ export class RoundLifecycle {
 
     const restored = await this.heldPromptWithInputs(session, inputs, operation, context);
     if (restored) {
-      this.saveWithOperation(session, operation);
+      if (session.status === "running") this.saveWithOperation(session, operation);
       return restored;
     }
 
@@ -2303,7 +2441,9 @@ export class RoundLifecycle {
     const actualEvidence = completed.actualEvidence;
     session.roundSnapshot = outcome.snapshot;
     const pr = outcome.result;
-    const findingIds = this.governanceFindingIds(pr.verificationFlags);
+    // v4.1.4 (D14): only a rejected/terminated attempt carries findings.
+    const findings = pr.verificationFlags ?? [];
+    const findingIds = this.governanceFindingIds(findings);
 
     if (pr.action === "reject") {
       const checkId = (pr.rejectionCheck ?? "").trim();
@@ -2377,7 +2517,7 @@ export class RoundLifecycle {
 
     return {
       pr,
-      verificationFlags: pr.verificationFlags,
+      verificationFlags: findings,
       actualEvidence,
       replayed: completed.outcome.replayed,
     };
@@ -2829,7 +2969,7 @@ export class RoundLifecycle {
 
     session.consecutiveRejections = 0;
     session.lastRejectionCheck = "";
-    const recoveryFlags = pr.verificationFlags;
+    const recoveryFlags = pr.verificationFlags ?? [];
     const outcome = await this.runRestoreAndPrepare(session, directive, {
       verificationFlags: recoveryFlags,
       ...(inputs ? { inputs } : {}),
@@ -3414,33 +3554,10 @@ export class RoundLifecycle {
     // A committed rejection is a decision, not a hint. If the held attempt
     // already has one and the session has not moved to its retry, resubmitting
     // the old handle must be refused. A crash between the event and the retry
-    // snapshot lands in resume's governance_recovery_incomplete state.
-    const held = session.roundSnapshot;
-    const activeBranch = history.branch.branchId || rootBranchId(session.loopId);
-    const decided = held
-      ? governanceRejectionAtOrAfterAttempt(
-          history, held.branchId, held.round, held.attempt)
-      : governanceRejectionAtOrAfterAttempt(
-          history, activeBranch, session.currentRound, 1);
-    if (decided && held?.retryContext?.rejectedAttempt !== decided.attempt) {
-      const handle = makeSubmissionHandle(session);
-      return {
-        sessionId,
-        round: session.currentRound,
-        ...(handle ? { submissionHandle: handle } : {}),
-        prompt: null,
-        stopDetail:
-          `Attempt ${decided.round}.${decided.attempt} already has a committed rejection (${decided.checkId}). ` +
-          "Call loopforge_resume to recover the retry state.",
-        submissionError: {
-          code: "governance_attempt_already_decided",
-          details: {
-            reason_code: "governance_attempt_already_decided",
-            event_id: decided.eventId,
-          },
-        },
-      };
-    }
+    // snapshot lands in resume's governance_recovery_incomplete state; the
+    // refusal names the exits that work there.
+    const decided = this.decidedAttemptGuard(session, history);
+    if (decided) return decided;
     // A stalled compiler preparation is retryable against the same held
     // round. Format errors never set this status; they return before advance.
     if (session.status === "stalled") {

@@ -38,8 +38,7 @@ work and evidence with the new `submissionHandle` returned with it. Do not
 repeat a failed approach without addressing its cause. If a lesson from the
 abandoned branch still matters, write it into Loop Memory with `memory_patch`
 in the redo round; declared constraints can be stated again in that round's
-evaluation. Operator criterion bindings are unchanged by recovery and are
-evaluated again from the redo's observations.
+evaluation. Operator criterion bindings are unchanged by recovery.
 
 ## Workspace checkpoints
 

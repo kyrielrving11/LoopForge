@@ -7,7 +7,10 @@ import { resetPolicyMetrics } from "../policy-metrics.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 import { SessionManager } from "../mcp/session.js";
 import { legacyTransactionRounds } from "../committed-round.js";
-import { parseRoundTransactionSnapshot } from "../round-transaction.js";
+import {
+  ROUND_TRANSACTION_SCHEMA_VERSION,
+  parseRoundTransactionSnapshot,
+} from "../round-transaction.js";
 import { committedFeedbackRound, MemoryLoopStore } from "./_helpers.js";
 
 const LOOP_ID = "legacy-loop";
@@ -95,5 +98,91 @@ describe("legacy history guard", () => {
       [[1, "evaluation"]],
       "the same loss is reported instead of vanishing",
     );
+  });
+});
+
+describe("v4.1.4 — a 4.1.3 store fails closed", () => {
+  // 4.1.3 wrote schema-13 transactions without the held round's dreams.
+  const PREVIOUS = ROUND_TRANSACTION_SCHEMA_VERSION - 1;
+
+  beforeEach(() => {
+    resetPolicyMetrics();
+  });
+
+  it("a schema-13 committed round is legacy and blocks resume", async () => {
+    const loopId = "legacy-413-round";
+    const store = new MemoryLoopStore();
+    const feedback = committedFeedbackRound(1, { loopId, outcome: "partial" });
+    const snapshot = ((feedback.loop_lineage as Record<string, unknown>)
+      .round_transaction as Record<string, unknown>)
+      .snapshot as Record<string, unknown>;
+    snapshot.schemaVersion = PREVIOUS;
+    delete snapshot.dreams;
+    store.appendEntry(feedback);
+    store.appendEntry({
+      task_id: `loop:${loopId}:session`,
+      task_type: "session_state",
+      loop_id: loopId,
+      task: "Upgraded loop",
+      loop_lineage: {
+        loop_id: loopId,
+        status: "running",
+        current_round: 2,
+        max_rounds: 10,
+      },
+    });
+    assert.deepEqual(
+      legacyTransactionRounds(store.listEntries(loopId)).map((round) =>
+        [round.round, round.schemaVersion, round.envelope]),
+      [[1, PREVIOUS, "transaction"]],
+    );
+    const manager = new SessionManager(store);
+    assert.equal(manager.autoResumeAll(), 0, "startup skips the loop");
+    const result = await TOOL_HANDLERS.loopforge_resume(manager, { loopId });
+    assert.equal(result.error, "legacy_history");
+    assert.deepEqual((result.details as Record<string, unknown>).rounds, [1]);
+  });
+
+  it("a 4.1.3 held snapshot is never silently recompiled", async () => {
+    const loopId = "legacy-413-held";
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    let held: Record<string, unknown>;
+    try {
+      await mgr.create({ task: "Held across the upgrade", loopId });
+      held = structuredClone(
+        mgr.getByLoopId(loopId)!.roundSnapshot!) as unknown as Record<string, unknown>;
+    } finally {
+      mgr.close();
+    }
+    held.schemaVersion = PREVIOUS;
+    delete held.dreams;
+    const document = store.readSession(loopId)!;
+    store.writeSession(loopId, {
+      ...document,
+      entry: {
+        ...document.entry,
+        loop_lineage: {
+          ...(document.entry.loop_lineage as Record<string, unknown>),
+          status: "running",
+          round_snapshot: held,
+        },
+      },
+    });
+
+    const restarted = new SessionManager(store);
+    try {
+      assert.equal(restarted.autoResumeAll(), 0,
+        "startup skips it instead of rebuilding a fresh round");
+      const result = await TOOL_HANDLERS.loopforge_resume(restarted, { loopId });
+      assert.equal(result.error, "legacy_history");
+      assert.deepEqual((result.details as Record<string, unknown>).rounds, [1]);
+      const after = (store.readSession(loopId)!.entry.loop_lineage as
+        Record<string, unknown>).round_snapshot as Record<string, unknown>;
+      assert.equal(after.schemaVersion, PREVIOUS, "the held attempt is not rewritten");
+      assert.equal("dreams" in after, false);
+    } finally {
+      restarted.close();
+    }
   });
 });

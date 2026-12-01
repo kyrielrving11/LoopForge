@@ -106,7 +106,11 @@ security token: the session lease plus exact comparison remain the authority.
 Responses and transaction recovery stay idempotent; an old handle never
 re-submits a committed round. `loopforge_dream` and `loopforge_checkpoint`
 share the handle: a stale dream returns `submission_handle_mismatch` and never
-re-delivers a prompt or applies its patch.
+re-delivers a prompt or applies its patch. A held prompt whose round already
+committed (a crash between the Vault commit and the session save) is stale too:
+a dream, a held recompile or a recovery from it is refused with
+`round_already_committed`, because re-keying it would bypass the replay check;
+`loopforge_resume` reconciles the commit.
 
 ### 5. Recovery and checkpoints are not history or progress
 
@@ -151,7 +155,8 @@ same rules — so it gets a one-line submit contract, a one-line lost-invocation
 check and the bare state-file path. The state file is a derived pull reference, never
 authority: governance text and provenance, criterion claim rows, recent
 evidence, recovery lineage, invocation facts, capability facts and finding
-history. It never carries the Loop Memory body, field semantics, round
+history (the committed governance rejection events, never the held retry's
+in-flight findings). It never carries the Loop Memory body, field semantics, round
 instructions or rule prose. Loop Memory is the only cognition channel. The tool
 schema carries field meaning (see §8).
 
@@ -160,6 +165,9 @@ It is protected, declares no normative ids and is never re-derived by a read
 surface. L2 renders a compact previous-round block; L1 renders a one-line
 delta; L0 renders none. A clean retry may add the rejected attempt's transient,
 clearly `not committed` posture; it describes that attempt, not the workspace.
+The L2 block and the state file also state the last committed round whose
+posture observed a workspace change (`last observed workspace change: R<n>`);
+an `unknown` round never counts. It is a fact, never a stall verdict.
 
 Context boundary and density: `fresh_invocation` ⇒ L2, `same_invocation` ⇒ L1,
 `same_round_retry` ⇒ L0. The boundary decides density; density never decides the
@@ -218,15 +226,19 @@ coverage checklist.
 `[]` is an observed no-change; `null` is unknown; `not_applicable` means the
 provider did not participate. `unknown` never reads as empty, as no-change or as
 a pass, and never changes a context boundary or prompt density. The posture's
-`entrypointChanged` is `true`/`false`/`null`: `null` means the round-start
-baseline or the current content could not be observed. It is a fact, never a
-gate, and an observed change never rejects a round. A commit alone adds no
-change when content is unchanged.
+`entrypointChanged` is `true`/`false`/`null`: `null` means the command has no
+resolvable entrypoint, or neither the round-start baseline nor the Git boundary
+could observe it. An entrypoint deleted during the round is a change (`true`),
+never a missing entrypoint. It is a fact, never a gate, and an observed change
+never rejects a round. A commit alone adds no change when content is unchanged.
 
 ### 10. Persistence boundaries
 
 State writes are atomic and protected by owned locks. MCP mutations are
-serialized per session and fenced by renewable cross-process leases. Derived
+serialized per session and fenced by renewable cross-process leases. A stopped
+or stalled session holds no lease, in the store or in memory; a stop or a
+recovery from a stalled session re-claims it first, as resume does, and every
+other write on it points back to `loopforge_resume`. Derived
 state is separate from committed rounds and from the session document. Schema
 versions are boundaries: older documents are reported, never silently migrated
 or dropped. An invalid policy is never merged over the defaults.

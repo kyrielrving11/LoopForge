@@ -142,5 +142,28 @@ describe("cross-process governance recovery", () => {
       (resumed!.projectionError?.details as Record<string, unknown>).reason_code,
       "governance_recovery_incomplete",
     );
+    // v4.1.4: the stall names the exits that work and hands over the held
+    // handle, because a recovery directive is one of them.
+    assert.match(String(resumed!.stopDetail), /recovery directive/);
+    assert.match(String(resumed!.stopDetail), /loopforge_stop/);
+    assert.deepEqual(resumed!.submissionHandle, {
+      sessionId: resumed!.sessionId,
+      roundId: snapshot.roundId,
+      transactionId: snapshot.transactionId,
+    });
+    // The recovery exit is open: the handle is accepted and the request is
+    // judged on its own target (a fabricated id here). The full exit, with a
+    // real checkpoint, is covered in recovery-failure.test.ts.
+    const recovery = await manager.recover(resumed!.submissionHandle, {
+      target_checkpoint_id: `ck-${"c".repeat(24)}`,
+      reason: "roll back past the interrupted attempt",
+      memory_patch: {},
+    });
+    assert.equal(recovery.submissionError?.code, "recovery_invalid");
+    assert.equal(
+      (recovery.submissionError?.details as Record<string, unknown>).reason_code,
+      "target_not_visible",
+    );
+    manager.close();
   });
 });

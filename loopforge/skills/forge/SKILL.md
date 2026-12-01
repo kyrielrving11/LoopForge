@@ -51,9 +51,10 @@ A dream is an explicit rewrite of your own Loop Memory inside the held round,
 without ending it. Call `loopforge_dream` with the current `submissionHandle`
 and one `memory_patch`; the committed record is the ground truth — read it with
 `loopforge_replay` and `loopforge_status view=explain`. A dream adds no round,
-runs no command, changes only Loop Memory, and returns a recompiled held prompt
-with a new handle. Limits: 64 operations per dream and four dreams per held
-round; `{}` or a same-text upsert is `no_effect`. Recorded dreams survive a
+runs no command and changes only Loop Memory; one that changes it returns a
+recompiled held prompt with a new handle. Limits: 64 operations per dream and
+four dreams per held round; `{}` or a same-text upsert is `no_effect` and keeps
+the handle. Recorded dreams survive a
 rejected retry and a restart; a recovery discards them. When to dream is your
 judgment — LoopForge never prompts or triggers it.
 
@@ -115,9 +116,10 @@ the one cognition that survives a new conversation.
    `maxRounds`, or `loopId`. The live tool schema is authoritative.
 
 The Operator may bind success criteria to configured, enabled, after-capable
-commands. Bindings are immutable, evaluated on every round, and produce facts
-and labels only; configure a bound command as required when a failure should
-reject a success claim.
+commands. Bindings are immutable declaration metadata, rendered beside each
+criterion as `verify_with`; they never label a criterion or set a stop reason.
+Configure a bound command as `required: true` when its failure should reject a
+success claim.
 
 Keep the returned identifiers:
 
@@ -125,7 +127,7 @@ Keep the returned identifiers:
 | --- | --- | --- |
 | `loopId` | Durable Vault identity | `loopforge_resume`, durable status views, replay, explain |
 | `sessionId` | Live process session | stop, pause, and live session controls |
-| `submissionHandle` | Exact held round/attempt | `loopforge_next`, `loopforge_checkpoint`, `loopforge_gate_check` |
+| `submissionHandle` | Exact held round/attempt | `loopforge_next`, `loopforge_dream`, `loopforge_checkpoint`, `loopforge_gate_check` |
 
 Pass `submissionHandle` unchanged; the live prompt and tool schema state the
 current handle rules. If only the handle is lost, re-anchor it with

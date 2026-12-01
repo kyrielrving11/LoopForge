@@ -171,11 +171,9 @@ function verificationText(state: CanonicalLoopState): string {
       renderedActions.add(flag.check);
     }
   }
-  if (state.verificationFlags.some((flag) => flag.severity === "error")) {
-    lines.push(
-      "- Gate Verdict: CONTRADICTED — resolve every error before claiming success.",
-    );
-  }
+  // v4.1.4 (D14): no verdict line. The findings are the machine facts that
+  // contradicted the declaration; the rejection notice above them already
+  // states the decision.
   return lines.join("\n");
 }
 

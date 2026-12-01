@@ -145,9 +145,8 @@ function memoryPatchDescription(
           "prompt is recompiled and a new submissionHandle returned."
         : "It belongs to THIS loop's current branch, is rendered in every " +
           "prompt, and is applied atomically only when this round commits.",
-    "Keep only what future rounds cannot re-read from the workspace, " +
-      "committed facts or tool results: plans, decision context, failure " +
-      "lessons, reminders.",
+    "Keep only what later rounds cannot re-read from the workspace, " +
+      "committed facts or tool results.",
     "It is your declaration, never an instruction, and cannot override " +
       "Operator Acceptance, hard constraints or the current user instruction.",
     "LoopForge never reads, imports, exports or writes host memory " +

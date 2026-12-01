@@ -30,7 +30,6 @@ describe("CommittedRoundView", () => {
       loopId: "view",
       outcome: "partial",
       met: [deriveCriterionId("criterion")],
-      files: ["src/a.ts"],
       attempt: 3,
     });
     raw.sequence = 2;
@@ -127,7 +126,6 @@ describe("CommittedRoundView", () => {
       loopId: "parity",
       outcome: "partial",
       discoveredConstraints: ["a limit"],
-      files: ["src/a.ts"],
       met: [deriveCriterionId("criterion")],
     }));
     assert.ok(view);

@@ -304,6 +304,22 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
     assert.ok(skillFile("references/recovery-and-views.md").includes("contextReason"));
   });
 
+  it("v4.1.4: the skill states criterion bindings as declaration metadata only", () => {
+    for (const file of [
+      "SKILL.md",
+      "references/recovery-and-views.md",
+      "references/evidence-and-acceptance.md",
+    ]) {
+      const text = skillFile(file).replace(/\s+/g, " ");
+      assert.doesNotMatch(text, /evaluated (on every round|again)/i,
+        `${file} must not say bindings are evaluated per round`);
+      assert.doesNotMatch(text, /facts and labels/i,
+        `${file} must not say bindings produce labels`);
+    }
+    assert.ok(skillFile("SKILL.md").replace(/\s+/g, " ")
+      .includes("immutable declaration metadata"));
+  });
+
   it("the references do not define a second context/L0 rule set", () => {
     const reference = skillFile("references/recovery-and-views.md");
     assert.ok(reference.includes("contextMode"));

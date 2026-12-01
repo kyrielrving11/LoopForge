@@ -35,7 +35,6 @@ import { afterEach } from "node:test";
 function result(overrides: Partial<RoundProcessResult> = {}): RoundProcessResult {
   return {
     action: "continue",
-    verificationFlags: [],
     agentOutcome: "success",
     evidencePosture: fixtureEvidencePosture(1),
     ...overrides,
@@ -465,7 +464,6 @@ describe("v3.9.1 — submission receipt", () => {
   it("rebuilds the same shape from committed history", () => {
     const entry = committedFeedbackRound(1, {
       loopId: "receipt-history",
-      files: ["src/a.ts"],
       discoveredConstraints: ["history constraint"],
     });
     const view = decodeCommittedRound(entry);

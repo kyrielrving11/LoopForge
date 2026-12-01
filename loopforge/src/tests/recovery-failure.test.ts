@@ -39,7 +39,6 @@ function flatEvaluation() {
   return evaluationFor({
     outcome: "failed",
     outputSummary: "no change",
-    files: [],
   });
 }
 
@@ -161,6 +160,88 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       );
       assert.equal(readOnlyRollbacks(fileStore.listEntries(loopId)).length, 1,
         "recovery commits exactly one directive");
+    } finally {
+      mgr.close();
+    }
+  });
+
+  /** v4.1.4: the crash window between a committed rejection and its retry
+   *  snapshot's save. Resume fails closed (stalled), and the two exits its
+   *  refusal names must work from that stalled state. */
+  async function decidedStall(loopId: string): Promise<{
+    mgr: SessionManager;
+    fileStore: FileLoopStore;
+    heldHandle: NonNullable<ReturnType<SessionManager["getSubmissionHandle"]>>;
+    targetCheckpointId: string;
+    sessionId: string;
+  }> {
+    const fileStore = new FileLoopStore(join(storeDir, ".loopforge"));
+    const checkpointStoreFor = (id: string): FileWorkspaceCheckpointStore =>
+      new FileWorkspaceCheckpointStore(fileStore.loopDir(id), id);
+    const first = new SessionManager(fileStore, undefined, checkpointStoreFor);
+    const started = await first.create({ task: "Decided stall", loopId, maxRounds: 20 });
+    const sessionId = String(started.sessionId);
+    assert.ok((await first.advance(
+      first.getSubmissionHandle(sessionId)!, "", flatEvaluation())).prompt);
+    const heldHandle = first.getSubmissionHandle(sessionId)!;
+    const targetCheckpointId =
+      first.get(sessionId)!.roundSnapshot!.beforeCheckpoint!.checkpointId;
+    const preRejection = fileStore.readSession(loopId)!;
+    const rejected = await first.advance(heldHandle, "", evaluationFor({
+      outcome: "success",
+      shouldContinue: false,
+    }));
+    assert.equal(rejected.enforcementAction, "reject");
+    // The rejection event is committed; the retry snapshot's save is lost.
+    fileStore.writeSession(loopId, preRejection);
+    first.close();
+
+    const mgr = new SessionManager(fileStore, undefined, checkpointStoreFor);
+    const resumed = await mgr.resume(loopId);
+    assert.equal(resumed?.stopReason, "stalled");
+    assert.equal(
+      (resumed?.projectionError?.details as Record<string, unknown>).reason_code,
+      "governance_recovery_incomplete",
+    );
+    assert.deepEqual(resumed?.submissionHandle, heldHandle);
+    assert.equal(mgr.get(sessionId)!.status, "stalled");
+    return { mgr, fileStore, heldHandle, targetCheckpointId, sessionId };
+  }
+
+  it("v4.1.4: a decided stall refuses resubmission and recompiles, and the named recovery exit works", async () => {
+    const { mgr, fileStore, heldHandle, targetCheckpointId, sessionId } =
+      await decidedStall("decided-recover");
+    try {
+      const resubmit = await mgr.advance(heldHandle, "", flatEvaluation());
+      assert.equal(resubmit.submissionError?.code, "governance_attempt_already_decided",
+        "not a lease conflict: the stall released the lease, the refusal comes first");
+      const instructed = await mgr.recompileHeld(heldHandle, "Try another way");
+      assert.equal(instructed.submissionError?.code, "governance_attempt_already_decided");
+
+      const recovered = await mgr.recover(heldHandle, {
+        target_checkpoint_id: targetCheckpointId,
+        reason: "redo round 2 from its before-image",
+        memory_patch: {},
+      });
+      assert.ok(recovered.prompt,
+        JSON.stringify(recovered.submissionError ?? recovered.stopDetail ?? null));
+      assert.equal(recovered.recovery?.redo_round, 2);
+      assert.equal(mgr.get(sessionId)!.status, "running");
+      assert.equal(readOnlyRollbacks(fileStore.listEntries("decided-recover")).length, 1);
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("v4.1.4: loopforge_stop ends a stalled loop", async () => {
+    const { mgr, fileStore, sessionId } = await decidedStall("decided-stop");
+    try {
+      assert.equal(mgr.delete(sessionId), true,
+        "the stop re-claims the lease the stall released");
+      assert.ok(fileStore.listEntries("decided-stop").some((entry) =>
+        entry.task_type === "governance_event" &&
+        (entry.governance_event as { kind?: string } | undefined)?.kind === "cancelled"),
+      "the cancellation is committed");
     } finally {
       mgr.close();
     }

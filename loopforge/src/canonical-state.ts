@@ -33,7 +33,10 @@ import {
   emptyLoopMemoryView,
   formatLoopMemorySummary,
 } from "./loop-memory.js";
-import { formatEvidencePostureLines } from "./evidence-posture-view.js";
+import {
+  formatEvidencePostureLines,
+  formatLastWorkspaceChangeLine,
+} from "./evidence-posture-view.js";
 import {
   formatContextBoundaryLabel,
   renderInvocationSpan,
@@ -51,6 +54,22 @@ import {
  *  The state file is regenerated every round; an older file is a stale view,
  *  not a legacy document to decode. */
 export const CANONICAL_STATE_SCHEMA_VERSION = 12 as const;
+
+/** v4.1.4: one committed governance rejection, as the state file's finding
+ *  history lists it. Projected from the event; never re-derived. */
+export interface RejectionFact {
+  round: number;
+  attempt: number;
+  checkId: string;
+  /** The gate's reason: the machine fact that contradicted the declaration. */
+  reason: string;
+  /** The stable `f-` ids of the attempt's findings. */
+  findingIds: string[];
+}
+
+/** The state file lists at most this many recent rejections; explain carries
+ *  every governance event. */
+const FINDING_HISTORY_CAP = 10;
 
 /** v4.0.5: the protected section's fixed authority note. The instruction is
  *  invocation input; it never edits the loop's objective or acceptance. */
@@ -173,7 +192,11 @@ export interface CanonicalLoopState {
   }>;
   /** v4.0.3: compiler warnings — machine/compile facts, not Agent reports. */
   warnings: string[];
+  /** The held retry's findings: the prompt's rejected-attempt section only. */
   verificationFlags: VerificationFlag[];
+  /** v4.1.4: the committed governance rejection events, in event order — the
+   *  state file's finding history. Present only when one exists. */
+  rejectionHistory?: RejectionFact[];
   /** v4.1.4: Derived per-criterion rows (verify_with metadata + claim). */
   criterionStatuses: CriterionStatus[];
   /** v4.1.4: the latest committed round whose observation saw a workspace
@@ -330,12 +353,15 @@ export function renderCanonicalStateMarkdown(
   if (history.length === 0) {
     lines.push("- none", "");
   } else {
+    // Each listed posture is labeled with its own round. The last observed
+    // workspace change is ONE fact about the branch and renders once.
     for (const posture of history.slice(-5)) {
-      lines.push(...formatEvidencePostureLines(posture, {
-        lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
-      }));
+      lines.push(
+        `- R${posture.round}${posture.kind === "rollback" ? " (rollback)" : ""}`,
+        ...formatEvidencePostureLines(posture).map((line) => `  ${line}`),
+      );
     }
-    lines.push("");
+    lines.push(formatLastWorkspaceChangeLine(state.lastWorkspaceChangeRound), "");
   }
   lines.push("## Recovery", "");
   const recoveryBrief = state.recoveryBrief ?? options?.recoveryBrief;
@@ -405,16 +431,27 @@ export function renderCanonicalStateMarkdown(
     lines.push("");
   }
   lines.push("## Findings", "");
-  if (state.verificationFlags.length === 0) {
+  // v4.1.4 (plan §一.7): the finding history is the committed governance
+  // rejection events — never the held retry's in-flight projection, which the
+  // retry prompt states once.
+  const rejections = state.rejectionHistory ?? [];
+  if (rejections.length === 0) {
     lines.push("- none", "");
   } else {
-    // Only rejected attempts carry findings now: they are the rejection facts
-    // of the held retry, never committed-round noise.
-    lines.push("Rejected-attempt findings (this retry):", "");
-    for (const flag of state.verificationFlags) {
+    const shown = rejections.slice(-FINDING_HISTORY_CAP);
+    if (rejections.length > shown.length) {
       lines.push(
-        `- [${flag.severity}] [${flag.check}] \`${flag.field}\` — ${flag.detail}` +
-        (flag.ref ? ` [ref: \`${flag.ref}\`]` : ""),
+        `- (+${rejections.length - shown.length} earlier rejection(s); ` +
+        "`loopforge_status view=explain` lists every governance event)",
+      );
+    }
+    for (const fact of shown) {
+      const ids = fact.findingIds.length > 0
+        ? ` [${fact.findingIds.map((id) => `\`${id}\``).join(", ")}]`
+        : "";
+      lines.push(
+        `- R${fact.round}.${fact.attempt} rejected \`${fact.checkId}\`: ` +
+        `${fact.reason}${ids}`,
       );
     }
     lines.push("");
@@ -458,6 +495,8 @@ export function createCanonicalLoopState(
      *  state file's reference sections. */
     evidenceHistory?: EvidencePosture[];
     recoveryHistory?: CanonicalLoopState["recoveryHistory"];
+    /** v4.1.4: committed governance rejection events (finding history). */
+    rejectionHistory?: RejectionFact[];
   },
 ): CanonicalLoopState {
   const objective = response.loop_objective;
@@ -528,6 +567,12 @@ export function createCanonicalLoopState(
       : {}),
     warnings,
     verificationFlags,
+    ...(derived?.rejectionHistory && derived.rejectionHistory.length > 0
+      ? { rejectionHistory: derived.rejectionHistory.map((fact) => ({
+          ...fact,
+          findingIds: [...fact.findingIds],
+        })) }
+      : {}),
     // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
     // fact, and every prompt renders it ("0 entries").
     loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),

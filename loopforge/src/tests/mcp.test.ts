@@ -71,6 +71,7 @@ function evalParam(opts: {
 }
 
 import { SessionManager } from "../mcp/session.js";
+import { parseOperatorAcceptance } from "../mcp/round-lifecycle.js";
 import { LegacyHistoryError } from "../errors.js";
 import {
   TOOL_HANDLERS,
@@ -447,7 +448,7 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.equal(r1.round, 2);
     assert.ok(typeof r1.prompt === "string");
 
-    // Round 2 → 3 (agentSuccessClaim true)
+    // Round 2 → 3
     const r2 = await toolNext(mgr, {
       sessionId,
       submissionHandle: r1.submissionHandle,
@@ -838,7 +839,6 @@ describe("MCP — multi-round lifecycle", async () => {
         outcome: "failed",
         outputSummary: "Found 2 reentrancy bugs, fixed 1.",
         discoveredConstraints: ["All external calls must use SafeERC20"],
-        files: ["Token.sol"],
         met: ["Reentrancy guard added to withdraw()"],
         remaining: ["Reentrancy guard for deposit()", "Access control audit"],
       }),
@@ -853,7 +853,6 @@ describe("MCP — multi-round lifecycle", async () => {
         outcome: "success",
         outputSummary: "All reentrancy bugs fixed. 24/24 tests pass.",
         shouldContinue: false,
-        files: ["Token.sol"],
         met: ["Reentrancy guard for deposit()", "Access control audit"],
       }),
     });
@@ -1231,7 +1230,6 @@ describe("MCP — session persistence (save / resume)", async () => {
       outcome: "success",
       outputSummary: "All done",
       shouldContinue: false,  // triggers completed → status="stopped"
-      files: ["src/test.ts"],
     }));
 
     // Simulate restart — vault should have status="stopped"
@@ -1264,9 +1262,7 @@ describe("MCP — status / list / stop / replay", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Status test" });
     const sessionId = String(start.sessionId);
 
-    // Advance once to populate agentSuccessClaim and trajectory. v4.0.3: only a
-    // machine-backed success enters the trajectory, so the claim must pass
-    // through the installed command provider.
+    // Advance once so status reports the next round.
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
@@ -1855,7 +1851,6 @@ describe("MCP P0 lifecycle regressions", () => {
       outcome: "success",
       outputSummary: "premature success",
       shouldContinue: false,
-      files: ["src/change.ts"],
     });
     const rejected = await advanceWithHeld(mgr,
       started.sessionId,
@@ -2004,7 +1999,7 @@ describe("MCP — input and output contract enforcement", () => {
         sessionId: "s1",
         round: 1,
         prompt: null,
-        agentSuccessClaim: undefined,
+        stopDetail: undefined,
       }));
   });
 
@@ -2385,12 +2380,33 @@ describe("MCP — Operator criterion bindings", async () => {
     assert.match(String(tooMany.errorMessage), /at most 24 bindings/);
   });
 
+  it("decodes the session acceptance cursor from the fields this version defines", () => {
+    assert.deepEqual(parseOperatorAcceptance({
+      task: "Ship login",
+      success_criteria: ["login works"],
+      hard_constraints: [],
+      criterion_bindings: [{ criterion: "login works", verify_with: ["verify"], note: 1 }],
+      bound_command_hashes: { verify: "abc" },
+    }), {
+      task: "Ship login",
+      success_criteria: ["login works"],
+      hard_constraints: [],
+      criterion_bindings: [{ criterion: "login works", verify_with: ["verify"] }],
+    }, "a retired or unknown key never rides the cursor");
+    assert.equal(parseOperatorAcceptance({
+      task: "Ship login",
+      success_criteria: ["login works"],
+      hard_constraints: [],
+      criterion_bindings: [{ criterion: 1, verify_with: [] }],
+    }), undefined, "a malformed binding is not decoded into a partial acceptance");
+  });
+
   it("stores bindings as declaration metadata without warnings or frozen hashes", async () => {
     const started = await startWithBindings("bindings-frozen", [
       { criterion: "login works", verifyWith: ["verify"] },
     ]);
     assert.equal(started.error, undefined);
-    assert.ok(!(started.warnings as string[]).some((warning) =>
+    assert.ok(!((started.warnings as string[] | undefined) ?? []).some((warning) =>
       /Bound command/.test(warning)),
     "a non-required bound command is not special-cased");
     const session = mgr.get(String(started.sessionId))!;

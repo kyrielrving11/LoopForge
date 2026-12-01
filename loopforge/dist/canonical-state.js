@@ -8,7 +8,7 @@ import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, u
 import { getPolicy } from "./policy.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
-import { formatEvidencePostureLines } from "./evidence-posture-view.js";
+import { formatEvidencePostureLines, formatLastWorkspaceChangeLine, } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guidance.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
  *  reported progress/issues/warnings, compile context and Working Memory
@@ -22,6 +22,9 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  The state file is regenerated every round; an older file is a stale view,
  *  not a legacy document to decode. */
 export const CANONICAL_STATE_SCHEMA_VERSION = 12;
+/** The state file lists at most this many recent rejections; explain carries
+ *  every governance event. */
+const FINDING_HISTORY_CAP = 10;
 /** v4.0.5: the protected section's fixed authority note. The instruction is
  *  invocation input; it never edits the loop's objective or acceptance. */
 export const CURRENT_USER_INSTRUCTION_AUTHORITY = "Host-provided current user instruction for this invocation. It does not " +
@@ -183,12 +186,12 @@ export function renderCanonicalStateMarkdown(state, options) {
         lines.push("- none", "");
     }
     else {
+        // Each listed posture is labeled with its own round. The last observed
+        // workspace change is ONE fact about the branch and renders once.
         for (const posture of history.slice(-5)) {
-            lines.push(...formatEvidencePostureLines(posture, {
-                lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
-            }));
+            lines.push(`- R${posture.round}${posture.kind === "rollback" ? " (rollback)" : ""}`, ...formatEvidencePostureLines(posture).map((line) => `  ${line}`));
         }
-        lines.push("");
+        lines.push(formatLastWorkspaceChangeLine(state.lastWorkspaceChangeRound), "");
     }
     lines.push("## Recovery", "");
     const recoveryBrief = state.recoveryBrief ?? options?.recoveryBrief;
@@ -247,16 +250,25 @@ export function renderCanonicalStateMarkdown(state, options) {
         lines.push("");
     }
     lines.push("## Findings", "");
-    if (state.verificationFlags.length === 0) {
+    // v4.1.4 (plan §一.7): the finding history is the committed governance
+    // rejection events — never the held retry's in-flight projection, which the
+    // retry prompt states once.
+    const rejections = state.rejectionHistory ?? [];
+    if (rejections.length === 0) {
         lines.push("- none", "");
     }
     else {
-        // Only rejected attempts carry findings now: they are the rejection facts
-        // of the held retry, never committed-round noise.
-        lines.push("Rejected-attempt findings (this retry):", "");
-        for (const flag of state.verificationFlags) {
-            lines.push(`- [${flag.severity}] [${flag.check}] \`${flag.field}\` — ${flag.detail}` +
-                (flag.ref ? ` [ref: \`${flag.ref}\`]` : ""));
+        const shown = rejections.slice(-FINDING_HISTORY_CAP);
+        if (rejections.length > shown.length) {
+            lines.push(`- (+${rejections.length - shown.length} earlier rejection(s); ` +
+                "`loopforge_status view=explain` lists every governance event)");
+        }
+        for (const fact of shown) {
+            const ids = fact.findingIds.length > 0
+                ? ` [${fact.findingIds.map((id) => `\`${id}\``).join(", ")}]`
+                : "";
+            lines.push(`- R${fact.round}.${fact.attempt} rejected \`${fact.checkId}\`: ` +
+                `${fact.reason}${ids}`);
         }
         lines.push("");
     }
@@ -328,6 +340,12 @@ derived) {
             : {}),
         warnings,
         verificationFlags,
+        ...(derived?.rejectionHistory && derived.rejectionHistory.length > 0
+            ? { rejectionHistory: derived.rejectionHistory.map((fact) => ({
+                    ...fact,
+                    findingIds: [...fact.findingIds],
+                })) }
+            : {}),
         // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
         // fact, and every prompt renders it ("0 entries").
         loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),

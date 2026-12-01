@@ -55,7 +55,6 @@ import type {
   RoundOutcome,
   SelfEvaluation,
   SubmissionHandle,
-  VerificationFlag,
 } from "../protocol.js";
 import type {
   GitDeltaState,
@@ -270,10 +269,6 @@ export interface EvaluationFixtureOptions {
   outcome?: RoundOutcome;
   shouldContinue?: boolean;
   outputSummary?: string;
-  /** Deprecated no-op: 4.1.4 no longer has a files_changed report. Kept so
-   *  fixture call sites that predate the removal still compile; the value is
-   *  ignored. */
-  files?: string[];
   /** Criterion claims by text/id; `met` and `remaining` build the ONE channel. */
   met?: string[];
   remaining?: string[];
@@ -477,14 +472,13 @@ export function committedFeedbackRound(
     remaining?: string[];
     action?: string;
     attempt?: number;
-    /** 3.9.3: the committed round's effective success. Fixtures used to omit
-     *  `agentSuccessClaim`, making every decoded view look failed. */
+    /** Fixture convenience: with no explicit `outcome`, `success: true`
+     *  commits a success outcome. */
     success?: boolean;
     /** v3.9.6: the branch this evaluation belongs to. */
     branchId?: string;
     beforeEvidence?: unknown[];
     roundEvidence?: unknown[];
-    files?: string[];
     progress?: number;
     noExecutionReport?: boolean;
     discoveredConstraints?: string[];
@@ -498,7 +492,6 @@ export function committedFeedbackRound(
     shouldContinue?: boolean;
     retractedConstraints?: string[];
     blocker?: string;
-    verificationFlags?: VerificationFlag[];
     loopId?: string;
     /** v4.1.1: Operator bindings and frozen hashes on the acceptance. */
     criterionBindings?: import("../protocol.js").CriterionVerificationBinding[];
@@ -626,7 +619,6 @@ export function committedFeedbackRound(
         result: {
           action: opts.action ?? (shouldContinue ? "continue" : "stop"),
           ...(opts.stopReason ? { stopReason: opts.stopReason } : {}),
-          verificationFlags: opts.verificationFlags ?? [],
           agentOutcome: fixtureOutcome,
           evidencePosture: opts.evidencePosture ?? fixtureEvidencePosture(round),
         },
@@ -706,8 +698,6 @@ export function committedBacktrackRound(
           action: "recovery",
           reason: recovery.reason,
           recovery,
-          verificationFlags: [],
-          agentSuccessClaim: false,
           agentOutcome: null,
           evidencePosture: fixtureRollbackEvidencePosture(round),
         },
@@ -750,9 +740,6 @@ export function withTransaction(
     ...(Array.isArray(entry.worker_results)
       ? { worker_results: entry.worker_results }
       : {}),
-    ...(entry.execution_report !== undefined
-      ? { execution_report: entry.execution_report }
-      : {}),
     memory_patch: entry.memory_patch ?? { upsert: [], remove: [] },
     ...(shouldContinue
       ? { next_context: entry.next_context ?? "same_invocation" }
@@ -760,14 +747,13 @@ export function withTransaction(
   } as unknown as SelfEvaluation;
   const result = {
     action,
-    verificationFlags: Array.isArray(entry.verification_flags)
-      ? entry.verification_flags
-      : [],
-    agentSuccessClaim: outcome === "success",
+    // An accepted result commits no findings (D14). A test may still inject
+    // `verification_flags` to prove a stray committed finding never renders.
+    ...(Array.isArray(entry.verification_flags)
+      ? { verificationFlags: entry.verification_flags }
+      : {}),
     agentOutcome: outcome,
-    gateContradicted: false,
     evidencePosture: fixtureEvidencePosture(round),
-    shouldPushSuccessTrajectory: false,
   };
   const snapshot = {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
@@ -837,18 +823,17 @@ export function mergedLineageRound(
     /** false → omit committed_action (an uncommitted compile-time entry). */
     committed?: boolean;
     attempt?: number;
-    /** 3.9.3: the committed round's effective success. */
+    /** Fixture convenience: with no explicit `outcome`, `success: true`
+     *  commits a success outcome. */
     success?: boolean;
     /** v3.9.6: the branch this evaluation belongs to. */
     branchId?: string;
     beforeEvidence?: unknown[];
     roundEvidence?: unknown[];
-    files?: string[];
     progress?: number;
     loopId?: string;
     /** v3.9.1: the committed output summary carried by the evaluation. */
     outputSummary?: string;
-    verificationFlags?: VerificationFlag[];
     /** v4.0.6: the Agent's committed overall-objective refinement. */
     objectiveRefinement?: string;
     /** The operator acceptance task carried by this committed round. */
@@ -904,7 +889,6 @@ export function mergedLineageRound(
   });
   const result = {
     action: opts.action ?? (shouldContinue ? "continue" : "stop"),
-    verificationFlags: opts.verificationFlags ?? [],
     agentOutcome: fixtureOutcome,
     evidencePosture: fixtureEvidencePosture(round),
   };

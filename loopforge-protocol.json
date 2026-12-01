@@ -435,7 +435,7 @@
         "criterion",
         "verify_with"
       ],
-      "description": "v4.1.1: an Operator-declared machine check for one success criterion.\n`criterion` must match exactly one `success_criteria` text (normalized\nexact match); `verify_with` names configured after-capable commands. The\nAgent can never add, change or remove a binding."
+      "description": "v4.1.1 / v4.1.4: Operator-declared metadata relating one success criterion\nto the commands that check it. `criterion` must match exactly one\n`success_criteria` text (normalized exact match); `verify_with` names\nconfigured after-capable commands. It is rendered beside the criterion and\nnever labels it. The Agent can never add, change or remove a binding."
     },
     "OperatorAcceptance": {
       "type": "object",
@@ -3099,12 +3099,18 @@
                 "type": "string"
               },
               "status": {
-                "$ref": "#/$defs/ObservationStatus"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ObservationStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
-              "providerId",
-              "status"
+              "providerId"
             ]
           }
         },
@@ -3117,7 +3123,14 @@
                 "type": "string"
               },
               "status": {
-                "$ref": "#/$defs/ObservationStatus"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ObservationStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "configHash": {
                 "type": "string"
@@ -3125,7 +3138,6 @@
             },
             "required": [
               "commandId",
-              "status",
               "configHash"
             ]
           }
@@ -3135,7 +3147,7 @@
         "providers",
         "commands"
       ],
-      "description": "v3.8: Live observation capability. Rendered only — never hashed, never\npersisted independently of the observations it is derived from."
+      "description": "v3.8: Live observation capability. Rendered only — never hashed, never\npersisted independently of the observations it is derived from.\nv4.1.4: `status` is null when the observations carry none for this entry:\nunknown, never `unavailable` (which a capture must actually report)."
     },
     "EvidenceCapability": {
       "type": "object",
@@ -3155,13 +3167,19 @@
                 "type": "boolean"
               },
               "status": {
-                "$ref": "#/$defs/ObservationStatus"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ObservationStatus"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "providerId",
-              "available",
-              "status"
+              "available"
             ]
           }
         },
@@ -3258,7 +3276,8 @@
         "dream_invalid",
         "governance_write_failed",
         "governance_attempt_already_decided",
-        "loop_already_terminal"
+        "loop_already_terminal",
+        "round_already_committed"
       ]
     },
     "ToolError": {

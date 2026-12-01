@@ -3,7 +3,9 @@
  *  These tests pin the ONE derivation every read surface consumes: commands
  *  report status/exit/required/entrypoint facts, failed and indeterminate
  *  observations are never filtered, workspace is the three-state Git fact,
- *  display caps only hide entries, and a rollback carries no evidence.
+ *  display caps only hide entries, a rollback carries no evidence, and the
+ *  last observed workspace change is the latest evaluation round that
+ *  actually observed one.
  */
 
 import { describe, it } from "node:test";
@@ -14,13 +16,23 @@ import {
   deriveEvidencePosture,
   rollbackEvidencePosture,
 } from "../evidence-posture.js";
+import {
+  formatEvidencePostureLines,
+  formatLastWorkspaceChangeLine,
+  lastObservedWorkspaceChange,
+} from "../evidence-posture-view.js";
 import type {
   CommandObservation,
   CustomObservation,
+  EvidencePosture,
   GitObservation,
   MachineObservation,
 } from "../protocol.js";
 import type { ObservationDelta } from "../evidence-provider.js";
+import {
+  fixtureEvidencePosture,
+  fixtureRollbackEvidencePosture,
+} from "./_helpers.js";
 
 function gitObservation(
   status: GitObservation["status"] = "observed",
@@ -311,9 +323,91 @@ describe("v4.1.4 — rollback and shape", () => {
     const result = posture([]);
     for (const key of [
       "status", "machineBackedSuccess", "verificationConfigured", "files",
-      "acceptance", "findings", "no_change_reason",
+      "acceptance", "findings", "no_change_reason", "execution_report",
+      "files_changed", "bound_command_hashes", "agent_success_claim",
     ]) {
       assert.equal(key in result, false, `${key} is not a posture field`);
     }
+  });
+});
+
+describe("v4.1.4 — the last observed workspace change", () => {
+  type Workspace = EvidencePosture["workspace"];
+  const round = (number: number, workspace: Workspace) => ({
+    round: number,
+    evidencePosture: fixtureEvidencePosture(number, { workspace }),
+  });
+  const observed = (changedPathCount: number, headMoved: boolean | null = false): Workspace =>
+    ({ status: "observed", changedPathCount, headMoved });
+
+  it("is the latest committed round whose observation changed the workspace", () => {
+    assert.equal(lastObservedWorkspaceChange([
+      round(1, observed(0)),
+      round(2, observed(3)),
+      round(3, observed(0)),
+    ]), 2);
+  });
+
+  it("counts a HEAD move without changed paths", () => {
+    assert.equal(lastObservedWorkspaceChange([
+      round(1, observed(2)),
+      round(2, observed(0, true)),
+    ]), 2);
+  });
+
+  it("never counts an unknown or not-applicable workspace", () => {
+    // Even a malformed unknown/not_applicable shape carrying counts is not an
+    // observation of change.
+    assert.equal(lastObservedWorkspaceChange([
+      round(1, observed(1)),
+      round(2, { status: "unknown", changedPathCount: 4, headMoved: true }),
+      round(3, { status: "not_applicable", changedPathCount: 4, headMoved: true }),
+    ]), 1);
+  });
+
+  it("never counts a rollback posture", () => {
+    assert.equal(lastObservedWorkspaceChange([
+      round(1, observed(1)),
+      {
+        round: 2,
+        evidencePosture: {
+          ...fixtureRollbackEvidencePosture(2),
+          workspace: observed(5, true),
+        },
+      },
+    ]), 1);
+  });
+
+  it("is null when no committed round observed a change", () => {
+    assert.equal(lastObservedWorkspaceChange([]), null);
+    assert.equal(lastObservedWorkspaceChange([
+      round(1, observed(0)),
+      round(2, { status: "unknown", changedPathCount: 0, headMoved: null }),
+      { round: 3, evidencePosture: null },
+      { round: 4 },
+    ]), null);
+  });
+
+  it("orders by round number, not by input position", () => {
+    // The earliest change comes first in the input: only a real ordering
+    // finds R3.
+    assert.equal(lastObservedWorkspaceChange([
+      round(1, observed(1)),
+      round(3, observed(1)),
+      round(2, observed(0)),
+    ]), 3);
+  });
+
+  it("renders the round, or that none was observed, as one line", () => {
+    assert.equal(formatLastWorkspaceChangeLine(4),
+      "- last observed workspace change: R4");
+    assert.equal(formatLastWorkspaceChangeLine(null),
+      "- last observed workspace change: none observed");
+    const evidence = fixtureEvidencePosture(5, { workspace: observed(0) });
+    assert.ok(formatEvidencePostureLines(evidence, { lastWorkspaceChangeRound: 2 })
+      .includes("- last observed workspace change: R2"));
+    assert.ok(!formatEvidencePostureLines(evidence).some((line) =>
+      line.includes("last observed workspace change")),
+    "the line is the caller's choice, never implied by one posture");
   });
 });

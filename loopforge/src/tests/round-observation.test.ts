@@ -136,8 +136,6 @@ function feedbackEntry(
         },
         result: {
           action: "continue",
-          verificationFlags: [],
-          agentSuccessClaim: false,
           agentOutcome: "partial",
           evidencePosture: fixtureEvidencePosture(round),
         },

@@ -18,7 +18,9 @@ import {
 } from "../policy.js";
 import type { CommandObservation, MachineObservation } from "../protocol.js";
 import type { LoopPolicy } from "../policy.js";
-import { gitState } from "./_helpers.js";
+import { gitState, MemoryLoopStore } from "./_helpers.js";
+import { SessionManager } from "../mcp/session.js";
+import { TOOL_HANDLERS } from "../mcp/tools.js";
 
 function policy(overrides: Partial<LoopPolicy["evidence"]> = {}): LoopPolicy {
   return {
@@ -180,13 +182,18 @@ describe("v3.8 — ObservedCapability and warnings", () => {
     assert.equal(observed.commands[0].configHash, "abc");
   });
 
-  it("marks unobserved entries unavailable", () => {
-    const configured = deriveConfiguredCapability(policy({ providers: ["git"], commands: [command] }));
+  it("v4.1.4: an entry with no observation is unknown (null), never unavailable", () => {
+    const configuredPolicy = policy({ providers: ["git"], commands: [command] });
+    const configured = deriveConfiguredCapability(configuredPolicy);
     const observed = deriveObservedCapability([], configured);
-    assert.equal(observed.providers[0].status, "unavailable");
-    assert.equal(observed.commands[0].status, "unavailable");
+    assert.equal(observed.providers[0].status, null);
+    assert.equal(observed.commands[0].status, null);
     // The declared config hash is still reported so a mismatch is visible.
     assert.equal(observed.commands[0].configHash, commandConfigHash(command));
+    assert.ok(
+      !capabilityWarnings(configured, configuredPolicy, observed).some((warning) =>
+        warning.includes("Evidence provider(s) unavailable")),
+      "an unobserved provider is never claimed unavailable");
   });
 
   it("warns when nothing can be observed or verified", () => {
@@ -199,6 +206,8 @@ describe("v3.8 — ObservedCapability and warnings", () => {
     assert.ok(warnings.some((warning) =>
       warning.includes("no workspace delta is observed this loop")),
       "the missing Git provider is stated as a workspace-coverage fact");
+    assert.ok(!warnings.some((warning) => /insufficient/i.test(warning)),
+      "v4.1.4: no warning names a removed evidence label");
   });
 
   it("v3.8.2: warns when a configured command's true entrypoint is unobservable", () => {
@@ -215,6 +224,10 @@ describe("v3.8 — ObservedCapability and warnings", () => {
     assert.equal(warnings.length, 1, "no other capability warning applies here");
     assert.ok(warnings[0].includes("runs through a package manager"));
     assert.ok(warnings[0].includes('"verify"'), "the warning names the command");
+    // v4.1.4: the test-file check is gone; the warning states the entrypoint
+    // fact, never a warning or check that no longer exists.
+    assert.ok(warnings[0].includes("only package.json is its entrypoint"));
+    assert.ok(!/recorded as a warning/.test(warnings[0]));
 
     const pinned = policy({
       providers: ["git"],
@@ -265,7 +278,8 @@ describe("v3.8 — EvidenceCapability (the prepared round's single fact)", () =>
       [["git", true], ["ghost", false]],
       "`available` is provider-registry state — reported, never hashed",
     );
-    assert.deepEqual(capability.providers.map((provider) => provider.status), ["unavailable", "unavailable"]);
+    assert.deepEqual(capability.providers.map((provider) => provider.status), [null, null],
+      "nothing observed yet: unknown, not unavailable");
     assert.equal(capability.commands[0].commandId, "verify");
     assert.equal(capability.commands[0].ready, true);
     assert.equal(capability.verificationConfigured, true);
@@ -284,8 +298,8 @@ describe("v3.8 — EvidenceCapability (the prepared round's single fact)", () =>
     const withBaseline = deriveEvidenceCapability(policy({ providers: ["git"] }), [git]);
     assert.equal(withBaseline.providers[0].status, "observed");
     assert.equal(deriveEvidenceCapability(policy({ providers: ["git"] })).providers[0].status,
-      "unavailable",
-      "no baseline yet → nothing has been observed this round");
+      null,
+      "no baseline yet → not observed this round (unknown)");
   });
 
   it("carries the capability warnings so start/resume/status share one voice", () => {
@@ -314,5 +328,53 @@ describe("v3.8 — EvidenceCapability (the prepared round's single fact)", () =>
     } finally {
       unregisterEvidenceProvider("cap-test");
     }
+  });
+});
+
+describe("v4.1.4 — the start banner reports only an observed unavailability", () => {
+  async function startWarnings(status: "observed" | "unavailable"): Promise<string[]> {
+    registerEvidenceProvider("banner-probe", () => ({
+      name: "banner-probe",
+      kind: "custom",
+      capture: (context) => ({
+        schemaVersion: 1,
+        providerId: "banner-probe",
+        kind: "custom",
+        phase: context?.phase ?? "before",
+        startedAt: 0,
+        finishedAt: 0,
+        status,
+        files: [],
+        data: {},
+      }),
+    }));
+    setPolicyForTest(policy({ providers: ["banner-probe"], commands: [command] }));
+    const mgr = new SessionManager(new MemoryLoopStore());
+    try {
+      const started = await TOOL_HANDLERS.loopforge_start(mgr, {
+        task: "Banner",
+        loopId: `banner-${status}`,
+      });
+      assert.equal(started.error, undefined);
+      return (started.warnings as string[] | undefined) ?? [];
+    } finally {
+      mgr.close();
+      unregisterEvidenceProvider("banner-probe");
+      resetPolicy();
+    }
+  }
+
+  it("does not claim a provider unavailable when its start capture observed", async () => {
+    const warnings = await startWarnings("observed");
+    assert.ok(!warnings.some((warning) =>
+      warning.includes("Evidence provider(s) unavailable")),
+    JSON.stringify(warnings));
+  });
+
+  it("names a provider whose start capture was unavailable", async () => {
+    const warnings = await startWarnings("unavailable");
+    assert.ok(warnings.some((warning) =>
+      warning.includes("Evidence provider(s) unavailable: banner-probe")),
+    JSON.stringify(warnings));
   });
 });

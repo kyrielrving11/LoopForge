@@ -229,6 +229,11 @@ export declare class SessionManager implements SessionRegistry {
     private handleRequiredResult;
     private sessionNotFoundResult;
     private sessionStateResult;
+    /** v4.1.4: a stalled session holds no lease (its stalled save released
+     *  it), and loopforge_resume is how it continues. A write on it is refused
+     *  with that fact, never reported as another owner's lease. Recovery and
+     *  stop re-claim the lease themselves. */
+    private stalledWithoutLease;
     /** v4.0.0: one stored-prompt re-delivery for next/recover. A held prompt is
      *  returned with the current handle and a warning; without one, the stable
      *  mismatch error carries the current handle when it exists. */
@@ -256,10 +261,12 @@ export declare class SessionManager implements SessionRegistry {
     /** v4.1.4: rewrite the held round's Loop Memory without ending the round.
      *
      *  The handle is the only anchor (stale → `submission_handle_mismatch`
-     *  without re-delivering a prompt). Inside the queue, one history read feeds
-     *  the D22 guards, the restore/governance guards, the dream validation and
-     *  the recompile. A dream writes only the session's held snapshot: no Vault
-     *  round, evidence, checkpoint, governance event or round/attempt change. */
+     *  without re-delivering a prompt). The patch's structure is checked before
+     *  the queue; inside it, one history read feeds the D22 guards, the
+     *  restore/governance guards, the dream validation (all before the lease
+     *  heartbeat) and the recompile. A dream writes only the session's held
+     *  snapshot: no Vault round, evidence, checkpoint, governance event or
+     *  round/attempt change. */
     dream(handle: unknown, memoryPatch: unknown): Promise<AdvanceResult>;
     /** v4.1.4: a dream refusal never re-delivers a prompt; the current handle
      *  rides the result so the caller can re-anchor. */

@@ -694,15 +694,18 @@ export function isRetryContext(value: unknown): value is RetryContext {
 export function isProcessResult(value: unknown): value is RoundProcessResult {
   if (!isRecord(value)) return false;
   // Every committed decision carries a well-formed Agent outcome (null only
-  // for a rollback directive) and the ONE observation posture.
+  // for a rollback directive) and the ONE observation posture. v4.1.4 (D14):
+  // findings exist only on a rejected/terminated attempt, so they are no
+  // longer required; when present they must be well formed.
   const outcome = value.agentOutcome;
   const validOutcome = outcome === null || outcome === "success" ||
     outcome === "partial" || outcome === "failed" || outcome === "blocked";
   return ["continue", "stop", "reject", "terminate", "recovery"].includes(
     String(value.action),
   ) && validOutcome &&
-    Array.isArray(value.verificationFlags) &&
-    value.verificationFlags.every(isVerificationFlag) &&
+    (value.verificationFlags === undefined ||
+      (Array.isArray(value.verificationFlags) &&
+        value.verificationFlags.every(isVerificationFlag))) &&
     isEvidencePosture(value.evidencePosture);
 }
 
@@ -716,11 +719,6 @@ function isCriterionBinding(value: unknown): boolean {
     stringArray(value.verify_with);
 }
 
-function isStringMap(value: unknown): value is Record<string, string> {
-  return isRecord(value) &&
-    Object.values(value).every((entry) => typeof entry === "string");
-}
-
 function isOperatorAcceptance(value: unknown): value is OperatorAcceptance {
   if (!isRecord(value)) return false;
   if (typeof value.task !== "string" ||
@@ -728,15 +726,11 @@ function isOperatorAcceptance(value: unknown): value is OperatorAcceptance {
       !stringArray(value.hard_constraints)) {
     return false;
   }
-  // v4.1.1: bindings and frozen hashes are immutable acceptance facts; a
+  // v4.1.1: the Operator bindings are immutable acceptance metadata; a
   // malformed shape makes the transaction undecodable (fail closed).
   if (value.criterion_bindings !== undefined &&
       (!Array.isArray(value.criterion_bindings) ||
         !value.criterion_bindings.every(isCriterionBinding))) {
-    return false;
-  }
-  if (value.bound_command_hashes !== undefined &&
-      !isStringMap(value.bound_command_hashes)) {
     return false;
   }
   return true;
@@ -1424,7 +1418,6 @@ export class RoundTransactionCoordinator {
       action: "recovery",
       reason: recovery.reason,
       recovery,
-      verificationFlags: [],
       agentOutcome: null,
       evidencePosture: rollbackEvidencePosture(snapshot.round),
     };

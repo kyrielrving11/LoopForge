@@ -75,7 +75,9 @@ export function commandEntrypointChanged(observation, git, drifted = new Set(), 
 }
 /** v3.8: Live capability derived from observations. Rendered only — never
  *  hashed, never persisted independently (it is a pure function of the
- *  observations it is given). */
+ *  observations it is given). v4.1.4: an entry the observations do not
+ *  cover is unknown (`null`), never `unavailable`: only a capture can report
+ *  a provider unavailable. */
 export function deriveObservedCapability(observations, configured) {
     const latest = new Map();
     const latestCommand = new Map();
@@ -91,13 +93,13 @@ export function deriveObservedCapability(observations, configured) {
     return {
         providers: configured.providers.map((provider) => ({
             providerId: provider.providerId,
-            status: latest.get(provider.providerId) ?? "unavailable",
+            status: latest.get(provider.providerId) ?? null,
         })),
         commands: configured.commands.map((command) => {
             const seen = latestCommand.get(command.commandId);
             return {
                 commandId: command.commandId,
-                status: seen?.status ?? "unavailable",
+                status: seen?.status ?? null,
                 configHash: seen?.configHash ?? command.configHash,
             };
         }),
@@ -118,8 +120,8 @@ export function deriveObservedCapability(observations, configured) {
 export function capabilityWarnings(configured, policy, observed) {
     const warnings = [];
     if (!configured.observationConfigured) {
-        warnings.push("No evidence provider is configured — the runtime can observe nothing " +
-            "this loop; success claims will be recorded as insufficient.");
+        warnings.push("No evidence provider is configured — the runtime observes nothing " +
+            "this loop; rounds carry no machine observations beside your claims.");
     }
     if (!configured.verificationConfigured) {
         warnings.push("No enabled verification command is configured — machine command " +
@@ -136,21 +138,21 @@ export function capabilityWarnings(configured, policy, observed) {
             "delta is observed this loop. Facts from other providers are recorded " +
             "and displayed only.");
     }
-    // v3.8.2: a configured command whose harness is named in package.json. The
-    // entrypoint set for `npm test` is ["package.json"], so the test files the
-    // script actually runs are never in it: editing one is a warning, not a
-    // machine fact. Stated as fact + consequence — the operator owns the policy,
-    // so this never reads as an instruction the Agent should carry out.
+    // v3.8.2 / v4.1.4: a configured command whose harness is named in
+    // package.json. The entrypoint set for `npm test` is ["package.json"], so
+    // the scripts and test files it runs are never in it: editing one changes
+    // the workspace delta but not `entrypointChanged`. Stated as fact +
+    // consequence — the operator owns the policy, so this never reads as an
+    // instruction the Agent should carry out.
     for (const command of policy.evidence.commands) {
         if (command.enabled !== true)
             continue;
         if (!isPackageManagerCommand(command.executable))
             continue;
         warnings.push(`Command "${command.name}" runs through a package manager — what it ` +
-            "actually executes is named in package.json, so the scripts or test " +
-            "files it invokes are not entrypoint-protected: changing one in the " +
-            "same round is recorded as a warning and does not invalidate the " +
-            "command's result.");
+            "actually executes is named in package.json, so only package.json is " +
+            "its entrypoint: a change to a script or test file it invokes appears " +
+            "in the workspace delta, not as an entrypoint change.");
     }
     if (observed) {
         const dead = observed.providers.filter((provider) => provider.status === "unavailable" || provider.status === "error");
@@ -177,7 +179,7 @@ export function deriveEvidenceCapability(policy, observations = []) {
         providers: configured.providers.map((provider) => ({
             providerId: provider.providerId,
             available: isProviderRegistered(provider.providerId),
-            status: statusByProvider.get(provider.providerId) ?? "unavailable",
+            status: statusByProvider.get(provider.providerId) ?? null,
         })),
         commands: configured.commands.map((command) => ({
             commandId: command.commandId,
@@ -207,13 +209,13 @@ function unregisteredProvider(name) {
         },
     };
 }
-/** v3.8: Build the observation a failed capture resolves to. The status names
- *  the machine fact; `detail` explains it for the audit trail. */
 /** v3.9.9: THE per-kind base observation schema table. Custom observations
  *  keep base 1; only their nested progress snapshot moved to inner 2. */
 export function expectedObservationSchemaVersion(kind) {
     return kind === "git" ? GIT_OBSERVATION_SCHEMA_VERSION : 1;
 }
+/** v3.8: Build the observation a failed capture resolves to. The status names
+ *  the machine fact; `detail` explains it for the audit trail. */
 function syntheticObservation(providerId, kind, phase, startedAt, status, detail) {
     return {
         // v3.9.1: a failed Git capture still carries the current Git observation
@@ -230,6 +232,16 @@ function syntheticObservation(providerId, kind, phase, startedAt, status, detail
         files: [],
         data: { detail },
     };
+}
+/** v4.1.4: the ONE observation for a capture the collector had to end (it
+ *  threw or returned nothing, the collector's deadline won, or the operation
+ *  was cancelled). A command provider owns its observation shape, so the
+ *  failure still names the command; every other kind gets the generic
+ *  failure record. */
+function failedCapture(provider, phase, startedAt, status, detail) {
+    return provider instanceof CommandEvidenceProvider
+        ? provider.failedObservation(phase, startedAt, status, detail)
+        : syntheticObservation(provider.name, provider.kind, phase, startedAt, status, detail);
 }
 export function observationVersionIssue(kind, schemaVersion, data, _status) {
     if (kind !== "git" && kind !== "command" && kind !== "custom") {
@@ -300,7 +312,7 @@ export class EvidenceCollector {
         if (options.signal?.aborted) {
             // Cancelled before any provider starts: report the gap explicitly and
             // let the caller's guard refuse the write. No provider side effects.
-            return this.providers.map((provider) => syntheticObservation(provider.name, provider.kind, phase, Date.now(), "aborted", "the operation was cancelled before evidence collection"));
+            return this.providers.map((provider) => failedCapture(provider, phase, Date.now(), "aborted", "the operation was cancelled before evidence collection"));
         }
         const indices = this.providers.map((_, index) => index);
         const git = indices.filter((index) => this.providers[index].kind === "git");
@@ -328,7 +340,7 @@ export class EvidenceCollector {
                 break;
             }
         }
-        return results.map((observation, index) => observation ?? syntheticObservation(this.providers[index].name, this.providers[index].kind, phase, Date.now(), "unavailable", "provider reported no observation"));
+        return results.map((observation, index) => observation ?? failedCapture(this.providers[index], phase, Date.now(), "unavailable", "provider reported no observation"));
     }
     async captureProvider(provider, options, phase, timeoutMs) {
         const startedAt = Date.now();
@@ -364,6 +376,9 @@ export class EvidenceCollector {
                 ...(options.boundaryStore
                     ? { boundaryStore: options.boundaryStore }
                     : {}),
+                ...(options.entrypointTrust
+                    ? { entrypointTrust: options.entrypointTrust }
+                    : {}),
             }));
             const observation = timeoutMs > 0
                 ? await Promise.race([
@@ -380,11 +395,11 @@ export class EvidenceCollector {
             if (timedOut) {
                 policyMetrics.recordEvidence(provider.name, "timeout", Date.now() - startedAt, options.loopId);
                 logEvent("evidence_provider_timeout", { provider: provider.name, timeoutMs });
-                return syntheticObservation(provider.name, provider.kind, phase, startedAt, "timeout", `provider exceeded ${timeoutMs}ms`);
+                return failedCapture(provider, phase, startedAt, "timeout", `provider exceeded ${timeoutMs}ms`);
             }
             if (!observation) {
                 policyMetrics.recordEvidence(provider.name, "unavailable", Date.now() - startedAt, options.loopId);
-                return syntheticObservation(provider.name, provider.kind, phase, startedAt, "unavailable", "provider reported no observation");
+                return failedCapture(provider, phase, startedAt, "unavailable", "provider reported no observation");
             }
             policyMetrics.recordEvidence(provider.name, observation.status === "timeout" ? "timeout" : "available", Date.now() - startedAt, options.loopId, observation.status);
             return observation;
@@ -392,7 +407,7 @@ export class EvidenceCollector {
         catch (error) {
             policyMetrics.recordEvidence(provider.name, "failure", Date.now() - startedAt, options.loopId);
             logEvent("evidence_provider_error", { provider: provider.name, error: String(error) });
-            return syntheticObservation(provider.name, provider.kind, phase, startedAt, "error", String(error));
+            return failedCapture(provider, phase, startedAt, "error", String(error));
         }
         finally {
             if (timer)
@@ -639,24 +654,43 @@ export function deriveInterRoundDrift(input) {
  *  cannot be spawned without a shell, and the runtime uses `shell: false`). */
 export function resolveEntrypointFiles(executable, args, cwd, workspace = process.cwd(),
 /** Test/portability seam; the runtime always uses the host platform. */
-platform = process.platform) {
+platform = process.platform,
+/** v4.1.4: the trusted round-start fingerprints (`captureEntrypointTrust`).
+ *  A candidate that is absent NOW but was present when the round started
+ *  was deleted during the round. It stays in the set, so the posture
+ *  reports the deletion as `entrypointChanged: true` instead of dropping
+ *  the file and reading "unchanged" (or "unknown") from what remains. */
+roundStartTrust) {
     // v3.3.1: entrypoint containment uses the shared workspace check.
     const workspaceRoot = resolve(workspace);
     const found = [];
     const launchPrefix = resolvedLaunchPrefix(executable, cwd, workspaceRoot, platform);
     for (const candidate of entrypointCandidates(executable, args, launchPrefix)) {
+        let rel;
+        let present;
         try {
             const actual = containInWorkspace(workspaceRoot, resolve(cwd, candidate));
-            if (statSync(actual).isDirectory())
-                continue;
-            const rel = relative(realpathSync(workspaceRoot), actual).split(sep).join("/");
-            if (!found.includes(rel))
-                found.push(rel);
+            rel = relative(realpathSync(workspaceRoot), actual).split(sep).join("/");
+            try {
+                if (statSync(actual).isDirectory())
+                    continue;
+                present = true;
+            }
+            catch {
+                present = false;
+            }
         }
         catch {
-            // Not a resolvable workspace file (absent or outside) — not an
-            // entrypoint candidate.
+            // Outside the workspace — never an entrypoint candidate.
+            continue;
         }
+        const trusted = roundStartTrust?.[rel];
+        const presentAtRoundStart = trusted !== undefined && trusted !== "missing";
+        // Absent now and at round start: an argument, not a file it depends on.
+        if (!present && !presentAtRoundStart)
+            continue;
+        if (!found.includes(rel))
+            found.push(rel);
     }
     return found;
 }
@@ -693,8 +727,10 @@ export class CommandEvidenceProvider {
         catch (error) {
             return Promise.resolve(this.observation(phase, "error", null, null, "", "", false, Date.now() - startedAt, [], String(error)));
         }
-        // v3.3: Workspace entrypoint files for tamper detection at the gate.
-        const entrypointFiles = resolveEntrypointFiles(this.config.executable, this.config.args, cwd, context?.cwd ?? process.cwd());
+        // The workspace entrypoint files of this command for the posture's
+        // `entrypointChanged` fact. With the round-start baseline, an entrypoint
+        // deleted during the round stays in the set (v4.1.4).
+        const entrypointFiles = resolveEntrypointFiles(this.config.executable, this.config.args, cwd, context?.cwd ?? process.cwd(), process.platform, context?.entrypointTrust);
         let executable = this.config.executable;
         let args = this.config.args;
         if (process.platform === "win32") {
@@ -782,6 +818,14 @@ export class CommandEvidenceProvider {
             else
                 context?.signal.addEventListener("abort", abort, { once: true });
         });
+    }
+    /** v4.1.4: the observation for a capture the collector ended instead of
+     *  this provider (see `failedCapture`). It still names this command —
+     *  `commandId`, `required`, argv and config hash — so the failure stays
+     *  attributable: the posture lists it, and a required command that did not
+     *  pass still contradicts a success claim. */
+    failedObservation(phase, startedAt, status, detail) {
+        return this.observation(phase, status, null, null, "", "", false, Math.max(0, Date.now() - startedAt), [], detail);
     }
     observation(phase, status, exitCode, signal, stdout, stderr, truncated, durationMs, entrypointFiles, failureDetail, stdoutSha256, stderrSha256) {
         const finishedAt = Date.now();

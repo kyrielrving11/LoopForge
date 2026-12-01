@@ -54,6 +54,11 @@ function snapshotOf(entry: VaultEntryLike): VaultEntryLike {
     .snapshot as VaultEntryLike;
 }
 
+function queryFeedback(store: MemoryLoopStore, loopId: string): VaultEntry[] {
+  return store.listEntries(loopId)
+    .filter((entry) => entry.task_type === "feedback");
+}
+
 afterEach(() => resetPolicy());
 
 function rejectedEvaluation(): SelfEvaluation {
@@ -852,6 +857,108 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       assert.equal(recompiled.level, "l2");
       assert.match(String(recompiled.prompt), /Keep the cold context, add this/);
       assert.match(String(recompiled.prompt), /Loop Memory — yours/);
+    } finally {
+      mgr.close();
+      restarted.close();
+    }
+  });
+
+  it("v4.1.4 D22: refuses to re-key a held prompt whose round already committed", async () => {
+    const store = new MemoryLoopStore();
+    const loopId = "committed-held-window";
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Crash window", loopId });
+      const sessionId = started.sessionId;
+      const roundOneHeld = mgr.get(sessionId)!.roundSnapshot!;
+      const accepted = await advanceWithHeld(
+        mgr, sessionId, "", continuingEvaluation(), started.submissionHandle,
+      );
+      assert.ok(accepted.prompt);
+      // The crash window: the Vault commit landed, the session save did not.
+      // The restarted/old session still points at the round-1 held prompt.
+      const session = mgr.get(sessionId)!;
+      session.currentRound = roundOneHeld.round;
+      session.roundSnapshot = roundOneHeld;
+      const committedBefore = queryFeedback(store, loopId);
+      assert.equal(committedBefore.length, 1);
+      const evaluationBefore = structuredClone(snapshotOf(
+        committedBefore[0] as VaultEntryLike).evaluation);
+
+      const recompiled = await TOOL_HANDLERS.loopforge_next(mgr, {
+        submissionHandle: mgr.getSubmissionHandle(sessionId),
+        currentUserInstruction: "Overwrite the committed round",
+      });
+      assert.equal(recompiled.error, "invalid_argument");
+      assert.equal(
+        (recompiled.details as { reason_code?: string }).reason_code,
+        "round_already_committed",
+      );
+      assert.ok(!recompiled.prompt, "no prompt is delivered on the refused path");
+      assert.match(String(recompiled.errorMessage), /loopforge_resume/);
+      assert.equal(session.roundSnapshot, roundOneHeld,
+        "the held snapshot is not re-keyed");
+      assert.equal(
+        mgr.get(sessionId)!.roundSnapshot?.transactionId,
+        roundOneHeld.transactionId,
+      );
+      const committedAfter = queryFeedback(store, loopId);
+      assert.equal(committedAfter.length, 1);
+      assert.deepEqual(
+        snapshotOf(committedAfter[0] as VaultEntryLike).evaluation,
+        evaluationBefore,
+        "the committed evaluation is never overwritten",
+      );
+      const saved = new VaultSessionStateStore(store).load(loopId);
+      assert.equal(
+        (saved!.loop_lineage as Record<string, unknown>).current_round,
+        2,
+        "no session save happens on the refused path",
+      );
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("v4.1.4 D22: re-syncs the rejection cache before an escalated retry recompile", async () => {
+    const provider = countingProvider();
+    const store = new MemoryLoopStore();
+    const loopId = "escalation-recompile-restart";
+    const mgr = new SessionManager(store);
+    const restarted = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Escalated retry", loopId });
+      const sessionId = started.sessionId;
+      const roundOne = await advanceWithHeld(
+        mgr, sessionId, "", continuingEvaluation(), started.submissionHandle,
+      );
+      assert.ok(roundOne.prompt);
+      const first = await advanceWithHeld(mgr, sessionId, "", rejectedEvaluation());
+      assert.equal(first.enforcementAction, "reject");
+      const second = await advanceWithHeld(mgr, sessionId, "", rejectedEvaluation());
+      assert.equal(second.enforcementAction, "reject");
+      assert.equal(second.contextReason, "rejection_escalation");
+      assert.equal(mgr.get(sessionId)!.roundSnapshot?.attempt, 3);
+      provider.reset();
+      mgr.close();
+
+      assert.equal(restarted.autoResumeAll(), 1, "the running session is rebuilt");
+      const session = restarted.getByLoopId(loopId)!;
+      assert.equal(session.consecutiveRejections, 0,
+        "the rejection cache is not persisted across a restart");
+      assert.equal(session.lastRejectionCheck, "");
+      const recompiled = await TOOL_HANDLERS.loopforge_next(restarted, {
+        submissionHandle: restarted.getSubmissionHandle(session.sessionId),
+        currentUserInstruction: "Apply the new direction",
+      });
+      assert.equal(recompiled.error, undefined);
+      assert.equal(recompiled.contextMode, "fresh_invocation");
+      assert.equal(recompiled.contextReason, "rejection_escalation");
+      assert.equal(session.roundSnapshot?.attempt, 3);
+      assert.match(String(recompiled.prompt), /Apply the new direction/);
+      assert.equal(session.consecutiveRejections, 2,
+        "the cache is re-derived from committed governance events");
+      assert.ok(session.lastRejectionCheck.length > 0);
     } finally {
       mgr.close();
       restarted.close();

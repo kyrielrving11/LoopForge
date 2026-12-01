@@ -46,6 +46,7 @@ import {
   rootBranchId,
 } from "../round-transaction.js";
 import { effectiveOutcome, effectiveSuccess } from "../round-outcome.js";
+import type { CommittedRoundView } from "../committed-round.js";
 import {
   deriveCommittedSubmissionView,
   deriveSubmissionReceipt,
@@ -1563,6 +1564,38 @@ export class RoundLifecycle {
     }, operation, context);
   }
 
+  /** v4.1.4 (D22): a held prompt must never be re-keyed when its round is
+   *  already committed. That window exists after a crash between the Vault
+   *  commit and the session save: `autoResumeAll` restores the OLD held
+   *  snapshot, and re-keying it would bypass the transactionId replay check,
+   *  so the next submission would overwrite the committed evaluation. Resume
+   *  reconciles the commit instead. */
+  private committedHeldResult(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    committed: CommittedRoundView,
+  ): AdvanceResult {
+    const detail =
+      `Round ${held.round} is already committed on this branch; the held ` +
+      "prompt cannot be re-keyed. Call loopforge_resume to reconcile the " +
+      "committed round before continuing.";
+    return {
+      sessionId: session.sessionId,
+      round: session.currentRound,
+      prompt: null,
+      submissionError: {
+        code: "invalid_argument",
+        details: {
+          reason_code: "round_already_committed",
+          round: held.round,
+          transaction_id: committed.transactionId ?? committed.roundId,
+          detail,
+        },
+      },
+      stopDetail: detail,
+    };
+  }
+
   /** v4.0.5: compile a held prompt again without collecting evidence, writing
    *  the Vault, changing attempt/round or touching retry counters. */
   private async recompileHeldPrompt(
@@ -1572,12 +1605,26 @@ export class RoundLifecycle {
     operation?: OperationContext,
     context?: HistoryContext,
   ): Promise<AdvanceResult> {
+    // v4.1.4 (D22): ONE history read before the compile. The rejection
+    // counter/check are a CACHE derived from committed governance events and
+    // are not persisted; after a restart they are 0, which would compile an
+    // escalated retry as `same_round_retry` and make `rebindHeldPrompt`
+    // throw an unmapped error. Re-sync first, then refuse a committed round.
+    const history = context?.history ??
+      loadCommittedHistory(this.store, session.loopId);
+    this.syncGovernanceCache(session, history);
+    const committedHeld = history.rounds.find((view) =>
+      view.round === held.round &&
+      (view.branchId ?? rootBranchId(held.loopId)) === held.branchId);
+    if (committedHeld) {
+      return this.committedHeldResult(session, held, committedHeld);
+    }
     const request = buildLoopRequest(session, inputs);
     if (inputs.invocationRecovery) request.invocation_recovery = true;
     let prepared: PreparedRound;
     try {
       prepared = await this.driver(session.engine, session.loopId)
-        .recompileHeld(request, held, operation, context?.history);
+        .recompileHeld(request, held, operation, history);
     } catch (error) {
       if (error instanceof OperationInterruptedError) throw error;
       const stalled = this.compileStalledResult(

@@ -408,6 +408,13 @@ export declare class RoundLifecycle {
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
     recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    /** v4.1.4 (D22): a held prompt must never be re-keyed when its round is
+     *  already committed. That window exists after a crash between the Vault
+     *  commit and the session save: `autoResumeAll` restores the OLD held
+     *  snapshot, and re-keying it would bypass the transactionId replay check,
+     *  so the next submission would overwrite the committed evaluation. Resume
+     *  reconciles the commit instead. */
+    private committedHeldResult;
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     private recompileHeldPrompt;

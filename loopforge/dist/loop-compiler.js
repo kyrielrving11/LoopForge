@@ -16,7 +16,7 @@ import { recoveryBriefLines } from "./recovery.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "./constraint-lifecycle.js";
 import { assemblePromptArtifact } from "./prompt-assembler.js";
 import { ContextBoundaryUnresolvedError, derivePromptContextBoundary, levelForContext, } from "./context-boundary.js";
-import { deriveLoopMemory } from "./loop-memory.js";
+import { evaluationMemoryBase, isLoopMemoryPatchStructure, LOOP_MEMORY_LIMITS, } from "./loop-memory.js";
 import { criterionRefMatches, deriveConstraintId, deriveCriterionId, normalizeText, unique, uniqueNormalized, } from "./token-utils.js";
 function contextEntries(context) {
     if (!context || !Array.isArray(context.results))
@@ -430,7 +430,20 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     // v4.1.1: ONE derivation of the committed Loop Memory for the whole
     // compile. State, prompt, artifact and every prompt-bearing response
     // project this value; none re-derives it.
-    const loopMemory = deriveLoopMemory(history, request.round);
+    // v4.1.4: a held round's dreams are compile input, not history. The
+    // compiler validates them with the DREAM ceiling and folds them on top of
+    // the committed baseline; a malformed or non-composing dream fails the
+    // compile closed (the driver then returns zero side effects).
+    const heldDreams = request.held_dreams ?? [];
+    if (heldDreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound) {
+        throw new Error(`held_dreams may contain at most ${LOOP_MEMORY_LIMITS.maxDreamsPerRound} patches`);
+    }
+    for (const [index, patch] of heldDreams.entries()) {
+        if (!isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) {
+            throw new Error(`held_dreams[${index}] is not a structurally valid dream patch`);
+        }
+    }
+    const loopMemory = evaluationMemoryBase(history, request.round, heldDreams);
     const response = makeLoopCompileResponse({
         status: AgentStatus.OK,
         recompile_level: level,

@@ -104,6 +104,7 @@ function committedFeedback(
           phase: "committed",
           beforeEvidence: [],
           afterEvidence,
+          dreams: [],
           operatorAcceptance: {
             task: "Audit task",
             success_criteria: criteria,

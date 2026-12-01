@@ -160,8 +160,9 @@ describe("Generated JSON Schema — top-level", () => {
     // SubGoalUpdate were deleted with the sub-goal channel (76 → 74).
     // v4.1.1: the model-facing SubmissionReceiptSummary joined (74 → 75).
     // v4.1.4: the aggregated verification/report types were deleted and
-    // CriterionClaim joined (76 → 70).
-    assert.equal(names.length, 70, `expected 70, got ${names.length}: ${names.join(", ")}`);
+    // CriterionClaim joined (76 → 70). The dream-source view entry joined in
+    // WP5 (70 → 71).
+    assert.equal(names.length, 71, `expected 71, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("NextContext"));
     assert.ok(names.includes("SubmissionReceiptSummary"));
     assert.ok(names.includes("WorkspaceBoundaryObject"));
@@ -188,6 +189,7 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("LoopMemoryEntry"));
     assert.ok(names.includes("LoopMemoryPatch"));
     assert.ok(names.includes("LoopMemoryView"));
+    assert.ok(names.includes("LoopMemoryViewEntry"));
     assert.ok(!names.includes("WorkingMemorySourceCounts"),
       "v4.1.1 deleted the derived Working Memory projection");
     assert.ok(!names.includes("PromptWorkingMemoryProjection"));

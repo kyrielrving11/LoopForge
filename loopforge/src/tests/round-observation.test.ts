@@ -104,6 +104,7 @@ function feedbackEntry(
           round,
           attempt: 1,
           phase: "committed",
+          dreams: [],
           beforeEvidence: opts.before ?? [],
           ...(opts.schemaVersion === undefined
             ? {

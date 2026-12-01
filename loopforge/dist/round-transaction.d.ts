@@ -7,7 +7,7 @@
  */
 import type { LoopStore } from "./loop-store.js";
 import type { ObservationDelta } from "./evidence-provider.js";
-import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, MachineObservation, OperatorAcceptance, PromptArtifact, RecoveryDirective, RecoveryTarget, SelfEvaluation, SubmissionDiagnostic, VerificationFlag } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, LoopMemoryPatch, MachineObservation, OperatorAcceptance, PromptArtifact, RecoveryDirective, RecoveryTarget, SelfEvaluation, SubmissionDiagnostic, VerificationFlag } from "./protocol.js";
 import { type RoundProcessResult } from "./round-coordinator.js";
 import type { LeaseToken } from "./lease.js";
 import type { RoundCommitStore } from "./storage.js";
@@ -125,6 +125,12 @@ export interface RoundTransactionSnapshot {
      *  held retry prompt; never on a committed transaction, a directive or a
      *  terminated attempt. It is cleared before the retry commit. */
     retryContext?: RetryContext;
+    /** v4.1.4: the Agent's dreams for THIS held round, in submission order.
+     *  They are normalized patches applied beside the round: folds at
+     *  `(round, 1, k)`, before the evaluation at `(round, 2)`. A new round
+     *  starts with `[]`; retry/recompile spreads preserve them; a rollback
+     *  directive always commits `[]` (a recovery abandons the round's dreams). */
+    dreams: LoopMemoryPatch[];
     /** v3.9.1: every lossy normalization decision for this submission. Saved
      *  with the transaction; strict boundary failures never reach here. */
     normalizationDiagnostics?: SubmissionDiagnostic[];

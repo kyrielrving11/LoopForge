@@ -17,13 +17,19 @@
  *  values. Over-limit patches are REJECTED, never truncated.
  */
 import type { CommittedRoundView } from "./committed-round.js";
-import type { LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, RecoveryDirective } from "./protocol.js";
+import type { LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, RecoveryDirective } from "./protocol.js";
 export declare const LOOP_MEMORY_LIMITS: {
     readonly idPattern: RegExp;
     readonly entryMaxChars: 1000;
     readonly maxEntries: 32;
     readonly totalMaxChars: 12000;
+    /** Evaluation and recovery/rollback patches. */
     readonly patchMaxOperations: 16;
+    /** Dreams are an explicit maintenance action; they may touch more entries
+     *  than a round's evaluation. The ceiling is per dream, by source. */
+    readonly dreamPatchMaxOperations: 64;
+    /** Dreams a single held round may accumulate before it commits. */
+    readonly maxDreamsPerRound: 4;
 };
 export interface LoopMemoryIssue {
     /** Dotted path, e.g. `memory_patch.upsert[0].id`. */
@@ -40,21 +46,25 @@ export interface LoopMemoryValidationOptions {
     /** Recovery patches are upsert-only (the baseline they would remove from
      *  is not visible to the Agent at the fork point). */
     allowRemove: boolean;
+    /** Operation ceiling for THIS source. Defaults to the evaluation/directive
+     *  ceiling; dreams pass `dreamPatchMaxOperations`. */
+    maxOperations?: number;
 }
 /** The deterministic view of an ordered entry list. The hash covers the
- *  exact id/text order, so any reorder or edit changes the state hash. */
-export declare function loopMemoryView(entries: ReadonlyArray<LoopMemoryEntry>): LoopMemoryView;
+ *  exact id/text/round order, so any reorder, edit or source-round change
+ *  changes the state hash. */
+export declare function loopMemoryView(entries: ReadonlyArray<LoopMemoryViewEntry>): LoopMemoryView;
 export declare function emptyLoopMemoryView(): LoopMemoryView;
 /** Structural check used by persisted-snapshot decoding and the commit
  *  store's write refusal. It proves shape and static limits only; the
  *  cross-round `remove` existence rule is a semantic check at submission
  *  time. */
-export declare function isLoopMemoryPatchStructure(value: unknown): value is LoopMemoryPatch;
+export declare function isLoopMemoryPatchStructure(value: unknown, maxOperations?: number): value is LoopMemoryPatch;
 /** Every structural defect in a raw patch, for diagnostics. */
-export declare function loopMemoryStructureIssues(raw: unknown): LoopMemoryIssue[];
+export declare function loopMemoryStructureIssues(raw: unknown, maxOperations?: number): LoopMemoryIssue[];
 /** The normalized structural patch, or null when the raw value is not one.
  *  Lenient parsers (the evaluation normalizer) use this after diagnostics. */
-export declare function normalizeLoopMemoryPatch(raw: unknown): LoopMemoryPatch | null;
+export declare function normalizeLoopMemoryPatch(raw: unknown, maxOperations?: number): LoopMemoryPatch | null;
 /** Validate a raw Agent patch against the entry set it applies to.
  *
  *  Structural defects and base-dependent defects (removing an id that does
@@ -86,20 +96,34 @@ export declare function survivingMemoryDirectives(history: {
 }): CommittedRoundView[];
 /** Fold every committed memory operation at a position BEFORE `(round, 1)`.
  *
- *  - an evaluation's patch lives at `(evaluation.round, 1)`;
  *  - a directive's patch lives at `(target.redo_round, 0)`, so a redo's own
  *    compile and submission both see it;
- *  - equal `(redo_round, 0)` positions fold in directive-chain order;
+ *  - a committed round's k-th dream lives at `(round, 1, k)`;
+ *  - its evaluation's patch lives at `(round, 2)`;
+ *  - equal `(redo_round, 0)` positions fold in directive-chain order; dream
+ *    positions fold in submission order;
  *  - a directive patch survives only through `directivePatchSurvives`.
  *
- *  The baseline for a redo is this same function with `round = redo_round`:
- *  one fold, no second derivation. */
+ *  Only rounds BELOW `round` are folded: the held round's own dreams and
+ *  evaluation are not committed yet. `evaluationMemoryBase` is the one
+ *  function that adds the held dreams on top. */
 export declare function deriveLoopMemory(history: {
     /** Current-branch evaluation rounds, ascending. */
     rounds: ReadonlyArray<CommittedRoundView>;
     /** Current-branch rollback directives, chain order. */
     directives: ReadonlyArray<CommittedRoundView>;
 }, round: number): LoopMemoryView;
+/** The baseline a round's evaluation patch is validated against: the
+ *  committed fold below `round`, then the HELD round's dreams in the order
+ *  the Agent applied them. This is the ONE function every place that measures
+ *  an evaluation patch uses (submission boundary, coordinator, live and
+ *  rebuilt receipts, metrics, compiler), so the same id added by a dream and
+ *  removed by the evaluation composes identically everywhere. A dream that
+ *  does not compose fails closed with `loop_memory_invalid`. */
+export declare function evaluationMemoryBase(history: {
+    rounds: ReadonlyArray<CommittedRoundView>;
+    directives: ReadonlyArray<CommittedRoundView>;
+}, round: number, dreams?: ReadonlyArray<LoopMemoryPatch>): LoopMemoryView;
 /** The prompt's Loop Memory body. Rendered in EVERY prompt, in full: this is
  *  the Agent's own cognition, not a budgeted narrative. */
 export declare function formatLoopMemoryPrompt(view: LoopMemoryView): string;

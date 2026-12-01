@@ -22,6 +22,7 @@ import type {
   CompiledRoundFacts,
   CriterionClaim,
   EvidencePosture,
+  LoopMemoryPatch,
   LoopRoundResult,
   OperatorAcceptance,
   PromptArtifact,
@@ -42,6 +43,10 @@ import {
 } from "./round-transaction.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
+import {
+  isLoopMemoryPatchStructure,
+  LOOP_MEMORY_LIMITS,
+} from "./loop-memory.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -79,6 +84,10 @@ export interface CommittedRoundView {
   readonly evaluation: SelfEvaluation | null;
   /** v4.1.4: the Agent's committed advisory criterion claims. */
   readonly claims: CriterionClaim[] | null;
+  /** v4.1.4: the dreams committed with this round, in submission order. A
+   *  rollback directive carries none. They fold at `(round, 1, k)`, before
+   *  the evaluation patch at `(round, 2)`. */
+  readonly dreams: LoopMemoryPatch[];
   readonly result: RoundProcessResult | null;
   /** v4.0.3: the evidence posture persisted with this transaction. The
    *  current (schema 8) decoder refuses a commit without one, so this is null
@@ -187,6 +196,10 @@ function viewFromSnapshot(input: {
     promptArtifact: snapshot.promptArtifact ?? null,
     evaluation,
     claims: evaluation?.claims ?? null,
+    // v4.1.4 (P4): this object is built from an explicit field list and cast,
+    // so a missing `dreams` would NOT be a type error — and committed dreams
+    // would silently disappear from every later fold.
+    dreams: snapshot.dreams,
     result,
     evidencePosture: result.evidencePosture ?? null,
     action,
@@ -520,14 +533,17 @@ export interface LegacyRound {
    *  observation schema is unsupported. v4.0.4 adds "prompt_context": the
    *  artifact has the current schema but an illegal context-boundary pair.
    *  v4.1.2 adds "evaluation" / "recovery": a current-version snapshot whose
-   *  evaluation contract or rollback directive shape is invalid. */
+   *  evaluation contract or rollback directive shape is invalid.
+   *  v4.1.4 adds "dreams": the held round's dream array is missing, malformed
+   *  or over its caps, or a rollback directive carries dreams. */
   envelope:
     | "transaction"
     | "prompt_artifact"
     | "prompt_context"
     | "observation"
     | "evaluation"
-    | "recovery";
+    | "recovery"
+    | "dreams";
 }
 
 export function legacyTransactionRounds(entries: unknown[]): LegacyRound[] {
@@ -629,6 +645,19 @@ export function legacyTransactionRounds(entries: unknown[]): LegacyRound[] {
       }
     }
     if (observationBroken) continue;
+    // v4.1.4: mirror the decoder's `dreams` rules. A current-version round
+    // with a missing/malformed dream array, an over-cap dream patch, or a
+    // rollback directive carrying dreams is legacy, never silent loss.
+    const dreams = snapshot.dreams;
+    if (!Array.isArray(dreams) ||
+        dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
+        !dreams.every((patch) =>
+          isLoopMemoryPatchStructure(
+            patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+        (snapshot.kind === "rollback" && dreams.length > 0)) {
+      out.push({ round, schemaVersion: version ?? -1, envelope: "dreams" });
+      continue;
+    }
     // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
     // a current-version round cannot silently vanish from history.
     if (snapshot.kind === "rollback") {

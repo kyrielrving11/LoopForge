@@ -5,7 +5,7 @@
  *  read-time re-derivation. Git file/head facts use the shared union selector.
  */
 import { deriveFieldAccounting } from "./field-accounting.js";
-import { classifyLoopMemoryPatch, deriveLoopMemory, recoveryLoopMemoryBase, survivingMemoryDirectives, } from "./loop-memory.js";
+import { classifyLoopMemoryPatch, evaluationMemoryBase, recoveryLoopMemoryBase, survivingMemoryDirectives, } from "./loop-memory.js";
 import { REQUIRED_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
 function zeroObservationCounts() {
     return {
@@ -77,7 +77,9 @@ function deriveLoopMemoryMetrics(loopId, history) {
             continue;
         }
         try {
-            const before = deriveLoopMemory(history, round.round);
+            // v4.1.4 (P2): the same base every receipt uses — the committed fold
+            // plus this round's committed dreams.
+            const before = evaluationMemoryBase(history, round.round, round.dreams);
             const classification = classifyLoopMemoryPatch(before, patch, { allowRemove: true });
             addLoopMemoryClassification(metrics, classification, "evaluation");
         }

@@ -63,6 +63,7 @@ function committedFeedback(
           beforeEvidence: beforeEvidence ?? [],
           ...fixtureBeforeCheckpointError(beforeEvidence ?? []),
           afterEvidence: afterEvidence ?? [],
+          dreams: [],
           operatorAcceptance: {
             task: "Metrics task",
             success_criteria: [],

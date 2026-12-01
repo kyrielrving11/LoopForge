@@ -41,6 +41,7 @@ function testMemory() {
   return loopMemoryView([{
     id: "plan",
     text: "UNIQUE_WORKING_MEMORY_MARKER",
+    round: 1,
   }]);
 }
 

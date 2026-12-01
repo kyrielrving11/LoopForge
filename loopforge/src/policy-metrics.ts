@@ -10,7 +10,7 @@ import type { CommittedHistory } from "./history.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
 import {
   classifyLoopMemoryPatch,
-  deriveLoopMemory,
+  evaluationMemoryBase,
   recoveryLoopMemoryBase,
   survivingMemoryDirectives,
   type LoopMemoryPatchClassification,
@@ -186,7 +186,9 @@ function deriveLoopMemoryMetrics(
       continue;
     }
     try {
-      const before = deriveLoopMemory(history, round.round);
+      // v4.1.4 (P2): the same base every receipt uses — the committed fold
+      // plus this round's committed dreams.
+      const before = evaluationMemoryBase(history, round.round, round.dreams);
       const classification = classifyLoopMemoryPatch(
         before, patch, { allowRemove: true });
       addLoopMemoryClassification(metrics, classification, "evaluation");

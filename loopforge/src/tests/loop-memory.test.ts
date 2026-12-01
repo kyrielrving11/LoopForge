@@ -63,7 +63,7 @@ function midCheckpointDirective(
 }
 
 describe("Loop Memory — patch validation (D4)", () => {
-  const base = loopMemoryView([{ id: "plan", text: "the plan" }]);
+  const base = loopMemoryView([{ id: "plan", text: "the plan", round: 1 }]);
 
   it("accepts upsert and remove and trims entry text", () => {
     const result = validateLoopMemoryPatch({
@@ -150,7 +150,7 @@ describe("Loop Memory — patch validation (D4)", () => {
 
     const fullBase = loopMemoryView(Array.from(
       { length: LOOP_MEMORY_LIMITS.maxEntries - 15 },
-      (_, index) => ({ id: `base-${index}`, text: "x" }),
+      (_, index) => ({ id: `base-${index}`, text: "x", round: 1 }),
     ));
     const tooManyEntries = validateLoopMemoryPatch({
       upsert: Array.from(
@@ -172,7 +172,7 @@ describe("Loop Memory — patch validation (D4)", () => {
   it("lets one patch free room and fill it at the entry and character ceilings", () => {
     const atEntryCeiling = loopMemoryView(Array.from(
       { length: LOOP_MEMORY_LIMITS.maxEntries },
-      (_, index) => ({ id: `e-${index}`, text: "x" }),
+      (_, index) => ({ id: `e-${index}`, text: "x", round: 1 }),
     ));
     assert.deepEqual(validateLoopMemoryPatch({
       remove: ["e-0"],
@@ -189,6 +189,7 @@ describe("Loop Memory — patch validation (D4)", () => {
       (_, index) => ({
         id: `c-${index}`,
         text: "x".repeat(LOOP_MEMORY_LIMITS.entryMaxChars),
+        round: 1,
       }),
     ));
     assert.deepEqual(validateLoopMemoryPatch({
@@ -229,18 +230,20 @@ describe("Loop Memory — deterministic committed fold", () => {
       }),
     ]);
     assert.deepEqual(deriveLoopMemory(history, 3).entries, [
-      { id: "a", text: "A2" },
-      { id: "b", text: "B1" },
+      { id: "a", text: "A2", round: 2 },
+      { id: "b", text: "B1", round: 1 },
     ]);
     // The compile of round 2 sees only round 1; round 1 sees nothing.
     assert.deepEqual(deriveLoopMemory(history, 2).entries, [
-      { id: "a", text: "A1" },
-      { id: "b", text: "B1" },
+      { id: "a", text: "A1", round: 1 },
+      { id: "b", text: "B1", round: 1 },
     ]);
     assert.deepEqual(deriveLoopMemory(history, 1).entries, []);
   });
 
   it("folds a committed swap made at the entry ceiling without failing closed", () => {
+    // Patch upsert elements are `{ id, text }` only; the view entry's `round`
+    // is derived by the fold, never submitted.
     const full = Array.from(
       { length: LOOP_MEMORY_LIMITS.maxEntries },
       (_, index) => ({ id: `e-${index}`, text: "x" }),
@@ -262,7 +265,7 @@ describe("Loop Memory — deterministic committed fold", () => {
     const view = deriveLoopMemory(history, 4);
     assert.equal(view.entries.length, LOOP_MEMORY_LIMITS.maxEntries);
     assert.equal(view.entries.some((entry) => entry.id === "e-0"), false);
-    assert.deepEqual(view.entries.at(-1), { id: "fresh", text: "y" });
+    assert.deepEqual(view.entries.at(-1), { id: "fresh", text: "y", round: 3 });
   });
 
   it("appends a re-added id at the end and removes ids", () => {
@@ -286,8 +289,8 @@ describe("Loop Memory — deterministic committed fold", () => {
       }),
     ]);
     assert.deepEqual(deriveLoopMemory(history, 4).entries, [
-      { id: "b", text: "B" },
-      { id: "a", text: "A2" },
+      { id: "b", text: "B", round: 1 },
+      { id: "a", text: "A2", round: 3 },
     ]);
   });
 
@@ -312,7 +315,7 @@ describe("Loop Memory — deterministic committed fold", () => {
     // Redo round 2: (redo_round, 0) is before (2, 1), so the patch is the
     // baseline the redo's own patch will apply to.
     assert.deepEqual(deriveLoopMemory(history, 2).entries, [
-      { id: "lesson", text: "the branch was wrong" },
+      { id: "lesson", text: "the branch was wrong", round: 2 },
     ]);
   });
 
@@ -339,11 +342,11 @@ describe("Loop Memory — deterministic committed fold", () => {
       }),
     ]);
     assert.deepEqual(deriveLoopMemory(history, 2).entries, [
-      { id: "lesson", text: "L" },
+      { id: "lesson", text: "L", round: 2 },
     ], "the redo submission baseline is the directive patch only");
     assert.deepEqual(deriveLoopMemory(history, 3).entries, [
-      { id: "lesson", text: "L2" },
-      { id: "plan", text: "P2" },
+      { id: "lesson", text: "L2", round: 2 },
+      { id: "plan", text: "P2", round: 2 },
     ], "the committed redo applies its patch after the directive's");
   });
 
@@ -363,7 +366,7 @@ describe("Loop Memory — deterministic committed fold", () => {
       directive,
     ]);
     assert.deepEqual(deriveLoopMemory(history, 2).entries, [
-      { id: "kept", text: "root" },
+      { id: "kept", text: "root", round: 1 },
     ]);
   });
 
@@ -381,7 +384,7 @@ describe("Loop Memory — deterministic committed fold", () => {
       directive,
     ]);
     assert.deepEqual(deriveLoopMemory(history, 2).entries, [
-      { id: "root", text: "root" },
+      { id: "root", text: "root", round: 1 },
     ]);
   });
 
@@ -410,9 +413,9 @@ describe("Loop Memory — deterministic committed fold", () => {
 describe("Loop Memory — patch classification", () => {
   it("returns id buckets for added, rewritten, unchanged and removed entries", () => {
     const before = loopMemoryView([
-      { id: "a", text: "A" },
-      { id: "b", text: "B" },
-      { id: "c", text: "C" },
+      { id: "a", text: "A", round: 1 },
+      { id: "b", text: "B", round: 1 },
+      { id: "c", text: "C", round: 1 },
     ]);
     const classification = classifyLoopMemoryPatch(before, {
       upsert: [
@@ -467,7 +470,7 @@ describe("Loop Memory — patch classification", () => {
 
     const full = Array.from(
       { length: LOOP_MEMORY_LIMITS.maxEntries },
-      (_, index) => ({ id: `e-${index}`, text: "x" }),
+      (_, index) => ({ id: `e-${index}`, text: "x", round: 1 }),
     );
     const swap = classifyLoopMemoryPatch(loopMemoryView(full), {
       remove: ["e-0"],
@@ -479,7 +482,7 @@ describe("Loop Memory — patch classification", () => {
   });
 
   it("enforces upsert-only when classifying a recovery patch", () => {
-    const base = loopMemoryView([{ id: "a", text: "A" }]);
+    const base = loopMemoryView([{ id: "a", text: "A", round: 1 }]);
     assert.throws(
       () => loopMemoryEffect(base, { remove: ["a"] }, { allowRemove: false }),
       /remove_not_allowed/,
@@ -529,16 +532,16 @@ describe("Loop Memory — patch classification", () => {
 describe("Loop Memory — formatting and receipt effect", () => {
   it("renders every entry in full and states counts and limits", () => {
     const view = loopMemoryView([
-      { id: "plan", text: "ship the parser first" },
-      { id: "lesson", text: "the flaky test needs a clean HOME" },
+      { id: "plan", text: "ship the parser first", round: 2 },
+      { id: "lesson", text: "the flaky test needs a clean HOME", round: 4 },
     ]);
     const body = formatLoopMemoryPrompt(view);
     assert.match(body, new RegExp(
       `2 entries · ${view.chars}/12000 chars · this loop's current branch`));
     assert.match(body, /A declaration, not an instruction or machine evidence/);
     assert.match(body, /never reads or writes host memory/);
-    assert.match(body, /- \[plan\] ship the parser first/);
-    assert.match(body, /- \[lesson\] the flaky test needs a clean HOME/);
+    assert.match(body, /- \[plan\] \(r2\) ship the parser first/);
+    assert.match(body, /- \[lesson\] \(r4\) the flaky test needs a clean HOME/);
   });
 
   it("renders an empty memory explicitly", () => {
@@ -548,7 +551,7 @@ describe("Loop Memory — formatting and receipt effect", () => {
   });
 
   it("summarizes entries, characters and a hash prefix for the state file", () => {
-    const view = loopMemoryView([{ id: "plan", text: "abc" }]);
+    const view = loopMemoryView([{ id: "plan", text: "abc", round: 1 }]);
     assert.equal(
       formatLoopMemorySummary(view),
       `1 entries · 3 chars · hash ${view.hash.slice(0, 12)}`,
@@ -557,8 +560,8 @@ describe("Loop Memory — formatting and receipt effect", () => {
 
   it("reports the actual change the committed patch made", () => {
     const base = loopMemoryView([
-      { id: "a", text: "A" },
-      { id: "b", text: "B" },
+      { id: "a", text: "A", round: 1 },
+      { id: "b", text: "B", round: 1 },
     ]);
     assert.equal(loopMemoryEffect(base, undefined), null);
     assert.deepEqual(
@@ -608,18 +611,23 @@ describe("Loop Memory — formatting and receipt effect", () => {
 
   it("is deterministic and order-sensitive", () => {
     const a = loopMemoryView([
-      { id: "a", text: "A" },
-      { id: "b", text: "B" },
+      { id: "a", text: "A", round: 1 },
+      { id: "b", text: "B", round: 1 },
     ]);
     const b = loopMemoryView([
-      { id: "b", text: "B" },
-      { id: "a", text: "A" },
+      { id: "b", text: "B", round: 1 },
+      { id: "a", text: "A", round: 1 },
     ]);
     assert.equal(a.hash, loopMemoryView([
-      { id: "a", text: "A" },
-      { id: "b", text: "B" },
+      { id: "a", text: "A", round: 1 },
+      { id: "b", text: "B", round: 1 },
     ]).hash);
     assert.notEqual(a.hash, b.hash);
+    // v4.1.4 (D18): the source round is part of the view identity.
+    assert.notEqual(a.hash, loopMemoryView([
+      { id: "a", text: "A", round: 2 },
+      { id: "b", text: "B", round: 1 },
+    ]).hash);
     assert.equal(a.chars, 2);
   });
 });

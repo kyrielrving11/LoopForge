@@ -231,7 +231,7 @@ describe("Long-Horizon Verification", () => {
     assert.equal(r.contextReason, "agent_continuation");
     const p = String(r.prompt ?? "");
     assert.ok(p.includes("Machine Evidence (delta)"), "L1 carries the previous posture as one delta line");
-    assert.ok(p.includes("- [plan] 1) core functions"), "Loop Memory renders in full at L1");
+    assert.ok(p.includes("- [plan] (r1) 1) core functions"), "Loop Memory renders in full at L1");
     assert.ok(p.includes("### Governance (IDs; full text in the state file)"));
     assert.ok(!p.includes(ESM_DISCOVERY), "a continuing invocation shows discovered governance by id only");
     assert.ok(p.includes(CONSTRAINTS[0]!), "hard constraints stay inline every round");
@@ -259,7 +259,7 @@ describe("Long-Horizon Verification", () => {
     assert.match(p, /Context: clean context — agent chose fresh/);
     assert.match(p, /Invocation: started round 3; 1 round\(s\) so far/);
     assert.ok(p.includes("Machine Evidence — previous committed round R2"));
-    assert.ok(p.includes("- [plan] 1) DONE core"), "Loop Memory carries into the new conversation");
+    assert.ok(p.includes("- [plan] (r2) 1) DONE core"), "Loop Memory carries into the new conversation");
     assert.ok(p.includes("- [decision-esm]"), "untouched entries survive the boundary");
     assert.ok(p.includes(ESM_DISCOVERY), "a fresh invocation inlines governance once");
     assert.ok(p.includes("## How to Complete This Round"), "a fresh conversation gets the completion steps");

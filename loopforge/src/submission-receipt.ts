@@ -24,7 +24,7 @@ import type {
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import {
-  deriveLoopMemory,
+  evaluationMemoryBase,
   loopMemoryEffect,
   recoveryMemoryEffect,
   type LoopMemoryEffect,
@@ -405,6 +405,10 @@ export function deriveCommittedSubmissionView(
     ...(view.operatorAcceptance ? { operatorAcceptance: view.operatorAcceptance } : {}),
     ...(view.compiled ? { compiled: view.compiled } : {}),
     evaluation: view.evaluation ?? undefined,
+    // v4.1.4: the synthesized snapshot must carry the committed dreams, or
+    // the rebuilt receipt would measure the evaluation against a base that
+    // never saw them.
+    dreams: view.dreams,
     result: view.result ?? undefined,
     ...(view.normalizationDiagnostics.length > 0
       ? { normalizationDiagnostics: view.normalizationDiagnostics }
@@ -441,7 +445,11 @@ export function deriveCommittedSubmissionView(
         ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
         : null
       : loopMemoryEffect(
-          deriveLoopMemory({ rounds: beforeRounds, directives: rollbacks }, view.round),
+          evaluationMemoryBase(
+            { rounds: beforeRounds, directives: rollbacks },
+            view.round,
+            view.dreams,
+          ),
           view.evaluation?.memory_patch,
         ),
   });

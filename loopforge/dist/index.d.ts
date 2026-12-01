@@ -16,7 +16,7 @@
  *   server.start();
  */
 export { AgentStatus, makeSelfEvaluation, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
-export type { SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, EnforcementResult, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptCoverage, CompiledRoundFacts, LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, CriterionClaim, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, } from "./protocol.js";
+export type { SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, EnforcementResult, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptCoverage, CompiledRoundFacts, LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, CriterionClaim, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, } from "./protocol.js";
 export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, } from "./evidence-posture.js";
 export type { EvidencePostureInput } from "./evidence-posture.js";
 export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } from "./policy.js";

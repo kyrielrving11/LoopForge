@@ -239,7 +239,7 @@ describe("createCanonicalLoopState", () => {
   it("v4.1.1: renders a one-line derived-reference preamble and the memory summary only", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md", {
       loopMemory: loopMemoryView([
-        { id: "plan", text: "previous summary" },
+        { id: "plan", text: "previous summary", round: 1 },
       ]),
     });
     const md = renderCanonicalStateMarkdown(state);

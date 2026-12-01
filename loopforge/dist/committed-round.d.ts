@@ -7,7 +7,7 @@
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { VaultEntry } from "./loop-store.js";
-import type { CheckpointRef, CompiledRoundFacts, CriterionClaim, EvidencePosture, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, CriterionClaim, EvidencePosture, LoopMemoryPatch, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -43,6 +43,10 @@ export interface CommittedRoundView {
     readonly evaluation: SelfEvaluation | null;
     /** v4.1.4: the Agent's committed advisory criterion claims. */
     readonly claims: CriterionClaim[] | null;
+    /** v4.1.4: the dreams committed with this round, in submission order. A
+     *  rollback directive carries none. They fold at `(round, 1, k)`, before
+     *  the evaluation patch at `(round, 2)`. */
+    readonly dreams: LoopMemoryPatch[];
     readonly result: RoundProcessResult | null;
     /** v4.0.3: the evidence posture persisted with this transaction. The
      *  current (schema 8) decoder refuses a commit without one, so this is null
@@ -147,8 +151,10 @@ export interface LegacyRound {
      *  observation schema is unsupported. v4.0.4 adds "prompt_context": the
      *  artifact has the current schema but an illegal context-boundary pair.
      *  v4.1.2 adds "evaluation" / "recovery": a current-version snapshot whose
-     *  evaluation contract or rollback directive shape is invalid. */
-    envelope: "transaction" | "prompt_artifact" | "prompt_context" | "observation" | "evaluation" | "recovery";
+     *  evaluation contract or rollback directive shape is invalid.
+     *  v4.1.4 adds "dreams": the held round's dream array is missing, malformed
+     *  or over its caps, or a rollback directive carries dreams. */
+    envelope: "transaction" | "prompt_artifact" | "prompt_context" | "observation" | "evaluation" | "recovery" | "dreams";
 }
 export declare function legacyTransactionRounds(entries: unknown[]): LegacyRound[];
 //# sourceMappingURL=committed-round.d.ts.map

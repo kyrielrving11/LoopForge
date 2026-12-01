@@ -65,14 +65,25 @@ export interface LoopMemoryPatch {
     upsert?: LoopMemoryEntry[];
     remove?: string[];
 }
+/** v4.1.4 (D18): one entry of the derived memory VIEW. `round` is the round
+ *  whose dream or evaluation last changed the entry. It belongs to the view
+ *  only: `LoopMemoryEntry` is also the patch upsert element, and a `round`
+ *  field there would be rejected as an unknown field by structural
+ *  validation. */
+export interface LoopMemoryViewEntry {
+    id: string;
+    text: string;
+    round: number;
+}
 /** v4.1.1: the deterministic replay of committed `memory_patch` operations on
  *  the current branch. It is a derived projection, never a second store, and
  *  never feeds a gate, success, acceptance or machine evidence. */
 export interface LoopMemoryView {
-    entries: LoopMemoryEntry[];
+    entries: LoopMemoryViewEntry[];
     /** Sum of entry text characters (the D4 total budget is measured here). */
     chars: number;
-    /** sha256 over the ordered entries; part of the state hash. */
+    /** sha256 over the ordered entries (id, text AND source round); part of the
+     *  state hash. */
     hash: string;
 }
 export interface SelfEvaluation {
@@ -685,6 +696,16 @@ export interface LoopCompileRequest {
     /** v4.0.3: compile-context fact — this prompt was compiled after a verified
      *  restore of the pending directive. Never Agent input, never persisted. */
     restore_verified?: boolean;
+    /** v4.1.4: the HELD round's dreams, in the order the Agent applied them.
+     *
+     *  This is a compile input, not part of committed history: the compiler
+     *  folds `deriveLoopMemory(history, round)` and then these patches, in
+     *  order, before rendering Loop Memory. Each patch is validated with the
+     *  dream operation ceiling and the fold fails closed when a patch does not
+     *  compose. A new round (prepare/redo/missing prompt) always compiles with
+     *  `[]`; only `prepareRetry` and `recompileHeld` carry the held round's
+     *  dreams. */
+    held_dreams?: LoopMemoryPatch[];
 }
 export declare function makeLoopCompileRequest(overrides?: Partial<LoopCompileRequest>): LoopCompileRequest;
 /** v3.9.4: ID-level proof that the current prompt rendered every active

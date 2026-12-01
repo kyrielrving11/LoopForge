@@ -22,20 +22,31 @@ export const LOOP_MEMORY_LIMITS = {
     entryMaxChars: 1_000,
     maxEntries: 32,
     totalMaxChars: 12_000,
+    /** Evaluation and recovery/rollback patches. */
     patchMaxOperations: 16,
+    /** Dreams are an explicit maintenance action; they may touch more entries
+     *  than a round's evaluation. The ceiling is per dream, by source. */
+    dreamPatchMaxOperations: 64,
+    /** Dreams a single held round may accumulate before it commits. */
+    maxDreamsPerRound: 4,
 };
 // ═══════════════════════════════════════════════════════════════════════════
 // View
 // ═══════════════════════════════════════════════════════════════════════════
 /** The deterministic view of an ordered entry list. The hash covers the
- *  exact id/text order, so any reorder or edit changes the state hash. */
+ *  exact id/text/round order, so any reorder, edit or source-round change
+ *  changes the state hash. */
 export function loopMemoryView(entries) {
-    const ordered = entries.map((entry) => ({ id: entry.id, text: entry.text }));
+    const ordered = entries.map((entry) => ({
+        id: entry.id,
+        text: entry.text,
+        round: entry.round,
+    }));
     return {
         entries: ordered,
         chars: ordered.reduce((sum, entry) => sum + entry.text.length, 0),
         hash: createHash("sha256")
-            .update(JSON.stringify(ordered.map((entry) => [entry.id, entry.text])))
+            .update(JSON.stringify(ordered.map((entry) => [entry.id, entry.text, entry.round])))
             .digest("hex"),
     };
 }
@@ -53,8 +64,9 @@ function validId(value) {
 }
 /** Collect every defect in a raw patch WITHOUT any base entry set. This is
  *  the structural half shared by the submission boundary, the persisted
- *  snapshot parser and the commit store's write refusal. */
-function structuralIssues(raw) {
+ *  snapshot parser and the commit store's write refusal. `maxOperations` is
+ *  the SOURCE's ceiling: an evaluation/directive patch gets 16, a dream 64. */
+function structuralIssues(raw, maxOperations = LOOP_MEMORY_LIMITS.patchMaxOperations) {
     const issues = [];
     const push = (path, code, detail) => {
         issues.push({ path, code, detail });
@@ -140,8 +152,8 @@ function structuralIssues(raw) {
     // A zero-operation patch is a legal no-op ("checked; nothing durable
     // changed"). It is not the same as a missing patch, which the submission
     // boundary rejects.
-    if (operations > LOOP_MEMORY_LIMITS.patchMaxOperations) {
-        push("memory_patch", "patch_too_large", `a memory_patch may contain at most ${LOOP_MEMORY_LIMITS.patchMaxOperations} operations`);
+    if (operations > maxOperations) {
+        push("memory_patch", "patch_too_large", `a memory_patch may contain at most ${maxOperations} operations`);
     }
     return {
         issues,
@@ -153,17 +165,17 @@ function structuralIssues(raw) {
  *  store's write refusal. It proves shape and static limits only; the
  *  cross-round `remove` existence rule is a semantic check at submission
  *  time. */
-export function isLoopMemoryPatchStructure(value) {
-    return structuralIssues(value).issues.length === 0;
+export function isLoopMemoryPatchStructure(value, maxOperations = LOOP_MEMORY_LIMITS.patchMaxOperations) {
+    return structuralIssues(value, maxOperations).issues.length === 0;
 }
 /** Every structural defect in a raw patch, for diagnostics. */
-export function loopMemoryStructureIssues(raw) {
-    return structuralIssues(raw).issues;
+export function loopMemoryStructureIssues(raw, maxOperations = LOOP_MEMORY_LIMITS.patchMaxOperations) {
+    return structuralIssues(raw, maxOperations).issues;
 }
 /** The normalized structural patch, or null when the raw value is not one.
  *  Lenient parsers (the evaluation normalizer) use this after diagnostics. */
-export function normalizeLoopMemoryPatch(raw) {
-    const structural = structuralIssues(raw);
+export function normalizeLoopMemoryPatch(raw, maxOperations = LOOP_MEMORY_LIMITS.patchMaxOperations) {
+    const structural = structuralIssues(raw, maxOperations);
     return structural.issues.length === 0 ? structural.patch : null;
 }
 /** Validate a raw Agent patch against the entry set it applies to.
@@ -174,7 +186,7 @@ export function normalizeLoopMemoryPatch(raw) {
  *  (rounds) or `recovery_invalid` (recovery requests). Patches are never
  *  truncated. */
 export function validateLoopMemoryPatch(raw, base, options) {
-    const structural = structuralIssues(raw);
+    const structural = structuralIssues(raw, options.maxOperations);
     const issues = [...structural.issues];
     if (!structural.patch)
         return { issues };
@@ -259,9 +271,12 @@ function applyNormalizedOperation(entries, patch, round) {
     }
 }
 function applyOperation(entries, operation) {
-    const base = loopMemoryView(entries.map(({ id, text }) => ({ id, text })));
+    const base = loopMemoryView(entries.map(({ id, text, round }) => ({
+        id, text, round,
+    })));
     const patch = normalizedPatchFor(base, operation.patch, {
         allowRemove: operation.allowRemove,
+        maxOperations: operation.maxOperations,
     });
     applyNormalizedOperation(entries, patch, operation.round);
 }
@@ -318,14 +333,17 @@ export function survivingMemoryDirectives(history) {
 }
 /** Fold every committed memory operation at a position BEFORE `(round, 1)`.
  *
- *  - an evaluation's patch lives at `(evaluation.round, 1)`;
  *  - a directive's patch lives at `(target.redo_round, 0)`, so a redo's own
  *    compile and submission both see it;
- *  - equal `(redo_round, 0)` positions fold in directive-chain order;
+ *  - a committed round's k-th dream lives at `(round, 1, k)`;
+ *  - its evaluation's patch lives at `(round, 2)`;
+ *  - equal `(redo_round, 0)` positions fold in directive-chain order; dream
+ *    positions fold in submission order;
  *  - a directive patch survives only through `directivePatchSurvives`.
  *
- *  The baseline for a redo is this same function with `round = redo_round`:
- *  one fold, no second derivation. */
+ *  Only rounds BELOW `round` are folded: the held round's own dreams and
+ *  evaluation are not committed yet. `evaluationMemoryBase` is the one
+ *  function that adds the held dreams on top. */
 export function deriveLoopMemory(history, round) {
     const operations = [];
     const directives = history.directives;
@@ -344,20 +362,32 @@ export function deriveLoopMemory(history, round) {
             slot: 0,
             order: index,
             allowRemove: false,
+            maxOperations: LOOP_MEMORY_LIMITS.patchMaxOperations,
             patch,
         });
     });
     history.rounds.forEach((view, index) => {
         if (view.round >= round)
             return;
+        (view.dreams ?? []).forEach((patch, dreamIndex) => {
+            operations.push({
+                round: view.round,
+                slot: 1,
+                order: dreamIndex,
+                allowRemove: true,
+                maxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
+                patch,
+            });
+        });
         const patch = view.evaluation?.memory_patch;
         if (!patch)
             return;
         operations.push({
             round: view.round,
-            slot: 1,
+            slot: 2,
             order: index,
             allowRemove: true,
+            maxOperations: LOOP_MEMORY_LIMITS.patchMaxOperations,
             patch,
         });
     });
@@ -367,7 +397,35 @@ export function deriveLoopMemory(history, round) {
     const entries = [];
     for (const operation of operations)
         applyOperation(entries, operation);
-    return loopMemoryView(entries.map(({ id, text }) => ({ id, text })));
+    return loopMemoryView(entries);
+}
+/** The baseline a round's evaluation patch is validated against: the
+ *  committed fold below `round`, then the HELD round's dreams in the order
+ *  the Agent applied them. This is the ONE function every place that measures
+ *  an evaluation patch uses (submission boundary, coordinator, live and
+ *  rebuilt receipts, metrics, compiler), so the same id added by a dream and
+ *  removed by the evaluation composes identically everywhere. A dream that
+ *  does not compose fails closed with `loop_memory_invalid`. */
+export function evaluationMemoryBase(history, round, dreams = []) {
+    const committed = deriveLoopMemory(history, round);
+    if (dreams.length === 0)
+        return committed;
+    const entries = committed.entries.map(({ id, text, round: entryRound }) => ({
+        id,
+        text,
+        round: entryRound,
+    }));
+    for (const patch of dreams) {
+        applyOperation(entries, {
+            round,
+            slot: 1,
+            order: 0,
+            allowRemove: true,
+            maxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
+            patch,
+        });
+    }
+    return loopMemoryView(entries);
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // Formatting and receipt effect
@@ -383,8 +441,9 @@ export function formatLoopMemoryPrompt(view) {
     ];
     if (view.entries.length > 0) {
         lines.push("");
-        for (const entry of view.entries)
-            lines.push(`- [${entry.id}] ${entry.text}`);
+        for (const entry of view.entries) {
+            lines.push(`- [${entry.id}] (r${entry.round}) ${entry.text}`);
+        }
     }
     return lines.join("\n");
 }
@@ -411,7 +470,7 @@ export function loopMemoryEffect(before, patch, options = { allowRemove: true })
         classification.removedIds.length === 0) {
         return null;
     }
-    const entries = before.entries.map((entry) => ({ ...entry, round: 0 }));
+    const entries = before.entries.map((entry) => ({ ...entry }));
     applyNormalizedOperation(entries, normalized, 0);
     return {
         upserted: [...classification.upsertedIds],

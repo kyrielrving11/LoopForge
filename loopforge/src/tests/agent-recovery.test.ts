@@ -540,7 +540,8 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         },
       });
       assert.ok(redo.prompt, "the valid recovery returns a redo prompt");
-      assert.match(String(redo.prompt), /- \[lesson\] the flaky test needs a clean HOME/);
+      assert.match(String(redo.prompt),
+        /- \[lesson\] \(r2\) the flaky test needs a clean HOME/);
       // The committed directive view (`loopforge_status.last_submission`)
       // reports the patch's real memory change, measured against the
       // recovery base — not a no-op against a base that already contains it.

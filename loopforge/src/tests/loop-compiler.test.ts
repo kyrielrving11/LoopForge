@@ -636,7 +636,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
       task: "Continue",
     }), context);
     assert.ok(response.prompt.includes("Loop Memory — yours · loop `committed-reports`"));
-    assert.match(response.prompt, /- \[lesson\] the flaky test needs a clean HOME/);
+    assert.match(response.prompt, /- \[lesson\] \(r2\) the flaky test needs a clean HOME/);
     assert.doesNotMatch(response.prompt, /a prior summary in the bounded report window/,
       "a committed report is not memory; only memory_patch is");
     assert.doesNotMatch(response.prompt, /old belief/);
@@ -674,7 +674,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
           : {}),
       }), context);
       assert.equal(response.prompt_artifact?.level, level);
-      assert.ok(response.prompt.includes("- [plan] UNIQUE_MEMORY_ENTRY"),
+      assert.ok(response.prompt.includes("- [plan] (r2) UNIQUE_MEMORY_ENTRY"),
         `${level} renders the committed memory entry`);
       const artifact = response.prompt_artifact;
       assert.ok(artifact);
@@ -696,7 +696,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
     }), continueContext);
     assert.equal(retry.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(retry.prompt_artifact?.contextReason, "enforcement_retry");
-    assert.ok(retry.prompt.includes("- [plan] UNIQUE_MEMORY_ENTRY"),
+    assert.ok(retry.prompt.includes("- [plan] (r2) UNIQUE_MEMORY_ENTRY"),
       "an in-context retry still sees the Agent's full Loop Memory");
     assert.ok(retry.prompt.includes("### Submit"));
     assert.ok(retry.prompt.length <= DEFAULT_POLICY.prompt.l0_max_chars,

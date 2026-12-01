@@ -92,7 +92,7 @@ import {
   type HistoryContext,
 } from "../history-context.js";
 import {
-  deriveLoopMemory,
+  evaluationMemoryBase,
   loopMemoryEffect,
   recoveryMemoryEffect,
 } from "../loop-memory.js";
@@ -777,9 +777,13 @@ export class RoundLifecycle {
     // the entry set it was validated with. A recovery commits its directive's
     // patch against the recovery base; non-committing dispositions have no
     // effect.
+    // v4.1.4 (P2): the held round's committed dreams are part of that base.
+    // This receipt runs AFTER the session save, so a throw here would make
+    // the committed round permanently unreadable.
     const memoryEffect = committed
       ? loopMemoryEffect(
-          deriveLoopMemory(history, base.snapshot.round),
+          evaluationMemoryBase(
+            history, base.snapshot.round, base.snapshot.dreams),
           base.selfEval.memory_patch,
         )
       : opts.disposition === "recovery" && base.pr.recovery

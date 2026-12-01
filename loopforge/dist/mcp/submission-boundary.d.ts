@@ -22,7 +22,7 @@
  *  the boundary cannot disagree about them.
  */
 import type { LoopStore } from "../loop-store.js";
-import type { OperatorAcceptance } from "../protocol.js";
+import type { LoopMemoryPatch, OperatorAcceptance } from "../protocol.js";
 import type { CommittedHistory } from "../history.js";
 import { normalizeSelfEvaluation } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
@@ -40,6 +40,10 @@ export interface CompileContextSession {
             constraintsActive: string[];
             constraintsRetired: string[];
         };
+        /** v4.1.4: the held round's dreams, the same list the prompt compiled
+         *  with. The evaluation patch is validated against the fold that
+         *  includes them. */
+        dreams?: LoopMemoryPatch[];
     } | null;
 }
 /** The boundary's outcome. `submissionError` is shaped for `AdvanceResult` so

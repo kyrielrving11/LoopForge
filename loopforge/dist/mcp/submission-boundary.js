@@ -23,7 +23,7 @@
  */
 import { historyWindow, loadCommittedHistory } from "../history.js";
 import { evaluationContractIssues, normalizeSelfEvaluation, successClaimConflict, } from "../self-eval.js";
-import { deriveLoopMemory, emptyLoopMemoryView, validateLoopMemoryPatch, } from "../loop-memory.js";
+import { emptyLoopMemoryView, evaluationMemoryBase, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { deriveCriterionId, isRecord, uniqueNormalized, } from "../token-utils.js";
 import { latestObjective } from "../loop-compiler.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "../constraint-lifecycle.js";
@@ -162,7 +162,7 @@ history) {
     // this arm adds the base-dependent rules (remove existence, produced
     // entry/char ceilings). A defect refuses the round with zero side effects.
     const memoryIssues = validateLoopMemoryPatch(submission.memory_patch, session && referenceHistory
-        ? deriveLoopMemory(referenceHistory, session.currentRound)
+        ? evaluationMemoryBase(referenceHistory, session.currentRound, session.roundSnapshot?.dreams ?? [])
         : emptyLoopMemoryView(), { allowRemove: true }).issues;
     if (memoryIssues.length > 0) {
         return {

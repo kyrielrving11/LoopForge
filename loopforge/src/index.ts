@@ -47,6 +47,7 @@ export type {
   LoopMemoryEntry,
   LoopMemoryPatch,
   LoopMemoryView,
+  LoopMemoryViewEntry,
   CriterionClaim,
   ProgressCoverage,
   SubmissionDiagnostic,

@@ -11,7 +11,7 @@
  *   - verification: what the machine observed/verified.
  * A saved report is never a verified fact.
  */
-import { deriveLoopMemory, loopMemoryEffect, recoveryMemoryEffect, } from "./loop-memory.js";
+import { evaluationMemoryBase, loopMemoryEffect, recoveryMemoryEffect, } from "./loop-memory.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, rootBranchId, } from "./round-transaction.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
@@ -320,6 +320,10 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         ...(view.operatorAcceptance ? { operatorAcceptance: view.operatorAcceptance } : {}),
         ...(view.compiled ? { compiled: view.compiled } : {}),
         evaluation: view.evaluation ?? undefined,
+        // v4.1.4: the synthesized snapshot must carry the committed dreams, or
+        // the rebuilt receipt would measure the evaluation against a base that
+        // never saw them.
+        dreams: view.dreams,
         result: view.result ?? undefined,
         ...(view.normalizationDiagnostics.length > 0
             ? { normalizationDiagnostics: view.normalizationDiagnostics }
@@ -355,7 +359,7 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
             ? view.recovery
                 ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
                 : null
-            : loopMemoryEffect(deriveLoopMemory({ rounds: beforeRounds, directives: rollbacks }, view.round), view.evaluation?.memory_patch),
+            : loopMemoryEffect(evaluationMemoryBase({ rounds: beforeRounds, directives: rollbacks }, view.round, view.dreams), view.evaluation?.memory_patch),
     });
 }
 //# sourceMappingURL=submission-receipt.js.map

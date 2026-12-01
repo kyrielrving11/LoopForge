@@ -250,7 +250,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     // The redo still renders the retained committed memory and the current
     // Recovery Brief; the pending directive is not duplicated as recovery
     // history.
-    assert.ok(response.prompt.includes("- [lesson] the old branch was wrong"));
+    assert.ok(response.prompt.includes("- [lesson] (r1) the old branch was wrong"));
     assert.match(response.prompt, /Recovery Brief/);
     assert.ok(response.prompt_artifact?.sections.includes("loop_memory"));
   });
@@ -269,7 +269,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.recompile_level, "l0");
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
-    assert.ok(response.prompt.includes("- [lesson] the old branch was wrong"));
+    assert.ok(response.prompt.includes("- [lesson] (r1) the old branch was wrong"));
     assert.match(response.prompt, /Context: in-context repair/);
     assert.match(response.prompt, /Recovery Brief/);
   });
@@ -291,7 +291,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.recompile_level, "l2");
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.equal(response.prompt_artifact?.contextReason, "rejection_escalation");
-    assert.ok(response.prompt.includes("- [plan] durable plan entry"));
+    assert.ok(response.prompt.includes("- [plan] (r1) durable plan entry"));
     assert.match(response.prompt, /rejected attempt's posture is transient/);
     assert.match(response.prompt, /Inspect the current workspace before acting/);
     assert.equal(response.prompt_artifact?.round, 2);

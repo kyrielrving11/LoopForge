@@ -55,13 +55,33 @@
       },
       "description": "v4.1.1: the ONE cognitive channel. An Agent-authored patch applied\natomically when its round/directive commits. `upsert` adds or replaces an\nentry by id; `remove` deletes an existing id. LoopForge validates shape and\nlimits, folds committed operations deterministically, and never derives,\nsummarizes or re-orders the Agent's cognition."
     },
+    "LoopMemoryViewEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "round": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "round"
+      ],
+      "description": "v4.1.4 (D18): one entry of the derived memory VIEW. `round` is the round\nwhose dream or evaluation last changed the entry. It belongs to the view\nonly: `LoopMemoryEntry` is also the patch upsert element, and a `round`\nfield there would be rejected as an unknown field by structural\nvalidation."
+    },
     "LoopMemoryView": {
       "type": "object",
       "properties": {
         "entries": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/LoopMemoryEntry"
+            "$ref": "#/$defs/LoopMemoryViewEntry"
           }
         },
         "chars": {
@@ -1617,6 +1637,12 @@
         },
         "restore_verified": {
           "type": "boolean"
+        },
+        "held_dreams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoopMemoryPatch"
+          }
         }
       },
       "required": [

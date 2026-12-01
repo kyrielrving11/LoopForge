@@ -576,7 +576,7 @@ describe("v4.1.1 — Loop Memory across a rejection", () => {
         },
       });
       assert.notEqual(accepted.enforcementAction, "reject");
-      assert.match(String(accepted.prompt), /- \[plan\] ACCEPTED_MEMORY_MARKER/);
+      assert.match(String(accepted.prompt), /- \[plan\] \(r2\) ACCEPTED_MEMORY_MARKER/);
       assert.doesNotMatch(String(accepted.prompt), /REJECTED_MEMORY_MARKER/);
     } finally {
       mgr.close();
@@ -1092,6 +1092,7 @@ describe("v4.0.5 — rebindHeldPrompt keeps the retry identity", () => {
       attempt: 2,
       phase: "prompted",
       beforeEvidence: [],
+      dreams: [],
       operatorAcceptance: {
         task: "Task",
         success_criteria: ["done"],

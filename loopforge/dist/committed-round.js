@@ -9,6 +9,7 @@ import { promptContextPairIssue } from "./context-boundary.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, makeLoopRoundResult, } from "./protocol.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, deriveRoundObservationDelta, isProcessResult, isRecoveryDirective, parseRoundTransactionSnapshot, rootBranchId, transactionSchemaVersionOf, } from "./round-transaction.js";
 import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
+import { isLoopMemoryPatchStructure, LOOP_MEMORY_LIMITS, } from "./loop-memory.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 function committedAction(value) {
@@ -76,6 +77,10 @@ function viewFromSnapshot(input) {
         promptArtifact: snapshot.promptArtifact ?? null,
         evaluation,
         claims: evaluation?.claims ?? null,
+        // v4.1.4 (P4): this object is built from an explicit field list and cast,
+        // so a missing `dreams` would NOT be a type error — and committed dreams
+        // would silently disappear from every later fold.
+        dreams: snapshot.dreams,
         result,
         evidencePosture: result.evidencePosture ?? null,
         action,
@@ -433,6 +438,17 @@ export function legacyTransactionRounds(entries) {
         }
         if (observationBroken)
             continue;
+        // v4.1.4: mirror the decoder's `dreams` rules. A current-version round
+        // with a missing/malformed dream array, an over-cap dream patch, or a
+        // rollback directive carrying dreams is legacy, never silent loss.
+        const dreams = snapshot.dreams;
+        if (!Array.isArray(dreams) ||
+            dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
+            !dreams.every((patch) => isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+            (snapshot.kind === "rollback" && dreams.length > 0)) {
+            out.push({ round, schemaVersion: version ?? -1, envelope: "dreams" });
+            continue;
+        }
         // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
         // a current-version round cannot silently vanish from history.
         if (snapshot.kind === "rollback") {

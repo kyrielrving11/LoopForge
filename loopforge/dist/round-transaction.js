@@ -14,7 +14,7 @@ import { isRecord } from "./token-utils.js";
 import { EvaluationContractError } from "./errors.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { deriveLoopMemory, isLoopMemoryPatchStructure, validateLoopMemoryPatch, } from "./loop-memory.js";
+import { deriveLoopMemory, evaluationMemoryBase, isLoopMemoryPatchStructure, LOOP_MEMORY_LIMITS, validateLoopMemoryPatch, } from "./loop-memory.js";
 import { evaluationContractIssues, successClaimConflict } from "./self-eval.js";
 import { loadCommittedHistory } from "./history.js";
 import { policyMetrics } from "./policy-metrics.js";
@@ -144,6 +144,9 @@ export function prepareRoundTransaction(loopId, round, beforeEvidence, promptArt
         attempt: 1,
         phase: promptArtifact ? "prompted" : "prepared",
         beforeEvidence,
+        // v4.1.4: a fresh round (prepare/redo/missing prompt) starts with no
+        // dreams. Only the shared held-snapshot spread adds them afterwards.
+        dreams: [],
         ...(opts.beforeCheckpoint ? { beforeCheckpoint: opts.beforeCheckpoint } : {}),
         ...(beforeCheckpointError ? { beforeCheckpointError } : {}),
         ...(opts.operatorAcceptance
@@ -658,6 +661,16 @@ export function parseRoundTransactionSnapshot(value, resolver) {
         return null;
     if (value.kind !== "evaluation" && value.kind !== "rollback")
         return null;
+    // v4.1.4: the held round's dreams are a REQUIRED array, capped per round,
+    // and every patch must satisfy the DREAM operation ceiling (64). A rollback
+    // directive abandons the held round and must carry none, or a recovery
+    // baseline would inherit a branch the Agent no longer holds.
+    if (!Array.isArray(value.dreams) ||
+        value.dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
+        !value.dreams.every((patch) => isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+        (value.kind === "rollback" && value.dreams.length > 0)) {
+        return null;
+    }
     if (typeof value.branchId !== "string" || value.branchId.length === 0)
         return null;
     if (typeof value.transactionId !== "string" || value.transactionId.length === 0) {
@@ -962,7 +975,11 @@ export class RoundTransactionCoordinator {
         }
         const memoryHistory = input.history ??
             loadCommittedHistory(this.store, snapshot.loopId);
-        const memoryIssues = validateLoopMemoryPatch(input.selfEval.memory_patch, deriveLoopMemory(memoryHistory, snapshot.round), { allowRemove: true }).issues;
+        // v4.1.4 (P2): the evaluation patch is validated against the committed
+        // fold PLUS the held round's dreams, in order. The submission boundary
+        // uses the same base; a divergence here would throw an ordinary Error
+        // after evidence collection instead of a clean `evaluation_invalid`.
+        const memoryIssues = validateLoopMemoryPatch(input.selfEval.memory_patch, evaluationMemoryBase(memoryHistory, snapshot.round, snapshot.dreams), { allowRemove: true }).issues;
         if (memoryIssues.length > 0) {
             throw new Error("Refusing a round with a non-composing memory_patch: " +
                 memoryIssues.map((issue) => `${issue.path} ${issue.code}`).join("; "));
@@ -1118,6 +1135,10 @@ export class RoundTransactionCoordinator {
             checkpoints: undefined,
             restore: undefined,
             retryContext: undefined,
+            // v4.1.4 (P3): the directive abandons the held round, so its dreams are
+            // discarded HERE, explicitly. It is constructed with `...snapshot`, and
+            // the parser rejects a rollback document that carries any.
+            dreams: [],
             recovery,
             submittedFields: [],
             normalizationDiagnostics: [],

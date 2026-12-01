@@ -27,7 +27,7 @@ import { boundaryResolverFor, boundaryStoreFor, checkRoundSequence, } from "../l
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
-import { deriveLoopMemory, loopMemoryEffect, recoveryMemoryEffect, } from "../loop-memory.js";
+import { evaluationMemoryBase, loopMemoryEffect, recoveryMemoryEffect, } from "../loop-memory.js";
 import { heldPromptSnapshot, makeSubmissionHandle, } from "./submission-handle.js";
 import { logEvent } from "../observability.js";
 import { policyMetrics } from "../policy-metrics.js";
@@ -358,8 +358,11 @@ export class RoundLifecycle {
         // the entry set it was validated with. A recovery commits its directive's
         // patch against the recovery base; non-committing dispositions have no
         // effect.
+        // v4.1.4 (P2): the held round's committed dreams are part of that base.
+        // This receipt runs AFTER the session save, so a throw here would make
+        // the committed round permanently unreadable.
         const memoryEffect = committed
-            ? loopMemoryEffect(deriveLoopMemory(history, base.snapshot.round), base.selfEval.memory_patch)
+            ? loopMemoryEffect(evaluationMemoryBase(history, base.snapshot.round, base.snapshot.dreams), base.selfEval.memory_patch)
             : opts.disposition === "recovery" && base.pr.recovery
                 ? recoveryMemoryEffect(history, base.pr.recovery)
                 : null;

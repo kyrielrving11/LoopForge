@@ -519,6 +519,8 @@ export function committedFeedbackRound(
     noChangeReason?: string;
     /** v4.1.1: the committed Loop Memory patch carried by this round. */
     memoryPatch?: import("../protocol.js").LoopMemoryPatch;
+    /** v4.1.4: dreams committed with this round, in submission order. */
+    dreams?: import("../protocol.js").LoopMemoryPatch[];
     /** v4.1.2: the committed next-context choice. A continuing round
      *  defaults to same_invocation; a stopping round omits it. */
     nextContext?: import("../protocol.js").NextContext;
@@ -587,6 +589,9 @@ export function committedFeedbackRound(
           phase: "committed",
           beforeEvidence: opts.beforeEvidence ?? [],
           afterEvidence: opts.roundEvidence,
+          // v4.1.4: schema 14 requires the held round's dreams (empty here
+          // unless the test supplies them).
+          dreams: opts.dreams ?? [],
           operatorAcceptance: {
             task: opts.task ?? "Test task",
             success_criteria: opts.criteria ?? [],
@@ -685,6 +690,9 @@ export function committedBacktrackRound(
           phase: "committed",
           beforeEvidence: [],
           afterEvidence: [],
+          // v4.1.4: a rollback directive never carries the held round's
+          // dreams.
+          dreams: [],
           operatorAcceptance: {
             task: opts.task ?? "Test task",
             success_criteria: [],
@@ -773,6 +781,7 @@ export function withTransaction(
     phase: "committed",
     beforeEvidence: evidence.beforeEvidence ?? [],
     afterEvidence: evidence.afterEvidence ?? [],
+    dreams: [],
     operatorAcceptance: {
       task: String(entry.task ?? "Test task"),
       success_criteria: [],
@@ -911,6 +920,7 @@ export function mergedLineageRound(
     phase: "committed",
     beforeEvidence: opts.beforeEvidence ?? [],
     afterEvidence: opts.roundEvidence ?? [],
+    dreams: [],
     operatorAcceptance: {
       task: opts.task ?? "Test task",
       success_criteria: [],

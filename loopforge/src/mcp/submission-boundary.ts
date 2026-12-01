@@ -23,7 +23,7 @@
  */
 
 import type { LoopStore } from "../loop-store.js";
-import type { OperatorAcceptance } from "../protocol.js";
+import type { LoopMemoryPatch, OperatorAcceptance } from "../protocol.js";
 import type { CommittedHistory } from "../history.js";
 import { historyWindow, loadCommittedHistory } from "../history.js";
 import {
@@ -33,8 +33,8 @@ import {
 } from "../self-eval.js";
 import type { SubmissionDiagnostic } from "../protocol.js";
 import {
-  deriveLoopMemory,
   emptyLoopMemoryView,
+  evaluationMemoryBase,
   validateLoopMemoryPatch,
 } from "../loop-memory.js";
 import {
@@ -61,6 +61,10 @@ export interface CompileContextSession {
     attempt?: number;
     operatorAcceptance?: OperatorAcceptance;
     compiled?: { constraintsActive: string[]; constraintsRetired: string[] };
+    /** v4.1.4: the held round's dreams, the same list the prompt compiled
+     *  with. The evaluation patch is validated against the fold that
+     *  includes them. */
+    dreams?: LoopMemoryPatch[];
   } | null;
 }
 
@@ -253,7 +257,11 @@ export function validateSubmission(
   const memoryIssues = validateLoopMemoryPatch(
     submission.memory_patch,
     session && referenceHistory
-      ? deriveLoopMemory(referenceHistory, session.currentRound)
+      ? evaluationMemoryBase(
+          referenceHistory,
+          session.currentRound,
+          session.roundSnapshot?.dreams ?? [],
+        )
       : emptyLoopMemoryView(),
     { allowRemove: true },
   ).issues;

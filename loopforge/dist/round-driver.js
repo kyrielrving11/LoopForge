@@ -25,6 +25,9 @@ export class RoundDriver {
     }
     async prepare(request, loopId, round, opts = {}) {
         opts.operation?.guard();
+        // v4.1.4: `prepare` covers a new round, a redo and a missing prompt — none
+        // of them belongs to a held round, so none may inherit held dreams.
+        const freshRequest = { ...request, held_dreams: [] };
         let boundary;
         let response;
         let evidenceBaseline;
@@ -32,7 +35,7 @@ export class RoundDriver {
         if (opts.baseline) {
             // v4.0.3: the redo compile carries the verified-restore fact so the
             // Recovery Brief never hard-codes `restore verified`.
-            response = this.compile(opts.restore ? { ...request, restore_verified: true } : request, loopId, opts.operatorAcceptance, opts.history);
+            response = this.compile(opts.restore ? { ...freshRequest, restore_verified: true } : freshRequest, loopId, opts.operatorAcceptance, opts.history);
             evidenceBaseline = opts.baseline.observations;
             boundary = opts.baseline.boundary;
             entrypointTrust = opts.baseline.entrypointTrust;
@@ -50,7 +53,7 @@ export class RoundDriver {
             // v4.1.0: the evidence phase is serialized workspace-wide; compile
             // stays outside the mutex and remains parallel.
             const [compiled, workspaceFacts] = await Promise.all([
-                Promise.resolve().then(() => this.compile(request, loopId, opts.operatorAcceptance, opts.history)),
+                Promise.resolve().then(() => this.compile(freshRequest, loopId, opts.operatorAcceptance, opts.history)),
                 this.withWorkspace(opts.operation, async () => {
                     const evidence = await this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
                         ? {
@@ -111,6 +114,10 @@ export class RoundDriver {
             // v4.0.5: a rejected retry of a verified redo keeps the restore fact, so
             // the Recovery Brief can still state it was machine-verified.
             ...(rejected.restore ? { restore_verified: true } : {}),
+            // v4.1.4: dreams belong to the ROUND, not to the rejected evaluation.
+            // The retry prompt renders the held round's dreams unchanged; the
+            // request is the only carrier (never `session.roundSnapshot`).
+            held_dreams: rejected.dreams,
         };
         const response = this.compile(retryRequest, rejected.loopId, rejected.operatorAcceptance, opts.history);
         if (!response.prompt_artifact) {
@@ -168,6 +175,11 @@ export class RoundDriver {
                 ? { invocation_recovery: true }
                 : {}),
             ...(held.restore ? { restore_verified: true } : {}),
+            // v4.1.4: the held snapshot is the dream carrier. Reading
+            // `session.roundSnapshot` here would race the candidate snapshot the
+            // dream path is about to install (and would leak the OLD prompt's
+            // dreams into the new compile).
+            held_dreams: held.dreams,
         };
         const response = this.compile(compileRequest, held.loopId, held.operatorAcceptance, history);
         if (!response.prompt_artifact) {

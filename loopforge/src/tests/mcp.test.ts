@@ -615,7 +615,7 @@ describe("MCP — multi-round lifecycle", async () => {
       },
     });
     assert.equal(result.error, undefined);
-    assert.match(String(result.prompt), /- \[plan\] keep the parser first/);
+    assert.match(String(result.prompt), /- \[plan\] \(r1\) keep the parser first/);
     assert.match(String(result.prompt), /1 entries · /);
     const receipt = result.submission_receipt as {
       effects?: { memory?: unknown };
@@ -659,7 +659,7 @@ describe("MCP — multi-round lifecycle", async () => {
     });
     assert.equal(accepted.error, undefined);
     assert.equal(accepted.round, 2);
-    assert.match(String(accepted.prompt), /- \[plan\] fixed/);
+    assert.match(String(accepted.prompt), /- \[plan\] \(r1\) fixed/);
   });
 
   it("v4.1.2: next_context fresh_invocation opens the next round in fresh context", async () => {

@@ -14,6 +14,7 @@ import type {
   CheckpointRef,
   CompiledRoundFacts,
   EvidencePosture,
+  LoopMemoryPatch,
   MachineObservation,
   OperatorAcceptance,
   PromptArtifact,
@@ -44,7 +45,9 @@ import type { PromptContextMode, PromptContextReason } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import {
   deriveLoopMemory,
+  evaluationMemoryBase,
   isLoopMemoryPatchStructure,
+  LOOP_MEMORY_LIMITS,
   validateLoopMemoryPatch,
 } from "./loop-memory.js";
 import { evaluationContractIssues, successClaimConflict } from "./self-eval.js";
@@ -212,6 +215,12 @@ export interface RoundTransactionSnapshot {
    *  held retry prompt; never on a committed transaction, a directive or a
    *  terminated attempt. It is cleared before the retry commit. */
   retryContext?: RetryContext;
+  /** v4.1.4: the Agent's dreams for THIS held round, in submission order.
+   *  They are normalized patches applied beside the round: folds at
+   *  `(round, 1, k)`, before the evaluation at `(round, 2)`. A new round
+   *  starts with `[]`; retry/recompile spreads preserve them; a rollback
+   *  directive always commits `[]` (a recovery abandons the round's dreams). */
+  dreams: LoopMemoryPatch[];
   /** v3.9.1: every lossy normalization decision for this submission. Saved
    *  with the transaction; strict boundary failures never reach here. */
   normalizationDiagnostics?: SubmissionDiagnostic[];
@@ -372,6 +381,9 @@ export function prepareRoundTransaction(
     attempt: 1,
     phase: promptArtifact ? "prompted" : "prepared",
     beforeEvidence,
+    // v4.1.4: a fresh round (prepare/redo/missing prompt) starts with no
+    // dreams. Only the shared held-snapshot spread adds them afterwards.
+    dreams: [],
     ...(opts.beforeCheckpoint ? { beforeCheckpoint: opts.beforeCheckpoint } : {}),
     ...(beforeCheckpointError ? { beforeCheckpointError } : {}),
     ...(opts.operatorAcceptance
@@ -898,6 +910,18 @@ export function parseRoundTransactionSnapshot(
   if (!isRecord(value)) return null;
   if (value.schemaVersion !== ROUND_TRANSACTION_SCHEMA_VERSION) return null;
   if (value.kind !== "evaluation" && value.kind !== "rollback") return null;
+  // v4.1.4: the held round's dreams are a REQUIRED array, capped per round,
+  // and every patch must satisfy the DREAM operation ceiling (64). A rollback
+  // directive abandons the held round and must carry none, or a recovery
+  // baseline would inherit a branch the Agent no longer holds.
+  if (!Array.isArray(value.dreams) ||
+      value.dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
+      !value.dreams.every((patch) =>
+        isLoopMemoryPatchStructure(
+          patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+      (value.kind === "rollback" && value.dreams.length > 0)) {
+    return null;
+  }
   if (typeof value.branchId !== "string" || value.branchId.length === 0) return null;
   if (typeof value.transactionId !== "string" || value.transactionId.length === 0) {
     return null;
@@ -1191,9 +1215,13 @@ export class RoundTransactionCoordinator {
     }
     const memoryHistory = input.history ??
       loadCommittedHistory(this.store, snapshot.loopId);
+    // v4.1.4 (P2): the evaluation patch is validated against the committed
+    // fold PLUS the held round's dreams, in order. The submission boundary
+    // uses the same base; a divergence here would throw an ordinary Error
+    // after evidence collection instead of a clean `evaluation_invalid`.
     const memoryIssues = validateLoopMemoryPatch(
       input.selfEval.memory_patch,
-      deriveLoopMemory(memoryHistory, snapshot.round),
+      evaluationMemoryBase(memoryHistory, snapshot.round, snapshot.dreams),
       { allowRemove: true },
     ).issues;
     if (memoryIssues.length > 0) {
@@ -1383,6 +1411,10 @@ export class RoundTransactionCoordinator {
       checkpoints: undefined,
       restore: undefined,
       retryContext: undefined,
+      // v4.1.4 (P3): the directive abandons the held round, so its dreams are
+      // discarded HERE, explicitly. It is constructed with `...snapshot`, and
+      // the parser rejects a rollback document that carries any.
+      dreams: [],
       recovery,
       submittedFields: [],
       normalizationDiagnostics: [],

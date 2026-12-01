@@ -32,11 +32,16 @@ import {
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-function memory(entries: ReadonlyArray<{ id: string; text: string }> = [{
-  id: "plan",
-  text: "implemented the parser and ran the suite",
-}]): LoopMemoryView {
-  return loopMemoryView(entries);
+function memory(
+  entries: ReadonlyArray<{ id: string; text: string; round?: number }> = [{
+    id: "plan",
+    text: "implemented the parser and ran the suite",
+  }],
+): LoopMemoryView {
+  return loopMemoryView(entries.map((entry) => ({
+    ...entry,
+    round: entry.round ?? 1,
+  })));
 }
 
 function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState {
@@ -258,9 +263,9 @@ describe("assemblePromptArtifact — memory boundary", () => {
         `${level} renders the Loop Memory title`);
       assert.ok(artifact.renderedPrompt.includes("2 entries · "),
         `${level} states the entry count`);
-      assert.ok(artifact.renderedPrompt.includes("- [plan] Corrected assumption: old belief"),
+      assert.ok(artifact.renderedPrompt.includes("- [plan] (r1) Corrected assumption: old belief"),
         `${level} renders every entry in full`);
-      assert.ok(artifact.renderedPrompt.includes("- [danger] never touch the migration path"));
+      assert.ok(artifact.renderedPrompt.includes("- [danger] (r1) never touch the migration path"));
       assert.ok(artifact.sections.includes("loop_memory"),
         `${level} records the section`);
     }

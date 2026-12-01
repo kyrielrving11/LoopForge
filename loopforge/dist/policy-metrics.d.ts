@@ -6,7 +6,7 @@
  */
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { CommittedHistory } from "./history.js";
-import type { EvidencePostureStatus, FilesReconciliation, ObservationStatus } from "./protocol.js";
+import type { ObservationStatus } from "./protocol.js";
 /** Mechanical Loop Memory maintenance, derived ONLY from committed current-
  *  branch patches. It is a read-only projection: no counter is persisted and
  *  no content is judged. Counts are a deterministic prefix when
@@ -44,17 +44,8 @@ export interface PolicyMetricsSnapshot {
     terminatedRounds: number;
     stoppedRounds: number;
     replayedTransactions: number;
-    /** Rounds whose Agent-declared outcome is `success` (claim only). */
-    agentClaimedSuccessRounds: number;
-    /** Rounds whose persisted posture has machineBackedSuccess=true. */
-    machineBackedSuccessRounds: number;
-    /** Rounds whose verification gate verdict was `contradicted`. */
-    gateContradictedRounds: number;
-    /** Per-status counts from the committed posture. */
-    evidenceStatusCounts: Record<EvidencePostureStatus, number>;
     /** Per-status counts of after-phase observations. */
     observationStatusCounts: Record<ObservationStatus, number>;
-    verificationFlags: Record<string, number>;
     enforcementReasons: Record<string, number>;
     evidenceOutcomesByProvider: Record<string, number>;
     evidenceCaptures: number;
@@ -81,8 +72,6 @@ export interface PolicyMetricsSnapshot {
     retainedFieldUsage: Record<string, number>;
     fieldAccountingRounds: number;
     fieldAccountingIncompleteRounds: number;
-    /** v3.9.2: read-only file-report reconciliation counts. */
-    filesReconciliation: Record<FilesReconciliation["status"], number>;
     /** v4.1.3: mechanical Loop Memory maintenance from committed facts. `null`
      *  means this snapshot was not derived from committed history (for example
      *  the public live-only collector); it is never reported as an all-zero

@@ -49,8 +49,7 @@ function testCriteria(): CriterionStatus[] {
     id: deriveCriterionId("all tests pass"),
     text: "all tests pass",
     verify_with: ["verify"],
-    machine: null,
-    agent_claim: null,
+        agent_claim: null,
   }];
 }
 
@@ -72,7 +71,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     warnings: [],
     verificationFlags: [],
     criterionStatuses: testCriteria(),
-    recurringFlags: [],
+    lastWorkspaceChangeRound: null,
     stateFilePath: ".loopforge/state/density-loop-state.md",
     loopMemory: emptyLoopMemoryView(),
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
@@ -230,23 +229,15 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       round: 2,
       loopMemory: testMemory(),
       recoveryBrief: ["**Restored checkpoint**: ck-123456789012345678901234"],
-      verificationFlags: [{
-        severity: "error",
-        field: "execution_report.files_changed",
-        check: "evidence_integrity",
-        detail: "UNIQUE_FINDING_DETAIL",
-        ref: "verify",
-      }],
     });
     const artifact = assemble(state);
     const prompt = artifact.renderedPrompt;
     const currentFacts = prompt.slice(0, prompt.indexOf("### LoopForge Evaluation"));
 
     // A bound criterion names its command exactly once in the current facts.
-    assert.equal(occurrences(currentFacts, "bound: verify"), 1,
+    assert.equal(occurrences(currentFacts, "verify_with: verify"), 1,
       "bound criterion appears once in the current-fact region");
     assert.ok(prompt.includes("Recovery Brief"));
-    assert.ok(prompt.includes("UNIQUE_FINDING_DETAIL"));
     assert.ok(prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
     assert.ok(prompt.includes(deriveCriterionId("all tests pass")));
     assert.ok(prompt.includes("clean context — agent chose fresh"));
@@ -283,21 +274,21 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       verificationFlags: [
         {
           severity: "error",
-          field: "execution_report.files_changed",
-          check: "evidence_integrity",
+          field: "outcome",
+          check: "required_command_failed",
           detail: "FIRST_FINDING_DETAIL",
           ref: "verify",
         },
         {
           severity: "error",
-          field: "execution_report.claims",
-          check: "evidence_integrity",
+          field: "outcome",
+          check: "required_command_failed",
           detail: "SECOND_FINDING_DETAIL",
-          ref: "verify",
+          ref: "lint",
         },
       ],
     });
-    const artifact = assemble(state);
+    const artifact = assemble(state, { level: "l0" });
     assert.ok(artifact.renderedPrompt.includes("FIRST_FINDING_DETAIL"));
     assert.ok(artifact.renderedPrompt.includes("SECOND_FINDING_DETAIL"));
     assert.equal(occurrences(artifact.renderedPrompt, "→ Fix:"), 1);
@@ -314,7 +305,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         invocationStartRound: 3,
       },
       previousEvidencePosture: fixtureEvidencePosture(2),
-      retryEvidencePosture: fixtureEvidencePosture(3, { status: "contradicted" }),
+      retryEvidencePosture: fixtureEvidencePosture(3),
     });
     const artifact = assemble(state, {
       level: "l2",
@@ -351,7 +342,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
           /required outcome, should_continue, memory_patch, next_context when continuing/);
         assert.match(prompt, /→ tools\/list/);
       }
-      assert.match(prompt, /[Oo]ptional: .*execution_report/);
+      assert.match(prompt, /[Oo]ptional: .*claims/);
       assert.match(prompt, /[Oo]ptional: .*discovered_constraints/);
       assert.match(prompt, /[Oo]ptional: .*worker_results/);
       assert.doesNotMatch(prompt, /[Oo]ptional: .*memory_patch/,

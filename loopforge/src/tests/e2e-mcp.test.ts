@@ -323,10 +323,10 @@ describe("E2E MCP lifecycle", () => {
     assert.ok(reports.some((report) =>
       report.path === "progress_estimate" && report.handling === "dropped"),
     "the retired field is diagnosed, not silently accepted");
-    for (const echoed of ["evidencePosture", "agentOutcome", "agentSuccessClaim"]) {
+    for (const echoed of ["evidencePosture", "agentOutcome"]) {
       assert.equal(echoed in result, false, `${echoed} is not repeated per round`);
     }
-    for (const full of ["verification", "files_reconciliation", "record", "prompt"]) {
+    for (const full of ["verification", "record", "prompt"]) {
       assert.equal(full in receipt, false, `${full} stays on the full receipt`);
     }
     // The full receipt remains one call away.
@@ -334,7 +334,10 @@ describe("E2E MCP lifecycle", () => {
     const full = status.last_submission as Record<string, unknown> | undefined;
     assert.equal(full?.record, "committed");
     assert.ok((full?.reports as Array<{ path: string; handling: string }>).some((report) =>
-      report.path === "execution_report.files_changed" && report.handling === "saved"));
+      report.path === "output_summary" && report.handling === "saved"));
+    assert.ok((full?.reports as Array<{ path: string; handling: string }>).some((report) =>
+      report.path === "execution_report" && report.handling === "dropped"),
+    "the removed report field is diagnosed, never retained");
     // enforcementAction is only present on reject/terminate; accept is the default.
     if (result.enforcementAction) {
       assert.notEqual(result.enforcementAction, "reject");
@@ -527,7 +530,7 @@ describe("E2E MCP lifecycle", () => {
     // gone with the rest of the text-similarity verdicts.
     assert.ok(typeof result.loopId === "string");
     assert.equal(typeof result.committed_rounds, "number");
-    assert.equal(typeof result.rounds_by_evidence_status, "object");
+    assert.equal(typeof result.rounds_by_workspace_status, "object");
   });
 
   it("loopforge_list includes the completed session", async () => {

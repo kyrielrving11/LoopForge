@@ -1,6 +1,6 @@
-/** v4.0.4 — the ONE result-facts presentation: Agent report, LoopForge
+/** v4.1.4 — the ONE result-facts presentation: Agent report, LoopForge
  *  decision, Machine evidence. The three kinds never collapse into one
- *  verdict, and `completed` never implies machine-backed success.
+ *  verdict, and `completed` is a declaration mapping, not a machine verdict.
  */
 
 import { describe, it } from "node:test";
@@ -11,7 +11,6 @@ import { fixtureEvidencePosture } from "./_helpers.js";
 function facts(overrides: Partial<ResultFacts> = {}): ResultFacts {
   return {
     agent: {
-      successClaim: true,
       outcome: "success",
       shouldContinue: false,
       blocker: null,
@@ -23,8 +22,13 @@ function facts(overrides: Partial<ResultFacts> = {}): ResultFacts {
     },
     machine: {
       posture: fixtureEvidencePosture(1, {
-        status: "insufficient",
-        machineBackedSuccess: false,
+        commands: [{
+          commandId: "verify",
+          status: "failed",
+          required: true,
+          exitCode: 1,
+          entrypointChanged: null,
+        }],
       }),
       committed: true,
     },
@@ -36,34 +40,31 @@ function text(value: ResultFacts): string {
   return renderResultFacts(value, "terminal").join("\n");
 }
 
-describe("v4.0.4 — result facts stay separate", () => {
+describe("v4.1.4 — result facts stay separate", () => {
   it("renders the three blocks in the fixed order", () => {
     const rendered = renderResultFacts(facts(), "explain").join("\n");
     const agent = rendered.indexOf("Agent report");
     const decision = rendered.indexOf("LoopForge decision");
     const machine = rendered.indexOf("Machine evidence");
     assert.ok(agent >= 0 && decision > agent && machine > decision);
-    assert.ok(rendered.includes("  success_claim: true"));
+    assert.ok(rendered.includes("  outcome: success"));
     assert.ok(rendered.includes("  action: stop"));
     assert.ok(rendered.includes("  loop_stop_reason: completed"));
-    assert.ok(rendered.includes("evidence coverage, not task success"));
   });
 
-  it("completed never implies machine-backed success", () => {
+  it("completed describes the declaration mapping, not a machine fact", () => {
     const rendered = text(facts());
-    assert.ok(rendered.includes("  loop_stop_reason: completed"));
-    assert.ok(rendered.includes("machine_backed_success: false"));
-    assert.ok(!rendered.includes("successfully"));
-    assert.ok(!rendered.includes("Task completed"));
+    assert.ok(rendered.includes(
+      "Agent stopped with outcome=success; no required command contradicted it.",
+    ));
+    assert.ok(!/machine_backed_success/.test(rendered));
+    assert.ok(!/success_claim/.test(rendered));
   });
 
-  it("states each stop trigger in Operator-binding terms, never the removed contract", () => {
-    // The facts restate the coordinator's mapping: success + every bound
-    // criterion verified (or none bound) → completed; partial, or success
-    // with an unverified binding → incomplete; failed → failed.
+  it("states each stop trigger as a declaration mapping", () => {
     const reasons = {
-      completed: /outcome=success and every Operator-bound criterion was machine-verified \(or none was bound\)/,
-      incomplete: /outcome=partial, or with outcome=success while an Operator-bound criterion was not machine-verified/,
+      completed: /outcome=success; no required command contradicted it/,
+      incomplete: /outcome=partial/,
       failed: /outcome=failed/,
     } as const;
     for (const [reason, expected] of Object.entries(reasons)) {
@@ -75,14 +76,12 @@ describe("v4.0.4 — result facts stay separate", () => {
         },
       }));
       assert.match(rendered, expected, reason);
-      assert.ok(!/contract|effective outcome/.test(rendered), reason);
     }
   });
 
   it("renders the declared outcome without a derived/declared split", () => {
     const rendered = text(facts({
       agent: {
-        successClaim: false,
         outcome: "failed",
         shouldContinue: false,
         blocker: null,
@@ -93,23 +92,11 @@ describe("v4.0.4 — result facts stay separate", () => {
     assert.ok(rendered.includes("blocker: none"));
     assert.ok(!rendered.includes("derived; declared"));
     assert.ok(!rendered.includes("agent_stop_reason"));
-
-    const declared = text(facts({
-      agent: {
-        successClaim: false,
-        outcome: "partial",
-        shouldContinue: true,
-        blocker: null,
-      },
-    }));
-    assert.ok(declared.includes("outcome: partial"));
-    assert.ok(!declared.includes("agent_stop_reason"));
   });
 
-  it("v4.0.6: renders the Agent's blocker text on a blocked stop", () => {
+  it("renders the Agent's blocker text on a blocked stop", () => {
     const rendered = text(facts({
       agent: {
-        successClaim: false,
         outcome: "blocked",
         shouldContinue: false,
         blocker: "needs the operator to choose the target database",
@@ -122,10 +109,9 @@ describe("v4.0.4 — result facts stay separate", () => {
     ));
   });
 
-  it("v4.0.6: collapses blocker newlines into one fact line", () => {
+  it("collapses blocker newlines into one fact line", () => {
     const rendered = text(facts({
       agent: {
-        successClaim: false,
         outcome: "blocked",
         shouldContinue: false,
         blocker: "first line\nsecond line",
@@ -145,21 +131,20 @@ describe("v4.0.4 — result facts stay separate", () => {
   it("a present but uncommitted posture is labelled transient", () => {
     const rendered = text(facts({
       machine: {
-        posture: fixtureEvidencePosture(1, { status: "contradicted" }),
+        posture: fixtureEvidencePosture(1),
         committed: false,
       },
     }));
     assert.ok(rendered.includes("Machine evidence (transient; not committed)"));
-    assert.ok(rendered.includes("- status: contradicted (evidence coverage, not task success)"));
+    assert.ok(rendered.includes("- workspace: not applicable"));
   });
 
-  it("a missing posture is 'not available', never a false machine denial", () => {
+  it("a missing posture is 'not available'", () => {
     const rendered = text(facts({
       machine: { posture: null, committed: false },
     }));
     assert.ok(rendered.includes("Machine evidence (transient; not committed)"));
     assert.ok(rendered.includes("not available in this projection"));
-    assert.ok(!rendered.includes("machine_backed_success: false"));
   });
 
   it("never emits a derived conflict/verdict/success boolean", () => {
@@ -171,7 +156,7 @@ describe("v4.0.4 — result facts stay separate", () => {
 
   it("explain density uses the full shared posture renderer", () => {
     const rendered = renderResultFacts(facts(), "explain").join("\n");
-    assert.ok(rendered.includes("- status: insufficient (evidence coverage, not task success)"));
-    assert.ok(rendered.includes("- machine_backed_success: false"));
+    assert.ok(rendered.includes("- commands: verify=failed (exit 1, required"));
+    assert.ok(rendered.includes("- workspace: not applicable"));
   });
 });

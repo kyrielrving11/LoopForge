@@ -7,7 +7,7 @@
 import type { LoopStore } from "./loop-store.js";
 import { type LoopCompileRequest, type LoopCompileResponse, type OperatorAcceptance } from "./protocol.js";
 import { type CommittedHistory } from "./history.js";
-export { parseExecutionReport, parseWorkerResults, buildSelfEvaluation, } from "./self-eval.js";
+export { parseWorkerResults, buildSelfEvaluation, } from "./self-eval.js";
 export declare class LoopForgeEngine {
     private store;
     constructor(store?: LoopStore);

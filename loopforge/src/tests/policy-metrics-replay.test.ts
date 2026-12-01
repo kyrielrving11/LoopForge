@@ -35,10 +35,7 @@ function committedFeedback(
   // v4.0.3: every committed result carries a posture; a metrics fixture that
   // is not about posture uses the neutral not_applicable one.
   const committedResult = {
-    agentSuccessClaim: false,
     agentOutcome: "failed",
-    gateContradicted: false,
-    shouldPushSuccessTrajectory: false,
     ...result,
     evidencePosture: result.evidencePosture ?? fixtureEvidencePosture(round),
   };
@@ -112,15 +109,15 @@ function committedFeedback(
 describe("derivePolicyMetrics", () => {
   it("replays committed rounds from vault entries", () => {
     const entries = [
-      committedFeedback(1, { action: "continue", agentSuccessClaim: false, agentOutcome: "failed", gateContradicted: false, verificationFlags: [] }, "l2"),
-      committedFeedback(2, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [{ severity: "warn", check: "evidence_integrity" }] }, "l1"),
-      committedFeedback(3, { action: "stop", stopReason: "completed", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }, "l1"),
+      committedFeedback(1, { action: "continue", agentOutcome: "failed", verificationFlags: [] }, "l2"),
+      committedFeedback(2, { action: "continue", agentOutcome: "success", verificationFlags: [{ severity: "warn", check: "evidence_integrity" }] }, "l1"),
+      committedFeedback(3, { action: "stop", stopReason: "completed", agentOutcome: "success", verificationFlags: [] }, "l1"),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.committedRounds, 3);
-    assert.equal(metrics.agentClaimedSuccessRounds, 2);
     assert.equal(metrics.stoppedRounds, 1);
-    assert.equal(metrics.verificationFlags.evidence_integrity, 1);
+    assert.equal("agentClaimedSuccessRounds" in metrics, false);
+    assert.equal("verificationFlags" in metrics, false);
     assert.equal(metrics.levels.l2, 1);
     assert.equal(metrics.levels.l1, 2);
   });
@@ -129,12 +126,11 @@ describe("derivePolicyMetrics", () => {
     const entries = [
       committedFeedback(1, {
         action: "continue",
-        agentSuccessClaim: true, agentOutcome: "success",
-        gateContradicted: false,
+        agentOutcome: "success",
         verificationFlags: [],
       }, "l2", [
         "outcome", "output_summary", "should_continue",
-        "discovered_constraints", "execution_report.files_changed",
+        "discovered_constraints", "claims",
         "worker_results",
       ], {
         outcome: "failed",
@@ -143,10 +139,7 @@ describe("derivePolicyMetrics", () => {
         next_context: "same_invocation",
         memory_patch: { upsert: [], remove: [] },
         discovered_constraints: ["commands must not touch prod"],
-        execution_report: {
-          files_changed: ["src/a.ts"],
-
-        },
+        claims: [{ id: "cr-12345678", outcome: "met" }],
         worker_results: [{
           agentId: "w1",
           subAgentType: "general-purpose",
@@ -159,12 +152,12 @@ describe("derivePolicyMetrics", () => {
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.attemptedFieldUsage.discovered_constraints, 1);
-    assert.equal(metrics.attemptedFieldUsage["execution_report.files_changed"], 1);
+    assert.equal(metrics.attemptedFieldUsage.claims, 1);
     assert.equal(metrics.attemptedFieldUsage.worker_results, 1);
     assert.equal(metrics.attemptedFieldUsage.outcome, undefined,
       "core fields are not field-usage counts");
     assert.equal(metrics.retainedFieldUsage.discovered_constraints, 1);
-    assert.equal(metrics.retainedFieldUsage["execution_report.files_changed"], 1);
+    assert.equal(metrics.retainedFieldUsage.claims, 1);
     assert.equal(metrics.retainedFieldUsage.worker_results, 1);
     assert.equal(metrics.fieldAccountingRounds, 1);
     assert.equal(metrics.fieldAccountingIncompleteRounds, 0);
@@ -174,8 +167,7 @@ describe("derivePolicyMetrics", () => {
     const entries = [
       committedFeedback(1, {
         action: "continue",
-        agentSuccessClaim: true, agentOutcome: "success",
-        gateContradicted: false,
+        agentOutcome: "success",
         verificationFlags: [],
       }, "l2", [
         "outcome", "output_summary", "should_continue",
@@ -216,58 +208,51 @@ describe("mergePolicyMetrics", () => {
 
   it("keeps vault-derived round counts and overlays live-only fields", () => {
     const derived = derivePolicyMetrics("metrics-loop", historyOf([
-      committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }),
+      committedFeedback(1, { action: "continue", agentOutcome: "success", verificationFlags: [] }),
     ]));
     policyMetrics.recordRound("metrics-loop", {
       action: "continue",
       verificationFlags: [],
-      agentSuccessClaim: true, agentOutcome: "success",
-      gateContradicted: false,
-      shouldPushSuccessTrajectory: true,
+      agentOutcome: "success",
     } as never);
     const live = policyMetrics.snapshot("metrics-loop");
     const merged = mergePolicyMetrics(derived, live);
     // committed rounds come from the vault exactly once — no double count.
     assert.equal(merged.committedRounds, 1);
-    assert.equal(merged.agentClaimedSuccessRounds, 1);
     // live-only observations are preserved.
     assert.equal(merged.rejectedAttempts, live.rejectedAttempts);
   });
 
   it("excludes rolled-back rounds from committed statistics", () => {
     const entries = [
-      committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }, "l2"),
+      committedFeedback(1, { action: "continue", agentOutcome: "success", verificationFlags: [] }, "l2"),
       committedBacktrackRound(2, "metrics-loop", 1, { task: "Metrics task" }),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.committedRounds, 1);
-    assert.equal(metrics.agentClaimedSuccessRounds, 1);
     assert.equal(metrics.levels.l2, 1);
   });
 
   it("does not promote live-only decisions into committed metrics", () => {
     const derived = derivePolicyMetrics("metrics-loop", historyOf([
-      committedFeedback(1, { action: "continue", agentSuccessClaim: true, agentOutcome: "success", gateContradicted: false, verificationFlags: [] }),
+      committedFeedback(1, { action: "continue", agentOutcome: "success", verificationFlags: [] }),
     ]));
     policyMetrics.recordRound("metrics-loop", {
       action: "reject",
       verificationFlags: [],
-      agentSuccessClaim: false, agentOutcome: "failed",
-      gateContradicted: false,
+      agentOutcome: "failed",
       shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound("metrics-loop", {
       action: "reject",
       verificationFlags: [],
-      agentSuccessClaim: false, agentOutcome: "failed",
-      gateContradicted: false,
+      agentOutcome: "failed",
       shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound("metrics-loop", {
       action: "terminate",
       verificationFlags: [],
-      agentSuccessClaim: false, agentOutcome: "failed",
-      gateContradicted: false,
+      agentOutcome: "failed",
       shouldPushSuccessTrajectory: false,
     } as never);
     const live = policyMetrics.snapshot("metrics-loop");
@@ -288,7 +273,7 @@ describe("live collector — commit semantics (v3.3.1)", () => {
     // acceptanceRate for loops that terminated pre-commit.
     resetPolicyMetrics();
     const decision = (action: string): never => ({
-      action, verificationFlags: [], agentSuccessClaim: false, agentOutcome: "failed", gateContradicted: false,
+      action, verificationFlags: [], agentOutcome: "failed", gateContradicted: false,
       shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound("metrics-live-bucket", decision("terminate"));
@@ -328,50 +313,37 @@ describe("v3.9.2 — files reconciliation metrics", () => {
       coverage: "tracked_and_non_ignored_untracked" as const,
     },
   });
-  const fields = [
-    "outcome", "output_summary", "should_continue",
-    "execution_report.files_changed",
-  ];
-  const evaluation = (filesChanged: string[]) => ({
+  const fields = ["outcome", "output_summary", "should_continue", "claims"];
+  const evaluation = () => ({
     outcome: "failed",
     output_summary: "made progress",
     should_continue: true,
     next_context: "same_invocation",
     memory_patch: { upsert: [], remove: [] },
-    execution_report: {
-      files_changed: filesChanged,
-
-    },
   });
   const result = {
     action: "continue",
-    agentSuccessClaim: true, agentOutcome: "success",
-    gateContradicted: false,
+    agentOutcome: "success",
     verificationFlags: [],
   };
 
-  it("counts reconciliation statuses from the shared delta", () => {
-    // v4.1.0: file counts and the reconciliation verdict come from the
-    // PERSISTED posture. The fixture carries the same facts the coordinator
-    // would persist at commit time.
-    const observedPosture = (
-      round: number,
-      changedPathCount: number,
-      reconciliation: "match" | "mismatch",
-    ) => fixtureEvidencePosture(round, {
-      workspace: { status: "observed", changedPathCount, headMoved: null },
-      files: { reconciliation, reported: 1, observed: changedPathCount },
-    });
+  it("counts workspace facts from the persisted posture", () => {
+    const observedPosture = (round: number, changedPathCount: number) =>
+      fixtureEvidencePosture(round, {
+        workspace: { status: "observed", changedPathCount, headMoved: null },
+      });
     const entries = [
       committedFeedback(
-        1, { ...result, evidencePosture: observedPosture(1, 1, "match") },
-        "l2", fields, evaluation(["a.ts"]), [],
+        1, { ...result, evidencePosture: observedPosture(1, 1) },
+        "l2", fields, evaluation(),
+        [],
         [git("before", [], {})],
         [git("after", ["a.ts"], { "a.ts": "m:1" })],
       ),
       committedFeedback(
-        2, { ...result, evidencePosture: observedPosture(2, 0, "mismatch") },
-        "l1", fields, evaluation(["a.ts", "ghost.ts"]), [],
+        2, { ...result, evidencePosture: observedPosture(2, 0) },
+        "l1", fields, evaluation(),
+        [],
         [git("before", ["a.ts"], { "a.ts": "m:1" })],
         [git("after", ["a.ts"], { "a.ts": "m:1" })],
       ),
@@ -379,10 +351,9 @@ describe("v3.9.2 — files reconciliation metrics", () => {
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.filesChangedRounds, 1);
     assert.equal(metrics.filesChangedTotal, 1);
-    assert.equal(metrics.filesReconciliation.match, 1);
-    assert.equal(metrics.filesReconciliation.mismatch, 1);
-    assert.equal(metrics.filesReconciliation.unknown, 0);
-    assert.equal(metrics.filesReconciliation.not_applicable, 0);
+    assert.equal("filesReconciliation" in metrics, false,
+      "the file report and its reconciliation are gone");
+    assert.equal("agentClaimedSuccessRounds" in metrics, false);
   });
 });
 
@@ -552,17 +523,13 @@ describe("v4.1.3 — Loop Memory mechanical metrics", () => {
     policyMetrics.recordRound(loopId, {
       action: "reject",
       verificationFlags: [],
-      agentSuccessClaim: false,
-      agentOutcome: "failed",
-      gateContradicted: false,
+    agentOutcome: "failed",
       shouldPushSuccessTrajectory: false,
     } as never);
     policyMetrics.recordRound(loopId, {
       action: "terminate",
       verificationFlags: [],
-      agentSuccessClaim: false,
-      agentOutcome: "failed",
-      gateContradicted: false,
+    agentOutcome: "failed",
       shouldPushSuccessTrajectory: false,
     } as never);
     const merged = mergePolicyMetrics(derived, policyMetrics.snapshot(loopId));

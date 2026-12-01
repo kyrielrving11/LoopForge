@@ -128,9 +128,7 @@ function envelopeFor(input: {
     loopId: input.loopId,
     beforeEvidence: input.beforeEvidence,
     roundEvidence: input.afterEvidence,
-    evidencePosture: fixtureEvidencePosture(input.round, {
-      status: "verified",
-    }),
+    evidencePosture: fixtureEvidencePosture(input.round),
   });
   return entry.loop_lineage!.round_transaction as {
     schema_version: number;
@@ -156,7 +154,7 @@ function commitBoundaryRound(input: {
     loopId: input.loopId,
     beforeEvidence: [persistedBoundaryObservation(input.before, [], "before")],
     roundEvidence: [persistedBoundaryObservation(input.after, [], "after")],
-    evidencePosture: fixtureEvidencePosture(input.round, { status: "verified" }),
+    evidencePosture: fixtureEvidencePosture(input.round),
   });
   // The entry already carries refs; append directly so the seed works whether
   // or not a live session owns the lease (the fence is a SessionManager

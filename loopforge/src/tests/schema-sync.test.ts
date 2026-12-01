@@ -163,36 +163,36 @@ describe("MCP schema ↔ protocol schema sync", () => {
     assert.equal(Array.isArray(memory.examples), true);
   });
 
-  it("v4.1.3: the execution_report hint mirrors the protocol shape without assertions", () => {
+  it("v4.1.4: the claims hint mirrors the protocol shape without assertions", () => {
     const evaluation = evaluationSchema();
-    const report = (evaluation.properties as SchemaNode).execution_report as SchemaNode;
+    const claims = (evaluation.properties as SchemaNode).claims as SchemaNode;
     const defs = schema.$defs as SchemaNode;
-    const protocolReport = defs.ExecutionReport as SchemaNode;
-    assert.equal(report.type, undefined);
-    assert.deepEqual(
-      Object.keys(report.properties as SchemaNode).sort(),
-      Object.keys(protocolReport.properties as SchemaNode).sort(),
-    );
-    const claims = (report.properties as SchemaNode).claims as SchemaNode;
+    const protocolClaim = defs.CriterionClaim as SchemaNode;
+    assert.equal(claims.type, undefined, "the advertised claims hint is annotation-only");
+    assert.equal(typeof claims.description, "string");
     assert.deepEqual(
       Object.keys((claims.items as SchemaNode).properties as SchemaNode).sort(),
-      ["id", "outcome"],
+      Object.keys(protocolClaim.properties as SchemaNode).sort(),
     );
-    assert.equal(Array.isArray(report.examples), true);
+    assert.equal(Array.isArray(claims.examples), true);
   });
 
-  it("publishes every evidence-posture status, including not_applicable", () => {
+  it("v4.1.4: the posture publishes observations only", () => {
     const defs = schema.$defs as SchemaNode;
-    const status = defs.EvidencePostureStatus as SchemaNode;
-    assert.deepEqual(
-      [...(status.enum as string[])].sort(),
-      ["contradicted", "insufficient", "not_applicable", "unknown", "verified"],
-    );
+    assert.equal(defs.EvidencePostureStatus, undefined,
+      "the aggregated posture status is gone");
     const posture = defs.EvidencePosture as SchemaNode;
-    assert.ok(
-      (posture.required as string[]).includes("machineBackedSuccess"),
-      "machineBackedSuccess is a required posture fact",
-    );
+    const props = posture.properties as SchemaNode;
+    for (const key of [
+      "status", "machineBackedSuccess", "verificationConfigured", "files",
+      "acceptance", "findings",
+    ]) {
+      assert.equal(key in props, false, `${key} is not a posture field`);
+    }
+    const commands = (props.commands as SchemaNode).items as SchemaNode;
+    const commandProps = commands.properties as SchemaNode;
+    assert.ok("exitCode" in commandProps);
+    assert.ok("entrypointChanged" in commandProps);
   });
 
   it("pins the published schema versions to the runtime constants", () => {

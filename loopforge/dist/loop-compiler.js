@@ -7,12 +7,11 @@ import { createHash } from "node:crypto";
 import { deriveConfiguredCapability, getPolicy } from "./policy.js";
 import { AgentStatus, makeLoopCompileResponse, makeLoopObjective, makeConstraintMeta, } from "./protocol.js";
 import { createCanonicalLoopState, renderCanonicalStateMarkdown, } from "./canonical-state.js";
+import { lastObservedWorkspaceChange } from "./evidence-posture-view.js";
 import { pendingRecoveryRecord, roundResultFromCommittedRound, } from "./committed-round.js";
 import { buildCommittedHistory, historyWindow, operatorAcceptanceKey, } from "./history.js";
 import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js";
-import { deriveProgressWindow, } from "./progress.js";
 import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./criterion-status.js";
-import { boundCommandDrift, criterionMachineFacts, formatBoundCommandDrift, } from "./acceptance.js";
 import { recoveryBriefLines } from "./recovery.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "./constraint-lifecycle.js";
 import { assemblePromptArtifact } from "./prompt-assembler.js";
@@ -93,9 +92,6 @@ function objectiveFromAcceptance(acceptance, objective, loopId) {
         hard_constraints: [...acceptance.hard_constraints],
         ...(acceptance.criterion_bindings
             ? { criterion_bindings: structuredClone(acceptance.criterion_bindings) }
-            : {}),
-        ...(acceptance.bound_command_hashes
-            ? { bound_command_hashes: { ...acceptance.bound_command_hashes } }
             : {}),
         created_at_round: 1,
         loop_id: loopId,
@@ -196,68 +192,6 @@ function evolveConstraints(objective, previous, windowRounds, roundOnePlan) {
 // ═══════════════════════════════════════════════════════════════════════════
 // Hierarchical Summary (v2.1)
 // ═══════════════════════════════════════════════════════════════════════════
-/** v3.8.1: THE recurring-fact derivation — one walk over the committed
- *  history, grouping repeated machine facts by what they are ABOUT.
- *
- *  This replaces three separate answers to "what keeps going wrong":
- *  `deriveLessons` (whole history, count >= 2, keyed by constraint text or
- *  check id), `rolling_summary.recurring_issues` (the last 5 rounds' raw
- *  violation texts, with NO threshold at all despite the name), and the L1/L2
- *  sections built on top of each. Three windows over one fact set is exactly
- *  the parallel semantics this release removes.
- *
- *  Callers FILTER this list rather than re-deriving: the state file renders
- *  the genuinely recurring set (count >= 2), the prompt renders the recent
- *  tail as Active Warnings.
- *
- *  Presentation only: the result never feeds enforcement. */
-export function deriveRecurringFlags(committedRounds) {
-    const byKey = new Map();
-    const record = (kind, subject, ref, round) => {
-        const key = JSON.stringify([kind, subject, ref]);
-        const existing = byKey.get(key);
-        if (existing) {
-            existing.count++;
-            if (!existing.rounds.includes(round))
-                existing.rounds.push(round);
-            return;
-        }
-        byKey.set(key, { subject, kind, ref, count: 1, rounds: [round] });
-    };
-    for (const round of committedRounds) {
-        for (const flag of round.verificationFlags) {
-            const kind = flag.severity === "error"
-                ? "verification_error"
-                : flag.severity === "warn" ? "verification_warning" : null;
-            if (!kind)
-                continue;
-            record(kind, flag.check, flag.ref ?? "", round.round);
-        }
-    }
-    return [...byKey.values()].sort((a, b) => b.count - a.count ||
-        a.subject.localeCompare(b.subject) ||
-        a.ref.localeCompare(b.ref));
-}
-/** v3.3: Machine git-motion cross-check over the last 3 committed rounds
- *  (the R4 window). Undefined when no committed rounds carry git snapshots
- *  — the dashboard then shows no machine row. Display-only companion to the
- *  R4/R5 exculpatory signal. */
-function deriveMachineStatus(rounds, currentRound) {
-    // v3.9.9: the dashboard shows the SAME fact the stall rule consumes.
-    // v4.1.4: the stall policy knob is gone with the stall rule. This dead
-    // display projection keeps the historical 3-round width until it is
-    // deleted with `MachineStatus`; nothing acts on it.
-    const window = deriveProgressWindow(rounds, currentRound, 3);
-    if (window.incomplete || window.state === "not_applicable")
-        return undefined;
-    const changedRounds = window.roundStates.filter((entry) => entry.state === "changed").length;
-    return {
-        windowRounds: window.lookback,
-        machineProgress: window.state,
-        changedRounds,
-        providers: window.providers,
-    };
-}
 /** v3.2: Derive per-criterion status — the "goal → criteria → evidence"
  *  vertical view. Each objective criterion gets claimed/remaining/unknown
  *  (from the `cr-` entries of per-round execution_report.claims, ID-first or
@@ -268,8 +202,6 @@ function deriveMachineStatus(rounds, currentRound) {
  *  boundary and guidance can read the same rows without importing this module
  *  (which would close the `loop-compiler → submission-guidance` cycle). */
 export function deriveCriterionStatuses(context, objective, currentRound,
-/** v4.1.1: the latest committed machine acceptance fact per criterion. */
-machineFacts,
 /** v4.1.0: an already-decoded history, so the compile's one decode is
  *  shared with this derivation. */
 decodedHistory, bindings) {
@@ -278,7 +210,6 @@ decodedHistory, bindings) {
         rounds: historyWindow(history, currentRound),
         currentRound,
         objective,
-        machineFacts,
         bindings,
     });
 }
@@ -333,22 +264,19 @@ function manageConstraintLifecycle(active, provenance) {
 }
 /** Resolve the ONE previous-round fact bundle for a compile.
  *
- *  It is built from the committed window only. A retry's verification findings
- *  are authoritative even when empty: the retry must never inherit the
- *  previous committed round's flags. */
+ *  It is built from the committed window only. Findings exist only on a held
+ *  retry (they are that attempt's rejection facts), never on a committed
+ *  round. */
 function resolvePreviousRoundFacts(request, entries, windowRounds,
 /** An already-resolved pending-directive fact; undefined means "decode". */
 hasPendingRecovery) {
     const view = windowRounds.find((round) => round.round === request.round - 1) ?? null;
     const recoveryBoundary = hasPendingRecovery ??
         (pendingRecoveryRecord(entries, request.round) !== null);
-    const inFlight = (request.attempt ?? 1) > 1 || recoveryBoundary;
     return {
         view,
         result: view ? roundResultFromCommittedRound(view) : null,
-        verificationFlags: inFlight
-            ? (request.verification_flags ?? [])
-            : (view?.verificationFlags ?? request.verification_flags ?? []),
+        verificationFlags: request.verification_flags ?? [],
         recoveryBoundary,
     };
 }
@@ -476,12 +404,9 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         ...objective,
         success_criteria: activeCriteria,
     };
-    // v3.2/v4.1.1: Goal → criteria → evidence vertical view (derived, zero
-    // persistence). The machine axis is the latest committed acceptance fact.
-    const criterionStatuses = deriveCriterionStatuses(context, criterionObjective, request.round, criterionMachineFacts(windowRounds), history, objective?.criterion_bindings);
-    // v3.8.1: the ONE recurring-fact derivation, over the shared window. The
-    // prompt renders its recent tail; the state file renders the recurring set.
-    const recurringFlags = deriveRecurringFlags(windowRounds);
+    // v4.1.4: Goal → criteria rows (derived, zero persistence): the Operator's
+    // declared verify_with metadata and the latest Agent claim.
+    const criterionStatuses = deriveCriterionStatuses(context, criterionObjective, request.round, history, objective?.criterion_bindings);
     const policy = getPolicy();
     // ONE capability derivation for this compile: the binding-drift warnings
     // and the evaluation block's command list read the same value.
@@ -497,20 +422,11 @@ export function compileLoop(request, context, options = {}, committedHistory) {
             ? `discovery_cap: ${constraints.discoveryDropped} discovered constraint(s) exceeded ` +
                 `max_discovered_constraints_per_round and were not expanded`
             : "",
-        // Advisory machine fact, never a gate: the Operator changed a bound
-        // command's policy entry after loop start.
-        ...boundCommandDrift(objective.criterion_bindings, objective.bound_command_hashes, configuredCapability).map((drift) => `binding_drift: ${formatBoundCommandDrift(drift)}`),
     ]);
     // v3.8.1: the agent trust score and trend are deleted. The score was
     // `1 - errors*0.15 - warns*0.03` — arbitrary weights with no machine
     // meaning, re-encoding flag counts that are already visible. "Trend" was
     // not the score's history at all. Neither fed a decision.
-    // v3.3/v3.8.1: machine git-motion (display-only, derived). The per-round
-    // "round stats" table is deleted: its only renderer was the L2 prompt
-    // section removed above, so it was computed, put into the canonical state
-    // (and therefore into stateHash) and read by nothing. `windowRounds` is the
-    // ONE window computed at the top of this function.
-    const machineStatus = deriveMachineStatus(windowRounds, request.round);
     // v4.1.1: ONE derivation of the committed Loop Memory for the whole
     // compile. State, prompt, artifact and every prompt-bearing response
     // project this value; none re-derives it.
@@ -526,7 +442,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         goal_id: goalId,
         loop_objective: objective,
         criterion_statuses: criterionStatuses,
-        recurring_flags: recurringFlags,
         warnings,
     });
     // L7 (v3.7.x): the state-file path is empty when the file is disabled —
@@ -541,7 +456,7 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     // prompt control state.
     const recoveryBrief = committedRecoveryBrief(request.loop_id, request.round, context, request.restore_verified === true, pendingDirective);
     const state = createCanonicalLoopState(request, response, statePath, {
-        machineStatus,
+        lastWorkspaceChangeRound: lastObservedWorkspaceChange(windowRounds),
         // 3.9.3: the same previous-round bundle the level decision used. This is
         // what keeps corrections/blockers/remaining/progress identical on live,
         // resume, and unpause compiles.
@@ -639,9 +554,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
         hard_constraints: [...objective.hard_constraints],
         ...(objective.criterion_bindings
             ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
-            : {}),
-        ...(objective.bound_command_hashes
-            ? { bound_command_hashes: { ...objective.bound_command_hashes } }
             : {}),
     };
     response.compiled = {

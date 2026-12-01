@@ -12,6 +12,7 @@ import {
 } from "../canonical-state.js";
 import type { ConstraintMeta, LoopMemoryView } from "../protocol.js";
 import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
+import { fixtureEvidencePosture } from "./_helpers.js";
 import { deriveItemId } from "../token-utils.js";
 import { deriveConfiguredCapability, getPolicy, resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
 import { GUIDANCE_ID } from "../submission-guidance.js";
@@ -56,7 +57,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     warnings: [],
     verificationFlags: [],
     criterionStatuses: [],
-    recurringFlags: [],
+    lastWorkspaceChangeRound: null,
     stateFilePath: ".loopforge/state/test.md",
     loopMemory: emptyLoopMemoryView(),
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
@@ -271,22 +272,24 @@ describe("assemblePromptArtifact — memory boundary", () => {
     assert.ok(artifact.sections.includes("loop_memory"));
   });
 
-  it("leaves recurring history to the state file and labels Loop Memory", () => {
+  it("labels Loop Memory and carries no recurring findings", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
-      state: minimalState({
-        recurringFlags: [{
-          subject: "test_files_modified",
-          kind: "verification_warning",
-          ref: "",
-          count: 2,
-          rounds: [1, 2],
-        }],
-        loopMemory: memory(),
-      }),
+      state: minimalState({ loopMemory: memory() }),
     }));
     assert.ok(!artifact.renderedPrompt.includes("Recurring Findings"));
     assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours"));
+  });
+
+  it("renders the last observed workspace-change round in the L2 evidence block", () => {
+    const artifact = assemblePromptArtifact(input({
+      level: "l2",
+      state: minimalState({
+        lastWorkspaceChangeRound: 7,
+        previousEvidencePosture: fixtureEvidencePosture(8),
+      }),
+    }));
+    assert.match(artifact.renderedPrompt, /last observed workspace change: R7/);
   });
 
   it("records no removed narrative sections", () => {
@@ -396,10 +399,11 @@ describe("v3.2 — verification flag actions", () => {
     detail: `detail for ${check}`,
   });
 
-  it("appends a Fix continuation to error flags in L1", () => {
+  it("appends a Fix continuation to error flags on a retry", () => {
     const artifact = assemblePromptArtifact(input({
-      level: "l1",
+      level: "l0",
       state: minimalState({
+        rejectionNotice: "fix it",
         verificationFlags: [flag("error", "required_command_failed")],
       }),
     }));
@@ -414,8 +418,9 @@ describe("v3.2 — verification flag actions", () => {
 
   it("does not append a continuation to info flags", () => {
     const artifact = assemblePromptArtifact(input({
-      level: "l2",
+      level: "l0",
       state: minimalState({
+        rejectionNotice: "fix it",
         verificationFlags: [flag("info", "user_gate_unresolved")],
       }),
     }));
@@ -439,23 +444,13 @@ describe("v3.2 — verification flag actions", () => {
     assert.match(artifact.renderedPrompt,
       /→ Fix: The round cites a high-risk action/);
     assert.ok(artifact.renderedPrompt.includes("🚫"));
-    assert.ok(artifact.renderedPrompt.includes("CONTRADICTED"));
-  });
-
-  it("keeps the Gate Verdict line and CONTRADICTED semantics", () => {
-    const artifact = assemblePromptArtifact(input({
-      level: "l2",
-      state: minimalState({
-        verificationFlags: [flag("error", "required_command_failed")],
-      }),
-    }));
-    assert.ok(artifact.renderedPrompt.includes("Gate Verdict: CONTRADICTED"));
   });
 
   it("adds no action for an unmapped check", () => {
     const artifact = assemblePromptArtifact(input({
-      level: "l1",
+      level: "l0",
       state: minimalState({
+        rejectionNotice: "fix it",
         verificationFlags: [flag("error", "future_check_name")],
       }),
     }));
@@ -493,10 +488,9 @@ describe("v3.3 — Roadmap section", () => {
     round: 7,
     criterionStatuses: [
       { id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
-        machine: { status: "verified" as const, round: 3 },
         agent_claim: null },
       { id: "cr-22222222", text: "no regressions", verify_with: [],
-        machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
+        agent_claim: { outcome: "remaining" as const, round: 2 } },
     ],
   });
 
@@ -517,15 +511,8 @@ describe("v3.3 — machine dashboard rows and round stats", () => {
     // machine git/criteria rows still render in the STATE FILE, where a human
     // or external tool reads them — see canonical-state.test.ts.
     const state = minimalState({
-      machineStatus: {
-        windowRounds: 3,
-        machineProgress: "changed",
-        changedRounds: 2,
-        providers: ["git"],
-      },
       criterionStatuses: [
         { id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
-          machine: { status: "verified" as const, round: 3 },
           agent_claim: null },
       ],
     });
@@ -560,9 +547,6 @@ describe("assemblePromptArtifact — budget determinism", () => {
     warnings: ["a compile warning"],
     loopMemory: memory(),
     retiredConstraints: ["an old rule"],
-    recurringFlags: [
-      { subject: "test_files_modified", kind: "verification_warning", ref: "", count: 3, rounds: [1, 2, 3] },
-    ],
   });
 
   it("renders the protected set even when the budget cannot hold it", () => {

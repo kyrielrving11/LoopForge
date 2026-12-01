@@ -7,9 +7,8 @@ import { createHash } from "node:crypto";
 import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, uniqueNormalized, } from "./token-utils.js";
 import { getPolicy } from "./policy.js";
 import { deriveConfiguredCapability } from "./policy.js";
-import { boundCommandDrift, formatBoundCommandDrift } from "./acceptance.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
-import { formatEvidencePostureSummary } from "./evidence-posture-view.js";
+import { formatEvidencePostureLines } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guidance.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
  *  reported progress/issues/warnings, compile context and Working Memory
@@ -45,29 +44,9 @@ export function partitionActiveConstraints(state) {
     }
     return { criteria: [...state.successCriteria], hard, other };
 }
-/** v4.1.1: the dual-axis row marker. A bound criterion shows its machine
- *  fact; an unbound criterion shows only the Agent claim axis. */
-function criterionIcon(status) {
-    if (!status)
-        return "❔";
-    if (status.verify_with.length === 0) {
-        if (status.agent_claim?.outcome === "met")
-            return "🟡";
-        if (status.agent_claim?.outcome === "remaining")
-            return "⬜";
-        return "❔";
-    }
-    switch (status.machine?.status) {
-        case "verified": return "✅";
-        case "insufficient": return "🟠";
-        case "contradicted": return "⛔";
-        default: return "⏳";
-    }
-}
-/** v3.9.4/v4.1.1: the ONE criterion row renderer for the normative prompt
- *  section. It consumes the same `successCriteria`/`criterionStatuses` pair
- *  the state file uses and reports the exact ids it emitted so prompt
- *  coverage can prove them. */
+/** v4.1.4: the ONE criterion row renderer. It states the Operator's declared
+ *  `verify_with` relation and the latest Agent claim; no machine labels or
+ *  status icons exist. */
 export function formatCriterionRows(statuses, successCriteria) {
     const byText = new Map(statuses.map((status) => [normalizeText(status.text), status]));
     const seen = new Set();
@@ -82,23 +61,12 @@ export function formatCriterionRows(statuses, successCriteria) {
         ids.push(id);
         const parts = [];
         if (status && status.verify_with.length > 0) {
-            parts.push(`bound: ${status.verify_with.join(", ")}`);
-            parts.push(status.machine
-                ? `machine: ${status.machine.status} @R${status.machine.round}`
-                : "machine: not evaluated yet");
-        }
-        else {
-            parts.push("unbound");
+            parts.push(`verify_with: ${status.verify_with.join(", ")}`);
         }
         parts.push(status?.agent_claim
             ? `claim: ${status.agent_claim.outcome} @R${status.agent_claim.round}`
             : "claim: none");
-        lines.push(`- ${criterionIcon(status)} [\`${id}\`] ${text} — ${parts.join(" · ")}`);
-    }
-    if (lines.length > 0) {
-        lines.push("> ✅ bound + verified · 🟠 insufficient · ⛔ contradicted · " +
-            "⏳ bound, no observation yet · 🟡 Agent claim met · " +
-            "⬜ Agent-reported remaining · ❔ unknown/unbound");
+        lines.push(`- [\`${id}\`] ${text} — ${parts.join(" · ")}`);
     }
     return { lines, ids };
 }
@@ -117,16 +85,6 @@ export function stableStringify(value) {
 }
 export function hashCanonicalState(state) {
     return createHash("sha256").update(stableStringify(state)).digest("hex");
-}
-/** v3.8.1: how many recurring flags the state file lists before folding the
- *  rest into a count. The prompt keeps its own, smaller cap (Active Warnings)
- *  over a different slice of the same list. */
-const RECURRING_RENDER_CAP = 8;
-/** v3.8.1: the state file's recurring slice — only facts that actually
- *  RECURRED (present in >= 2 rounds). The prompt shows the recent tail
- *  instead; both read the same `RecurringFlag` list. */
-function recurringOnly(flags) {
-    return flags.filter((flag) => flag.rounds.length >= 2);
 }
 /** v4.1.1: constraint rows for the state file's reference sections. */
 function constraintStateRows(values, metadata) {
@@ -214,16 +172,6 @@ export function renderCanonicalStateMarkdown(state, options) {
     if (state.successCriteria.length > 0) {
         const table = formatCriterionRows(state.criterionStatuses, state.successCriteria);
         lines.push(...table.lines, "");
-        const hashes = state.boundCommandHashes ?? {};
-        const bound = Object.entries(hashes)
-            .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-        if (bound.length > 0) {
-            lines.push("### Bound Commands (frozen at loop start)", "");
-            for (const [commandId, hash] of bound) {
-                lines.push(`- \`${commandId}\` — \`${String(hash).slice(0, 12)}\``);
-            }
-            lines.push("");
-        }
     }
     else {
         lines.push("- none", "");
@@ -236,7 +184,9 @@ export function renderCanonicalStateMarkdown(state, options) {
     }
     else {
         for (const posture of history.slice(-5)) {
-            lines.push(`- ${formatEvidencePostureSummary(posture)}`);
+            lines.push(...formatEvidencePostureLines(posture, {
+                lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
+            }));
         }
         lines.push("");
     }
@@ -296,29 +246,17 @@ export function renderCanonicalStateMarkdown(state, options) {
         }
         lines.push("");
     }
-    // The ONE drift derivation compile warnings and `doctor` also render.
-    const drift = boundCommandDrift(state.criterionBindings, state.boundCommandHashes, state.capability);
-    if (drift.length > 0) {
-        lines.push("### Binding Drift (advisory; not a gate)", "", ...drift.map((item) => `- ${formatBoundCommandDrift(item)}`), "");
-    }
     lines.push("## Findings", "");
-    const recurring = recurringOnly(state.recurringFlags);
-    if (state.verificationFlags.length === 0 && recurring.length === 0) {
+    if (state.verificationFlags.length === 0) {
         lines.push("- none", "");
     }
     else {
+        // Only rejected attempts carry findings now: they are the rejection facts
+        // of the held retry, never committed-round noise.
+        lines.push("Rejected-attempt findings (this retry):", "");
         for (const flag of state.verificationFlags) {
             lines.push(`- [${flag.severity}] [${flag.check}] \`${flag.field}\` — ${flag.detail}` +
                 (flag.ref ? ` [ref: \`${flag.ref}\`]` : ""));
-        }
-        for (const flag of recurring.slice(0, RECURRING_RENDER_CAP)) {
-            const icon = flag.kind === "verification_error" ? "⚠️" : "ℹ️";
-            const subject = flag.ref ? `${flag.subject} [${flag.ref}]` : flag.subject;
-            lines.push(`- ${icon} ${subject} — ${flag.count}× (R${flag.rounds.join(", R")}) — ` +
-                "recurring machine finding");
-        }
-        if (recurring.length > RECURRING_RENDER_CAP) {
-            lines.push(`- ... and ${recurring.length - RECURRING_RENDER_CAP} more`);
         }
         lines.push("");
     }
@@ -394,7 +332,7 @@ derived) {
         // fact, and every prompt renders it ("0 entries").
         loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
         criterionStatuses: response.criterion_statuses ?? [],
-        recurringFlags: response.recurring_flags ?? [],
+        lastWorkspaceChangeRound: derived?.lastWorkspaceChangeRound ?? null,
         stateFilePath,
         ...(derived?.context ? { context: derived.context } : {}),
         // v3.3: Conditional presence — empty/absent derived data must not add
@@ -402,13 +340,8 @@ derived) {
         ...(derived?.recoveryBrief && derived.recoveryBrief.length > 0
             ? { recoveryBrief: [...derived.recoveryBrief] }
             : {}),
-        ...(derived?.machineStatus ? { machineStatus: derived.machineStatus } : {}),
         ...(objective?.criterion_bindings && objective.criterion_bindings.length > 0
             ? { criterionBindings: [...objective.criterion_bindings] }
-            : {}),
-        ...(objective?.bound_command_hashes &&
-            Object.keys(objective.bound_command_hashes).length > 0
-            ? { boundCommandHashes: { ...objective.bound_command_hashes } }
             : {}),
         capability,
     };

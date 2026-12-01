@@ -37,10 +37,7 @@ import { buildAudit } from "../audit.js";
 import { buildExplain } from "../explain.js";
 import { deriveCommittedSubmissionView } from "../submission-receipt.js";
 import { getPolicy, validateLoopId } from "../policy.js";
-import {
-  freezeBoundCommandHashes,
-  validateCriterionBindings,
-} from "../acceptance.js";
+import { validateCriterionBindings } from "../acceptance.js";
 import {
   deriveLoopMemory,
   loopMemoryStructureIssues,
@@ -720,11 +717,7 @@ export class SessionManager implements SessionRegistry {
       success_criteria: successCriteria,
       hard_constraints: unique(input.constraints ?? []),
       ...(criterionBindings.length > 0
-        ? {
-            criterion_bindings: criterionBindings,
-            bound_command_hashes: freezeBoundCommandHashes(
-              criterionBindings, getPolicy()),
-          }
+        ? { criterion_bindings: criterionBindings }
         : {}),
     };
 
@@ -752,13 +745,6 @@ export class SessionManager implements SessionRegistry {
         ? {
             criterion_bindings: structuredClone(
               operatorAcceptance.criterion_bindings),
-          }
-        : {}),
-      ...(operatorAcceptance.bound_command_hashes
-        ? {
-            bound_command_hashes: {
-              ...operatorAcceptance.bound_command_hashes,
-            },
           }
         : {}),
       created_at_round: 1,
@@ -858,11 +844,9 @@ export class SessionManager implements SessionRegistry {
         : {}),
       prompt: initialPrompt,
       level: initialLevel,
-      agentSuccessClaim: false,
       agentOutcome: null,
       warnings: [
         ...startCriteria.warnings,
-        ...bindingValidation.warnings,
         ...(prepared.warnings ?? []),
       ],
     };
@@ -912,20 +896,6 @@ export class SessionManager implements SessionRegistry {
     return latestRound
       ? deriveCommittedSubmissionView(latestRound, views, rollbacks)
       : null;
-  }
-
-  /** v4.0.3: the machine-backed success trajectory is a projection of
-   *  committed branch rounds, not a session counter. Unbacked claims never
-   *  enter it. */
-  getMachineBackedSuccessTrajectory(
-    loopId: string,
-    context?: HistoryContext,
-  ): boolean[] {
-    return (context?.history ?? loadCommittedHistory(this.loopStore, loopId)).rounds
-      .filter((view) =>
-        view.result?.shouldPushSuccessTrajectory === true &&
-        view.result?.evidencePosture?.machineBackedSuccess === true)
-      .map((view) => view.agentSuccessClaim);
   }
 
   /** v4.1.0: ONE request-phase history snapshot for a read-only projection
@@ -1911,24 +1881,23 @@ export class SessionManager implements SessionRegistry {
     // uncommitted loop has a session entry, so it still gets a zeroed view.
     if (history.entries.length === 0) return null;
     const views = history.rounds;
-    // v4.0.3: the ONE persisted posture is the source of this distribution.
-    const roundsByEvidenceStatus: Record<string, number> = {
-      verified: 0,
-      insufficient: 0,
-      contradicted: 0,
+    // v4.1.4: the persisted posture is a pure observation projection; this
+    // distribution counts its workspace observation state.
+    const roundsByWorkspaceStatus: Record<string, number> = {
+      observed: 0,
       unknown: 0,
       not_applicable: 0,
     };
     for (const view of views) {
       if (view.evidencePosture) {
-        roundsByEvidenceStatus[view.evidencePosture.status]++;
+        roundsByWorkspaceStatus[view.evidencePosture.workspace.status]++;
       }
     }
     return {
       loopId,
       committed_rounds: views.length,
       legacy_rounds: history.legacyRounds.length,
-      rounds_by_evidence_status: roundsByEvidenceStatus,
+      rounds_by_workspace_status: roundsByWorkspaceStatus,
       policy_metrics: this.getPolicyMetrics(loopId, resolved),
     };
   }

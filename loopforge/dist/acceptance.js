@@ -1,20 +1,19 @@
-/** v4.1.1 — Operator-owned criterion bindings.
+/** v4.1.1 / v4.1.4 — Operator-declared criterion bindings.
  *
- *  The Operator declares, once at loop start, which success criteria a
- *  configured after-capable command should machine-check. LoopForge validates
- *  the declaration, freezes each bound command's configuration hash at start,
- *  and evaluates the bindings on EVERY round from that round's after
- *  observations. It produces FACTS and deterministic labels only: it never
- *  rejects, terminates or blocks a round. Strictness comes only from the
- *  existing `required: true` command rule in the verification gate.
+ *  The Operator declares, once at loop start, which success criteria are
+ *  verified with which configured after-capable commands. LoopForge validates
+ *  the declaration and stores it as immutable METADATA on the acceptance
+ *  surface; it renders `verify_with` beside the criterion.
  *
- *  A criterion without a binding stays an Agent claim; no binding silently
- *  becomes machine evidence.
+ *  v4.1.4: LoopForge does not evaluate the bindings per round, does not label
+ *  criteria, does not reject or terminate on them and does not derive the stop
+ *  reason from them. Strictness comes only from the existing `required: true`
+ *  command rule in the round gate. A criterion without a binding stays an
+ *  Agent claim.
  */
-import { gitDeltaState, isPassedAfterObservation } from "./evidence-provider.js";
-import { commandConfigHash, getPolicy, normalizeCommandConfig, } from "./policy.js";
-import { deriveCriterionId, normalizeText } from "./token-utils.js";
-/** D6: the Operator may bind at most this many criteria. Code constant — a
+import { getPolicy, normalizeCommandConfig } from "./policy.js";
+import { normalizeText } from "./token-utils.js";
+/** The Operator may bind at most this many criteria. Code constant — a
  *  policy knob must not change the acceptance surface. */
 export const MAX_CRITERION_BINDINGS = 24;
 function isRecord(value) {
@@ -39,16 +38,15 @@ function configuredCommands(policy) {
  *  Every failure is an `invalid_argument` at the tool boundary. */
 export function validateCriterionBindings(raw, successCriteria, policy = getPolicy()) {
     const issues = [];
-    const warnings = [];
     if (raw === undefined)
-        return { issues, warnings };
+        return { issues };
     if (!Array.isArray(raw)) {
         issues.push({
             field: "criterionBindings",
             reason: "invalid_value",
             detail: "expected an array of { criterion, verifyWith } objects",
         });
-        return { issues, warnings };
+        return { issues };
     }
     if (raw.length > MAX_CRITERION_BINDINGS) {
         issues.push({
@@ -144,186 +142,13 @@ export function validateCriterionBindings(raw, successCriteria, policy = getPoli
                 continue;
             }
             verifyWith.push(name);
-            if (command.required !== true) {
-                warnings.push(`Bound command "${name}" is not required: a failed observation will ` +
-                    "be recorded as contradicted but will not reject the round.");
-            }
         }
         if (verifyWith.length === 0)
             return;
         bindings.push({ criterion: declared, verify_with: verifyWith });
     });
     if (issues.length > 0)
-        return { issues, warnings };
-    return { bindings, issues, warnings };
-}
-/** Freeze the configuration hash of every bound command at loop start. A later
- *  policy edit changes the live hash, which the evaluator reports as
- *  `insufficient` instead of silently evaluating a different command. */
-export function freezeBoundCommandHashes(bindings, policy = getPolicy()) {
-    const commands = configuredCommands(policy);
-    const hashes = {};
-    for (const binding of bindings) {
-        for (const commandId of binding.verify_with) {
-            const command = commands.get(commandId);
-            if (command)
-                hashes[commandId] = commandConfigHash(command);
-        }
-    }
-    return hashes;
-}
-/** The ONE advisory derivation of binding drift: every bound command the
- *  current policy removed, disabled, or reconfigured since its hash was frozen
- *  at loop start. `enabled` is not part of the configuration hash, so
- *  disabling is its own kind rather than invisible. The state file, compile
- *  warnings and `doctor` render this; it is never a gate — the evaluator
- *  labels the affected criteria from each round's own observations. Ordered
- *  by first appearance in the bindings. */
-export function boundCommandDrift(bindings, frozenHashes, capability) {
-    const commands = new Map(capability.commands.map((command) => [command.commandId, command]));
-    const drift = [];
-    const seen = new Set();
-    for (const binding of bindings ?? []) {
-        for (const commandId of binding.verify_with) {
-            if (seen.has(commandId))
-                continue;
-            seen.add(commandId);
-            const command = commands.get(commandId);
-            const frozen = frozenHashes?.[commandId];
-            const kind = !command
-                ? "removed"
-                : !command.enabled
-                    ? "disabled"
-                    : frozen !== undefined && frozen !== command.configHash
-                        ? "reconfigured"
-                        : null;
-            if (kind)
-                drift.push({ commandId, kind });
-        }
-    }
-    return drift;
-}
-/** The one sentence every advisory surface renders for a drifted command. */
-export function formatBoundCommandDrift(drift) {
-    const change = drift.kind === "removed"
-        ? "was removed from the policy"
-        : drift.kind === "disabled" ? "was disabled" : "was reconfigured";
-    return `bound command \`${drift.commandId}\` ${change} after loop start; ` +
-        "criteria bound to it read `insufficient` until the frozen configuration " +
-        "is restored or the Operator starts a new loop";
-}
-function driftedSet(value) {
-    if (!value)
-        return new Set();
-    if (value instanceof Set)
-        return value;
-    return new Set(value.map((item) => item.file));
-}
-/** Evaluate every Operator binding against ONE round's after observations.
- *
- *  Deterministic labels, no gate:
- *  - `contradicted`: a bound command failed, or its entrypoint changed during
- *    the round;
- *  - `insufficient`: no observation, a reconfigured command (or one with no
- *    frozen hash), an indeterminate status, or an unobservable Git boundary;
- *  - `verified`: every bound command passed under an observable boundary
- *    (`not_applicable` Git still verifies; only `unknown` withholds it).
- *
- *  Every bound criterion is evaluated UNCONDITIONALLY — no Agent claim is
- *  required. */
-export function evaluateAcceptance(input) {
-    const git = gitDeltaState(input.deltas);
-    const drifted = driftedSet(input.drifted);
-    const criteria = [];
-    for (const binding of input.bindings) {
-        const statuses = [];
-        const reasons = [];
-        for (const commandId of binding.verify_with) {
-            const observation = [...input.afterEvidence].reverse().find((item) => item.kind === "command" &&
-                item.phase === "after" &&
-                item.data.commandId === commandId);
-            if (!observation || observation.kind !== "command") {
-                statuses.push("insufficient");
-                reasons.push(`command "${commandId}" produced no after-phase observation`);
-                continue;
-            }
-            // The start-time freeze is what makes an observation evidence for the
-            // binding the Operator declared. A missing frozen hash cannot prove the
-            // configuration is unchanged, so it withholds `verified` like a
-            // reconfiguration does — never a skipped comparison.
-            const declared = input.boundCommandHashes?.[commandId];
-            if (!declared) {
-                statuses.push("insufficient");
-                reasons.push(`command "${commandId}" has no configuration hash frozen at loop ` +
-                    "start to compare against");
-                continue;
-            }
-            if (observation.data.configHash !== declared) {
-                statuses.push("insufficient");
-                reasons.push(`command "${commandId}" was reconfigured after loop start — the ` +
-                    "binding no longer names the same configuration");
-                continue;
-            }
-            if (observation.status === "passed") {
-                if (git.state === "unknown") {
-                    statuses.push("insufficient");
-                    reasons.push(`command "${commandId}" passed, but the Git boundary is unobservable`);
-                    continue;
-                }
-                if (!isPassedAfterObservation(observation, git, drifted)) {
-                    statuses.push("contradicted");
-                    reasons.push(`command "${commandId}" passed but its entrypoint changed during the round`);
-                    continue;
-                }
-                statuses.push("verified");
-                continue;
-            }
-            if (observation.status === "failed") {
-                statuses.push("contradicted");
-                reasons.push(`command "${commandId}" failed` +
-                    (typeof observation.data.exitCode === "number"
-                        ? ` (exit ${observation.data.exitCode})`
-                        : ""));
-                continue;
-            }
-            statuses.push("insufficient");
-            reasons.push(`command "${commandId}" observed ${observation.status}`);
-        }
-        const status = statuses.includes("contradicted")
-            ? "contradicted"
-            : statuses.includes("insufficient") ? "insufficient" : "verified";
-        criteria.push({
-            id: deriveCriterionId(binding.criterion),
-            criterion: binding.criterion,
-            status,
-            commands: [...binding.verify_with],
-            reasons: structuredClone([...new Set(status === "verified" ? [] : reasons)]),
-        });
-    }
-    return {
-        criteria,
-        verifiedCount: criteria.filter((item) => item.status === "verified").length,
-        insufficientCount: criteria.filter((item) => item.status === "insufficient").length,
-        contradictedCount: criteria.filter((item) => item.status === "contradicted").length,
-    };
-}
-/** The latest committed machine acceptance fact per criterion. The bindings
- *  are immutable, so the most recent posture that carries `acceptance` is the
- *  current fact; a round with no bindings has none. */
-export function criterionMachineFacts(rounds) {
-    const facts = new Map();
-    for (const round of [...rounds].reverse()) {
-        const acceptance = round.evidencePosture?.acceptance;
-        if (!acceptance)
-            continue;
-        for (const criterion of acceptance.criteria) {
-            facts.set(criterion.id, {
-                status: criterion.status,
-                round: round.evidencePosture.round,
-            });
-        }
-        break;
-    }
-    return facts;
+        return { issues };
+    return { bindings, issues };
 }
 //# sourceMappingURL=acceptance.js.map

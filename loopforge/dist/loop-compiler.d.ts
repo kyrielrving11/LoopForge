@@ -3,10 +3,9 @@
  * The compiler evolves structured state and renders one prompt artifact.
  * L0/L1/L2 control state density only; the external Agent owns reasoning.
  */
-import { type CriterionStatus, type RecurringFlag, type LoopCompileRequest, type LoopCompileResponse, type LoopObjective, type LoopRoundResult, type OperatorAcceptance, type VerificationFlag } from "./protocol.js";
+import { type CriterionStatus, type LoopCompileRequest, type LoopCompileResponse, type LoopObjective, type LoopRoundResult, type OperatorAcceptance, type VerificationFlag } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import { type CommittedHistory } from "./history.js";
-import type { AcceptanceStatus } from "./protocol.js";
 export interface PreviousRound {
     round: number;
     /** The goal identity used only to distinguish a goal change from an
@@ -47,22 +46,6 @@ export declare function getPreviousRound(round: number, context: Record<string, 
  *  Read-only callers that only need criteria/hard constraints read those
  *  fields; they must not treat `objective` as the operator acceptance text. */
 export declare function latestObjective(loopId: string, context: Record<string, unknown> | null, decodedHistory?: CommittedHistory): LoopObjective | null;
-/** v3.8.1: THE recurring-fact derivation — one walk over the committed
- *  history, grouping repeated machine facts by what they are ABOUT.
- *
- *  This replaces three separate answers to "what keeps going wrong":
- *  `deriveLessons` (whole history, count >= 2, keyed by constraint text or
- *  check id), `rolling_summary.recurring_issues` (the last 5 rounds' raw
- *  violation texts, with NO threshold at all despite the name), and the L1/L2
- *  sections built on top of each. Three windows over one fact set is exactly
- *  the parallel semantics this release removes.
- *
- *  Callers FILTER this list rather than re-deriving: the state file renders
- *  the genuinely recurring set (count >= 2), the prompt renders the recent
- *  tail as Active Warnings.
- *
- *  Presentation only: the result never feeds enforcement. */
-export declare function deriveRecurringFlags(committedRounds: ReadonlyArray<CommittedRoundView>): RecurringFlag[];
 /** v3.2: Derive per-criterion status — the "goal → criteria → evidence"
  *  vertical view. Each objective criterion gets claimed/remaining/unknown
  *  (from the `cr-` entries of per-round execution_report.claims, ID-first or
@@ -73,11 +56,6 @@ export declare function deriveRecurringFlags(committedRounds: ReadonlyArray<Comm
  *  boundary and guidance can read the same rows without importing this module
  *  (which would close the `loop-compiler → submission-guidance` cycle). */
 export declare function deriveCriterionStatuses(context: Record<string, unknown> | null, objective: LoopObjective | null, currentRound: number,
-/** v4.1.1: the latest committed machine acceptance fact per criterion. */
-machineFacts?: ReadonlyMap<string, {
-    status: AcceptanceStatus;
-    round: number;
-}>,
 /** v4.1.0: an already-decoded history, so the compile's one decode is
  *  shared with this derivation. */
 decodedHistory?: CommittedHistory, bindings?: import("./protocol.js").CriterionVerificationBinding[]): CriterionStatus[];

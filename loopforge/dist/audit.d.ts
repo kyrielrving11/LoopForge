@@ -1,43 +1,35 @@
-/** v2.12/v4.0.3: Read-only, replayable end-of-loop audit — the verification
- *  view.
+/** v2.12 / v4.1.4: Read-only, replayable end-of-loop audit.
  *
  *  Positioning vs loopforge_replay: replay is the factual timeline (what
- *  happened per round); audit is the assessment layer (which claims are
- *  machine-verified, which gates were decided, is the sequence intact).
- *  Everything is derived from committed vault entries — audit never writes.
+ *  happened per round); audit adds record integrity and the loop-level facts
+ *  that are not round rows (gates, decisions, terminal reason). Everything is
+ *  derived from committed vault entries — audit never writes.
  *
- *  v4.0.3: every round reports the SAME persisted evidence posture. A claim is
- *  `verified` only when a machine criterion fact backs its criterion; Agent
- *  reports never upgrade themselves. `evidenceVerdict` is the terminal
- *  posture, while `verdict` is the verification view over structure + posture.
+ *  v4.1.4: the audit no longer judges the work. `integrity` answers one
+ *  question — is the committed record itself intact (valid governance
+ *  projection, complete round sequence, readable governance documents)?
+ *  Command failures, entrypoint changes, unapproved gates and the termination
+ *  reason are listed as FACTS and never change `integrity`. Agent claims are
+ *  listed verbatim as declarations.
  */
 import type { LoopStore } from "./loop-store.js";
-import type { EvidencePosture, EvidencePostureStatus, FilesReconciliation, SubmissionDiagnostic } from "./protocol.js";
+import type { EvidencePosture, SubmissionDiagnostic } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
 export interface AuditRound {
     round: number;
-    /** v4.0.3: Agent claim; never a machine verdict. */
-    agentSuccessClaim: boolean;
     agentOutcome: string;
-    /** v4.0.6: the Agent's blocker text, verbatim (report only). */
+    /** The Agent's blocker text, verbatim (report only). */
     blocker: string | null;
-    /** v4.0.6: the Agent's committed working-objective refinement, if any. */
+    /** The Agent's committed working-objective refinement, if any. */
     objectiveRefinement: string | null;
-    machineBackedSuccess: boolean;
     evidencePosture: EvidencePosture | null;
+    /** The Agent's advisory criterion claims, verbatim declarations. */
     claims: Array<{
-        text: string;
-        status: "verified" | "unverified" | "claim_only";
+        id: string;
+        outcome: string;
     }>;
-    checks: Array<{
-        check: string;
-        severity: string;
-        verdict: "failed" | "warn" | "info";
-    }>;
-    /** v4.1.1: the Operator-binding acceptance committed with this round. */
-    acceptance: EvidencePosture["acceptance"];
-    /** v4.0.3: committed recovery material that history can still discover. */
+    /** Committed recovery material that history can still discover. */
     checkpoints: Array<{
         checkpoint_id: string;
         role: "before" | "mid";
@@ -50,7 +42,7 @@ export interface AuditRound {
         verified_at: number;
     } | null;
     restore_verified: boolean;
-    /** v3.9.1/v4.0.3: compact submission accounting. */
+    /** Compact submission accounting. */
     submission: {
         record: SubmissionReceipt["record"];
         entered_history: boolean;
@@ -61,7 +53,6 @@ export interface AuditRound {
             evidence_posture: EvidencePosture;
             checks: SubmissionReceipt["verification"]["checks"];
         };
-        files_reconciliation: FilesReconciliation;
         recovery_checkpoint: SubmissionReceipt["recovery_checkpoint"] | null;
         prompt: {
             level: string;
@@ -77,30 +68,14 @@ export interface AuditGate {
     decidedAt: string;
     round: number;
 }
-/** v4.1.1: the Operator-binding acceptance summary over the whole loop. Only
- *  BOUND criteria count as completion evidence; an unbound criterion is a
- *  claim-only row. */
-export interface AuditAcceptanceSummary {
-    criteria: Array<{
-        id: string;
-        status: "verified" | "insufficient" | "contradicted";
-        commands: string[];
-        round: number;
-    }>;
-    bound: number;
-    verified: number;
-    insufficient: number;
-    contradicted: number;
-}
 export interface AuditResult {
     loopId: string;
-    /** Verification-view verdict: `passed` requires the structure to be intact
-     *  AND the terminal evidence posture to be verified/not_applicable. */
-    verdict: "passed" | "incomplete" | "contradicted";
-    /** v4.0.3: the terminal posture itself, unmodified. */
-    evidenceVerdict: EvidencePostureStatus | null;
+    /** Record integrity only. `broken` iff the governance projection is
+     *  invalid, the round sequence is incomplete, or a governance document is
+     *  unreadable. Command failures and unapproved gates never change it. */
+    integrity: "intact" | "broken";
     rounds: AuditRound[];
-    /** v3.9.6: committed rollback directives — events, never normal rounds. */
+    /** Committed rollback directives — events, never normal rounds. */
     rollbacks: Array<{
         round: number;
         transactionId: string;
@@ -115,23 +90,22 @@ export interface AuditResult {
     }>;
     gates: AuditGate[];
     unresolvedUserGates: string[];
-    /** v4.1.1: the Operator-binding acceptance — the primary completion basis
-     *  for bound criteria. */
-    acceptance: AuditAcceptanceSummary;
-    /** Advisory second axis: criterion claims, not the completion signal.
-     *  `verified` counts bound criteria with a verified machine fact;
-     *  `claim_only` counts unbound criteria (they can never be machine-evidenced). */
-    criteria: {
-        declared: number;
-        bound: number;
-        verified: number;
-        claim_only: number;
-    };
+    /** Observation facts listed for the reader; never verdicts. */
+    commandFailures: Array<{
+        round: number;
+        commandId: string;
+        status: string;
+        exitCode: number | null;
+    }>;
+    entrypointChanges: Array<{
+        round: number;
+        commandId: string;
+    }>;
     sequenceComplete: boolean;
     /** False when no LoopStore was provided (sequence/provenance degraded). */
     provenanceAvailable: boolean;
-    /** v4.0.9: committed loop-level decisions, derived from the same history
-     *  window as every other read surface. */
+    /** Committed loop-level decisions, derived from the same history window as
+     *  every other read surface. */
     governance: {
         valid: boolean;
         invalidReason: string | null;
@@ -140,14 +114,12 @@ export interface AuditResult {
         events: CommittedHistory["governanceEvents"];
         unavailable: CommittedHistory["governanceUnavailable"];
     };
-    /** v3.8: rounds whose persisted transaction carries a legacy schema
-     *  version. They are NOT part of history (the version break is hard) — this
-     *  list makes the loss visible instead of letting the loop look complete. */
+    /** Rounds whose persisted transaction carries a legacy schema version. They
+     *  are NOT part of history (the version break is hard) — this list makes the
+     *  loss visible instead of letting the loop look complete. */
     legacyRounds: number[];
 }
 /** Build the audit from the ONE committed-history window. Pure, read-only.
- *  The caller supplies the same `CommittedHistory` compile reads; audit never
- *  decodes a second copy.
  *  @param store Optional LoopStore — when provided, sequence integrity is
  *  checked and provenanceAvailable becomes true. */
 export declare function buildAudit(loopId: string, history: CommittedHistory, store?: LoopStore): AuditResult;

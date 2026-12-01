@@ -55,17 +55,12 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
       meta("discovered rule", "discovered", "c-22222222"),
     ],
     warnings: [],
-    verificationFlags: [{
-      severity: "warn",
-      field: "execution_report.files_changed",
-      check: "evidence_integrity",
-      detail: "Agent files_changed doesn't match evidence: unreported: [src/a.ts]",
-    }],
+    lastWorkspaceChangeRound: null,
+    verificationFlags: [],
     criterionStatuses: [
-      { id: AUTH_ID, text: AUTH, verify_with: [], machine: null, agent_claim: { outcome: "remaining" as const, round: 2 } },
-      { id: API_ID, text: API, verify_with: [], machine: null, agent_claim: null },
+      { id: AUTH_ID, text: AUTH, verify_with: [], agent_claim: { outcome: "remaining" as const, round: 2 } },
+      { id: API_ID, text: API, verify_with: [], agent_claim: null },
     ],
-    recurringFlags: [],
     stateFilePath: ".loopforge/state/coverage-state.md",
     loopMemory: emptyLoopMemoryView(),
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
@@ -104,8 +99,6 @@ describe("v3.9.4 — PromptCoverage", () => {
     for (const id of [AUTH_ID, API_ID, "c-11111111", "c-22222222"]) {
       assert.ok(prompt.includes(`\`${id}\``), `prompt must render ${id}`);
     }
-    assert.ok(prompt.includes("evidence_integrity"), "findings render their check");
-    assert.ok(prompt.includes("unreported: [src/a.ts]"), "findings render their detail");
   });
 
 
@@ -135,13 +128,13 @@ describe("v3.9.4 — PromptCoverage", () => {
     const rebuilt = state({
       currentTask: "Ship auth",
       criterionStatuses: [
-        { id: AUTH_ID, text: AUTH, verify_with: ["verify"], machine: null, agent_claim: null },
-        { id: API_ID, text: API, verify_with: [], machine: null, agent_claim: null },
+        { id: AUTH_ID, text: AUTH, verify_with: ["verify"], agent_claim: null },
+        { id: API_ID, text: API, verify_with: [], agent_claim: null },
       ],
     });
     const l2 = artifact("l2", rebuilt);
     assert.ok(l2.renderedPrompt.includes(`\`${AUTH_ID}\``));
-    assert.ok(l2.renderedPrompt.includes("bound: verify"));
+    assert.ok(l2.renderedPrompt.includes("verify_with: verify"));
     const l1 = artifact("l1", rebuilt);
     assert.ok(l1.renderedPrompt.includes(`\`${AUTH_ID}\``));
     assert.ok(l1.renderedPrompt.includes("#governance"));

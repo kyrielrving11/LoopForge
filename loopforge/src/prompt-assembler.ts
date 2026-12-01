@@ -411,13 +411,6 @@ function commonMandatorySections(
       mandatory: true,
       coverageIds: findings.map((flag) => deriveFindingId(flag)),
     });
-  } else if (findings.length > 0) {
-    sections.push({
-      id: "verification",
-      text: section("Verification Gate", verificationText(state)),
-      mandatory: true,
-      coverageIds: findings.map((flag) => deriveFindingId(flag)),
-    });
   }
 
   // D14: L2 states the previous posture once in a compact block; L1 states a
@@ -429,7 +422,10 @@ function commonMandatorySections(
       text: section(
         `Machine Evidence — previous committed round R${previousPosture.round}`,
         [
-          ...formatEvidencePostureLines(previousPosture, { compact: true }),
+          ...formatEvidencePostureLines(previousPosture, {
+            compact: true,
+            lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
+          }),
           "",
           `> ${MACHINE_EVIDENCE_AUTHORITY}`,
         ].join("\n"),

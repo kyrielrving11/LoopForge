@@ -17,8 +17,6 @@ import {
 } from "./loop-memory.js";
 import { REQUIRED_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
 import type {
-  EvidencePostureStatus,
-  FilesReconciliation,
   ObservationStatus,
 } from "./protocol.js";
 
@@ -60,17 +58,8 @@ export interface PolicyMetricsSnapshot {
   terminatedRounds: number;
   stoppedRounds: number;
   replayedTransactions: number;
-  /** Rounds whose Agent-declared outcome is `success` (claim only). */
-  agentClaimedSuccessRounds: number;
-  /** Rounds whose persisted posture has machineBackedSuccess=true. */
-  machineBackedSuccessRounds: number;
-  /** Rounds whose verification gate verdict was `contradicted`. */
-  gateContradictedRounds: number;
-  /** Per-status counts from the committed posture. */
-  evidenceStatusCounts: Record<EvidencePostureStatus, number>;
   /** Per-status counts of after-phase observations. */
   observationStatusCounts: Record<ObservationStatus, number>;
-  verificationFlags: Record<string, number>;
   enforcementReasons: Record<string, number>;
   evidenceOutcomesByProvider: Record<string, number>;
   evidenceCaptures: number;
@@ -97,8 +86,6 @@ export interface PolicyMetricsSnapshot {
   retainedFieldUsage: Record<string, number>;
   fieldAccountingRounds: number;
   fieldAccountingIncompleteRounds: number;
-  /** v3.9.2: read-only file-report reconciliation counts. */
-  filesReconciliation: Record<FilesReconciliation["status"], number>;
   /** v4.1.3: mechanical Loop Memory maintenance from committed facts. `null`
    *  means this snapshot was not derived from committed history (for example
    *  the public live-only collector); it is never reported as an all-zero
@@ -115,16 +102,6 @@ type MutableMetrics = Omit<
   PolicyMetricsSnapshot,
   "acceptanceRate" | "evidenceAvailabilityRate" | "evidenceLatencyAvgMs"
 >;
-
-function zeroPostureCounts(): Record<EvidencePostureStatus, number> {
-  return {
-    verified: 0,
-    insufficient: 0,
-    contradicted: 0,
-    unknown: 0,
-    not_applicable: 0,
-  };
-}
 
 function zeroObservationCounts(): Record<ObservationStatus, number> {
   return {
@@ -261,12 +238,7 @@ function empty(loopId?: string): MutableMetrics {
     terminatedRounds: 0,
     stoppedRounds: 0,
     replayedTransactions: 0,
-    agentClaimedSuccessRounds: 0,
-    machineBackedSuccessRounds: 0,
-    gateContradictedRounds: 0,
-    evidenceStatusCounts: zeroPostureCounts(),
     observationStatusCounts: zeroObservationCounts(),
-    verificationFlags: {},
     enforcementReasons: {},
     evidenceOutcomesByProvider: {},
     evidenceCaptures: 0,
@@ -286,12 +258,6 @@ function empty(loopId?: string): MutableMetrics {
     retainedFieldUsage: {},
     fieldAccountingRounds: 0,
     fieldAccountingIncompleteRounds: 0,
-    filesReconciliation: {
-      match: 0,
-      mismatch: 0,
-      unknown: 0,
-      not_applicable: 0,
-    },
     // A live-only collector has not derived committed Loop Memory facts.
     loopMemory: null,
   };
@@ -331,16 +297,6 @@ export class PolicyMetricsCollector {
       }
       if (result.action === "terminate") metric.terminatedRounds++;
       if (result.action === "stop") metric.stoppedRounds++;
-      if (result.agentOutcome === "success") metric.agentClaimedSuccessRounds++;
-      if (result.gateContradicted) metric.gateContradictedRounds++;
-      const posture = result.evidencePosture;
-      if (posture) {
-        if (posture.machineBackedSuccess) metric.machineBackedSuccessRounds++;
-        increment(metric.evidenceStatusCounts, posture.status);
-      }
-      for (const flag of result.verificationFlags) {
-        increment(metric.verificationFlags, flag.check);
-      }
       if (result.action === "reject" || result.action === "terminate") {
         const reason = result.rejectionCheck ?? result.enforcementReason;
         if (reason) increment(metric.enforcementReasons, reason);
@@ -421,13 +377,10 @@ function snapshotFrom(source: MutableMetrics): PolicyMetricsSnapshot {
   const incomplete = source.projectionIncomplete;
   return {
     ...source,
-    evidenceStatusCounts: { ...source.evidenceStatusCounts },
     observationStatusCounts: { ...source.observationStatusCounts },
-    verificationFlags: { ...source.verificationFlags },
     enforcementReasons: { ...source.enforcementReasons },
     evidenceOutcomesByProvider: { ...source.evidenceOutcomesByProvider },
     levels: { ...source.levels },
-    filesReconciliation: { ...source.filesReconciliation },
     loopMemory: source.loopMemory ? { ...source.loopMemory } : null,
     acceptanceRate: incomplete
       ? null
@@ -470,22 +423,12 @@ export function derivePolicyMetrics(
     if (!result) continue;
     metric.committedRounds++;
     if (result.action === "stop") metric.stoppedRounds++;
-    // v4.0.6: `agentOutcome` is always present on a committed evaluation.
-    if (result.agentOutcome === "success") {
-      metric.agentClaimedSuccessRounds++;
-    }
-    if (result.gateContradicted === true) metric.gateContradictedRounds++;
     const posture = round.evidencePosture;
     if (posture) {
-      increment(metric.evidenceStatusCounts, posture.status);
-      if (posture.machineBackedSuccess) metric.machineBackedSuccessRounds++;
       if (posture.workspace.status === "unknown") metric.workspaceUnknownRounds++;
     }
     for (const observation of round.afterEvidence) {
       increment(metric.observationStatusCounts, observation.status);
-    }
-    for (const flag of round.verificationFlags) {
-      increment(metric.verificationFlags, flag.check);
     }
     if ((result.action === "reject" || result.action === "terminate") &&
         typeof result.rejectionCheck === "string" && result.rejectionCheck.length > 0) {
@@ -505,9 +448,6 @@ export function derivePolicyMetrics(
     }
     if (posture?.workspace.headMoved === true) {
       metric.headMoveRounds++;
-    }
-    if (posture?.files) {
-      metric.filesReconciliation[posture.files.reconciliation]++;
     }
     for (const path of round.submittedFields) {
       if (!REQUIRED_SELF_EVALUATION_FIELDS.has(path)) {
@@ -552,12 +492,7 @@ export function mergePolicyMetrics(
     terminatedRounds: derived.terminatedRounds,
     stoppedRounds: derived.stoppedRounds,
     replayedTransactions: live.replayedTransactions,
-    agentClaimedSuccessRounds: derived.agentClaimedSuccessRounds,
-    machineBackedSuccessRounds: derived.machineBackedSuccessRounds,
-    gateContradictedRounds: derived.gateContradictedRounds,
-    evidenceStatusCounts: { ...derived.evidenceStatusCounts },
     observationStatusCounts: { ...derived.observationStatusCounts },
-    verificationFlags: { ...derived.verificationFlags },
     enforcementReasons: { ...derived.enforcementReasons },
     evidenceOutcomesByProvider: { ...live.evidenceOutcomesByProvider },
     evidenceCaptures: live.evidenceCaptures,
@@ -577,7 +512,6 @@ export function mergePolicyMetrics(
     retainedFieldUsage: { ...derived.retainedFieldUsage },
     fieldAccountingRounds: derived.fieldAccountingRounds,
     fieldAccountingIncompleteRounds: derived.fieldAccountingIncompleteRounds,
-    filesReconciliation: { ...derived.filesReconciliation },
     // Only the committed-history derivation owns this block; the live
     // collector never contributes or overwrites a count.
     loopMemory: derived.loopMemory ? { ...derived.loopMemory } : null,

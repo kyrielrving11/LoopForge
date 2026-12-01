@@ -445,31 +445,6 @@ describe("the boundary chooses density; density never chooses the boundary", () 
   });
 });
 
-describe("v4.1.1 — a machine contradiction is a normal next-round fact", () => {
-  it("does not open clean context or fabricate a retry notice", () => {
-    const loopId = "contradiction-clean";
-    const response = compile({
-      results: [committedFeedbackRound(1, {
-        loopId,
-        verificationFlags: [{
-          field: "success",
-          check: "success_contradiction",
-          severity: "error",
-          detail: "MACHINE_DENIES_CLAIM",
-        }],
-      })],
-    }, { round: 2 });
-    assert.equal(response.recompile_level, "l1");
-    assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
-    assert.equal(response.prompt_artifact?.contextReason, "agent_continuation",
-      "no machine fact silently opens a new invocation");
-    assert.ok(response.prompt.includes("MACHINE_DENIES_CLAIM"),
-      "the machine finding is carried into the continuation");
-    assert.ok(!response.prompt.includes("Retry Requirements"),
-      "a non-retry continuation must not fabricate a rejection notice");
-  });
-});
-
 describe("the decoder enforces the same context pairs", () => {
   it("rejects an artifact whose level does not belong to its boundary", async () => {
     const { parseRoundTransactionSnapshot } = await import("../round-transaction.js");

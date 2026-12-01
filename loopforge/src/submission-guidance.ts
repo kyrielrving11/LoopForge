@@ -66,8 +66,7 @@ export const FIELD_ORDER = [
   "outcome",
   "should_continue",
   "output_summary",
-  "execution_report.files_changed",
-  "execution_report.claims",
+  "claims",
   "objective_refinement",
   "discovered_constraints",
   "retracted_constraints",
@@ -76,7 +75,6 @@ export const FIELD_ORDER = [
   "worker_results",
   "gate_ids",
   "blocker",
-  "no_change_reason",
 ] as const;
 
 export type FieldPath = (typeof FIELD_ORDER)[number];
@@ -84,10 +82,6 @@ export type FieldPath = (typeof FIELD_ORDER)[number];
 const OUTCOME_COMBINATIONS =
   "success/blocked require should_continue=false; blocked also needs a " +
   "non-empty blocker. partial/failed may continue or stop.";
-
-const FILES_CHANGED_BOUNDARY =
-  "Net content/type change from round start, including deletions; a commit " +
-  "alone adds nothing. Include only tracked and non-ignored untracked paths.";
 
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
@@ -183,32 +177,19 @@ const GUIDES: FieldGuide[] = [
       "not what was attempted. Do not restate the plan.",
   },
   {
-    path: "execution_report.files_changed",
-    array: true,
-    purpose:
-      "The boundary net change: paths whose content or file type differs between " +
-      "round preparation and this submission, including deleted paths.",
-    when: "When the workspace changed. " + FILES_CHANGED_BOUNDARY,
-    nature: "report",
-    downstream: "Compared with machine boundary; not observation.",
-    toolDescription: FILES_CHANGED_BOUNDARY,
-    reportOnly: false,
-  },
-  {
-    path: "execution_report.claims",
+    path: "claims",
     array: true,
     purpose: "Claims about objective criteria.",
     when:
       "When declaring criteria met/remaining; cite real cr- ids from this prompt.",
     nature: "claim",
-    downstream: "Advisory only; only Operator-bound commands are machine facts.",
+    downstream: "Advisory Agent declaration; never machine evidence.",
     toolDescription:
-      "One claims channel. Each entry is { id, outcome } where id is a " +
-      "cr-XXXXXXXX objective criterion id rendered in this prompt and outcome " +
-      "is met | remaining. Claims are advisory: unknown or malformed entries " +
-      "are dropped with a diagnostic. A claim " +
-      "never verifies anything by itself — only the Operator's criterion " +
-      "bindings produce machine facts.",
+      "Optional. Advisory criterion claims: each entry is { id, outcome } " +
+      "where id is a cr-XXXXXXXX objective criterion id rendered in this " +
+      "prompt and outcome is met | remaining. Unknown or malformed entries are " +
+      "dropped with a diagnostic. A claim never verifies anything by itself. " +
+      "outcome=success cannot carry a remaining claim.",
   },
   {
     path: "objective_refinement",
@@ -323,18 +304,6 @@ const GUIDES: FieldGuide[] = [
       "what cannot proceed and why. When another outcome is declared it is " +
       "dropped with a diagnostic and never rejects the round.",
   },
-  {
-    path: "no_change_reason",
-    purpose: "Why a success claim needs no workspace change.",
-    when:
-      "Only when no verification command is configured and no change was needed.",
-    nature: "report",
-    downstream: "Warn to info; never evidence.",
-    toolDescription:
-      "Optional. Reason for claiming success with no machine-verifiable change " +
-      "(for example a documentation-only round). Honored only when no enabled " +
-      "verification command is configured. Never excuses missing evidence.",
-  },
 ];
 
 const GUIDE_BY_PATH = new Map(GUIDES.map((guide) => [guide.path, guide]));
@@ -370,19 +339,16 @@ export function fieldGuideDescription(path: string): string {
   return GUIDE_BY_PATH.get(path)?.toolDescription ?? "";
 }
 
-/** The execution_report structure hint. Its child descriptions come from the
- *  same field guides the prompt and receipts use. Like the memory hint it is
- *  annotation-only below the root: the runtime normalizes optional reports, so
+/** The claims structure hint. Its child descriptions come from the same field
+ *  guide the prompt and receipts use. Like the memory hint it is
+ *  annotation-only below the root: the runtime normalizes advisory claims, so
  *  the advertised schema must not pre-reject them. */
-export const EXECUTION_REPORT_GUIDANCE = {
+export const CLAIMS_GUIDANCE = {
   description:
-    "Optional. Structured execution report: files_changed lists this " +
-    "round's boundary net change; claims is the ONE advisory cr- claims " +
-    "channel. Omit it when there is nothing to report.",
-  example: {
-    files_changed: ["src/a.ts"],
-    claims: [{ id: "cr-12345678", outcome: "met" }],
-  },
+    "Optional. Advisory criterion claims: each entry is { id, outcome } with " +
+    "a real cr- id rendered in this prompt. Claims never verify anything by " +
+    "themselves and outcome=success cannot carry a remaining claim.",
+  example: [{ id: "cr-12345678", outcome: "met" }],
 } as const;
 
 /** The model-facing memory_patch tree. The root is typed only so the field is
@@ -429,32 +395,23 @@ export function memoryPatchSchemaHint(
   };
 }
 
-/** The model-facing execution_report tree. Child descriptions are the field
- *  guide's own text; no nested type/required/enum assertion is published. */
-export function executionReportSchemaHint(): Record<string, unknown> {
+/** The model-facing claims tree. Child descriptions are the field guide's own
+ *  text; no nested type/required/enum assertion is published. */
+export function claimsSchemaHint(): Record<string, unknown> {
   return {
-    description: EXECUTION_REPORT_GUIDANCE.description,
-    properties: {
-      files_changed: {
-        description: fieldGuideDescription("execution_report.files_changed"),
-        items: { description: "A changed workspace-relative path." },
-      },
-      claims: {
-        description: fieldGuideDescription("execution_report.claims"),
-        items: {
-          description: "One { id, outcome } claim.",
-          properties: {
-            id: {
-              description:
-                "A real cr-XXXXXXXX criterion id rendered in this prompt; " +
-                "never invent one.",
-            },
-            outcome: { description: "met | remaining." },
-          },
+    description: fieldGuideDescription("claims"),
+    items: {
+      description: "One { id, outcome } claim.",
+      properties: {
+        id: {
+          description:
+            "A real cr-XXXXXXXX criterion id rendered in this prompt; " +
+            "never invent one.",
         },
+        outcome: { description: "met | remaining." },
       },
     },
-    examples: [structuredClone(EXECUTION_REPORT_GUIDANCE.example)],
+    examples: [structuredClone(CLAIMS_GUIDANCE.example)],
   };
 }
 
@@ -492,9 +449,9 @@ export function guidanceIdFacts(): Record<string, unknown> {
       evaluationHint: memoryPatchSchemaHint("evaluation"),
       recoveryHint: memoryPatchSchemaHint("recovery"),
     },
-    executionReport: {
-      descriptor: EXECUTION_REPORT_GUIDANCE,
-      hint: executionReportSchemaHint(),
+    claims: {
+      descriptor: CLAIMS_GUIDANCE,
+      hint: claimsSchemaHint(),
     },
     continueBase: SUBMISSION_CONTINUE_BASE,
     stopBase: SUBMISSION_STOP_BASE,
@@ -532,8 +489,7 @@ export function fieldExample(
     case "outcome": return "partial";
     case "should_continue": return true;
     case "output_summary": return "<what was done and verified>";
-    case "execution_report.files_changed": return ["<path>"];
-    case "execution_report.claims": {
+    case "claims": {
       const criterion = ctx.criteria?.[0];
       return criterion ? [{ id: criterion.id, outcome: "met" }] : null;
     }
@@ -555,7 +511,6 @@ export function fieldExample(
     case "gate_ids":
       return ["<approved gateId>"];
     case "blocker": return "<what cannot proceed and why>";
-    case "no_change_reason": return "<why no change was needed>";
     default: return null;
   }
 }
@@ -574,16 +529,12 @@ export function isFieldApplicable(path: string, facts: SelfEvalPromptContext): b
   if (!guide) return false;
   if (guide.core) return true;
   switch (path) {
-    case "execution_report.files_changed":
-      return true;
-    case "execution_report.claims":
+    case "claims":
       return (facts.criteria ?? []).length > 0;
     case "objective_refinement":
       return true;
     case "gate_ids":
       return facts.gateEnabled === true;
-    case "no_change_reason":
-      return facts.commands.length === 0;
     default:
       return true;
   }
@@ -622,9 +573,8 @@ function optionalSubmissionFields(ctx: SelfEvalPromptContext): string[] {
   const paths = promptedFieldPaths(ctx);
   const topLevel = new Set(paths.map((path) => path.split(".")[0]!));
   return [
-    "execution_report", "objective_refinement", "discovered_constraints",
+    "claims", "objective_refinement", "discovered_constraints",
     "retracted_constraints", "worker_results", "gate_ids", "blocker",
-    "no_change_reason",
   ].filter((path) => topLevel.has(path));
 }
 
@@ -662,11 +612,6 @@ export function renderSubmitLine(ctx: SelfEvalPromptContext): string {
 const TOP_LEVEL_KNOWN = new Set(
   GUIDES.map((guide) => guide.path.split(".")[0]),
 );
-const EXECUTION_REPORT_KNOWN = new Set(
-  GUIDES
-    .filter((guide) => guide.path.startsWith("execution_report."))
-    .map((guide) => guide.path.slice("execution_report.".length)),
-);
 
 /** The ATTEMPTED manifest: known paths present in the raw payload, in
  *  FIELD_ORDER. Presence means the key is an own property with a defined
@@ -675,41 +620,12 @@ const EXECUTION_REPORT_KNOWN = new Set(
  *  diagnostic channel owns them. */
 export function submittedFieldPaths(raw: Record<string, unknown>): string[] {
   const paths: string[] = [];
-  const report = raw.execution_report;
-  const reportRecord =
-    report && typeof report === "object" && !Array.isArray(report)
-      ? report as Record<string, unknown>
-      : null;
   for (const path of FIELD_ORDER) {
-    if (path.startsWith("execution_report.")) {
-      const key = path.slice("execution_report.".length);
-      if (reportRecord &&
-          Object.hasOwn(reportRecord, key) &&
-          reportRecord[key] !== undefined &&
-          EXECUTION_REPORT_KNOWN.has(key)) {
-        paths.push(path);
-      }
-      continue;
-    }
     if (Object.hasOwn(raw, path) && raw[path] !== undefined && TOP_LEVEL_KNOWN.has(path)) {
       paths.push(path);
     }
   }
   return paths;
-}
-
-export function unknownExecutionReportEntryFields(
-  report: Record<string, unknown>,
-): string[] {
-  return Object.keys(report)
-    .filter((key) => !EXECUTION_REPORT_KNOWN.has(key))
-    .sort();
-}
-
-export function unknownExecutionReportFields(raw: Record<string, unknown>): string[] {
-  const report = raw.execution_report;
-  if (!report || typeof report !== "object" || Array.isArray(report)) return [];
-  return unknownExecutionReportEntryFields(report as Record<string, unknown>);
 }
 
 export function unknownTopLevelFields(raw: Record<string, unknown>): string[] {

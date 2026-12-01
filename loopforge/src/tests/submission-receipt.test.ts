@@ -8,7 +8,6 @@ import {
 import type { ReceiptInput } from "../submission-receipt.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
-  makeExecutionReport,
   makeSelfEvaluation,
 } from "../protocol.js";
 import type {
@@ -37,25 +36,8 @@ function result(overrides: Partial<RoundProcessResult> = {}): RoundProcessResult
   return {
     action: "continue",
     verificationFlags: [],
-    agentSuccessClaim: true,
-    gateContradicted: false,
-    evidencePosture: fixtureEvidencePosture(1, {
-      status: "verified",
-      machineBackedSuccess: true,
-      verificationConfigured: true,
-      acceptance: {
-        criteria: [{
-          id: "cr-12345678",
-          status: "verified",
-          commands: ["verify"],
-          reasons: [],
-        }],
-        verifiedCount: 1,
-        insufficientCount: 0,
-        contradictedCount: 0,
-      },
-    }),
-    shouldPushSuccessTrajectory: true,
+    agentOutcome: "success",
+    evidencePosture: fixtureEvidencePosture(1),
     ...overrides,
   } as RoundProcessResult;
 }
@@ -176,7 +158,6 @@ describe("v3.9.1 — submission receipt", () => {
         ...input().pr,
         action: "stop",
         stopReason: "blocked",
-        agentSuccessClaim: false,
         agentOutcome: "blocked",
       },
       disposition: "stopped",
@@ -198,9 +179,8 @@ describe("v3.9.1 — submission receipt", () => {
     assert.deepEqual(receipt.effects.constraints_declared, ["never touch prod"]);
     assert.deepEqual(receipt.effects.constraints_active_after, ["never touch prod"]);
     assert.equal(receipt.effects.constraints_activation, "observed");
-    assert.equal(receipt.verification.evidence_posture.status, "verified");
-    assert.equal(receipt.verification.evidence_posture.machineBackedSuccess, true);
-    assert.equal(receipt.verification.evidence_posture.acceptance?.verifiedCount, 1);
+    assert.equal(receipt.verification.evidence_posture.kind, "evaluation");
+    assert.equal("status" in receipt.verification.evidence_posture, false);
   });
 
   it("marks every field not_applied on a reject and never shows an effect", () => {
@@ -498,111 +478,5 @@ describe("v3.9.1 — submission receipt", () => {
       true,
     );
     assert.deepEqual(receipt.effects.constraints_declared, ["history constraint"]);
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.9.2 — files reconciliation
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("v3.9.2 — files reconciliation", () => {
-  const CORE = [
-    "outcome", "output_summary", "should_continue",
-  ];
-  const gitDelta = (changedFiles: string[] | null) => ({
-    providerId: "git",
-    kind: "git" as const,
-    before: null,
-    after: null,
-    changedFiles,
-    progress: null,
-  });
-
-  it("compares the report with the shared Git change set", () => {
-    const receipt = deriveSubmissionReceipt(input({
-      selfEval: makeSelfEvaluation({
-        outcome: "partial",
-        output_summary: "did the work",
-        should_continue: true,
-        execution_report: makeExecutionReport({
-          files_changed: ["a.ts"],
-
-        }),
-      }),
-      submittedFields: [...CORE, "execution_report.files_changed"],
-      evidenceDeltas: [gitDelta(["a.ts", "b.ts"])],
-    }));
-    assert.equal(receipt.files_reconciliation.status, "mismatch");
-    assert.equal(receipt.files_reconciliation.attempted, true);
-    assert.deepEqual(receipt.files_reconciliation.reported, ["a.ts"]);
-    assert.deepEqual(receipt.files_reconciliation.observed, ["a.ts", "b.ts"]);
-    assert.deepEqual(receipt.files_reconciliation.unreported, ["b.ts"]);
-    assert.deepEqual(receipt.files_reconciliation.unconfirmed, []);
-  });
-
-  it("marks a no-Git round as not applicable", () => {
-    const receipt = deriveSubmissionReceipt(input({
-      selfEval: makeSelfEvaluation({
-        outcome: "partial",
-        output_summary: "did the work",
-        should_continue: true,
-        execution_report: makeExecutionReport({ files_changed: [] }),
-      }),
-      submittedFields: [...CORE, "execution_report.files_changed"],
-      evidenceDeltas: [],
-    }));
-    assert.equal(receipt.files_reconciliation.status, "not_applicable");
-    assert.equal(receipt.files_reconciliation.observed, null);
-  });
-
-  it("rebuilds the same reconciliation from committed history", () => {
-    const git = (
-      phase: "before" | "after",
-      files: string[],
-      fingerprints: Record<string, string>,
-    ) => ({
-      schemaVersion: 3 as const,
-      providerId: "git",
-      kind: "git" as const,
-      phase,
-      startedAt: 0,
-      finishedAt: 0,
-      status: "observed" as const,
-      files,
-      data: {
-        dirty: files,
-        fingerprints,
-        coverage: "tracked_and_non_ignored_untracked" as const,
-      },
-    });
-    const entry = committedFeedbackRound(1, {
-      loopId: "receipt-files",
-      files: ["a.ts"],
-      beforeEvidence: [git("before", [], {})],
-      roundEvidence: [git("after", ["a.ts"], { "a.ts": "m:1" })],
-    });
-    const view = decodeCommittedRound(entry);
-    assert.ok(view);
-    const receipt = deriveCommittedSubmissionView(view!, [view!]);
-    assert.equal(receipt.files_reconciliation.status, "match");
-    assert.deepEqual(receipt.files_reconciliation.observed, ["a.ts"]);
-  });
-
-  it("still derives reconciliation on a rejected attempt", () => {
-    const receipt = deriveSubmissionReceipt(input({
-      selfEval: makeSelfEvaluation({
-        outcome: "partial",
-        output_summary: "premature",
-        should_continue: true,
-        execution_report: makeExecutionReport({ files_changed: ["a.ts"] }),
-      }),
-      pr: result({ action: "reject" }),
-      disposition: "rejected",
-      submittedFields: [...CORE, "execution_report.files_changed"],
-      evidenceDeltas: [gitDelta(["a.ts", "b.ts"])],
-    }));
-    assert.equal(receipt.files_reconciliation.status, "mismatch");
-    assert.deepEqual(receipt.files_reconciliation.unreported, ["b.ts"]);
-    assert.ok(receipt.reports.every((entry) => entry.handling === "not_applied"));
   });
 });

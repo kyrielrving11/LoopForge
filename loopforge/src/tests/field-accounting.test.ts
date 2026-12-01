@@ -84,13 +84,7 @@ const CASES: FieldCase[] = [
   { path: "should_continue", valid: false, invalid: "yes" },
   { path: "output_summary", valid: "done", invalid: 42 },
   {
-    path: "execution_report.files_changed",
-    valid: ["src/a.ts"],
-    invalid: "not-array",
-    partial: ["src/a.ts", 1],
-  },
-  {
-    path: "execution_report.claims",
+    path: "claims",
     valid: [{ id: "cr-12345678", outcome: "met" }],
     invalid: "not-array",
     partial: [{ id: "cr-12345678", outcome: "met" }, 1],
@@ -126,7 +120,6 @@ const CASES: FieldCase[] = [
   },
   { path: "gate_ids", valid: ["g-1"], invalid: "not-array", partial: ["g-1", 1] },
   { path: "blocker", valid: "missing credentials", invalid: 42 },
-  { path: "no_change_reason", valid: "nothing to change", invalid: "" },
 ];
 
 describe("field accounting — per-path invariant matrix", () => {
@@ -192,13 +185,11 @@ describe("field accounting — empty and null semantics", () => {
     for (const raw of [
       { discovered_constraints: [] },
       { retracted_constraints: [] },
-      { execution_report: { files_changed: [] } },
+      { claims: [] },
       { worker_results: [] },
     ]) {
       const { normalized, accounting } = account({ ...BASE_CONTINUE, ...raw });
-      const path = Object.keys(raw)[0] === "execution_report"
-        ? "execution_report.files_changed"
-        : Object.keys(raw)[0] as FieldPath;
+      const path = Object.keys(raw)[0] as FieldPath;
       assert.ok(normalized.submittedFields.includes(path));
       assert.ok(accounting.retained.includes(path), `${path} is an explicit empty value`);
       assert.equal(accounting.incomplete, false);
@@ -206,27 +197,19 @@ describe("field accounting — empty and null semantics", () => {
   });
 
   it("retains an explicit empty claims array but not an absent key", () => {
-    const emptyClaims = account({
-      ...BASE_CONTINUE,
-      execution_report: { claims: [] },
-    });
-    assert.ok(emptyClaims.normalized.submittedFields.includes("execution_report.claims"));
-    assert.ok(emptyClaims.accounting.retained.includes("execution_report.claims"));
+    const emptyClaims = account({ ...BASE_CONTINUE, claims: [] });
+    assert.ok(emptyClaims.normalized.submittedFields.includes("claims"));
+    assert.ok(emptyClaims.accounting.retained.includes("claims"));
 
     const absent = account({ ...BASE_CONTINUE });
-    assert.ok(!absent.normalized.submittedFields.includes("execution_report.claims"));
+    assert.ok(!absent.normalized.submittedFields.includes("claims"));
   });
 
-  it("drops an empty blocker / no_change_reason", () => {
-    for (const [path, raw] of [
-      ["blocker", { blocker: "" }],
-      ["no_change_reason", { no_change_reason: "" }],
-    ] as const) {
-      const { normalized, accounting } = account({ ...BASE_CONTINUE, ...raw });
-      assert.ok(normalized.submittedFields.includes(path));
-      assert.ok(!accounting.retained.includes(path));
-      assert.equal(accounting.incomplete, false);
-    }
+  it("drops an empty blocker", () => {
+    const { normalized, accounting } = account({ ...BASE_CONTINUE, blocker: "" });
+    assert.ok(normalized.submittedFields.includes("blocker"));
+    assert.ok(!accounting.retained.includes("blocker"));
+    assert.equal(accounting.incomplete, false);
   });
 });
 

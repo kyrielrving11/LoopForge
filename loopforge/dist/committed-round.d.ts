@@ -7,7 +7,7 @@
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { VaultEntry } from "./loop-store.js";
-import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, ExecutionReport, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, VerificationFlag } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, CriterionClaim, EvidencePosture, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -41,17 +41,14 @@ export interface CommittedRoundView {
     readonly attempt: number;
     readonly promptArtifact: PromptArtifact | null;
     readonly evaluation: SelfEvaluation | null;
-    readonly executionReport: ExecutionReport | null;
-    readonly verificationFlags: VerificationFlag[];
+    /** v4.1.4: the Agent's committed advisory criterion claims. */
+    readonly claims: CriterionClaim[] | null;
     readonly result: RoundProcessResult | null;
     /** v4.0.3: the evidence posture persisted with this transaction. The
      *  current (schema 8) decoder refuses a commit without one, so this is null
      *  only on a hand-built/library view. */
     readonly evidencePosture: EvidencePosture | null;
     readonly action: CommittedAction;
-    /** v4.0.3/v4.0.6: the Agent's success claim — a derived projection of
-     *  `outcome === "success"`, never a machine verdict. */
-    readonly agentSuccessClaim: boolean;
     /** v4.0.6: the Agent-declared outcome. */
     readonly agentOutcome: RoundOutcome | null;
     /** v4.0.6: the Agent's committed overall-objective refinement, if this

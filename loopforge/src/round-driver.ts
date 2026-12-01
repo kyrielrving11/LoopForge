@@ -76,7 +76,6 @@ export interface PreparedRound {
 export interface CompleteRoundInput {
   snapshot: RoundTransactionSnapshot;
   loopId: string;
-  task: string;
   maxRounds: number;
   /** The owner+epoch allowed to commit this round. */
   lease: import("./lease.js").LeaseToken;
@@ -508,7 +507,6 @@ export class RoundDriver {
     const transaction = this.coordinator();
     const outcome = transaction.process({
       snapshot: input.snapshot,
-      task: input.task,
       maxRounds: input.maxRounds,
       lease: input.lease,
       // v4.1.2: the commit path always sees the committed branch so the
@@ -522,15 +520,6 @@ export class RoundDriver {
       entrypointTrust: input.entrypointTrust,
       normalizationDiagnostics: input.normalizationDiagnostics,
       submittedFields: input.submittedFields,
-      ...(input.snapshot.beforeCheckpoint
-        ? { beforeCheckpoint: input.snapshot.beforeCheckpoint }
-        : {}),
-      ...(this.checkpointStore
-        ? {
-            resolveCheckpointManifest: (ref: import("./protocol.js").CheckpointRef) =>
-              this.checkpointStore!.readManifest(ref.checkpointId),
-          }
-        : {}),
     });
     return { outcome, actualEvidence };
   }

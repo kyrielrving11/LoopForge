@@ -246,28 +246,23 @@ export interface RoundTransactionSnapshot {
 
 export interface RoundTransactionInput {
   snapshot: RoundTransactionSnapshot;
-  task: string;
   maxRounds: number;
   /** The owner+epoch the commit store must verify inside its write lock. */
   lease: LeaseToken;
-  /** v4.0.1: the pre-commit history loaded by the advance path. Absent for
-   *  direct callers, which let the round coordinator load it. */
+  /** The pre-commit history loaded by the advance path. Absent for direct
+   *  callers, which let the round coordinator load it. */
   history?: import("./history.js").CommittedHistory;
   selfEval: SelfEvaluation;
   consecutiveRejections: number;
-  /** L4 (v3.7.x): previous round's rejection check (own-streak basis). */
+  /** Which check rejected the previous round (own-streak basis). */
   lastRejectionCheck?: string;
-  /** v3.8.3: trusted round-start entrypoint fingerprints (see RoundProcessInput). */
+  /** Trusted round-start entrypoint fingerprints for the posture's
+   *  `entrypointChanged` fact. */
   entrypointTrust?: Record<string, string>;
-  /** v3.9.1: normalization metadata carried into the evaluated snapshot. */
+  /** Normalization metadata carried into the evaluated snapshot. */
   normalizationDiagnostics?: SubmissionDiagnostic[];
   submittedFields?: string[];
   actualEvidence: MachineObservation[];
-  /** The in-flight transaction's before-image, for Agent recovery target
-   *  mapping. Never a cognitive input. */
-  beforeCheckpoint?: CheckpointRef;
-  /** Reads a checkpoint manifest from the store (Agent recovery only). */
-  resolveCheckpointManifest?: (ref: CheckpointRef) => WorkspaceCheckpointManifest | null;
 }
 
 export interface RoundTransactionOutcome {
@@ -566,14 +561,6 @@ export function rebindHeldPrompt(
 }
 
 
-const EVIDENCE_POSTURE_STATUSES = [
-  "verified", "insufficient", "contradicted", "unknown", "not_applicable",
-] as const;
-
-const FILE_RECONCILIATIONS = [
-  "match", "mismatch", "unknown", "not_applicable",
-] as const;
-
 function isNonNegativeInteger(value: unknown): boolean {
   return Number.isInteger(value) && (value as number) >= 0;
 }
@@ -592,31 +579,21 @@ function isVerificationFlag(value: unknown): value is VerificationFlag {
     (value.ref === undefined || typeof value.ref === "string");
 }
 
-/** v4.0.3: schema 7 structural validation of the persisted evidence posture.
- *  A committed round without a well-formed posture is a HARD break — it is not
+/** v4.1.4: structural validation of the persisted observation posture. A
+ *  committed round without a well-formed posture is a HARD break — it is not
  *  committed history and is reported as legacy, never silently re-derived. */
 export function isEvidencePosture(value: unknown): value is EvidencePosture {
   if (!isRecord(value)) return false;
   if (!Number.isInteger(value.round) || (value.round as number) < 1) return false;
   if (value.kind !== "evaluation" && value.kind !== "rollback") return false;
-  if (!(EVIDENCE_POSTURE_STATUSES as readonly string[]).includes(String(value.status))) {
-    return false;
-  }
-  if (typeof value.machineBackedSuccess !== "boolean" ||
-      typeof value.verificationConfigured !== "boolean") return false;
 
   const workspace = value.workspace;
   if (!isRecord(workspace) ||
       (workspace.status !== "observed" && workspace.status !== "unknown" &&
         workspace.status !== "not_applicable") ||
-      !isNonNegativeInteger(workspace.changedPathCount)) return false;
-
-  if (value.files !== null) {
-    const files = value.files;
-    if (!isRecord(files) ||
-        !(FILE_RECONCILIATIONS as readonly string[]).includes(String(files.reconciliation)) ||
-        !isNonNegativeInteger(files.reported) ||
-        !isNonNegativeInteger(files.observed)) return false;
+      !isNonNegativeInteger(workspace.changedPathCount) ||
+      !(workspace.headMoved === null || typeof workspace.headMoved === "boolean")) {
+    return false;
   }
 
   if (!Array.isArray(value.providers) ||
@@ -636,35 +613,13 @@ export function isEvidencePosture(value: unknown): value is EvidencePosture {
     if (!isRecord(command) ||
         typeof command.commandId !== "string" ||
         !(OBSERVATION_STATUSES as readonly string[]).includes(String(command.status)) ||
-        typeof command.required !== "boolean") return false;
-  }
-
-  if (value.acceptance !== null) {
-    const acceptance = value.acceptance;
-    if (!isRecord(acceptance) ||
-        !isNonNegativeInteger(acceptance.verifiedCount) ||
-        !isNonNegativeInteger(acceptance.insufficientCount) ||
-        !isNonNegativeInteger(acceptance.contradictedCount) ||
-        !Array.isArray(acceptance.criteria)) return false;
-    for (const criterion of acceptance.criteria) {
-      if (!isRecord(criterion) ||
-          typeof criterion.id !== "string" ||
-          !["verified", "insufficient", "contradicted"]
-            .includes(String(criterion.status)) ||
-          !stringArray(criterion.commands) ||
-          !stringArray(criterion.reasons)) return false;
+        typeof command.required !== "boolean" ||
+        !(command.exitCode === null ||
+          (typeof command.exitCode === "number" && Number.isInteger(command.exitCode))) ||
+        !(command.entrypointChanged === null ||
+          typeof command.entrypointChanged === "boolean")) {
+      return false;
     }
-  }
-
-  if (!Array.isArray(value.findings) ||
-      value.findings.length > EVIDENCE_POSTURE_CAPS.findings) return false;
-  for (const finding of value.findings) {
-    if (!isRecord(finding) ||
-        typeof finding.id !== "string" ||
-        typeof finding.check !== "string" ||
-        (finding.severity !== "info" && finding.severity !== "warn" &&
-          finding.severity !== "error") ||
-        (finding.ref !== undefined && typeof finding.ref !== "string")) return false;
   }
 
   const drift = value.interRoundDrift;
@@ -692,24 +647,17 @@ export function isEvidencePosture(value: unknown): value is EvidencePosture {
   const omitted = value.omitted;
   if (!isRecord(omitted) ||
       !isNonNegativeInteger(omitted.providers) ||
-      !isNonNegativeInteger(omitted.commands) ||
-      !isNonNegativeInteger(omitted.findings)) return false;
+      !isNonNegativeInteger(omitted.commands)) return false;
 
   if (value.kind === "rollback") {
     // A directive abandons work; it never carries evaluation evidence.
-    if (value.status !== "not_applicable" ||
-        value.machineBackedSuccess !== false ||
-        value.verificationConfigured !== false ||
-        workspace.status !== "not_applicable" ||
+    if (workspace.status !== "not_applicable" ||
         workspace.changedPathCount !== 0 ||
-        value.files !== null ||
+        workspace.headMoved !== null ||
         value.providers.length > 0 ||
         value.commands.length > 0 ||
-        value.acceptance !== null ||
-        value.findings.length > 0 ||
         omitted.providers !== 0 ||
-        omitted.commands !== 0 ||
-        omitted.findings !== 0) return false;
+        omitted.commands !== 0) return false;
   }
   return true;
 }
@@ -733,15 +681,14 @@ export function isRetryContext(value: unknown): value is RetryContext {
 
 export function isProcessResult(value: unknown): value is RoundProcessResult {
   if (!isRecord(value)) return false;
-  // v4.0.6: every committed decision carries a well-formed Agent outcome
-  // (null only for a rollback directive) and its derived success projection.
+  // Every committed decision carries a well-formed Agent outcome (null only
+  // for a rollback directive) and the ONE observation posture.
   const outcome = value.agentOutcome;
   const validOutcome = outcome === null || outcome === "success" ||
     outcome === "partial" || outcome === "failed" || outcome === "blocked";
   return ["continue", "stop", "reject", "terminate", "recovery"].includes(
     String(value.action),
   ) && validOutcome &&
-    typeof value.agentSuccessClaim === "boolean" &&
     Array.isArray(value.verificationFlags) &&
     value.verificationFlags.every(isVerificationFlag) &&
     isEvidencePosture(value.evidencePosture);
@@ -1235,7 +1182,7 @@ export class RoundTransactionCoordinator {
     const remainingUnderSuccess = successClaimConflict(input.selfEval);
     if (remainingUnderSuccess.length > 0) {
       throw new EvaluationContractError([{
-        path: "execution_report.claims",
+        path: "claims",
         code: "success_with_remaining_claim",
         detail:
           "outcome=success cannot carry a remaining criterion claim: " +
@@ -1269,28 +1216,17 @@ export class RoundTransactionCoordinator {
     const coordinator = new RoundCoordinator(this.store);
     const result = coordinator.processRound({
       loopId: snapshot.loopId,
-      task: input.task,
       currentRound: snapshot.round,
       maxRounds: input.maxRounds,
       ...(input.history ? { history: input.history } : {}),
       selfEval: input.selfEval,
-      // v4.1.1: the immutable Operator bindings are evaluated per round.
-      ...(snapshot.operatorAcceptance
-        ? { operatorAcceptance: snapshot.operatorAcceptance }
-        : {}),
       consecutiveRejections: input.consecutiveRejections,
       lastRejectionCheck: input.lastRejectionCheck,
       evidenceDeltas: roundDeltas,
       beforeEvidence: snapshot.beforeEvidence,
       ...(snapshot.restore ? { restore: snapshot.restore } : {}),
       entrypointTrust: input.entrypointTrust,
-      // v3.9.4: the SAME manifest the receipt reads.
-      submittedFields: input.submittedFields ?? snapshot.submittedFields,
-      ...(input.beforeCheckpoint ? { beforeCheckpoint: input.beforeCheckpoint } : {}),
       afterEvidence: input.actualEvidence,
-      ...(input.resolveCheckpointManifest
-        ? { resolveCheckpointManifest: input.resolveCheckpointManifest }
-        : {}),
     });
 
     const evaluated: RoundTransactionSnapshot = {
@@ -1361,7 +1297,7 @@ export class RoundTransactionCoordinator {
     logEvent("round_complete", {
       loopId: snapshot.loopId,
       round: snapshot.round,
-      agentSuccessClaim: result.agentSuccessClaim,
+      agentOutcome: result.agentOutcome,
     });
 
     const persisted = this.readCommitted(committedSnapshot);
@@ -1457,11 +1393,8 @@ export class RoundTransactionCoordinator {
       reason: recovery.reason,
       recovery,
       verificationFlags: [],
-      agentSuccessClaim: false,
       agentOutcome: null,
-      gateContradicted: false,
       evidencePosture: rollbackEvidencePosture(snapshot.round),
-      shouldPushSuccessTrajectory: false,
     };
     if (!committedSnapshot.operatorAcceptance) {
       throw new Error(

@@ -94,7 +94,6 @@ describe("ReplayBackend", () => {
     });
     const view = replay.getRound("test", 1);
     assert.equal(view?.promptArtifact?.renderedPrompt, "## Compiled Prompt");
-    assert.equal(view?.agentSuccessClaim, true);
   });
 
   it("replays committed rounds in a selected range", () => {
@@ -152,34 +151,30 @@ describe("ReplayBackend", () => {
     }]);
   });
 
-  it("v4.1.1: exposes the committed acceptance snapshot", () => {
+  it("v4.1.4: exposes the persisted command observations", () => {
     appendRound(store, 1, {
       evidencePosture: fixtureEvidencePosture(1, {
-        acceptance: {
-          criteria: [{
-            id: "cr-11111111",
-            status: "verified",
-            commands: ["verify"],
-            reasons: [],
-          }],
-          verifiedCount: 1,
-          insufficientCount: 0,
-          contradictedCount: 0,
-        },
+        commands: [{
+          commandId: "verify",
+          status: "failed",
+          required: true,
+          exitCode: 1,
+          entrypointChanged: true,
+        }],
       }),
     });
     const [row] = replay.timeline("test");
-    assert.deepEqual(row?.acceptance, {
-      criteria: [{
-        id: "cr-11111111",
-        status: "verified",
-        commands: ["verify"],
-        reasons: [],
+    assert.deepEqual(
+      (row?.evidence_posture as { commands: unknown }).commands,
+      [{
+        commandId: "verify",
+        status: "failed",
+        required: true,
+        exitCode: 1,
+        entrypointChanged: true,
       }],
-      verifiedCount: 1,
-      insufficientCount: 0,
-      contradictedCount: 0,
-    });
+    );
+    assert.equal("acceptance" in row!, false);
   });
 
   it("returns a sorted factual timeline with compile facts", () => {
@@ -304,9 +299,9 @@ describe("v4.0.2 — bounded replay window", () => {
     assert.ok(!("machine_backed_success" in (row ?? {})),
       "machineBackedSuccess lives only in the posture");
     assert.equal(row?.attempt, 2);
-    assert.equal(row?.agent_success_claim, false);
     assert.equal(row?.agent_outcome, "partial");
-    assert.equal((row?.evidence_posture as { machineBackedSuccess?: boolean } | null)?.machineBackedSuccess, false);
+    assert.ok(!("status" in ((row?.evidence_posture as object) ?? {})),
+      "the posture is observations only");
     assert.equal(
       (row?.report as Record<string, unknown>)?.output_summary,
       "bounded report",

@@ -96,8 +96,11 @@
             "type": "string"
           }
         },
-        "execution_report": {
-          "$ref": "#/$defs/ExecutionReport"
+        "claims": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CriterionClaim"
+          }
         },
         "retracted_constraints": {
           "type": "array",
@@ -115,9 +118,6 @@
           "type": "string"
         },
         "blocker": {
-          "type": "string"
-        },
-        "no_change_reason": {
           "type": "string"
         },
         "gate_ids": {
@@ -417,14 +417,6 @@
       ],
       "description": "v4.1.1: an Operator-declared machine check for one success criterion.\n`criterion` must match exactly one `success_criteria` text (normalized\nexact match); `verify_with` names configured after-capable commands. The\nAgent can never add, change or remove a binding."
     },
-    "AcceptanceStatus": {
-      "type": "string",
-      "enum": [
-        "verified",
-        "insufficient",
-        "contradicted"
-      ]
-    },
     "OperatorAcceptance": {
       "type": "object",
       "properties": {
@@ -448,12 +440,6 @@
           "items": {
             "$ref": "#/$defs/CriterionVerificationBinding"
           }
-        },
-        "bound_command_hashes": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
         }
       },
       "required": [
@@ -461,7 +447,7 @@
         "success_criteria",
         "hard_constraints"
       ],
-      "description": "v3.9.6: The operator-owned acceptance surface, written once in the root\nbranch's round-1 evaluation transaction. Neither the Agent nor LoopForge\nmay revise, replace, or retract it.\n\nv4.1.1: `criterion_bindings` are the Operator's optional machine checks.\n`bound_command_hashes` is the machine-frozen configuration of every bound\ncommand at loop start; a later policy edit is visible as drift, never\nsilently applied to the binding."
+      "description": "v3.9.6: The operator-owned acceptance surface, written once in the root\nbranch's round-1 evaluation transaction. Neither the Agent nor LoopForge\nmay revise, replace, or retract it.\n\nv4.1.4: `criterion_bindings` are Operator-declared METADATA only: they are\nvalidated at start and rendered beside the criterion (`verify_with`).\nLoopForge does not evaluate them per round, label criteria, reject on\nthem or derive the stop reason from them. The only strictness is the\nexisting `required: true` command rule."
     },
     "RecoveryTarget": {
       "type": "object",
@@ -856,85 +842,6 @@
         "not_applied"
       ]
     },
-    "FilesReconciliation": {
-      "type": "object",
-      "properties": {
-        "status": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "match"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "mismatch"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "unknown"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "not_applicable"
-              ]
-            }
-          ]
-        },
-        "scope": {
-          "type": "string",
-          "const": "tracked_and_non_ignored_untracked"
-        },
-        "attempted": {
-          "type": "boolean"
-        },
-        "reported": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "observed": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "unreported": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "unconfirmed": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "status",
-        "scope",
-        "attempted",
-        "reported",
-        "unreported",
-        "unconfirmed"
-      ]
-    },
     "SubmissionReceipt": {
       "type": "object",
       "properties": {
@@ -1001,9 +908,6 @@
           ]
         },
         "entered_history": {
-          "type": "boolean"
-        },
-        "agent_success_claim": {
           "type": "boolean"
         },
         "agent_outcome": {
@@ -1274,9 +1178,6 @@
             "checks"
           ]
         },
-        "files_reconciliation": {
-          "$ref": "#/$defs/FilesReconciliation"
-        },
         "prompt": {
           "anyOf": [
             {
@@ -1346,11 +1247,9 @@
         "disposition",
         "record",
         "entered_history",
-        "agent_success_claim",
         "reports",
         "effects",
         "verification",
-        "files_reconciliation",
         "diagnostics"
       ],
       "description": "v3.9.1: The machine's report of what one submission DID. It is derived\nfrom the transaction + the shared read model; it is never a second ledger."
@@ -1486,12 +1385,6 @@
             "$ref": "#/$defs/CriterionVerificationBinding"
           }
         },
-        "bound_command_hashes": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
         "created_at_round": {
           "type": "number"
         },
@@ -1521,28 +1414,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "machine": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "status": {
-                  "$ref": "#/$defs/AcceptanceStatus"
-                },
-                "round": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "status",
-                "round"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "agent_claim": {
           "anyOf": [
@@ -1585,51 +1456,7 @@
         "text",
         "verify_with"
       ],
-      "description": "v4.1.1: Derived per-criterion status — a DUAL-AXIS view. The machine axis\nis the latest committed `acceptance` fact for this criterion (bound\ncriteria only); the claim axis is the latest Agent `cr-` claim. Neither\noverwrites the other: an unbound criterion has no machine axis, and a\nbound criterion with no claim still has a machine fact. Zero persistence:\nderived from committed rounds each round."
-    },
-    "RecurringFlag": {
-      "type": "object",
-      "properties": {
-        "subject": {
-          "type": "string"
-        },
-        "kind": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "verification_error"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "verification_warning"
-              ]
-            }
-          ]
-        },
-        "ref": {
-          "type": "string"
-        },
-        "count": {
-          "type": "number"
-        },
-        "rounds": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          }
-        }
-      },
-      "required": [
-        "subject",
-        "kind",
-        "ref",
-        "count",
-        "rounds"
-      ],
-      "description": "v3.8.1: a repeated machine fact, keyed by what it is ABOUT.\n\nOne derivation over the whole committed history replaces the three\nseparate views of \"what keeps going wrong\" this release removed:\n`Lesson` (whole history, count >= 2), `rolling_summary.recurring_issues`\n(the last 5 rounds' raw violation texts, no threshold at all despite the\nname), and the L1/L2 prompt sections built on top of each. Callers FILTER\nthis list — the state file renders the genuinely recurring set, the prompt\nrenders the recent tail."
+      "description": "v4.1.4: Derived per-criterion status. The Operator's declared `verify_with`\nrelation is rendered beside the criterion; the only other axis is the\nlatest Agent claim. Zero persistence: derived from committed rounds."
     },
     "ConstraintMeta": {
       "type": "object",
@@ -1691,9 +1518,6 @@
         "round": {
           "type": "number"
         },
-        "agentSuccessClaim": {
-          "type": "boolean"
-        },
         "agentOutcome": {
           "$ref": "#/$defs/RoundOutcome"
         },
@@ -1706,8 +1530,11 @@
             "type": "string"
           }
         },
-        "execution_report": {
-          "$ref": "#/$defs/ExecutionReport"
+        "claims": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CriterionClaim"
+          }
         },
         "retracted_constraints": {
           "type": "array",
@@ -1723,14 +1550,10 @@
         },
         "blocker": {
           "type": "string"
-        },
-        "no_change_reason": {
-          "type": "string"
         }
       },
       "required": [
         "round",
-        "agentSuccessClaim",
         "agentOutcome"
       ]
     },
@@ -2080,12 +1903,6 @@
             "$ref": "#/$defs/CriterionStatus"
           }
         },
-        "recurring_flags": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/RecurringFlag"
-          }
-        },
         "warnings": {
           "type": "array",
           "items": {
@@ -2180,15 +1997,6 @@
     "LoopTerminalEvent": {
       "type": "object",
       "properties": {
-        "completed": {
-          "type": "boolean"
-        },
-        "machineBackedSuccess": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
         "evidencePosture": {
           "anyOf": [
             {
@@ -2208,12 +2016,6 @@
         "committedRounds": {
           "type": "number"
         },
-        "machineBackedSuccessTrajectory": {
-          "type": "array",
-          "items": {
-            "type": "boolean"
-          }
-        },
         "loopId": {
           "type": "string"
         },
@@ -2225,11 +2027,9 @@
         }
       },
       "required": [
-        "completed",
         "stopReason",
         "roundCursor",
         "committedRounds",
-        "machineBackedSuccessTrajectory",
         "loopId",
         "task"
       ]
@@ -2548,67 +2348,7 @@
       ],
       "description": "A single flag raised during self-evaluation verification.\nEach flag identifies a specific inconsistency between the agent's\nself-reported data and the committed round history."
     },
-    "VerificationResult": {
-      "type": "object",
-      "properties": {
-        "verdict": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "trusted"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "suspect"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "contradicted"
-              ]
-            }
-          ]
-        },
-        "flags": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/VerificationFlag"
-          }
-        },
-        "machineBackedSuccess": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "verdict",
-        "flags",
-        "machineBackedSuccess"
-      ],
-      "description": "Result of cross-round self-evaluation verification.\n\nVerdict semantics:\n- trusted:   all checks passed; flags are informational only.\n- suspect:   one or more warn-level flags; flags become warnings in the\n             next prompt so the agent can clarify.\n- contradicted: one or more error-level flags; the quality score for this\n                round is excluded from the quality trend (NOT modified).\n                Flags become hard constraints — the agent must respond."
-    },
-    "ExecutionReport": {
-      "type": "object",
-      "properties": {
-        "files_changed": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "claims": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ExecutionClaim"
-          }
-        }
-      },
-      "description": "v3.8 / v4.0.6: The agent's self-report for a round. These fields are\nclaims, not evidence. The whole object is optional; a mistyped optional\nfield is dropped with a warning and never rejects the round."
-    },
-    "ExecutionClaim": {
+    "CriterionClaim": {
       "type": "object",
       "properties": {
         "id": {
@@ -2635,17 +2375,7 @@
         "id",
         "outcome"
       ],
-      "description": "v4.1.1: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER\nverifies anything; only machine observation can."
-    },
-    "EvidencePostureStatus": {
-      "type": "string",
-      "enum": [
-        "verified",
-        "insufficient",
-        "contradicted",
-        "unknown",
-        "not_applicable"
-      ]
+      "description": "v4.1.4: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER\nverifies anything; only machine observation can. It is a declaration and\nis stored in the committed evaluation, never re-derived."
     },
     "EvidencePosture": {
       "type": "object",
@@ -2668,15 +2398,6 @@
               ]
             }
           ]
-        },
-        "status": {
-          "$ref": "#/$defs/EvidencePostureStatus"
-        },
-        "machineBackedSuccess": {
-          "type": "boolean"
-        },
-        "verificationConfigured": {
-          "type": "boolean"
         },
         "workspace": {
           "type": "object",
@@ -2716,57 +2437,6 @@
           "required": [
             "status",
             "changedPathCount"
-          ]
-        },
-        "files": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "reconciliation": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "match"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "mismatch"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "unknown"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "not_applicable"
-                      ]
-                    }
-                  ]
-                },
-                "reported": {
-                  "type": "number"
-                },
-                "observed": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "reconciliation",
-                "reported",
-                "observed"
-              ]
-            },
-            {
-              "type": "null"
-            }
           ]
         },
         "providers": {
@@ -2817,115 +2487,24 @@
               },
               "required": {
                 "type": "boolean"
+              },
+              "exitCode": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "entrypointChanged": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             },
             "required": [
               "commandId",
               "status",
               "required"
-            ]
-          }
-        },
-        "acceptance": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "criteria": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "status": {
-                        "$ref": "#/$defs/AcceptanceStatus"
-                      },
-                      "commands": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      },
-                      "reasons": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "status",
-                      "commands",
-                      "reasons"
-                    ]
-                  }
-                },
-                "verifiedCount": {
-                  "type": "number"
-                },
-                "insufficientCount": {
-                  "type": "number"
-                },
-                "contradictedCount": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "criteria",
-                "verifiedCount",
-                "insufficientCount",
-                "contradictedCount"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "findings": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "check": {
-                "type": "string"
-              },
-              "severity": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "info"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "warn"
-                    ]
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "error"
-                    ]
-                  }
-                ]
-              },
-              "ref": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "check",
-              "severity"
             ]
           }
         },
@@ -2940,32 +2519,24 @@
             },
             "commands": {
               "type": "number"
-            },
-            "findings": {
-              "type": "number"
             }
           },
           "required": [
             "providers",
-            "commands",
-            "findings"
+            "commands"
           ]
         }
       },
       "required": [
         "round",
         "kind",
-        "status",
-        "machineBackedSuccess",
-        "verificationConfigured",
         "workspace",
         "providers",
         "commands",
-        "findings",
         "interRoundDrift",
         "omitted"
       ],
-      "description": "v4.0.3: a compact, capped projection of one round's machine evidence.\n\nIt deliberately carries no stdout/stderr, no file fingerprints and no full\ncommand output: full observations stay in the committed transaction and are\nread through `explain`/`replay`. Array caps are code constants (never\npolicy); `omitted` records how many entries the cap hid, while `status` is\ncomputed from the COMPLETE data before any cap is applied."
+      "description": "v4.1.4: the ONE round-level evidence posture — a pure observation\nprojection. It records what the machine observed in this round and never\naggregates it into a success/coverage verdict.\n\nThe posture is DERIVED ONCE by the coordinator inside the committed\ntransaction and then persisted with it. Every read surface (prompt, state\nfile, replay, explain, audit, receipt, metrics, terminal) reads that one\ncopy; none re-derives it. It is not a second factual source.\n\n`unknown` never degrades to an empty result."
     },
     "InterRoundDrift": {
       "anyOf": [

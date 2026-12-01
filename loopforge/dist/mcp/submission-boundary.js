@@ -221,10 +221,10 @@ history) {
                 details: {
                     missing: [],
                     invalid: [{
-                            field: "execution_report.claims",
+                            field: "claims",
                             expected: "no remaining claim when outcome=success",
                         }],
-                    diagnostics: [rejectedDiagnostic("execution_report.claims", "success_with_remaining_claim", detail)],
+                    diagnostics: [rejectedDiagnostic("claims", "success_with_remaining_claim", detail)],
                 },
             },
         };

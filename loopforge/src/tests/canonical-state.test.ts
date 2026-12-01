@@ -221,13 +221,8 @@ describe("createCanonicalLoopState", () => {
   it("renders objective progress evidence without a subjective percentage", () => {
     const previous = makeLoopRoundResult({
       round: 1,
-      agentSuccessClaim: true,
       output_summary: "done",
-      execution_report: {
-        files_changed: ["a.ts"],
-
-        claims: criterionClaims(["c1"], ["c2"]),
-      },
+      claims: criterionClaims(["c1"], ["c2"]),
     });
     const state = createCanonicalLoopState(request(), response(), "test.md", {
       previousRound: { result: previous, verificationFlags: [], committed: true },
@@ -315,8 +310,8 @@ describe("state-file tiering (v3.7.1)", () => {
     });
     const md = renderCanonicalStateMarkdown(state);
     const evidence = md.slice(md.indexOf("## Evidence"), md.indexOf("## Recovery"));
-    assert.ok(evidence.includes("- R2: status not_applicable"),
-      "the evidence row states its round once");
+    assert.ok(evidence.includes("- commands: none"),
+      "the evidence row states its observations");
     assert.ok(!evidence.includes("R2: R2:"), "the round prefix is not duplicated");
   });
 
@@ -368,24 +363,19 @@ describe("v3.3 — Roadmap and derived state", () => {
     assert.ok(!md.includes("## Roadmap"));
   });
 
-  it("propagates derived machineStatus conditionally and deterministically", () => {
+  it("propagates the last workspace-change round deterministically", () => {
     const req = request();
     const res = response();
     const plain1 = createCanonicalLoopState(req, res, "test.md");
     const plain2 = createCanonicalLoopState(req, res, "test.md");
-    assert.equal("machineStatus" in plain1, false, "no derived data → key absent (hash stability)");
+    assert.equal(plain1.lastWorkspaceChangeRound, null);
     assert.equal(hashCanonicalState(plain1), hashCanonicalState(plain2));
 
     const derived = () => createCanonicalLoopState(req, res, "test.md", {
-      machineStatus: {
-        windowRounds: 3,
-        machineProgress: "changed",
-        changedRounds: 2,
-        providers: ["git"],
-      },
+      lastWorkspaceChangeRound: 7,
     });
     const state = derived();
-    assert.equal(state.machineStatus?.machineProgress, "changed");
+    assert.equal(state.lastWorkspaceChangeRound, 7);
     assert.notEqual(hashCanonicalState(plain1), hashCanonicalState(state));
     assert.equal(hashCanonicalState(state), hashCanonicalState(derived()),
       "same derived input → same hash");

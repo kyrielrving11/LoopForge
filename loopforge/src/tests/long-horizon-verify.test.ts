@@ -409,12 +409,6 @@ describe("Long-Horizon Verification", () => {
     assert.equal(String(st.status ?? ""), "stopped");
     assert.equal((st.last_submission as { record?: string } | null)?.record, "committed",
       "status returns the full receipt of the last submission");
-    // The trajectory records MACHINE-BACKED success only; with no command
-    // configured, no round is machine-backed.
-    assert.ok(Array.isArray(st.machineBackedSuccessTrajectory));
-    assert.ok((st.machineBackedSuccessTrajectory as boolean[])
-      .every((value) => value === true));
-
     const list = await client.tool("loopforge_status", { view: "all" });
     assert.ok((list.sessions as Array<Record<string, unknown>>).some((s) => s.loopId === loopId || s.sessionId === sessionId));
 

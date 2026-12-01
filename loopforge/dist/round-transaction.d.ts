@@ -7,7 +7,7 @@
  */
 import type { LoopStore } from "./loop-store.js";
 import type { ObservationDelta } from "./evidence-provider.js";
-import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, MachineObservation, OperatorAcceptance, PromptArtifact, RecoveryDirective, RecoveryTarget, SelfEvaluation, SubmissionDiagnostic, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, MachineObservation, OperatorAcceptance, PromptArtifact, RecoveryDirective, RecoveryTarget, SelfEvaluation, SubmissionDiagnostic, VerificationFlag } from "./protocol.js";
 import { type RoundProcessResult } from "./round-coordinator.js";
 import type { LeaseToken } from "./lease.js";
 import type { RoundCommitStore } from "./storage.js";
@@ -158,28 +158,23 @@ export interface RoundTransactionSnapshot {
 }
 export interface RoundTransactionInput {
     snapshot: RoundTransactionSnapshot;
-    task: string;
     maxRounds: number;
     /** The owner+epoch the commit store must verify inside its write lock. */
     lease: LeaseToken;
-    /** v4.0.1: the pre-commit history loaded by the advance path. Absent for
-     *  direct callers, which let the round coordinator load it. */
+    /** The pre-commit history loaded by the advance path. Absent for direct
+     *  callers, which let the round coordinator load it. */
     history?: import("./history.js").CommittedHistory;
     selfEval: SelfEvaluation;
     consecutiveRejections: number;
-    /** L4 (v3.7.x): previous round's rejection check (own-streak basis). */
+    /** Which check rejected the previous round (own-streak basis). */
     lastRejectionCheck?: string;
-    /** v3.8.3: trusted round-start entrypoint fingerprints (see RoundProcessInput). */
+    /** Trusted round-start entrypoint fingerprints for the posture's
+     *  `entrypointChanged` fact. */
     entrypointTrust?: Record<string, string>;
-    /** v3.9.1: normalization metadata carried into the evaluated snapshot. */
+    /** Normalization metadata carried into the evaluated snapshot. */
     normalizationDiagnostics?: SubmissionDiagnostic[];
     submittedFields?: string[];
     actualEvidence: MachineObservation[];
-    /** The in-flight transaction's before-image, for Agent recovery target
-     *  mapping. Never a cognitive input. */
-    beforeCheckpoint?: CheckpointRef;
-    /** Reads a checkpoint manifest from the store (Agent recovery only). */
-    resolveCheckpointManifest?: (ref: CheckpointRef) => WorkspaceCheckpointManifest | null;
 }
 export interface RoundTransactionOutcome {
     snapshot: RoundTransactionSnapshot;
@@ -246,8 +241,8 @@ export declare function prepareRejectedAttempt(rejected: RoundTransactionSnapsho
  *  Evaluation/result fields of the rejected attempt are cleared before the
  *  Agent receives the new prompt, exactly like `prepareRejectedAttempt`. */
 export declare function rebindHeldPrompt(held: RoundTransactionSnapshot, artifact: PromptArtifact, compiled?: CompiledRoundFacts, operatorAcceptance?: OperatorAcceptance): RoundTransactionSnapshot;
-/** v4.0.3: schema 7 structural validation of the persisted evidence posture.
- *  A committed round without a well-formed posture is a HARD break — it is not
+/** v4.1.4: structural validation of the persisted observation posture. A
+ *  committed round without a well-formed posture is a HARD break — it is not
  *  committed history and is reported as legacy, never silently re-derived. */
 export declare function isEvidencePosture(value: unknown): value is EvidencePosture;
 /** v4.0.3: structural validation of the transient retry context. It is only

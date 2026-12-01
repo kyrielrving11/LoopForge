@@ -14,7 +14,7 @@ import { GovernanceWriteError, LegacyHistoryError, LoopExistsError, OperatorAcce
 import { isRecord } from "../token-utils.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
-import { CORE_SELF_EVALUATION_FIELDS, executionReportSchemaHint, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
+import { CORE_SELF_EVALUATION_FIELDS, claimsSchemaHint, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { CONTEXT_MODE_DESCRIPTION } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
@@ -127,12 +127,11 @@ const TOOL_BASE_SCHEMAS = [
                         required: ["criterion", "verifyWith"],
                         additionalProperties: false,
                     },
-                    description: "Immutable Operator-owned machine checks. LoopForge evaluates " +
-                        "every binding on every round and records verified / insufficient / " +
-                        "contradicted facts; it never rejects on them. To make a failed " +
-                        "bound command reject a false success claim, set that command " +
-                        "`required: true` in the policy. A success stop with an unverified " +
-                        "binding is labelled `incomplete`. Unbound criteria stay Agent claims.",
+                    description: "Operator-declared criterion→command metadata, rendered beside " +
+                        "the criterion. LoopForge does not label criteria, reject or " +
+                        "terminate on these bindings, and never derives the stop reason " +
+                        "from them; strictness comes only from a bound command's " +
+                        "`required: true` flag. Unbound criteria stay Agent claims.",
                 },
             },
             required: ["task"],
@@ -214,10 +213,11 @@ const TOOL_BASE_SCHEMAS = [
                             description: fieldGuideDescription("discovered_constraints"),
                         },
                         // The advertised schema replaces this with the shared
-                        // executionReportSchemaHint(); dispatch never descends into the
-                        // evaluation payload.
-                        execution_report: {
-                            type: "object",
+                        // claimsSchemaHint(); dispatch never descends into the evaluation
+                        // payload.
+                        claims: {
+                            type: "array",
+                            description: fieldGuideDescription("claims"),
                         },
                         retracted_constraints: {
                             type: "array",
@@ -240,10 +240,6 @@ const TOOL_BASE_SCHEMAS = [
                                 },
                                 required: ["agentId", "subTask", "resultSummary", "outcome"],
                             },
-                        },
-                        no_change_reason: {
-                            type: "string",
-                            description: fieldGuideDescription("no_change_reason"),
                         },
                         objective_refinement: {
                             type: "string",
@@ -669,10 +665,7 @@ export const TOOL_OUTPUT_SCHEMAS = {
             },
             agentShouldContinue: { type: ["boolean", "null"] },
             stopDetail: { type: ["string", "null"] },
-            machineBackedSuccessTrajectory: { type: "array", items: { type: "boolean" } },
             evidencePosture: { type: ["object", "null"], additionalProperties: true },
-            machineBackedSuccess: { type: ["boolean", "null"] },
-            agentSuccessClaim: { type: ["boolean", "null"] },
             agentOutcome: { type: ["string", "null"] },
             lease: { type: ["object", "null"], additionalProperties: true },
             metrics: { type: "object", additionalProperties: true },
@@ -691,8 +684,6 @@ export const TOOL_OUTPUT_SCHEMAS = {
             roundCursor: { type: "number", description: "The session's current round cursor." },
             sessionStatus: { const: "stopped" },
             loopStopReason: { const: MANUAL_STOP_REASON, description: "The manual-cancel terminal reason sent to the terminal sink; not a committed round fact." },
-            machineBackedSuccessRounds: { type: "number", description: "Machine-backed successful rounds (same committed-view source as the trajectory)." },
-            machineBackedSuccessTrajectory: { type: "array", items: { type: "boolean" } },
         },
         additionalProperties: true,
     },
@@ -799,8 +790,8 @@ function advertisedInputSchema(name, schema) {
         if (field === "memory_patch") {
             return [field, memoryPatchSchemaHint("evaluation")];
         }
-        if (field === "execution_report") {
-            return [field, executionReportSchemaHint()];
+        if (field === "claims") {
+            return [field, claimsSchemaHint()];
         }
         return [field, isRecord(value) && typeof value.description === "string"
                 ? { description: value.description }
@@ -962,7 +953,7 @@ function capabilityWarningList(existing) {
  *  echoed back, and a checkpoint keeps what a recovery target needs.
  *  `loopforge_status` returns the full posture and receipt on demand. */
 function advanceOutput(result) {
-    const { evidencePosture: _evidencePosture, agentSuccessClaim: _agentSuccessClaim, agentOutcome: _agentOutcome, agentShouldContinue: _agentShouldContinue, submission_receipt: receipt, checkpoints, warnings, ...rest } = result;
+    const { evidencePosture: _evidencePosture, agentOutcome: _agentOutcome, agentShouldContinue: _agentShouldContinue, submission_receipt: receipt, checkpoints, warnings, ...rest } = result;
     return {
         ...rest,
         ...(checkpoints
@@ -1308,7 +1299,6 @@ export const TOOL_HANDLERS = {
                         round: stopped.round,
                         status: stopped.sessionStatus ?? "stopped",
                         loopStopReason: stopped.stopReason ?? null,
-                        agentSuccessClaim: stopped.agentSuccessClaim ?? null,
                         agentOutcome: stopped.agentOutcome ?? null,
                         agentShouldContinue: stopped.agentShouldContinue ?? null,
                         stopDetail: stopped.stopDetail ?? null,
@@ -1378,13 +1368,8 @@ export const TOOL_HANDLERS = {
                 }
                 : {}),
             evidencePosture: posture,
-            // v4.0.4: no committed/held posture is null (unknown), not false.
-            machineBackedSuccess: posture?.machineBackedSuccess ?? null,
-            agentSuccessClaim: session.roundSnapshot?.result?.agentSuccessClaim ??
-                lastReceipt?.agent_success_claim ?? null,
             agentOutcome: session.roundSnapshot?.result?.agentOutcome ??
                 lastReceipt?.agent_outcome ?? null,
-            machineBackedSuccessTrajectory: mgr.getMachineBackedSuccessTrajectory(session.loopId, context),
             lease: mgr.getLeaseStatus(session.loopId),
             last_submission: lastReceipt,
             last_rollback: mgr.replayRollbacks(session.loopId, context).at(-1) ?? null,
@@ -1418,10 +1403,8 @@ export const TOOL_HANDLERS = {
         }
         const loopId = session.loopId;
         const roundCursor = session.currentRound;
-        // Pre-control snapshot for the trajectory; the stop itself is the
-        // durable control decision.
+        // Pre-control snapshot; the stop itself is the durable control decision.
         const preContext = mgr.historyContext(loopId);
-        const machineBackedSuccessTrajectory = mgr.getMachineBackedSuccessTrajectory(loopId, preContext);
         try {
             mgr.delete(sessionId, preContext);
         }
@@ -1475,8 +1458,6 @@ export const TOOL_HANDLERS = {
             roundCursor,
             sessionStatus: "stopped",
             loopStopReason: summary?.stopReason ?? MANUAL_STOP_REASON,
-            machineBackedSuccessRounds: machineBackedSuccessTrajectory.length,
-            machineBackedSuccessTrajectory,
         };
     },
     async loopforge_pause(mgr, input) {

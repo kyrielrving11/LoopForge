@@ -10,7 +10,7 @@ import { AgentStatus, makeLoopCompileResponse, } from "./protocol.js";
 import { compileLoop } from "./loop-compiler.js";
 import { loadCommittedHistory } from "./history.js";
 // ── Re-export self-evaluation utilities (moved to self-eval.ts) ──────────
-export { parseExecutionReport, parseWorkerResults, buildSelfEvaluation, } from "./self-eval.js";
+export { parseWorkerResults, buildSelfEvaluation, } from "./self-eval.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // LoopForgeEngine
 // ═══════════════════════════════════════════════════════════════════════════

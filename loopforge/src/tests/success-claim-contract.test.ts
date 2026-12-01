@@ -141,7 +141,6 @@ describe("v4.1.4 — the library commit path refuses it too", () => {
             hard_constraints: [],
           },
         },
-        task: "t",
         maxRounds: 3,
         selfEval: evaluationFor({
           outcome: "success",

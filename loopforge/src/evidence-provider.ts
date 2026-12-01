@@ -157,6 +157,39 @@ export function isProviderRegistered(name: string): boolean {
   return providerFactories.has(name);
 }
 
+/** v4.1.4: whether a command's entrypoint changed in this round — a FACT,
+ *  never a gate.
+ *
+ *  Two independent arms are unioned:
+ *  - the round-start trust baseline (`drifted`), which is absolute and covers
+ *    entrypoints Git cannot see (gitignored files);
+ *  - the observed Git change set, when the boundary pair was comparable.
+ *
+ *  Returns true when an entrypoint changed, false when every entrypoint
+ *  resolves and was observably unchanged, and null when there is no resolvable
+ *  entrypoint or neither a baseline nor a comparable Git boundary exists.
+ *  `null` is never treated as "unchanged". */
+export function commandEntrypointChanged(
+  observation: MachineObservation,
+  git: GitDeltaState,
+  drifted: ReadonlySet<string> = new Set(),
+  baselineAvailable = false,
+): boolean | null {
+  if (observation.kind !== "command") return null;
+  const entrypoints = Array.isArray(observation.data.entrypointFiles)
+    ? observation.data.entrypointFiles.filter(
+        (file): file is string => typeof file === "string")
+    : [];
+  if (entrypoints.length === 0) return null;
+  const gitFiles = git.state === "observed" ? git.changedFiles : null;
+  if (entrypoints.some((file) =>
+    drifted.has(file) || (gitFiles?.has(file) ?? false))) {
+    return true;
+  }
+  if (git.state === "observed" || baselineAvailable) return false;
+  return null;
+}
+
 // ── The single machine-backed predicate ────────────────────────────────────
 
 /** v3.8: The ONE machine-backed predicate. A command observation proves a

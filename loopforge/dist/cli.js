@@ -7,12 +7,10 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { initializeClient, inspectInstalledSkill, } from "./init.js";
 import { FileLoopStore } from "./loop-store.js";
-import { deriveConfiguredCapability, getPolicy, validateLoopId, writeDefaultPolicy, DEFAULT_POLICY, POLICY_INVALID_CODE, } from "./policy.js";
+import { getPolicy, validateLoopId, writeDefaultPolicy, DEFAULT_POLICY, POLICY_INVALID_CODE, } from "./policy.js";
 import { deriveEvidenceCapability, isProviderRegistered } from "./evidence-provider.js";
 import { buildExplain, renderExplain } from "./explain.js";
-import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
-import { boundCommandDrift, formatBoundCommandDrift } from "./acceptance.js";
-import { parseOperatorAcceptance } from "./mcp/round-lifecycle.js";
+import { loadCommittedHistory } from "./history.js";
 import { resolveCommandLaunch } from "./command-launch.js";
 import { McpServer } from "./mcp/server.js";
 import { VERSION } from "./version.js";
@@ -111,55 +109,6 @@ function withoutPrompts(value) {
 function ensureInsideWorkspace(configured) {
     // v3.3.1: delegated to the single shared containment check (workspace.ts).
     return containInWorkspace(process.cwd(), configured);
-}
-/** v4.1.1: binding drift is an Operator fact. For every loop that has not
- *  ended, a bound command the current policy removed, disabled or
- *  reconfigured since loop start is reported with the SAME derivation the
- *  state file and compile warnings render. Always a warning, never a failure;
- *  doctor reads the store and writes nothing. The acceptance resolves like a
- *  session restore: the session cursor first, then the committed copy. */
-function bindingDriftChecks(policy) {
-    const capability = deriveConfiguredCapability(policy);
-    const store = new FileLoopStore(policy.backend.root_dir);
-    let loopIds;
-    try {
-        loopIds = store.listLoopIds();
-    }
-    catch (error) {
-        return [{
-                name: "bindings",
-                ok: false,
-                required: false,
-                detail: `binding drift not checked: ${String(error)}`,
-            }];
-    }
-    const checks = [];
-    for (const loopId of loopIds) {
-        try {
-            const history = loadCommittedHistory(store, loopId);
-            if (!history.governance.valid || resolveTerminalCause(history))
-                continue;
-            const acceptance = parseOperatorAcceptance(store.readSession(loopId)?.entry.loop_lineage?.operator_acceptance) ?? history.views.find((view) => view.operatorAcceptance !== null)
-                ?.operatorAcceptance ?? undefined;
-            for (const drift of boundCommandDrift(acceptance?.criterion_bindings, acceptance?.bound_command_hashes, capability)) {
-                checks.push({
-                    name: `binding:${loopId}`,
-                    ok: false,
-                    required: false,
-                    detail: formatBoundCommandDrift(drift),
-                });
-            }
-        }
-        catch (error) {
-            checks.push({
-                name: `binding:${loopId}`,
-                ok: false,
-                required: false,
-                detail: `binding drift not checked: ${String(error)}`,
-            });
-        }
-    }
-    return checks;
 }
 function doctor(json) {
     const checks = [];
@@ -325,8 +274,6 @@ function doctor(json) {
     }
     // The defaults would report every binding as removed, so drift is only
     // judged against a policy that actually loaded.
-    if (policyLoaded)
-        checks.push(...bindingDriftChecks(policy));
     // v4.0.4: the workspace-scoped generic skill is a real runtime input (an
     // Agent reads these rules). An upgrade can leave an older copy behind; warn
     // without failing the workspace, and never touch it from doctor.

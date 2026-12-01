@@ -76,7 +76,6 @@ function makeSessionEntry(overrides: {
     task_type: "session_state",
     timestamp: new Date().toISOString(),
     loop_id: overrides.loopId,
-    task: "Test task",
     loop_lineage: {
       session_id: overrides.sessionId ?? null,
       current_round: overrides.currentRound ?? 1,
@@ -168,7 +167,7 @@ describe("RoundLifecycle — reconstructSession", async () => {
     const original: McpSession = {
       sessionId: "sess-rt",
       loopId: "loop-rt",
-      task: "Round trip",
+      task: "task",
       engine,
       currentRound: 4,
       maxRounds: 20,
@@ -214,7 +213,7 @@ describe("RoundLifecycle — reconstructSession", async () => {
     const original: McpSession = {
       sessionId: "sess-trust",
       loopId: "loop-trust",
-      task: "Trust round trip",
+      task: "task",
       engine,
       currentRound: 2,
       maxRounds: 20,
@@ -294,7 +293,7 @@ describe("RoundLifecycle — reconstructSession", async () => {
     const session: McpSession = {
       sessionId: "sess-conflict",
       loopId: "loop-conflict",
-      task: "Conflict",
+      task: "task",
       engine,
       currentRound: 1,
       maxRounds: 20,
@@ -334,7 +333,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
     const session: McpSession = {
       sessionId: "sess-held",
       loopId: "loop-held",
-      task: "Held",
+      task: "task",
       engine: new LoopForgeEngine(store),
       currentRound: 2,
       maxRounds: 20,
@@ -377,7 +376,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
     const session: McpSession = {
       sessionId: "sess-legacy-resume",
       loopId: "loop-legacy-resume",
-      task: "Legacy resume",
+      task: "task",
       engine: new LoopForgeEngine(store),
       currentRound: 1,
       maxRounds: 20,
@@ -413,7 +412,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
     await new RoundDriver(session.engine, store).complete({
       snapshot: session.roundSnapshot!,
       loopId: session.loopId,
-      task: session.task,
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "partial", shouldContinue: true }),
       consecutiveRejections: 0,
@@ -445,7 +443,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
     await new RoundDriver(session.engine, store).complete({
       snapshot: session.roundSnapshot!,
       loopId: session.loopId,
-      task: session.task,
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "success", shouldContinue: false }),
       consecutiveRejections: 0,
@@ -544,7 +541,6 @@ describe("RoundLifecycle — advance", async () => {
     await new RoundDriver(session.engine, store).complete({
       snapshot: session.roundSnapshot!,
       loopId: session.loopId,
-      task: session.task,
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "partial" }),
       consecutiveRejections: 0,
@@ -562,11 +558,6 @@ describe("RoundLifecycle — advance", async () => {
     assert.ok(resumed);
     assert.equal(resumed.round, 2, "resume must compile the next round, not skip it");
     assert.ok(resumed.prompt);
-    // v4.0.6: a RUNNING round is partial (success must stop), so it never
-    // enters the machine-backed success trajectory. The reconcile must not
-    // invent one for the paused round.
-    assert.deepEqual(mgr2.getMachineBackedSuccessTrajectory("pause-after-commit"), [],
-      "unpause must not duplicate or invent a success trajectory entry");
     mgr2.close();
   });
 });

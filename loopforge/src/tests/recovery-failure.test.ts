@@ -17,7 +17,7 @@ import { FileLoopStore } from "../loop-store.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
 import { resetPolicy } from "../policy.js";
 import { readOnlyRollbacks } from "../committed-round.js";
-import { evaluationFor } from "./_helpers.js";
+import { evaluationFor, installFailingRequiredCommand } from "./_helpers.js";
 
 const GIT_ENV = {
   ...process.env,
@@ -50,6 +50,9 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
 
   beforeEach(() => {
     resetPolicy();
+    // v4.1.4: a failed required command produces the round-4 rejection
+    // without the removed progress-stall rule.
+    installFailingRequiredCommand();
     originalCwd = process.cwd();
     workspace = mkdtempSync(join(tmpdir(), "lf-restore-failure-ws-"));
     storeDir = mkdtempSync(join(tmpdir(), "lf-restore-failure-store-"));
@@ -88,7 +91,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       let held = mgr.get(sessionId)!.roundSnapshot!;
       let heldHandle = mgr.getSubmissionHandle(sessionId)!;
 
-      // Three flat committed rounds build the stall window.
+      // Three committed rounds establish the held round.
       for (let round = 1; round <= 3; round++) {
         const result = await mgr.advance(heldHandle, "", flatEvaluation());
         assert.ok(result.prompt, `round ${round} must advance`);
@@ -96,8 +99,12 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
         heldHandle = mgr.getSubmissionHandle(sessionId)!;
       }
 
-      // First round-4 submission: progress-stall reject.
-      const rejected = await mgr.advance(heldHandle, "", flatEvaluation());
+      // First round-4 submission: the required command fails, so the success
+      // declaration is rejected and the attempt is held for a retry.
+      const rejected = await mgr.advance(heldHandle, "", evaluationFor({
+        outcome: "success",
+        shouldContinue: false,
+      }));
       assert.equal(rejected.enforcementAction, "reject");
       held = mgr.get(sessionId)!.roundSnapshot!;
       heldHandle = mgr.getSubmissionHandle(sessionId)!;

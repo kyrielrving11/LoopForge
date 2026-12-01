@@ -71,16 +71,15 @@ describe("v3.8.1 — schema fidelity", () => {
     }
   });
 
-  it("v4.0.6: ExecutionReport publishes the ONE claims channel", () => {
-    const report = props("ExecutionReport") as Record<string, unknown>;
-    assert.ok(!("tests_reported" in report), "tests_reported was removed");
-    assert.ok(!("criterion_claims" in report), "criterion_claims was removed");
-    assert.ok(!("contract_item_claims" in report), "contract_item_claims was removed");
-    const claims = report.claims as Record<string, unknown>;
+  it("v4.1.4: SelfEvaluation publishes the ONE claims channel", () => {
+    const evaluation = props("SelfEvaluation") as Record<string, unknown>;
+    assert.ok(!("execution_report" in evaluation), "the report is gone");
+    assert.ok(!("no_change_reason" in evaluation));
+    const claims = evaluation.claims as Record<string, unknown>;
     assert.equal(claims.type, "array");
     const item = claims.items as Record<string, unknown>;
-    assert.equal(item.$ref, "#/$defs/ExecutionClaim");
-    const claim = (def("ExecutionClaim").properties as Record<string, unknown>);
+    assert.equal(item.$ref, "#/$defs/CriterionClaim");
+    const claim = (def("CriterionClaim").properties as Record<string, unknown>);
     assert.deepEqual(Object.keys(claim).sort(), ["id", "outcome"]);
   });
 
@@ -160,18 +159,18 @@ describe("Generated JSON Schema — top-level", () => {
     // Operator binding types joined (79 → 76). v4.1.1 WP5: SubGoal and
     // SubGoalUpdate were deleted with the sub-goal channel (76 → 74).
     // v4.1.1: the model-facing SubmissionReceiptSummary joined (74 → 75).
-    // v4.1.2: NextContext joined (75 → 76).
-    assert.equal(names.length, 76, `expected 76, got ${names.length}: ${names.join(", ")}`);
+    // v4.1.4: the aggregated verification/report types were deleted and
+    // CriterionClaim joined (76 → 70).
+    assert.equal(names.length, 70, `expected 70, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("NextContext"));
     assert.ok(names.includes("SubmissionReceiptSummary"));
     assert.ok(names.includes("WorkspaceBoundaryObject"));
     assert.ok(names.includes("WorkspaceBoundaryHash"));
     assert.ok(names.includes("PersistedGitObservationDataV3"));
     assert.ok(names.includes("RuntimeGitObservationDataV3"));
-    assert.ok(names.includes("ExecutionClaim"));
+    assert.ok(names.includes("CriterionClaim"));
     assert.ok(names.includes("CriterionVerificationBinding"));
-    assert.ok(names.includes("AcceptanceStatus"));
-    assert.ok(!names.includes("CriterionClaim"));
+    assert.ok(!names.includes("ExecutionReport"));
     assert.ok(!names.includes("ContractItemClaim"));
     assert.ok(!names.includes("ContractTransition"));
     assert.ok(!names.includes("ContractSupersede"));
@@ -181,7 +180,6 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("SubmissionHandle"));
     assert.ok(names.includes("PromptArtifact"));
     assert.ok(names.includes("RoundOutcome"));
-    assert.ok(names.includes("ExecutionReport"));
     assert.ok(names.includes("MachineObservationBase"));
     assert.ok(names.includes("ConfiguredCapability"));
     assert.ok(names.includes("EvidenceCapability"));
@@ -194,7 +192,6 @@ describe("Generated JSON Schema — top-level", () => {
       "v4.1.1 deleted the derived Working Memory projection");
     assert.ok(!names.includes("PromptWorkingMemoryProjection"));
     assert.ok(names.includes("SubmissionReceipt"));
-    assert.ok(names.includes("FilesReconciliation"));
     assert.ok(names.includes("SubmissionDiagnostic"));
     assert.ok(names.includes("ProgressCoverage"));
     assert.ok(names.includes("CompiledRoundFacts"));
@@ -262,11 +259,12 @@ describe("Interface type correctness", () => {
     assert.equal(p.round.type, "number");
   });
 
-  it("LoopRoundResult — round is number, the claim is boolean", () => {
+  it("LoopRoundResult — round is number and claims are published", () => {
     const p = props("LoopRoundResult");
     assert.equal(p.round.type, "number");
-    assert.equal(p.agentSuccessClaim.type, "boolean");
-    assert.ok(p.agentOutcome, "the effective Agent outcome is published");
+    assert.ok(!("agentSuccessClaim" in p), "the derived success boolean is gone");
+    assert.ok(p.agentOutcome, "the Agent outcome is published");
+    assert.equal((p.claims as Record<string, unknown>).type, "array");
   });
 });
 

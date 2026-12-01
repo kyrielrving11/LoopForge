@@ -1,4 +1,4 @@
-/** v2.12: Read-only end-of-loop audit — claims, gates, verdict, sequence. */
+/** v4.1.4 — read-only end-of-loop audit: record integrity and facts. */
 import {
   committedBacktrackRound,
   criterionClaims,
@@ -17,7 +17,9 @@ import { buildAudit } from "../audit.js";
 import { buildCancelledEvent } from "../governance-events.js";
 import { FileLoopStore } from "../loop-store.js";
 import type { VaultEntry } from "../loop-store.js";
-function commandObservation(status: "passed" | "failed"): Record<string, unknown> {
+import type { CommandObservation } from "../protocol.js";
+
+function commandObservation(status: CommandObservation["status"]): CommandObservation {
   return {
     schemaVersion: 1,
     providerId: "command:verify",
@@ -72,13 +74,13 @@ function contractEvaluation(
 function committedFeedback(
   round: number,
   evaluation: Record<string, unknown>,
-  flags: Array<Record<string, unknown>> = [],
   action = "continue",
   afterEvidence: unknown[] = [],
   criteria: string[] = [],
   postureOverrides: Partial<import("../protocol.js").EvidencePosture> = {},
 ): VaultEntry {
   const normalized = contractEvaluation(evaluation);
+  const posture = fixtureEvidencePosture(round, postureOverrides);
   return {
     id: `loop:audit-loop:r${round}:feedback`,
     task_id: `loop:audit-loop:r${round}:feedback`,
@@ -119,20 +121,18 @@ function committedFeedback(
           ],
           result: {
             action,
-            verificationFlags: flags,
-            agentSuccessClaim: normalized.outcome === "success",
+            verificationFlags: [],
             agentOutcome: normalized.outcome ?? "failed",
-            evidencePosture: fixtureEvidencePosture(round, postureOverrides),
+            evidencePosture: posture,
           },
           createdAt: Date.now(),
           updatedAt: Date.now(),
         },
         result: {
           action,
-          verificationFlags: flags,
-          agentSuccessClaim: normalized.outcome === "success",
+          verificationFlags: [],
           agentOutcome: normalized.outcome ?? "failed",
-          evidencePosture: fixtureEvidencePosture(round, postureOverrides),
+          evidencePosture: posture,
         },
       },
     },
@@ -187,15 +187,15 @@ function gateDecision(gateId: string, approved: boolean, at: string): VaultEntry
   };
 }
 
-describe("buildAudit", () => {
-  it("returns passed for an empty loop with no store", () => {
+describe("buildAudit — record integrity", () => {
+  it("an empty loop's record is intact", () => {
     const audit = buildAudit("audit-loop", historyOf([]));
-    assert.equal(audit.verdict, "passed");
+    assert.equal(audit.integrity, "intact");
     assert.equal(audit.provenanceAvailable, false);
     assert.equal(audit.sequenceComplete, true);
   });
 
-  it("v4.0.9: governance-only history is never a passing audit", () => {
+  it("a valid cancelled governance event is a fact, not a broken record", () => {
     const cancelled = buildCancelledEvent({
       loopId: "audit-loop",
       branchId: "loop:audit-loop:branch:root",
@@ -208,182 +208,154 @@ describe("buildAudit", () => {
       task_id: `loop:audit-loop:governance:${cancelled.eventId}`,
       task_type: "governance_event",
       loop_id: "audit-loop",
-      governance_event: cancelled,
+      governance_event: { ...cancelled, eventSequence: 1 },
+      event_sequence: 1,
     };
-    assert.equal(
-      buildAudit("audit-loop", historyOf([terminal])).verdict,
-      "incomplete",
-      "a cancelled loop with no committed round is not a pass",
-    );
+    const audit = buildAudit("audit-loop", historyOf([terminal]));
+    assert.equal(audit.integrity, "intact");
+    assert.equal(audit.governance.terminal?.stopReason, "cancelled");
+  });
 
+  it("an unreadable governance document breaks the record", () => {
     const unavailable: VaultEntry = {
       task_id: "loop:audit-loop:governance:unavailable:evt-x.json",
       task_type: "governance_event",
       loop_id: "audit-loop",
       governance_unavailable: { eventId: "evt-x", schemaVersion: 99 },
     };
-    assert.equal(
-      buildAudit("audit-loop", historyOf([unavailable])).verdict,
-      "incomplete",
-      "an unreadable governance document is not a pass",
-    );
+    assert.equal(buildAudit("audit-loop", historyOf([unavailable])).integrity, "broken");
   });
 
-  it("aggregates rounds with outcomes and checks from committed snapshots", () => {
+  it("a sequence gap breaks the record", () => {
+    const dir = mkdtempSync(join(tmpdir(), "loopforge-audit-"));
+    try {
+      const store = new FileLoopStore(dir);
+      for (const round of [1, 2, 3]) {
+        store.appendEntry(committedFeedback(round, {
+          outcome: "success", output_summary: `r${round}`, should_continue: true,
+        }));
+      }
+      const hash = createHash("sha256").update("audit-loop").digest("hex");
+      rmSync(join(dir, "loops", hash, "rounds", "2.json"));
+      const audit = buildAudit("audit-loop", historyOf(store.listEntries()), store);
+      assert.equal(audit.sequenceComplete, false);
+      assert.equal(audit.integrity, "broken");
+      assert.equal(audit.provenanceAvailable, true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("command failures and entrypoint changes are facts, not integrity", () => {
+    const failed = commandObservation("failed");
+    const audit = buildAudit("audit-loop", historyOf([
+      committedFeedback(1, {
+        outcome: "success", output_summary: "r1", should_continue: true,
+      }, "continue", [failed], [], {
+        commands: [{
+          commandId: "verify",
+          status: "failed",
+          required: true,
+          exitCode: 1,
+          entrypointChanged: true,
+        }],
+      }),
+    ]));
+    assert.equal(audit.integrity, "intact");
+    assert.deepEqual(audit.commandFailures, [{
+      round: 1, commandId: "verify", status: "failed", exitCode: 1,
+    }]);
+    assert.deepEqual(audit.entrypointChanges, [{ round: 1, commandId: "verify" }]);
+  });
+});
+
+describe("buildAudit — rounds", () => {
+  it("exposes outcomes, the Agent's claims and the submission accounting", () => {
     const entries = [
-      committedFeedback(1, { outcome: "success", output_summary: "r1", should_continue: true }),
-      committedFeedback(2, { outcome: "failed", output_summary: "r2", should_continue: true }, [
-        { severity: "error", field: "success", check: "required_command_failed", detail: "npm test failed" },
-      ]),
+      committedFeedback(1, {
+        outcome: "success",
+        output_summary: "r1",
+        should_continue: false,
+        claims: criterionClaims(["tests pass"]),
+      }, "stop"),
+      committedFeedback(2, {
+        outcome: "failed",
+        output_summary: "r2",
+        should_continue: true,
+      }),
     ];
     const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.rounds.length, 2);
     assert.equal(audit.rounds[0].agentOutcome, "success");
     assert.equal(audit.rounds[1].agentOutcome, "failed");
-    assert.equal(audit.rounds[1].checks[0].verdict, "failed");
-    assert.equal(audit.verdict, "contradicted");
-    // v3.9.1: audit exposes the same submission accounting as explain/status.
+    assert.deepEqual(audit.rounds[0].claims, [{
+      id: audit.rounds[0].claims[0]!.id,
+      outcome: "met",
+    }]);
     assert.ok(Array.isArray(audit.rounds[0].submission.diagnostics));
     assert.ok(Array.isArray(audit.rounds[0].submission.saved_not_expanded));
   });
 
-  it("v4.0.6: exposes the Agent's blocker and objective refinement", () => {
-    const entries = [
+  it("exposes the Agent's blocker and objective refinement", () => {
+    const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
         outcome: "blocked",
         output_summary: "blocked",
         should_continue: false,
         blocker: "needs the operator to choose the target database",
         objective_refinement: "Deliver the portal with migration tooling",
-      }, [], "stop"),
-    ];
-    const audit = buildAudit("audit-loop", historyOf(entries));
+      }, "stop"),
+    ]));
     assert.equal(audit.rounds[0].blocker,
       "needs the operator to choose the target database");
     assert.equal(audit.rounds[0].objectiveRefinement,
       "Deliver the portal with migration tooling");
   });
 
-  it("reports criteria as evidenced only when claims are machine-verified", () => {
+  it("excludes rolled-back rounds from the round list", () => {
     const entries = [
       committedFeedback(1, {
-        outcome: "success",
-        output_summary: "r1",
-        should_continue: false,
-        execution_report: {
-          files_changed: ["src/a.ts"],
-
-          claims: criterionClaims(["tests pass"], []),
-        },
-      }, [], "continue", [], ["tests pass"]),
+        outcome: "success", output_summary: "clean round", should_continue: true,
+      }),
+      committedFeedback(2, {
+        outcome: "success", output_summary: "stalled work", should_continue: true,
+      }),
+      committedBacktrackRound(2, "audit-loop", 1, { task: "Audit task" }),
     ];
     const audit = buildAudit("audit-loop", historyOf(entries));
-    assert.equal(audit.criteria.declared, 1);
-    // An unbound criterion is claim-only: it can never be machine-evidenced.
-    assert.equal(audit.criteria.bound, 0);
-    assert.equal(audit.criteria.verified, 0);
-    assert.equal(audit.criteria.claim_only, 1);
+    assert.equal(audit.rounds.length, 1);
+    assert.equal(audit.rounds[0].round, 1);
+    assert.equal(audit.integrity, "intact");
   });
 
-  it("v4.1.1: reports the Operator acceptance facts per round and over the loop", () => {
-    const verifiedAcceptance = {
-      criteria: [{
-        id: "cr-00000001",
-        status: "verified" as const,
-        commands: ["verify"],
-        reasons: [],
-      }],
-      verifiedCount: 1,
-      insufficientCount: 0,
-      contradictedCount: 0,
-    };
-    const audit = buildAudit("audit-loop", historyOf([
+  it("lists a round replaced by a later record once", () => {
+    const entries = [
       committedFeedback(1, {
-        outcome: "failed", output_summary: "r1", should_continue: true,
-      }, [], "continue", [], ["Ship it"], {
-        acceptance: verifiedAcceptance,
-        status: "verified",
-        machineBackedSuccess: true,
+        outcome: "failed", output_summary: "clean", should_continue: true,
       }),
-    ]));
-    assert.deepEqual(audit.rounds[0].acceptance, verifiedAcceptance);
-    assert.equal(audit.acceptance.bound, 1);
-    assert.equal(audit.acceptance.verified, 1);
-    assert.equal(audit.acceptance.contradicted, 0);
-    assert.equal(audit.criteria.bound, 0,
-      "criteria are bound only when the Operator acceptance carries bindings");
-  });
-
-  it("v4.1.1: an unverified bound criterion keeps the audit incomplete", () => {
-    const insufficientAcceptance = {
-      criteria: [{
-        id: "cr-00000001",
-        status: "insufficient" as const,
-        commands: ["verify"],
-        reasons: ["no after-phase observation"],
-      }],
-      verifiedCount: 0,
-      insufficientCount: 1,
-      contradictedCount: 0,
-    };
-    const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "success", output_summary: "r1", should_continue: false,
-      }, [], "stop", [], ["Ship it"], {
-        acceptance: insufficientAcceptance,
-        status: "insufficient",
+        outcome: "failed", output_summary: "clean", should_continue: true,
       }),
-    ]));
-    assert.equal(audit.acceptance.insufficient, 1);
-    assert.equal(audit.verdict, "incomplete",
-      "an unverified binding is unfinished verification, whatever the claim says");
+    ];
+    const audit = buildAudit("audit-loop", historyOf(entries));
+    assert.equal(audit.rounds.length, 1);
+    assert.equal(audit.rounds.filter((round) => round.round === 1).length, 1);
   });
 
-  it("v4.1.1: a contradicted binding flips the verdict even without an error flag", () => {
-    const contradictedAcceptance = {
-      criteria: [{
-        id: "cr-00000001",
-        status: "contradicted" as const,
-        commands: ["verify"],
-        reasons: ["command verify failed"],
-      }],
-      verifiedCount: 0,
-      insufficientCount: 0,
-      contradictedCount: 1,
-    };
-    const audit = buildAudit("audit-loop", historyOf([
+  it("is read-only", () => {
+    const entries = [
       committedFeedback(1, {
-        outcome: "success", output_summary: "r1", should_continue: false,
-      }, [], "stop", [], ["Ship it"], {
-        acceptance: contradictedAcceptance,
-        status: "contradicted",
+        outcome: "success", output_summary: "r1", should_continue: true,
       }),
-    ]));
-    assert.equal(audit.acceptance.contradicted, 1);
-    assert.equal(audit.verdict, "contradicted",
-      "the machine denied the binding — that is a contradiction, not a gap");
+      gateOpened("gate-abc", "Deploy to production"),
+    ];
+    const before = JSON.stringify(entries);
+    buildAudit("audit-loop", historyOf(entries));
+    assert.equal(JSON.stringify(entries), before);
   });
+});
 
-  it("v4.1.1: declared/claim-only counts are distinct-id facts", () => {
-    const claim = (text: string) => ({
-      outcome: "failed",
-      output_summary: `round ${text}`,
-      should_continue: true,
-      execution_report: {
-        files_changed: ["src/a.ts"],
-        claims: criterionClaims([text]),
-      },
-    });
-    const audit = buildAudit("audit-loop", historyOf([
-      committedFeedback(1, claim("tests pass"), [], "continue", [], ["tests pass"]),
-      committedFeedback(2, claim("tests pass"), [], "continue", [], ["tests pass"]),
-    ]));
-    assert.equal(audit.criteria.declared, 1,
-      "the same criterion claimed twice is ONE declared criterion");
-    assert.equal(audit.criteria.bound, 0);
-    assert.equal(audit.criteria.claim_only, 1);
-  });
-
+describe("buildAudit — gates", () => {
   it("keeps the latest gate decision and lists unresolved user gates", () => {
     const entries = [
       gateOpened("gate-abc", "Deploy to production"),
@@ -396,6 +368,7 @@ describe("buildAudit", () => {
     assert.equal(audit.gates[0].approved, false); // latest wins
     assert.equal(audit.unresolvedUserGates.length, 1);
     assert.ok(audit.unresolvedUserGates[0].includes("gate-def"));
+    assert.equal(audit.integrity, "intact");
   });
 
   it("a gate record without a structured kind is not a user gate", () => {
@@ -403,87 +376,13 @@ describe("buildAudit", () => {
     const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.unresolvedUserGates.length, 0,
       "no text classifier can promote a flat record to a user gate");
-    assert.equal(audit.verdict, "passed");
+    assert.equal(audit.integrity, "intact");
   });
 
-  it("displays the structured action description, not its canonical JSON", () => {
+  it("displays the structured action description", () => {
     const entries = [gateOpened("gate-abc", "Deploy to production")];
     const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.unresolvedUserGates.length, 1);
     assert.ok(audit.unresolvedUserGates[0].endsWith(": Deploy to production"));
-  });
-
-  it("reports sequence gaps via the store (recoverable)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loopforge-audit-"));
-    try {
-      const store = new FileLoopStore(dir);
-      for (const round of [1, 2, 3]) {
-        store.appendEntry(committedFeedback(round, { outcome: "success", output_summary: `r${round}`, should_continue: true }));
-      }
-      // Simulate a manual file deletion: round 2's document disappears.
-      const hash = createHash("sha256").update("audit-loop").digest("hex");
-      rmSync(join(dir, "loops", hash, "rounds", "2.json"));
-      const entries = store.listEntries();
-      const audit = buildAudit("audit-loop", historyOf(entries), store);
-      assert.equal(audit.sequenceComplete, false);
-      assert.equal(audit.provenanceAvailable, true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("is read-only: never mutates the entries array", () => {
-    const entries = [
-      committedFeedback(1, { outcome: "success", output_summary: "r1", should_continue: true }),
-      gateOpened("gate-abc", "Deploy to production"),
-    ];
-    const before = JSON.stringify(entries);
-    buildAudit("audit-loop", historyOf(entries));
-    assert.equal(JSON.stringify(entries), before);
-  });
-
-  it("excludes rolled-back rounds from the round list and verdict", () => {
-    // Round 1 committed with action="backtrack" (rolled back) and carries
-    // error-level flags; round 2 is a normal committed round.
-    const entries = [
-      committedFeedback(
-        1,
-        { outcome: "success", output_summary: "clean round", should_continue: true },
-      ),
-      committedFeedback(
-        2,
-        { outcome: "success", output_summary: "stalled work", should_continue: true },
-        [{ severity: "error", check: "success_with_remaining_criteria", field: "success", detail: "stalled" }],
-      ),
-      committedBacktrackRound(2, "audit-loop", 1, { task: "Audit task" }),
-    ];
-    const audit = buildAudit("audit-loop", historyOf(entries));
-    // v2.14: rolled-back rounds are not part of the final history — their
-    // error flags must not flip the verdict either.
-    assert.equal(audit.rounds.length, 1);
-    assert.equal(audit.rounds[0].round, 1);
-    assert.equal(audit.verdict, "passed");
-  });
-
-  it("v3.8.1: a round replaced by a later record of the same round is listed once", () => {
-    // The shared committed-history window replaces an earlier record with a
-    // later one for the SAME logical round. Scanning the raw entries here
-    // applied a second, weaker rule: the round was listed twice, and an error
-    // flag on the superseded record could still flip the verdict — an audit
-    // verdict of `contradicted` for a record that is not committed history,
-    // while explain (which reads only the window) reported the opposite.
-    const clean = { outcome: "failed", output_summary: "clean", should_continue: true };
-    const entries = [
-      committedFeedback(1, clean, [
-        { severity: "error", check: "required_command_failed", field: "execution_report", detail: "superseded" },
-      ]),
-      committedFeedback(1, clean),
-    ];
-    const audit = buildAudit("audit-loop", historyOf(entries));
-    assert.equal(audit.rounds.length, 1, "the window keeps one record per logical round");
-    assert.equal(audit.rounds.filter((round) => round.round === 1).length, 1);
-    assert.equal(audit.rounds[0].checks.length, 0,
-      "the superseded record's flags are not history");
-    assert.equal(audit.verdict, "passed");
   });
 });

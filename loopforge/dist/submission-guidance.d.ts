@@ -46,7 +46,7 @@ export interface FieldGuide {
  *  required while continuing; those are delivered as descriptions so the
  *  runtime validates them and answers with `evaluation_invalid`. */
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
-export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "execution_report.files_changed", "execution_report.claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "gate_ids", "blocker", "no_change_reason"];
+export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "gate_ids", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
@@ -88,27 +88,24 @@ export declare const SUBMISSION_STOP_BASE = "{\"outcome\":\"success\",\"should_c
 export declare const ARRAY_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare function fieldGuide(path: string): FieldGuide | undefined;
 export declare function fieldGuideDescription(path: string): string;
-/** The execution_report structure hint. Its child descriptions come from the
- *  same field guides the prompt and receipts use. Like the memory hint it is
- *  annotation-only below the root: the runtime normalizes optional reports, so
+/** The claims structure hint. Its child descriptions come from the same field
+ *  guide the prompt and receipts use. Like the memory hint it is
+ *  annotation-only below the root: the runtime normalizes advisory claims, so
  *  the advertised schema must not pre-reject them. */
-export declare const EXECUTION_REPORT_GUIDANCE: {
+export declare const CLAIMS_GUIDANCE: {
     readonly description: string;
-    readonly example: {
-        readonly files_changed: readonly ["src/a.ts"];
-        readonly claims: readonly [{
-            readonly id: "cr-12345678";
-            readonly outcome: "met";
-        }];
-    };
+    readonly example: readonly [{
+        readonly id: "cr-12345678";
+        readonly outcome: "met";
+    }];
 };
 /** The model-facing memory_patch tree. The root is typed only so the field is
  *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
  *  no nested assertion here can become a transport rejection. */
 export declare function memoryPatchSchemaHint(variant: "evaluation" | "recovery"): Record<string, unknown>;
-/** The model-facing execution_report tree. Child descriptions are the field
- *  guide's own text; no nested type/required/enum assertion is published. */
-export declare function executionReportSchemaHint(): Record<string, unknown>;
+/** The model-facing claims tree. Child descriptions are the field guide's own
+ *  text; no nested type/required/enum assertion is published. */
+export declare function claimsSchemaHint(): Record<string, unknown>;
 /** Hash the exact stable field-meaning facts. Kept pure so a test can prove
  *  that a hint/limit change moves GUIDANCE_ID. */
 export declare function computeGuidanceId(payload: unknown): string;
@@ -163,7 +160,5 @@ export declare function renderSubmitLine(ctx: SelfEvalPromptContext): string;
  *  whether it survived). Unknown fields are NOT in the manifest; the
  *  diagnostic channel owns them. */
 export declare function submittedFieldPaths(raw: Record<string, unknown>): string[];
-export declare function unknownExecutionReportEntryFields(report: Record<string, unknown>): string[];
-export declare function unknownExecutionReportFields(raw: Record<string, unknown>): string[];
 export declare function unknownTopLevelFields(raw: Record<string, unknown>): string[];
 //# sourceMappingURL=submission-guidance.d.ts.map

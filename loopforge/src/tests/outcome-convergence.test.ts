@@ -128,30 +128,25 @@ describe("v4.0.6 — tests_reported is gone from every surface", () => {
         should_continue: true,
         next_context: "same_invocation",
         memory_patch: {},
-        execution_report: {
-          files_changed: [],
-          tests_reported: { passed: 9, failed: 1, skipped: 0 },
-        },
+        tests_reported: { passed: 9, failed: 1, skipped: 0 },
       });
       assert.equal(result.submissionError, undefined, "a retired optional field never rejects");
       const receipt = result.submission_receipt as SubmissionReceipt;
       const retired = receipt.diagnostics.find((diagnostic) =>
-        diagnostic.path === "execution_report.tests_reported" &&
+        diagnostic.path === "tests_reported" &&
         diagnostic.handling === "dropped");
       assert.ok(retired);
-      assert.match(retired!.detail, /not a declared execution_report field/,
+      assert.match(retired!.detail, /not a declared evaluation field/,
         "unknown fields are dropped with the generic diagnostic");
       assert.ok(!receipt.reports.some((report) =>
-        report.path === "execution_report.tests_reported" &&
-        report.handling === "saved"));
+        report.path === "tests_reported" && report.handling === "saved"));
       const feedback = store.listEntries("tests-reported-retired").find((entry) =>
         entry.task_type === "feedback");
       assert.ok(feedback);
       const snapshot = ((feedback!.loop_lineage as Record<string, unknown>)
         .round_transaction as Record<string, unknown>).snapshot as Record<string, unknown>;
       const evaluation = snapshot.evaluation as Record<string, unknown>;
-      const report = evaluation.execution_report as Record<string, unknown>;
-      assert.ok(!("tests_reported" in report),
+      assert.ok(!("tests_reported" in evaluation),
         "the committed evaluation never carries the removed field");
     } finally {
       mgr.close();

@@ -10,7 +10,6 @@ import {
   promptArtifact,
 } from "./_helpers.js";
 import { criterionClaims } from "./_helpers.js";
-import { makeExecutionReport } from "../protocol.js";
 
 describe("v3.8 — explain view", () => {
   const gitObservation = (files: string[]) => ({
@@ -66,9 +65,6 @@ describe("v3.8 — explain view", () => {
       entry(1, {
         beforeEvidence: [gitObservation([])],
         roundEvidence: [gitObservation(["src/a.ts"])],
-        verificationFlags: [{
-          check: "evidence_integrity", field: "files_changed", severity: "warn", detail: "mismatch",
-        }],
       }),
     ]));
     assert.equal(result.rounds.length, 1);
@@ -78,7 +74,6 @@ describe("v3.8 — explain view", () => {
     assert.equal(round.observations.after.length, 1);
     assert.equal(round.observations.after[0].providerId, "git");
     assert.deepEqual(round.observationDelta[0].changedFiles, ["src/a.ts"]);
-    assert.equal(round.flags[0].check, "evidence_integrity");
     // v3.9.1: explain reads the same receipt projection as status.
     assert.equal(round.submission.record, "committed");
     assert.equal(round.submission.entered_history, true);
@@ -185,9 +180,9 @@ describe("v3.8 — explain view", () => {
   });
 
   it("keeps the machine report out of the agent's claim fields", () => {
-    const report = makeExecutionReport({ claims: criterionClaims(["cr-11111111"]) });
-    assert.equal(report.claims?.length, 1);
-    assert.equal(report.claims?.[0]?.id, "cr-11111111");
+    const claims = criterionClaims(["cr-11111111"]);
+    assert.equal(claims.length, 1);
+    assert.equal(claims[0]?.id, "cr-11111111");
   });
 });
 
@@ -236,40 +231,37 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
     assert.ok(!/\bverdict\b/i.test(text));
   });
 
-  it("v4.1.1: renders the commit-time acceptance facts", () => {
+  it("v4.1.4: renders the commit-time observation posture", () => {
     const withPosture = buildExplain(loopId, historyOf([
       entryFor(1, {
         evidencePosture: {
           round: 1,
           kind: "evaluation",
-          status: "verified",
-          machineBackedSuccess: true,
-          verificationConfigured: true,
           workspace: { status: "observed", changedPathCount: 1, headMoved: null },
-          files: null,
           providers: [],
-          commands: [{ commandId: "verify", status: "passed", required: true }],
-          acceptance: {
-            criteria: [{
-              id: "cr-00000001",
-              status: "verified",
-              commands: ["verify"],
-              reasons: ["verified by verify"],
-            }],
-            verifiedCount: 1,
-            insufficientCount: 0,
-            contradictedCount: 0,
-          },
-          findings: [],
+          commands: [{
+            commandId: "verify",
+            status: "failed",
+            required: true,
+            exitCode: 1,
+            entrypointChanged: true,
+          }],
           interRoundDrift: { status: "not_applicable", reason: "first_round" },
-          omitted: { providers: 0, commands: 0, findings: 0 },
+          omitted: { providers: 0, commands: 0 },
         },
       }),
     ]));
-    assert.equal(withPosture.rounds[0].acceptance?.verifiedCount, 1);
+    const posture = withPosture.rounds[0].evidencePosture!;
+    assert.deepEqual(posture.commands, [{
+      commandId: "verify",
+      status: "failed",
+      required: true,
+      exitCode: 1,
+      entrypointChanged: true,
+    }]);
+    assert.equal("acceptance" in posture, false);
     const text = renderExplain(withPosture);
-    assert.ok(text.includes("Acceptance at commit: verified 1"));
-    assert.ok(text.includes("cr-00000001"));
+    assert.ok(text.includes("verify=failed"));
   });
 
   it("reports legacy rounds instead of silently showing an empty timeline", () => {

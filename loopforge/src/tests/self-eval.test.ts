@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import {
   buildSelfEvaluation,
   normalizeSelfEvaluation,
-  parseExecutionReport,
   effectiveOutcome,
   evaluationContractIssues,
 } from "../self-eval.js";
@@ -31,46 +30,38 @@ function buildValid(raw: Record<string, unknown>) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// parseExecutionReport
+// claims normalization
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("parseExecutionReport", () => {
-  it("parses valid execution evidence", () => {
-    const result = parseExecutionReport({
-      files_changed: ["a.ts", "b.ts"],
+describe("claims normalization", () => {
+  it("parses valid top-level claims and drops malformed entries", () => {
+    const result = normalizeSelfEvaluation(rawWith({
+      claims: [
+        ...criterionClaims(["cr-12345678"], ["cr-87654321"]),
+        { id: "not-a-cr-id", outcome: "met" },
+        { id: "cr-11111111", outcome: "maybe" },
+      ],
+    }));
+    assert.deepEqual(result.evaluation.claims, [
+      { id: "cr-12345678", outcome: "met" },
+      { id: "cr-87654321", outcome: "remaining" },
+    ]);
+    assert.ok(result.diagnostics.some((diagnostic) =>
+      diagnostic.path === "claims" && diagnostic.handling === "dropped"));
+  });
 
-      claims: criterionClaims(["reentrancy fixed"], ["access control"]),
+  it("drops an unknown criterion claim as advisory", () => {
+    const result = normalizeSelfEvaluation(rawWith({
+      claims: criterionClaims(["cr-deadbeef"]),
+    }), {
+      knownCriterionRefs: [{ id: "cr-12345678", text: "tests pass" }],
     });
-    assert.ok(result);
-    assert.deepEqual(result!.files_changed, ["a.ts", "b.ts"]);
-    assert.deepEqual(result!.claims, criterionClaims(
-      ["reentrancy fixed"], ["access control"]));
-    assert.equal("progress_estimate" in result!, false);
+    assert.deepEqual(result.evaluation.claims, []);
   });
 
-  it("returns undefined for null input", () => {
-    assert.equal(parseExecutionReport(null), undefined);
-  });
-
-  it("returns undefined for undefined input", () => {
-    assert.equal(parseExecutionReport(undefined), undefined);
-  });
-
-  it("ignores the removed progress_estimate field", () => {
-    const result = parseExecutionReport({ progress_estimate: 1.5 });
-    assert.equal("progress_estimate" in result!, false);
-  });
-
-  it("defaults missing claims to an empty array", () => {
-    const result = parseExecutionReport({});
-    assert.deepEqual(result!.claims, []);
-  });
-
-  it("filters non-string from files_changed", () => {
-    const result = parseExecutionReport({
-      files_changed: ["a.ts", 42, "b.ts"],
-    });
-    assert.deepEqual(result!.files_changed, ["a.ts", "b.ts"]);
+  it("accepts an absent claims field", () => {
+    const result = buildValid({});
+    assert.equal(result.claims, undefined);
   });
 });
 
@@ -84,17 +75,13 @@ describe("buildSelfEvaluation", () => {
       outcome: "partial",
       output_summary: "Fixed 3 bugs",
       discovered_constraints: ["use SafeERC20"],
-      execution_report: {
-        files_changed: ["token.sol"],
-
-        claims: criterionClaims(["no reentrancy"], []),
-      },
+      claims: criterionClaims(["no reentrancy"], []),
     });
     assert.equal(result.outcome, "partial");
     assert.equal(result.output_summary, "Fixed 3 bugs");
     assert.deepEqual(result.discovered_constraints, ["use SafeERC20"]);
-    assert.ok(result.execution_report);
-    assert.equal("progress_estimate" in result.execution_report!, false);
+    assert.deepEqual(result.claims, criterionClaims(["no reentrancy"], []));
+    assert.equal("execution_report" in result, false);
   });
 
   it("uses sensible defaults for present optional fields", () => {
@@ -379,11 +366,8 @@ describe("v3.9.1 — normalization diagnostics", () => {
       discovered_constraints: "not an array",
       retracted_constraints: Array.from({ length: 55 }, (_, index) => `c${index}`),
       wrong_assumptions: ["a deleted field"],
-      execution_report: {
-        files_changed: "not an array",
-        claims: "not an array",
-        unknown_report_key: true,
-      },
+      execution_report: { files_changed: ["src/a.ts"] },
+      claims: "not an array",
       worker_results: [
         { agentId: "w1", subTask: "s", resultSummary: "r", outcome: "success" },
         { agentId: "w2" },
@@ -393,9 +377,9 @@ describe("v3.9.1 — normalization diagnostics", () => {
     assert.equal(byPath.get("discovered_constraints")?.code, "not_array");
     assert.equal(byPath.get("retracted_constraints")?.code, "too_many");
     assert.equal(byPath.get("wrong_assumptions")?.code, "unknown_field");
-    assert.equal(byPath.get("execution_report.files_changed")?.code, "not_array");
-    assert.equal(byPath.get("execution_report.claims")?.code, "not_array");
-    assert.equal(byPath.get("execution_report.unknown_report_key")?.code, "unknown_field");
+    assert.equal(byPath.get("execution_report")?.code, "unknown_field",
+      "the removed report is a generic unknown field");
+    assert.equal(byPath.get("claims")?.code, "not_array");
     assert.equal(byPath.get("worker_results")?.code, "invalid_entry");
   });
 
@@ -403,24 +387,21 @@ describe("v3.9.1 — normalization diagnostics", () => {
     const raw = {
       ...base,
       discovered_constraints: ["no prod"],
-      execution_report: {
-        files_changed: ["src/a.ts"],
-
-      },
+      claims: criterionClaims(["cr-12345678"]),
     };
     const a = normalizeSelfEvaluation(raw);
     const b = normalizeSelfEvaluation(raw);
     assert.deepEqual(a.diagnostics, []);
     assert.deepEqual(a.submittedFields, b.submittedFields);
     assert.deepEqual(a.evaluation, b.evaluation);
-    assert.ok(a.submittedFields.includes("execution_report.files_changed"));
+    assert.ok(a.submittedFields.includes("claims"));
   });
 
-  it("diagnoses a malformed execution_report object", () => {
-    const result = normalizeSelfEvaluation({ ...base, execution_report: "nope" });
-    assert.equal(result.diagnostics[0]?.path, "execution_report");
-    assert.equal(result.diagnostics[0]?.code, "invalid_entry");
-    assert.equal(result.evaluation.execution_report, undefined);
+  it("diagnoses a malformed claims array", () => {
+    const result = normalizeSelfEvaluation({ ...base, claims: "nope" });
+    assert.equal(result.diagnostics[0]?.path, "claims");
+    assert.equal(result.diagnostics[0]?.code, "not_array");
+    assert.equal(result.evaluation.claims, undefined);
   });
 });
 
@@ -439,7 +420,7 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
   const known = { id: "cr-12345678", text: "All tests pass" };
   const payload = (claims: Array<{ id: string; outcome: string }>) => ({
     ...core,
-    execution_report: { claims },
+    claims,
   });
 
   it("drops an unknown reference with an all-entries diagnostic", () => {
@@ -447,9 +428,9 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
       payload([{ id: "cr-deadbeef", outcome: "met" }]),
       { knownCriterionRefs: [known] },
     );
-    assert.deepEqual(result.evaluation.execution_report?.claims, []);
+    assert.deepEqual(result.evaluation.claims, []);
     assert.ok(result.diagnostics.some((diagnostic) =>
-      diagnostic.path === "execution_report.claims" &&
+      diagnostic.path === "claims" &&
       diagnostic.code === "all_entries_dropped" &&
       diagnostic.handling === "dropped"));
   });
@@ -459,7 +440,7 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
       payload([{ id: "cr-12345678", outcome: "met" }]),
       { knownCriterionRefs: [known] },
     );
-    assert.deepEqual(result.evaluation.execution_report?.claims, [
+    assert.deepEqual(result.evaluation.claims, [
       { id: "cr-12345678", outcome: "met" },
     ]);
     assert.deepEqual(result.diagnostics, []);
@@ -473,11 +454,11 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
       ]),
       { knownCriterionRefs: [known] },
     );
-    assert.deepEqual(result.evaluation.execution_report?.claims, [
+    assert.deepEqual(result.evaluation.claims, [
       { id: "cr-12345678", outcome: "met" },
     ]);
     assert.ok(result.diagnostics.some((diagnostic) =>
-      diagnostic.path === "execution_report.claims" &&
+      diagnostic.path === "claims" &&
       diagnostic.code === "unknown_id" &&
       diagnostic.handling === "dropped"));
   });
@@ -487,7 +468,7 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
       payload([{ id: "cr-deadbeef", outcome: "met" }]),
       { knownCriterionRefs: null },
     );
-    assert.equal(result.evaluation.execution_report?.claims?.length, 1);
+    assert.equal(result.evaluation.claims?.length, 1);
     assert.deepEqual(result.diagnostics, []);
   });
 
@@ -496,7 +477,7 @@ describe("v3.9.2 — criterion claim reference filtering", () => {
       payload([{ id: "cr-12345678", outcome: "met" }]),
       { knownCriterionRefs: [] },
     );
-    assert.deepEqual(result.evaluation.execution_report?.claims, []);
+    assert.deepEqual(result.evaluation.claims, []);
     assert.ok(result.diagnostics.some((diagnostic) =>
       diagnostic.code === "all_entries_dropped"));
   });

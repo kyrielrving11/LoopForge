@@ -21,7 +21,6 @@ installTestCommandProvider();
 
 function request(loopId: string): LoopCompileRequest {
   return makeLoopCompileRequest({
-    task: "Implement a durable transaction boundary",
     loop_id: loopId,
     round: 1,
     max_rounds: 4,
@@ -135,7 +134,6 @@ describe("RoundDriver", () => {
     const c1 = await driver.complete({
       snapshot: p1!.snapshot,
       loopId: "driver-cross-round",
-      task: "Implement a durable transaction boundary",
       maxRounds: 4,
       selfEval: eval1,
       consecutiveRejections: 0,
@@ -148,7 +146,7 @@ describe("RoundDriver", () => {
     assert.equal(history.rounds.length, 1);
     const view = history.rounds[0]!;
     assert.equal(view.evaluation?.output_summary, "Implemented the parser.");
-    assert.deepEqual(view.executionReport, eval1.execution_report);
+    assert.deepEqual(view.claims, eval1.claims);
     assert.deepEqual(view.evaluation?.discovered_constraints, ["Never log secrets"]);
   });
 
@@ -170,7 +168,6 @@ describe("RoundDriver", () => {
       const c1 = await driver.complete({
         snapshot: p1!.snapshot,
         loopId,
-        task: request(loopId).task,
         maxRounds: 4,
         selfEval: evaluationFor({
           outcome: "failed",

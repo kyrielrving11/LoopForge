@@ -1,11 +1,9 @@
-/** v4.0.3/v4.1.1: the evidence-posture judgment table, ordering and caps.
+/** v4.1.4: the evidence posture is a pure observation projection.
  *
- *  These tests pin the ONE derivation every read surface consumes. The rules
- *  under test are the release invariants: contradicted outranks everything,
- *  unknown never degrades to verified/empty, a success claim needs machine
- *  backing, and the display caps never change the status decision. The
- *  Operator bindings replace the former Round Contract as the acceptance
- *  axis.
+ *  These tests pin the ONE derivation every read surface consumes: commands
+ *  report status/exit/required/entrypoint facts, failed and indeterminate
+ *  observations are never filtered, workspace is the three-state Git fact,
+ *  display caps only hide entries, and a rollback carries no evidence.
  */
 
 import { describe, it } from "node:test";
@@ -15,23 +13,18 @@ import {
   EVIDENCE_POSTURE_CAPS,
   deriveEvidencePosture,
   rollbackEvidencePosture,
-  type EvidencePostureInput,
 } from "../evidence-posture.js";
 import type {
   CommandObservation,
   CustomObservation,
   GitObservation,
   MachineObservation,
-  SelfEvaluation,
-  VerificationFlag,
 } from "../protocol.js";
-import { makeSelfEvaluation, makeVerificationFlag } from "../protocol.js";
 import type { ObservationDelta } from "../evidence-provider.js";
-import type { AcceptanceEvaluation, CriterionAcceptance } from "../acceptance.js";
 
-// ── Fixtures ───────────────────────────────────────────────────────────────
-
-function gitObservation(): GitObservation {
+function gitObservation(
+  status: GitObservation["status"] = "observed",
+): GitObservation {
   return {
     schemaVersion: 3,
     providerId: "git",
@@ -39,20 +32,40 @@ function gitObservation(): GitObservation {
     phase: "after",
     startedAt: 1,
     finishedAt: 2,
+    status,
+    files: [],
+    data: status === "observed"
+      ? {
+          dirty: [],
+          fingerprints: {},
+          coverage: "tracked_and_non_ignored_untracked",
+        }
+      : {},
+  } as unknown as GitObservation;
+}
+
+function customObservation(providerId: string): CustomObservation {
+  return {
+    schemaVersion: 1,
+    providerId,
+    kind: "custom",
+    phase: "after",
+    startedAt: 1,
+    finishedAt: 2,
     status: "observed",
     files: [],
-    data: {
-      dirty: [],
-      fingerprints: {},
-      coverage: "tracked_and_non_ignored_untracked",
-    },
+    data: {},
   };
 }
 
 function commandObservation(
   commandId: string,
   status: CommandObservation["status"],
-  required = false,
+  overrides: {
+    required?: boolean;
+    exitCode?: number | null;
+    entrypointFiles?: string[];
+  } = {},
 ): CommandObservation {
   return {
     schemaVersion: 1,
@@ -68,8 +81,8 @@ function commandObservation(
       argv: ["node", "verify.js"],
       cwd: ".",
       configHash: "hash",
-      required,
-      exitCode: status === "passed" ? 0 : 1,
+      required: overrides.required ?? false,
+      exitCode: overrides.exitCode ?? (status === "passed" ? 0 : 1),
       signal: null,
       durationMs: 1,
       stdoutSha256: "",
@@ -77,285 +90,230 @@ function commandObservation(
       stdoutExcerpt: "",
       stderrExcerpt: "",
       truncated: false,
-      entrypointFiles: [],
+      entrypointFiles: overrides.entrypointFiles ?? [],
     },
   };
 }
 
-function customObservation(
-  providerId: string,
-  status: CustomObservation["status"],
-): CustomObservation {
-  return {
-    schemaVersion: 1,
-    providerId,
-    kind: "custom",
-    phase: "after",
-    startedAt: 1,
-    finishedAt: 2,
-    status,
-    files: [],
-    data: {},
-  };
-}
-
-function gitDelta(files: string[] = []): ObservationDelta {
-  return {
-    providerId: "git",
-    kind: "git",
-    before: gitObservation(),
-    after: gitObservation(),
-    changedFiles: files,
-    progress: null,
-  };
-}
-
-function commandDelta(
-  commandId: string,
-  status: CommandObservation["status"],
-  required = false,
+function delta(
+  kind: "git" | "custom",
+  changedFiles: string[] | null,
+  headBefore: string | null = "a",
+  headAfter: string | null = "a",
 ): ObservationDelta {
-  const observation = commandObservation(commandId, status, required);
+  const observation = kind === "git" ? gitObservation() : customObservation("custom");
+  if (kind === "git") {
+    (observation as GitObservation).data = {
+      dirty: [],
+      fingerprints: {},
+      ...(headAfter ? { head: headAfter } : {}),
+      coverage: "tracked_and_non_ignored_untracked",
+    };
+  }
   return {
     providerId: observation.providerId,
-    kind: "command",
-    before: null,
+    kind,
+    before: kind === "git" ? {
+      ...observation,
+      phase: "before",
+      data: {
+        dirty: [],
+        fingerprints: {},
+        ...(headBefore ? { head: headBefore } : {}),
+        coverage: "tracked_and_non_ignored_untracked",
+      },
+    } as ObservationDelta["before"] : null,
     after: observation,
-    changedFiles: null,
-    progress: null,
+    changedFiles,
+    progress: kind === "git"
+      ? {
+          kind: "git",
+          coverage: {
+            domain: "workspace",
+            object: "git-motion",
+            scope: "tracked_and_non_ignored_untracked",
+            version: 1,
+          },
+          state: changedFiles === null ? "unknown" : "changed",
+          complete: changedFiles !== null,
+        }
+      : null,
   };
 }
 
-function criterion(
-  index: number,
-  status: CriterionAcceptance["status"],
-): CriterionAcceptance {
-  return {
-    id: `cr-0000000${index}`,
-    criterion: `criterion ${index}`,
-    status,
-    commands: ["verify"],
-    reasons: status === "verified" ? [] : [`command ${index} ${status}`],
-  };
-}
+const INTER_ROUND = { status: "not_applicable", reason: "first_round" } as const;
 
-function acceptance(
-  statuses: Array<CriterionAcceptance["status"]>,
-): AcceptanceEvaluation {
-  const criteria = statuses.map((status, index) => criterion(index, status));
-  return {
-    criteria,
-    verifiedCount: criteria.filter((item) => item.status === "verified").length,
-    insufficientCount:
-      criteria.filter((item) => item.status === "insufficient").length,
-    contradictedCount:
-      criteria.filter((item) => item.status === "contradicted").length,
-  };
-}
-
-function claim(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
-  return makeSelfEvaluation({
-    outcome: "success",
-    output_summary: "done",
-    should_continue: false,
-    ...overrides,
-  });
-}
-
-function input(overrides: Partial<EvidencePostureInput> = {}): EvidencePostureInput {
-  return {
+function posture(
+  afterEvidence: MachineObservation[],
+  deltas: ObservationDelta[] = [],
+  extra: {
+    entrypointDrift?: ReadonlySet<string>;
+    entrypointBaselineAvailable?: boolean;
+  } = {},
+) {
+  return deriveEvidencePosture({
     round: 3,
     kind: "evaluation",
-    selfEval: null,
-    afterEvidence: [gitObservation()],
-    evidenceDeltas: [gitDelta()],
-    verificationFlags: [],
-    machineBackedSuccess: false,
-    acceptance: null,
-    verificationConfigured: false,
-    filesReconciliation: null,
-    interRoundDrift: { status: "not_applicable", reason: "first_round" },
-    ...overrides,
-  };
+    afterEvidence,
+    evidenceDeltas: deltas,
+    interRoundDrift: INTER_ROUND,
+    ...extra,
+  });
 }
 
-// ── Status table ───────────────────────────────────────────────────────────
-
-describe("v4.0.3 — evidence post — status table", () => {
-  it("a rollback carries no evidence", () => {
-    const posture = rollbackEvidencePosture(4);
-    assert.equal(posture.status, "not_applicable");
-    assert.equal(posture.acceptance, null);
-    assert.equal(posture.machineBackedSuccess, false);
-    assert.deepEqual(posture.omitted, {
-      providers: 0,
-      commands: 0,
-      findings: 0,
-    });
+describe("v4.1.4 — providers", () => {
+  it("lists git and custom providers in stable order", () => {
+    const result = posture([
+      customObservation("z"),
+      gitObservation(),
+      customObservation("a"),
+    ]);
+    assert.deepEqual(
+      result.providers.map((provider) => `${provider.kind}:${provider.providerId}`),
+      ["git:git", "custom:a", "custom:z"],
+    );
   });
 
-  it("no claim, no bound criterion and no verification capability is not_applicable", () => {
-    assert.equal(deriveEvidencePosture(input()).status, "not_applicable");
-  });
-
-  it("a fully verified acceptance with no success claim is verified coverage", () => {
-    const posture = deriveEvidencePosture(input({
-      acceptance: acceptance(["verified"]),
-      verificationConfigured: true,
-      afterEvidence: [gitObservation(), commandObservation("verify", "passed")],
-      evidenceDeltas: [gitDelta(), commandDelta("verify", "passed")],
-    }));
-    assert.equal(posture.status, "verified");
-    assert.equal(posture.acceptance?.verifiedCount, 1);
-    assert.equal(posture.machineBackedSuccess, false,
-      "verified coverage is not a success verdict");
-  });
-
-  it("an error-level finding outranks a verified acceptance", () => {
-    const flag = makeVerificationFlag({
-      severity: "error",
-      field: "outcome",
-      check: "success_with_remaining_criteria",
-      detail: "denied",
-    });
-    const posture = deriveEvidencePosture(input({
-      acceptance: acceptance(["verified"]),
-      verificationFlags: [flag],
-      verificationConfigured: true,
-      afterEvidence: [gitObservation(), commandObservation("verify", "passed")],
-      evidenceDeltas: [gitDelta(), commandDelta("verify", "passed")],
-    }));
-    assert.equal(posture.status, "contradicted");
-  });
-
-  it("a contradicted bound criterion is contradicted", () => {
-    const posture = deriveEvidencePosture(input({
-      acceptance: acceptance(["contradicted"]),
-      verificationConfigured: true,
-      afterEvidence: [gitObservation(), commandObservation("verify", "failed")],
-      evidenceDeltas: [gitDelta(), commandDelta("verify", "failed")],
-    }));
-    assert.equal(posture.status, "contradicted");
-    assert.equal(posture.acceptance?.contradictedCount, 1);
-  });
-
-  it("an unobservable workspace with a bound criterion is unknown", () => {
-    const posture = deriveEvidencePosture(input({
-      acceptance: acceptance(["verified"]),
-      verificationConfigured: true,
-      afterEvidence: [gitObservation(), commandObservation("verify", "passed")],
-      evidenceDeltas: [{
-        ...gitDelta(),
-        changedFiles: null,
-      }, commandDelta("verify", "passed")],
-    }));
-    assert.equal(posture.status, "unknown");
-  });
-
-  it("an insufficient bound criterion is insufficient", () => {
-    const posture = deriveEvidencePosture(input({
-      acceptance: acceptance(["insufficient"]),
-      verificationConfigured: true,
-      // A passed observation exists (so the boundary was observable); the
-      // binding is insufficient for its own reason (e.g. a reconfigured
-      // command caught by the frozen hash).
-      afterEvidence: [gitObservation(), commandObservation("verify", "passed")],
-      evidenceDeltas: [gitDelta(), commandDelta("verify", "passed")],
-    }));
-    assert.equal(posture.status, "insufficient");
-    assert.equal(posture.acceptance?.insufficientCount, 1);
-  });
-
-  it("a success claim needs machine backing for verified coverage", () => {
-    const unbacked = deriveEvidencePosture(input({
-      selfEval: claim(),
-      verificationConfigured: true,
-      afterEvidence: [gitObservation(), commandObservation("verify", "passed")],
-      evidenceDeltas: [gitDelta(), commandDelta("verify", "passed")],
-    }));
-    assert.equal(unbacked.status, "insufficient");
-
-    const backed = deriveEvidencePosture(input({
-      selfEval: claim(),
-      machineBackedSuccess: true,
-      verificationConfigured: true,
-      afterEvidence: [gitObservation(), commandObservation("verify", "passed")],
-      evidenceDeltas: [gitDelta(), commandDelta("verify", "passed")],
-    }));
-    assert.equal(backed.status, "verified");
-    assert.equal(backed.machineBackedSuccess, true);
-  });
-
-  it("indeterminate after observations never read as a pass", () => {
-    for (const status of ["timeout", "unavailable", "error", "aborted"] as const) {
-      const posture = deriveEvidencePosture(input({
-        afterEvidence: [gitObservation(), commandObservation("verify", status)],
-        evidenceDeltas: [gitDelta(), commandDelta("verify", status)],
-      }));
-      assert.equal(posture.status, "unknown", `${status} must be unknown`);
-    }
+  it("records an unavailable provider instead of filtering it", () => {
+    const result = posture([gitObservation("unavailable")]);
+    assert.equal(result.providers[0]!.status, "unavailable");
   });
 });
 
-// ── Ordering and caps ──────────────────────────────────────────────────────
-
-describe("v4.0.3 — evidence post — ordering and caps", () => {
-  it("orders providers, commands, acceptance criteria and findings deterministically", () => {
-    const posture = deriveEvidencePosture(input({
-      acceptance: acceptance(["contradicted", "verified"]),
-      verificationConfigured: true,
-      afterEvidence: [
-        customObservation("z-provider", "observed"),
-        customObservation("a-provider", "observed"),
-        commandObservation("verify-b", "passed"),
-        commandObservation("verify-a", "failed"),
-        gitObservation(),
-      ],
-      evidenceDeltas: [gitDelta()],
-      verificationFlags: [
-        makeVerificationFlag({
-          severity: "warn", field: "b", check: "z-check", detail: "x",
-        }),
-        makeVerificationFlag({
-          severity: "error", field: "a", check: "a-check", detail: "y",
-        }),
-      ],
-    }));
-    assert.deepEqual(posture.providers.map((entry) => entry.providerId), [
-      "git", "a-provider", "z-provider",
-    ]);
-    assert.deepEqual(posture.commands.map((entry) => entry.commandId), [
-      "verify-a", "verify-b",
-    ]);
-    assert.deepEqual(posture.acceptance?.criteria.map((entry) => entry.id), [
-      "cr-00000000", "cr-00000001",
-    ]);
-    assert.deepEqual(posture.findings.map((entry) => entry.check), [
-      "a-check", "z-check",
-    ]);
+describe("v4.1.4 — commands", () => {
+  it("records status, exit code, required and entrypoint facts", () => {
+    const result = posture(
+      [commandObservation("test", "failed", { required: true })],
+      [delta("git", ["package.json"])],
+      {
+        entrypointDrift: new Set(["package.json"]),
+        entrypointBaselineAvailable: true,
+      },
+    );
+    assert.deepEqual(result.commands, [{
+      commandId: "test",
+      status: "failed",
+      required: true,
+      exitCode: 1,
+      entrypointChanged: null,
+    }]);
   });
 
-  it("display caps never change the status or the acceptance counts", () => {
-    const manyFindings = Array.from(
-      { length: EVIDENCE_POSTURE_CAPS.findings + 3 },
-      (_, index) => makeVerificationFlag({
-        severity: index === EVIDENCE_POSTURE_CAPS.findings + 2 ? "error" : "warn",
-        field: `f${index}`,
-        check: `check-${index}`,
-        detail: "detail",
-      }),
+  it("never filters timeout, unavailable, error or aborted", () => {
+    const statuses = ["timeout", "unavailable", "error", "aborted"] as const;
+    const result = posture(statuses.map((status, index) =>
+      commandObservation(`c${index}`, status)));
+    assert.deepEqual(
+      result.commands.map((command) => command.status).sort(),
+      [...statuses].sort(),
     );
-    const posture = deriveEvidencePosture(input({
-      verificationFlags: manyFindings,
-      acceptance: acceptance(["verified"]),
-      verificationConfigured: true,
-      afterEvidence: [gitObservation(), commandObservation("verify", "passed")],
-      evidenceDeltas: [gitDelta(), commandDelta("verify", "passed")],
-    }));
-    assert.equal(posture.status, "contradicted",
-      "the status decision sees every finding, not the capped list");
-    assert.equal(posture.findings.length, EVIDENCE_POSTURE_CAPS.findings);
-    assert.ok(posture.omitted.findings > 0);
-    assert.equal(posture.acceptance?.verifiedCount, 1);
+  });
+
+  it("sorts commands by id", () => {
+    const result = posture([
+      commandObservation("z", "passed"),
+      commandObservation("a", "failed"),
+    ]);
+    assert.deepEqual(result.commands.map((command) => command.commandId), ["a", "z"]);
+  });
+
+  it("caps commands and records what the cap hid", () => {
+    const many = Array.from(
+      { length: EVIDENCE_POSTURE_CAPS.commands + 3 },
+      (_, index) => commandObservation(`c${index}`, "passed"),
+    );
+    const result = posture(many);
+    assert.equal(result.commands.length, EVIDENCE_POSTURE_CAPS.commands);
+    assert.equal(result.omitted.commands, 3);
+  });
+});
+
+describe("v4.1.4 — entrypointChanged is a three-state fact", () => {
+  it("is true when a green git change set names the entrypoint", () => {
+    const result = posture(
+      [commandObservation("test", "passed", { entrypointFiles: ["package.json"] })],
+      [delta("git", ["package.json"])],
+    );
+    assert.equal(result.commands[0]!.entrypointChanged, true);
+  });
+
+  it("is true when the round-start baseline drifted", () => {
+    const result = posture(
+      [commandObservation("test", "passed", { entrypointFiles: ["verify.sh"] })],
+      [],
+      {
+        entrypointDrift: new Set(["verify.sh"]),
+        entrypointBaselineAvailable: true,
+      },
+    );
+    assert.equal(result.commands[0]!.entrypointChanged, true);
+  });
+
+  it("is false when git observed no change to a resolvable entrypoint", () => {
+    const result = posture(
+      [commandObservation("test", "passed", { entrypointFiles: ["package.json"] })],
+      [delta("git", [])],
+    );
+    assert.equal(result.commands[0]!.entrypointChanged, false);
+  });
+
+  it("is null when no entrypoint resolves", () => {
+    const result = posture([commandObservation("test", "passed")], []);
+    assert.equal(result.commands[0]!.entrypointChanged, null);
+  });
+
+  it("is null when neither a baseline nor a comparable boundary exists", () => {
+    const result = posture(
+      [commandObservation("test", "passed", { entrypointFiles: ["package.json"] })],
+      [delta("git", null)],
+    );
+    assert.equal(result.commands[0]!.entrypointChanged, null);
+  });
+});
+
+describe("v4.1.4 — workspace", () => {
+  it("reports observed, changed path count and HEAD movement", () => {
+    const result = posture([], [delta("git", ["a", "b"], "h1", "h2")]);
+    assert.deepEqual(result.workspace, {
+      status: "observed",
+      changedPathCount: 2,
+      headMoved: true,
+    });
+  });
+
+  it("keeps unknown distinct from empty", () => {
+    const result = posture([], [delta("git", null)]);
+    assert.equal(result.workspace.status, "unknown");
+    assert.equal(result.workspace.changedPathCount, 0);
+  });
+
+  it("reports not_applicable when Git did not participate", () => {
+    const result = posture([]);
+    assert.equal(result.workspace.status, "not_applicable");
+    assert.equal(result.workspace.headMoved, null);
+  });
+});
+
+describe("v4.1.4 — rollback and shape", () => {
+  it("a rollback posture carries no evidence", () => {
+    assert.deepEqual(rollbackEvidencePosture(4), {
+      round: 4,
+      kind: "rollback",
+      workspace: { status: "not_applicable", changedPathCount: 0, headMoved: null },
+      providers: [],
+      commands: [],
+      interRoundDrift: { status: "not_applicable", reason: "rollback" },
+      omitted: { providers: 0, commands: 0 },
+    });
+  });
+
+  it("carries no judgment field", () => {
+    const result = posture([]);
+    for (const key of [
+      "status", "machineBackedSuccess", "verificationConfigured", "files",
+      "acceptance", "findings", "no_change_reason",
+    ]) {
+      assert.equal(key in result, false, `${key} is not a posture field`);
+    }
   });
 });

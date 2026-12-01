@@ -276,10 +276,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
         check: "success_with_remaining_criteria",
         detail: "remaining",
       })],
-      evidencePosture: fixtureEvidencePosture(1, {
-        status: "insufficient",
-        verificationConfigured: true,
-      }),
+      evidencePosture: fixtureEvidencePosture(1),
       rejectedAt: 1,
     };
     const snapshot = {
@@ -305,7 +302,8 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     assert.equal(request.attempt, 2);
     assert.equal(request.rejection_notice, "redo it");
     assert.equal(request.verification_flags?.length, 1);
-    assert.equal(request.retry_evidence_posture?.status, "insufficient");
+    assert.equal(request.retry_evidence_posture?.kind, "evaluation");
+    assert.equal("status" in (request.retry_evidence_posture ?? {}), false);
   });
 });
 

@@ -57,8 +57,6 @@ export interface ExplainRound {
    *  loop. Renamed from `stopReason` so it cannot be read as the Agent's round
    *  outcome/blocker report. */
   loopStopReason: StopReason | null;
-  /** v4.0.3: the Agent's claim (never a machine verdict). */
-  agentSuccessClaim: boolean;
   /** v4.0.6: the Agent-declared outcome (always declared). */
   agentOutcome: RoundOutcome | null;
   /** v4.0.6: the Agent's declared should_continue. */
@@ -84,7 +82,6 @@ export interface ExplainRound {
    *  committed evaluation exists, even without an execution_report. */
   report: {
     output_summary: string;
-    no_change_reason: string | null;
     /** v4.0.6: the working objective the Agent refined this round, verbatim. */
     objective_refinement: string | null;
     /** v4.1.1: the ONE claims channel (`cr-` only). */
@@ -153,11 +150,6 @@ export interface ExplainRound {
   submission: SubmissionReceipt;
   /** True when the round committed without a complete observable boundary. */
   evidenceIncomplete: boolean;
-  /** Committed verification findings. */
-  flags: Array<{ check: string; severity: string; detail: string; ref?: string }>;
-  /** v4.1.1: the Operator-binding acceptance snapshot persisted with this
-   *  round (same copy as the posture; null when no bindings). */
-  acceptance: EvidencePosture["acceptance"];
   /** Per-field clipping metadata. A true value means the displayed text is a
    *  bounded excerpt, never the committed original. */
   truncated: Record<string, boolean>;
@@ -254,7 +246,6 @@ export function buildExplain(
     const submission = deriveCommittedSubmissionView(view, all, rollbacks);
 
     const reportText = clip(view.evaluation?.output_summary, 4000);
-    const noChange = clip(view.evaluation?.no_change_reason, 500);
     const retracted = clipList(view.retractedConstraints, 500);
     const blocker = clip(view.evaluation?.blocker, 500);
     const objectiveRefinement = clip(view.objectiveRefinement, 1000);
@@ -290,7 +281,6 @@ export function buildExplain(
       // v4.0.4: ONE source — the committed result. Explain, Replay, the
       // receipt and resume all read this same field.
       loopStopReason: view.result?.stopReason ?? null,
-      agentSuccessClaim: view.agentSuccessClaim,
       agentOutcome: view.agentOutcome,
       agentShouldContinue: view.evaluation?.should_continue ?? null,
       evidencePosture: view.evidencePosture,
@@ -307,9 +297,8 @@ export function buildExplain(
       report: view.evaluation
         ? {
             output_summary: reportText.text,
-            no_change_reason: noChange.text || null,
             objective_refinement: objectiveRefinement.text || null,
-            claims: (view.executionReport?.claims ?? [])
+            claims: (view.claims ?? [])
               .map((claim) => ({
                 id: claim.id,
                 outcome: claim.outcome,
@@ -319,7 +308,6 @@ export function buildExplain(
             discovered_constraints: discoveredConstraints.values,
             truncated: {
               output_summary: reportText.truncated,
-              no_change_reason: noChange.truncated,
               worker_results: workerTruncated,
               discovered_constraints: discoveredConstraints.truncated,
             },
@@ -373,13 +361,6 @@ export function buildExplain(
       restore_verified: view.restore !== null,
       submission,
       evidenceIncomplete: view.evidenceIncomplete,
-      flags: view.verificationFlags.map((flag) => ({
-        check: flag.check,
-        severity: flag.severity,
-        detail: flag.detail,
-        ...(flag.ref ? { ref: flag.ref } : {}),
-      })),
-      acceptance: view.evidencePosture?.acceptance ?? null,
       truncated: {
         retracted_constraints: retracted.truncated,
         blocker: blocker.truncated,
@@ -480,7 +461,6 @@ export function renderExplain(result: ExplainResult): string {
       ...renderResultFacts(
         {
           agent: {
-            successClaim: round.agentSuccessClaim,
             outcome: round.agentOutcome,
             shouldContinue: round.agentShouldContinue,
             blocker: round.blocker,
@@ -506,9 +486,6 @@ export function renderExplain(result: ExplainResult): string {
         `  output_summary (Agent report): ` +
         `${round.report.output_summary.slice(0, 200)}${truncated}`,
       );
-      if (round.report.no_change_reason) {
-        lines.push(`    no_change_reason (Agent report): ${round.report.no_change_reason.slice(0, 160)}`);
-      }
       for (const claim of round.report.claims) {
         lines.push(
           `    criterion claim (Agent report): ${claim.id} → ${claim.outcome}`);
@@ -556,26 +533,6 @@ export function renderExplain(result: ExplainResult): string {
     }
     if (round.evidenceIncomplete) {
       lines.push("  Evidence boundary: INCOMPLETE — no after-phase observations");
-    }
-    for (const flag of round.flags) {
-      lines.push(`  flag: ${flag.severity} ${flag.check} — ${flag.detail.slice(0, 160)}`);
-    }
-    // v4.1.1: the Operator-binding acceptance committed with the round.
-    if (round.acceptance) {
-      lines.push(
-        `  Acceptance at commit: verified ${round.acceptance.verifiedCount}, ` +
-        `insufficient ${round.acceptance.insufficientCount}, ` +
-        `contradicted ${round.acceptance.contradictedCount}`,
-      );
-      for (const criterion of round.acceptance.criteria) {
-        lines.push(
-          `    [\`${criterion.id}\`]: ${criterion.status} ` +
-          `(${criterion.commands.join(", ")})` +
-          (criterion.reasons.length > 0
-            ? ` — ${criterion.reasons[0].slice(0, 160)}`
-            : ""),
-        );
-      }
     }
   }
   for (const rollback of result.rollbacks) {

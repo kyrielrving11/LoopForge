@@ -20,7 +20,6 @@ import { loadCommittedHistory, type CommittedHistory } from "./history.js";
 
 // ── Re-export self-evaluation utilities (moved to self-eval.ts) ──────────
 export {
-  parseExecutionReport,
   parseWorkerResults,
   buildSelfEvaluation,
 } from "./self-eval.js";

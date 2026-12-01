@@ -207,7 +207,6 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
     assert.ok(!prompt.includes("### Verification Gate"),
       "a retry states its findings once, inside the rejected-attempt section");
     assert.ok(prompt.includes("🚫"), "Error flag icon missing");
-    assert.ok(prompt.includes("CONTRADICTED"), "Contradicted verdict message missing");
     assert.ok(prompt.includes("required_command_failed"), "Warn flag check name missing");
     // v4.1.4: the two surviving checks carry actionable continuation lines.
     assert.ok(prompt.includes("→ Fix: The round cites a high-risk action"),

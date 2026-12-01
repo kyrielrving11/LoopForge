@@ -14,7 +14,6 @@
  */
 
 import type {
-  ExecutionReport,
   SelfEvaluation,
   SubmissionDiagnostic,
 } from "./protocol.js";
@@ -45,13 +44,6 @@ export interface FieldAccounting {
 const ARRAY_WHOLE_DROP_CODES = new Set(["not_array", DIAG_ALL_ENTRIES_DROPPED]);
 
 function fieldValue(evaluation: SelfEvaluation, path: FieldPath): unknown {
-  if (path.startsWith("execution_report.")) {
-    const report = evaluation.execution_report;
-    if (!report) return undefined;
-    const key = path.slice("execution_report.".length) as
-      keyof ExecutionReport;
-    return report[key];
-  }
   return (evaluation as unknown as Record<string, unknown>)[path];
 }
 

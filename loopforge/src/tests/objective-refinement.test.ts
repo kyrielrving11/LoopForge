@@ -143,14 +143,12 @@ describe("v4.0.6 — objective_refinement", () => {
         task: "Test task",
         criteria: ["tests pass"],
         criterionBindings: bindings,
-        boundCommandHashes: { verify: "frozen-hash" },
         objectiveRefinement: "Refined objective",
       }),
     ];
     const objective = latestObjective(loopId, { results: entries });
     assert.equal(objective?.objective, "Refined objective");
     assert.deepEqual(objective?.criterion_bindings, bindings);
-    assert.deepEqual(objective?.bound_command_hashes, { verify: "frozen-hash" });
   });
 
   it("current_user_instruction never changes the working objective", async () => {

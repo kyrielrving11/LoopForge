@@ -39,7 +39,7 @@ describe("CommittedRoundView", () => {
     assert.equal(durable.round, 2);
     assert.equal(durable.attempt, 3);
     assert.equal(durable.agentOutcome, "partial");
-    assert.deepEqual(claimedMetCriteria(durable.executionReport), [deriveCriterionId("criterion")]);
+    assert.deepEqual(claimedMetCriteria(durable.claims), [deriveCriterionId("criterion")]);
     assert.equal(durable.sequence, 2);
   });
 
@@ -132,11 +132,10 @@ describe("CommittedRoundView", () => {
     assert.ok(view);
     const result = roundResultFromCommittedRound(view);
     assert.equal(result.round, 2);
-    assert.equal(result.agentSuccessClaim, false);
     assert.equal(result.output_summary, "Committed round 2.");
     assert.deepEqual(result.discovered_constraints, ["a limit"]);
     assert.equal(result.agentOutcome, "partial");
-    assert.deepEqual(result.execution_report, view.executionReport);
+    assert.deepEqual(result.claims, view.claims);
   });
 
   it("finds a deep-restore backtrack by target + 1", () => {

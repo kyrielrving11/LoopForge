@@ -1,15 +1,16 @@
-/** v2.12/v4.0.3: Read-only, replayable end-of-loop audit — the verification
- *  view.
+/** v2.12 / v4.1.4: Read-only, replayable end-of-loop audit.
  *
  *  Positioning vs loopforge_replay: replay is the factual timeline (what
- *  happened per round); audit is the assessment layer (which claims are
- *  machine-verified, which gates were decided, is the sequence intact).
- *  Everything is derived from committed vault entries — audit never writes.
+ *  happened per round); audit adds record integrity and the loop-level facts
+ *  that are not round rows (gates, decisions, terminal reason). Everything is
+ *  derived from committed vault entries — audit never writes.
  *
- *  v4.0.3: every round reports the SAME persisted evidence posture. A claim is
- *  `verified` only when a machine criterion fact backs its criterion; Agent
- *  reports never upgrade themselves. `evidenceVerdict` is the terminal
- *  posture, while `verdict` is the verification view over structure + posture.
+ *  v4.1.4: the audit no longer judges the work. `integrity` answers one
+ *  question — is the committed record itself intact (valid governance
+ *  projection, complete round sequence, readable governance documents)?
+ *  Command failures, entrypoint changes, unapproved gates and the termination
+ *  reason are listed as FACTS and never change `integrity`. Agent claims are
+ *  listed verbatim as declarations.
  */
 
 import type { LoopStore } from "./loop-store.js";
@@ -17,16 +18,12 @@ import { eventSequence, StorageCorruptionError } from "./loop-store.js";
 import { auditOrder } from "./cognitive-governance.js";
 import type { VaultEntry } from "./loop-store.js";
 import {
-  deriveCriterionId,
   entryRound,
-  isCriterionId,
   isRecord,
 } from "./token-utils.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import type {
   EvidencePosture,
-  EvidencePostureStatus,
-  FilesReconciliation,
   SubmissionDiagnostic,
 } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
@@ -34,23 +31,15 @@ import type { CommittedHistory } from "./history.js";
 
 export interface AuditRound {
   round: number;
-  /** v4.0.3: Agent claim; never a machine verdict. */
-  agentSuccessClaim: boolean;
   agentOutcome: string;
-  /** v4.0.6: the Agent's blocker text, verbatim (report only). */
+  /** The Agent's blocker text, verbatim (report only). */
   blocker: string | null;
-  /** v4.0.6: the Agent's committed working-objective refinement, if any. */
+  /** The Agent's committed working-objective refinement, if any. */
   objectiveRefinement: string | null;
-  machineBackedSuccess: boolean;
   evidencePosture: EvidencePosture | null;
-  claims: Array<{
-    text: string;
-    status: "verified" | "unverified" | "claim_only";
-  }>;
-  checks: Array<{ check: string; severity: string; verdict: "failed" | "warn" | "info" }>;
-  /** v4.1.1: the Operator-binding acceptance committed with this round. */
-  acceptance: EvidencePosture["acceptance"];
-  /** v4.0.3: committed recovery material that history can still discover. */
+  /** The Agent's advisory criterion claims, verbatim declarations. */
+  claims: Array<{ id: string; outcome: string }>;
+  /** Committed recovery material that history can still discover. */
   checkpoints: Array<{
     checkpoint_id: string;
     role: "before" | "mid";
@@ -63,7 +52,7 @@ export interface AuditRound {
     verified_at: number;
   } | null;
   restore_verified: boolean;
-  /** v3.9.1/v4.0.3: compact submission accounting. */
+  /** Compact submission accounting. */
   submission: {
     record: SubmissionReceipt["record"];
     entered_history: boolean;
@@ -74,7 +63,6 @@ export interface AuditRound {
       evidence_posture: EvidencePosture;
       checks: SubmissionReceipt["verification"]["checks"];
     };
-    files_reconciliation: FilesReconciliation;
     recovery_checkpoint: SubmissionReceipt["recovery_checkpoint"] | null;
     prompt: { level: string; dropped_sections: string[] } | null;
   };
@@ -89,31 +77,14 @@ export interface AuditGate {
   round: number;
 }
 
-/** v4.1.1: the Operator-binding acceptance summary over the whole loop. Only
- *  BOUND criteria count as completion evidence; an unbound criterion is a
- *  claim-only row. */
-export interface AuditAcceptanceSummary {
-  criteria: Array<{
-    id: string;
-    status: "verified" | "insufficient" | "contradicted";
-    commands: string[];
-    round: number;
-  }>;
-  bound: number;
-  verified: number;
-  insufficient: number;
-  contradicted: number;
-}
-
 export interface AuditResult {
   loopId: string;
-  /** Verification-view verdict: `passed` requires the structure to be intact
-   *  AND the terminal evidence posture to be verified/not_applicable. */
-  verdict: "passed" | "incomplete" | "contradicted";
-  /** v4.0.3: the terminal posture itself, unmodified. */
-  evidenceVerdict: EvidencePostureStatus | null;
+  /** Record integrity only. `broken` iff the governance projection is
+   *  invalid, the round sequence is incomplete, or a governance document is
+   *  unreadable. Command failures and unapproved gates never change it. */
+  integrity: "intact" | "broken";
   rounds: AuditRound[];
-  /** v3.9.6: committed rollback directives — events, never normal rounds. */
+  /** Committed rollback directives — events, never normal rounds. */
   rollbacks: Array<{
     round: number;
     transactionId: string;
@@ -128,23 +99,22 @@ export interface AuditResult {
   }>;
   gates: AuditGate[];
   unresolvedUserGates: string[];
-  /** v4.1.1: the Operator-binding acceptance — the primary completion basis
-   *  for bound criteria. */
-  acceptance: AuditAcceptanceSummary;
-  /** Advisory second axis: criterion claims, not the completion signal.
-   *  `verified` counts bound criteria with a verified machine fact;
-   *  `claim_only` counts unbound criteria (they can never be machine-evidenced). */
-  criteria: {
-    declared: number;
-    bound: number;
-    verified: number;
-    claim_only: number;
-  };
+  /** Observation facts listed for the reader; never verdicts. */
+  commandFailures: Array<{
+    round: number;
+    commandId: string;
+    status: string;
+    exitCode: number | null;
+  }>;
+  entrypointChanges: Array<{
+    round: number;
+    commandId: string;
+  }>;
   sequenceComplete: boolean;
   /** False when no LoopStore was provided (sequence/provenance degraded). */
   provenanceAvailable: boolean;
-  /** v4.0.9: committed loop-level decisions, derived from the same history
-   *  window as every other read surface. */
+  /** Committed loop-level decisions, derived from the same history window as
+   *  every other read surface. */
   governance: {
     valid: boolean;
     invalidReason: string | null;
@@ -153,13 +123,13 @@ export interface AuditResult {
     events: CommittedHistory["governanceEvents"];
     unavailable: CommittedHistory["governanceUnavailable"];
   };
-  /** v3.8: rounds whose persisted transaction carries a legacy schema
-   *  version. They are NOT part of history (the version break is hard) — this
-   *  list makes the loss visible instead of letting the loop look complete. */
+  /** Rounds whose persisted transaction carries a legacy schema version. They
+   *  are NOT part of history (the version break is hard) — this list makes the
+   *  loss visible instead of letting the loop look complete. */
   legacyRounds: number[];
 }
 
-/** v4.0.9: structured gate records store the canonical JSON of the
+/** Structured gate records store the canonical JSON of the
  *  GateActionDescriptor. Audit displays the descriptor's description; the
  *  recorded `gate_kind` — not this text — drives classification. */
 function displayGateAction(entry: VaultEntry, fallback: string): string {
@@ -177,8 +147,6 @@ function displayGateAction(entry: VaultEntry, fallback: string): string {
 }
 
 /** Build the audit from the ONE committed-history window. Pure, read-only.
- *  The caller supplies the same `CommittedHistory` compile reads; audit never
- *  decodes a second copy.
  *  @param store Optional LoopStore — when provided, sequence integrity is
  *  checked and provenanceAvailable becomes true. */
 export function buildAudit(
@@ -195,68 +163,36 @@ export function buildAudit(
   const ordered = auditOrder(loopEntries);
   const views = history.rounds;
   const rollbacks = history.directives;
-  // v4.1.1: the Operator bindings are immutable for the loop; the latest
-  // committed acceptance carries them. Only BOUND criteria can be machine
-  // facts.
-  const operatorAcceptance =
-    views.find((view) => view.operatorAcceptance !== null)?.operatorAcceptance ??
-    null;
-  const boundIds = new Set(
-    (operatorAcceptance?.criterion_bindings ?? []).map((binding) =>
-      deriveCriterionId(binding.criterion)),
-  );
-  // Carry each criterion's latest machine fact forward round by round, so a
-  // claim is judged against the facts available at ITS round.
-  const carriedFacts = new Map<string, { status: string; round: number }>();
-  const factsByRound = new Map<number, Map<string, { status: string; round: number }>>();
-  for (const view of views) {
-    const acceptance = view.evidencePosture?.acceptance;
-    if (acceptance) {
-      for (const criterion of acceptance.criteria) {
-        carriedFacts.set(criterion.id, {
-          status: criterion.status,
-          round: view.evidencePosture!.round,
-        });
-      }
-    }
-    factsByRound.set(view.round, new Map(carriedFacts));
-  }
 
   const rounds: AuditRound[] = [];
+  const commandFailures: AuditResult["commandFailures"] = [];
+  const entrypointChanges: AuditResult["entrypointChanges"] = [];
   for (const view of views) {
     const round = view.round;
-    const factsUpToNow = factsByRound.get(round) ?? new Map();
     const receipt = deriveCommittedSubmissionView(view, views, rollbacks);
+    for (const command of view.evidencePosture?.commands ?? []) {
+      if (command.status !== "passed") {
+        commandFailures.push({
+          round,
+          commandId: command.commandId,
+          status: command.status,
+          exitCode: command.exitCode,
+        });
+      }
+      if (command.entrypointChanged === true) {
+        entrypointChanges.push({ round, commandId: command.commandId });
+      }
+    }
     rounds.push({
       round,
-      agentSuccessClaim: view.agentSuccessClaim,
       agentOutcome: view.agentOutcome ?? "unknown",
       blocker: view.evaluation?.blocker ?? null,
       objectiveRefinement: view.objectiveRefinement ?? null,
-      machineBackedSuccess: view.evidencePosture?.machineBackedSuccess ?? false,
       evidencePosture: view.evidencePosture,
-      claims: (view.executionReport?.claims ?? [])
-        .filter((claim) => claim.id.startsWith("cr-") && claim.outcome === "met")
-        .map((claim) => {
-          const id = isCriterionId(claim.id)
-            ? claim.id
-            : deriveCriterionId(claim.id);
-          if (!boundIds.has(id)) {
-            return { text: claim.id, status: "claim_only" as const };
-          }
-          return {
-            text: claim.id,
-            status: factsUpToNow.get(id)?.status === "verified"
-              ? "verified" as const
-              : "unverified" as const,
-          };
-        }),
-      checks: view.verificationFlags.map((flag) => ({
-        check: flag.check,
-        severity: flag.severity,
-        verdict: flag.severity === "error" ? "failed" as const : flag.severity as "warn" | "info",
+      claims: (view.claims ?? []).map((claim) => ({
+        id: claim.id,
+        outcome: claim.outcome,
       })),
-      acceptance: view.evidencePosture?.acceptance ?? null,
       checkpoints: [
         ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
         ...view.checkpoints,
@@ -286,7 +222,6 @@ export function buildAudit(
           evidence_posture: receipt.verification.evidence_posture,
           checks: receipt.verification.checks,
         },
-        files_reconciliation: receipt.files_reconciliation,
         recovery_checkpoint: receipt.recovery_checkpoint ?? null,
         prompt: receipt.prompt
           ? {
@@ -297,27 +232,6 @@ export function buildAudit(
       },
     });
   }
-
-  // ── Operator acceptance axis — the verification skeleton for bound
-  //    criteria ──────────────────────────────────────────────────────────
-  const latestAcceptance = [...views].reverse()
-    .find((view) => view.evidencePosture?.acceptance)?.evidencePosture
-    ?.acceptance ?? null;
-  const acceptanceSummary: AuditAcceptanceSummary = {
-    criteria: (latestAcceptance?.criteria ?? []).map((criterion) => {
-      const fact = carriedFacts.get(criterion.id);
-      return {
-        id: criterion.id,
-        status: criterion.status,
-        commands: [...criterion.commands],
-        round: fact?.round ?? 0,
-      };
-    }),
-    bound: latestAcceptance?.criteria.length ?? 0,
-    verified: latestAcceptance?.verifiedCount ?? 0,
-    insufficient: latestAcceptance?.insufficientCount ?? 0,
-    contradicted: latestAcceptance?.contradictedCount ?? 0,
-  };
 
   // ── Gates: latest decision wins; opened-without-decision stays open ────
   const decisionsByGate = new Map<string, AuditGate>();
@@ -342,8 +256,8 @@ export function buildAudit(
     } else if (entry.task_type === "gate_opened") {
       openedGates.set(gateId, {
         description: displayGateAction(entry, gateId),
-        // v4.0.9: the recorded structured kind is the only classification
-        // source. A record without one is not counted as a user gate.
+        // The recorded structured kind is the only classification source. A
+        // record without one is not counted as a user gate.
         kind: entry.gate_kind === "user"
           ? "user"
           : entry.gate_kind === "agent" ? "agent" : null,
@@ -360,9 +274,9 @@ export function buildAudit(
     }
   }
 
-  // ── Sequence integrity (P0) ────────────────────────────────────────────
+  // ── Sequence integrity ─────────────────────────────────────────────────
   let sequenceComplete = true;
-  let provenanceAvailable = store !== undefined;
+  const provenanceAvailable = store !== undefined;
   if (store) {
     try {
       const sequences = eventSequence(store, loopId);
@@ -374,41 +288,17 @@ export function buildAudit(
     }
   }
 
-  // ── Criteria accounting: the objective declares; only BOUND criteria can
-  //    be machine-evidenced. Everything else is claim-only. ────────────────
-  const declaredIds = new Set(
-    (operatorAcceptance?.success_criteria ?? []).map(deriveCriterionId),
-  );
-  const verifiedBound = [...boundIds].filter((id) =>
-    carriedFacts.get(id)?.status === "verified");
-
-  // v4.0.3: the terminal posture is a fact; the verdict is the verification
-  // view over structure + posture, never a copy of the Agent's claim.
-  const lastView = views.length > 0 ? views[views.length - 1] : undefined;
-  const terminalPosture = lastView?.evidencePosture?.status ?? null;
-  const terminalAcceptance = lastView?.evidencePosture?.acceptance ?? null;
-  let verdict: AuditResult["verdict"] = "passed";
-  if (rounds.some((round) => round.checks.some((check) => check.verdict === "failed")) ||
-      acceptanceSummary.contradicted > 0 ||
-      terminalPosture === "contradicted") {
-    verdict = "contradicted";
-  } else if (
-    !history.governance.valid ||
-    history.governance.terminal !== null ||
-    unresolvedUserGates.length > 0 ||
-    (terminalAcceptance !== null &&
-      (terminalAcceptance.insufficientCount > 0 ||
-        terminalAcceptance.contradictedCount > 0)) ||
-    terminalPosture === "insufficient" ||
-    terminalPosture === "unknown"
-  ) {
-    verdict = "incomplete";
-  }
+  // ── Record integrity: structure only. ──────────────────────────────────
+  const integrity: AuditResult["integrity"] =
+    history.governance.valid &&
+      sequenceComplete &&
+      history.governanceUnavailable.length === 0
+      ? "intact"
+      : "broken";
 
   return {
     loopId,
-    verdict,
-    evidenceVerdict: terminalPosture,
+    integrity,
     rounds,
     rollbacks: rollbacks.map((view) => ({
       round: view.round,
@@ -423,13 +313,8 @@ export function buildAudit(
     })),
     gates,
     unresolvedUserGates,
-    acceptance: acceptanceSummary,
-    criteria: {
-      declared: declaredIds.size,
-      bound: boundIds.size,
-      verified: verifiedBound.length,
-      claim_only: Math.max(0, declaredIds.size - boundIds.size),
-    },
+    commandFailures,
+    entrypointChanges,
     sequenceComplete,
     provenanceAvailable,
     governance: {

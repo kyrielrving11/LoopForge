@@ -93,7 +93,6 @@ describe("cross-process commit fencing", () => {
     assert.throws(
       () => coordinator.process({
         snapshot,
-        task: "Fence test",
         maxRounds: 3,
         selfEval: continuingEvaluation(),
         consecutiveRejections: 0,

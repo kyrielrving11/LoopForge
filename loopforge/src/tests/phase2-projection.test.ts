@@ -40,31 +40,12 @@ afterEach(() => resetPolicy());
  *  derivation input. */
 function richPosture(round: number): EvidencePosture {
   return fixtureEvidencePosture(round, {
-    status: "insufficient",
-    verificationConfigured: true,
     workspace: { status: "observed", changedPathCount: 2, headMoved: null },
-    files: { reconciliation: "mismatch", reported: 1, observed: 2 },
     providers: [{ providerId: "git", kind: "git", status: "observed" }],
     commands: [
-      { commandId: "verify", status: "passed", required: true },
-      { commandId: "lint", status: "observed", required: false },
+      { commandId: "verify", status: "passed", required: true, exitCode: 0, entrypointChanged: false },
+      { commandId: "lint", status: "observed", required: false, exitCode: null, entrypointChanged: null },
     ],
-    acceptance: {
-      criteria: [{
-        id: "cr-11111111",
-        status: "insufficient",
-        commands: ["verify"],
-        reasons: ["command verify produced no after-phase observation"],
-      }],
-      verifiedCount: 0,
-      insufficientCount: 1,
-      contradictedCount: 0,
-    },
-    findings: [{
-      id: "f-11111111",
-      check: "evidence_integrity",
-      severity: "warn",
-    }],
   });
 }
 
@@ -99,14 +80,9 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     ]);
     const prompt = response.prompt;
     assert.match(prompt, /Machine Evidence — previous committed round R1/);
-    assert.match(prompt, /status: insufficient \(evidence coverage, not task success\)/);
-    assert.match(prompt, /machine_backed_success: false/);
-    assert.match(prompt, /workspace: observed changes 2; agent-reported files: 1 \(mismatch\)/);
-    assert.match(prompt, /acceptance: verified 0, insufficient 1, contradicted 0/);
-    assert.match(prompt, /`cr-11111111`: insufficient \(commands: verify\)/);
+    assert.match(prompt, /commands: verify=passed \(required\)/);
+    assert.match(prompt, /workspace: 2 paths changed/);
     assert.match(prompt, /verify=passed \(required\)/);
-    assert.match(prompt, /git \(git\)=observed/);
-    assert.match(prompt, /evidence_integrity \(warn\)/);
     assert.match(prompt, /not a judgment of the Agent's work/);
   });
 
@@ -188,29 +164,24 @@ describe("v4.0.3 — state file recovery surface", () => {
       criterion_statuses: [
         {
           id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
-          machine: { status: "verified", round: 5 }, agent_claim: null,
+          agent_claim: null,
         },
         {
           id: "cr-22222222", text: "no regressions", verify_with: [],
-          machine: null, agent_claim: { outcome: "met", round: 2 },
+          agent_claim: { outcome: "met", round: 2 },
         },
         {
           id: "cr-33333333", text: "lint clean", verify_with: [],
-          machine: null, agent_claim: { outcome: "remaining", round: 3 },
+          agent_claim: { outcome: "remaining", round: 3 },
         },
       ],
       warnings: ["compile warning one"],
     });
     const previous = makeLoopRoundResult({
       round: 2,
-      agentSuccessClaim: false,
       output_summary: "partial",
       blocker: "blocked by missing credential",
-      execution_report: {
-        files_changed: ["src/a.ts"],
-
-        claims: [{ id: deriveCriterionId("lint clean"), outcome: "remaining" }],
-      },
+      claims: [{ id: deriveCriterionId("lint clean"), outcome: "remaining" }],
     });
     return createCanonicalLoopState(request, response, "state.md", {
       previousRound: {
@@ -234,8 +205,8 @@ describe("v4.0.3 — state file recovery surface", () => {
     assert.equal(state.schemaVersion, CANONICAL_STATE_SCHEMA_VERSION);
     const md = renderCanonicalStateMarkdown(state);
     assert.match(md, /## Invocation[\s\S]*agent chose fresh/);
-    assert.match(md, /## Evidence[\s\S]*R2: status insufficient/);
-    assert.match(md, /## Evidence[\s\S]*observed changes 2/);
+    assert.match(md, /## Evidence[\s\S]*verify=passed/);
+    assert.match(md, /## Evidence[\s\S]*2 paths changed/);
     assert.match(md, /\*\*Loop Memory \(summary\)\*\*: 0 entries/);
     assert.doesNotMatch(md, /Agent-Reported Blockers/);
     assert.doesNotMatch(md, /Progress Dashboard/);
@@ -243,10 +214,11 @@ describe("v4.0.3 — state file recovery surface", () => {
     assert.doesNotMatch(md, /Current User Instruction/);
   });
 
-  it("keeps the machine and claim axes visibly separate", () => {
+  it("renders the declared verify_with metadata and the claim axis", () => {
     const md = renderCanonicalStateMarkdown(stateFixture());
-    assert.match(md, /machine: verified @R5/);
+    assert.match(md, /verify_with: verify/);
     assert.match(md, /claim: met @R2/);
     assert.match(md, /claim: remaining @R3/);
+    assert.doesNotMatch(md, /machine:/);
   });
 });

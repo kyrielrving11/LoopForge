@@ -19,7 +19,6 @@ import type { EvidencePosture, RoundOutcome, StopReason } from "./protocol.js";
 export interface ResultFacts {
     /** null = a rollback directive or no evaluation: there is no Agent report. */
     agent: {
-        successClaim: boolean | null;
         /** The Agent-declared outcome (`outcome` is required on an evaluation). */
         outcome: RoundOutcome | null;
         shouldContinue: boolean | null;

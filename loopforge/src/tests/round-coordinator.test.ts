@@ -1,34 +1,34 @@
-/** Tests for RoundCoordinator — verify → enforce → stop pipeline. */
-import { criterionClaims, deltasFrom, MemoryLoopStore } from "./_helpers.js";
+/** v4.1.4 — RoundCoordinator: gate → posture → stop declaration mapping. */
+
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { finalizeStopReason, RoundCoordinator } from "../round-coordinator.js";
+
+import { RoundCoordinator } from "../round-coordinator.js";
 import type { RoundProcessInput } from "../round-coordinator.js";
 import { emptyCommittedHistory } from "../history.js";
-import { makeSelfEvaluation, makeExecutionReport } from "../protocol.js";
-import type { OperatorAcceptance, SelfEvaluation } from "../protocol.js";
-import type { CommandObservation } from "../protocol.js";
+import type {
+  CommandObservation,
+  MachineObservation,
+  SelfEvaluation,
+} from "../protocol.js";
+import { deltasFrom, evaluationFor, MemoryLoopStore } from "./_helpers.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
 function se(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
-  return makeSelfEvaluation({
-    outcome: "failed",
-    output_summary: "Fixed 3 bugs in auth module.",
-    should_continue: true,
-    execution_report: makeExecutionReport({
-      files_changed: ["auth.ts"],
-
-      claims: criterionClaims([], ["add unit tests"]),
-    }),
-    ...overrides,
+  const { should_continue, outcome, output_summary, ...rest } = overrides;
+  return evaluationFor({
+    outcome: outcome ?? "failed",
+    outputSummary: output_summary ?? "Fixed 3 bugs in auth module.",
+    shouldContinue: should_continue ?? true,
+    remaining: ["add unit tests"],
+    ...rest,
   });
 }
 
-/** v3.3/v4.1.4: an after-phase command observation. The default is passed and
- *  optional; a rejection fixture passes `failed` and `required: true`. */
+/** An after-phase command observation. The default passes. */
 function cmdSnap(
   status: CommandObservation["status"] = "passed",
   overrides: { required?: boolean } = {},
@@ -53,7 +53,7 @@ function cmdSnap(
       durationMs: 10,
       stdoutSha256: "0".repeat(64),
       stderrSha256: "0".repeat(64),
-      stdoutExcerpt: "Tests: 10 passed, 10 total",
+      stdoutExcerpt: "",
       stderrExcerpt: "",
       truncated: false,
       entrypointFiles: [],
@@ -61,25 +61,13 @@ function cmdSnap(
   };
 }
 
-/** An Operator acceptance whose single criterion is bound to `verify`. */
-function boundAcceptance(): OperatorAcceptance {
-  return {
-    task: "Fix bugs in auth module",
-    success_criteria: ["add unit tests"],
-    hard_constraints: [],
-    criterion_bindings: [{
-      criterion: "add unit tests",
-      verify_with: ["verify"],
-    }],
-    // Frozen at start from the configuration `commandSnap` observes.
-    bound_command_hashes: { verify: "0".repeat(64) },
-  };
+function failingRequired(): CommandObservation {
+  return cmdSnap("failed", { required: true });
 }
 
 function minimalInput(overrides: Partial<RoundProcessInput> = {}): RoundProcessInput {
   return {
     loopId: "test-loop",
-    task: "Fix bugs in auth module",
     currentRound: 2,
     maxRounds: 20,
     selfEval: se(),
@@ -90,7 +78,7 @@ function minimalInput(overrides: Partial<RoundProcessInput> = {}): RoundProcessI
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Happy path
+// History
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v4.0.1 — one pre-commit history read", () => {
@@ -109,82 +97,37 @@ describe("v4.0.1 — one pre-commit history read", () => {
   });
 });
 
-describe("RoundCoordinator — happy path", () => {
+// ═══════════════════════════════════════════════════════════════════════════
+// Happy path and the stop declaration mapping
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("v4.1.4 — stop declaration mapping", () => {
   const coordinator = new RoundCoordinator();
 
   it("accepts a normal round and returns continue", () => {
-    // v4.0.3: the success trajectory counts MACHINE-BACKED success only, so
-    // the claim must be effective and the passed command must back it.
-    const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "success",
-        execution_report: makeExecutionReport({
-          files_changed: ["auth.ts"],
-
-        }),
-      }),
-    }));
+    const result = coordinator.processRound(minimalInput());
     assert.equal(result.action, "continue");
-    assert.equal(result.evidencePosture.status, "verified");
-    assert.ok(result.shouldPushSuccessTrajectory);
+    assert.deepEqual(result.verificationFlags, [], "an accepted round has no findings");
+    assert.equal(result.agentOutcome, "failed");
   });
 
-  it("returns continue for round 1 with no previous evaluation", () => {
-    const result = coordinator.processRound(minimalInput({ currentRound: 1 }));
-    assert.equal(result.action, "continue");
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Stop conditions
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("RoundCoordinator — stop conditions", () => {
-  const coordinator = new RoundCoordinator();
-
-  it("stops when should_continue=false and success=true (completed)", () => {
+  it("maps outcome=success + stop to completed", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "success",
-        should_continue: false,
-        // Clean completion: no remaining criteria, evidence present
-        execution_report: makeExecutionReport({
-          files_changed: ["auth.ts"],
-
-          claims: criterionClaims([], []),
-        }),
-      }),
+      selfEval: se({ outcome: "success", should_continue: false }),
     }));
     assert.equal(result.action, "stop");
     assert.equal(result.stopReason, "completed");
   });
 
-  it("v4.1.1: a success stop with an unverified binding is incomplete, not completed", () => {
-    // The Operator bound `add unit tests` to `verify`, but no after
-    // observation exists — the round commits (insufficient is recorded) and
-    // the STOP must not claim completion. This is a label, not a rejection.
+  it("maps outcome=partial + stop to incomplete", () => {
     const result = coordinator.processRound(minimalInput({
-      // No after observation for the bound command.
-      evidenceDeltas: [],
-      afterEvidence: [],
-      operatorAcceptance: boundAcceptance(),
-      selfEval: se({
-        outcome: "success",
-        should_continue: false,
-        execution_report: makeExecutionReport({
-          files_changed: ["src/auth/a.ts"],
-          claims: criterionClaims(["add unit tests"], []),
-        }),
-      }),
+      selfEval: se({ outcome: "partial", should_continue: false }),
     }));
     assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "incomplete",
-      "machine verification did not cover the binding — the loop never reports completed");
-    assert.equal(result.shouldPushSuccessTrajectory, false,
-      "an unverified stop never enters the success trajectory");
+    assert.equal(result.stopReason, "incomplete");
   });
 
-  it("stops when should_continue=false and success=false (failed)", () => {
+  it("maps outcome=failed + stop to failed", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({ outcome: "failed", should_continue: false }),
     }));
@@ -192,60 +135,12 @@ describe("RoundCoordinator — stop conditions", () => {
     assert.equal(result.stopReason, "failed");
   });
 
-  it("stops with blocked reason when agent declares blocked", () => {
+  it("maps outcome=blocked + stop to blocked", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({
         outcome: "blocked",
         should_continue: false,
         blocker: "missing production credentials",
-      }),
-    }));
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "blocked");
-  });
-
-  it("blocker text expresses a need for human input", () => {
-    const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "blocked",
-        should_continue: false,
-        blocker: "needs human input: which database should the migration target?",
-      }),
-    }));
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "blocked");
-  });
-
-  it("v4.0.6: outcome=blocked is the ONE blocked declaration and outranks a clean report", () => {
-    const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "blocked",
-        should_continue: false,
-        blocker: "cannot proceed",
-        execution_report: makeExecutionReport({
-          files_changed: ["auth.ts"],
-          claims: criterionClaims([], []),
-        }),
-      }),
-    }));
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "blocked");
-  });
-
-  it("v4.1.1: an explicit blocked declaration outranks a verified binding", () => {
-    // The binding IS machine-verified, but the Agent declared blocked: the
-    // declared stop wins and the loop never reports `completed`.
-    const result = coordinator.processRound(minimalInput({
-      operatorAcceptance: boundAcceptance(),
-      afterEvidence: [cmdSnap()],
-      selfEval: se({
-        outcome: "blocked",
-        should_continue: false,
-        blocker: "needs human input on the verified slice",
-        execution_report: makeExecutionReport({
-          files_changed: [],
-          claims: criterionClaims(["add unit tests"], []),
-        }),
       }),
     }));
     assert.equal(result.action, "stop");
@@ -261,189 +156,115 @@ describe("RoundCoordinator — stop conditions", () => {
     assert.equal(result.stopReason, "max_rounds");
   });
 
+  it("an entrypoint change is recorded, never rejected", () => {
+    const git = {
+      schemaVersion: 3,
+      providerId: "git",
+      kind: "git" as const,
+      phase: "after" as const,
+      startedAt: 0,
+      finishedAt: 0,
+      status: "observed" as const,
+      files: ["package.json"],
+      data: {
+        dirty: ["package.json"],
+        fingerprints: { "package.json": "33188:abc" },
+        coverage: "tracked_and_non_ignored_untracked" as const,
+      },
+    };
+    const command = {
+      ...cmdSnap("passed"),
+      data: { ...cmdSnap("passed").data, entrypointFiles: ["package.json"] },
+    };
+    const result = coordinator.processRound(minimalInput({
+      selfEval: se({ outcome: "success", should_continue: false }),
+      evidenceDeltas: deltasFrom([git as unknown as MachineObservation, command]),
+    }));
+    assert.equal(result.action, "stop");
+    assert.equal(result.stopReason, "completed");
+    assert.equal(result.evidencePosture.commands[0]?.entrypointChanged, true);
+  });
+
+  it("completed does not depend on any command result", () => {
+    const result = coordinator.processRound(minimalInput({
+      selfEval: se({ outcome: "success", should_continue: false }),
+      evidenceDeltas: [],
+      afterEvidence: [],
+    }));
+    assert.equal(result.stopReason, "completed",
+      "the stop mapping is a pure declaration mapping");
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Rejection — fake success
+// Rejection
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("RoundCoordinator — rejection", () => {
+describe("v4.1.4 — rejection", () => {
   const coordinator = new RoundCoordinator();
 
   it("rejects a success declaration contradicted by a failed required command", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success" }),
-      evidenceDeltas: deltasFrom([cmdSnap("failed", { required: true })]),
+      selfEval: se({ outcome: "success", should_continue: false }),
+      evidenceDeltas: deltasFrom([failingRequired()]),
     }));
     assert.equal(result.action, "reject");
     assert.ok(result.rejectionPrompt);
-    assert.match(result.rejectionPrompt, /The enforcement gate rejected round \d+/);
+    assert.match(result.rejectionPrompt, /The enforcement gate rejected round 2/);
     assert.equal(result.rejectionCheck, "required_command_failed");
-    assert.equal(result.shouldPushSuccessTrajectory, false);
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Termination
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("RoundCoordinator — termination", () => {
-  const coordinator = new RoundCoordinator();
-
-  it("does not terminate on clean round", () => {
-    const result = coordinator.processRound(minimalInput());
-    assert.notEqual(result.action, "terminate");
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Verification flag propagation
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("RoundCoordinator — verification flags", () => {
-  const coordinator = new RoundCoordinator();
-
-  it("returns flags from verification gate", () => {
-    const result = coordinator.processRound(minimalInput());
-    // Flags may or may not be present depending on test data
-    assert.ok(Array.isArray(result.verificationFlags));
+    assert.equal(result.verificationFlags.length, 1);
+    assert.equal(result.verificationFlags[0]!.severity, "error");
   });
 
-  it("sets gateContradicted when the gate fires", () => {
+  it("terminates on the third consecutive same-check rejection", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success" }),
-      evidenceDeltas: deltasFrom([cmdSnap("failed", { required: true })]),
+      selfEval: se({ outcome: "success", should_continue: false }),
+      evidenceDeltas: deltasFrom([failingRequired()]),
+      consecutiveRejections: 2,
+      lastRejectionCheck: "required_command_failed",
     }));
-    // A fired check is an error finding → contradicted (4.1.3 fact; the
-    // 4.1.4 posture is a pure observation projection).
-    assert.equal(result.gateContradicted, true);
+    assert.equal(result.action, "terminate");
+    assert.equal(result.stopReason, "enforcement_terminated");
+  });
+
+  it("accepts a clean retry regardless of the persisted streak", () => {
+    const result = coordinator.processRound(minimalInput({
+      selfEval: se({ outcome: "partial" }),
+      consecutiveRejections: 5,
+      lastRejectionCheck: "required_command_failed",
+    }));
+    assert.equal(result.action, "continue",
+      "there is no rejection-counter catch-all");
   });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Extraction handling
+// Posture
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("RoundCoordinator — extraction handling", () => {
+describe("v4.1.4 — posture is derived once per attempt", () => {
   const coordinator = new RoundCoordinator();
 
-  it("runs enforcement when extraction succeeded", () => {
+  it("carries command observations with exit codes", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({
-        outcome: "failed", // no fake success
-        should_continue: true,
-      }),
+      evidenceDeltas: deltasFrom([failingRequired()]),
     }));
-    assert.ok(result.action === "continue" || result.action === "reject");
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v2.12: Stop mapping with declared outcomes
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("round-coordinator — v2.12 outcome stop mapping", () => {
-  function outcomeEval(outcome: "success" | "partial" | "failed" | "blocked") {
-    return makeSelfEvaluation({
-      outcome,
-      output_summary: "round done",
-      should_continue: false,
-      execution_report: {
-        files_changed: ["src/a.ts"],
-
-        claims: criterionClaims([], []),
-      },
+    assert.equal(result.evidencePosture.commands.length, 1);
+    assert.deepEqual(result.evidencePosture.commands[0], {
+      commandId: "verify",
+      status: "failed",
+      required: true,
+      exitCode: 1,
+      entrypointChanged: null,
     });
-  }
-
-  it("maps outcome=blocked + should_continue=false to stopReason blocked", () => {
-    const result = new RoundCoordinator().processRound({
-      loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([cmdSnap()]),
-      selfEval: outcomeEval("blocked"),
-      consecutiveRejections: 0,
-    });
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "blocked");
   });
 
-  it("keeps completed for effective success", () => {
-    const result = new RoundCoordinator().processRound({
-      loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([cmdSnap()]),
-      selfEval: outcomeEval("success"),
-      consecutiveRejections: 0,
-    });
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "completed");
-  });
-
-  it("maps outcome=partial + should_continue=false to incomplete", () => {
-    const result = new RoundCoordinator().processRound({
-      loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([cmdSnap()]),
-      selfEval: outcomeEval("partial"),
-      consecutiveRejections: 0,
-    });
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "incomplete");
-  });
-
-  it("does not stop when outcome=blocked but should_continue=true", () => {
-    const result = new RoundCoordinator().processRound({
-      loopId: "x", task: "t", currentRound: 2, maxRounds: 10,
-      evidenceDeltas: deltasFrom([cmdSnap()]),
-      selfEval: { ...outcomeEval("blocked"), should_continue: true },
-      consecutiveRejections: 0,
-    });
-    assert.equal(result.action, "continue");
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.8.3 — completion truth (blocked never completes)
-//
-// A round that declares itself blocked is not a finished round. The stop
-// decision orders the blocked declaration first, so this guard cannot fire on
-// the ordinary path — it is the second line, applied where the reason becomes
-// durable and again where it becomes visible. A violation is a code defect:
-// the guard degrades and reports rather than throwing mid-lifecycle.
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("v3.8.3 — finalizeStopReason", () => {
-  const blockedEval = (): SelfEvaluation => se({ outcome: "blocked", should_continue: false });
-
-  it("downgrades a completed reason when the round declares blocked", () => {
-    // The input is deliberately impossible on the normal path: if a refactor
-    // ever routed a blocked round to `completed`, this is what stops it.
-    const result = finalizeStopReason("completed", blockedEval());
-    assert.equal(result.reason, "blocked");
-    assert.equal(result.flags.length, 1);
-    assert.equal(result.flags[0]?.check, "completion_truth_downgraded");
-    assert.equal(result.flags[0]?.severity, "warn");
-  });
-
-  it("treats outcome=blocked as the ONE blocked declaration", () => {
-    assert.equal(
-      finalizeStopReason("completed", se({
-        outcome: "blocked",
-        blocker: "needs a decision",
-      })).reason,
-      "blocked",
-    );
-  });
-
-  it("leaves a machine-true completion alone", () => {
-    const result = finalizeStopReason("completed", se({ outcome: "success", should_continue: false }));
-    assert.equal(result.reason, "completed");
-    assert.deepEqual(result.flags, []);
-  });
-
-  it("leaves every other reason untouched, including no reason at all", () => {
-    for (const reason of ["incomplete", "failed", "stalled", "max_rounds"] as const) {
-      assert.equal(finalizeStopReason(reason, blockedEval()).reason, reason);
-      assert.deepEqual(finalizeStopReason(reason, blockedEval()).flags, []);
-    }
-    assert.equal(finalizeStopReason(undefined, blockedEval()).reason, undefined);
+  it("a rejected attempt still carries its transient posture", () => {
+    const result = coordinator.processRound(minimalInput({
+      selfEval: se({ outcome: "success", should_continue: false }),
+      evidenceDeltas: deltasFrom([failingRequired()]),
+    }));
+    assert.equal(result.evidencePosture.kind, "evaluation");
+    assert.equal(result.action, "reject");
   });
 });

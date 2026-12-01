@@ -1,151 +1,82 @@
-/** RoundCoordinator — Unified round-boundary state machine (v1.17).
+/** RoundCoordinator — the round-boundary pipeline (v1.17 / v4.1.4).
  *
- * Encapsulates the shared round processing pipeline used by
- * SessionManager (mcp/session.ts):
+ *  Three steps, in this order:
  *
- *   verify → enforce → stop decision
+ *    round gate → evidence posture → stop declaration mapping
  *
- * Before this module, runtime.ts and session.ts each maintained their
- * own copy of the pipeline (~60 lines each). Drift between the two
- * paths (e.g. git verification only wired into one side) was a known
- * risk. The RoundCoordinator is the single source of truth.
+ *  The gate has exactly two machine vetoes (`evaluateRoundGate`). The posture
+ *  is a pure observation projection, derived once here and persisted with the
+ *  accepted transaction. The stop reason is a pure mapping of the Agent's
+ *  declaration — `completed` means the success stop passed the gate, never a
+ *  machine verification verdict.
  *
- * State transitions:
- *   RoundStarted → EvidenceCaptured → EvaluationSubmitted
- *   → VerificationCompleted → EnforcementDecided
- *
- * Persistence is owned by round-transaction.ts so reject paths remain
- * side-effect free and accepted decisions can be replayed idempotently.
+ *  Persistence is owned by round-transaction.ts so reject paths remain
+ *  side-effect free and accepted decisions can be replayed idempotently.
  */
 import type { LoopStore } from "./loop-store.js";
 import { type CommittedHistory } from "./history.js";
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
-import type { CheckpointRef, EvidencePosture, OperatorAcceptance, RoundOutcome, SelfEvaluation, StopReason, VerificationFlag, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { EvidencePosture, RoundOutcome, SelfEvaluation, StopReason, VerificationFlag } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 /** Input to a single round processing step. */
 export interface RoundProcessInput {
     loopId: string;
-    task: string;
     currentRound: number;
     maxRounds: number;
-    /** v4.0.1: the pre-commit history loaded once by the advance path. When
-     *  absent, this coordinator loads it itself (direct/library callers). */
+    /** The pre-commit history loaded once by the advance path. When absent,
+     *  this coordinator loads it itself (direct/library callers). */
     history?: CommittedHistory;
     /** The agent's self-evaluation for this round. */
     selfEval: SelfEvaluation;
-    /** v4.1.1: the immutable Operator acceptance carried by the transaction
-     *  snapshot. Its criterion bindings are evaluated once per round. */
-    operatorAcceptance?: OperatorAcceptance;
     /** How many consecutive rounds have been rejected by enforcement. */
     consecutiveRejections: number;
-    /** L4 (v3.7.x): which check rejected the previous round — lets uniform
-     *  escalation rows act on their own streak, not an unrelated one. */
+    /** Which check rejected the previous round — the ladder counts the check's
+     *  own streak. */
     lastRejectionCheck?: string;
-    /** v1.18: Evidence snapshots from configured providers. */
+    /** Evidence snapshots from configured providers. */
     evidenceDeltas?: ObservationDelta[];
-    /** Full round-start observations for evidence/drift facts. */
+    /** Full round-start observations for drift facts. */
     beforeEvidence?: MachineObservation[];
     /** Present when this round is a verified recovery redo. */
     restore?: RoundTransactionSnapshot["restore"];
-    /** The current in-flight transaction's automatic before-image (Agent
-     *  checkpoint selection only; never a cognitive input). */
-    beforeCheckpoint?: CheckpointRef;
-    /** This submission's after observations, used to derive abandoned-file
-     *  report facts. */
+    /** This submission's after observations. */
     afterEvidence?: MachineObservation[];
-    /** Reads the target checkpoint manifest for Agent recovery target
-     *  eligibility and skipped-file derivation. Provided by the transaction
-     *  layer's checkpoint store. */
-    resolveCheckpointManifest?: (ref: CheckpointRef) => WorkspaceCheckpointManifest | null;
-    /** v3.8.3: the trusted round-start fingerprint of every configured
-     *  command's entrypoint files, captured when this round was prepared. Only
-     *  the in-flight round has one — a round whose preparation predates the
-     *  baseline (or whose session lost it) simply runs without the absolute
-     *  arm and falls back to the git-delta rule. */
+    /** The trusted round-start fingerprint of every configured command's
+     *  entrypoint files. Its presence makes an observably unchanged entrypoint
+     *  a fact (`entrypointChanged: false`). */
     entrypointTrust?: Record<string, string>;
-    /** v3.9.4: the persisted submitted-field manifest. The files-reconciliation
-     *  gate uses the same `execution_report.files_changed` attempt basis as the
-     *  receipt; undefined keeps the legacy "report exists" fallback. */
-    submittedFields?: string[];
 }
 /** Result of processing a round through the coordinator. */
 export interface RoundProcessResult {
     /** What the caller should do next. */
     action: "continue" | "stop" | "reject" | "terminate" | "recovery";
-    /** v3.9.6: the Agent's recovery reason (recovery directives only). */
+    /** The Agent's recovery reason (recovery directives only). */
     reason?: string;
-    /** v3.9.6: committed rollback directive facts. */
+    /** Committed rollback directive facts. */
     recovery?: import("./protocol.js").RecoveryDirective;
     /** Reason for stop (set when action is "stop" or "terminate"). */
     stopReason?: StopReason;
     /** Rejection prompt (set when action is "reject"). */
     rejectionPrompt?: string;
-    /** Verification flags from this round (for injection into next prompt). */
+    /** The rejected/terminated attempt's findings. An accepted round carries
+     *  none: the gate has no warn/info checks. */
     verificationFlags: VerificationFlag[];
-    /** Enforcement action for observability. */
-    enforcementAction?: "accept" | "reject" | "terminate" | "recovery";
     /** Enforcement reason (set when rejected or terminated). */
     enforcementReason?: string;
-    /** v4.0.3/v4.0.6: the Agent's success claim — a derived projection of
-     *  `outcome === "success"`, never a machine verdict and never an input
-     *  field. */
-    agentSuccessClaim: boolean;
-    /** v4.0.6: the Agent-declared outcome; null only for a rollback directive. */
+    /** The Agent-declared outcome; null only for a rollback directive. */
     agentOutcome: RoundOutcome | null;
-    /** Whether the verification gate returned "contradicted". */
-    gateContradicted: boolean;
-    /** v4.0.3: the ONE evidence posture, derived once per round and persisted
-     *  with the accepted transaction. Rejected/terminated attempts carry a
-     *  transient posture that never enters the Vault. */
+    /** The ONE evidence posture, derived once per attempt and persisted with
+     *  the accepted transaction. */
     evidencePosture: EvidencePosture;
-    /** Which enforcement check fired (set when action is "reject" or "terminate").
-     *  Used by callers to track per-rule rejection counters. */
+    /** Which gate check fired (set when action is "reject" or "terminate"). */
     rejectionCheck?: string;
-    /** Whether the caller should push agentSuccessClaim onto the success trajectory.
-     *  false when gateContradicted or when action is "reject". */
-    shouldPushSuccessTrajectory: boolean;
 }
-/** v3.8.3: Completion truth as a guard, not a convention.
- *
- *  A round that declares itself blocked is NOT a finished round — whatever
- *  else it claims — and neither is one whose contract closed on a `blocked`
- *  outcome. The stop decision below already orders `declaredBlocked` first,
- *  and `contractClosed` admits only `verified` or no contract, so this can
- *  never fire on the ordinary path. It is the SECOND line, called at the two
- *  points where the reason becomes durable or visible:
- *
- *  - the coordinator, BEFORE the transaction commits — the committed round
- *    document carries `result.stopReason`, so an unguarded reason here would
- *    be a false fact in the Vault, not just a wrong reply;
- *  - the lifecycle end, where the disposition is finalized into the reported
- *    stop reason and the terminal notification.
- *
- *  A violation can only mean a code defect routed a blocked round to
- *  `completed`. Throwing mid-lifecycle would kill the loop over a reporting
- *  bug, so the guard degrades to the honest reason and returns the downgrade
- *  as a flag: the loop keeps a truthful, observable stop instead of a false
- *  completion. */
-export declare function finalizeStopReason(
-/** `undefined` when the disposition named no terminal reason at all (the
- *  callers fall back to their own default) — there is nothing to guard. */
-reason: StopReason | undefined, selfEval: SelfEvaluation): {
-    reason: StopReason | undefined;
-    flags: VerificationFlag[];
-};
 export declare class RoundCoordinator {
     private store;
     constructor(store?: LoopStore);
     /** Process a single round's self-evaluation through the decision pipeline:
-     *  verify → enforce → stop decision.
-     *
-     *  This is the single entry point called by SessionManager.
-     *  The caller is responsible for:
-     *  - Compiling the next prompt (if action is "continue")
-     *  - Managing heartbeat / signal handlers (runtime only)
-     *  - Memory injection (both paths, before calling processRound)
-     *  - Transactional feedback commit (accepted rounds only)
-     *  - State file I/O (both paths, after compiling) */
+     *  gate → posture → stop declaration mapping. */
     processRound(input: RoundProcessInput): RoundProcessResult;
 }
 //# sourceMappingURL=round-coordinator.d.ts.map

@@ -1260,7 +1260,7 @@ describe("MCP — status / list / stop / replay", async () => {
     mgr = new SessionManager(store);
   });
 
-  it("status returns correct round, agentSuccessClaim, status", async () => {
+  it("status returns the correct round and session status", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Status test" });
     const sessionId = String(start.sessionId);
 
@@ -1278,9 +1278,8 @@ describe("MCP — status / list / stop / replay", async () => {
     assert.equal(status.sessionId, sessionId);
     assert.equal(status.round, 2);
     assert.equal(status.status, "running");
-    // v4.0.6: outcome=success must stop, so a RUNNING session has no
-    // machine-backed success round yet; the trajectory is an empty, real list.
-    assert.deepEqual(status.machineBackedSuccessTrajectory, []);
+    assert.equal("machineBackedSuccessTrajectory" in status, false,
+      "the success trajectory is gone");
   });
 
   it("status view=session resolves the durable loopId to the live session", async () => {
@@ -1370,7 +1369,7 @@ describe("MCP — status / list / stop / replay", async () => {
     assert.ok(sessions.every((s) => typeof s.sessionId === "string"));
   });
 
-  it("stop manually returns final trajectory", async () => {
+  it("stop manually returns the terminal reason", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Stop test" });
     const sessionId = String(start.sessionId);
 
@@ -1389,12 +1388,7 @@ describe("MCP — status / list / stop / replay", async () => {
     assert.equal(result.sessionStatus, "stopped");
     assert.equal(result.loopStopReason, "cancelled");
     assert.equal(typeof result.loopId, "string");
-    assert.equal(
-      result.machineBackedSuccessRounds,
-      (result.machineBackedSuccessTrajectory as boolean[]).length,
-      "the count and the trajectory come from the same committed view",
-    );
-    assert.deepEqual(result.machineBackedSuccessTrajectory, []);
+    assert.equal("machineBackedSuccessTrajectory" in result, false);
 
     // Session should be gone
     const status = await TOOL_HANDLERS.loopforge_status(mgr, { sessionId });
@@ -1547,7 +1541,7 @@ describe("MCP — resume / list-vault / health", async () => {
     // committed round flags.
     assert.ok("committed_rounds" in result,
       `expected committed_rounds, got: ${JSON.stringify(result)}`);
-    assert.ok("rounds_by_evidence_status" in result);
+    assert.ok("rounds_by_workspace_status" in result);
     assert.ok("policy_metrics" in result);
   });
 
@@ -1645,8 +1639,8 @@ describe("MCP — resume / list-vault / health", async () => {
     const status = await TOOL_HANDLERS.loopforge_status(mgr, { sessionId });
     const handle = status.submissionHandle as { roundId?: unknown } | null;
     assert.equal(typeof handle?.roundId, "string");
-    // v4.0.4: no committed/held posture yet is null (unknown), not false.
-    assert.equal(status.machineBackedSuccess, null);
+    assert.equal("machineBackedSuccess" in status, false,
+      "the machine success boolean is gone");
   });
 });
 
@@ -1709,12 +1703,6 @@ describe("MCP P0 lifecycle regressions", () => {
       evaluation: evalParam({ outcome: "success", shouldContinue: false }),
     });
     assert.equal(completed.stopReason, "completed");
-    // v3.2: an unverified success commits the loop but never enters the
-    // trajectory — success without machine observation is not progress.
-    assert.deepEqual(
-      mgr.getMachineBackedSuccessTrajectory(mgr.get(sessionId)!.loopId),
-      [],
-    );
 
     const replay = await TOOL_HANDLERS.loopforge_replay(mgr, { sessionId });
     assert.ok(Array.isArray(replay.timeline));
@@ -1829,7 +1817,6 @@ describe("MCP P0 lifecycle regressions", () => {
     const evaluation = continuingEvaluation();
     const committed = transaction.process({
       snapshot: session.roundSnapshot,
-      task: session.task,
       maxRounds: session.maxRounds,
       selfEval: evaluation,
       consecutiveRejections: 0,
@@ -2146,36 +2133,20 @@ describe("MCP — v3.2 unverified success trajectory", () => {
     mgr = new SessionManager(store);
   });
 
-  it("an unverified success commits but never enters the success trajectory", async () => {
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Unverified trajectory test" });
+  it("status exposes no success trajectory or duplicate success boolean", async () => {
+    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Success surface test" });
     const sessionId = String(start.sessionId);
-
-    // success=true but no machine-verified observation (no real file change,
-    // no command provider) → the round commits, the trajectory stays empty.
     const advanced = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
       output: agentOutput({ outcome: "partial", shouldContinue: true }),
       evaluation: evalParam({ outcome: "partial", shouldContinue: true }),
     });
-    assert.equal(advanced.round, 2, "unverified success still advances the loop");
+    assert.equal(advanced.round, 2);
     const status = await TOOL_HANDLERS.loopforge_status(mgr, { sessionId });
-    assert.deepEqual(status.machineBackedSuccessTrajectory, [],
-      "an unverified success must not enter the trajectory");
-
-    // v4.0.3: a non-success round never enters the trajectory either — the
-    // trajectory is a machine-backed success record, not a record of every
-    // accepted round.
-    const second = await toolNext(mgr, {
-      sessionId,
-      submissionHandle: advanced.submissionHandle,
-      output: agentOutput({ outcome: "failed", shouldContinue: true }),
-      evaluation: evalParam({ outcome: "failed", shouldContinue: true }),
-    });
-    const status2 = await TOOL_HANDLERS.loopforge_status(mgr, { sessionId });
-    assert.deepEqual(status2.machineBackedSuccessTrajectory, [],
-      "only machine-backed success enters the trajectory");
-    void second;
+    assert.equal("machineBackedSuccessTrajectory" in status, false);
+    assert.equal("machineBackedSuccess" in status, false);
+    assert.equal("agentSuccessClaim" in status, false);
   });
 });
 
@@ -2197,7 +2168,7 @@ describe("MCP — tool contract (v3.2.1)", async () => {
     // The instructions used to ask for "remaining criteria" and "a concrete
     // next action" — `success_criteria_remaining` and `next_action` were both
     // deleted in v3.8, so every client was told to submit fields the runtime
-    // drops. The report the runtime actually reads is execution_report with
+    // drops. The report the runtime actually reads is the top-level claims
     // criterion_claims / contract_item_claims.
     for (const removed of ["remaining criteria", "next action", "execution_evidence"]) {
       assert.ok(!SERVER_INSTRUCTIONS.includes(removed),
@@ -2334,7 +2305,7 @@ describe("MCP — tool contract (v3.2.1)", async () => {
           should_continue: true,
           next_context: "same_invocation",
           memory_patch: {},
-          execution_report: "malformed optional value",
+          claims: "malformed optional value",
         },
       });
     }, "optional evaluation fields must reach runtime normalization");
@@ -2414,26 +2385,22 @@ describe("MCP — Operator criterion bindings", async () => {
     assert.match(String(tooMany.errorMessage), /at most 24 bindings/);
   });
 
-  it("freezes bound command hashes at start and warns when the command is not required", async () => {
+  it("stores bindings as declaration metadata without warnings or frozen hashes", async () => {
     const started = await startWithBindings("bindings-frozen", [
       { criterion: "login works", verifyWith: ["verify"] },
     ]);
     assert.equal(started.error, undefined);
-    assert.match(
-      String((started.warnings as string[]).join("\n")),
-      /Bound command "verify" is not required/,
-      "strictness stays with the command's required flag",
-    );
+    assert.ok(!(started.warnings as string[]).some((warning) =>
+      /Bound command/.test(warning)),
+    "a non-required bound command is not special-cased");
     const session = mgr.get(String(started.sessionId))!;
     assert.deepEqual(session.operatorAcceptance?.criterion_bindings, [
       { criterion: "login works", verify_with: ["verify"] },
     ]);
-    const hashes = session.operatorAcceptance?.bound_command_hashes ?? {};
-    assert.deepEqual(Object.keys(hashes), ["verify"]);
-    assert.match(String(hashes.verify), /^[0-9a-f]{64}$/);
+    assert.equal("bound_command_hashes" in (session.operatorAcceptance ?? {}), false);
   });
 
-  it("a success stop with every bound criterion verified stays completed", async () => {
+  it("a success stop is completed; bindings never label the stop", async () => {
     const started = await startWithBindings("bindings-verified", [
       { criterion: "login works", verifyWith: ["verify"] },
     ]);
@@ -2441,21 +2408,17 @@ describe("MCP — Operator criterion bindings", async () => {
       outcome: "success",
       output_summary: "Implemented and verified the login flow.",
       should_continue: false,
-      execution_report: {
-        files_changed: ["src/auth.ts"],
-        claims: criterionClaims(["login works"], []),
-      },
+      claims: criterionClaims(["login works"], []),
     });
     assert.equal(stopped.stopReason, "completed");
     const audit = mgr.getAudit("bindings-verified") as {
-      acceptance?: { verified: number; insufficient: number; contradicted: number };
+      acceptance?: unknown;
     } | null;
-    assert.equal(audit?.acceptance?.verified, 1);
-    assert.equal(audit?.acceptance?.insufficient, 0);
-    assert.equal(audit?.acceptance?.contradicted, 0);
+    assert.equal(audit && "acceptance" in audit, false,
+      "there is no per-round acceptance label any more");
   });
 
-  it("a success stop with a contradicted binding is incomplete, not a rejection", async () => {
+  it("a failed optional bound command is a recorded fact, not a stop label", async () => {
     const command = getPolicy().evidence.commands[0]!;
     command.args = ["-e", "process.exit(1)"];
     const started = await startWithBindings("bindings-incomplete", [
@@ -2465,18 +2428,15 @@ describe("MCP — Operator criterion bindings", async () => {
       outcome: "success",
       output_summary: "Believed the login flow was complete.",
       should_continue: false,
-      execution_report: {
-        files_changed: ["src/auth.ts"],
-        claims: criterionClaims(["login works"], []),
-      },
+      claims: criterionClaims(["login works"], []),
     });
-    assert.equal(stopped.stopReason, "incomplete");
+    assert.equal(stopped.stopReason, "completed");
     assert.equal(stopped.enforcementAction, undefined,
-      "acceptance is a label, never a gate");
+      "an optional command failure never gates");
     const audit = mgr.getAudit("bindings-incomplete") as {
-      acceptance?: { contradicted: number };
+      commandFailures?: Array<{ commandId: string; status: string }>;
     } | null;
-    assert.equal(audit?.acceptance?.contradicted, 1);
+    assert.equal(audit?.commandFailures?.[0]?.commandId, "verify");
   });
 
   it("a required bound command failure keeps the existing R-EVID rejection", async () => {
@@ -2490,10 +2450,7 @@ describe("MCP — Operator criterion bindings", async () => {
       outcome: "success",
       output_summary: "Believed the login flow was complete.",
       should_continue: false,
-      execution_report: {
-        files_changed: ["src/auth.ts"],
-        claims: criterionClaims(["login works"], []),
-      },
+      claims: criterionClaims(["login works"], []),
     });
     assert.equal(rejected.enforcementAction, "reject");
     assert.equal(rejected.stopReason, undefined);
@@ -2545,7 +2502,7 @@ describe("MCP — Operator criterion bindings", async () => {
     );
     assert.ok(r2.prompt !== null);
     assert.ok(r2.prompt.includes("Plain task"), "original task stays the Current Task");
-    assert.ok(!r2.prompt.includes("bound:"),
+    assert.ok(!r2.prompt.includes("verify_with:"),
       "no bound criterion is rendered without Operator bindings");
   });
 });
@@ -2572,11 +2529,7 @@ describe("MCP — audit & vault replay (v3.3.1)", async () => {
           outcome: "failed",
           output_summary: `Round ${i} progress`,
           should_continue: true,
-          execution_report: {
-            files_changed: [`src/r${i}.ts`],
-
-            claims: criterionClaims([], ["Complete the task"]),
-          },
+          claims: criterionClaims([], ["Complete the task"]),
         },
       });
       submissionHandle = advanced.submissionHandle;
@@ -2593,7 +2546,7 @@ describe("MCP — audit & vault replay (v3.3.1)", async () => {
     assert.ok(Array.isArray(audit.rounds), "audit must expose a rounds list");
     assert.ok(audit.rounds.length >= 2,
       `committed rounds must be auditable (got ${audit.rounds.length})`);
-    assert.equal(typeof audit.verdict, "string");
+    assert.equal(typeof audit.integrity, "string");
   });
 
   it("session view surfaces the engine session lifetime (v3.3.1)", async () => {

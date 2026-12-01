@@ -117,10 +117,7 @@ describe("schema 6 structural invariants", () => {
       result: {
         action: "continue",
         evidencePosture: fixtureEvidencePosture(1),
-        agentSuccessClaim: false,
         agentOutcome: null,
-        gateContradicted: false,
-        shouldPushSuccessTrajectory: false,
         verificationFlags: [],
       },
     };
@@ -166,13 +163,13 @@ describe("schema 6 structural invariants", () => {
       coverage: { active: [], rendered: [], omitted: [], complete: true },
     };
     const retryCompiled = {
-      task: "Retry task",
+      task: "Transaction test",
       goalId: "retry-goal",
       constraintsActive: ["retry constraint"],
       constraintsRetired: ["old constraint"],
     };
     const retryAcceptance = {
-      task: "Operator task",
+      task: "Transaction test",
       success_criteria: ["ship it"],
       hard_constraints: ["no deps"],
     };
@@ -243,7 +240,6 @@ describe("RoundTransactionCoordinator", () => {
     assert.throws(
       () => coordinator.process({
         snapshot: prepare("tx-memory", 2, []),
-        task: "Transaction memory",
         maxRounds: 3,
         selfEval: {
           ...continuingEvaluation(),
@@ -266,7 +262,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const rejected = coordinator.process({
       snapshot: prepared,
-      task: "Transaction retry",
       maxRounds: 3,
       selfEval: rejectedEvaluation(),
       consecutiveRejections: 0,
@@ -284,7 +279,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const committed = coordinator.process({
       snapshot: rejected.snapshot,
-      task: "Transaction retry",
       maxRounds: 3,
       selfEval: continuingEvaluation(),
       consecutiveRejections: 1,
@@ -298,7 +292,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const replayed = coordinator.process({
       snapshot: rejected.snapshot,
-      task: "Transaction retry",
       maxRounds: 3,
       selfEval: rejectedEvaluation(),
       consecutiveRejections: 1,
@@ -325,7 +318,6 @@ describe("RoundTransactionCoordinator", () => {
     const prepared = prepare("tx-malformed-replay", 1, []);
     const committed = coordinator.process({
       snapshot: prepared,
-      task: "Malformed replay",
       maxRounds: 3,
       selfEval: continuingEvaluation(),
       consecutiveRejections: 0,
@@ -336,7 +328,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const replayed = coordinator.process({
       snapshot: prepared,
-      task: "Malformed replay",
       maxRounds: 3,
       selfEval: {
         ...continuingEvaluation(),
@@ -376,10 +367,7 @@ describe("backtrack commit replay", () => {
       result: {
         action: "recovery",
         evidencePosture: fixtureRollbackEvidencePosture(1),
-        agentSuccessClaim: false,
         agentOutcome: null,
-        gateContradicted: false,
-        shouldPushSuccessTrajectory: false,
         verificationFlags: [],
       },
     };
@@ -428,10 +416,7 @@ describe("backtrack commit replay", () => {
           memory_patch: { upsert: [], remove: [] },
           transaction_id: "tx-rollback-bt-recover-5",
         },
-        agentSuccessClaim: false,
         agentOutcome: null,
-        gateContradicted: false,
-        shouldPushSuccessTrajectory: false,
         verificationFlags: [],
       },
       updatedAt: Date.now(),
@@ -485,7 +470,7 @@ describe("backtrack commit replay", () => {
       ...(transaction.result as Record<string, unknown>),
       evidencePosture: {
         ...fixtureEvidencePosture(1),
-        status: "bogus",
+        commands: [{ commandId: "verify", status: "passed", required: true }],
       },
     };
     assert.equal(parseRoundTransactionSnapshot({
@@ -535,7 +520,6 @@ describe("backtrack commit replay", () => {
     const root = prepare("tx-branch", 2, []);
     const committed = coordinator.process({
       snapshot: root,
-      task: "branch identity",
       maxRounds: 3,
       selfEval: continuingEvaluation(),
       consecutiveRejections: 0,

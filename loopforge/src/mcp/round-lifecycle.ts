@@ -71,7 +71,6 @@ import {
   FileWorkspaceCheckpointStore,
 } from "../workspace-checkpoint.js";
 import { resolveStateDirectory } from "../policy.js";
-import { finalizeStopReason } from "../round-coordinator.js";
 import type { RoundProcessResult } from "../round-coordinator.js";
 import type { PreparedRound } from "../round-driver.js";
 import { getPolicy } from "../policy.js";
@@ -430,7 +429,6 @@ export interface AdvanceResult {
   contextReason?: PromptContextReason;
   /** v4.1.1 (D7): the field-meaning table id this prompt was built against. */
   guidanceId?: string;
-  agentSuccessClaim?: boolean;
   /** v4.0.6: the Agent-declared outcome of the round this result is about. */
   agentOutcome?: RoundOutcome | null;
   /** v4.0.4: the Agent's declared should_continue of the same round. */
@@ -1056,7 +1054,6 @@ export class RoundLifecycle {
       entrypointTrust?: Record<string, string>;
       compileResponse?: LoopCompileResponse | null;
     },
-    agentSuccessClaim: boolean | undefined,
     warningsOverride?: string[],
     /** v4.0.3: a resumed round must NOT re-capture its baseline from a
      *  possibly modified workspace. */
@@ -1121,7 +1118,6 @@ export class RoundLifecycle {
       ...this.contextFacts(prepared.snapshot.promptArtifact),
       prompt: prepared.prompt,
       level: prepared.level,
-      agentSuccessClaim,
       agentOutcome: session.roundSnapshot?.result?.agentOutcome ?? null,
       // v4.0.3: the posture of the round that just committed — read from the
       // transaction's committed result, never recomputed here.
@@ -1219,7 +1215,6 @@ export class RoundLifecycle {
       ...this.contextFacts(artifact),
       prompt: artifact.renderedPrompt,
       level: artifact.level,
-      agentSuccessClaim: undefined,
       warnings,
       ...(receipt ? { submission_receipt: receipt } : {}),
     };
@@ -1287,7 +1282,6 @@ export class RoundLifecycle {
           ),
           "terminal",
         ).join("\n"),
-        agentSuccessClaim: pr.agentSuccessClaim,
         agentOutcome: pr.agentOutcome,
         agentShouldContinue: recovered.snapshot.evaluation?.should_continue,
         ...(receipt ? { submission_receipt: receipt } : {}),
@@ -1341,7 +1335,7 @@ export class RoundLifecycle {
       if (error instanceof ProjectionCoverageError) {
         session.currentRound = nextRound;
         return this.stalledAfterCommit(
-          session.sessionId, session, pr.agentSuccessClaim, error.message,
+          session.sessionId, session, error.message,
           { code: "projection_incomplete", details: { coverage: error.coverage } },
           operation,
         );
@@ -1349,7 +1343,7 @@ export class RoundLifecycle {
       if (error instanceof CompileFailureError) {
         session.currentRound = nextRound;
         return this.stalledAfterCommit(
-          session.sessionId, session, pr.agentSuccessClaim,
+          session.sessionId, session,
           `The committed round is held, but the next prompt could not be compiled: ${error.message}. Call loopforge_resume to retry.`,
           undefined,
           operation,
@@ -1371,7 +1365,6 @@ export class RoundLifecycle {
         snapshot: prepared.snapshot,
         warnings: prepared.warnings ?? [],
       },
-      pr.agentSuccessClaim,
       undefined,
       true,
       operation,
@@ -1411,11 +1404,8 @@ export class RoundLifecycle {
       reason: directive.reason,
       recovery: directive,
       verificationFlags: [],
-      agentSuccessClaim: false,
       agentOutcome: null,
-      gateContradicted: false,
       evidencePosture: rollbackEvidencePosture(directive.target.redo_round),
-      shouldPushSuccessTrajectory: false,
     };
     // The receipt base is the committed directive's own snapshot, not a
     // freshly synthesized empty transaction. It is readable history (the
@@ -1490,14 +1480,14 @@ export class RoundLifecycle {
   ): AdvanceResult | null {
     if (error instanceof ProjectionCoverageError) {
       return this.stalledAfterCommit(
-        session.sessionId, session, false, error.message,
+        session.sessionId, session, error.message,
         { code: "projection_incomplete", details: { coverage: error.coverage } },
         operation,
       );
     }
     if (error instanceof CompileFailureError) {
       return this.stalledAfterCommit(
-        session.sessionId, session, false,
+        session.sessionId, session,
         `${detail}: ${error.message}. The previous prompt and handle are ` +
         "unchanged; call loopforge_resume to retry.",
         undefined,
@@ -1602,7 +1592,6 @@ export class RoundLifecycle {
         snapshot: prepared.snapshot,
         warnings: prepared.warnings ?? [],
       },
-      undefined,
       this.resumeWarnings(session, prepared.warnings),
       false,
       operation,
@@ -1658,7 +1647,6 @@ export class RoundLifecycle {
         snapshot: prepared.snapshot,
         warnings: prepared.warnings ?? [],
       },
-      undefined,
       this.resumeWarnings(session, prepared.warnings),
       false,
       opts.operation,
@@ -1829,7 +1817,6 @@ export class RoundLifecycle {
       return this.stalledAfterCommit(
         session.sessionId,
         session,
-        false,
         `Attempt ${decided.round}.${decided.attempt} has a committed rejection (${decided.checkId}), ` +
         "but its retry snapshot is missing. Resume is blocked (governance_recovery_incomplete).",
         {
@@ -1865,14 +1852,14 @@ export class RoundLifecycle {
       if (error instanceof OperationInterruptedError) throw error;
       if (error instanceof ProjectionCoverageError) {
         return this.stalledAfterCommit(
-          session.sessionId, session, false, error.message,
+          session.sessionId, session, error.message,
           { code: "projection_incomplete", details: { coverage: error.coverage } },
           operation,
         );
       }
       if (error instanceof CompileFailureError) {
         return this.stalledAfterCommit(
-          session.sessionId, session, false,
+          session.sessionId, session,
           `The compiler could not produce a prompt during resume: ${error.message}. Call loopforge_resume to retry.`,
           undefined,
           operation,
@@ -1889,7 +1876,6 @@ export class RoundLifecycle {
         snapshot: prepared.snapshot,
         warnings: prepared.warnings ?? [],
       },
-      false,
       this.resumeWarnings(session, prepared.warnings),
       false,
       operation,
@@ -1922,7 +1908,6 @@ export class RoundLifecycle {
       return this.stalledAfterCommit(
         session.sessionId,
         session,
-        false,
         `Attempt ${decided.round}.${decided.attempt} has a committed rejection (${decided.checkId}), ` +
         "but its retry snapshot is missing. Resume is blocked (governance_recovery_incomplete).",
         {
@@ -1960,14 +1945,14 @@ export class RoundLifecycle {
       if (error instanceof OperationInterruptedError) throw error;
       if (error instanceof ProjectionCoverageError) {
         return this.stalledAfterCommit(
-          session.sessionId, session, false, error.message,
+          session.sessionId, session, error.message,
           { code: "projection_incomplete", details: { coverage: error.coverage } },
           operation,
         );
       }
       if (error instanceof CompileFailureError) {
         return this.stalledAfterCommit(
-          session.sessionId, session, false,
+          session.sessionId, session,
           `The compiler could not produce a prompt during unpause: ${error.message}. Call loopforge_resume to retry.`,
           undefined,
           operation,
@@ -1984,7 +1969,6 @@ export class RoundLifecycle {
         snapshot: prepared.snapshot,
         warnings: prepared.warnings ?? [],
       },
-      undefined,
       this.resumeWarnings(session, prepared.warnings),
       false,
       operation,
@@ -2040,7 +2024,6 @@ export class RoundLifecycle {
     const completed = await this.driver(session.engine, session.loopId).complete({
       snapshot,
       loopId: session.loopId,
-      task: session.task,
       maxRounds: session.maxRounds,
       lease: this.requireLease(session),
       ...(history ? { history } : {}),
@@ -2183,7 +2166,6 @@ export class RoundLifecycle {
       return this.stalledAfterCommit(
         sessionId,
         session,
-        false,
         `The rejected attempt could not be persisted: ${String(error).slice(0, 300)}. ` +
         "Call loopforge_resume to retry; the rejection facts are still held in memory.",
         undefined,
@@ -2220,14 +2202,14 @@ export class RoundLifecycle {
       if (error instanceof OperationInterruptedError) throw error;
       if (error instanceof ProjectionCoverageError) {
         return this.stalledAfterCommit(
-          sessionId, session, false, error.message,
+          sessionId, session, error.message,
           { code: "projection_incomplete", details: { coverage: error.coverage } },
           operation,
         );
       }
       if (error instanceof CompileFailureError) {
         return this.stalledAfterCommit(
-          sessionId, session, false,
+          sessionId, session,
           `The retry prompt could not be compiled: ${error.message}. Call loopforge_resume to retry.`,
           undefined,
           operation,
@@ -2248,7 +2230,6 @@ export class RoundLifecycle {
       ...this.contextFacts(retryArtifact),
       prompt: preparedRetry.prompt,
       level: preparedRetry.level,
-      agentSuccessClaim: pr.agentSuccessClaim,
       agentOutcome: pr.agentOutcome,
       enforcementAction: "reject",
       evidencePosture: pr.evidencePosture,
@@ -2604,7 +2585,6 @@ export class RoundLifecycle {
     if (!outcome.ok) {
       return {
         ...outcome.result,
-        agentSuccessClaim: pr.agentSuccessClaim,
         agentOutcome: pr.agentOutcome,
         enforcementAction: "recovery",
         evidencePosture: pr.evidencePosture,
@@ -2627,7 +2607,6 @@ export class RoundLifecycle {
       ...this.contextFacts(nextArtifact),
       prompt: prepared.prompt,
       level: prepared.level,
-      agentSuccessClaim: pr.agentSuccessClaim,
       agentOutcome: pr.agentOutcome,
       enforcementAction: "recovery",
       evidencePosture: pr.evidencePosture,
@@ -2702,7 +2681,6 @@ export class RoundLifecycle {
     return {
       agent: selfEval
         ? {
-            successClaim: effectiveSuccess(selfEval),
             outcome: effectiveOutcome(selfEval),
             shouldContinue: selfEval.should_continue,
             blocker: selfEval.blocker?.trim() || null,
@@ -2784,7 +2762,6 @@ export class RoundLifecycle {
         ),
         "terminal",
       ).join("\n"),
-      agentSuccessClaim: terminal.agentSuccessClaim,
       agentOutcome: terminal.agentOutcome,
       agentShouldContinue: terminal.evaluation?.should_continue,
       submission_receipt: deriveCommittedSubmissionView(
@@ -2829,7 +2806,6 @@ export class RoundLifecycle {
       prompt: null,
       stopReason: reason,
       sessionStatus: "stopped",
-      agentSuccessClaim: pr.agentSuccessClaim,
       agentOutcome: pr.agentOutcome,
       agentShouldContinue: receiptBase.selfEval.should_continue,
       // v4.0.6: the Agent's outcome/blocker are the report; LoopForge's
@@ -2877,7 +2853,6 @@ export class RoundLifecycle {
       sessionId, round: session.currentRound,
       prompt: null, stopReason: reason,
       sessionStatus: session.status,
-      agentSuccessClaim: pr.agentSuccessClaim,
       agentOutcome: pr.agentOutcome,
       agentShouldContinue: receiptBase.selfEval.should_continue,
       // v4.0.6: the Agent's outcome/blocker are the report; LoopForge's
@@ -2911,7 +2886,6 @@ export class RoundLifecycle {
     operation?: OperationContext,
     context?: HistoryContext,
   ): Promise<AdvanceResult> {
-    const agentSuccessClaim = pr.agentSuccessClaim;
     // M4 (v3.7.x): replay guard. The counter may already point past the
     // committed round when this continue is a REPLAY — after a crash or an
     // in-process exception between the round's commit and this compile, the
@@ -2967,7 +2941,6 @@ export class RoundLifecycle {
         return this.stalledAfterCommit(
           sessionId,
           session,
-          agentSuccessClaim,
           error.message,
           { code: "projection_incomplete", details: { coverage: error.coverage } },
           operation,
@@ -2977,7 +2950,6 @@ export class RoundLifecycle {
         return this.stalledAfterCommit(
           sessionId,
           session,
-          agentSuccessClaim,
           `The round committed but the next prompt could not be compiled: ${error.message}. ` +
           `Call loopforge_resume to reconcile the commit and retry.`,
           undefined,
@@ -2987,7 +2959,6 @@ export class RoundLifecycle {
       return this.stalledAfterCommit(
         sessionId,
         session,
-        agentSuccessClaim,
         `RoundDriver.prepare threw after the round committed: ${String(error).slice(0, 300)}. ` +
         `The session is stalled with the committed round still held — call ` +
         `loopforge_resume to reconcile it and compile the next prompt.`,
@@ -3024,7 +2995,6 @@ export class RoundLifecycle {
       return this.stalledAfterCommit(
         sessionId,
         session,
-        agentSuccessClaim,
         `The round committed but the session state could not be persisted: ${String(error).slice(0, 300)}. ` +
         `Resume the loop to recover the held prompt.`,
         undefined,
@@ -3042,7 +3012,6 @@ export class RoundLifecycle {
       ...this.contextFacts(nextArtifact),
       prompt: nextPrompt,
       level: nextLevel,
-      agentSuccessClaim,
       agentOutcome: pr.agentOutcome,
       warnings: prepared.warnings ?? [],
       submission_receipt: this.buildReceipt(receiptBase, {
@@ -3062,7 +3031,6 @@ export class RoundLifecycle {
   private stalledAfterCommit(
     sessionId: string,
     session: McpSession,
-    agentSuccessClaim: boolean,
     detail: string,
     projectionError?: AdvanceResult["projectionError"],
     operation?: OperationContext,
@@ -3083,7 +3051,6 @@ export class RoundLifecycle {
       prompt: null,
       stopReason: "stalled",
       stopDetail: detail,
-      agentSuccessClaim,
       ...(projectionError ? { projectionError } : {}),
     };
   }
@@ -3345,30 +3312,18 @@ export class RoundLifecycle {
     // Accepted rounds advance the before-snapshot baseline. Rejected rounds
     // retain the original baseline so their retry remains zero-commit.
 
-    // v3.8.3: completion truth — the second line, at the point the disposition
-    // becomes the reported stop reason. The coordinator already guards the
-    // reason it COMMITS (the round document carries result.stopReason), so
-    // this guards what the client and the terminal notification see. A
-    // violation can only be a code defect: it degrades to the honest reason
-    // and leaves an observability record instead of throwing mid-lifecycle.
-    const finalized = finalizeStopReason(tx.pr.stopReason, receiptSelfEval);
-    if (finalized.reason !== tx.pr.stopReason) {
-      logEvent("completion_truth_downgraded", {
-        loopId: session.loopId,
-        round: session.currentRound,
-        from: tx.pr.stopReason ?? "",
-        to: finalized.reason ?? "",
-      });
-    }
+    // v4.1.4: the stop reason is a pure declaration mapping in the
+    // coordinator, so it is already correct at the point it is reported.
+    const finalizedReason = tx.pr.stopReason;
 
     if (tx.pr.action === "terminate") {
       return this.buildTerminationResult(
-        sessionId, session, tx.pr, finalized.reason, receiptBase, operation,
+        sessionId, session, tx.pr, finalizedReason, receiptBase, operation,
         postContext);
     }
     if (tx.pr.action === "stop") {
       return this.buildStopResult(
-        sessionId, session, tx.pr, finalized.reason, receiptBase, operation,
+        sessionId, session, tx.pr, finalizedReason, receiptBase, operation,
         postContext);
     }
 
@@ -3684,7 +3639,6 @@ export class RoundLifecycle {
         snapshot: prepared.snapshot,
         warnings: prepared.warnings ?? [],
       },
-      false,
       undefined,
       true,
       operation,
@@ -3776,24 +3730,16 @@ export class RoundLifecycle {
     if (this.terminalSinks.size === 0) return;
     const views = loadCommittedHistory(this.store, session.loopId).rounds;
     const lastView = views.length > 0 ? views[views.length - 1] : undefined;
-    // v4.0.3: the trajectory records MACHINE-BACKED success only.
-    const machineBackedSuccessTrajectory = views
-      .filter((view) =>
-        view.result?.shouldPushSuccessTrajectory === true &&
-        view.result?.evidencePosture?.machineBackedSuccess === true)
-      .map((view) => view.agentSuccessClaim);
     const event: LoopTerminalEvent = {
       loopId: session.loopId,
       task: session.task,
-      completed: stopReason === "completed",
-      // v4.0.4: no committed posture is unknown, never a synthesized false.
-      machineBackedSuccess:
-        lastView?.evidencePosture?.machineBackedSuccess ?? null,
+      // v4.1.4: `stopReason` is the ONE terminal verdict; `completed` is the
+      // Agent's success stop having passed the round gate, never a machine
+      // success verdict. The posture is the last committed observation.
       evidencePosture: lastView?.evidencePosture ?? null,
       stopReason: stopReason as LoopTerminalEvent["stopReason"],
       roundCursor: session.currentRound,
       committedRounds: views.length,
-      machineBackedSuccessTrajectory,
       lastEvaluation: lastView?.evaluation ?? undefined,
     };
     await Promise.allSettled(

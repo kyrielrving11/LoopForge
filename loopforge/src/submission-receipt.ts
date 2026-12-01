@@ -37,9 +37,8 @@ import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedRoundView } from "./committed-round.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
-import { effectiveOutcome, effectiveSuccess } from "./self-eval.js";
+import { effectiveOutcome } from "./self-eval.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
-import { deriveFilesReconciliation } from "./files-reconciliation.js";
 import { getPolicy } from "./policy.js";
 import {
   deriveConstraintId,
@@ -121,15 +120,6 @@ function baseReportHandling(
       handling: "saved_not_expanded",
       detail: "the gate layer is disabled; the citation has no runtime effect",
     };
-  }
-  if (path === "no_change_reason") {
-    const commands = getPolicy().evidence.commands ?? [];
-    if (commands.some((command) => command.enabled)) {
-      return {
-        handling: "saved_not_expanded",
-        detail: "a verification command is configured; the escape is not honored",
-      };
-    }
   }
   return { handling: "saved" };
 }
@@ -247,17 +237,10 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
       }
     : null;
   // ── verification ───────────────────────────────────────────────────────
-  // v4.0.3: the receipt reads the ONE posture the transaction persisted. It
-  // never re-derives verification status or a second evidence verdict.
+  // v4.1.4: the receipt reads the ONE observation posture the transaction
+  // persisted. An accepted round has no findings; only a rejected/terminated
+  // attempt does.
   const posture = pr.evidencePosture;
-  const filesReconciliation = deriveFilesReconciliation(
-    selfEval.execution_report ?? null,
-    input.evidenceDeltas,
-    {
-      attempted: input.submittedFields.includes(
-        "execution_report.files_changed"),
-    },
-  );
 
   return {
     round_id: input.snapshot.roundId,
@@ -265,8 +248,6 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
     disposition,
     record,
     entered_history: enteredHistory,
-    // v4.0.6: the success claim is a derived projection of `outcome`.
-    agent_success_claim: effectiveSuccess(selfEval),
     agent_outcome: effectiveOutcome(selfEval),
     objective_refinement: selfEval.objective_refinement ?? null,
     // v4.0.4: derived read-view field. `loop_stop_reason` is the SAME
@@ -288,15 +269,17 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
     },
     verification: {
       evidence_posture: posture,
-      checks: pr.verificationFlags.map((flag) => ({
-        field: flag.field,
-        check: flag.check,
-        severity: flag.severity,
-        detail: flag.detail,
-        ...(flag.ref ? { ref: flag.ref } : {}),
-      })),
+      // Only a rejected/terminated attempt carries findings.
+      checks: (disposition === "rejected" || disposition === "terminated"
+        ? pr.verificationFlags
+        : []).map((flag) => ({
+          field: flag.field,
+          check: flag.check,
+          severity: flag.severity,
+          detail: flag.detail,
+          ...(flag.ref ? { ref: flag.ref } : {}),
+        })),
     },
-    files_reconciliation: filesReconciliation,
     prompt: input.nextArtifact
       ? {
           level: input.nextArtifact.level,
@@ -383,12 +366,9 @@ export function deriveCommittedSubmissionView(
   const pr: RoundProcessResult = view.result ?? {
     action: view.action,
     ...(view.recovery ? { reason: view.recovery.reason, recovery: view.recovery } : {}),
-    verificationFlags: view.verificationFlags,
-    agentSuccessClaim: view.agentSuccessClaim,
+    verificationFlags: [],
     agentOutcome: view.agentOutcome,
-    gateContradicted: false,
     evidencePosture: fallbackPosture,
-    shouldPushSuccessTrajectory: false,
   } as RoundProcessResult;
   const disposition: SubmissionReceipt["disposition"] =
     view.kind === "rollback"

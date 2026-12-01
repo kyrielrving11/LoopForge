@@ -1,15 +1,11 @@
-/** The ONE criterion-status derivation over committed history — a DUAL-AXIS
- *  view (v4.1.1).
+/** v4.1.4 — the ONE criterion-status derivation over committed history.
  *
- *  - the machine axis is the latest committed `EvidencePosture.acceptance`
- *    fact for a BOUND criterion;
- *  - the claim axis is the latest Agent `cr-` claim.
- *
- *  Neither overwrites the other: an unbound criterion has no machine axis, and
- *  a bound criterion with no Agent claim still has a machine fact. Zero
- *  persistence — re-derived from committed facts every time.
+ *  Each row carries the Operator's declared `verify_with` metadata and the
+ *  latest Agent `cr-` claim. There is no machine axis: criterion bindings are
+ *  declarations, not per-round labels. Zero persistence — re-derived from
+ *  committed facts every time.
  */
-import type { AcceptanceStatus, CriterionStatus, CriterionVerificationBinding } from "./protocol.js";
+import type { CriterionStatus, CriterionVerificationBinding } from "./protocol.js";
 import type { CommittedRoundView } from "./committed-round.js";
 export interface CriterionStatusInput {
     /** Committed rounds below `currentRound`. */
@@ -22,11 +18,6 @@ export interface CriterionStatusInput {
     } | null;
     /** The immutable Operator bindings (empty when none were declared). */
     bindings?: ReadonlyArray<CriterionVerificationBinding>;
-    /** The latest committed machine acceptance fact per criterion. */
-    machineFacts?: ReadonlyMap<string, {
-        status: AcceptanceStatus;
-        round: number;
-    }>;
 }
 export declare function deriveCriterionStatuses(input: CriterionStatusInput): CriterionStatus[];
 //# sourceMappingURL=criterion-status.d.ts.map

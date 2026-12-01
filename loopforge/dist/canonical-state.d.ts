@@ -3,7 +3,7 @@
  * The canonical state is data, not Markdown. Prompt and state-file renderers
  * consume the same value so they cannot silently drift apart.
  */
-import type { ConstraintMeta, CriterionStatus, EvidencePosture, RecurringFlag, LoopCompileRequest, LoopCompileResponse, LoopRoundResult, PromptContextMode, PromptContextReason, VerificationFlag } from "./protocol.js";
+import type { ConstraintMeta, CriterionStatus, EvidencePosture, LoopCompileRequest, LoopCompileResponse, LoopRoundResult, PromptContextMode, PromptContextReason, VerificationFlag } from "./protocol.js";
 import type { CriterionVerificationBinding } from "./protocol.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { LoopMemoryView } from "./protocol.js";
@@ -37,23 +37,13 @@ export declare function partitionActiveConstraints(state: {
     hardConstraints: ReadonlyArray<string>;
     activeConstraints: ReadonlyArray<string>;
 }): ActiveConstraintPartition;
-/** v3.9.4/v4.1.1: the ONE criterion row renderer for the normative prompt
- *  section. It consumes the same `successCriteria`/`criterionStatuses` pair
- *  the state file uses and reports the exact ids it emitted so prompt
- *  coverage can prove them. */
+/** v4.1.4: the ONE criterion row renderer. It states the Operator's declared
+ *  `verify_with` relation and the latest Agent claim; no machine labels or
+ *  status icons exist. */
 export declare function formatCriterionRows(statuses: ReadonlyArray<CriterionStatus>, successCriteria: ReadonlyArray<string>): {
     lines: string[];
     ids: string[];
 };
-/** v3.3/v3.9.7: provider-neutral machine progress over the last committed
- *  rounds. Display-only companion to the stall signal. Optional: absent for
- *  an incomplete window or when no progress provider participated. */
-export interface MachineStatus {
-    windowRounds: number;
-    machineProgress: "changed" | "unchanged" | "unknown" | "not_applicable";
-    changedRounds: number;
-    providers: string[];
-}
 export interface CanonicalLoopState {
     schemaVersion: typeof CANONICAL_STATE_SCHEMA_VERSION;
     loopId: string;
@@ -108,12 +98,11 @@ export interface CanonicalLoopState {
     /** v4.0.3: compiler warnings — machine/compile facts, not Agent reports. */
     warnings: string[];
     verificationFlags: VerificationFlag[];
-    /** v3.2: Derived per-criterion status (goal → criteria → evidence view). */
+    /** v4.1.4: Derived per-criterion rows (verify_with metadata + claim). */
     criterionStatuses: CriterionStatus[];
-    /** v3.8.1: THE repeated-fact list (see RecurringFlag). One derivation
-     *  replaces the former Lessons list and the rolling summary's
-     *  "recurring_issues" window; renderers filter it. */
-    recurringFlags: RecurringFlag[];
+    /** v4.1.4: the latest committed round whose observation saw a workspace
+     *  change; null when none is visible. A fact, never a stall verdict. */
+    lastWorkspaceChangeRound: number | null;
     stateFilePath: string;
     /** v4.0.3: the compile/transport context. Attempt is derived context, not a
      *  committed fact. */
@@ -125,13 +114,8 @@ export interface CanonicalLoopState {
         /** v4.1.1 (D5): the round this invocation began at; `<= round`. */
         invocationStartRound: number;
     };
-    /** v3.3: Machine git-motion cross-check for the progress dashboard.
-     *  Conditional presence: absent when no committed git snapshots exist. */
-    machineStatus?: MachineStatus;
-    /** v4.1.1: the immutable Operator criterion bindings and their frozen
-     *  command hashes. Conditional presence keeps first-round hashes stable. */
+    /** v4.1.4: the immutable Operator criterion bindings (metadata only). */
     criterionBindings?: CriterionVerificationBinding[];
-    boundCommandHashes?: Record<string, string>;
     /** v3.8: The static verification capability (policy-derived). Unconditional:
      *  it is part of the round's verification context, so every state hash
      *  changes once, deliberately. */
@@ -165,7 +149,9 @@ export declare function createCanonicalLoopState(request: LoopCompileRequest, re
 /** v3.3: Display-only derived data. Optional 4th param — callers that
  *  predate v3.3 stay on 3-arg calls. */
 derived?: {
-    machineStatus?: MachineStatus;
+    /** v4.1.4: the latest committed round that observably changed the
+     *  workspace. */
+    lastWorkspaceChangeRound?: number | null;
     /** 3.9.3: the compile's ONE previous-round bundle. Structural subset of
      *  `PreviousRoundFacts` so this module never imports the compiler. When
      *  absent (direct/library callers) the request fields remain the

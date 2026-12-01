@@ -1,71 +1,75 @@
-/** v4.0.3: the ONE renderer of a persisted evidence posture.
+/** v4.1.4: the ONE renderer of a persisted evidence posture.
  *
  *  The prompt's Machine Evidence section and the state file's Machine Evidence
  *  section read the same formatter, so a committed round cannot be described
  *  two different ways. `compact` only shortens the displayed arrays; it never
- *  changes the posture, its status or its counts.
+ *  changes the posture or its counts. The renderer states observations only:
+ *  command statuses and exit codes, entrypoint changes, the workspace delta
+ *  and the last round that observably changed the workspace.
  */
 const COMPACT_CAPS = {
     providers: 8,
     commands: 8,
-    acceptanceCriteria: 8,
-    findings: 6,
 };
 function moreLine(hidden) {
     return hidden > 0 ? ` (+${hidden} more)` : "";
 }
+/** v4.1.4: the last committed round whose observation saw a workspace change,
+ *  or null when none is visible. Unknown rounds never count. */
+export function lastObservedWorkspaceChange(rounds) {
+    const ordered = [...rounds].sort((left, right) => right.round - left.round);
+    for (const round of ordered) {
+        const posture = round.evidencePosture;
+        if (!posture || posture.kind !== "evaluation")
+            continue;
+        if (posture.workspace.status !== "observed")
+            continue;
+        if (posture.workspace.changedPathCount > 0 ||
+            posture.workspace.headMoved === true) {
+            return posture.round;
+        }
+    }
+    return null;
+}
 function workspaceText(posture) {
     switch (posture.workspace.status) {
-        case "observed":
-            return `observed changes ${posture.workspace.changedPathCount}`;
+        case "observed": {
+            const count = posture.workspace.changedPathCount;
+            const head = posture.workspace.headMoved === true
+                ? " · HEAD moved"
+                : posture.workspace.headMoved === false
+                    ? " · HEAD unchanged"
+                    : "";
+            return `${count} path${count === 1 ? "" : "s"} changed${head}`;
+        }
         case "unknown":
             return "unknown";
         default:
             return "not applicable";
     }
 }
-function filesText(posture) {
-    if (!posture.files)
-        return "not applicable";
-    return `${posture.files.reported} (${posture.files.reconciliation})`;
+function commandText(command) {
+    const details = [];
+    if (command.status !== "passed" && command.exitCode !== null) {
+        details.push(`exit ${command.exitCode}`);
+    }
+    else if (command.exitCode !== null && command.exitCode !== 0) {
+        details.push(`exit ${command.exitCode}`);
+    }
+    if (command.required)
+        details.push("required");
+    if (command.entrypointChanged === true)
+        details.push("entrypoint changed");
+    if (command.entrypointChanged === null)
+        details.push("entrypoint unknown");
+    return `${command.commandId}=${command.status}` +
+        (details.length > 0 ? ` (${details.join(", ")})` : "");
 }
 /** Render the body lines of a Machine Evidence section. The caller owns the
  *  heading and the authority sentence. */
 export function formatEvidencePostureLines(posture, options = {}) {
     const compact = options.compact === true;
-    const lines = compact
-        ? [
-            `- status: ${posture.status} (evidence coverage, not task success); ` +
-                `machine_backed_success: ${posture.machineBackedSuccess}; ` +
-                `verification_configured: ${posture.verificationConfigured}`,
-            `- workspace: ${workspaceText(posture)}; agent-reported files: ${filesText(posture)}`,
-        ]
-        : [
-            `- status: ${posture.status} (evidence coverage, not task success)`,
-            `- machine_backed_success: ${posture.machineBackedSuccess}`,
-            `- verification_configured: ${posture.verificationConfigured}`,
-            `- workspace: ${workspaceText(posture)}`,
-            `- agent-reported files: ${filesText(posture)}`,
-        ];
-    if (!posture.acceptance) {
-        lines.push("- acceptance: no bound criteria");
-    }
-    else {
-        const acceptance = posture.acceptance;
-        lines.push(`- acceptance: verified ${acceptance.verifiedCount}, ` +
-            `insufficient ${acceptance.insufficientCount}, ` +
-            `contradicted ${acceptance.contradictedCount}`);
-        const shown = compact
-            ? acceptance.criteria.slice(0, COMPACT_CAPS.acceptanceCriteria)
-            : acceptance.criteria;
-        for (const criterion of shown) {
-            const reason = !compact && criterion.reasons.length > 0
-                ? ` — ${criterion.reasons[0]}`
-                : "";
-            lines.push(`  - \`${criterion.id}\`: ${criterion.status} ` +
-                `(commands: ${criterion.commands.join(", ")})${reason}`);
-        }
-    }
+    const lines = [];
     if (posture.commands.length === 0) {
         lines.push("- commands: none");
     }
@@ -74,49 +78,39 @@ export function formatEvidencePostureLines(posture, options = {}) {
             ? posture.commands.slice(0, COMPACT_CAPS.commands)
             : posture.commands;
         lines.push("- commands: " +
-            shown.map((command) => `${command.commandId}=${command.status}${command.required ? " (required)" : ""}`).join(", ") +
+            shown.map(commandText).join(", ") +
             moreLine(posture.commands.length - shown.length + posture.omitted.commands));
     }
-    if (posture.providers.length === 0) {
-        lines.push("- providers: none");
+    lines.push(`- workspace: ${workspaceText(posture)}`);
+    if (options.lastWorkspaceChangeRound !== undefined) {
+        lines.push("- last observed workspace change: " +
+            (options.lastWorkspaceChangeRound === null
+                ? "none observed"
+                : `R${options.lastWorkspaceChangeRound}`));
     }
-    else {
-        const shown = compact
-            ? posture.providers.slice(0, COMPACT_CAPS.providers)
-            : posture.providers;
-        lines.push("- providers: " +
-            shown.map((provider) => `${provider.providerId} (${provider.kind})=${provider.status}`).join(", ") +
-            moreLine(posture.providers.length - shown.length + posture.omitted.providers));
-    }
-    if (posture.findings.length === 0) {
-        lines.push("- findings: none");
-    }
-    else {
-        const shown = compact
-            ? posture.findings.slice(0, COMPACT_CAPS.findings)
-            : posture.findings;
-        lines.push("- findings: " +
-            shown.map((finding) => `[\`${finding.id}\`] ${finding.check} (${finding.severity})` +
-                (finding.ref ? ` [ref: \`${finding.ref}\`]` : "")).join(", ") +
-            moreLine(posture.findings.length - shown.length + posture.omitted.findings));
+    if (!compact) {
+        if (posture.providers.length === 0) {
+            lines.push("- providers: none");
+        }
+        else {
+            lines.push("- providers: " +
+                posture.providers.map((provider) => `${provider.providerId} (${provider.kind})=${provider.status}`).join(", ") +
+                moreLine(posture.omitted.providers));
+        }
     }
     return lines;
 }
-/** v4.1.1 (D14): ONE line for an in-context continuation. The full posture
- *  stays pullable through explain/state; the prompt only states the delta. */
+/** ONE line for an in-context continuation or a rejected attempt. The full
+ *  posture stays pullable through explain/state. */
 export function formatEvidencePostureSummary(posture) {
-    const acceptance = posture.acceptance
-        ? `; acceptance ${posture.acceptance.verifiedCount}/` +
-            `${posture.acceptance.criteria.length} verified`
-        : "";
-    return `R${posture.round}: status ${posture.status}; ` +
-        `machine_backed_success ${posture.machineBackedSuccess}; ` +
-        `workspace ${workspaceText(posture)}; ` +
-        `${posture.findings.length} finding(s)${acceptance}`;
+    const commands = posture.commands.length === 0
+        ? "no commands"
+        : posture.commands.map(commandText).join(", ");
+    return `R${posture.round}: ${commands}; workspace ${workspaceText(posture)}`;
 }
 /** The fixed sentence that keeps Machine Evidence distinct from a judgment of
  *  the Agent's work. */
 export const MACHINE_EVIDENCE_AUTHORITY = "Machine Evidence records what the machine observed; it is not a judgment " +
-    "of the Agent's work. Full observations are available through " +
+    "of the Agent's work. Full observations (argv, exit codes, output excerpts): " +
     "`loopforge_status view=explain`.";
 //# sourceMappingURL=evidence-posture-view.js.map

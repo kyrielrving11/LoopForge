@@ -26,7 +26,6 @@ import { formatEvidencePostureLines } from "./evidence-posture-view.js";
 export interface ResultFacts {
   /** null = a rollback directive or no evaluation: there is no Agent report. */
   agent: {
-    successClaim: boolean | null;
     /** The Agent-declared outcome (`outcome` is required on an evaluation). */
     outcome: RoundOutcome | null;
     shouldContinue: boolean | null;
@@ -50,13 +49,10 @@ export interface ResultFacts {
  *  restate "task success". */
 const LOOP_STOP_REASON_FACTS: Record<StopReason, string> = {
   completed:
-    "Agent stopped with outcome=success and every Operator-bound criterion was " +
-    "machine-verified (or none was bound).",
+    "Agent stopped with outcome=success; no required command contradicted it.",
   failed: "Agent stopped with outcome=failed.",
   blocked: "Agent declared a blocked stop.",
-  incomplete:
-    "Agent stopped with outcome=partial, or with outcome=success while an " +
-    "Operator-bound criterion was not machine-verified.",
+  incomplete: "Agent stopped with outcome=partial.",
   max_rounds: "The configured maximum number of rounds was reached.",
   enforcement_terminated: "The enforcement gate terminated the loop.",
   stalled: "The next prompt could not be compiled; call loopforge_resume to retry.",
@@ -89,7 +85,6 @@ export function renderResultFacts(
     const rollback = facts.loopforge.action === "recovery";
     lines.push(`  none (${rollback ? "rollback directive" : "no evaluation"})`);
   } else {
-    lines.push(`  success_claim: ${booleanText(facts.agent.successClaim)}`);
     lines.push(`  outcome: ${facts.agent.outcome ?? "not available"}`);
     lines.push(`  should_continue: ${booleanText(facts.agent.shouldContinue)}`);
     lines.push(`  blocker: ${blockerText(facts.agent.blocker)}`);

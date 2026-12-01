@@ -1,11 +1,11 @@
 /** Structured self-evaluation parsing and normalization — pure functions.
  * The MCP boundary validates required fields before these helpers run.
  */
-import { isNextContext, makeExecutionReport, makeSelfEvaluation, } from "./protocol.js";
+import { isNextContext, makeSelfEvaluation, } from "./protocol.js";
 import { loopMemoryStructureIssues, normalizeLoopMemoryPatch, } from "./loop-memory.js";
 import { EvaluationContractError } from "./errors.js";
 import { effectiveSuccess } from "./round-outcome.js";
-import { submittedFieldPaths, unknownExecutionReportEntryFields, unknownTopLevelFields, } from "./submission-guidance.js";
+import { submittedFieldPaths, unknownTopLevelFields, } from "./submission-guidance.js";
 import { DIAG_ALL_ENTRIES_DROPPED, DIAG_EMPTY_VALUE, } from "./submission-diagnostics.js";
 import { criterionRefMatches, isRecord } from "./token-utils.js";
 const DIAGNOSTICS_LIMIT = 100;
@@ -83,40 +83,23 @@ function boundedStringArray(value, maxItems, maxChars, sink, path = "") {
     }
     return bounded;
 }
-/** Parse ExecutionReport from a raw JSON object. */
-export function parseExecutionReport(raw, sink, knownCriterionRefs) {
-    if (raw === undefined || raw === null)
-        return undefined;
-    if (typeof raw !== "object" || Array.isArray(raw)) {
-        sink?.push("execution_report", "invalid_entry", "dropped", "expected an object; the value was dropped");
-        return undefined;
-    }
-    for (const key of unknownExecutionReportEntryFields(raw)) {
-        const path = `execution_report.${key}`;
-        sink?.push(path, "unknown_field", "dropped", "not a declared execution_report field; it was dropped");
-    }
-    return makeExecutionReport({
-        files_changed: boundedStringArray(raw.files_changed, 200, 500, sink, "execution_report.files_changed"),
-        claims: parseExecutionClaims(raw.claims, sink, knownCriterionRefs),
-    });
-}
 const CLAIM_ID_RE = /^cr-[a-f0-9]{8}$/;
 function isCriterionClaimId(id) {
     return id.startsWith("cr-");
 }
 /** v4.0.6: the claimed `cr-` criterion ids with the given outcome. */
-function claimedCriteria(report, outcome) {
-    return (report?.claims ?? [])
+function claimedCriteria(claims, outcome) {
+    return (claims ?? [])
         .filter((claim) => claim.outcome === outcome && isCriterionClaimId(claim.id))
         .map((claim) => claim.id);
 }
 /** v4.0.6: The criterion ids the agent claims met this round. */
-export function claimedMetCriteria(report) {
-    return claimedCriteria(report, "met");
+export function claimedMetCriteria(claims) {
+    return claimedCriteria(claims, "met");
 }
 /** v4.0.6: The criterion ids the agent declares still outstanding. */
-export function claimedRemainingCriteria(report) {
-    return claimedCriteria(report, "remaining");
+export function claimedRemainingCriteria(claims) {
+    return claimedCriteria(claims, "remaining");
 }
 /** v4.1.4 (D8): the ONE success-conflict predicate.
  *
@@ -129,16 +112,16 @@ export function claimedRemainingCriteria(report) {
 export function successClaimConflict(evaluation) {
     if (!effectiveSuccess(evaluation))
         return [];
-    return claimedRemainingCriteria(evaluation.execution_report);
+    return claimedRemainingCriteria(evaluation.claims);
 }
-/** v4.1.1: LENIENT parse of the ONE claims channel. `cr-` claims are
+/** v4.1.1/v4.1.4: LENIENT parse of the ONE claims channel. `cr-` claims are
  *  advisory: unknown/malformed entries (including a stale `rci-` id, which no
  *  longer names anything) are dropped with a diagnostic, never a rejection. */
-function parseExecutionClaims(raw, sink, knownCriterionRefs) {
+function parseCriterionClaims(raw, sink, knownCriterionRefs) {
     if (raw === undefined || raw === null)
         return [];
     if (!Array.isArray(raw)) {
-        sink?.push("execution_report.claims", "not_array", "dropped", "expected an array of { id, outcome } claims; the value was dropped");
+        sink?.push("claims", "not_array", "dropped", "expected an array of { id, outcome } claims; the value was dropped");
         return [];
     }
     const claims = [];
@@ -160,10 +143,10 @@ function parseExecutionClaims(raw, sink, knownCriterionRefs) {
         }
         const trimmed = entry.id.trim();
         if (trimmed !== entry.id) {
-            sink?.push(`execution_report.claims[${index}].id`, "normalized", "normalized", "leading/trailing whitespace was trimmed");
+            sink?.push(`claims[${index}].id`, "normalized", "normalized", "leading/trailing whitespace was trimmed");
         }
         if (trimmed.length > 64) {
-            sink?.push(`execution_report.claims[${index}].id`, "truncated", "truncated", "longer than 64 chars; truncated to the limit");
+            sink?.push(`claims[${index}].id`, "truncated", "truncated", "longer than 64 chars; truncated to the limit");
         }
         const id = trimmed.slice(0, 64);
         if (!CLAIM_ID_RE.test(id)) {
@@ -185,21 +168,21 @@ function parseExecutionClaims(raw, sink, knownCriterionRefs) {
                 parts.push(`${invalid} malformed`);
             if (unknown > 0)
                 parts.push(`${unknown} unknown criterion`);
-            sink?.push("execution_report.claims", DIAG_ALL_ENTRIES_DROPPED, "dropped", `all ${invalid + unknown} claims were dropped (${parts.join(", ")}; ` +
+            sink?.push("claims", DIAG_ALL_ENTRIES_DROPPED, "dropped", `all ${invalid + unknown} claims were dropped (${parts.join(", ")}; ` +
                 "malformed/unreferenced claims never reject a round)");
         }
         else {
             if (invalid > 0) {
-                sink?.push("execution_report.claims", "invalid_entry", "dropped", `${invalid} malformed claim${invalid === 1 ? "" : "s"} dropped`);
+                sink?.push("claims", "invalid_entry", "dropped", `${invalid} malformed claim${invalid === 1 ? "" : "s"} dropped`);
             }
             if (unknown > 0) {
-                sink?.push("execution_report.claims", "unknown_id", "dropped", `${unknown} cr- claim${unknown === 1 ? "" : "s"} cited a criterion the ` +
+                sink?.push("claims", "unknown_id", "dropped", `${unknown} cr- claim${unknown === 1 ? "" : "s"} cited a criterion the ` +
                     "prompt did not render; dropped (advisory)");
             }
         }
     }
     if (raw.length > 100) {
-        sink?.push("execution_report.claims", "too_many", "truncated", "only the first 100 claims are kept");
+        sink?.push("claims", "too_many", "truncated", "only the first 100 claims are kept");
     }
     return claims;
 }
@@ -368,7 +351,7 @@ export function buildSelfEvaluation(raw, sink, facts) {
     if (contractIssues.length > 0) {
         throw new EvaluationContractError(contractIssues);
     }
-    const executionReport = parseExecutionReport(raw.execution_report, sink, facts?.knownCriterionRefs);
+    const claims = parseCriterionClaims(raw.claims, sink, facts?.knownCriterionRefs);
     const retractedConstraints = boundedStringArray(raw.retracted_constraints, 50, 500, sink, "retracted_constraints");
     const workerResults = parseWorkerResults(raw.worker_results, sink);
     if (raw.output_summary !== undefined && typeof raw.output_summary !== "string") {
@@ -399,10 +382,6 @@ export function buildSelfEvaluation(raw, sink, facts) {
             sink?.push("blocker", "truncated", "truncated", `longer than ${BLOCKER_MAX} chars; truncated to the limit (core validation rejects it)`);
         }
     }
-    const noChangeReason = boundedString(raw.no_change_reason, 200, sink, "no_change_reason");
-    if (raw.no_change_reason === "") {
-        sink?.push("no_change_reason", DIAG_EMPTY_VALUE, "dropped", "empty reason was dropped");
-    }
     const nextContext = isNextContext(raw.next_context) ? raw.next_context : undefined;
     const memoryPatch = parseLoopMemoryPatch(raw.memory_patch, sink);
     if (!memoryPatch) {
@@ -421,7 +400,9 @@ export function buildSelfEvaluation(raw, sink, facts) {
             : undefined,
         should_continue: raw.should_continue,
         discovered_constraints: boundedStringArray(raw.discovered_constraints, facts?.maxDiscoveredConstraints ?? 50, 500, sink, "discovered_constraints"),
-        execution_report: executionReport,
+        ...(Array.isArray(raw.claims) || claims.length > 0
+            ? { claims }
+            : {}),
         retracted_constraints: retractedConstraints,
         worker_results: workerResults,
         objective_refinement: typeof raw.objective_refinement === "string" &&
@@ -433,7 +414,6 @@ export function buildSelfEvaluation(raw, sink, facts) {
             ? raw.blocker.slice(0, BLOCKER_MAX)
             : undefined,
         gate_ids: boundedStringArray(raw.gate_ids, 20, 64, sink, "gate_ids"),
-        no_change_reason: noChangeReason || undefined,
         memory_patch: memoryPatch,
         next_context: nextContext,
     });

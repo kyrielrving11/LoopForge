@@ -15,7 +15,6 @@ import {
   renderSelfEvalBlock,
   renderSubmitLine,
   submittedFieldPaths,
-  unknownExecutionReportFields,
   unknownTopLevelFields,
 } from "../submission-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "../loop-memory.js";
@@ -89,7 +88,6 @@ describe("v3.9.1 — FIELD_GUIDES and tool schema", () => {
       .evaluation as Record<string, unknown>;
     const properties = evaluation.properties as Record<string, { description?: string }>;
     for (const path of allFieldGuidePaths()) {
-      if (path.startsWith("execution_report.")) continue;
       assert.ok(path in properties, `tool schema must advertise ${path}`);
       assert.equal(properties[path].description, fieldGuideDescription(path),
         `${path} description must come from FIELD_GUIDES`);
@@ -181,25 +179,16 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.patchMaxOperations)));
   });
 
-  it("publishes execution_report child meanings from the field guides", () => {
-    const report = (nextEvaluation().properties as SchemaNode)
-      .execution_report as SchemaNode;
-    assert.equal(report.type, undefined);
-    assert.deepEqual(
-      Object.keys(report.properties as SchemaNode).sort(),
-      ["claims", "files_changed"],
-    );
-    const files = (report.properties as SchemaNode).files_changed as SchemaNode;
-    const claims = (report.properties as SchemaNode).claims as SchemaNode;
-    assert.equal(files.description,
-      fieldGuideDescription("execution_report.files_changed"));
-    assert.equal(claims.description,
-      fieldGuideDescription("execution_report.claims"));
+  it("publishes the claims shape from the field guides", () => {
+    const claims = (nextEvaluation().properties as SchemaNode)
+      .claims as SchemaNode;
+    assert.equal(claims.type, undefined);
+    assert.equal(claims.description, fieldGuideDescription("claims"));
     assert.deepEqual(
       Object.keys((claims.items as SchemaNode).properties as SchemaNode).sort(),
       ["id", "outcome"],
     );
-    assert.equal(Array.isArray(report.examples), true);
+    assert.equal(Array.isArray(claims.examples), true);
   });
 
   it("covers both rendered hints in GUIDANCE_ID", () => {
@@ -211,12 +200,11 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     ((memoryHint.properties as SchemaNode).upsert as SchemaNode).description =
       "changed";
     assert.notEqual(computeGuidanceId(memoryChanged), GUIDANCE_ID);
-    const reportChanged = guidanceIdFacts();
-    const reportHint = (reportChanged.executionReport as SchemaNode)
-      .hint as SchemaNode;
-    ((reportHint.properties as SchemaNode).claims as SchemaNode).description =
-      "changed";
-    assert.notEqual(computeGuidanceId(reportChanged), GUIDANCE_ID);
+    const claimsChanged = guidanceIdFacts();
+    const claimsHint = (claimsChanged.claims as SchemaNode).hint as SchemaNode;
+    (((claimsHint.items as SchemaNode).properties as SchemaNode).id as SchemaNode)
+      .description = "changed";
+    assert.notEqual(computeGuidanceId(claimsChanged), GUIDANCE_ID);
   });
 
   it("does not render the schema tree into the prompt submission block", () => {
@@ -235,22 +223,22 @@ describe("v3.9.1 — submitted-field manifest", () => {
       outcome: "success",
       output_summary: "done",
       should_continue: false,
-      execution_report: { files_changed: ["src/a.ts"], bogus: 1 },
+      claims: [{ id: "cr-12345678", outcome: "met" }],
       progress_estimate: 0.5,
     });
-    assert.ok(paths.includes("execution_report.files_changed"));
+    assert.ok(paths.includes("claims"));
     assert.ok(paths.includes("outcome"));
     assert.ok(!paths.includes("progress_estimate"));
   });
 
-  it("separates unknown top-level and execution_report keys", () => {
+  it("reports unknown top-level fields, including the removed report", () => {
     assert.deepEqual(
-      unknownTopLevelFields({ outcome: "success", progress_estimate: 1, next_action: "x" }),
-      ["next_action", "progress_estimate"],
-    );
-    assert.deepEqual(
-      unknownExecutionReportFields({ execution_report: { files_changed: [], foo: 1 } }),
-      ["foo"],
+      unknownTopLevelFields({
+        outcome: "success",
+        progress_estimate: 1,
+        execution_report: { claims: [] },
+      }),
+      ["execution_report", "progress_estimate"],
     );
   });
 });
@@ -289,7 +277,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     id: "cr-12345678",
     text: "All tests pass",
     verify_with: [],
-    machine: null,
     agent_claim: { outcome: "remaining", round: 1 },
   };
   const facts = (
@@ -303,13 +290,8 @@ describe("v3.9.2 — compact trigger guidance", () => {
   });
 
   it("applies the semantic applicability rules", () => {
-    assert.equal(isFieldApplicable("execution_report.claims", facts()), false);
-    assert.equal(
-      isFieldApplicable("execution_report.claims", facts({ criteria: [criterion] })),
-      true,
-    );
-    assert.equal(isFieldApplicable("no_change_reason", facts()), false);
-    assert.equal(isFieldApplicable("no_change_reason", facts({ commands: [] })), true);
+    assert.equal(isFieldApplicable("claims", facts()), false);
+    assert.equal(isFieldApplicable("claims", facts({ criteria: [criterion] })), true);
     assert.equal(isFieldApplicable("gate_ids", facts({ gateEnabled: true })), true);
     assert.equal(isFieldApplicable("gate_ids", facts()), false);
   });
@@ -318,8 +300,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const compact = promptedFieldPaths(facts({ criteria: [criterion] }));
     assert.deepEqual(compact, [
       "output_summary",
-      "execution_report.files_changed",
-      "execution_report.claims",
+      "claims",
       "objective_refinement",
       "discovered_constraints",
       "retracted_constraints",
@@ -334,13 +315,10 @@ describe("v3.9.2 — compact trigger guidance", () => {
       criteria: [criterion],
     };
     assert.deepEqual(
-      fieldExample("execution_report.claims", ctx),
+      fieldExample("claims", ctx),
       [{ id: "cr-12345678", outcome: "met" }],
     );
-    assert.equal(
-      fieldExample("execution_report.claims", { ...ctx, criteria: [] }),
-      null,
-    );
+    assert.equal(fieldExample("claims", { ...ctx, criteria: [] }), null);
   });
 
   it("renders the two legal shapes, optional names and a schema pointer", () => {
@@ -355,7 +333,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
       /Continuing: \{"outcome":"partial","should_continue":true,"next_context":"same_invocation","memory_patch":\{\}\}/);
     assert.match(block,
       /Stopping: \{"outcome":"success","should_continue":false,"memory_patch":\{\}\}/);
-    assert.match(block, /Optional: execution_report, objective_refinement/);
+    assert.match(block, /Optional: claims, objective_refinement/);
     assert.match(block, /memory_patch` is required every round/);
     assert.match(block, /next_context` appears only while continuing/);
     assert.match(block, /`loopforge_next` tool schema/);
@@ -383,16 +361,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.match(block, /next_context` appears only while continuing/);
     assert.doesNotMatch(block, /→ `objective_refinement`/,
       "the prompt no longer carries per-field trigger lines");
-  });
-
-  it("keeps the file observation scope visible in the field description", () => {
-    const guide = fieldGuide("execution_report.files_changed")!;
-    for (const text of [guide.when, fieldGuideDescription(guide.path)]) {
-      assert.match(text, /net content\/type change from round start/i);
-      assert.match(text, /including deletions/i);
-      assert.match(text, /commit alone adds nothing/i);
-      assert.match(text, /only tracked and non-ignored untracked paths/i);
-    }
   });
 
   it("leaves finding fields and actions to the Verification Gate", () => {

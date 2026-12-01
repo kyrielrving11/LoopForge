@@ -48,21 +48,17 @@ export function makeGateDecision(overrides = {}) {
         ...overrides,
     };
 }
-/** v3.9.2: The machine boundary the agent's files_changed report is compared
- *  against. Receipt-only; never persisted, never next-prompt input. */
-export const FILES_RECONCILIATION_SCOPE = "tracked_and_non_ignored_untracked";
 export function makeSelfEvaluation(overrides = {}) {
     return {
         outcome: "failed",
         output_summary: "",
         should_continue: true,
         discovered_constraints: [],
-        execution_report: undefined,
+        claims: undefined,
         retracted_constraints: [],
         worker_results: [],
         objective_refinement: undefined,
         blocker: undefined,
-        no_change_reason: undefined,
         memory_patch: { upsert: [], remove: [] },
         ...overrides,
     };
@@ -87,9 +83,6 @@ export function operatorAcceptanceFromObjective(objective) {
         ...(objective.criterion_bindings
             ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
             : {}),
-        ...(objective.bound_command_hashes
-            ? { bound_command_hashes: { ...objective.bound_command_hashes } }
-            : {}),
     };
 }
 export function makeConstraintMeta(overrides = {}) {
@@ -103,15 +96,13 @@ export function makeConstraintMeta(overrides = {}) {
 export function makeLoopRoundResult(overrides = {}) {
     return {
         round: 0,
-        agentSuccessClaim: false,
         output_summary: "",
         discovered_constraints: [],
-        execution_report: undefined,
+        claims: undefined,
         retracted_constraints: [],
         worker_results: [],
         agentOutcome: "failed",
         blocker: undefined,
-        no_change_reason: undefined,
         ...overrides,
     };
 }
@@ -225,21 +216,6 @@ export function makeVerificationFlag(overrides = {}) {
         field: "",
         check: "",
         detail: "",
-        ...overrides,
-    };
-}
-export function makeVerificationResult(overrides = {}) {
-    return {
-        verdict: "trusted",
-        flags: [],
-        machineBackedSuccess: false,
-        ...overrides,
-    };
-}
-export function makeExecutionReport(overrides = {}) {
-    return {
-        files_changed: [],
-        claims: [],
         ...overrides,
     };
 }

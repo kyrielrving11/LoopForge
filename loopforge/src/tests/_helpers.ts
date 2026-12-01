@@ -43,14 +43,13 @@ import {
 } from "../round-transaction.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
-  makeExecutionReport,
   makeSelfEvaluation,
 } from "../protocol.js";
 import type {
   CheckpointRef,
   CompiledRoundFacts,
+  CriterionClaim,
   EvidencePosture,
-  ExecutionClaim,
   MachineObservation,
   PromptArtifact,
   RoundOutcome,
@@ -159,17 +158,11 @@ export function fixtureEvidencePosture(
   return {
     round,
     kind: "evaluation",
-    status: "not_applicable",
-    machineBackedSuccess: false,
-    verificationConfigured: false,
     workspace: { status: "not_applicable", changedPathCount: 0, headMoved: null },
-    files: null,
     providers: [],
     commands: [],
-    acceptance: null,
-    findings: [],
     interRoundDrift: { status: "not_applicable", reason: "first_round" },
-    omitted: { providers: 0, commands: 0, findings: 0 },
+    omitted: { providers: 0, commands: 0 },
     ...overrides,
   };
 }
@@ -269,20 +262,22 @@ export function fixtureBeforeCheckpointError(observations: unknown): {
 }
 
 /** v4.1.4: THE evaluation constructor for tests. Every fixture that builds a
- *  round evaluation goes through this ONE function, so removing a field or
- *  moving `claims` to the top level (4.1.4) is a change in one place rather
- *  than dozens of object literals. It always produces a contract-valid
- *  evaluation: required `memory_patch` and, while continuing, `next_context`. */
+ *  round evaluation goes through this ONE function, so a field-shape change is
+ *  a change in one place rather than dozens of object literals. It always
+ *  produces a contract-valid evaluation: required `memory_patch` and, while
+ *  continuing, `next_context`. */
 export interface EvaluationFixtureOptions {
   outcome?: RoundOutcome;
   shouldContinue?: boolean;
   outputSummary?: string;
-  /** 4.1.3 report shape: files the fixture claims to have changed. */
+  /** Deprecated no-op: 4.1.4 no longer has a files_changed report. Kept so
+   *  fixture call sites that predate the removal still compile; the value is
+   *  ignored. */
   files?: string[];
   /** Criterion claims by text/id; `met` and `remaining` build the ONE channel. */
   met?: string[];
   remaining?: string[];
-  claims?: ExecutionClaim[];
+  claims?: CriterionClaim[];
   memoryPatch?: import("../protocol.js").LoopMemoryPatch;
   nextContext?: import("../protocol.js").NextContext;
   discoveredConstraints?: string[];
@@ -291,9 +286,6 @@ export interface EvaluationFixtureOptions {
   blocker?: string;
   gateIds?: string[];
   workerResults?: import("../protocol.js").WorkerResult[];
-  noChangeReason?: string;
-  /** Omit the execution report entirely (the 4.1.3 "reporting gap" shape). */
-  noReport?: boolean;
 }
 
 export function evaluationFor(
@@ -302,9 +294,6 @@ export function evaluationFor(
   const shouldContinue = opts.shouldContinue ?? true;
   const outcome: RoundOutcome = opts.outcome ?? "failed";
   const claims = opts.claims ?? criterionClaims(opts.met ?? [], opts.remaining ?? []);
-  const wantsReport = opts.noReport !== true &&
-    (opts.files !== undefined || opts.met !== undefined ||
-      opts.remaining !== undefined || opts.claims !== undefined);
   return {
     outcome,
     ...(opts.outputSummary !== undefined ? { output_summary: opts.outputSummary } : {}),
@@ -312,14 +301,7 @@ export function evaluationFor(
     ...(opts.discoveredConstraints !== undefined
       ? { discovered_constraints: [...opts.discoveredConstraints] }
       : {}),
-    ...(wantsReport
-      ? {
-          execution_report: makeExecutionReport({
-            files_changed: opts.files ?? [],
-            claims,
-          }),
-        }
-      : {}),
+    ...(claims.length > 0 ? { claims } : {}),
     ...(opts.retractedConstraints !== undefined
       ? { retracted_constraints: [...opts.retractedConstraints] }
       : {}),
@@ -330,9 +312,6 @@ export function evaluationFor(
       ? { objective_refinement: opts.objectiveRefinement }
       : {}),
     ...(opts.blocker !== undefined ? { blocker: opts.blocker } : {}),
-    ...(opts.noChangeReason !== undefined
-      ? { no_change_reason: opts.noChangeReason }
-      : {}),
     ...(opts.gateIds !== undefined ? { gate_ids: [...opts.gateIds] } : {}),
     ...(shouldContinue
       ? { next_context: opts.nextContext ?? ("same_invocation" as const) }
@@ -344,7 +323,7 @@ export function evaluationFor(
 /** v3.8 / v4.0.6: Build the claims an evaluation submits. The helper keeps its
  *  historical name (tests call it for `cr-` claims), but the entries use the
  *  ONE `{ id, outcome }` claims shape. */
-export function criterionClaims(met: string[] = [], remaining: string[] = []): ExecutionClaim[] {
+export function criterionClaims(met: string[] = [], remaining: string[] = []): CriterionClaim[] {
   const idOf = (value: string): string =>
     value.startsWith("cr-") || value.startsWith("rci-")
       ? value
@@ -361,12 +340,7 @@ export function criterionClaims(met: string[] = [], remaining: string[] = []): E
 export function manifestFor(evaluation: SelfEvaluation): string[] {
   const fields = ["outcome", "should_continue"];
   if (evaluation.output_summary !== undefined) fields.push("output_summary");
-  if (evaluation.execution_report) {
-    fields.push("execution_report.files_changed");
-    if ((evaluation.execution_report.claims ?? []).length > 0) {
-      fields.push("execution_report.claims");
-    }
-  }
+  if ((evaluation.claims ?? []).length > 0) fields.push("claims");
   if (evaluation.objective_refinement !== undefined) {
     fields.push("objective_refinement");
   }
@@ -578,25 +552,19 @@ export function committedFeedbackRound(
   const nextContext = shouldContinue
     ? (opts.nextContext ?? "same_invocation")
     : opts.nextContext;
-  const evaluation = makeSelfEvaluation({
+  const evaluation = evaluationFor({
     outcome: fixtureOutcome,
-    output_summary: opts.outputSummary ?? `Committed round ${round}.`,
-    should_continue: shouldContinue,
-    objective_refinement: opts.objectiveRefinement,
-    retracted_constraints: opts.retractedConstraints ?? [],
+    outputSummary: opts.outputSummary ?? `Committed round ${round}.`,
+    shouldContinue,
+    objectiveRefinement: opts.objectiveRefinement,
+    retractedConstraints: opts.retractedConstraints ?? [],
     blocker: fixtureBlocker,
-    memory_patch: opts.memoryPatch ?? { upsert: [], remove: [] },
-    next_context: nextContext,
-    worker_results: opts.workerResults ?? [],
-    gate_ids: opts.gateIds ?? [],
-    no_change_reason: opts.noChangeReason,
-    discovered_constraints: opts.discoveredConstraints ?? [],
-    execution_report: opts.noExecutionReport
-      ? undefined
-      : makeExecutionReport({
-          files_changed: opts.files ?? [],
-          claims: criterionClaims(opts.met ?? [], opts.remaining ?? []),
-        }),
+    memoryPatch: opts.memoryPatch ?? { upsert: [], remove: [] },
+    nextContext,
+    workerResults: opts.workerResults ?? [],
+    gateIds: opts.gateIds ?? [],
+    discoveredConstraints: opts.discoveredConstraints ?? [],
+    claims: criterionClaims(opts.met ?? [], opts.remaining ?? []),
   });
   return {
     task_id: `loop:${loopId}:r${round}:feedback`,
@@ -626,9 +594,6 @@ export function committedFeedbackRound(
             ...(opts.criterionBindings
               ? { criterion_bindings: structuredClone(opts.criterionBindings) }
               : {}),
-            ...(opts.boundCommandHashes
-              ? { bound_command_hashes: { ...opts.boundCommandHashes } }
-              : {}),
           },
           ...(opts.beforeCheckpoint ? { beforeCheckpoint: opts.beforeCheckpoint } : {}),
           ...(opts.checkpoints ? { checkpoints: opts.checkpoints } : {}),
@@ -657,7 +622,6 @@ export function committedFeedbackRound(
           action: opts.action ?? (shouldContinue ? "continue" : "stop"),
           ...(opts.stopReason ? { stopReason: opts.stopReason } : {}),
           verificationFlags: opts.verificationFlags ?? [],
-          agentSuccessClaim: fixtureOutcome === "success",
           agentOutcome: fixtureOutcome,
           evidencePosture: opts.evidencePosture ?? fixtureEvidencePosture(round),
         },
@@ -894,10 +858,9 @@ export function mergedLineageRound(
     ...(opts.committed === false
       ? {}
       : { committed_action: opts.action ?? "continue" }),
-    execution_report: {
-      files_changed: opts.files ?? [],
-      claims: criterionClaims(opts.met ?? []),
-    },
+    ...(criterionClaims(opts.met ?? []).length > 0
+      ? { claims: criterionClaims(opts.met ?? []) }
+      : {}),
   };
   if (opts.objectiveRefinement !== undefined) {
     lin.objective_refinement = opts.objectiveRefinement;
@@ -911,10 +874,9 @@ export function mergedLineageRound(
     task_type: "feedback",
     outcome: fixtureOutcome,
     ...(opts.outputSummary !== undefined ? { output_summary: opts.outputSummary } : {}),
-    execution_report: {
-      files_changed: opts.files ?? [],
-      claims: criterionClaims(opts.met ?? []),
-    },
+    ...(criterionClaims(opts.met ?? []).length > 0
+      ? { claims: criterionClaims(opts.met ?? []) }
+      : {}),
   };
   if (opts.objectiveRefinement !== undefined) {
     body.objective_refinement = opts.objectiveRefinement;
@@ -929,19 +891,13 @@ export function mergedLineageRound(
     should_continue: shouldContinue,
     ...(shouldContinue ? { next_context: "same_invocation" as const } : {}),
     objective_refinement: opts.objectiveRefinement,
-    execution_report: makeExecutionReport({
-      files_changed: opts.files ?? [],
-      claims: criterionClaims(opts.met ?? []),
-    }),
+    claims: criterionClaims(opts.met ?? []),
   });
   const result = {
     action: opts.action ?? (shouldContinue ? "continue" : "stop"),
     verificationFlags: opts.verificationFlags ?? [],
-    agentSuccessClaim: fixtureOutcome === "success",
     agentOutcome: fixtureOutcome,
-    gateContradicted: false,
     evidencePosture: fixtureEvidencePosture(round),
-    shouldPushSuccessTrajectory: false,
   };
   const snapshot = {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,

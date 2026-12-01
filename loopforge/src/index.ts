@@ -25,7 +25,6 @@ export {
   makeLoopCompileRequest,
   makeLoopCompileResponse,
   makeVerificationFlag,
-  makeVerificationResult,
   makeEnforcementResult,
   makeConstraintMeta,
 } from "./protocol.js";
@@ -38,7 +37,6 @@ export type {
   LoopCompileResponse,
   WorkerResult,
   VerificationFlag,
-  VerificationResult,
   EnforcementResult,
   ConstraintMeta,
   PromptArtifact,
@@ -49,7 +47,7 @@ export type {
   LoopMemoryEntry,
   LoopMemoryPatch,
   LoopMemoryView,
-  ExecutionClaim,
+  CriterionClaim,
   ProgressCoverage,
   SubmissionDiagnostic,
   SubmissionDiagnosticHandling,
@@ -61,7 +59,6 @@ export type {
   WorkspaceCheckpointManifest,
   RecoveryTarget,
   EvidencePosture,
-  EvidencePostureStatus,
 } from "./protocol.js";
 
 // Evidence posture (v4.0.3)
@@ -144,7 +141,6 @@ export {
 } from "./engine.js";
 export {
   buildSelfEvaluation,
-  parseExecutionReport,
   parseWorkerResults,
 } from "./self-eval.js";
 

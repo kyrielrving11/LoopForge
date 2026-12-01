@@ -137,23 +137,31 @@ describe("v4.0.3 — replay surfaces", () => {
         verifiedAt: 2,
       },
       evidencePosture: fixtureEvidencePosture(1, {
-        status: "verified",
-        machineBackedSuccess: true,
-        verificationConfigured: true,
-        commands: [{ commandId: "verify", status: "passed", required: true }],
+        commands: [{
+          commandId: "verify",
+          status: "passed",
+          required: true,
+          exitCode: 0,
+          entrypointChanged: false,
+        }],
       }),
     });
     const store = new MemoryLoopStore();
     store.appendEntry(entry);
     const [row] = new ReplayBackend(store).timeline(loopId);
     assert.ok(row);
-    assert.equal(row.agent_success_claim, true);
     assert.equal(row.agent_outcome, "success");
-    assert.equal((row.evidence_posture as EvidencePosture).machineBackedSuccess, true);
-    assert.equal((row.evidence_posture as EvidencePosture).status, "verified");
-    assert.deepEqual(row.command_statuses, [
-      { command_id: "verify", status: "passed" },
-    ]);
+    assert.equal("agent_success_claim" in row, false,
+      "the duplicate success boolean is gone");
+    assert.deepEqual((row.evidence_posture as EvidencePosture).commands, [{
+      commandId: "verify",
+      status: "passed",
+      required: true,
+      exitCode: 0,
+      entrypointChanged: false,
+    }]);
+    assert.equal("command_statuses" in row, false,
+      "the posture is the ONE command observation list");
     assert.deepEqual(row.checkpoints, [
       { checkpoint_id: before.checkpointId, role: "before", round: 1, content_hash: before.contentHash },
       { checkpoint_id: mid.checkpointId, role: "mid", round: 1, content_hash: mid.contentHash },
@@ -162,7 +170,7 @@ describe("v4.0.3 — replay surfaces", () => {
     assert.equal(row.loop_stop_reason, "completed");
     assert.equal((row.truncation as Record<string, boolean>).output_summary, true);
     const report = row.report as Record<string, unknown>;
-    assert.equal(report.no_change_reason, "no code change needed");
+    assert.equal("no_change_reason" in report, false);
     assert.deepEqual(report.gate_ids, ["gate-1"]);
     assert.equal((report.worker_results as unknown[]).length, 1);
     assert.deepEqual(report.discovered_constraints, ["new limit discovered"]);
@@ -229,23 +237,19 @@ describe("v4.0.3 — explain surfaces", () => {
       gateIds: ["gate-1"],
       beforeEvidence: [commandObservation("verify", "passed")],
       roundEvidence: [commandObservation("verify", "passed")],
-      evidencePosture: fixtureEvidencePosture(1, {
-        status: "verified",
-        machineBackedSuccess: true,
-      }),
+      evidencePosture: fixtureEvidencePosture(1),
     });
     const result = buildExplain(loopId, historyOf([entry]));
     const round = result.rounds[0]!;
-    assert.equal(round.agentSuccessClaim, true);
-    assert.equal(round.evidencePosture?.machineBackedSuccess, true);
-    assert.equal(round.evidencePosture?.status, "verified");
+    assert.equal(round.agentOutcome, "success");
+    assert.equal("agentSuccessClaim" in round, false);
+    assert.equal("status" in (round.evidencePosture ?? {}), false);
     assert.equal(round.observations.before.length, 1);
     assert.equal(round.observations.after.length, 1);
     const data = round.observations.after[0]!.data;
     assert.equal(data.commandId, "verify");
     assert.deepEqual(data.argv, ["node", "verify.js"]);
     assert.equal(data.stdoutExcerpt, "Tests: 3 passed, 3 total");
-    assert.equal(round.report?.no_change_reason, "docs only");
     assert.equal(round.report?.worker_results.length, 1);
     assert.deepEqual(round.report?.gate_ids, ["gate-1"]);
     assert.deepEqual(round.report?.discovered_constraints, ["docs must stay offline"]);
@@ -255,81 +259,41 @@ describe("v4.0.3 — explain surfaces", () => {
   });
 });
 
-describe("v4.0.3 — audit surfaces", () => {
+describe("v4.1.4 — audit surfaces", () => {
   const CRITERION = "tests pass";
-  const CRITERION_ID = deriveCriterionId(CRITERION);
-  const BINDINGS = [{ criterion: CRITERION, verify_with: ["verify"] }];
 
-  it("declares criteria from the objective and evidences only machine facts", () => {
+  it("lists Agent claims verbatim and reports command facts without a verdict", () => {
     const loopId = "audit-surface";
-    const verifiedEntry = committedFeedbackRound(2, {
-      loopId,
-      criteria: [CRITERION],
-      criterionBindings: BINDINGS,
-      boundCommandHashes: { verify: "declared-hash" },
-      met: [CRITERION],
-      roundEvidence: [commandObservation("verify", "passed")],
-      evidencePosture: fixtureEvidencePosture(2, {
-        status: "verified",
-        machineBackedSuccess: true,
-        verificationConfigured: true,
-        acceptance: {
-          criteria: [{
-            id: CRITERION_ID,
-            status: "verified",
-            commands: ["verify"],
-            reasons: [],
-          }],
-          verifiedCount: 1,
-          insufficientCount: 0,
-          contradictedCount: 0,
-        },
-      }),
-    });
-    const entries = [
-      committedFeedbackRound(1, {
-        loopId,
-        criteria: [CRITERION],
-        criterionBindings: BINDINGS,
-        boundCommandHashes: { verify: "declared-hash" },
-        evidencePosture: fixtureEvidencePosture(1),
-      }),
-      verifiedEntry,
-    ];
-    const audit = buildAudit(loopId, historyOf(entries));
-    assert.equal(audit.criteria.declared, 1, "declared comes from the objective");
-    assert.equal(audit.criteria.bound, 1);
-    assert.equal(audit.criteria.verified, 1);
-    assert.equal(audit.criteria.claim_only, 0);
-    assert.equal(audit.acceptance.verified, 1);
-    assert.equal(audit.evidenceVerdict, "verified");
-    assert.equal(audit.verdict, "passed");
-    assert.deepEqual(audit.rounds[1].claims, [
-      { text: CRITERION_ID, status: "verified" },
-    ]);
-  });
-
-  it("reports an unbacked success as incomplete, never passed", () => {
-    const loopId = "audit-unbacked";
     const entries = [
       committedFeedbackRound(1, {
         loopId,
         criteria: [CRITERION],
         outcome: "success",
         met: [CRITERION],
+        stopReason: "completed",
+        roundEvidence: [commandObservation("verify", "failed")],
         evidencePosture: fixtureEvidencePosture(1, {
-          status: "insufficient",
-          verificationConfigured: true,
+          commands: [{
+            commandId: "verify",
+            status: "failed",
+            required: true,
+            exitCode: 1,
+            entrypointChanged: null,
+          }],
         }),
       }),
     ];
     const audit = buildAudit(loopId, historyOf(entries));
-    assert.equal(audit.evidenceVerdict, "insufficient");
-    assert.equal(audit.verdict, "incomplete");
-    assert.equal(audit.criteria.declared, 1);
-    assert.equal(audit.criteria.bound, 0);
-    assert.equal(audit.criteria.verified, 0);
-    assert.equal(audit.criteria.claim_only, 1);
+    assert.equal(audit.integrity, "intact",
+      "a failed command is a fact, never a record defect");
+    assert.deepEqual(audit.rounds[0].claims, [{
+      id: deriveCriterionId(CRITERION),
+      outcome: "met",
+    }]);
+    assert.deepEqual(audit.commandFailures, [{
+      round: 1, commandId: "verify", status: "failed", exitCode: 1,
+    }]);
+    assert.deepEqual(audit.entrypointChanges, []);
   });
 
   it("filters another loop's rounds and gates out of the audit", () => {
@@ -353,56 +317,43 @@ describe("v4.0.3 — audit surfaces", () => {
   });
 });
 
-describe("v4.0.3 — metrics separate claims from machine facts", () => {
-  it("counts agent-claimed success and machine-backed success separately", () => {
+describe("v4.1.4 — metrics count observations, not verdicts", () => {
+  it("counts observation statuses and workspace facts", () => {
     const loopId = "metrics-surface";
     const entries = [
       committedFeedbackRound(1, {
         loopId,
         outcome: "success",
+        roundEvidence: [commandObservation("verify", "passed")],
         evidencePosture: fixtureEvidencePosture(1, {
-          status: "verified",
-          machineBackedSuccess: true,
+          workspace: { status: "observed", changedPathCount: 2, headMoved: true },
+          commands: [{
+            commandId: "verify",
+            status: "passed",
+            required: false,
+            exitCode: 0,
+            entrypointChanged: false,
+          }],
         }),
       }),
       committedFeedbackRound(2, {
         loopId,
         outcome: "partial",
         evidencePosture: fixtureEvidencePosture(2, {
-          status: "insufficient",
-          machineBackedSuccess: false,
+          workspace: { status: "unknown", changedPathCount: 0, headMoved: null },
         }),
       }),
     ];
     const metrics = derivePolicyMetrics(loopId, historyOf(entries));
-    assert.equal(metrics.agentClaimedSuccessRounds, 1);
-    assert.equal(metrics.machineBackedSuccessRounds, 1);
-    assert.equal(metrics.evidenceStatusCounts.verified, 1);
-    assert.equal(metrics.evidenceStatusCounts.insufficient, 1);
-  });
-
-  it("uses one Git provider set for files and head movement", () => {
-    const loopId = "metrics-git";
-    const entry = committedFeedbackRound(1, {
-      loopId,
-      // v4.1.0: the persisted posture is the metrics source; the fixture
-      // carries the observed count the coordinator would persist.
-      evidencePosture: fixtureEvidencePosture(1, {
-        workspace: { status: "observed", changedPathCount: 2, headMoved: true },
-      }),
-      beforeEvidence: [
-        gitObservation("git", "aaa", [], {}, "before"),
-        gitObservation("git-aux", "aaa", [], {}, "before"),
-      ],
-      roundEvidence: [
-        gitObservation("git", "bbb", ["a.ts"], { "a.ts": "m:1" }, "after"),
-        gitObservation("git-aux", "bbb", ["b.ts"], { "b.ts": "m:1" }, "after"),
-      ],
-    });
-    const metrics = derivePolicyMetrics(loopId, historyOf([entry]));
-    assert.equal(metrics.filesChangedRounds, 1);
+    assert.equal(metrics.committedRounds, 2);
+    assert.equal(metrics.observationStatusCounts.passed, 1);
+    assert.equal(metrics.filesChangedRounds, 1,
+      "the observed workspace count is the files fact");
     assert.equal(metrics.filesChangedTotal, 2);
     assert.equal(metrics.headMoveRounds, 1);
+    assert.equal(metrics.workspaceUnknownRounds, 1);
+    assert.equal("machineBackedSuccessRounds" in metrics, false);
+    assert.equal("evidenceStatusCounts" in metrics, false);
   });
 });
 

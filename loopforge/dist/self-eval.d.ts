@@ -1,7 +1,7 @@
 /** Structured self-evaluation parsing and normalization — pure functions.
  * The MCP boundary validates required fields before these helpers run.
  */
-import { type ExecutionReport, type LoopMemoryPatch, type SelfEvaluation, type SubmissionDiagnostic, type SubmissionDiagnosticHandling } from "./protocol.js";
+import { type CriterionClaim, type LoopMemoryPatch, type SelfEvaluation, type SubmissionDiagnostic, type SubmissionDiagnosticHandling } from "./protocol.js";
 /** A diagnostics sink. `buildSelfEvaluation` keeps working without one; the
  *  submission boundary always supplies one so dropped/normalized payload
  *  fields stay visible on the receipt. */
@@ -20,15 +20,10 @@ export interface NormalizationFacts {
      *  defensive slice remains for library callers. */
     maxDiscoveredConstraints?: number;
 }
-/** Parse ExecutionReport from a raw JSON object. */
-export declare function parseExecutionReport(raw: Record<string, unknown> | undefined | null, sink?: DiagnosticSink, knownCriterionRefs?: ReadonlyArray<{
-    id: string;
-    text: string;
-}> | null): ExecutionReport | undefined;
 /** v4.0.6: The criterion ids the agent claims met this round. */
-export declare function claimedMetCriteria(report: ExecutionReport | undefined | null): string[];
+export declare function claimedMetCriteria(claims: ReadonlyArray<CriterionClaim> | undefined | null): string[];
 /** v4.0.6: The criterion ids the agent declares still outstanding. */
-export declare function claimedRemainingCriteria(report: ExecutionReport | undefined | null): string[];
+export declare function claimedRemainingCriteria(claims: ReadonlyArray<CriterionClaim> | undefined | null): string[];
 /** v4.1.4 (D8): the ONE success-conflict predicate.
  *
  *  `outcome: "success"` and a remaining criterion claim contradict each

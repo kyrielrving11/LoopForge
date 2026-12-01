@@ -52,8 +52,8 @@ export function isNextContext(value: unknown): value is NextContext {
  *  channel) and — only while continuing — `next_context`, the Agent's
  *  explicit choice for the next round's model conversation. `{}` is a legal
  *  no-op patch: "I checked and nothing durable changed". `output_summary`
- *  remains a genuinely optional report. `execution_report.claims` is the ONE
- *  claims channel (`cr-` only). The Round Contract channel and the old
+ *  remains a genuinely optional report. `claims` is the ONE claims channel
+ *  (`cr-` only, advisory). The Round Contract channel and the old
  *  cognitive forms (`wrong_assumptions`, `open_questions`, `subtask_boundary`,
  *  `retroactiveClaims`, sub-goals) are deleted — Loop Memory carries plans,
  *  lessons and reminders.
@@ -116,10 +116,11 @@ export interface SelfEvaluation {
    *  known before. Merged into the active constraint set by the compiler.
    *  Omit or leave empty if none discovered. */
   discovered_constraints?: string[];
-  /** P4: Structured claims about what was executed this round.
-   *  Files changed and criteria met/remaining are checked against independent
-   *  evidence where available. */
-  execution_report?: ExecutionReport;
+  /** v4.1.4: the Agent's advisory criterion claims. `met` / `remaining` are
+   *  declarations, never machine evidence; an unknown or malformed id is
+   *  dropped by the normalizer. `outcome: "success"` cannot carry a
+   *  `remaining` claim (a payload contract, `success_with_remaining_claim`). */
+  claims?: CriterionClaim[];
   /** P5: Constraints that the agent now believes are wrong or irrelevant.
    *  Removed from the active constraint set by the compiler.
    *  Omit or leave empty if none. */
@@ -141,11 +142,6 @@ export interface SelfEvaluation {
    *  is declared it is dropped with a diagnostic and never rejects the round.
    *  Also feeds the user/agent gate classification (P2). */
   blocker?: string;
-  /** v2.12: Declared reason for claiming success with no machine-verifiable
-   *  evidence (e.g. "no code changes required — documentation-only round").
-   *  Downgrades the success_without_verified_evidence check from error to
-   *  info. Flat string, ≤ 200 chars. */
-  no_change_reason?: string;
   /** v3.7.1: gate_opened ids this round's work depended on (returned by
    *  loopforge_gate_check). Lenient format — non-string entries are
    *  ignored, ≤ 20 entries. Enforced ONLY when policy.gate.enabled: a
@@ -334,26 +330,20 @@ export interface CriterionVerificationBinding {
   verify_with: string[];
 }
 
-/** v4.1.1: the three deterministic acceptance labels. They are facts about
- *  machine coverage, not gates: `insufficient` and `contradicted` are
- *  recorded and shown, and strictness comes only from a bound command's
- *  existing `required: true`. */
-export type AcceptanceStatus = "verified" | "insufficient" | "contradicted";
-
 /** v3.9.6: The operator-owned acceptance surface, written once in the root
  *  branch's round-1 evaluation transaction. Neither the Agent nor LoopForge
  *  may revise, replace, or retract it.
  *
- *  v4.1.1: `criterion_bindings` are the Operator's optional machine checks.
- *  `bound_command_hashes` is the machine-frozen configuration of every bound
- *  command at loop start; a later policy edit is visible as drift, never
- *  silently applied to the binding. */
+ *  v4.1.4: `criterion_bindings` are Operator-declared METADATA only: they are
+ *  validated at start and rendered beside the criterion (`verify_with`).
+ *  LoopForge does not evaluate them per round, label criteria, reject on
+ *  them or derive the stop reason from them. The only strictness is the
+ *  existing `required: true` command rule. */
 export interface OperatorAcceptance {
   task: string;
   success_criteria: string[];
   hard_constraints: string[];
   criterion_bindings?: CriterionVerificationBinding[];
-  bound_command_hashes?: Record<string, string>;
 }
 
 /** v3.9.7: the committed recovery target. It references a checkpoint by id and
@@ -496,26 +486,6 @@ export type SubmissionReportHandling =
   | "normalized"
   | "not_applied";
 
-/** v3.9.2: The machine boundary the agent's files_changed report is compared
- *  against. Receipt-only; never persisted, never next-prompt input. */
-export const FILES_RECONCILIATION_SCOPE =
-  "tracked_and_non_ignored_untracked" as const;
-
-export interface FilesReconciliation {
-  status: "match" | "mismatch" | "unknown" | "not_applicable";
-  scope: typeof FILES_RECONCILIATION_SCOPE;
-  /** True when the raw submission named execution_report.files_changed. */
-  attempted: boolean;
-  /** Submitted paths, first-seen order, exact strings, duplicates retained. */
-  reported: string[];
-  /** Observed Git change set, sorted; null when unknown/not applicable. */
-  observed: string[] | null;
-  /** observed - reported, sorted. */
-  unreported: string[];
-  /** reported - observed, sorted. */
-  unconfirmed: string[];
-}
-
 /** v3.9.1: The machine's report of what one submission DID. It is derived
  *  from the transaction + the shared read model; it is never a second ledger. */
 export interface SubmissionReceipt {
@@ -526,9 +496,6 @@ export interface SubmissionReceipt {
    *  a committed record but NOT the submitted evaluation applied. */
   record: "committed" | "rollback_directive" | "none";
   entered_history: boolean;
-  /** v4.0.3/v4.0.6: the Agent's success claim — a derived projection of
-   *  `outcome === "success"`, never an input field. */
-  agent_success_claim: boolean;
   /** v4.0.6: the Agent-declared outcome. */
   agent_outcome: RoundOutcome | null;
   /** v4.0.6: the Agent's working objective refinement carried by this
@@ -591,21 +558,19 @@ export interface SubmissionReceipt {
     } | null;
   };
   verification: {
-    /** v4.0.3: the ONE persisted evidence posture of this submission. It
-     *  replaces the former `contract_status` + `evidence_status` pair, which
-     *  could disagree about the same round. */
+    /** v4.1.4: the ONE persisted evidence posture of this submission. */
     evidence_posture: EvidencePosture;
+    /** v4.1.4: only a rejected/terminated attempt carries findings; an
+     *  accepted round carries none. */
     checks: Array<{
       field: string;
       check: string;
       severity: string;
       detail: string;
-      /** v3.9.4: the concrete subject (command id, path, or stable id). */
+      /** The concrete subject (command id or gate id). */
       ref?: string;
     }>;
   };
-  /** v3.9.2: agent report vs the shared Git change set. Read-only. */
-  files_reconciliation: FilesReconciliation;
   prompt: {
     level: "l0" | "l1" | "l2";
     dropped_sections: string[];
@@ -673,12 +638,11 @@ export function makeSelfEvaluation(
     output_summary: "",
     should_continue: true,
     discovered_constraints: [],
-    execution_report: undefined,
+    claims: undefined,
     retracted_constraints: [],
     worker_results: [],
     objective_refinement: undefined,
     blocker: undefined,
-    no_change_reason: undefined,
     memory_patch: { upsert: [], remove: [] },
     ...overrides,
   };
@@ -694,65 +658,28 @@ export interface LoopObjective {
   objective: string;
   success_criteria: string[];
   hard_constraints: string[];
-  /** v4.1.1: the immutable Operator bindings and frozen command hashes. */
+  /** v4.1.4: the immutable Operator bindings, declared metadata only. */
   criterion_bindings?: CriterionVerificationBinding[];
-  bound_command_hashes?: Record<string, string>;
   created_at_round: number;
   loop_id: string;
 }
 
-/** v4.1.1: Derived per-criterion status — a DUAL-AXIS view. The machine axis
- *  is the latest committed `acceptance` fact for this criterion (bound
- *  criteria only); the claim axis is the latest Agent `cr-` claim. Neither
- *  overwrites the other: an unbound criterion has no machine axis, and a
- *  bound criterion with no claim still has a machine fact. Zero persistence:
- *  derived from committed rounds each round. */
+/** v4.1.4: Derived per-criterion status. The Operator's declared `verify_with`
+ *  relation is rendered beside the criterion; the only other axis is the
+ *  latest Agent claim. Zero persistence: derived from committed rounds. */
 export interface CriterionStatus {
   /** Stable ID derived from the criterion text (cr-XXXXXXXX). */
   id: string;
   /** The criterion text as declared in the objective. */
   text: string;
-  /** v4.1.1: the Operator commands bound to this criterion; empty when the
-   *  criterion is unbound. */
+  /** The Operator commands the criterion is declared to be verified with;
+   *  empty when unbound. Metadata, never a per-round label. */
   verify_with: string[];
-  /** The latest committed machine acceptance fact, or null. */
-  machine: {
-    status: AcceptanceStatus;
-    round: number;
-  } | null;
   /** The latest Agent claim, or null. */
   agent_claim: {
     outcome: "met" | "remaining";
     round: number;
   } | null;
-}
-
-/** v3.2: A deterministic "lesson learned" — a constraint or verification
- *  check that failed repeatedly across rounds. Rendered in the prompt to
- *  immunize the agent against repeating the same mistakes. Zero persistence:
- *  derived from vault entries each round; presentation only — never feeds
- *  the enforcement gate's decisions. */
-/** v3.8.1: a repeated machine fact, keyed by what it is ABOUT.
- *
- *  One derivation over the whole committed history replaces the three
- *  separate views of "what keeps going wrong" this release removed:
- *  `Lesson` (whole history, count >= 2), `rolling_summary.recurring_issues`
- *  (the last 5 rounds' raw violation texts, no threshold at all despite the
- *  name), and the L1/L2 prompt sections built on top of each. Callers FILTER
- *  this list — the state file renders the genuinely recurring set, the prompt
- *  renders the recent tail. */
-export interface RecurringFlag {
-  /** The verification check id (v4.1.1 removed the constraint_violation kind
-   *  with `constraint_violations`). */
-  subject: string;
-  kind: "verification_error" | "verification_warning";
-  /** `VerificationFlag.ref` — the command id, `cr-` id or path the flag was
-   *  about. Empty when the check recorded no subject. */
-  ref: string;
-  /** Occurrences across the whole committed history. */
-  count: number;
-  /** The distinct rounds it occurred in, ascending. */
-  rounds: number[];
 }
 
 export function makeLoopObjective(
@@ -779,9 +706,6 @@ export function operatorAcceptanceFromObjective(
     hard_constraints: [...objective.hard_constraints],
     ...(objective.criterion_bindings
       ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
-      : {}),
-    ...(objective.bound_command_hashes
-      ? { bound_command_hashes: { ...objective.bound_command_hashes } }
       : {}),
   };
 }
@@ -821,17 +745,14 @@ export function makeConstraintMeta(
 
 export interface LoopRoundResult {
   round: number;
-  /** v4.0.3: the Agent's success claim — a derived read projection of
-   *  `outcome === "success"`, never an input field. */
-  agentSuccessClaim: boolean;
   /** v4.0.6: the Agent-declared outcome. Always present on an evaluation;
    *  rollback directives use `RoundProcessResult.agentOutcome = null`. */
   agentOutcome: RoundOutcome;
   output_summary?: string;
   /** P0: Constraints discovered during this round. */
   discovered_constraints?: string[];
-  /** P4: Execution evidence from this round. */
-  execution_report?: ExecutionReport;
+  /** v4.1.4: the Agent's advisory criterion claims carried by this round. */
+  claims?: CriterionClaim[];
   /** P5: Constraints retracted this round. */
   retracted_constraints?: string[];
   /** Multi-agent: Delegation results from this round.
@@ -839,9 +760,6 @@ export interface LoopRoundResult {
   worker_results?: WorkerResult[];
   /** v2.12: Flat blocker description (outcome==="blocked" only). */
   blocker?: string;
-  /** v2.12: Declared reason for success without machine evidence.
-   *  Carried forward from SelfEvaluation. */
-  no_change_reason?: string;
 }
 
 export function makeLoopRoundResult(
@@ -849,15 +767,13 @@ export function makeLoopRoundResult(
 ): LoopRoundResult {
   return {
     round: 0,
-    agentSuccessClaim: false,
     output_summary: "",
     discovered_constraints: [],
-    execution_report: undefined,
+    claims: undefined,
     retracted_constraints: [],
     worker_results: [],
     agentOutcome: "failed",
     blocker: undefined,
-    no_change_reason: undefined,
     ...overrides,
   };
 }
@@ -1171,14 +1087,10 @@ export interface LoopCompileResponse {
    *  flags: -0.15 per error, -0.03 per warn. Always 1.0 for round 1. */
   /** v2.5: Trust scores from the last 10 rounds, newest last. Empty for
    *  round 1. Reconstructed from vault entries — zero new persistence. */
-  /** v3.2: Derived per-criterion status (goal → criteria → evidence view).
-   *  Zero persistence — re-derived from vault entries each round. */
+  /** v4.1.4: derived per-criterion rows (Operator `verify_with` metadata and
+   *  the latest Agent claim). Zero persistence — re-derived from committed
+   *  rounds each round. */
   criterion_statuses?: CriterionStatus[];
-  /** v3.8.1: repeated machine facts over the whole committed history, keyed
-   *  by check id / constraint text and the id they were about. Presentation
-   *  only — never feeds enforcement. Replaces the former Lessons list; callers
-   *  filter it (state file: count >= 2, prompt: recent tail). */
-  recurring_flags?: RecurringFlag[];
   warnings: string[];
   error: string;
   /** v1.14: Content for the loop state file. Written by the caller
@@ -1218,17 +1130,18 @@ export function makeLoopCompileResponse(
 }
 
 /** Why a LOOP stopped — the LoopForge terminal reason (`loop_stop_reason` in
- *  read surfaces). It is never the Agent's round outcome; `outcome` and
- *  `blocker` are the Agent's report.
+ *  read surfaces). It is a pure declaration mapping, never a machine verdict:
  *
- *  `completed` requires outcome=success, should_continue=false and every
- *  bound Operator criterion machine-verified (or no bindings). It means the
- *  Agent's stop declaration passed the gates; it does NOT imply
- *  `machineBackedSuccess` (the evidence posture's separate machine fact).
- *  `failed` is outcome=failed with
- *  should_continue=false. `cancelled` is manual stop via loopforge_stop.
- *  `paused` exists in the type but a committed round never carries it; pause
- *  is expressed by a session status, not a loop terminal reason. */
+ *    Agent outcome=success + should_continue=false → `completed`
+ *    Agent outcome=partial + should_continue=false → `incomplete`
+ *    Agent outcome=failed  + should_continue=false → `failed`
+ *    Agent outcome=blocked + should_continue=false → `blocked`
+ *
+ *  `completed` means the Agent's success stop declaration passed the round
+ *  gate; it is NOT a machine verification verdict. `max_rounds`,
+ *  `enforcement_terminated`, `cancelled` and `stalled` are LoopForge's own
+ *  events. `paused` exists in the type but a committed round never carries
+ *  it; pause is a session status. */
 export type StopReason =
   | "completed"
   | "failed"
@@ -1239,9 +1152,7 @@ export type StopReason =
   | "enforcement_terminated"
   /** Loop was paused by user or signal. */
   | "paused"
-  /** v4.1.1: The agent stopped with a success/partial outcome, but not every
-   *  bound Operator criterion was machine-verified. Never reported as
-   *  `completed`. */
+  /** The Agent stopped with outcome=partial. */
   | "incomplete";
 
 
@@ -1282,26 +1193,20 @@ export function makeEnforcementResult(
 }
 
 export interface LoopTerminalEvent {
-  /** v4.0.3: the loop lifecycle completed (the Agent's stop declaration
-   *  passed the gates). This is NOT a machine-verified task-success claim. */
-  completed: boolean;
-  /** v4.0.3: the last committed round's machine-backed success fact.
-   *  v4.0.4: null means there is NO committed posture to read (for example a
-   *  loop cancelled before any round commit). It is never synthesized as
-   *  false. */
-  machineBackedSuccess: boolean | null;
-  /** v4.0.3: the last committed round's evidence posture. */
+  /** v4.1.4: the last committed round's observation posture. null means there
+   *  is NO committed posture to read (for example a loop cancelled before any
+   *  round commit). It is never synthesized. */
   evidencePosture: EvidencePosture | null;
+  /** The ONE terminal reason; `completed` is the Agent's success stop having
+   *  passed the round gate, not a machine verdict. */
   stopReason: StopReason;
-  /** v4.0.4: the session's current round cursor (the round it is on or just
+  /** The session's current round cursor (the round it is on or just
    *  finished). It is not a count of committed rounds. */
   roundCursor: number;
-  /** v4.0.4: committed evaluation rounds on the current branch, derived from
-   *  the same `loadCommittedHistory` window every read surface uses. Rollback
+  /** Committed evaluation rounds on the current branch, derived from the same
+   *  `loadCommittedHistory` window every read surface uses. Rollback
    *  directives are events, not rounds, and are not counted. */
   committedRounds: number;
-  /** v4.0.3: only machine-backed successful rounds, in order. */
-  machineBackedSuccessTrajectory: boolean[];
   loopId: string;
   task: string;
   lastEvaluation?: SelfEvaluation;
@@ -1425,36 +1330,6 @@ export function makeVerificationFlag(
   };
 }
 
-/** Result of cross-round self-evaluation verification.
- *
- *  Verdict semantics:
- *  - trusted:   all checks passed; flags are informational only.
- *  - suspect:   one or more warn-level flags; flags become warnings in the
- *               next prompt so the agent can clarify.
- *  - contradicted: one or more error-level flags; the quality score for this
- *                  round is excluded from the quality trend (NOT modified).
- *                  Flags become hard constraints — the agent must respond. */
-export interface VerificationResult {
-  verdict: "trusted" | "suspect" | "contradicted";
-  flags: VerificationFlag[];
-  /** v3.8.1: the round's success claim is MACHINE-backed — a passed
-   *  after-phase command observed by the runtime (`deriveEvidenceStatus`).
-   *  Carried as a fact so a consumer never re-derives it; the progress
-   *  evaluator reads it as "this round is finishing, not churning". */
-  machineBackedSuccess: boolean;
-}
-
-export function makeVerificationResult(
-  overrides: Partial<VerificationResult> = {},
-): VerificationResult {
-  return {
-    verdict: "trusted",
-    flags: [],
-    machineBackedSuccess: false,
-    ...overrides,
-  };
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // v3.8 — Agent report, contract items, machine observations, capability
 //
@@ -1464,99 +1339,40 @@ export function makeVerificationResult(
 // recorded, never silently filtered).
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** v3.8 / v4.0.6: The agent's self-report for a round. These fields are
- *  claims, not evidence. The whole object is optional; a mistyped optional
- *  field is dropped with a warning and never rejects the round. */
-export interface ExecutionReport {
-  /** Files the agent says it changed. Informational — compared against the
-   *  git observation, never trusted as the observation. */
-  files_changed?: string[];
-  /** v4.1.1: THE claims channel. `cr-` ids are advisory objective-criterion
-   *  claims (lenient: unknown/malformed entries are dropped with a
-   *  diagnostic). Contract-item ids no longer exist; a stale `rci-` entry is
-   *  dropped by the same claim rules and diagnosed. */
-  claims?: ExecutionClaim[];
-}
-
-export function makeExecutionReport(
-  overrides: Partial<ExecutionReport> = {},
-): ExecutionReport {
-  return {
-    files_changed: [],
-    claims: [],
-    ...overrides,
-  };
-}
-
-/** v4.1.1: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER
- *  verifies anything; only machine observation can. */
-export interface ExecutionClaim {
+/** v4.1.4: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER
+ *  verifies anything; only machine observation can. It is a declaration and
+ *  is stored in the committed evaluation, never re-derived. */
+export interface CriterionClaim {
   /** cr-XXXXXXXX criterion id. */
   id: string;
   outcome: "met" | "remaining";
 }
 
-/** v4.0.3: the ONE round-level evidence posture.
- *
- *  It answers a deliberately narrow question: how well did this round's
- *  machine observations cover its claims and the Operator's criterion
- *  bindings? It is NOT a task-success verdict and never decides `completed` —
- *  the Agent's stop declaration still does that. `insufficient` and `unknown`
- *  are honest coverage statements, not failures.
+/** v4.1.4: the ONE round-level evidence posture — a pure observation
+ *  projection. It records what the machine observed in this round and never
+ *  aggregates it into a success/coverage verdict.
  *
  *  The posture is DERIVED ONCE by the coordinator inside the committed
  *  transaction and then persisted with it. Every read surface (prompt, state
  *  file, replay, explain, audit, receipt, metrics, terminal) reads that one
- *  copy; none re-derives it. The raw observations/evaluation/flags remain the
- *  underlying facts — the posture is a compact projection of the same
- *  transaction, not a second store.
+ *  copy; none re-derives it. It is not a second factual source.
  *
- *  `unknown` never degrades to `verified` or to an empty result. */
-export type EvidencePostureStatus =
-  | "verified"
-  | "insufficient"
-  | "contradicted"
-  | "unknown"
-  | "not_applicable";
-
-/** v4.0.3: a compact, capped projection of one round's machine evidence.
- *
- *  It deliberately carries no stdout/stderr, no file fingerprints and no full
- *  command output: full observations stay in the committed transaction and are
- *  read through `explain`/`replay`. Array caps are code constants (never
- *  policy); `omitted` records how many entries the cap hid, while `status` is
- *  computed from the COMPLETE data before any cap is applied. */
+ *  `unknown` never degrades to an empty result. */
 export interface EvidencePosture {
   /** Logical round this posture describes. */
   round: number;
   /** Evaluation rounds carry observations; a rollback directive carries none. */
   kind: "evaluation" | "rollback";
-  status: EvidencePostureStatus;
-  /** ONLY `VerificationResult.machineBackedSuccess` may set this. No read
-   *  surface and no posture consumer re-derives it. */
-  machineBackedSuccess: boolean;
-  /** Policy fact at commit time: at least one enabled, after-capable
-   *  verification command existed. It explains `insufficient`/`unknown`; it
-   *  never decides completion. */
-  verificationConfigured: boolean;
   /** The committed Git delta boundary. `observed` means the before/after pair
    *  was comparable; `unknown` means Git participated but the boundary could
    *  not be compared; `not_applicable` means Git did not participate.
-   *  v4.1.0: `headMoved` is derived ONCE at commit from the before/after
-   *  heads (`null` when either side is silent) so metrics never replay a
-   *  historical delta to answer "did HEAD move". */
+   *  `headMoved` is derived ONCE at commit from the before/after heads (`null`
+   *  when either side is silent). */
   workspace: {
     status: "observed" | "unknown" | "not_applicable";
     changedPathCount: number;
     headMoved: boolean | null;
   };
-  /** Agent-reported files vs the machine-observed Git change set. This is a
-   *  reconciliation, never a ledger of "verified files". */
-  files: {
-    reconciliation: "match" | "mismatch" | "unknown" | "not_applicable";
-    reported: number;
-    observed: number;
-  } | null;
   /** Stable order: kind (git, custom), then providerId. `command` providers
    *  are listed under `commands`, not here. */
   providers: Array<{
@@ -1569,41 +1385,21 @@ export interface EvidencePosture {
     commandId: string;
     status: ObservationStatus;
     required: boolean;
+    /** The process exit code when one was observed, else null. */
+    exitCode: number | null;
+    /** true: an entrypoint changed in this round (round-start drift ∪ the
+     *  observed Git change set).
+     *  false: every entrypoint resolves and was observably unchanged.
+     *  null: no entrypoint resolves, or neither a round-start baseline nor a
+     *  comparable Git boundary exists. Never treated as "unchanged". */
+    entrypointChanged: boolean | null;
   }>;
-  /** v4.1.1: the Operator criterion bindings evaluated AT COMMIT TIME. One
-   *  row per bound criterion; later policy or command-configuration changes
-   *  never rewrite it. Null when the Operator declared no bindings. */
-  acceptance: {
-    criteria: Array<{
-      /** The criterion's cr- id. */
-      id: string;
-      status: AcceptanceStatus;
-      /** The bound commands this label was computed from. */
-      commands: string[];
-      /** Deduped, capped explanation — never re-judged. */
-      reasons: string[];
-    }>;
-    verifiedCount: number;
-    insufficientCount: number;
-    contradictedCount: number;
-  } | null;
-  /** Stable order: severity (error, warn, info), then check, ref, id. */
-  findings: Array<{
-    /** Stable `f-XXXXXXXX` finding id (`deriveFindingId`). */
-    id: string;
-    check: string;
-    severity: "info" | "warn" | "error";
-    ref?: string;
-  }>;
-  /** v4.0.9: info-only inter-round workspace drift. It never feeds a gate,
-   *  acceptance or success. */
+  /** Info-only inter-round workspace drift declared as a fact. */
   interRoundDrift: InterRoundDrift;
-  /** Entries hidden by the code caps. `status`/counts are computed from the
-   *  complete data, never from this capped projection. */
+  /** Entries hidden by the code caps. */
   omitted: {
     providers: number;
     commands: number;
-    findings: number;
   };
 }
 

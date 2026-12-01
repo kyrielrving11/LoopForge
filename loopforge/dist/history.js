@@ -15,16 +15,13 @@ import { decodeGovernanceEntry, deriveGovernanceProjection, } from "./governance
 /** Stable canonical text for the immutable operator surface. The field order
  *  is fixed by the protocol shape, so every copy serializes identically. */
 export function operatorAcceptanceKey(value) {
-    // v4.1.1: the bindings and frozen hashes are part of the immutable
-    // acceptance identity. The hash map is sorted so its key order cannot
-    // produce a false conflict.
+    // v4.1.4: the declared bindings are part of the immutable acceptance
+    // identity. They are metadata; no frozen command hashes exist.
     return JSON.stringify([
         value.task,
         value.success_criteria,
         value.hard_constraints,
         value.criterion_bindings ?? [],
-        Object.entries(value.bound_command_hashes ?? {})
-            .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
     ]);
 }
 export function emptyCommittedHistory(loopId = "") {

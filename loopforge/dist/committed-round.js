@@ -19,9 +19,6 @@ function committedAction(value) {
 function snapshots(value) {
     return Array.isArray(value) ? value : [];
 }
-function flags(value) {
-    return Array.isArray(value) ? value : [];
-}
 function strings(value) {
     return Array.isArray(value)
         ? value.filter((item) => typeof item === "string")
@@ -78,12 +75,10 @@ function viewFromSnapshot(input) {
         attempt: snapshot.attempt,
         promptArtifact: snapshot.promptArtifact ?? null,
         evaluation,
-        executionReport: evaluation?.execution_report ?? null,
-        verificationFlags: flags(result.verificationFlags),
+        claims: evaluation?.claims ?? null,
         result,
         evidencePosture: result.evidencePosture ?? null,
         action,
-        agentSuccessClaim: result.agentSuccessClaim === true,
         agentOutcome: result.agentOutcome ?? outcome,
         ...(evaluation && typeof evaluation.objective_refinement === "string" &&
             evaluation.objective_refinement.trim().length > 0
@@ -215,17 +210,15 @@ export function roundResultFromCommittedRound(view) {
     const evaluation = view.evaluation;
     return makeLoopRoundResult({
         round: view.round,
-        agentSuccessClaim: view.agentSuccessClaim,
         output_summary: evaluation?.output_summary ?? "",
         discovered_constraints: [...(view.discoveredConstraints ?? [])],
-        execution_report: view.executionReport ?? undefined,
+        claims: view.claims ?? undefined,
         retracted_constraints: [...(view.retractedConstraints ?? [])],
         worker_results: [...(evaluation?.worker_results ?? [])],
         agentOutcome: evaluation
             ? effectiveOutcome(evaluation)
             : view.agentOutcome ?? undefined,
         blocker: evaluation?.blocker,
-        no_change_reason: evaluation?.no_change_reason,
     });
 }
 /** The ONE pending-directive lookup for a redo round. The directive's

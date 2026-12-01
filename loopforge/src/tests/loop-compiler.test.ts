@@ -6,7 +6,6 @@ import {
   deriveCriterionId,
   deriveCriterionStatuses,
   deriveGoalId,
-  deriveRecurringFlags,
 } from "../loop-compiler.js";
 import type { CommittedRoundView } from "../committed-round.js";
 import {
@@ -305,7 +304,7 @@ describe("cognitive-state compiler", () => {
 
   it("keeps field semantics out of the prompt block", () => {
     const block = renderSelfEvalBlock(evalCtx());
-    assert.ok(block.includes("execution_report"));
+    assert.ok(!block.includes("execution_report"));
     assert.ok(!block.includes("net content/type change from round start"),
       "files_changed meaning lives in the tool schema");
     assert.match(block, /loopforge_next` tool schema/);
@@ -434,16 +433,16 @@ describe("v3.2 — criterion status derivation", () => {
     // v4.1.1: the claim axis is independent of the machine axis. An unbound
     // criterion has no machine fact.
     assert.deepEqual(parser.agent_claim, { outcome: "met", round: 2 });
-    assert.equal(parser.machine, null);
+    assert.equal("machine" in parser, false, "there is no machine axis");
     assert.deepEqual(parser.verify_with, []);
 
     const tests = statuses.find((s) => s.text === "Tests ≥90%")!;
     assert.deepEqual(tests.agent_claim, { outcome: "remaining", round: 2 });
-    assert.equal(tests.machine, null);
+    assert.equal("machine" in tests, false);
 
     const deps = statuses.find((s) => s.text === "No runtime deps")!;
     assert.equal(deps.agent_claim, null, "never mentioned → no claim");
-    assert.equal(deps.machine, null);
+    assert.equal("machine" in deps, false);
     assert.match(deps.id, /^cr-/);
   });
 
@@ -453,316 +452,9 @@ describe("v3.2 — criterion status derivation", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // v3.8.1 — recurring flags: ONE derivation, two render windows
 // ═══════════════════════════════════════════════════════════════════════════
-
-describe("v3.8.1 — recurring flags", () => {
-  /** A committed round view. The derivation takes VIEWS, not raw vault
-   *  entries, so a caller cannot hand it an uninterpreted envelope. */
-  const round = (
-    number: number,
-    opts: { flags?: VerificationFlag[] } = {},
-  ): CommittedRoundView => ({
-    source: "feedback",
-    sourceEntry: {},
-    loopId: "recurring",
-    round: number,
-    roundId: `loop:recurring:round:${number}`,
-    evidencePosture: null,
-    transactionId: `tx-recurring-${number}`,
-    branchId: "loop:recurring:branch:root",
-    kind: "evaluation",
-    recovery: null,
-    beforeCheckpoint: null,
-    checkpoints: [],
-    restore: null,
-    operatorAcceptance: null,
-    compiled: null,
-    attempt: 1,
-    promptArtifact: null,
-    evaluation: null,
-    executionReport: null,
-    verificationFlags: opts.flags ?? [],
-    result: null,
-    action: "continue",
-    agentSuccessClaim: false,
-    agentOutcome: null,
-    beforeEvidence: [],
-    afterEvidence: [],
-    observationDelta: [],
-    normalizationDiagnostics: [],
-    submittedFields: [],
-    evidenceIncomplete: true,
-  });
-
-  const flag = (
-    severity: "error" | "warn",
-    check: string,
-    ref?: string,
-  ): VerificationFlag => ({
-    severity, field: "x", check, detail: "d", ...(ref ? { ref } : {}),
-  });
-
-  it("counts facts across the committed history, keyed by subject and ref", () => {
-    const flags = deriveRecurringFlags([
-      round(1, { flags: [flag("error", "evidence_integrity", "verify")] }),
-      round(2, { flags: [flag("error", "evidence_integrity", "verify")] }),
-      round(3, { flags: [flag("warn", "evidence_integrity", "verify")] }),
-    ]);
-
-    const error = flags.find((f) => f.kind === "verification_error")!;
-    assert.equal(error.subject, "evidence_integrity");
-    assert.equal(error.ref, "verify", "the id the flag was about rides along");
-    assert.equal(error.count, 2);
-    assert.deepEqual(error.rounds, [1, 2]);
-
-    const warning = flags.find((f) => f.kind === "verification_warning")!;
-    assert.equal(warning.count, 1);
-
-    // Sorted by count descending.
-    assert.equal(flags[0].kind, "verification_error");
-  });
-
-  it("reports a single occurrence — the threshold belongs to the renderer", () => {
-    // The old split was a raw no-threshold violation list for the prompt AND
-    // a whole-history count >= 2 "lessons" list for the state file. The
-    // derivation is now neutral; each renderer applies its own window.
-    const flags = deriveRecurringFlags([
-      round(1, {}),
-      round(2, { flags: [flag("warn", "test_files_modified")] }),
-      round(3, {}),
-    ]);
-    assert.equal(flags.length, 1);
-    assert.equal(flags[0].count, 1);
-    assert.deepEqual(flags[0].rounds, [2]);
-  });
-
-  it("separates facts that share a check id but differ in ref", () => {
-    const flags = deriveRecurringFlags([
-      round(1, { flags: [flag("error", "required_command_failed", "verify")] }),
-      round(2, { flags: [flag("error", "required_command_failed", "lint")] }),
-      round(3, { flags: [flag("error", "required_command_failed", "verify")] }),
-    ]);
-    assert.equal(flags.length, 2, "two subjects failed, not one recurring check");
-    const verify = flags.find((f) => f.ref === "verify")!;
-    assert.equal(verify.count, 2);
-    assert.deepEqual(verify.rounds, [1, 3]);
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
 // v3.8.1 — the two render windows over ONE recurring-fact list
 // ═══════════════════════════════════════════════════════════════════════════
-
-describe("v3.8.1 — recurring facts live in the state reference only", () => {
-  /** A committed merged round carrying verification flags. */
-  const committed = (
-    loopId: string,
-    round: number,
-    flags: VerificationFlag[],
-  ): Record<string, unknown> =>
-    mergedLineageRound(round, {
-      loopId,
-      verificationFlags: flags,
-    });
-  const warn = (check: string): VerificationFlag =>
-    ({ severity: "warn", field: "x", check, detail: "d" });
-
-  it("the state Findings section carries the RECURRING set; the prompt does not", () => {
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "windows",
-      round: 4,
-      task: "Continue work",
-    }), {
-      results: [
-        committed("windows", 1, []),
-        committed("windows", 2, [warn("test_files_modified")]),
-        committed("windows", 3, [warn("test_files_modified")]),
-      ],
-    });
-
-    assert.doesNotMatch(response.prompt, /Recurring Findings/);
-    assert.doesNotMatch(response.prompt, /test_files_modified — 2×/);
-
-    const stateFile = response.state_file_content ?? "";
-    assert.match(stateFile, /## Findings/);
-    assert.match(stateFile, /test_files_modified — 2× \(R2, R3\)/);
-  });
-
-  it("a one-off finding is not a recurring state fact", () => {
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "stale",
-      round: 9,
-      task: "Continue work",
-    }), {
-      results: [
-        committed("stale", 1, [warn("test_files_modified")]),
-      ],
-    });
-    assert.doesNotMatch(response.prompt, /Recurring Findings/);
-    assert.doesNotMatch(response.state_file_content ?? "", /recurring machine finding/);
-  });
-
-  it("L0 carries neither window", () => {
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "l0-clean",
-      round: 3,
-      attempt: 2,
-      invocation_start_round: 3,
-      task: "Continue work",
-      rejection_notice: "Required command failed",
-    }), {
-      results: [
-        committed("l0-clean", 1, [warn("test_files_modified")]),
-        committed("l0-clean", 2, [warn("test_files_modified")]),
-      ],
-    });
-    assert.doesNotMatch(response.prompt, /Recurring Findings/);
-    assert.doesNotMatch(response.prompt, /Recurring Flags/);
-  });
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
 // v3.3 — round stats + machine git-motion status threading
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("v3.3 — round stats and machine status threading", () => {
-  /** Hydrated committed entry carrying the facts used by both dashboards. */
-  const feedbackEntry = (
-    round: number,
-    files: string[],
-    progress: number,
-    attempt: number,
-  ): Record<string, unknown> => mergedLineageRound(round, {
-    loopId: "stats-loop",
-    attempt,
-    files,
-    progress,
-    beforeEvidence: [{
-      schemaVersion: 3, providerId: "git", kind: "git", phase: "before",
-      startedAt: 0, finishedAt: 0, status: "observed", files: [],
-      data: {
-        dirty: [], fingerprints: {}, head: `h${round - 1}`,
-        coverage: "tracked_and_non_ignored_untracked",
-      },
-    }],
-    roundEvidence: [{
-      schemaVersion: 3, providerId: "git", kind: "git", phase: "after",
-      startedAt: 0, finishedAt: 0, status: "observed", files,
-      data: {
-        dirty: files,
-        fingerprints: Object.fromEntries(files.map((file) => [file, "m:1"])),
-        head: `h${round}`,
-        coverage: "tracked_and_non_ignored_untracked",
-      },
-    }],
-  });
-
-  it("derives round stats and machine git-motion from committed context entries", () => {
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "stats-loop",
-      round: 4,
-      task: "Derive stats",
-    }), {
-      results: [
-        feedbackEntry(1, ["src/a.ts", "src/b.ts"], 0.4, 2), // 1 rejected attempt
-        feedbackEntry(2, ["src/c.ts"], 0.5, 1),
-        feedbackEntry(3, ["src/d.ts", "src/e.ts"], 0.6, 1),
-      ],
-      global_entries: [],
-    } as never);
-    // v3.8.1: Round Stats is deleted — its only renderer was the L2 prompt
-    // section removed in this release.
-    assert.doesNotMatch(response.prompt, /Round Stats/);
-    // v4.1.1 WP5: the claim-derived Progress Dashboard is deleted from the
-    // state file; WP7 reintroduces machine facts as a reference snapshot.
-    assert.doesNotMatch(response.state_file_content ?? "", /Machine progress/);
-  });
-
-  it("keeps prompt and state hashes deterministic with derived data present", () => {
-    const opts = {
-      loop_id: "stats-loop",
-      round: 4,
-      task: "Derive stats",
-    };
-    const context = {
-      results: [
-        feedbackEntry(1, ["src/a.ts"], 0.4, 1),
-        feedbackEntry(2, ["src/b.ts"], 0.5, 1),
-        feedbackEntry(3, ["src/c.ts"], 0.6, 1),
-      ],
-      global_entries: [],
-    };
-    const a = compileLoop(makeLoopCompileRequest(opts), context as never);
-    const b = compileLoop(makeLoopCompileRequest(opts), context as never);
-    assert.equal(a.prompt_artifact?.promptHash, b.prompt_artifact?.promptHash);
-    assert.equal(a.state_file_content, b.state_file_content);
-  });
-
-  it("v3.5.1: renders rejected attempts and the Machine (git) row from MERGED entries", () => {
-    // Production shape regression: engine hydration stamps lineage.attempt /
-    // lineage.round_evidence onto merged lineage entries (raw :feedback
-    // entries never reach the compile view). Before the stamp, this fixture
-    // rendered "— rejected attempts" and no Machine row at all.
-    const mergedRound = (round: number, attempt: number, gitMotion: boolean): Record<string, unknown> => {
-      const changed = gitMotion ? [`src/r${round}.ts`] : [];
-      return mergedLineageRound(round, {
-        loopId: "stats-loop",
-        attempt,
-        files: [`src/r${round}.ts`],
-        progress: 0.2 + round * 0.1,
-        beforeEvidence: [{
-          schemaVersion: 3,
-          providerId: "git",
-          kind: "git",
-          phase: "before",
-          startedAt: 0,
-          finishedAt: 0,
-          status: "observed",
-          files: [],
-          data: {
-            dirty: [],
-            fingerprints: {},
-            head: `h${round - 1}`,
-            coverage: "tracked_and_non_ignored_untracked",
-          },
-        }],
-        roundEvidence: [{
-          schemaVersion: 3,
-          providerId: "git",
-          kind: "git",
-          phase: "after",
-          startedAt: 0,
-          finishedAt: 0,
-          status: "observed",
-          files: changed,
-          data: {
-            dirty: changed,
-            fingerprints: Object.fromEntries(changed.map((file) => [file, "m:1"])),
-            head: gitMotion ? `h${round}` : `h${round - 1}`,
-            coverage: "tracked_and_non_ignored_untracked",
-          },
-        }],
-      });
-    };
-    const response = compileLoop(makeLoopCompileRequest({
-      loop_id: "stats-loop",
-      round: 4,
-      task: "Derive stats",
-    }), {
-      results: [
-        mergedRound(1, 2, true), // 1 rejected attempt before commit
-        mergedRound(2, 1, true),
-        mergedRound(3, 1, false), // committed, but no git motion that round
-      ],
-      global_entries: [],
-    } as never);
-    // v3.8.1: the per-round stats table is gone from the prompt. v4.1.1 WP5
-    // removes the claim-derived dashboard; WP7 reintroduces the machine
-    // reference snapshot.
-    assert.doesNotMatch(response.prompt, /Round Stats/);
-    assert.doesNotMatch(response.state_file_content ?? "", /Machine progress/);
-  });
-});
-
 // ═══════════════════════════════════════════════════════════════════════════
 // L7 regression: state_file.enabled=false must disable every knob that
 // depends on the file — L2 pointer mode and L1 collapse both point prompts
@@ -1047,14 +739,14 @@ describe("3.9.3 — committed-fact prompt level", () => {
       assert.match(prompt, new RegExp(path.replace(/\./g, "\\.")),
         `the evaluation block still offers ${path}`);
     }
-    assert.match(prompt, /execution_report/, "the optional field list carries the report");
+    assert.match(prompt, /claims/, "the optional field list carries the claims channel");
     assert.match(prompt, /cr-[a-f0-9]{8}/, "real criterion id at L1");
     assert.match(prompt, /#governance/, "the criterion body moves behind the pointer");
     assert.doesNotMatch(prompt, /Ship it/,
       "a continuing invocation renders ids, not governance prose");
   });
 
-  it("does not let an empty retry inherit the previous committed flags", () => {
+  it("carries findings only from the held retry, never from committed rounds", () => {
     const loopId = "retry-flags";
     const staleFlag = {
       severity: "warn" as const,
@@ -1081,8 +773,8 @@ describe("3.9.3 — committed-fact prompt level", () => {
       round: 2,
       task: "Do work",
     }), context);
-    assert.match(nextRound.prompt, /STALE_PREVIOUS_FINDING/,
-      "a normal new round shows the committed previous findings");
+    assert.doesNotMatch(nextRound.prompt, /STALE_PREVIOUS_FINDING/,
+      "a committed round never carries findings");
 
     const retry = compileLoop(makeLoopCompileRequest({
       loop_id: loopId,
@@ -1090,12 +782,12 @@ describe("3.9.3 — committed-fact prompt level", () => {
       task: "Do work",
       attempt: 2,
       invocation_start_round: 2,
-      verification_flags: [],
+      rejection_notice: "fix it",
+      verification_flags: [staleFlag],
     }), context);
     assert.equal(retry.recompile_level, "l0");
-    assert.doesNotMatch(retry.prompt, /STALE_PREVIOUS_FINDING/,
-      "an in-flight retry's empty findings are authoritative; they must not " +
-      "fall back to the previous committed round's flags");
+    assert.match(retry.prompt, /STALE_PREVIOUS_FINDING/,
+      "the held retry's own findings are carried into its prompt");
   });
 
   it("keeps L1 when the committed round has observable machine motion", () => {
@@ -1167,174 +859,3 @@ describe("3.9.3 — committed-fact prompt level", () => {
 
 // ═══════════════════════════════════════════════════════════════════════════
 // v4.0.1 — one immutable operator surface
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("v4.0.1 — operator acceptance integrity", () => {
-  const acceptance = {
-    task: "Test task",
-    success_criteria: [] as string[],
-    hard_constraints: [] as string[],
-  };
-
-  it("returns the committed acceptance byte-identically", () => {
-    const loopId = "acceptance-match";
-    const response = compileLoop(
-      makeLoopCompileRequest({ loop_id: loopId, round: 2, task: "Test task" }),
-      { results: [committedFeedbackRound(1, { loopId })] },
-      { operatorAcceptance: acceptance },
-    );
-    assert.deepEqual(response.operatorAcceptance, acceptance);
-    assert.equal(response.compiled?.task, "Test task");
-  });
-
-  it("a deep redo to round 1 keeps the directive's operator acceptance", () => {
-    const loopId = "acceptance-deep-redo";
-    const directive = committedBacktrackRound(3, loopId, 0);
-    const snapshot = ((directive.loop_lineage as Record<string, unknown>)
-      .round_transaction as Record<string, unknown>).snapshot as Record<string, unknown>;
-    const deepAcceptance = {
-      task: "Deep redo task",
-      success_criteria: ["Keep the operator criterion"],
-      hard_constraints: ["No new dependencies"],
-    };
-    snapshot.operatorAcceptance = deepAcceptance;
-
-    const response = compileLoop(
-      makeLoopCompileRequest({
-        loop_id: loopId,
-        round: 1,
-        task: "Deep redo task",
-      }),
-      { results: [directive] },
-      { operatorAcceptance: deepAcceptance },
-    );
-
-    assert.deepEqual(response.operatorAcceptance, deepAcceptance);
-    assert.deepEqual(
-      response.loop_objective?.success_criteria,
-      ["Keep the operator criterion"],
-    );
-    assert.match(response.prompt, /Keep the operator criterion/);
-  });
-
-  it("fails closed when a caller copy disagrees with committed history", () => {
-    const loopId = "acceptance-conflict";
-    assert.throws(
-      () => compileLoop(
-        makeLoopCompileRequest({ loop_id: loopId, round: 2, task: "Test task" }),
-        { results: [committedFeedbackRound(1, { loopId })] },
-        {
-          operatorAcceptance: {
-            task: "A different operator surface",
-            success_criteria: ["different"],
-            hard_constraints: [],
-          },
-        },
-      ),
-      (error: unknown) => error instanceof OperatorAcceptanceConflictError,
-    );
-  });
-});
-
-describe("v4.1.1 — an Agent retraction takes effect", () => {
-  it("retires a discovered constraint the Agent retracts in a later round", () => {
-    // The boundary resolved this retraction at submission time against the
-    // rounds before round 3; the compile must reach the same answer instead
-    // of letting round 3's own retraction erase the target's provenance.
-    const loopId = "retract-effective";
-    const rule = "Never log secrets";
-    const compiledWith = (active: string[]) => ({
-      task: "Test task",
-      goalId: "",
-      constraintsActive: active,
-      constraintsRetired: [],
-    });
-    const response = compileLoop(
-      makeLoopCompileRequest({ loop_id: loopId, round: 4, task: "Test task" }),
-      {
-        results: [
-          committedFeedbackRound(1, {
-            loopId, discoveredConstraints: [rule], compiled: compiledWith([]),
-          }),
-          committedFeedbackRound(2, { loopId, compiled: compiledWith([rule]) }),
-          committedFeedbackRound(3, {
-            loopId, retractedConstraints: [rule], compiled: compiledWith([rule]),
-          }),
-        ],
-      },
-    );
-    assert.ok(!response.constraints_active.includes(rule),
-      "the retracted discovery leaves the active set");
-    assert.deepEqual(response.constraints_retired, [rule]);
-  });
-});
-
-describe("v4.1.1 — binding drift is one advisory fact", () => {
-  beforeEach(() => resetPolicy());
-  afterEach(() => resetPolicy());
-
-  const command = (name: string, overrides: Record<string, unknown> = {}) => ({
-    name,
-    enabled: true,
-    executable: "node",
-    args: ["-e", "0"],
-    phase: "after" as const,
-    required: false,
-    timeout_ms: 5000,
-    max_output_chars: 2000,
-    success_exit_codes: [0],
-    ...overrides,
-  });
-
-  it("renders removed, disabled and reconfigured bound commands in the prompt and the state file", () => {
-    // Frozen at start from the original configurations; the Operator then
-    // disabled `off`, changed `changed` and deleted `gone`.
-    const frozen = {
-      same: commandConfigHash(command("same")),
-      off: commandConfigHash(command("off")),
-      changed: commandConfigHash(command("changed")),
-      gone: commandConfigHash(command("gone")),
-    };
-    setPolicyForTest({
-      ...DEFAULT_POLICY,
-      evidence: {
-        ...DEFAULT_POLICY.evidence,
-        commands: [
-          command("same"),
-          command("off", { enabled: false }),
-          command("changed", { args: ["-e", "1"] }),
-        ],
-      },
-    });
-    const response = compileLoop(
-      makeLoopCompileRequest({ loop_id: "binding-drift", round: 1, task: "Test task" }),
-      null,
-      {
-        operatorAcceptance: {
-          task: "Test task",
-          success_criteria: ["tests pass"],
-          hard_constraints: [],
-          criterion_bindings: [{
-            criterion: "tests pass",
-            verify_with: ["same", "off", "changed", "gone"],
-          }],
-          bound_command_hashes: frozen,
-        },
-      },
-    );
-    const drift = response.warnings.filter((warning) =>
-      warning.startsWith("binding_drift:"));
-    assert.equal(drift.length, 3);
-    assert.match(drift[0] ?? "", /`off` was disabled after loop start/);
-    assert.match(drift[1] ?? "", /`changed` was reconfigured after loop start/);
-    assert.match(drift[2] ?? "", /`gone` was removed from the policy after loop start/);
-    assert.ok(!drift.some((warning) => warning.includes("`same`")),
-      "a command that still runs as frozen is not drift");
-    assert.match(response.prompt, /Compile Warnings[\s\S]*`gone` was removed/);
-    const state = response.state_file_content ?? "";
-    assert.match(state, /### Binding Drift \(advisory; not a gate\)/);
-    for (const id of ["off", "changed", "gone"]) {
-      assert.ok(state.includes(`bound command \`${id}\``), id);
-    }
-  });
-});

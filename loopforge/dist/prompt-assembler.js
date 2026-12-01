@@ -297,14 +297,6 @@ function commonMandatorySections(state, level, recoveryBrief) {
             coverageIds: findings.map((flag) => deriveFindingId(flag)),
         });
     }
-    else if (findings.length > 0) {
-        sections.push({
-            id: "verification",
-            text: section("Verification Gate", verificationText(state)),
-            mandatory: true,
-            coverageIds: findings.map((flag) => deriveFindingId(flag)),
-        });
-    }
     // D14: L2 states the previous posture once in a compact block; L1 states a
     // one-line delta; L0 (an in-context retry) saw the earlier prompt already.
     const previousPosture = state.previousEvidencePosture;
@@ -312,7 +304,10 @@ function commonMandatorySections(state, level, recoveryBrief) {
         sections.push({
             id: "machine_evidence_previous",
             text: section(`Machine Evidence — previous committed round R${previousPosture.round}`, [
-                ...formatEvidencePostureLines(previousPosture, { compact: true }),
+                ...formatEvidencePostureLines(previousPosture, {
+                    compact: true,
+                    lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
+                }),
                 "",
                 `> ${MACHINE_EVIDENCE_AUTHORITY}`,
             ].join("\n")),

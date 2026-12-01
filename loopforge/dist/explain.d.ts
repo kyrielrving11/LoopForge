@@ -39,8 +39,6 @@ export interface ExplainRound {
      *  loop. Renamed from `stopReason` so it cannot be read as the Agent's round
      *  outcome/blocker report. */
     loopStopReason: StopReason | null;
-    /** v4.0.3: the Agent's claim (never a machine verdict). */
-    agentSuccessClaim: boolean;
     /** v4.0.6: the Agent-declared outcome (always declared). */
     agentOutcome: RoundOutcome | null;
     /** v4.0.6: the Agent's declared should_continue. */
@@ -66,7 +64,6 @@ export interface ExplainRound {
      *  committed evaluation exists, even without an execution_report. */
     report: {
         output_summary: string;
-        no_change_reason: string | null;
         /** v4.0.6: the working objective the Agent refined this round, verbatim. */
         objective_refinement: string | null;
         /** v4.1.1: the ONE claims channel (`cr-` only). */
@@ -141,16 +138,6 @@ export interface ExplainRound {
     submission: SubmissionReceipt;
     /** True when the round committed without a complete observable boundary. */
     evidenceIncomplete: boolean;
-    /** Committed verification findings. */
-    flags: Array<{
-        check: string;
-        severity: string;
-        detail: string;
-        ref?: string;
-    }>;
-    /** v4.1.1: the Operator-binding acceptance snapshot persisted with this
-     *  round (same copy as the posture; null when no bindings). */
-    acceptance: EvidencePosture["acceptance"];
     /** Per-field clipping metadata. A true value means the displayed text is a
      *  bounded excerpt, never the committed original. */
     truncated: Record<string, boolean>;

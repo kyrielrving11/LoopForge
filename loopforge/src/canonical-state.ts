@@ -9,7 +9,6 @@ import type {
   ConstraintMeta,
   CriterionStatus,
   EvidencePosture,
-  RecurringFlag,
   LoopCompileRequest,
   LoopCompileResponse,
   LoopRoundResult,
@@ -28,14 +27,13 @@ import {
 import { getPolicy } from "./policy.js";
 import type { CriterionVerificationBinding } from "./protocol.js";
 import { deriveConfiguredCapability } from "./policy.js";
-import { boundCommandDrift, formatBoundCommandDrift } from "./acceptance.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { LoopMemoryView } from "./protocol.js";
 import {
   emptyLoopMemoryView,
   formatLoopMemorySummary,
 } from "./loop-memory.js";
-import { formatEvidencePostureSummary } from "./evidence-posture-view.js";
+import { formatEvidencePostureLines } from "./evidence-posture-view.js";
 import {
   formatContextBoundaryLabel,
   renderInvocationSpan,
@@ -91,27 +89,9 @@ export function partitionActiveConstraints(state: {
   return { criteria: [...state.successCriteria], hard, other };
 }
 
-/** v4.1.1: the dual-axis row marker. A bound criterion shows its machine
- *  fact; an unbound criterion shows only the Agent claim axis. */
-function criterionIcon(status: CriterionStatus | undefined): string {
-  if (!status) return "❔";
-  if (status.verify_with.length === 0) {
-    if (status.agent_claim?.outcome === "met") return "🟡";
-    if (status.agent_claim?.outcome === "remaining") return "⬜";
-    return "❔";
-  }
-  switch (status.machine?.status) {
-    case "verified": return "✅";
-    case "insufficient": return "🟠";
-    case "contradicted": return "⛔";
-    default: return "⏳";
-  }
-}
-
-/** v3.9.4/v4.1.1: the ONE criterion row renderer for the normative prompt
- *  section. It consumes the same `successCriteria`/`criterionStatuses` pair
- *  the state file uses and reports the exact ids it emitted so prompt
- *  coverage can prove them. */
+/** v4.1.4: the ONE criterion row renderer. It states the Operator's declared
+ *  `verify_with` relation and the latest Agent claim; no machine labels or
+ *  status icons exist. */
 export function formatCriterionRows(
   statuses: ReadonlyArray<CriterionStatus>,
   successCriteria: ReadonlyArray<string>,
@@ -130,38 +110,14 @@ export function formatCriterionRows(
     ids.push(id);
     const parts: string[] = [];
     if (status && status.verify_with.length > 0) {
-      parts.push(`bound: ${status.verify_with.join(", ")}`);
-      parts.push(status.machine
-        ? `machine: ${status.machine.status} @R${status.machine.round}`
-        : "machine: not evaluated yet");
-    } else {
-      parts.push("unbound");
+      parts.push(`verify_with: ${status.verify_with.join(", ")}`);
     }
     parts.push(status?.agent_claim
       ? `claim: ${status.agent_claim.outcome} @R${status.agent_claim.round}`
       : "claim: none");
-    lines.push(
-      `- ${criterionIcon(status)} [\`${id}\`] ${text} — ${parts.join(" · ")}`,
-    );
-  }
-  if (lines.length > 0) {
-    lines.push(
-      "> ✅ bound + verified · 🟠 insufficient · ⛔ contradicted · " +
-      "⏳ bound, no observation yet · 🟡 Agent claim met · " +
-      "⬜ Agent-reported remaining · ❔ unknown/unbound",
-    );
+    lines.push(`- [\`${id}\`] ${text} — ${parts.join(" · ")}`);
   }
   return { lines, ids };
-}
-
-/** v3.3/v3.9.7: provider-neutral machine progress over the last committed
- *  rounds. Display-only companion to the stall signal. Optional: absent for
- *  an incomplete window or when no progress provider participated. */
-export interface MachineStatus {
-  windowRounds: number;
-  machineProgress: "changed" | "unchanged" | "unknown" | "not_applicable";
-  changedRounds: number;
-  providers: string[];
 }
 
 export interface CanonicalLoopState {
@@ -218,12 +174,11 @@ export interface CanonicalLoopState {
   /** v4.0.3: compiler warnings — machine/compile facts, not Agent reports. */
   warnings: string[];
   verificationFlags: VerificationFlag[];
-  /** v3.2: Derived per-criterion status (goal → criteria → evidence view). */
+  /** v4.1.4: Derived per-criterion rows (verify_with metadata + claim). */
   criterionStatuses: CriterionStatus[];
-  /** v3.8.1: THE repeated-fact list (see RecurringFlag). One derivation
-   *  replaces the former Lessons list and the rolling summary's
-   *  "recurring_issues" window; renderers filter it. */
-  recurringFlags: RecurringFlag[];
+  /** v4.1.4: the latest committed round whose observation saw a workspace
+   *  change; null when none is visible. A fact, never a stall verdict. */
+  lastWorkspaceChangeRound: number | null;
   stateFilePath: string;
   /** v4.0.3: the compile/transport context. Attempt is derived context, not a
    *  committed fact. */
@@ -235,13 +190,8 @@ export interface CanonicalLoopState {
     /** v4.1.1 (D5): the round this invocation began at; `<= round`. */
     invocationStartRound: number;
   };
-  /** v3.3: Machine git-motion cross-check for the progress dashboard.
-   *  Conditional presence: absent when no committed git snapshots exist. */
-  machineStatus?: MachineStatus;
-  /** v4.1.1: the immutable Operator criterion bindings and their frozen
-   *  command hashes. Conditional presence keeps first-round hashes stable. */
+  /** v4.1.4: the immutable Operator criterion bindings (metadata only). */
   criterionBindings?: CriterionVerificationBinding[];
-  boundCommandHashes?: Record<string, string>;
   /** v3.8: The static verification capability (policy-derived). Unconditional:
    *  it is part of the round's verification context, so every state hash
    *  changes once, deliberately. */
@@ -267,18 +217,6 @@ export function stableStringify(value: unknown): string {
 
 export function hashCanonicalState(state: CanonicalLoopState): string {
   return createHash("sha256").update(stableStringify(state)).digest("hex");
-}
-
-/** v3.8.1: how many recurring flags the state file lists before folding the
- *  rest into a count. The prompt keeps its own, smaller cap (Active Warnings)
- *  over a different slice of the same list. */
-const RECURRING_RENDER_CAP = 8;
-
-/** v3.8.1: the state file's recurring slice — only facts that actually
- *  RECURRED (present in >= 2 rounds). The prompt shows the recent tail
- *  instead; both read the same `RecurringFlag` list. */
-function recurringOnly(flags: RecurringFlag[]): RecurringFlag[] {
-  return flags.filter((flag) => flag.rounds.length >= 2);
 }
 
 /** v4.1.1: constraint rows for the state file's reference sections. */
@@ -383,16 +321,6 @@ export function renderCanonicalStateMarkdown(
   if (state.successCriteria.length > 0) {
     const table = formatCriterionRows(state.criterionStatuses, state.successCriteria);
     lines.push(...table.lines, "");
-    const hashes = state.boundCommandHashes ?? {};
-    const bound = Object.entries(hashes)
-      .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-    if (bound.length > 0) {
-      lines.push("### Bound Commands (frozen at loop start)", "");
-      for (const [commandId, hash] of bound) {
-        lines.push(`- \`${commandId}\` — \`${String(hash).slice(0, 12)}\``);
-      }
-      lines.push("");
-    }
   } else {
     lines.push("- none", "");
   }
@@ -403,7 +331,9 @@ export function renderCanonicalStateMarkdown(
     lines.push("- none", "");
   } else {
     for (const posture of history.slice(-5)) {
-      lines.push(`- ${formatEvidencePostureSummary(posture)}`);
+      lines.push(...formatEvidencePostureLines(posture, {
+        lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
+      }));
     }
     lines.push("");
   }
@@ -474,37 +404,18 @@ export function renderCanonicalStateMarkdown(
     }
     lines.push("");
   }
-  // The ONE drift derivation compile warnings and `doctor` also render.
-  const drift = boundCommandDrift(
-    state.criterionBindings, state.boundCommandHashes, state.capability);
-  if (drift.length > 0) {
-    lines.push(
-      "### Binding Drift (advisory; not a gate)", "",
-      ...drift.map((item) => `- ${formatBoundCommandDrift(item)}`),
-      "",
-    );
-  }
   lines.push("## Findings", "");
-  const recurring = recurringOnly(state.recurringFlags);
-  if (state.verificationFlags.length === 0 && recurring.length === 0) {
+  if (state.verificationFlags.length === 0) {
     lines.push("- none", "");
   } else {
+    // Only rejected attempts carry findings now: they are the rejection facts
+    // of the held retry, never committed-round noise.
+    lines.push("Rejected-attempt findings (this retry):", "");
     for (const flag of state.verificationFlags) {
       lines.push(
         `- [${flag.severity}] [${flag.check}] \`${flag.field}\` — ${flag.detail}` +
         (flag.ref ? ` [ref: \`${flag.ref}\`]` : ""),
       );
-    }
-    for (const flag of recurring.slice(0, RECURRING_RENDER_CAP)) {
-      const icon = flag.kind === "verification_error" ? "⚠️" : "ℹ️";
-      const subject = flag.ref ? `${flag.subject} [${flag.ref}]` : flag.subject;
-      lines.push(
-        `- ${icon} ${subject} — ${flag.count}× (R${flag.rounds.join(", R")}) — ` +
-        "recurring machine finding",
-      );
-    }
-    if (recurring.length > RECURRING_RENDER_CAP) {
-      lines.push(`- ... and ${recurring.length - RECURRING_RENDER_CAP} more`);
     }
     lines.push("");
   }
@@ -518,7 +429,9 @@ export function createCanonicalLoopState(
   /** v3.3: Display-only derived data. Optional 4th param — callers that
    *  predate v3.3 stay on 3-arg calls. */
   derived?: {
-    machineStatus?: MachineStatus;
+    /** v4.1.4: the latest committed round that observably changed the
+     *  workspace. */
+    lastWorkspaceChangeRound?: number | null;
     /** 3.9.3: the compile's ONE previous-round bundle. Structural subset of
      *  `PreviousRoundFacts` so this module never imports the compiler. When
      *  absent (direct/library callers) the request fields remain the
@@ -619,7 +532,7 @@ export function createCanonicalLoopState(
     // fact, and every prompt renders it ("0 entries").
     loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
     criterionStatuses: response.criterion_statuses ?? [],
-    recurringFlags: response.recurring_flags ?? [],
+    lastWorkspaceChangeRound: derived?.lastWorkspaceChangeRound ?? null,
     stateFilePath,
     ...(derived?.context ? { context: derived.context } : {}),
     // v3.3: Conditional presence — empty/absent derived data must not add
@@ -627,13 +540,8 @@ export function createCanonicalLoopState(
     ...(derived?.recoveryBrief && derived.recoveryBrief.length > 0
       ? { recoveryBrief: [...derived.recoveryBrief] }
       : {}),
-    ...(derived?.machineStatus ? { machineStatus: derived.machineStatus } : {}),
     ...(objective?.criterion_bindings && objective.criterion_bindings.length > 0
       ? { criterionBindings: [...objective.criterion_bindings] }
-      : {}),
-    ...(objective?.bound_command_hashes &&
-        Object.keys(objective.bound_command_hashes).length > 0
-      ? { boundCommandHashes: { ...objective.bound_command_hashes } }
       : {}),
     capability,
   };

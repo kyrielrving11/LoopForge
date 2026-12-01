@@ -54,7 +54,6 @@ export function buildExplain(loopId, history, round) {
         const coverage = view.afterEvidence.find((item) => item.kind === "git");
         const submission = deriveCommittedSubmissionView(view, all, rollbacks);
         const reportText = clip(view.evaluation?.output_summary, 4000);
-        const noChange = clip(view.evaluation?.no_change_reason, 500);
         const retracted = clipList(view.retractedConstraints, 500);
         const blocker = clip(view.evaluation?.blocker, 500);
         const objectiveRefinement = clip(view.objectiveRefinement, 1000);
@@ -89,7 +88,6 @@ export function buildExplain(loopId, history, round) {
             // v4.0.4: ONE source — the committed result. Explain, Replay, the
             // receipt and resume all read this same field.
             loopStopReason: view.result?.stopReason ?? null,
-            agentSuccessClaim: view.agentSuccessClaim,
             agentOutcome: view.agentOutcome,
             agentShouldContinue: view.evaluation?.should_continue ?? null,
             evidencePosture: view.evidencePosture,
@@ -105,9 +103,8 @@ export function buildExplain(loopId, history, round) {
             report: view.evaluation
                 ? {
                     output_summary: reportText.text,
-                    no_change_reason: noChange.text || null,
                     objective_refinement: objectiveRefinement.text || null,
-                    claims: (view.executionReport?.claims ?? [])
+                    claims: (view.claims ?? [])
                         .map((claim) => ({
                         id: claim.id,
                         outcome: claim.outcome,
@@ -117,7 +114,6 @@ export function buildExplain(loopId, history, round) {
                     discovered_constraints: discoveredConstraints.values,
                     truncated: {
                         output_summary: reportText.truncated,
-                        no_change_reason: noChange.truncated,
                         worker_results: workerTruncated,
                         discovered_constraints: discoveredConstraints.truncated,
                     },
@@ -171,13 +167,6 @@ export function buildExplain(loopId, history, round) {
             restore_verified: view.restore !== null,
             submission,
             evidenceIncomplete: view.evidenceIncomplete,
-            flags: view.verificationFlags.map((flag) => ({
-                check: flag.check,
-                severity: flag.severity,
-                detail: flag.detail,
-                ...(flag.ref ? { ref: flag.ref } : {}),
-            })),
-            acceptance: view.evidencePosture?.acceptance ?? null,
             truncated: {
                 retracted_constraints: retracted.truncated,
                 blocker: blocker.truncated,
@@ -255,7 +244,6 @@ export function renderExplain(result) {
         }
         lines.push(...renderResultFacts({
             agent: {
-                successClaim: round.agentSuccessClaim,
                 outcome: round.agentOutcome,
                 shouldContinue: round.agentShouldContinue,
                 blocker: round.blocker,
@@ -275,9 +263,6 @@ export function renderExplain(result) {
             const truncated = round.report.truncated.output_summary ? " [truncated]" : "";
             lines.push(`  output_summary (Agent report): ` +
                 `${round.report.output_summary.slice(0, 200)}${truncated}`);
-            if (round.report.no_change_reason) {
-                lines.push(`    no_change_reason (Agent report): ${round.report.no_change_reason.slice(0, 160)}`);
-            }
             for (const claim of round.report.claims) {
                 lines.push(`    criterion claim (Agent report): ${claim.id} → ${claim.outcome}`);
             }
@@ -324,22 +309,6 @@ export function renderExplain(result) {
         }
         if (round.evidenceIncomplete) {
             lines.push("  Evidence boundary: INCOMPLETE — no after-phase observations");
-        }
-        for (const flag of round.flags) {
-            lines.push(`  flag: ${flag.severity} ${flag.check} — ${flag.detail.slice(0, 160)}`);
-        }
-        // v4.1.1: the Operator-binding acceptance committed with the round.
-        if (round.acceptance) {
-            lines.push(`  Acceptance at commit: verified ${round.acceptance.verifiedCount}, ` +
-                `insufficient ${round.acceptance.insufficientCount}, ` +
-                `contradicted ${round.acceptance.contradictedCount}`);
-            for (const criterion of round.acceptance.criteria) {
-                lines.push(`    [\`${criterion.id}\`]: ${criterion.status} ` +
-                    `(${criterion.commands.join(", ")})` +
-                    (criterion.reasons.length > 0
-                        ? ` — ${criterion.reasons[0].slice(0, 160)}`
-                        : ""));
-            }
         }
     }
     for (const rollback of result.rollbacks) {

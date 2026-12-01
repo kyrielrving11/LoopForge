@@ -88,6 +88,19 @@ export declare function unregisterEvidenceProvider(name: string): boolean;
  *  of the RUNTIME (PATH resolution, executables) is a `doctor` concern and is
  *  deliberately not part of the hashed capability. */
 export declare function isProviderRegistered(name: string): boolean;
+/** v4.1.4: whether a command's entrypoint changed in this round — a FACT,
+ *  never a gate.
+ *
+ *  Two independent arms are unioned:
+ *  - the round-start trust baseline (`drifted`), which is absolute and covers
+ *    entrypoints Git cannot see (gitignored files);
+ *  - the observed Git change set, when the boundary pair was comparable.
+ *
+ *  Returns true when an entrypoint changed, false when every entrypoint
+ *  resolves and was observably unchanged, and null when there is no resolvable
+ *  entrypoint or neither a baseline nor a comparable Git boundary exists.
+ *  `null` is never treated as "unchanged". */
+export declare function commandEntrypointChanged(observation: MachineObservation, git: GitDeltaState, drifted?: ReadonlySet<string>, baselineAvailable?: boolean): boolean | null;
 /** v3.8: The ONE machine-backed predicate. A command observation proves a
  *  claim only when it is an after-phase command that PASSED and whose
  *  entrypoint was not modified in the same round. Before-phase observations

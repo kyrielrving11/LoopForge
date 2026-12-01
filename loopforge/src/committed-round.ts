@@ -20,8 +20,8 @@ import type { VaultEntry } from "./loop-store.js";
 import type {
   CheckpointRef,
   CompiledRoundFacts,
+  CriterionClaim,
   EvidencePosture,
-  ExecutionReport,
   LoopRoundResult,
   OperatorAcceptance,
   PromptArtifact,
@@ -29,7 +29,6 @@ import type {
   RoundOutcome,
   SelfEvaluation,
   SubmissionDiagnostic,
-  VerificationFlag,
 } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import {
@@ -78,17 +77,14 @@ export interface CommittedRoundView {
   readonly attempt: number;
   readonly promptArtifact: PromptArtifact | null;
   readonly evaluation: SelfEvaluation | null;
-  readonly executionReport: ExecutionReport | null;
-  readonly verificationFlags: VerificationFlag[];
+  /** v4.1.4: the Agent's committed advisory criterion claims. */
+  readonly claims: CriterionClaim[] | null;
   readonly result: RoundProcessResult | null;
   /** v4.0.3: the evidence posture persisted with this transaction. The
    *  current (schema 8) decoder refuses a commit without one, so this is null
    *  only on a hand-built/library view. */
   readonly evidencePosture: EvidencePosture | null;
   readonly action: CommittedAction;
-  /** v4.0.3/v4.0.6: the Agent's success claim — a derived projection of
-   *  `outcome === "success"`, never a machine verdict. */
-  readonly agentSuccessClaim: boolean;
   /** v4.0.6: the Agent-declared outcome. */
   readonly agentOutcome: RoundOutcome | null;
   /** v4.0.6: the Agent's committed overall-objective refinement, if this
@@ -124,10 +120,6 @@ function committedAction(value: unknown): CommittedAction | null {
 
 function snapshots(value: unknown): MachineObservation[] {
   return Array.isArray(value) ? value as MachineObservation[] : [];
-}
-
-function flags(value: unknown): VerificationFlag[] {
-  return Array.isArray(value) ? value as VerificationFlag[] : [];
 }
 
 function strings(value: unknown): string[] {
@@ -194,12 +186,10 @@ function viewFromSnapshot(input: {
     attempt: snapshot.attempt,
     promptArtifact: snapshot.promptArtifact ?? null,
     evaluation,
-    executionReport: evaluation?.execution_report ?? null,
-    verificationFlags: flags(result.verificationFlags),
+    claims: evaluation?.claims ?? null,
     result,
     evidencePosture: result.evidencePosture ?? null,
     action,
-    agentSuccessClaim: result.agentSuccessClaim === true,
     agentOutcome: result.agentOutcome ?? outcome,
     ...(evaluation && typeof evaluation.objective_refinement === "string" &&
         evaluation.objective_refinement.trim().length > 0
@@ -338,17 +328,15 @@ export function roundResultFromCommittedRound(
   const evaluation = view.evaluation;
   return makeLoopRoundResult({
     round: view.round,
-    agentSuccessClaim: view.agentSuccessClaim,
     output_summary: evaluation?.output_summary ?? "",
     discovered_constraints: [...(view.discoveredConstraints ?? [])],
-    execution_report: view.executionReport ?? undefined,
+    claims: view.claims ?? undefined,
     retracted_constraints: [...(view.retractedConstraints ?? [])],
     worker_results: [...(evaluation?.worker_results ?? [])],
     agentOutcome: evaluation
       ? effectiveOutcome(evaluation)
       : view.agentOutcome ?? undefined,
     blocker: evaluation?.blocker,
-    no_change_reason: evaluation?.no_change_reason,
   });
 }
 

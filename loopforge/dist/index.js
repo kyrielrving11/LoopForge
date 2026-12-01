@@ -16,7 +16,7 @@
  *   server.start();
  */
 // Protocol types
-export { AgentStatus, makeSelfEvaluation, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeVerificationResult, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
+export { AgentStatus, makeSelfEvaluation, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
 // Evidence posture (v4.0.3)
 export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, } from "./evidence-posture.js";
 // Policy
@@ -32,7 +32,7 @@ export { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "./submi
 export { ReplayBackend } from "./replay.js";
 // Engine
 export { LoopForgeEngine, createEngine, } from "./engine.js";
-export { buildSelfEvaluation, parseExecutionReport, parseWorkerResults, } from "./self-eval.js";
+export { buildSelfEvaluation, parseWorkerResults, } from "./self-eval.js";
 // MCP (v1.3)
 export { McpServer } from "./mcp/server.js";
 export { SessionManager } from "./mcp/session.js";

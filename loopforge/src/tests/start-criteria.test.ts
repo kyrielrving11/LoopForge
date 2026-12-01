@@ -111,9 +111,8 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
         roundId,
         evaluation: evaluationFor({
           outcome: "success",
-          outputSummary: "Claimed success with the criterion still open.",
+          outputSummary: "Claimed success while the required command failed.",
           shouldContinue: false,
-          remaining: [AUTH_ID],
         }),
       });
       assert.equal(rejected.enforcementAction, "reject");

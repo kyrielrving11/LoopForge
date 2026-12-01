@@ -111,10 +111,6 @@ export declare class SessionManager implements SessionRegistry {
      *  their receipt exists only on their own response. This intentionally takes
      *  the durable loopId: it never reads live-session state. */
     getLastSubmissionReceiptByLoopId(loopId: string, context?: HistoryContext): SubmissionReceipt | null;
-    /** v4.0.3: the machine-backed success trajectory is a projection of
-     *  committed branch rounds, not a session counter. Unbacked claims never
-     *  enter it. */
-    getMachineBackedSuccessTrajectory(loopId: string, context?: HistoryContext): boolean[];
     /** v4.1.0: ONE request-phase history snapshot for a read-only projection
      *  composed from several views (status, replay, stop). */
     historyContext(loopId: string): HistoryContext;

@@ -19,12 +19,10 @@ import { formatEvidencePostureLines } from "./evidence-posture-view.js";
 /** Neutral fact statements. They describe the committed trigger; they never
  *  restate "task success". */
 const LOOP_STOP_REASON_FACTS = {
-    completed: "Agent stopped with outcome=success and every Operator-bound criterion was " +
-        "machine-verified (or none was bound).",
+    completed: "Agent stopped with outcome=success; no required command contradicted it.",
     failed: "Agent stopped with outcome=failed.",
     blocked: "Agent declared a blocked stop.",
-    incomplete: "Agent stopped with outcome=partial, or with outcome=success while an " +
-        "Operator-bound criterion was not machine-verified.",
+    incomplete: "Agent stopped with outcome=partial.",
     max_rounds: "The configured maximum number of rounds was reached.",
     enforcement_terminated: "The enforcement gate terminated the loop.",
     stalled: "The next prompt could not be compiled; call loopforge_resume to retry.",
@@ -51,7 +49,6 @@ export function renderResultFacts(facts, density) {
         lines.push(`  none (${rollback ? "rollback directive" : "no evaluation"})`);
     }
     else {
-        lines.push(`  success_claim: ${booleanText(facts.agent.successClaim)}`);
         lines.push(`  outcome: ${facts.agent.outcome ?? "not available"}`);
         lines.push(`  should_continue: ${booleanText(facts.agent.shouldContinue)}`);
         lines.push(`  blocker: ${blockerText(facts.agent.blocker)}`);

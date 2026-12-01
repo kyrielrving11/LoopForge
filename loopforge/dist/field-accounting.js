@@ -16,13 +16,6 @@ import { ARRAY_SELF_EVALUATION_FIELDS, FIELD_ORDER, } from "./submission-guidanc
 import { DIAG_ALL_ENTRIES_DROPPED, DIAG_DIAGNOSTICS_TRUNCATED, } from "./submission-diagnostics.js";
 const ARRAY_WHOLE_DROP_CODES = new Set(["not_array", DIAG_ALL_ENTRIES_DROPPED]);
 function fieldValue(evaluation, path) {
-    if (path.startsWith("execution_report.")) {
-        const report = evaluation.execution_report;
-        if (!report)
-            return undefined;
-        const key = path.slice("execution_report.".length);
-        return report[key];
-    }
     return evaluation[path];
 }
 function wholeDrop(path, diagnostics) {

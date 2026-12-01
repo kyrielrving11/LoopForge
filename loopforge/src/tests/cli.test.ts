@@ -305,40 +305,6 @@ describe("loopforge CLI", () => {
     }
   });
 
-  it("v4.1.1: doctor warns about binding drift on a running loop, never failing on it", () => {
-    const root = temporaryDirectory();
-    try {
-      // The Operator bound `verify` at start, then disabled it in the policy.
-      writeFileSync(join(root, "loop_policy.json"), JSON.stringify({
-        version: POLICY_SCHEMA_VERSION,
-        evidence: {
-          commands: [{
-            name: "verify", enabled: false, executable: "node", args: ["-e", "0"],
-            phase: "after", required: false, timeout_ms: 5000,
-            max_output_chars: 2000, success_exit_codes: [0],
-          }],
-        },
-      }));
-      const store = new FileLoopStore(join(root, ".loopforge"));
-      store.appendEntry(committedFeedbackRound(1, {
-        loopId: "drifting",
-        criteria: ["tests pass"],
-        criterionBindings: [{ criterion: "tests pass", verify_with: ["verify"] }],
-        boundCommandHashes: { verify: "0".repeat(64) },
-      }));
-      const report = JSON.parse(run(["doctor", "--json"], root).stdout) as {
-        checks: Array<{ name: string; ok: boolean; required: boolean; detail: string }>;
-      };
-      const binding = report.checks.find((check) => check.name === "binding:drifting");
-      assert.ok(binding, "the drifted binding of a running loop is reported");
-      assert.equal(binding!.ok, false);
-      assert.equal(binding!.required, false, "drift is advisory, never a doctor failure");
-      assert.match(binding!.detail, /bound command `verify` was disabled after loop start/);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   it("v3.8.3: doctor's failures carry the next step, not only the defect", () => {
     const root = temporaryDirectory();
     try {

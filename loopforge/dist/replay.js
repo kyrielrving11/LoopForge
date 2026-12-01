@@ -8,7 +8,6 @@
 import { loadCommittedHistory } from "./history.js";
 import { deriveRoundProgress } from "./progress.js";
 import { gitRoundFacts } from "./git-facts.js";
-import { deriveFindingId } from "./token-utils.js";
 export const REPLAY_DEFAULT_ROUNDS = 10;
 export const REPLAY_MAX_WINDOW_ROUNDS = 50;
 const REPORT_DISPLAY_CHARS = 4000;
@@ -156,21 +155,12 @@ export class ReplayBackend {
             const retractedConstraints = displayedList(view.retractedConstraints, ASSUMPTION_DISPLAY_CHARS);
             const blocker = displayed(view.evaluation?.blocker, BLOCKER_DISPLAY_CHARS);
             const objectiveRefinement = displayed(view.objectiveRefinement, REPORT_DISPLAY_CHARS);
-            const noChangeReason = displayed(view.evaluation?.no_change_reason, BLOCKER_DISPLAY_CHARS);
             const discoveredConstraints = displayedList(view.discoveredConstraints, ASSUMPTION_DISPLAY_CHARS);
             const workerResults = (view.evaluation?.worker_results ?? []).map((worker) => ({
                 agent_id: worker.agentId.slice(0, AGENT_ID_DISPLAY_CHARS),
                 sub_task: displayed(worker.subTask, WORKER_DISPLAY_CHARS).text,
                 result_summary: displayed(worker.resultSummary, WORKER_DISPLAY_CHARS).text,
                 outcome: worker.outcome,
-            }));
-            const commandStatuses = view.observationDelta
-                .filter((delta) => delta.kind === "command")
-                .map((delta) => ({
-                command_id: delta.after?.kind === "command"
-                    ? delta.after.data.commandId
-                    : delta.providerId,
-                status: delta.after?.status ?? null,
             }));
             const checkpoints = [
                 ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
@@ -196,11 +186,8 @@ export class ReplayBackend {
                 current_user_instruction: view.promptArtifact?.currentUserInstruction ?? null,
                 // v4.1.2: the Agent's committed choice for the NEXT round's context.
                 next_context: view.evaluation?.next_context ?? null,
-                // v4.0.3/v4.0.4: Agent claims are named as claims. The Agent's stop
-                // reason is a report; machine facts (including machineBackedSuccess)
-                // live only inside the persisted posture, so no duplicate top-level
-                // machine boolean is rendered here.
-                agent_success_claim: view.agentSuccessClaim,
+                // v4.1.4: the Agent's declared outcome; machine observations live in
+                // the persisted posture. There is no duplicate success boolean.
                 agent_outcome: view.agentOutcome,
                 objective_refinement: objectiveRefinement.text || null,
                 evidence_posture: view.evidencePosture,
@@ -212,13 +199,11 @@ export class ReplayBackend {
                 report: view.evaluation
                     ? {
                         output_summary: report.text,
-                        no_change_reason: noChangeReason.text || null,
                         blocker: view.evaluation.blocker ? blocker.text : null,
                         worker_results: workerResults,
                         gate_ids: [...(view.evaluation.gate_ids ?? [])],
                         discovered_constraints: discoveredConstraints.values,
                         truncated: report.truncated ||
-                            noChangeReason.truncated ||
                             blocker.truncated ||
                             discoveredConstraints.truncated,
                     }
@@ -237,14 +222,6 @@ export class ReplayBackend {
                 head_before: git.headBefore,
                 head_after: git.headAfter,
                 git_status: git.status,
-                // v4.0.3: finding ids are the stable repair handles.
-                verification_flag_ids: view.verificationFlags.map(deriveFindingId),
-                verification_checks: view.verificationFlags.map((flag) => ({
-                    check: flag.check,
-                    severity: flag.severity,
-                    ref: flag.ref ?? null,
-                })),
-                command_statuses: commandStatuses,
                 checkpoints,
                 restore_verified: view.restore !== null,
                 restore: view.restore
@@ -260,21 +237,16 @@ export class ReplayBackend {
                 progress_providers: progress?.providers ?? [],
                 progress_coverages: progress?.coverages ?? [],
                 progress_facts: progressFacts,
-                // v4.1.1: the Operator-binding acceptance snapshot committed with
-                // this round (also present inside evidence_posture).
-                acceptance: view.evidencePosture?.acceptance ?? null,
                 // Display-only truncation facts for the bounded report lists.
                 report_truncated: report.truncated ||
                     retractedConstraints.truncated ||
                     blocker.truncated ||
                     objectiveRefinement.truncated ||
-                    noChangeReason.truncated ||
                     discoveredConstraints.truncated,
                 truncation: {
                     output_summary: report.truncated,
                     retracted_constraints: retractedConstraints.truncated,
                     blocker: blocker.truncated,
-                    no_change_reason: noChangeReason.truncated,
                     discovered_constraints: discoveredConstraints.truncated,
                 },
             });

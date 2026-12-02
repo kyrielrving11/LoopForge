@@ -484,7 +484,7 @@ export interface AdvanceResult {
    *  result carries no prompt. */
   contextMode?: PromptContextMode;
   contextReason?: PromptContextReason;
-  /** v4.1.1 (D7): the field-meaning table id this prompt was built against. */
+  /** The field-meaning table id this prompt was built against. */
   guidanceId?: string;
   /** v4.0.6: the Agent-declared outcome of the round this result is about. */
   agentOutcome?: RoundOutcome | null;
@@ -557,7 +557,7 @@ export interface AdvanceResult {
       | "loop_already_terminal"
       /** v4.1.4: a dream's patch, cap, compile or save refused it. */
       | "dream_invalid"
-      /** v4.1.4 (D22): the held round already committed; resume reconciles. */
+      /** The held round already committed; resume reconciles. */
       | "round_already_committed";
     details: Record<string, unknown>;
   };
@@ -1637,7 +1637,7 @@ export class RoundLifecycle {
     }, operation, context);
   }
 
-  /** v4.1.4 (D22): the committed view of a held round on its own branch. A
+  /** The committed view of a held round on its own branch. A
    *  held prompt whose round already committed is a STALE view: a crash
    *  landed between the Vault commit and the session save, and
    *  `autoResumeAll` restored the OLD held snapshot. */
@@ -1650,7 +1650,7 @@ export class RoundLifecycle {
       (view.branchId ?? rootBranchId(held.loopId)) === held.branchId);
   }
 
-  /** v4.1.4 (D22): refuse to act on a stale held prompt. Re-keying it (dream,
+  /** Refuse to act on a stale held prompt. Re-keying it (dream,
    *  instruction recompile) would bypass the transactionId replay check, so
    *  the next submission would overwrite the committed evaluation; a recovery
    *  from it would abandon a committed round the Agent has not seen. Resume
@@ -1703,7 +1703,7 @@ export class RoundLifecycle {
     operation?: OperationContext,
     context?: HistoryContext,
   ): Promise<AdvanceResult> {
-    // v4.1.4 (D22): ONE history read before the compile, and the SAME guards
+    // One history read before the compile, and the same guards
     // the dream path runs (cache re-sync, committed round, decided attempt).
     const history = context?.history ??
       loadCommittedHistory(this.store, session.loopId);
@@ -1739,7 +1739,7 @@ export class RoundLifecycle {
     );
   }
 
-  /** v4.1.4 (D22): the guards every path that REPLACES a held prompt shares —
+  /** The guards every path that replaces a held prompt shares —
    *  `loopforge_dream` and every held recompile (instruction-only next, a new
    *  resume/unpause instruction, a lost invocation). The rejection counter is
    *  a cache derived from committed governance events and is not persisted:
@@ -2441,7 +2441,7 @@ export class RoundLifecycle {
     const actualEvidence = completed.actualEvidence;
     session.roundSnapshot = outcome.snapshot;
     const pr = outcome.result;
-    // v4.1.4 (D14): only a rejected/terminated attempt carries findings.
+    // Only a rejected/terminated attempt carries findings.
     const findings = pr.verificationFlags ?? [];
     const findingIds = this.governanceFindingIds(findings);
 

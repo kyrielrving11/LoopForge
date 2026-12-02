@@ -28,13 +28,13 @@ export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, invocation/session/stage cha
 export const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss
- *  (D11); this prompt is the only place it can notice. */
+ *  this prompt is the only place it can notice. */
 export function renderInvocationLostCheck(invocationStartRound) {
     return `This conversation should already contain the prompt for round ` +
         `${invocationStartRound}; if it does not, ${ROUND_BOUNDARY_INVOCATION_LOST} ` +
         "instead of continuing from this prompt.";
 }
-/** The ONE rendering of the invocation-duration fact (D5). The prompt header
+/** The one rendering of the invocation-duration fact. The prompt header
  *  and the state file both call it, so the two surfaces cannot count the same
  *  invocation differently. */
 export function renderInvocationSpan(round, invocationStartRound) {
@@ -63,50 +63,37 @@ export const HOST_INVOCATION_CONTRACT = "Clean context starts a new model conver
     "not a LoopForge fact.";
 /** v4.1.1: the ONE tools/list description of PromptContextMode. tools.ts
  *  imports it so the wire description and the runtime prose cannot drift. */
-export const CONTEXT_MODE_DESCRIPTION = "The derived context boundary of the returned prompt, projected from its " +
-    "PromptArtifact. fresh_invocation starts a new model conversation, not a " +
-    "host runtime: the previous transcript, tool outputs and uncommitted " +
-    "reasoning are not carried; the invocation keeps the same loopId, logical " +
-    "session and workspace. It covers first_round, agent_requested (the " +
-    "previous committed round carried next_context: \"fresh_invocation\"), " +
-    "recovery_redo, rejection_escalation and invocation_recovery. " +
-    "same_invocation (agent_continuation) continues the current conversation " +
-    "for the next round; the Agent's committed next_context: " +
-    "\"same_invocation\" selects it. same_round_retry " +
-    "(enforcement_retry) continues the original invocation below the repeated " +
-    "same-check rejection threshold. The boundary decides prompt density (L2 / " +
-    "L1 / L0); density never decides the boundary. LoopForge does not read " +
-    "token counts, compression events, provider summaries or cache state, and " +
-    "does not manage provider prompt/KV caches or implicit model habits. Read " +
-    "contextReason for the specific case.";
+export const CONTEXT_MODE_DESCRIPTION = "Derived from the returned PromptArtifact; read contextReason for the case. " +
+    "fresh_invocation starts a new model conversation, not a host runtime; the " +
+    "same loopId, session and workspace continue, but prior transcript, tool " +
+    "outputs and " +
+    "uncommitted reasoning do not carry. Reasons: first_round, agent_requested " +
+    "(prior next_context=\"fresh_invocation\"), recovery_redo, " +
+    "rejection_escalation, invocation_recovery. same_invocation " +
+    "(agent_continuation) follows committed next_context=\"same_invocation\" " +
+    "into the next round. same_round_retry (enforcement_retry) continues the " +
+    "original invocation below the repeated same-check rejection threshold. " +
+    "The boundary selects prompt density (L2/L1/L0), never vice versa. LoopForge " +
+    "reads no token counts, compression events, provider summaries or cache " +
+    "state, and manages no provider prompt/KV caches or implicit model habits.";
 /** The host execution contract. It names the three context strategies:
  *  clean context, in-context continuation and in-context repair. */
-export const CONTEXT_CONTINUITY_RULES = "A fresh invocation is not a new loop: reuse the same loopId and workspace. " +
-    "It may describe the same logical round (an escalated retry or a recovered " +
-    "invocation) or the next round; it is the context boundary, not the round " +
-    "boundary. Clean context is not a workspace reset: the current modified " +
-    "workspace continues. " +
+export const CONTEXT_CONTINUITY_RULES = "A fresh invocation is a context boundary, not a new loop or round: the " +
+    "current modified workspace continues. It may be an escalated retry, a " +
+    "recovered invocation or the next round. " +
     HOST_INVOCATION_CONTRACT + " " +
-    "Every continuing round states next_context: \"same_invocation\" continues " +
-    "the current conversation; \"fresh_invocation\" starts the next round " +
-    "clean. A stopping round omits next_context. Loop Memory and current " +
-    "governance carry over either way; the transcript does not. Below the " +
-    "repeated same-check " +
-    "rejection threshold, continue the original invocation and inject the " +
-    "rejection notice and findings. If that invocation (or the conversation a " +
-    "same_invocation prompt continues) is gone, " +
+    "A continuing round states next_context: \"same_invocation\" continues the " +
+    "conversation; \"fresh_invocation\" starts the next round clean. A stopping " +
+    "round omits it. Loop Memory and governance carry over; the transcript does " +
+    "not. Below the repeated same-check rejection threshold, continue a live " +
+    "invocation with the rejection notice and findings. If it is gone, " +
     ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical " +
-    "round and attempt as a clean-context invocation_recovery prompt; never " +
-    "carry an in-context prompt into a new model conversation. At the " +
-    "rejection escalation threshold, start a clean model conversation with the " +
-    "retry notice, findings, rejected-attempt posture and Loop Memory. That " +
-    "posture describes the rejected attempt, not the current workspace; inspect " +
-    "the current workspace before acting. A retry inside a recovered redo keeps " +
-    "its Recovery Brief. A held prompt, checkpoint, restore, status, resume or " +
-    "unpause never advances or resets the round. If the loopId or prompt is " +
-    "lost, use loopforge_status view=all and loopforge_resume; do not call " +
-    "loopforge_start for an existing objective. A stopped loop is terminal; " +
-    "resume does not reopen it.";
+    "round and attempt as clean-context invocation_recovery; never carry an " +
+    "in-context prompt into a new model conversation. At rejection escalation, " +
+    "start clean with retry notice, findings, rejected-attempt posture and Loop " +
+    "Memory; inspect the current workspace because that posture describes the " +
+    "attempt, not the workspace. A retry inside a recovered redo keeps its " +
+    "Recovery Brief. A stopped loop is terminal; resume does not reopen it.";
 /** Render the runtime guidance.
  *
  *  - `prompt` renders the boundary principle, sizing, submission and

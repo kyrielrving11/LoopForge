@@ -289,7 +289,7 @@ describe("RoundTransactionCoordinator", () => {
     assert.equal(committed.snapshot.phase, "committed");
     assert.equal(committed.snapshot.attempt, 2);
     assert.equal(committed.snapshot.roundId, prepared.roundId);
-    // v4.1.4 (D14): the committed round document carries no findings field.
+    // The committed round document carries no findings field.
     const persisted = queryLoopEntries(store, "tx-retry", {
       prefix: "loop:tx-retry:r1",
       feedbackOnly: true,

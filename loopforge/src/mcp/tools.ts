@@ -79,8 +79,17 @@ const SUBMISSION_HANDLE_SCHEMA = {
 /** Output form: absent/null on terminal or non-held results, exact shape when
  *  present. */
 const SUBMISSION_HANDLE_OUTPUT_SCHEMA = {
-  ...SUBMISSION_HANDLE_SCHEMA,
   type: ["object", "null"] as const,
+  description:
+    "Current handle; copy unchanged. Resume paused/stalled sessions; use " +
+    "status to recover a lost handle and resume for a lost prompt.",
+  properties: {
+    sessionId: { type: "string" as const },
+    roundId: { type: "string" as const },
+    transactionId: { type: "string" as const },
+  },
+  required: ["sessionId", "roundId", "transactionId"],
+  additionalProperties: false,
 };
 
 /** The closed argument set for `loopforge_start`.
@@ -609,15 +618,13 @@ type JsonSchema = Record<string, unknown>;
 const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
-    ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-    error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+    ok: { type: "boolean" },
+    error: { type: "object", additionalProperties: true },
     details: { type: "object", additionalProperties: true },
     sessionId: { type: "string" },
     loopId: {
       type: "string",
-      description:
-        "Durable loop identity. Returned with every held prompt so a restarted " +
-        "agent can call loopforge_resume without reconstructing IDs.",
+      description: "Durable loop id returned with held prompts; resume after restart.",
     },
     round: { type: "number" },
     submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
@@ -628,17 +635,13 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
         "completed", "failed", "blocked", "cancelled", "max_rounds",
         "stalled", "enforcement_terminated", "paused", "incomplete", null,
       ],
-      description:
-        "LoopForge's terminal reason. Never a session status, a tool " +
-        "error or the Agent's round outcome.",
+      description: "Loop terminal reason, distinct from session status, tool error and Agent outcome.",
     },
     sessionStatus: {
       enum: ["running", "stopped", "paused", "stalled"],
-      description:
-        "The live session status when the result is not a committed " +
-        "loop terminal reason.",
+      description: "Live session state when no committed loop terminal reason applies.",
     },
-    stopDetail: { type: ["string", "null"], description: "Human-readable context for why the loop stopped. Three fact blocks: Agent report, LoopForge decision, Machine evidence. Provides facts without prescribing a specific agent action." },
+    stopDetail: { type: ["string", "null"], description: "Facts grouped as Agent report, LoopForge decision and machine evidence; no prescribed action." },
     level: { type: ["string", "null"] },
     contextMode: {
       enum: [...PROMPT_CONTEXT_MODES],
@@ -662,9 +665,7 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
         required: ["checkpointId", "role", "round"],
         additionalProperties: false,
       },
-      description:
-        "The held round's recovery targets: its before-image and any explicit " +
-        "mid savepoints. Pass a checkpointId as recovery.target_checkpoint_id.",
+      description: "Held-round before-image and mid savepoints; pass checkpointId as recovery.target_checkpoint_id.",
     },
     beforeCheckpointError: {
       type: ["object", "null"],
@@ -676,27 +677,20 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
     recovery: {
       type: ["object", "null"],
       additionalProperties: true,
-      description:
-        "Committed rollback directive facts and the verified restore that produced the redo prompt.",
+      description: "Committed rollback directive and verified restore facts.",
     },
     discardedDreams: {
       type: "number",
-      description:
-        "v4.1.4: dreams the held round had recorded when this recovery abandoned it. " +
-        "A recovery patch is upsert-only, so they cannot be carried into the directive.",
+      description: "Dreams abandoned by this recovery; upsert-only recovery patches cannot carry them forward.",
     },
     submission_receipt: {
       type: ["object", "null"],
       additionalProperties: true,
       description:
-        "What this submission did that the next prompt does not show: " +
-        "disposition (accepted / rejected / terminated / recovery / stopped), " +
-        "loop_stop_reason when it stopped the loop, reports for submitted " +
-        "fields not simply saved (dropped, truncated, normalized, saved without " +
-        "effect), and effects for derived state it changed (constraints, Loop " +
-        "Memory, rollback). Keys appear only when they carry something; a saved " +
-        "report stays your claim. Machine evidence is in the prompt; " +
-        "loopforge_status returns the full receipt as last_submission.",
+        "Summary of submission effects not shown in the next prompt: disposition, " +
+        "stop reason, reports not simply saved, and derived-state changes. Keys " +
+        "appear only when applicable; reports remain claims. Machine evidence is " +
+        "in the prompt; status exposes the full receipt as last_submission.",
     },
     warnings: { type: "array", items: { type: "string" } },
   },
@@ -711,7 +705,7 @@ const CHECKPOINT_OUTPUT_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
     ok: { type: "boolean" },
-    error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+    error: { type: "object", additionalProperties: true },
     sessionId: { type: "string" },
     submissionHandle: SUBMISSION_HANDLE_SCHEMA,
     checkpointId: { type: "string" },
@@ -733,8 +727,8 @@ const CHECKPOINT_OUTPUT_SCHEMA: JsonSchema = {
 const DREAM_OUTPUT_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
-    ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-    error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+    ok: { type: "boolean" },
+    error: { type: "object", additionalProperties: true },
     details: { type: "object", additionalProperties: true },
     sessionId: { type: "string" },
     loopId: { type: "string" },
@@ -775,8 +769,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_status: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean" },
+      error: { type: "object", additionalProperties: true },
       sessionId: { type: "string" },
       loopId: { type: "string" },
       round: { type: "number" },
@@ -807,8 +801,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_stop: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean" },
+      error: { type: "object", additionalProperties: true },
       success: { type: "boolean", description: "Tool-call success, not a task-success verdict." },
       sessionId: { type: "string" },
       loopId: { type: "string" },
@@ -821,8 +815,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_pause: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean" },
+      error: { type: "object", additionalProperties: true },
       sessionId: { type: "string" },
       round: { type: "number" },
       status: { type: "string" },
@@ -832,8 +826,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_replay: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean" },
+      error: { type: "object", additionalProperties: true },
       sessionId: { type: "string" },
       loopId: { type: "string" },
       timeline: { type: "array", items: { type: "object", additionalProperties: true } },
@@ -857,8 +851,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_gate_check: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean" },
+      error: { type: "object", additionalProperties: true },
       submissionHandle: SUBMISSION_HANDLE_SCHEMA,
       gateId: { type: "string" },
       risk: { type: "string", enum: ["low", "high", "unknown"] },
@@ -874,8 +868,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_gate_resolve: {
     type: "object",
     properties: {
-      ok: { type: "boolean", description: "Uniform result envelope — false means the error object describes a rejected call." },
-      error: { type: "object", additionalProperties: true, description: "ToolError: { code, message, retryable, sessionId?, submissionHandle?, details? }" },
+      ok: { type: "boolean" },
+      error: { type: "object", additionalProperties: true },
       sessionId: { type: "string" },
       loopId: { type: "string" },
       gateId: { type: "string" },

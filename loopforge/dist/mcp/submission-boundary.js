@@ -202,7 +202,7 @@ history) {
         knownCriterionRefs: facts?.criteria ?? null,
         maxDiscoveredConstraints: getPolicy().evolution.max_discovered_constraints_per_round,
     });
-    // v4.1.4 (D8): the success declaration and a remaining criterion claim
+    // A success declaration and a remaining criterion claim
     // contradict each other. This runs on the NORMALIZED claims (trimmed,
     // cr-shaped and filtered to the criteria the prompt rendered), so it never
     // fires on a stale or malformed advisory entry. Zero side effects; the same

@@ -107,7 +107,7 @@ function commit(
   });
 }
 
-describe("Dreaming — source-specific operation ceilings (D19)", () => {
+describe("Dreaming — source-specific operation ceilings", () => {
   it("a dream patch is judged by the dream ceiling, not the evaluation ceiling", () => {
     const patch = { upsert: Array.from({ length: 40 }, (_, index) => ({
       id: `d-${index}`,

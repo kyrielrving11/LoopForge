@@ -1,4 +1,4 @@
-/** v4.1.4 (D8) — success+remaining is a payload contract, not a gate. */
+/** Success plus a remaining claim is a payload contract, not a gate. */
 
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";

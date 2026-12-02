@@ -25,9 +25,9 @@ export declare const ROUND_BOUNDARY_NON_BOUNDARIES: string;
 export declare const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss
- *  (D11); this prompt is the only place it can notice. */
+ *  this prompt is the only place it can notice. */
 export declare function renderInvocationLostCheck(invocationStartRound: number): string;
-/** The ONE rendering of the invocation-duration fact (D5). The prompt header
+/** The one rendering of the invocation-duration fact. The prompt header
  *  and the state file both call it, so the two surfaces cannot count the same
  *  invocation differently. */
 export declare function renderInvocationSpan(round: number, invocationStartRound: number): string;

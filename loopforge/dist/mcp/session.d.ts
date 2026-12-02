@@ -262,7 +262,7 @@ export declare class SessionManager implements SessionRegistry {
      *
      *  The handle is the only anchor (stale → `submission_handle_mismatch`
      *  without re-delivering a prompt). The patch's structure is checked before
-     *  the queue; inside it, one history read feeds the D22 guards, the
+     *  the queue; inside it, one history read feeds the held-prompt guards, the
      *  restore/governance guards, the dream validation (all before the lease
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or

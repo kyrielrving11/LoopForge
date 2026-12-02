@@ -11,7 +11,7 @@
  *
  * The runner starts a fresh `codex exec` process for EVERY round. A prompt
  * that continues an earlier model invocation is therefore recompiled first
- * with `loopforge_resume(loopId, invocationLost: true)` (D11); otherwise the
+ * with `loopforge_resume(loopId, invocationLost: true)`; otherwise the
  * experiment would silently test a context boundary that does not exist.
  */
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";

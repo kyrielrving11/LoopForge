@@ -16,27 +16,30 @@ boundary. Do not grow this file with behavior that a test can state instead.
 - Preserve user changes in a dirty worktree.
 - Edit `loopforge/src/protocol.ts` before changing protocol fields, then run the
   build to regenerate `loopforge-protocol.json` and `loopforge/dist/`.
-- Do not reintroduce removed capabilities: MCP Tasks, prompt-technique routing,
-  automatic memory discovery, PromptCraft vault writes, Markdown lineage
-  fallback, `LoopProjection`/todo/handoff, automatic phase milestones,
-  external-context injection, Agent revision/retraction of operator
-  acceptance, `prompt_requests`, custom progress snapshots/selectors, the
-  delegation journal, Agent Round Contract (`round_contract`, `rc-`/`rci-`),
-  LoopForge-derived Working Memory, open questions / `wrong_assumptions` /
-  `subtask_boundary` / `retroactiveClaims`, sub-goals (`sg-`,
-  `emerged_subtasks`, `subgoal_updates`), automatic preservation of
-  abandoned-branch discoveries, the per-round `submission_guidance`
-  payload, the verification/enforcement gate modules and their extra checks,
-  machine-backed success, status/acceptance/findings fields in the evidence
-  posture, frozen binding hashes and per-round binding evaluation,
-  `execution_report` / `files_changed` / `no_change_reason`, success
-  trajectories, recurring flags, `MachineStatus`, the progress-window/stall
-  rules, per-round rejection counters and `max_rejections`, or compatibility
-  shims for retired fields (unknown fields are discarded with a diagnostic;
-  older loops are reported as legacy, never migrated).
-  `objective_refinement` is a supported field again in 4.0.6: it evolves only
-  the WORKING objective text and never the operator acceptance, criteria or
-  hard constraints.
+- Do not reintroduce retired capabilities. A removed capability stays removed
+  even under a new name or shape; these ten boundaries are the list:
+  1. No machine-backed success or derived verdict — no success trajectory,
+     recurring flag, machine status, stall rule or rejection counter /
+     `max_rejections`.
+  2. Agent reports are never evidence — no execution or file report, status,
+     acceptance or finding field in the evidence posture.
+  3. Operator Acceptance is immutable — the Agent never revises or retracts
+     it.
+  4. One cognitive source — Loop Memory only; no second memory projection or
+     cognitive channel (questions, assumptions, task boundaries, sub-goals).
+  5. No Agent work-item ledger — no Round Contract or contract-item state.
+  6. Only the round gate's two vetoes — no extra gate modules or checks, no
+     frozen binding hashes or per-round binding evaluation.
+  7. One factual and progress source — committed documents only; no lineage
+     fallback, parallel projection, phase milestone, delegation journal,
+     custom progress snapshot/selector or preserved abandoned-branch
+     discovery.
+  8. The prompt is this round's action surface only — no prompt-technique
+     routing, prompt requests or per-round guidance payload.
+  9. No compatibility shims or migration — unknown fields are discarded with a
+     diagnostic; older loops are reported as legacy, never migrated.
+  10. No host or external integration — no host task API, automatic memory
+      discovery, external vault writes or external-context injection.
 
 ## Boundaries
 

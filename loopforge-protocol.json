@@ -73,7 +73,7 @@
         "text",
         "round"
       ],
-      "description": "v4.1.4 (D18): one entry of the derived memory VIEW. `round` is the round\nwhose dream or evaluation last changed the entry. It belongs to the view\nonly: `LoopMemoryEntry` is also the patch upsert element, and a `round`\nfield there would be rejected as an unknown field by structural\nvalidation."
+      "description": "One entry of the derived memory view. `round` is the round\nwhose dream or evaluation last changed the entry. It belongs to the view\nonly: `LoopMemoryEntry` is also the patch upsert element, and a `round`\nfield there would be rejected as an unknown field by structural\nvalidation."
     },
     "LoopMemoryView": {
       "type": "object",

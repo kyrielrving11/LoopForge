@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { createInterface, Interface } from "node:readline";
 import {
-  writeMachineBackedPolicy,
+  writeCommandEvidencePolicy,
   criterionClaims,
   markerFailingCommand,
   DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
@@ -191,14 +191,13 @@ describe("E2E MCP lifecycle", () => {
 
   before(() => {
     storeDir = join(tmpdir(), `loopforge-e2e-${randomUUID()}`);
-    // v3.3: the CLI subprocess loads policy from its own cwd — write a
-    // machine-backed policy (passing verification command) so success
-    // claims with self-reported test results are not rejected by R8.
+    // The CLI subprocess loads policy from its own cwd, so write the command
+    // observation policy into the temporary workspace.
     // v4.0.6/v4.1.1: this suite exercises lifecycle/tool transport, not
     // Operator acceptance. The required command fails on demand (while the
     // marker file exists) to produce a genuine required-command rejection
     // without breaking the success stops around it.
-    writeMachineBackedPolicy(storeDir, {
+    writeCommandEvidencePolicy(storeDir, {
       commands: [markerFailingCommand(join(storeDir, ".fail-verify"))],
     });
     client = new McpClient(storeDir);
@@ -552,7 +551,7 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
 
   before(() => {
     storeDir = join(tmpdir(), `loopforge-budget-${randomUUID()}`);
-    writeMachineBackedPolicy(storeDir, {
+    writeCommandEvidencePolicy(storeDir, {
       commands: [markerFailingCommand(join(storeDir, ".fail-verify"))],
     });
     client = new McpClient(storeDir);

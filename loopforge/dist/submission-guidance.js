@@ -68,48 +68,38 @@ export const MEMORY_PATCH_GUIDANCE = {
 };
 /** v4.1.4: the ONE model-facing description of `loopforge_dream`. It states
  *  purpose only — never a per-round hint or a fixed checklist. */
-export const DREAM_TOOL_DESCRIPTION = "Rewrite your Loop Memory without ending the round. Loop Memory is your " +
-    "cognition for later rounds of this loop on this branch; a dream lets you " +
-    "check it against the committed record and keep it accurate and useful. " +
-    "The committed record is the ground truth — read it with loopforge_replay " +
-    "and loopforge_status view=explain; machine observations are facts, your " +
-    "earlier reports are claims. Submit one memory_patch with the held " +
-    "submissionHandle. A dream adds no round, runs no command and changes only " +
-    "Loop Memory; the held prompt is recompiled and a new submissionHandle " +
-    "returned.";
+export const DREAM_TOOL_DESCRIPTION = "Rewrite Loop Memory in the held round. Check the committed record with " +
+    "loopforge_replay or loopforge_status view=explain; observations are facts, " +
+    "earlier reports are claims. Submit one memory_patch with the held handle. " +
+    "A dream changes only Loop Memory, adds no round or command, and recompiles " +
+    "the prompt with a new handle.";
 function memoryPatchDescription(variant) {
     const limits = LOOP_MEMORY_LIMITS;
     return [
-        "Required. The ONE channel for your Loop Memory.",
-        "Legal shape: {\"upsert\":[{\"id\":\"<id>\",\"text\":\"<text>\"}]," +
-            "\"remove\":[\"<id>\"]}; both keys are optional; {} is a legal no-op " +
-            "meaning you checked and nothing durable changed.",
-        "upsert adds or replaces an entry by stable id; remove deletes an " +
+        "Required Loop Memory channel. Shape: {\"upsert\":[{\"id\":\"<id>\",\"text\":\"<text>\"}]," +
+            "\"remove\":[\"<id>\"]}; keys are optional; {} means checked, nothing " +
+            "durable changed. Upsert adds/replaces by stable id; remove deletes an " +
             "existing id.",
         variant === "recovery"
-            ? "A recovery patch is upsert-only: remove is rejected as " +
-                "recovery_invalid; remove entries in the redo round instead."
+            ? "Recovery patches are upsert-only; remove is rejected, so remove " +
+                "entries in the redo round."
             : variant === "dream"
-                ? "A dream is an explicit rewrite inside the held round: it adds no " +
-                    "round, runs no command and changes only Loop Memory; the held " +
-                    "prompt is recompiled and a new submissionHandle returned."
-                : "It belongs to THIS loop's current branch, is rendered in every " +
-                    "prompt, and is applied atomically only when this round commits.",
-        "Keep only what later rounds cannot re-read from the workspace, " +
-            "committed facts or tool results.",
-        "It is your declaration, never an instruction, and cannot override " +
-            "Operator Acceptance, hard constraints or the current user instruction.",
-        "LoopForge never reads, imports, exports or writes host memory " +
-            "(CLAUDE.md / AGENTS.md or provider-native memory), and Loop Memory is " +
-            "never mirrored into it.",
-        "Limits (over-limit patches are rejected, never truncated): " +
-            `id ${limits.idPattern.source}; text <= ${limits.entryMaxChars} chars; ` +
-            `<= ${limits.maxEntries} entries; <= ${limits.totalMaxChars} total ` +
-            `chars; <= ${limits.patchMaxOperations} operations per round/recovery ` +
-            `patch, or <= ${limits.dreamPatchMaxOperations} per dream; a held round ` +
-            `records at most ${limits.maxDreamsPerRound} dreams; remove must name ` +
-            "an existing id, and one id cannot be both upserted and removed in the " +
-            "same patch.",
+                ? "A dream changes only Loop Memory in the held round, adds no round " +
+                    "or command, and recompiles the prompt with a new handle."
+                : "It belongs to this branch, appears in every prompt, and applies " +
+                    "atomically only when the round commits.",
+        "Keep only what later rounds cannot re-read from the workspace, committed " +
+            "facts or tool results. This is your declaration, never an instruction; " +
+            "it cannot override Operator Acceptance, hard constraints or the current " +
+            "user instruction.",
+        "LoopForge never reads, imports, exports, writes or mirrors host-native " +
+            "memory (CLAUDE.md / AGENTS.md or provider memory).",
+        `Over-limit patches are rejected, never truncated: id ${limits.idPattern.source}; ` +
+            `text <= ${limits.entryMaxChars} chars; <= ${limits.maxEntries} entries; ` +
+            `<= ${limits.totalMaxChars} total chars; <= ${limits.patchMaxOperations} ` +
+            `operations per round/recovery or <= ${limits.dreamPatchMaxOperations} ` +
+            `per dream; <= ${limits.maxDreamsPerRound} dreams per held round. Remove ` +
+            "must name an existing id; an id cannot be both upserted and removed.",
     ].join(" ");
 }
 const GUIDES = [
@@ -387,7 +377,7 @@ export function guidanceIdFacts() {
         stopBase: SUBMISSION_STOP_BASE,
     });
 }
-/** v4.1.1 (D7): the stable id of the field-meaning table. It covers the
+/** The stable id of the field-meaning table. It covers the
  *  normalized, path-sorted guide facts, both model-visible shape hints (with
  *  their limits/examples), and the base contract shapes; a semantic change to
  *  any of them tells the host to refresh tools/list. */

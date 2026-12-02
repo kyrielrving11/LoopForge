@@ -747,7 +747,7 @@ export function withTransaction(
   } as unknown as SelfEvaluation;
   const result = {
     action,
-    // An accepted result commits no findings (D14). A test may still inject
+    // An accepted result commits no findings. A test may still inject
     // `verification_flags` to prove a stray committed finding never renders.
     ...(Array.isArray(entry.verification_flags)
       ? { verificationFlags: entry.verification_flags }
@@ -944,12 +944,10 @@ export function mergedLineageRound(
   return body;
 }
 
-/** v3.3: Install a real after-phase verification command on the current
- *  policy so end-to-end tests exercise the machine-backed-success path.
- *  The command passes (exit 0) with output that cannot be parsed into test
- *  counts — commandVerified=true (so R8 / success_unverified / criteria
- *  claims stay silent) while count-comparison checks have nothing to match
- *  against. Call after any resetPolicy() in the same test setup.
+/** Install a successful after-phase command so tests can assert recorded
+ *  command observations and the configured evidence capability. Its output
+ *  has no test counts to confuse with command facts. Call after any
+ *  resetPolicy() in the same test setup.
  *  Mutates the cached policy singleton; the per-file process isolation of
  *  `node --test` keeps this scoped to the test file. */
 export function installTestCommandProvider(): void {
@@ -1011,10 +1009,10 @@ export function markerFailingCommand(
   };
 }
 
-/** v3.3: Write a loop_policy.json (with a passing verification command) into
- *  a subprocess working directory — the CLI child loads policy from its own
- *  cwd, so in-process policy injection does not reach spawned servers. */
-export function writeMachineBackedPolicy(
+/** Write command-evidence policy into a subprocess working directory. The
+ *  CLI child loads policy from its own cwd, so in-process injection does not
+ *  reach spawned servers. */
+export function writeCommandEvidencePolicy(
   dir: string,
   options: { commands?: ReturnType<typeof testCommandProvider>[] } = {},
 ): void {

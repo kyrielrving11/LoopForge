@@ -133,7 +133,7 @@ describe("v4.1.4 — stop declaration mapping", () => {
     const result = coordinator.processRound(minimalInput());
     assert.equal(result.action, "continue");
     assert.equal("verificationFlags" in result, false,
-      "an accepted round commits no findings field at all (D14)");
+      "an accepted round commits no findings field at all");
     assert.equal(result.agentOutcome, "failed");
   });
 

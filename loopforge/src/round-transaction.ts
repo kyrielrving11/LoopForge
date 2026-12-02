@@ -694,8 +694,8 @@ export function isRetryContext(value: unknown): value is RetryContext {
 export function isProcessResult(value: unknown): value is RoundProcessResult {
   if (!isRecord(value)) return false;
   // Every committed decision carries a well-formed Agent outcome (null only
-  // for a rollback directive) and the ONE observation posture. v4.1.4 (D14):
-  // findings exist only on a rejected/terminated attempt, so they are no
+  // for a rollback directive) and the one observation posture. Findings exist
+  // only on a rejected/terminated attempt, so they are no
   // longer required; when present they must be well formed.
   const outcome = value.agentOutcome;
   const validOutcome = outcome === null || outcome === "success" ||
@@ -1092,7 +1092,7 @@ export function parseRoundTransactionSnapshot(
     // accepted.
     const contextModeValid = isPromptContextMode(artifact.contextMode);
     const contextReasonValid = isPromptContextReason(artifact.contextReason);
-    // v4.1.1 (D5): the invocation duration fact is REQUIRED and must name a
+    // The invocation duration fact is required and must name a
     // round on/before this one; a fresh invocation necessarily starts here.
     const invocationStartRound = artifact.invocationStartRound;
     const invocationStartValid =
@@ -1195,7 +1195,7 @@ export class RoundTransactionCoordinator {
     if (contractIssues.length > 0) {
       throw new EvaluationContractError(contractIssues);
     }
-    // v4.1.4 (D8): direct/library callers bypass the MCP boundary. A success
+    // Direct/library callers bypass the MCP boundary. A success
     // declaration with a remaining criterion claim can never be committed.
     const remainingUnderSuccess = successClaimConflict(input.selfEval);
     if (remainingUnderSuccess.length > 0) {

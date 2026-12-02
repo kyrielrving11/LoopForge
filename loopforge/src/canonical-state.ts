@@ -175,11 +175,11 @@ export interface CanonicalLoopState {
   /** v4.0.3: a fresh retry's transient posture (not committed). Rendered only
    *  as "rejected attempt (not committed)". */
   retryEvidencePosture?: EvidencePosture;
-  /** v4.1.1 (D14): the last committed postures (oldest → newest), at most 5.
+  /** The last committed postures (oldest → newest), at most 5.
    *  The state file's Evidence reference snapshot; the prompt carries only the
    *  previous round. */
   evidenceHistory?: EvidencePosture[];
-  /** v4.1.1 (D14): committed rollback directives on the current branch. */
+  /** Committed rollback directives on the current branch. */
   recoveryHistory?: Array<{
     round: number;
     redoRound: number;
@@ -210,7 +210,7 @@ export interface CanonicalLoopState {
     attempt: number;
     mode: PromptContextMode;
     reason: PromptContextReason;
-    /** v4.1.1 (D5): the round this invocation began at; `<= round`. */
+    /** The round this invocation began at; `<= round`. */
     invocationStartRound: number;
   };
   /** v4.1.4: the immutable Operator criterion bindings (metadata only). */

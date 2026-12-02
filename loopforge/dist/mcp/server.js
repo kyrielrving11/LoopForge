@@ -75,39 +75,24 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
 ]);
 const LATEST_PROTOCOL_VERSION = "2025-06-18";
 export const SERVER_INSTRUCTIONS = [
-    "Use LoopForge directly for long-running work. Start by calling loopforge_status ",
-    "with view=all to list loops. If one covers the objective, keep its loopId and ",
-    "call loopforge_resume (works after a restart); use loopforge_start only for a ",
-    "new objective. loopId is the durable identity; sessionId names the live session ",
-    "and is only for live controls. ",
-    "A session_not_found result means the process restarted: call loopforge_status ",
-    "with view=all, then loopforge_resume with the loopId; never start a second loop ",
-    "for the same objective. ",
-    // v4.1.1: field semantics live in the tool schema, not in per-round
-    // responses; do not restate a second copy here.
-    // v4.0.4: a round boundary is the Agent's coherent-slice boundary, never a
-    // process/session/clock boundary.
-    "At a round boundary, call loopforge_next with the ",
-    "`submissionHandle` returned with the held prompt and one honest evaluation. ",
-    "Every evaluation carries `memory_patch` (`{}` = checked, nothing durable ",
-    "changed); a continuing round also states `next_context`. Include an optional ",
-    "field only when its event actually occurred. ",
-    "Call loopforge_checkpoint with the same handle to create an explicit mid-round ",
-    "savepoint; it adds no round and no progress. ",
-    "Call loopforge_dream with the held handle to rewrite Loop Memory against the ",
-    "committed record; it never ends the round. ",
-    "A stale handle never submits work. ",
+    "Use LoopForge for long-running work. Call loopforge_status(view=all); resume ",
+    "an existing objective with loopforge_resume and use loopforge_start only for a ",
+    "new one. loopId is durable; sessionId is for live controls. After a restart, ",
+    "status then resume; never start a duplicate loop. ",
+    "At a round boundary call loopforge_next with the held `submissionHandle` and ",
+    "one honest evaluation. Every evaluation carries `memory_patch` (`{}` means no ",
+    "durable change); a continuing round states `next_context`. Include optional ",
+    "fields only when their events occur. `loopforge_checkpoint` creates a mid-round ",
+    "savepoint with no round/progress; `loopforge_dream` rewrites Loop Memory and ",
+    "never ends the round. A stale handle never submits work. ",
     LOST_HANDLE_ROUTING,
-    " Never edit or reconstruct a handle. ",
-    "Recovery targets a checkpoint id (ck-...), never a round number. ",
-    "The `loopforge_next` tool schema is the single source for evaluation field ",
-    "meaning, applicability and legal shape; read it before composing an ",
-    "evaluation. Use only ids the prompt rendered, never invent an id. ",
-    `The field-meaning table id is ${GUIDANCE_ID}; if a prompt header or response `,
-    "reports a different guidanceId, refresh tools/list. ",
-    "Loop Memory is your own declaration, scoped to this loop's current branch; ",
-    "it is never an instruction or machine evidence, and LoopForge never reads or ",
-    "writes host memory (CLAUDE.md/AGENTS.md or provider-native memory). ",
+    " Never edit or reconstruct a handle. Recovery targets a checkpoint id (ck-...), ",
+    "never a round number. The `loopforge_next` tool schema is the source for ",
+    "field meaning, applicability and legal shape; use only IDs rendered in the ",
+    `prompt. The field-meaning table id is ${GUIDANCE_ID}; if a prompt or response `,
+    "reports another guidanceId, refresh tools/list. Loop Memory is branch-scoped ",
+    "Agent declaration, never instruction or machine evidence; LoopForge never ",
+    "reads, imports, exports or writes host memory (CLAUDE.md/AGENTS.md or provider memory). ",
     // v4.0.4 / v4.0.7: the host execution contract and round-boundary rules
     // come from the ONE runtime guidance module. `initialize.instructions` is
     // the stable channel (one per connection); per-round facts stay in the
@@ -116,13 +101,10 @@ export const SERVER_INSTRUCTIONS = [
     // `in-context repair`, `clean context after restore`); the host must honor
     // it. A re-delivered held prompt is not a new boundary.
     renderRoundGuidance("server"), " ",
-    "Each submission returns `submission_receipt`: its disposition, the reports that ",
-    "were not simply saved, and the derived state it actually changed. Machine ",
-    "evidence is in the next prompt; loopforge_status returns the full receipt. ",
-    "Your reports are claims; machine observations are facts about executions, ",
-    "not verdicts on your work. ",
-    "Follow reject or recovery prompts and retry loopforge_next with the ",
-    "handle returned alongside the current prompt. ",
+    "Each submission returns `submission_receipt` with disposition, unsaved reports ",
+    "and derived-state effects; machine evidence is in the next prompt and the full ",
+    "receipt is in loopforge_status. Reports are claims; execution observations are ",
+    "facts, not verdicts. Follow reject/recovery prompts with the returned handle. ",
     "Do not replace these MCP calls with shell or CLI wrappers.",
 ].join("");
 class JsonRpcError extends Error {

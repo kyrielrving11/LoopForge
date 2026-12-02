@@ -57,7 +57,7 @@ export function isNextContext(value: unknown): value is NextContext {
  *  cognitive forms (`wrong_assumptions`, `open_questions`, `subtask_boundary`,
  *  `retroactiveClaims`, sub-goals) are deleted — Loop Memory is the one
  *  cognitive channel. Guidance states what it is for, never a list of what
- *  to save (v4.1.4 D19).
+ *  to save.
  *
  *  Optional fields are normalized leniently and never dropped silently: the
  *  normalizer returns stable diagnostics for every correction, and a committed
@@ -87,7 +87,7 @@ export interface LoopMemoryPatch {
   remove?: string[];
 }
 
-/** v4.1.4 (D18): one entry of the derived memory VIEW. `round` is the round
+/** One entry of the derived memory view. `round` is the round
  *  whose dream or evaluation last changed the entry. It belongs to the view
  *  only: `LoopMemoryEntry` is also the patch upsert element, and a `round`
  *  field there would be rejected as an unknown field by structural
@@ -103,7 +103,7 @@ export interface LoopMemoryViewEntry {
  *  never feeds a gate, success, acceptance or machine evidence. */
 export interface LoopMemoryView {
   entries: LoopMemoryViewEntry[];
-  /** Sum of entry text characters (the D4 total budget is measured here). */
+  /** Sum of entry text characters, measured against the total character budget. */
   chars: number;
   /** sha256 over the ordered entries (id, text AND source round); part of the
    *  state hash. */
@@ -1047,7 +1047,7 @@ export interface PromptArtifact {
   /** The round number on its own, so a reader does not re-parse roundId. */
   round: number;
   attempt: number;
-  /** v4.1.1 (D5): the round this model invocation began at. `invocationStartRound
+  /** The round this model invocation began at. `invocationStartRound
    *  <= round`; a fresh invocation starts at `round`. With `round` it states how
    *  long the invocation has lasted; it never triggers a boundary. */
   invocationStartRound: number;
@@ -1059,7 +1059,7 @@ export interface PromptArtifact {
   renderedPrompt: string;
   promptHash: string;
   stateHash: string;
-  /** v4.1.1 (D7): the id of the field-meaning table this prompt was built
+  /** The id of the field-meaning table this prompt was built
    *  against. The host refreshes tools/list when it changes. */
   guidanceId: string;
   /** Section ids actually rendered, in render order. */
@@ -1714,13 +1714,13 @@ export type ToolErrorCode =
    *  per-round dream cap is reached, or the recompile/save failed. Retryable
    *  with the same handle (a stale handle is `submission_handle_mismatch`). */
   | "dream_invalid"
-  /** v4.1.4 (D21): `AdvanceResult` already produced these; they were missing
+  /** These state conditions were already produced by `AdvanceResult`; they were missing
    *  from the wire error vocabulary. All are state conditions, never payload
    *  defects. */
   | "governance_write_failed"
   | "governance_attempt_already_decided"
   | "loop_already_terminal"
-  /** v4.1.4 (D22): a held-prompt recompile (dream, instruction-only next) met
+  /** A held-prompt recompile (dream, instruction-only next) met
    *  a held round that is already committed on its branch — a crash landed
    *  between the Vault commit and the session save. A state condition, never
    *  retryable with the same handle: `loopforge_resume` reconciles it. */

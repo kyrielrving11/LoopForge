@@ -59,7 +59,7 @@ export interface RoundProcessResult {
     stopReason?: StopReason;
     /** Rejection prompt (set when action is "reject"). */
     rejectionPrompt?: string;
-    /** The rejected/terminated attempt's findings. v4.1.4 (D14): present ONLY
+    /** The rejected/terminated attempt's findings. Present ONLY
      *  on a rejected or terminated attempt. An accepted round, a stop and a
      *  rollback directive commit without it — the gate has no warn/info
      *  checks, so there is nothing to commit. */

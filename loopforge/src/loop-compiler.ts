@@ -479,7 +479,7 @@ function previousCommittedNextContext(
     : null;
 }
 
-/** v4.1.1 (D5): the round the current invocation began at. A fresh boundary
+/** The round the current invocation began at. A fresh boundary
  *  starts a new invocation at this round; a continuation inherits the previous
  *  committed artifact's value; an in-context retry carries it in the request
  *  (the held/rejected artifact). A missing or out-of-range fact fails closed —

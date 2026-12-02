@@ -135,7 +135,7 @@ describe("loopforge_dream — tool surface", () => {
     assert.match(SERVER_INSTRUCTIONS, /never ends the round/);
   });
 
-  it("states what memory is for, never a list of what to save (D19)", () => {
+  it("states what memory is for, never a list of what to save", () => {
     for (const [variant, text] of Object.entries({
       evaluation: MEMORY_PATCH_GUIDANCE.evaluationDescription,
       recovery: MEMORY_PATCH_GUIDANCE.recoveryDescription,

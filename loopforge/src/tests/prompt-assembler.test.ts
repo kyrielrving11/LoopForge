@@ -467,7 +467,7 @@ describe("v3.2 — verification flag actions", () => {
     assert.match(artifact.renderedPrompt, /ℹ️ \[user_gate_unresolved\]/);
   });
 
-  it("L0 verification gate carries the action too", () => {
+  it("L0 rejected-attempt findings include action guidance", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l0",
       state: minimalState({

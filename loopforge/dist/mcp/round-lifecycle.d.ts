@@ -212,7 +212,7 @@ export interface AdvanceResult {
      *  result carries no prompt. */
     contextMode?: PromptContextMode;
     contextReason?: PromptContextReason;
-    /** v4.1.1 (D7): the field-meaning table id this prompt was built against. */
+    /** The field-meaning table id this prompt was built against. */
     guidanceId?: string;
     /** v4.0.6: the Agent-declared outcome of the round this result is about. */
     agentOutcome?: RoundOutcome | null;
@@ -268,7 +268,7 @@ export interface AdvanceResult {
          | "projection_incomplete" | "governance_write_failed" | "governance_attempt_already_decided" | "loop_already_terminal"
         /** v4.1.4: a dream's patch, cap, compile or save refused it. */
          | "dream_invalid"
-        /** v4.1.4 (D22): the held round already committed; resume reconciles. */
+        /** The held round already committed; resume reconciles. */
          | "round_already_committed";
         details: Record<string, unknown>;
     };
@@ -437,12 +437,12 @@ export declare class RoundLifecycle {
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
     recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
-    /** v4.1.4 (D22): the committed view of a held round on its own branch. A
+    /** The committed view of a held round on its own branch. A
      *  held prompt whose round already committed is a STALE view: a crash
      *  landed between the Vault commit and the session save, and
      *  `autoResumeAll` restored the OLD held snapshot. */
     private committedHeldView;
-    /** v4.1.4 (D22): refuse to act on a stale held prompt. Re-keying it (dream,
+    /** Refuse to act on a stale held prompt. Re-keying it (dream,
      *  instruction recompile) would bypass the transactionId replay check, so
      *  the next submission would overwrite the committed evaluation; a recovery
      *  from it would abandon a committed round the Agent has not seen. Resume
@@ -454,7 +454,7 @@ export declare class RoundLifecycle {
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     private recompileHeldPrompt;
-    /** v4.1.4 (D22): the guards every path that REPLACES a held prompt shares —
+    /** The guards every path that replaces a held prompt shares —
      *  `loopforge_dream` and every held recompile (instruction-only next, a new
      *  resume/unpause instruction, a lost invocation). The rejection counter is
      *  a cache derived from committed governance events and is not persisted:

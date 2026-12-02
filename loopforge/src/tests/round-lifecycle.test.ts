@@ -118,7 +118,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     lifecycle = makeLifecycle(store, makeRegistry());
@@ -323,7 +322,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     lifecycle = makeLifecycle(store, makeRegistry());

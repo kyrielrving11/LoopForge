@@ -14,9 +14,7 @@ import { deriveEvidenceCapability } from "../evidence-provider.js";
 import { loadCommittedHistory } from "../history.js";
 import { getPolicy } from "../policy.js";
 
-// v3.3: success claims need machine-backed evidence — the RoundDriver
-// collects evidence via the real collector, so a passing command provider
-// keeps R8 / success_unverified silent in these flows.
+// The capability tests expect a configured after-phase command.
 installTestCommandProvider();
 
 function request(loopId: string): LoopCompileRequest {

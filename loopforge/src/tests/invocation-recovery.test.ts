@@ -950,7 +950,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
     }
   });
 
-  it("v4.1.4 D22: refuses to re-key a held prompt whose round already committed", async () => {
+  it("refuses to re-key a held prompt whose round already committed", async () => {
     const store = new MemoryLoopStore();
     const loopId = "committed-held-window";
     const mgr = new SessionManager(store);
@@ -1012,7 +1012,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
     }
   });
 
-  it("v4.1.4 D22: refuses a recovery from a stale held prompt whose round already committed", async () => {
+  it("refuses a recovery from a stale held prompt whose round already committed", async () => {
     const store = new MemoryLoopStore();
     const loopId = "committed-held-recovery";
     const mgr = new SessionManager(store);
@@ -1054,7 +1054,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
     }
   });
 
-  it("v4.1.4 D22: re-syncs the rejection cache before an escalated retry recompile", async () => {
+  it("re-syncs the rejection cache before an escalated retry recompile", async () => {
     const provider = countingProvider();
     const store = new MemoryLoopStore();
     const loopId = "escalation-recompile-restart";

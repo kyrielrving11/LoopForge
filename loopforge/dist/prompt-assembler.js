@@ -82,7 +82,7 @@ function verificationText(state) {
             renderedActions.add(flag.check);
         }
     }
-    // v4.1.4 (D14): no verdict line. The findings are the machine facts that
+    // No verdict line. The findings are the machine facts that
     // contradicted the declaration; the rejection notice above them already
     // states the decision.
     return lines.join("\n");
@@ -147,7 +147,7 @@ function activeNormativeIds(state, recoveryBrief) {
     return [...byId.values()].sort((left, right) => rank[left.kind] - rank[right.kind] ||
         (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
-/** D14: the state-file pointer for a fixed reference heading. */
+/** The state-file pointer for a fixed reference heading. */
 function statePointer(state, heading) {
     return state.stateFilePath
         ? `→ \`${state.stateFilePath}#${heading}\``
@@ -156,7 +156,7 @@ function statePointer(state, heading) {
 function idsInline(ids) {
     return ids.map((id) => `\`${id}\``).join(", ");
 }
-/** v4.1.1 (D14): the normative sections. Fresh (L2) prompts inline the
+/** The normative sections. Fresh (L2) prompts inline the
  *  governance body once. A continuing invocation (L1/L0) renders the same
  *  active IDs as a list plus a pointer to the state file; hard constraints
  *  stay inline because they are short, immutable and binding. */
@@ -297,7 +297,7 @@ function commonMandatorySections(state, level, recoveryBrief) {
             coverageIds: findings.map((flag) => deriveFindingId(flag)),
         });
     }
-    // D14: L2 states the previous posture once in a compact block; L1 states a
+    // L2 states the previous posture once in a compact block; L1 states a
     // one-line delta; L0 (an in-context retry) saw the earlier prompt already.
     const previousPosture = state.previousEvidencePosture;
     if (level === "l2" && previousPosture) {
@@ -494,7 +494,7 @@ export function assemblePromptArtifact(input) {
     if (pairIssue) {
         throw new Error(`Illegal prompt context boundary: ${pairIssue}`);
     }
-    // v4.1.1 (D5): the invocation duration fact. A fresh invocation starts at
+    // The invocation duration fact. A fresh invocation starts at
     // this round; every other boundary keeps an earlier start. An out-of-range
     // fact fails closed — it is never clamped or guessed.
     const invocationStartRound = input.state.context?.invocationStartRound ?? input.state.round;
@@ -523,7 +523,7 @@ export function assemblePromptArtifact(input) {
                 "`loopforge_status` or `loopforge_resume`."
             : `📄 State file: \`${stateFilePath}\`` +
                 (input.level === "l1" ? ` (updated round ${input.state.round})` : "");
-    // D14: fresh context carries 2–3 principles. A continuing invocation already
+    // Fresh context carries 2–3 principles. A continuing invocation already
     // has the conversation and gets no LoopForge prose beyond the position.
     const authorityBoundary = input.level !== "l2"
         ? ""

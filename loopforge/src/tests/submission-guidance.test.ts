@@ -363,7 +363,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
       "the prompt no longer carries per-field trigger lines");
   });
 
-  it("leaves finding fields and actions to the Verification Gate", () => {
+  it("does not repeat finding fields or actions in the submission contract", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],

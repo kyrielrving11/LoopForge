@@ -64,9 +64,6 @@ function evalParam(opts: {
     outcome,
     outputSummary: opts.body ?? "Completed the task successfully.",
     shouldContinue: opts.shouldContinue ?? true,
-    // A success claim carries a minimal machine-observed report so the
-    // verification gate sees a normal, accepted round.
-    ...(outcome === "success" ? { files: ["src/test.ts"] } : {}),
   });
 }
 
@@ -98,7 +95,6 @@ describe("MCP — loopforge_start", async () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     mgr = new SessionManager(store);
@@ -423,7 +419,6 @@ describe("MCP — multi-round lifecycle", async () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     mgr = new SessionManager(store);
@@ -893,7 +888,6 @@ describe("MCP — session persistence (save / resume)", async () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     mgr = new SessionManager(store);
@@ -1252,7 +1246,6 @@ describe("MCP — status / list / stop / replay", async () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     mgr = new SessionManager(store);
@@ -1369,8 +1362,7 @@ describe("MCP — status / list / stop / replay", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Stop test" });
     const sessionId = String(start.sessionId);
 
-    // Advance once. Under v4.0.6 a success claim must stop, so this running
-    // round is partial and contributes no machine-backed success.
+    // A success outcome is terminal, so keep this continuing round partial.
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
@@ -1472,7 +1464,6 @@ describe("MCP — resume / list-vault / health", async () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     mgr = new SessionManager(store);
@@ -1652,7 +1643,6 @@ describe("MCP P0 lifecycle regressions", () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     mgr = new SessionManager(store);
@@ -1932,7 +1922,6 @@ describe("MCP — input and output contract enforcement", () => {
 
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence.
     installTestCommandProvider();
     store = new MemoryLoopStore();
     mgr = new SessionManager(store);

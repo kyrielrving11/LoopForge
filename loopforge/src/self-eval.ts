@@ -178,7 +178,7 @@ export function claimedRemainingCriteria(
   return claimedCriteria(claims, "remaining");
 }
 
-/** v4.1.4 (D8): the ONE success-conflict predicate.
+/** The one success-conflict predicate.
  *
  *  `outcome: "success"` and a remaining criterion claim contradict each
  *  other: success means the round is done. This is a payload contract, not a

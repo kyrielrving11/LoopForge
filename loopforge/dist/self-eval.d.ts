@@ -22,7 +22,7 @@ export interface NormalizationFacts {
 }
 /** v4.0.6: The criterion ids the agent declares still outstanding. */
 export declare function claimedRemainingCriteria(claims: ReadonlyArray<CriterionClaim> | undefined | null): string[];
-/** v4.1.4 (D8): the ONE success-conflict predicate.
+/** The one success-conflict predicate.
  *
  *  `outcome: "success"` and a remaining criterion claim contradict each
  *  other: success means the round is done. This is a payload contract, not a

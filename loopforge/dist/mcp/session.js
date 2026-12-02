@@ -1936,7 +1936,7 @@ export class SessionManager {
      *
      *  The handle is the only anchor (stale → `submission_handle_mismatch`
      *  without re-delivering a prompt). The patch's structure is checked before
-     *  the queue; inside it, one history read feeds the D22 guards, the
+     *  the queue; inside it, one history read feeds the held-prompt guards, the
      *  restore/governance guards, the dream validation (all before the lease
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or
@@ -2164,7 +2164,7 @@ export class SessionManager {
             // the same restore and never commits a second directive.
             let targetRef = null;
             if (!context.history.pendingDirective) {
-                // v4.1.4 (D22): a recovery from a stale held prompt (its round
+                // A recovery from a stale held prompt (its round
                 // already committed: a crash between the Vault commit and the session
                 // save) would abandon a committed round the Agent has not seen. It is
                 // refused before the target is even read; resume reconciles first.

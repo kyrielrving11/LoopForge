@@ -1,7 +1,7 @@
 /** v4.1.1 — Loop Memory: validation, deterministic fold, formatting.
  *
  *  The memory projection is the Agent's ONE cognitive source. These tests pin
- *  the limits (D4), the atomic/zero-side-effect rules of the submission
+ *  the limits, the atomic/zero-side-effect rules of the submission
  *  boundary, the branch-fenced fold semantics, and the render/receipt
  *  projections.
  */
@@ -62,7 +62,7 @@ function midCheckpointDirective(
   return entry;
 }
 
-describe("Loop Memory — patch validation (D4)", () => {
+describe("Loop Memory — patch validation", () => {
   const base = loopMemoryView([{ id: "plan", text: "the plan", round: 1 }]);
 
   it("accepts upsert and remove and trims entry text", () => {
@@ -623,7 +623,7 @@ describe("Loop Memory — formatting and receipt effect", () => {
       { id: "b", text: "B", round: 1 },
     ]).hash);
     assert.notEqual(a.hash, b.hash);
-    // v4.1.4 (D18): the source round is part of the view identity.
+    // The source round is part of the view identity.
     assert.notEqual(a.hash, loopMemoryView([
       { id: "a", text: "A", round: 2 },
       { id: "b", text: "B", round: 1 },

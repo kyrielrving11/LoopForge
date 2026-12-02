@@ -67,8 +67,6 @@ describe("Engine — Circuit breaker (v2.5: removed)", () => {
 describe("Engine — Loop Compile mode", () => {
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence — install a real
-    // passing command so R8 / success_unverified stay silent in these flows.
     installTestCommandProvider();
   });
 
@@ -175,8 +173,6 @@ describe("Engine — Loop Compile mode", () => {
 describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
   beforeEach(() => {
     resetPolicy();
-    // v3.3: success claims need machine-backed evidence — install a real
-    // passing command so R8 / success_unverified stay silent in these flows.
     installTestCommandProvider();
   });
 
@@ -223,11 +219,8 @@ describe("Engine — identity & round-view consistency (v3.3.1)", () => {
   });
 
   it("renders a success-criterion text under ONE identity (cr-) in the L2 prompt", () => {
-    // Regression: criterion texts are merged into the active constraint set,
-    // and the active list used to re-derive a c-XXXXXXXX id for them while
-    // their own Success Criteria section (and the verification gate's
-    // criteriaMatch) speaks cr-XXXXXXXX. One text, two IDs — an agent
-    // echoing the active-list ID into success_criteria_met could never match.
+    // Criterion text must keep its cr- identity across views. Merging the
+    // same text into active constraints must not create a second c- identity.
     const engine = createEngine();
     const result = engine.invokeLoopCompile(makeRequest({
       loop_id: "identity-loop",

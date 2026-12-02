@@ -119,7 +119,7 @@ export declare function computeGuidanceId(payload: unknown): string;
  *  facts, both shape hints (including their examples and generated limits),
  *  and the two base contract shapes. */
 export declare function guidanceIdFacts(): Record<string, unknown>;
-/** v4.1.1 (D7): the stable id of the field-meaning table. It covers the
+/** The stable id of the field-meaning table. It covers the
  *  normalized, path-sorted guide facts, both model-visible shape hints (with
  *  their limits/examples), and the base contract shapes; a semantic change to
  *  any of them tells the host to refresh tools/list. */

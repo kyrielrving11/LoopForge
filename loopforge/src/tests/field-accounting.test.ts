@@ -118,7 +118,6 @@ const CASES: FieldCase[] = [
     invalid: "not-array",
     partial: [VALID_WORKER, 1],
   },
-  { path: "gate_ids", valid: ["g-1"], invalid: "not-array", partial: ["g-1", 1] },
   { path: "blocker", valid: "missing credentials", invalid: 42 },
 ];
 

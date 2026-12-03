@@ -25,7 +25,6 @@ function sessionDocument(status: "running" | "paused", round = 2) {
       max_rounds: 5,
       status,
       created_at: Date.now(),
-      consecutive_rejections: 0,
       last_rejection_check: "",
       operator_acceptance: {
         task: "Resume without a held prompt",

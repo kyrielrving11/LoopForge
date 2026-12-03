@@ -89,7 +89,7 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
  *  observations and adds the held round's `dreams`. Every earlier version is
  *  reported as legacy; there is no migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 14 as const;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 15 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -221,6 +221,11 @@ export interface RoundTransactionSnapshot {
    *  starts with `[]`; retry/recompile spreads preserve them; a rollback
    *  directive always commits `[]` (a recovery abandons the round's dreams). */
   dreams: LoopMemoryPatch[];
+  /** v4.1.5: the answered Operator Assistance exchanges this held round's
+   *  prompt carried, in reference order. References only — the Vault
+   *  assistance records remain the authority. A new round starts with `[]`;
+   *  a rollback directive commits `[]` (the redo does not inherit them). */
+  operatorAssistanceRequestIds: string[];
   /** v3.9.1: every lossy normalization decision for this submission. Saved
    *  with the transaction; strict boundary failures never reach here. */
   normalizationDiagnostics?: SubmissionDiagnostic[];
@@ -262,9 +267,6 @@ export interface RoundTransactionInput {
    *  callers, which let the round coordinator load it. */
   history?: import("./history.js").CommittedHistory;
   selfEval: SelfEvaluation;
-  consecutiveRejections: number;
-  /** Which check rejected the previous round (own-streak basis). */
-  lastRejectionCheck?: string;
   /** Trusted round-start entrypoint fingerprints for the posture's
    *  `entrypointChanged` fact. */
   entrypointTrust?: Record<string, string>;
@@ -384,6 +386,8 @@ export function prepareRoundTransaction(
     // v4.1.4: a fresh round (prepare/redo/missing prompt) starts with no
     // dreams. Only the shared held-snapshot spread adds them afterwards.
     dreams: [],
+    // v4.1.5: a new round starts with no operator-assistance references.
+    operatorAssistanceRequestIds: [],
     ...(opts.beforeCheckpoint ? { beforeCheckpoint: opts.beforeCheckpoint } : {}),
     ...(beforeCheckpointError ? { beforeCheckpointError } : {}),
     ...(opts.operatorAcceptance
@@ -463,6 +467,11 @@ export function prepareRejectedAttempt(
     evaluation: undefined,
     result: undefined,
     checkpoints: undefined,
+    // v4.1.5: the retry prompt's answered operator exchanges are the ones its
+    // artifact carries, in reference order.
+    operatorAssistanceRequestIds: [
+      ...(promptArtifact.operatorAssistanceRequestIds ?? []),
+    ],
     // The rejected attempt's diagnostics were returned in its receipt; the
     // retry has not submitted a new payload yet.
     normalizationDiagnostics: undefined,
@@ -565,6 +574,10 @@ export function rebindHeldPrompt(
     afterEvidence: undefined,
     evaluation: undefined,
     result: undefined,
+    // v4.1.5: a held recompile carries the exchanges its artifact carries.
+    operatorAssistanceRequestIds: [
+      ...(artifact.operatorAssistanceRequestIds ?? []),
+    ],
     normalizationDiagnostics: undefined,
     submittedFields: undefined,
     promptArtifact: artifact,
@@ -700,7 +713,7 @@ export function isProcessResult(value: unknown): value is RoundProcessResult {
   const outcome = value.agentOutcome;
   const validOutcome = outcome === null || outcome === "success" ||
     outcome === "partial" || outcome === "failed" || outcome === "blocked";
-  return ["continue", "stop", "reject", "terminate", "recovery"].includes(
+  return ["continue", "stop", "reject", "recovery"].includes(
     String(value.action),
   ) && validOutcome &&
     (value.verificationFlags === undefined ||
@@ -916,6 +929,15 @@ export function parseRoundTransactionSnapshot(
       (value.kind === "rollback" && value.dreams.length > 0)) {
     return null;
   }
+  // v4.1.5: answered operator-assistance references are a required string
+  // array. A rollback directive abandons the held round and carries none; the
+  // redo must not inherit them.
+  if (!Array.isArray(value.operatorAssistanceRequestIds) ||
+      !value.operatorAssistanceRequestIds.every(
+        (id) => typeof id === "string" && id.length > 0) ||
+      (value.kind === "rollback" && value.operatorAssistanceRequestIds.length > 0)) {
+    return null;
+  }
   if (typeof value.branchId !== "string" || value.branchId.length === 0) return null;
   if (typeof value.transactionId !== "string" || value.transactionId.length === 0) {
     return null;
@@ -1105,6 +1127,12 @@ export function parseRoundTransactionSnapshot(
     const instructionValid = artifact.currentUserInstruction === undefined ||
       (typeof artifact.currentUserInstruction === "string" &&
         artifact.currentUserInstruction.trim().length > 0);
+    // v4.1.5: optional answered operator-assistance references are a string
+    // array. A malformed value is a hard break, never silently accepted.
+    const assistanceIdsValid = artifact.operatorAssistanceRequestIds === undefined ||
+      (Array.isArray(artifact.operatorAssistanceRequestIds) &&
+        artifact.operatorAssistanceRequestIds.every(
+          (id) => typeof id === "string" && id.length > 0));
     if (
       artifact.schemaVersion !== PROMPT_ARTIFACT_SCHEMA_VERSION ||
       typeof artifact.roundId !== "string" ||
@@ -1120,6 +1148,7 @@ export function parseRoundTransactionSnapshot(
       !contextReasonValid ||
       !instructionValid ||
       !invocationStartValid ||
+      !assistanceIdsValid ||
       !coverageValid
     ) return null;
     // v4.0.4: the SAME legality guard the assembler enforces. An illegal
@@ -1242,8 +1271,7 @@ export class RoundTransactionCoordinator {
       maxRounds: input.maxRounds,
       ...(input.history ? { history: input.history } : {}),
       selfEval: input.selfEval,
-      consecutiveRejections: input.consecutiveRejections,
-      lastRejectionCheck: input.lastRejectionCheck,
+      attempt,
       evidenceDeltas: roundDeltas,
       beforeEvidence: snapshot.beforeEvidence,
       ...(snapshot.restore ? { restore: snapshot.restore } : {}),
@@ -1258,8 +1286,6 @@ export class RoundTransactionCoordinator {
       afterEvidence: input.actualEvidence,
       evaluation: input.selfEval,
       result,
-      // A terminated attempt has no next retry; transient facts die with it.
-      ...(result.action === "terminate" ? { retryContext: undefined } : {}),
       ...(input.normalizationDiagnostics !== undefined
         ? { normalizationDiagnostics: input.normalizationDiagnostics }
         : {}),
@@ -1271,11 +1297,9 @@ export class RoundTransactionCoordinator {
       updatedAt: Date.now(),
     };
 
-    if (result.action === "reject" || result.action === "terminate") {
-      const terminalPhase: RoundTransactionPhase =
-        result.action === "reject" ? "rejected" : "terminated";
+    if (result.action === "reject") {
       return finish({
-        snapshot: { ...evaluated, phase: terminalPhase, updatedAt: Date.now() },
+        snapshot: { ...evaluated, phase: "rejected", updatedAt: Date.now() },
         result,
         replayed: false,
       });
@@ -1409,6 +1433,9 @@ export class RoundTransactionCoordinator {
       // discarded HERE, explicitly. It is constructed with `...snapshot`, and
       // the parser rejects a rollback document that carries any.
       dreams: [],
+      // v4.1.5: the redo does not inherit the abandoned round's operator
+      // exchanges either. The records remain in the Vault for audit.
+      operatorAssistanceRequestIds: [],
       recovery,
       submittedFields: [],
       normalizationDiagnostics: [],

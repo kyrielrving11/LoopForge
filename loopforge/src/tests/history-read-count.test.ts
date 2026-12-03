@@ -181,9 +181,10 @@ describe("v4.1.0 — history read budget", () => {
           should_continue: false,
           memory_patch: {},
         });
-        if (result.enforcementAction === "terminate") break;
       }
-      assert.equal(result?.enforcementAction, "terminate");
+      assert.equal(result?.enforcementAction, "reject",
+        "a repeated rejection stays a retry and never terminates");
+      assert.ok(result?.prompt, "the retry prompt is returned");
       assert.equal(store.countListEntries("read-terminate"), 2);
     } finally {
       mgr.close();

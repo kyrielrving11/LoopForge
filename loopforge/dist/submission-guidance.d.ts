@@ -46,7 +46,7 @@ export interface FieldGuide {
  *  required while continuing; those are delivered as descriptions so the
  *  runtime validates them and answers with `evaluation_invalid`. */
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
-export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "gate_ids", "blocker"];
+export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
 export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
@@ -160,7 +160,6 @@ export interface SelfEvalPromptContext {
     round: number;
     maxRounds?: number;
     commands: ReadonlyArray<string>;
-    gateEnabled?: boolean;
     criteria?: ReadonlyArray<CriterionStatus>;
 }
 /** The fresh-conversation (L2) submission contract: two minimal legal shapes,

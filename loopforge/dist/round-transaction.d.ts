@@ -38,7 +38,7 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
  *  observations and adds the held round's `dreams`. Every earlier version is
  *  reported as legacy; there is no migration. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 14;
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 15;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -131,6 +131,11 @@ export interface RoundTransactionSnapshot {
      *  starts with `[]`; retry/recompile spreads preserve them; a rollback
      *  directive always commits `[]` (a recovery abandons the round's dreams). */
     dreams: LoopMemoryPatch[];
+    /** v4.1.5: the answered Operator Assistance exchanges this held round's
+     *  prompt carried, in reference order. References only — the Vault
+     *  assistance records remain the authority. A new round starts with `[]`;
+     *  a rollback directive commits `[]` (the redo does not inherit them). */
+    operatorAssistanceRequestIds: string[];
     /** v3.9.1: every lossy normalization decision for this submission. Saved
      *  with the transaction; strict boundary failures never reach here. */
     normalizationDiagnostics?: SubmissionDiagnostic[];
@@ -171,9 +176,6 @@ export interface RoundTransactionInput {
      *  callers, which let the round coordinator load it. */
     history?: import("./history.js").CommittedHistory;
     selfEval: SelfEvaluation;
-    consecutiveRejections: number;
-    /** Which check rejected the previous round (own-streak basis). */
-    lastRejectionCheck?: string;
     /** Trusted round-start entrypoint fingerprints for the posture's
      *  `entrypointChanged` fact. */
     entrypointTrust?: Record<string, string>;

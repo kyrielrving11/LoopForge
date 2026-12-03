@@ -385,11 +385,15 @@ export function legacyTransactionRounds(entries) {
                 artifact.invocationStartRound <= artifact.round &&
                 (artifact.contextMode !== "fresh_invocation" ||
                     artifact.invocationStartRound === artifact.round);
+            const validAssistanceIds = artifact.operatorAssistanceRequestIds === undefined ||
+                (Array.isArray(artifact.operatorAssistanceRequestIds) &&
+                    artifact.operatorAssistanceRequestIds.every((id) => typeof id === "string" && id.length > 0));
             const validContextFields = (artifact.level === "l0" || artifact.level === "l1" || artifact.level === "l2") &&
                 isPromptContextMode(artifact.contextMode) &&
                 isPromptContextReason(artifact.contextReason) &&
                 validInstruction &&
                 validInvocationStart &&
+                validAssistanceIds &&
                 typeof artifact.attempt === "number" &&
                 typeof artifact.round === "number";
             const contextIssue = validContextFields

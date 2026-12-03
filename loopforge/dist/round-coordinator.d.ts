@@ -29,11 +29,9 @@ export interface RoundProcessInput {
     history?: CommittedHistory;
     /** The agent's self-evaluation for this round. */
     selfEval: SelfEvaluation;
-    /** How many consecutive rounds have been rejected by enforcement. */
-    consecutiveRejections: number;
-    /** Which check rejected the previous round — the ladder counts the check's
-     *  own streak. */
-    lastRejectionCheck?: string;
+    /** The one-based attempt being evaluated. It selects the retry prompt
+     *  density and the escalation notice; it never terminates the loop. */
+    attempt: number;
     /** Evidence snapshots from configured providers. */
     evidenceDeltas?: ObservationDelta[];
     /** Full round-start observations for drift facts. */
@@ -50,7 +48,7 @@ export interface RoundProcessInput {
 /** Result of processing a round through the coordinator. */
 export interface RoundProcessResult {
     /** What the caller should do next. */
-    action: "continue" | "stop" | "reject" | "terminate" | "recovery";
+    action: "continue" | "stop" | "reject" | "recovery";
     /** The Agent's recovery reason (recovery directives only). */
     reason?: string;
     /** Committed rollback directive facts. */

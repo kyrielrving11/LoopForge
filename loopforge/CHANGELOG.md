@@ -1,5 +1,74 @@
 # Changelog
 
+## 4.1.5 (unreleased)
+
+**The operator-assistance release.**
+
+This is a **breaking schema release with no migration**: policy `"14"`,
+canonical state 13, prompt artifact 14, round transaction 15 and
+operator-assistance record schema 1. 4.1.4 and earlier held snapshots are
+reported as legacy. The opt-in gate layer is deleted; an old policy that still
+sets `gate` is rejected as an unknown key. Old `gate_opened` / `gate_decision`
+entries are not interpreted. An old `enforcement_terminated` governance event
+remains readable history but is never produced again.
+
+### Operator Assistance replaces the gate tools
+
+- `loopforge_gate_check` and `loopforge_gate_resolve` are gone.
+  `loopforge_operator_assist` is always available:
+  `operation="request"` records a specific question, pauses the held round and
+  returns a stable `requestId`; `operation="respond"` records the operator's
+  actual answer and recompiles the SAME round/attempt with an `Operator
+  Assistance` section and a new handle.
+- The request/response are flat Vault records (`operator_assistance_request` /
+  `operator_assistance_response`) and the ONLY authority. They are not round
+  documents, governance events, machine evidence, Operator Acceptance or Loop
+  Memory. The session holds only `pauseReason` and the pending request id; it
+  holds no lease while waiting.
+- `CanonicalLoopState.operatorAssistance` derives the current round's answered
+  exchanges. The state file renders their full question/response bodies with
+  provenance (`operator-provided, relayed by the Agent, not machine-verified`,
+  request id, round/attempt, requested/responded time). The prompt carries a
+  state-hash-bound `#operator-assistance` reference; with the state file
+  disabled it inlines the bodies. A later round never receives them
+  automatically; the Agent may save a durable lesson with `memory_patch`.
+- A held round allows up to eight answered exchanges. Every exchange is a
+  reference on the held snapshot and the committed prompt artifact, which links
+  the committed round for audit/replay/explain. `loopforge_status`
+  `view=session` returns the pending/answered facts; `view=audit`,
+  `view=explain` and `loopforge_replay` expose the exchanges and the
+  used-by-round link.
+- Crash windows fail closed: a request entry without the session pause is
+  repaired by `loopforge_resume`; a paused session without its request stalls;
+  a response entry without a published prompt is recompiled by respond/resume;
+  stale handles and duplicate responses have zero side effects.
+
+### One round-gate veto, no automatic termination
+
+- The only machine veto is `required_command_failed`: a success declaration
+  contradicted by a failed required after-phase command. The optional user-gate
+  check, `evaluation.gate_ids` and the gate classifier are deleted.
+- The third-rejection `enforcement_terminated` ladder is deleted. A repeated
+  rejection returns a retry with the escalation/operator-assistance notice; the
+  Agent decides whether to ask the operator or stop. `maxRounds` remains the
+  hard limit.
+- The persisted `consecutiveRejections` / `lastRejectionCheck` counter and the
+  governance rejection-streak projection are deleted. Escalation follows the
+  held attempt: attempt 2 is an in-context retry; attempt 3 and later compile
+  clean context.
+
+### Release surface
+
+- New module `src/operator-assistance.ts` (record builders, strict decoder,
+  resolver, state/prompt renderers, audit projection).
+- `loopforge_status view=session` adds `pauseReason`, `pendingOperatorRequest`
+  and `operatorAssistance`; audit/replay/explain add `operatorAssistance`.
+- New tool error codes: `assistance_invalid`, `assistance_pending`,
+  `assistance_request_mismatch`, `assistance_not_pending`,
+  `assistance_already_answered`, `assistance_response_conflict`,
+  `assistance_limit`, `assistance_unavailable`.
+- `loopforge doctor` no longer reports a gate layer.
+
 ## 4.1.4 (unreleased)
 
 **The facts-not-verdicts and dreaming release.**

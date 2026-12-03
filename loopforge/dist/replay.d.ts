@@ -7,6 +7,7 @@
  */
 import type { LoopStore } from "./loop-store.js";
 import type { CommittedRoundView, LegacyRound } from "./committed-round.js";
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 export declare const REPLAY_DEFAULT_ROUNDS = 10;
 export declare const REPLAY_MAX_WINDOW_ROUNDS = 50;
 /** Invalid explicit replay window. The MCP boundary maps this to
@@ -40,12 +41,13 @@ export interface ReplayPage {
         valid: boolean;
         invalidReason: string | null;
         terminal: import("./protocol.js").TerminalGovernanceView | null;
-        rejection: import("./protocol.js").RejectionGovernanceView;
         unavailable: Array<{
             eventId: string;
             schemaVersion: number;
         }>;
     };
+    /** v4.1.5: operator-assistance exchanges, separate from the round timeline. */
+    operatorAssistance: ReturnType<typeof deriveOperatorAssistanceAudit>;
 }
 export declare class ReplayBackend {
     private readonly store;

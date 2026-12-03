@@ -44,7 +44,6 @@ function evalCtx(
   return {
     round: 3,
     commands: ["verify"],
-    gateEnabled: false,
     ...overrides,
   };
 }

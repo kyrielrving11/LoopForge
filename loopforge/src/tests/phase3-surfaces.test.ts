@@ -127,7 +127,6 @@ describe("v4.0.3 — replay surfaces", () => {
         resultSummary: "found the seam",
         outcome: "success",
       }],
-      gateIds: ["gate-1"],
       roundEvidence: [commandObservation("verify", "passed")],
       beforeCheckpoint: before,
       checkpoints: [mid],
@@ -171,7 +170,6 @@ describe("v4.0.3 — replay surfaces", () => {
     assert.equal((row.truncation as Record<string, boolean>).output_summary, true);
     const report = row.report as Record<string, unknown>;
     assert.equal("no_change_reason" in report, false);
-    assert.deepEqual(report.gate_ids, ["gate-1"]);
     assert.equal((report.worker_results as unknown[]).length, 1);
     assert.deepEqual(report.discovered_constraints, ["new limit discovered"]);
   });
@@ -234,7 +232,6 @@ describe("v4.0.3 — explain surfaces", () => {
       workerResults: [{
         agentId: "w1", subTask: "scan", resultSummary: "ok", outcome: "success",
       }],
-      gateIds: ["gate-1"],
       beforeEvidence: [commandObservation("verify", "passed")],
       roundEvidence: [commandObservation("verify", "passed")],
       evidencePosture: fixtureEvidencePosture(1),
@@ -251,7 +248,6 @@ describe("v4.0.3 — explain surfaces", () => {
     assert.deepEqual(data.argv, ["node", "verify.js"]);
     assert.equal(data.stdoutExcerpt, "Tests: 3 passed, 3 total");
     assert.equal(round.report?.worker_results.length, 1);
-    assert.deepEqual(round.report?.gate_ids, ["gate-1"]);
     assert.deepEqual(round.report?.discovered_constraints, ["docs must stay offline"]);
     assert.equal(round.loopStopReason, "completed");
     const text = renderExplain(result);
@@ -296,24 +292,14 @@ describe("v4.1.4 — audit surfaces", () => {
     assert.deepEqual(audit.entrypointChanges, []);
   });
 
-  it("filters another loop's rounds and gates out of the audit", () => {
+  it("filters another loop's rounds out of the audit", () => {
     const loopId = "audit-filter";
     const entries = [
       committedFeedbackRound(1, { loopId }),
       committedFeedbackRound(1, { loopId: "other-loop" }),
-      {
-        task_id: `loop:other-loop:gate:g1`,
-        task_type: "gate_opened",
-        loop_id: "other-loop",
-        gate_id: "g1",
-        gate_action: "Deploy to production",
-        loop_lineage: { round: 1 },
-      } as VaultEntry,
     ];
     const audit = buildAudit(loopId, historyOf(entries));
     assert.equal(audit.rounds.length, 1);
-    assert.equal(audit.gates.length, 0);
-    assert.deepEqual(audit.unresolvedUserGates, []);
   });
 });
 
@@ -379,7 +365,6 @@ describe("v4.0.9 — one committed-history window", () => {
       valid: explain.governance.valid,
       invalidReason: explain.governance.invalidReason,
       terminal: explain.governance.terminal,
-      rejection: explain.governance.rejection,
       events: explain.governance.events,
       unavailable: explain.governance.unavailable,
     });

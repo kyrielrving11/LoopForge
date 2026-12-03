@@ -72,20 +72,12 @@ export interface McpPolicy {
   session_lease_renew_interval_ms: number;
 }
 
-/** v2.12/v3.7.1: User/Agent gate governance. The gate is an OPT-IN
- *  blocking layer. When disabled (the default): the two gate tools are
- *  hidden from tools/list, direct calls return gate_disabled, and rounds
- *  citing gate_ids are not checked. When enabled: loopforge_gate_check is
- *  a structured preflight; high-risk actions persist a gate_opened record
- *  and a round that cites an unapproved gate is rejected. */
-export interface GatePolicy {
-  enabled: boolean;
-}
-
 /** v3.8.1: the policy schema version. A policy file that does not declare
  *  exactly this version is REJECTED — see loadPolicy. v4.1.4 removed the
- *  stall lookback and the enforcement escalation switch. */
-export const POLICY_SCHEMA_VERSION = "13";
+ *  stall lookback and the enforcement escalation switch. v4.1.5 removed the
+ *  opt-in gate layer; operator assistance is an always-available collaboration
+ *  action, not a policy switch. */
+export const POLICY_SCHEMA_VERSION = "14";
 
 export interface LoopPolicy {
   version: string;
@@ -96,7 +88,6 @@ export interface LoopPolicy {
   state_file: StateFilePolicy;
   evidence: EvidencePolicy;
   mcp: McpPolicy;
-  gate: GatePolicy;
 }
 
 export const DEFAULT_POLICY: LoopPolicy = {
@@ -122,9 +113,6 @@ export const DEFAULT_POLICY: LoopPolicy = {
   mcp: {
     session_lease_ms: 30_000,
     session_lease_renew_interval_ms: 10_000,
-  },
-  gate: {
-    enabled: false,
   },
 };
 

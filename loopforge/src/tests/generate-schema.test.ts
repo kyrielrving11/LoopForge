@@ -90,7 +90,7 @@ describe("v3.8.1 — schema fidelity", () => {
     // must read it rather than guess.
     const version = props("PromptArtifact").schemaVersion;
     assert.equal(version.type, "number", "the artifact schema version is a number");
-    assert.equal(version.const, 13);
+    assert.equal(version.const, 14);
   });
 });
 
@@ -161,8 +161,9 @@ describe("Generated JSON Schema — top-level", () => {
     // v4.1.1: the model-facing SubmissionReceiptSummary joined (74 → 75).
     // v4.1.4: the aggregated verification/report types were deleted and
     // CriterionClaim joined (76 → 70). The dream-source view entry joined in
-    // WP5 (70 → 71).
-    assert.equal(names.length, 71, `expected 71, got ${names.length}: ${names.join(", ")}`);
+    // WP5 (70 → 71). v4.1.5: GateActionDescriptor, DerivedGate,
+    // GateDecision and RejectionGovernanceView were deleted (71 → 67).
+    assert.equal(names.length, 67, `expected 67, got ${names.length}: ${names.join(", ")}`);
     assert.ok(names.includes("NextContext"));
     assert.ok(names.includes("SubmissionReceiptSummary"));
     assert.ok(names.includes("WorkspaceBoundaryObject"));
@@ -175,6 +176,10 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(!names.includes("ContractItemClaim"));
     assert.ok(!names.includes("ContractTransition"));
     assert.ok(!names.includes("ContractSupersede"));
+    assert.ok(!names.includes("GateActionDescriptor"));
+    assert.ok(!names.includes("DerivedGate"));
+    assert.ok(!names.includes("GateDecision"));
+    assert.ok(!names.includes("RejectionGovernanceView"));
     assert.ok(!names.includes("RoundContractProposal"));
     assert.ok(!names.includes("ContractBinding"));
     assert.ok(!names.includes("ContractItemStatus"));
@@ -206,7 +211,6 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("EnforcementTerminatedEvent"));
     assert.ok(names.includes("CancelledEvent"));
     assert.ok(names.includes("TerminalGovernanceView"));
-    assert.ok(names.includes("RejectionGovernanceView"));
     assert.ok(names.includes("InterRoundDrift"));
   });
 

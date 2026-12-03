@@ -14,8 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { LoopForgeEngine } from "../engine.js";
-import { canonicalizeGateAction, preflightStructuredGate, } from "../cognitive-governance.js";
-import { makeGateDecision, makeLoopObjective } from "../protocol.js";
+import { makeLoopObjective } from "../protocol.js";
 import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { GovernanceWriteError } from "../errors.js";
 import { buildAudit } from "../audit.js";
@@ -46,7 +45,8 @@ import { MANUAL_STOP_REASON, RoundLifecycle, StartCriteriaError, buildLoopReques
 import { loadHistoryContext, } from "../history-context.js";
 import { OperationInterruptedError, WorkspaceMutex, } from "../operation.js";
 import { validateSubmission } from "./submission-boundary.js";
-import { makeSubmissionHandle, parseSubmissionHandle, staleHandleWarning, validateSubmissionHandle, } from "./submission-handle.js";
+import { heldPromptSnapshot, makeSubmissionHandle, parseSubmissionHandle, staleHandleWarning, validateSubmissionHandle, } from "./submission-handle.js";
+import { buildOperatorAssistanceRequestEntry, buildOperatorAssistanceResponseEntry, deriveOperatorAssistanceRequestId, findOpenOperatorRequest, findOperatorRequestById, loadOperatorAssistance, } from "../operator-assistance.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
 export class SessionClosedError extends Error {
@@ -531,8 +531,6 @@ export class SessionManager {
         const request = buildLoopRequest({
             sessionId, loopId, task: input.task, engine, currentRound: 1,
             maxRounds, status: "running", createdAt: Date.now(),
-            consecutiveRejections: 0,
-            lastRejectionCheck: "",
         });
         request.constraints_from_plan = input.constraints ?? [];
         // v4.0.5: the start task IS the initial invocation instruction. The
@@ -570,9 +568,6 @@ export class SessionManager {
             sessionId, loopId, task: input.task, engine,
             currentRound: 1, maxRounds,
             status: "running", createdAt: Date.now(),
-            // v1.13: Enforcement gate state
-            consecutiveRejections: 0,
-            lastRejectionCheck: "",
             operatorAcceptance,
             roundSnapshot: prepared.snapshot,
             leaseToken: { ownerId: this.ownerId, leaseEpoch: 0 },
@@ -707,6 +702,567 @@ export class SessionManager {
         }
         return undefined;
     }
+    // ── v4.1.5: Operator Assistance ────────────────────────────────────────
+    /** The pending request a paused session is waiting on. Read-only; used by
+     *  status and by the operation refusals. A missing/unreadable record is
+     *  reported as `unavailable`, never as an empty projection. */
+    getPendingOperatorRequest(session, context) {
+        const history = context?.history ??
+            loadCommittedHistory(this.loopStore, session.loopId);
+        let requestId = session.pendingOperatorRequestId;
+        // A running session with an open request is the request-first crash
+        // window; status still names the question so the operator can answer.
+        if (!requestId) {
+            const held = heldPromptSnapshot(session);
+            if (held) {
+                const open = findOpenOperatorRequest(history.entries, {
+                    loopId: session.loopId,
+                    round: held.round,
+                    attempt: held.attempt,
+                    branchId: held.branchId,
+                    transactionId: held.transactionId,
+                });
+                requestId = open?.requestId;
+            }
+        }
+        if (!requestId)
+            return null;
+        const found = findOperatorRequestById(history.entries, session.loopId, requestId);
+        return this.operatorPendingView(requestId, found.request, found.response, found.detail);
+    }
+    /** The current held round's answered exchanges, full facts. This is the
+     *  recovery view when the derived state file is missing or stale; the
+     *  Vault record remains the authority. Read-only. */
+    getOperatorAssistance(session, context) {
+        const held = heldPromptSnapshot(session);
+        const requestIds = held?.operatorAssistanceRequestIds ?? [];
+        if (requestIds.length === 0)
+            return [];
+        const history = context?.history ??
+            loadCommittedHistory(this.loopStore, session.loopId);
+        const index = loadOperatorAssistance(history.entries);
+        const facts = [];
+        for (const requestId of requestIds) {
+            const request = index.requestsById.get(requestId);
+            const response = index.responsesById.get(requestId);
+            if (!request || !response)
+                continue;
+            facts.push({
+                requestId,
+                round: request.round,
+                requestedAttempt: request.attempt,
+                requestedAt: request.requestedAt,
+                question: request.question,
+                blocker: request.blocker,
+                context: request.context,
+                attempted: [...request.attempted],
+                response: response.response,
+                respondedAt: response.respondedAt,
+            });
+        }
+        return facts;
+    }
+    operatorPendingView(requestId, request, response, detail) {
+        if (!request) {
+            return {
+                requestId,
+                round: 0,
+                attempt: 0,
+                question: null,
+                blocker: null,
+                status: "unavailable",
+                ...(detail ? { detail } : {}),
+            };
+        }
+        return {
+            requestId,
+            round: request.round,
+            attempt: request.attempt,
+            question: request.question,
+            blocker: request.blocker,
+            status: response ? "answered_prompt_pending" : "awaiting_operator",
+        };
+    }
+    operatorPendingAdvanceResult(session, request, response) {
+        const handle = makeSubmissionHandle(session);
+        return {
+            sessionId: session.sessionId,
+            loopId: session.loopId,
+            round: request.round,
+            prompt: null,
+            sessionStatus: "paused",
+            pauseReason: "operator_assistance",
+            ...(handle ? { submissionHandle: handle } : {}),
+            pendingOperatorRequest: this.operatorPendingView(request.requestId, request, response, null),
+            stopDetail: response
+                ? "The operator answered; call loopforge_resume to publish the answer " +
+                    "into this held round."
+                : "Ask the operator this question in conversation now. After they reply, " +
+                    "call loopforge_operator_assist(operation=\"respond\", submissionHandle, " +
+                    "requestId, response) with their actual answer.",
+        };
+    }
+    operatorPendingResult(session, request, response) {
+        return {
+            ...this.operatorPendingAdvanceResult(session, request, response),
+            requestId: request.requestId,
+            attempt: request.attempt,
+        };
+    }
+    assistanceRefusal(code, message, session, details) {
+        const handle = session ? makeSubmissionHandle(session) : null;
+        return {
+            error: code,
+            errorMessage: message,
+            ...(session ? { sessionId: session.sessionId, loopId: session.loopId } : {}),
+            ...(handle ? { submissionHandle: handle } : {}),
+            ...(details ? { details } : {}),
+        };
+    }
+    assistanceFailureRecord(result, session, fallbackCode) {
+        return {
+            error: result.submissionError?.code ?? fallbackCode,
+            errorMessage: result.stopDetail ??
+                result.enforcementReason ??
+                "the operator assistance call was refused",
+            sessionId: session.sessionId,
+            loopId: session.loopId,
+            ...(result.submissionHandle
+                ? { submissionHandle: result.submissionHandle }
+                : {}),
+            ...(result.submissionError?.details
+                ? { details: result.submissionError.details }
+                : {}),
+        };
+    }
+    /** v4.1.5: open a durable operator question for the current held round.
+     *
+     *  The request entry and the paused session are two documents. The entry is
+     *  written first; a crash before the session save is repaired by resume or
+     *  by a retried request (same requestId). The session then holds no lease
+     *  while it waits. */
+    async requestOperatorAssistance(handle, payload) {
+        const parsed = parseSubmissionHandle(handle);
+        if (!parsed) {
+            return this.assistanceRefusal("submission_handle_required", "submissionHandle must be an object with exactly sessionId, roundId, " +
+                `and transactionId as non-empty strings. ${LOST_HANDLE_ROUTING}`, undefined, { reason_code: "shape" });
+        }
+        const session = this.sessions.get(parsed.sessionId);
+        if (!session) {
+            return this.assistanceRefusal("session_not_found", `session not found: ${parsed.sessionId}. Call loopforge_status with ` +
+                "view=\"all\" to find the loopId, then loopforge_resume.", undefined, { sessionId: parsed.sessionId });
+        }
+        const assistancePaused = session.status === "paused" && session.pauseReason === "operator_assistance";
+        if (session.status !== "running" && !assistancePaused) {
+            return this.assistanceRefusal("assistance_invalid", `Session is ${session.status}; an operator request requires a running ` +
+                "held evaluation. Call loopforge_resume for the current state.", session, { reason_code: "session_not_running" });
+        }
+        const check = validateSubmissionHandle(parsed, session);
+        if (!check.ok)
+            return this.checkpointMismatchResult(check, session);
+        return this.runLoopMutation(session.loopId, "assist", async (operation) => {
+            const current = this.sessions.get(session.sessionId);
+            if (!current) {
+                return this.assistanceRefusal("session_not_found", `session not found: ${session.sessionId}. Call loopforge_status.`);
+            }
+            const inside = validateSubmissionHandle(parsed, current);
+            if (!inside.ok)
+                return this.checkpointMismatchResult(inside, current);
+            const held = inside.snapshot;
+            const context = loadHistoryContext(this.loopStore, current.loopId);
+            const governance = this.governanceMutationGuard(current, context);
+            if (governance) {
+                return this.assistanceFailureRecord(governance, current, "assistance_invalid");
+            }
+            const restorePending = this.restorePendingResult(current, context.history);
+            if (restorePending) {
+                return this.assistanceFailureRecord(restorePending, current, "assistance_invalid");
+            }
+            const heldGuard = this.lifecycle.heldRecompileGuard(current, held, context.history);
+            if (heldGuard) {
+                return this.assistanceFailureRecord(heldGuard, current, "assistance_invalid");
+            }
+            const requestId = deriveOperatorAssistanceRequestId({
+                loopId: current.loopId,
+                branchId: held.branchId,
+                round: held.round,
+                attempt: held.attempt,
+                transactionId: held.transactionId,
+            });
+            const index = loadOperatorAssistance(context.history.entries);
+            const existingRequest = index.requestsById.get(requestId) ?? null;
+            const existingResponse = index.responsesById.get(requestId) ?? null;
+            if (existingResponse) {
+                return this.assistanceRefusal("assistance_already_answered", `Operator request ${requestId} already has a recorded response. ` +
+                    "Call loopforge_resume to publish it into this held round.", current, { requestId, next: "loopforge_resume" });
+            }
+            if (current.status === "paused") {
+                if (current.pauseReason !== "operator_assistance") {
+                    return this.assistanceRefusal("assistance_invalid", "Session is paused manually; there is no held evaluation to ask " +
+                        "about. Call loopforge_resume first.", current, { reason_code: "session_paused" });
+                }
+                if (!existingRequest) {
+                    return this.assistanceRefusal("assistance_unavailable", `The session is paused for operator assistance but request ` +
+                        `${requestId} is missing or unreadable. Call loopforge_resume to ` +
+                        "repair the state, or loopforge_stop to end the loop.", current, { requestId, next: "loopforge_resume" });
+                }
+                if (current.pendingOperatorRequestId !== requestId) {
+                    return this.assistanceRefusal("assistance_pending", `A different operator request is already pending: ` +
+                        `${current.pendingOperatorRequestId ?? "unknown"}. ` +
+                        "Deliver its answer, or call loopforge_resume.", current, { requestId: current.pendingOperatorRequestId });
+                }
+                return this.operatorPendingResult(current, existingRequest, null);
+            }
+            if (current.status !== "running") {
+                return this.assistanceRefusal("assistance_invalid", `Session is ${current.status}; an operator request requires a running ` +
+                    "held evaluation.", current, { reason_code: "session_not_running" });
+            }
+            if (!current.leaseToken ||
+                !this.renewSessionLease(current.loopId, current.leaseToken)) {
+                this.invalidateLoop(current.loopId, "lease_lost");
+                return this.assistanceRefusal("lease_conflict", "Another process owns this loop; the operator request was not recorded.", current, { reason_code: "lease_conflict" });
+            }
+            try {
+                operation.guardSession(current);
+            }
+            catch (error) {
+                if (error instanceof OperationInterruptedError) {
+                    return this.assistanceRefusal("assistance_unavailable", "The operator request was superseded by a control decision. Call " +
+                        "loopforge_resume for the current state.", current, { reason_code: "operation_interrupted" });
+                }
+                throw error;
+            }
+            if (!existingRequest) {
+                const entry = buildOperatorAssistanceRequestEntry({
+                    loopId: current.loopId,
+                    round: held.round,
+                    attempt: held.attempt,
+                    branchId: held.branchId,
+                    transactionId: held.transactionId,
+                    sessionId: current.sessionId,
+                    question: payload.question,
+                    blocker: payload.blocker,
+                    ...(payload.context !== undefined ? { context: payload.context } : {}),
+                    ...(payload.attempted !== undefined
+                        ? { attempted: [...payload.attempted] }
+                        : {}),
+                });
+                try {
+                    this.loopStore.appendEntry(entry, {
+                        fence: current.leaseToken,
+                    });
+                }
+                catch (error) {
+                    if (this.isLeaseConflict(error)) {
+                        return this.assistanceRefusal("lease_conflict", "Another process owns this loop; the operator request was not recorded.", current, { reason_code: "lease_conflict" });
+                    }
+                    return this.assistanceRefusal("assistance_unavailable", `The operator request could not be recorded: ` +
+                        `${String(error).slice(0, 300)}. Nothing was paused; retry the same call.`, current, { reason_code: "assistance_write_failed" });
+                }
+            }
+            // Pause the session and release the lease. The request entry (new or
+            // from a crash window) is already durable.
+            const request = existingRequest ?? index.requestsById.get(requestId) ?? null;
+            const recorded = request ?? {
+                requestId,
+                loopId: current.loopId,
+                round: held.round,
+                attempt: held.attempt,
+                branchId: held.branchId,
+                transactionId: held.transactionId,
+                sessionId: current.sessionId,
+                question: payload.question,
+                blocker: payload.blocker,
+                context: payload.context ?? null,
+                attempted: [...(payload.attempted ?? [])],
+                requestedAt: new Date().toISOString(),
+                schemaVersion: 1,
+            };
+            current.status = "paused";
+            current.pauseReason = "operator_assistance";
+            current.pendingOperatorRequestId = requestId;
+            try {
+                this.lifecycle.save(current, {
+                    expectedStatus: "running",
+                    releaseLease: true,
+                });
+            }
+            catch (error) {
+                // The request entry is the durable fact. Keep the in-memory pause so
+                // this process refuses to advance; a later resume repairs the
+                // persisted status. Never silently continue running.
+                logEvent("session_pause_failed", {
+                    sessionId: current.sessionId,
+                    loopId: current.loopId,
+                    error: String(error),
+                });
+                return this.assistanceRefusal("assistance_unavailable", `Operator request ${requestId} was recorded, but the session pause ` +
+                    `could not be saved: ${String(error).slice(0, 300)}. Call ` +
+                    "loopforge_resume to repair the state.", current, { requestId, next: "loopforge_resume" });
+            }
+            logEvent("session_operator_assistance", {
+                sessionId: current.sessionId,
+                loopId: current.loopId,
+                round: held.round,
+                attempt: held.attempt,
+                requestId,
+            });
+            return this.operatorPendingResult(current, recorded, null);
+        });
+    }
+    /** v4.1.5: deliver the operator's answer for a pending request. Writes the
+     *  response entry, recompiles the SAME held round/attempt with the
+     *  exchange, and returns the new prompt/handle. The response record is
+     *  durable before the compile; a compile failure keeps the session paused so
+     *  the same compile can be retried. */
+    async respondToOperatorAssistance(handle, requestId, response) {
+        const parsed = parseSubmissionHandle(handle);
+        if (!parsed)
+            return this.handleRequiredResult();
+        const session = this.sessions.get(parsed.sessionId);
+        if (!session)
+            return this.sessionNotFoundResult(parsed.sessionId);
+        if (session.status === "stopped")
+            return this.sessionStateResult(session);
+        if (session.status === "stalled") {
+            return this.assistanceAdvanceFailure("assistance_unavailable", "Session is stalled. Call loopforge_resume to recover it before " +
+                "delivering an operator answer.", session, { requestId, next: "loopforge_resume" });
+        }
+        if (session.status === "paused" &&
+            session.pauseReason !== "operator_assistance") {
+            return this.assistanceAdvanceFailure("assistance_not_pending", "Session is paused manually; there is no operator request to answer. " +
+                "Call loopforge_resume first.", session, { requestId, next: "loopforge_resume" });
+        }
+        if (session.status === "paused" &&
+            session.pendingOperatorRequestId !== requestId) {
+            return this.assistanceAdvanceFailure("assistance_request_mismatch", `The pending operator request is ` +
+                `${session.pendingOperatorRequestId ?? "unknown"}, not ${requestId}.`, session, { requestId, pendingRequestId: session.pendingOperatorRequestId ?? null });
+        }
+        const check = validateSubmissionHandle(parsed, session);
+        if (!check.ok)
+            return this.handleMismatchResult(check, session);
+        if (session.status === "running") {
+            // Normal completed state: the prompt already carries this exchange and
+            // the same answer is an idempotent redelivery. A RUNNING session with an
+            // OPEN request is the request-first crash window; it falls through to
+            // the queue, where the response is written and the held round is
+            // recompiled.
+            const context = loadHistoryContext(this.loopStore, session.loopId);
+            const found = findOperatorRequestById(context.history.entries, session.loopId, requestId);
+            if (found.response) {
+                if (found.response.response !== response) {
+                    return this.assistanceAdvanceFailure("assistance_response_conflict", `Operator request ${requestId} already recorded a different response.`, session, { requestId });
+                }
+                return this.lifecycle.heldPromptResult(session, undefined, context) ??
+                    this.sessionStateResult(session);
+            }
+        }
+        return this.runLoopMutation(session.loopId, "assist", async (operation) => {
+            const current = this.sessions.get(session.sessionId);
+            if (!current)
+                return this.sessionNotFoundResult(session.sessionId);
+            const inside = validateSubmissionHandle(parsed, current);
+            if (!inside.ok)
+                return this.handleMismatchResult(inside, current);
+            const held = inside.snapshot;
+            const context = loadHistoryContext(this.loopStore, current.loopId);
+            const governance = this.governanceMutationGuard(current, context);
+            if (governance)
+                return governance;
+            const restorePending = this.restorePendingResult(current, context.history);
+            if (restorePending)
+                return restorePending;
+            const heldGuard = this.lifecycle.heldRecompileGuard(current, held, context.history);
+            if (heldGuard)
+                return heldGuard;
+            const found = findOperatorRequestById(context.history.entries, current.loopId, requestId);
+            if (!found.request) {
+                // A paused assistance session whose request cannot be read must not
+                // continue. Save the honest stalled state; the loop stays resumable.
+                const expected = this.persistedStatus(current.loopId) ?? "paused";
+                current.status = "stalled";
+                try {
+                    this.lifecycle.save(current, { expectedStatus: expected });
+                }
+                catch {
+                    // The in-memory guard still refuses progression.
+                }
+                return this.assistanceAdvanceFailure("assistance_unavailable", `Operator request ${requestId} is missing or unreadable` +
+                    (found.detail ? `: ${found.detail}` : "") +
+                    ". The session is stalled; call loopforge_resume to repair it, or " +
+                    "loopforge_stop to end the loop.", current, { requestId, next: "loopforge_resume" });
+            }
+            // The request must belong to THIS held prompt. A request made on a
+            // different attempt/transaction is never answered here.
+            if (found.request.transactionId !== held.transactionId ||
+                found.request.round !== held.round ||
+                found.request.attempt !== held.attempt ||
+                found.request.branchId !== held.branchId ||
+                found.request.loopId !== current.loopId) {
+                return this.assistanceAdvanceFailure("assistance_request_mismatch", `Operator request ${requestId} does not belong to the current held ` +
+                    "attempt.", current, { requestId });
+            }
+            if (found.response) {
+                // A published answer: only an identical redelivery is allowed.
+                if (found.response.response !== response) {
+                    return this.assistanceAdvanceFailure("assistance_response_conflict", `Operator request ${requestId} already recorded a different response.`, current, { requestId });
+                }
+                if (current.status === "running") {
+                    return this.lifecycle.heldPromptResult(current, undefined, context) ??
+                        this.sessionStateResult(current);
+                }
+                if (current.status !== "paused" ||
+                    current.pauseReason !== "operator_assistance") {
+                    return this.assistanceAdvanceFailure("assistance_not_pending", `Session is ${current.status}; there is no operator request to answer.`, current, { requestId });
+                }
+                if (current.pendingOperatorRequestId !== requestId) {
+                    return this.assistanceAdvanceFailure("assistance_request_mismatch", `The pending operator request is ` +
+                        `${current.pendingOperatorRequestId ?? "unknown"}, not ${requestId}.`, current, { requestId });
+                }
+            }
+            else if (current.status === "paused") {
+                if (current.pauseReason !== "operator_assistance") {
+                    return this.assistanceAdvanceFailure("assistance_not_pending", "Session is paused manually; there is no operator request to answer.", current, { requestId, next: "loopforge_resume" });
+                }
+                if (current.pendingOperatorRequestId !== requestId) {
+                    return this.assistanceAdvanceFailure("assistance_request_mismatch", `The pending operator request is ` +
+                        `${current.pendingOperatorRequestId ?? "unknown"}, not ${requestId}.`, current, { requestId });
+                }
+            }
+            else if (current.status !== "running") {
+                return this.assistanceAdvanceFailure("assistance_not_pending", `Session is ${current.status}; there is no operator request to answer.`, current, { requestId });
+            }
+            // Claim (or re-claim) the lease for the response write and the compile.
+            if (!current.leaseToken) {
+                const claimed = this.claimSessionEntry(current.loopId);
+                if (!claimed?.token) {
+                    return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
+                }
+                current.leaseToken = claimed.token;
+            }
+            else if (!this.renewSessionLease(current.loopId, current.leaseToken)) {
+                this.invalidateLoop(current.loopId, "lease_lost");
+                return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
+            }
+            if (!found.response) {
+                // The generation guard works for both a paused (reply) and a running
+                // (request-first crash window) session; the status guard is applied
+                // after the response fact is durable and the session is running.
+                try {
+                    operation.guard();
+                }
+                catch (error) {
+                    if (error instanceof OperationInterruptedError) {
+                        return this.assistanceAdvanceFailure("assistance_unavailable", "The operator answer was superseded by a control decision. Call " +
+                            "loopforge_resume for the current state.", current, { requestId, reason_code: "operation_interrupted" });
+                    }
+                    throw error;
+                }
+                const entry = buildOperatorAssistanceResponseEntry({
+                    request: found.request,
+                    sessionId: current.sessionId,
+                    response,
+                });
+                try {
+                    this.loopStore.appendEntry(entry, { fence: current.leaseToken });
+                }
+                catch (error) {
+                    if (this.isLeaseConflict(error)) {
+                        return this.leaseConflictResult(current.loopId, this.findSessionEntry(current.loopId));
+                    }
+                    return this.assistanceAdvanceFailure("assistance_unavailable", `The operator response could not be recorded: ` +
+                        `${String(error).slice(0, 300)}. The request is still pending; ` +
+                        "retry the same call.", current, { requestId, reason_code: "assistance_write_failed" });
+                }
+            }
+            // Publish the answer into the SAME held round/attempt. The compile
+            // must see the response fact just written, so it gets a FRESH history
+            // snapshot (the request-phase context predates the response entry).
+            current.status = "running";
+            current.pauseReason = undefined;
+            current.pendingOperatorRequestId = undefined;
+            const compileContext = loadHistoryContext(this.loopStore, current.loopId);
+            let result;
+            try {
+                operation.guardSession(current);
+                result = await this.lifecycle.recompileHeldForOperatorResponse(current, held, requestId, operation, compileContext);
+            }
+            catch (error) {
+                result = this.assistanceAdvanceFailure("assistance_unavailable", `The operator response was recorded, but the prompt could not be ` +
+                    `recompiled: ${String(error).slice(0, 300)}. Call loopforge_resume ` +
+                    "to retry; the response is durably stored.", current, { requestId, next: "loopforge_resume" });
+            }
+            if (result.prompt === null) {
+                // Keep the fact and the wait: the response entry is durable; revert
+                // this process to the paused state so the same compile can be retried.
+                current.status = "paused";
+                current.pauseReason = "operator_assistance";
+                current.pendingOperatorRequestId = requestId;
+                const expected = this.persistedStatus(current.loopId);
+                try {
+                    this.lifecycle.save(current, {
+                        ...(expected ? { expectedStatus: expected } : {}),
+                        releaseLease: true,
+                    });
+                }
+                catch {
+                    // The in-memory guard remains; resume repairs the persisted state.
+                }
+                return result;
+            }
+            logEvent("session_operator_assistance_answered", {
+                sessionId: current.sessionId,
+                loopId: current.loopId,
+                round: held.round,
+                attempt: held.attempt,
+                requestId,
+            });
+            return result;
+        });
+    }
+    assistanceAdvanceFailure(code, detail, session, details) {
+        const handle = makeSubmissionHandle(session);
+        return {
+            sessionId: session.sessionId,
+            round: session.currentRound,
+            ...(handle ? { submissionHandle: handle } : {}),
+            prompt: null,
+            stopDetail: detail,
+            submissionError: {
+                code: code,
+                details: {
+                    reason_code: code,
+                    ...(details ?? {}),
+                },
+            },
+        };
+    }
+    /** v4.1.5: a running session whose held attempt has an OPEN request is the
+     *  request-first crash window. A write path must refuse with zero side
+     *  effects; resume repairs the pause and returns the pending question. */
+    assistancePendingGuardResult(session, request) {
+        const handle = makeSubmissionHandle(session);
+        return {
+            sessionId: session.sessionId,
+            round: request.round,
+            ...(handle ? { submissionHandle: handle } : {}),
+            prompt: null,
+            sessionStatus: session.status,
+            ...(session.pauseReason ? { pauseReason: session.pauseReason } : {}),
+            pendingOperatorRequest: this.operatorPendingView(request.requestId, request, null, null),
+            stopDetail: `Operator request ${request.requestId} is open for this held attempt. ` +
+                "Call loopforge_resume to repair the pause and fetch the pending " +
+                "question; after the operator replies, deliver the answer with " +
+                "loopforge_operator_assist(operation=\"respond\").",
+            submissionError: {
+                code: "assistance_pending",
+                details: {
+                    request_id: request.requestId,
+                    next: "loopforge_resume",
+                },
+            },
+        };
+    }
     getLeaseStatus(loopId) {
         const entry = this.findSessionEntry(loopId);
         if (!entry)
@@ -816,6 +1372,10 @@ export class SessionManager {
         }
         const expected = this.persistedStatus(session.loopId);
         session.status = "stopped";
+        // v4.1.5: a stopped session no longer waits for an operator. The request
+        // record stays in the Vault; audit/replay derive it as abandoned.
+        session.pauseReason = undefined;
+        session.pendingOperatorRequestId = undefined;
         try {
             this.lifecycle.save(session, {
                 ...(expected ? { expectedStatus: expected } : {}),
@@ -858,6 +1418,8 @@ export class SessionManager {
         this.invalidateLoop(session.loopId, "pause");
         const expected = this.persistedStatus(session.loopId) ?? "running";
         session.status = "paused";
+        session.pauseReason = "manual";
+        session.pendingOperatorRequestId = undefined;
         try {
             this.lifecycle.save(session, { expectedStatus: expected });
         }
@@ -964,6 +1526,44 @@ export class SessionManager {
             // the token that the persisted session now accepts.
             if (claimed?.token)
                 target.leaseToken = claimed.token;
+            // v4.1.5: the request-first crash window. The request entry committed
+            // but the session document still says running. Repair it to the real
+            // paused/operator_assistance state and return the pending question
+            // instead of compiling or advancing.
+            const heldForRepair = heldPromptSnapshot(target);
+            if (heldForRepair) {
+                const openRequest = findOpenOperatorRequest(context.history.entries, {
+                    loopId: target.loopId,
+                    round: heldForRepair.round,
+                    attempt: heldForRepair.attempt,
+                    branchId: heldForRepair.branchId,
+                    transactionId: heldForRepair.transactionId,
+                });
+                if (openRequest) {
+                    const expected = operation.expectedStatus ??
+                        persistedStatus;
+                    target.status = "paused";
+                    target.pauseReason = "operator_assistance";
+                    target.pendingOperatorRequestId = openRequest.requestId;
+                    try {
+                        this.lifecycle.save(target, {
+                            expectedStatus: expected,
+                            releaseLease: true,
+                        });
+                    }
+                    catch (error) {
+                        logEvent("session_pause_failed", {
+                            sessionId: target.sessionId,
+                            loopId: target.loopId,
+                            error: String(error),
+                        });
+                        // The in-memory pause still refuses progression; a later resume
+                        // repairs the persisted status.
+                    }
+                    this.controlIntents.delete(loopId);
+                    return this.operatorPendingAdvanceResult(target, openRequest, null);
+                }
+            }
             // Resume is a recovery attempt: set running so the lease is renewed while
             // the (possibly long) restore executes. A failure saves stalled again.
             // v4.1.4: the transition is durable at once. A re-delivered held prompt
@@ -1018,6 +1618,82 @@ export class SessionManager {
             const status = lineage.status ?? "paused";
             if (status !== "paused")
                 return null;
+            const rawPauseReason = lineage.pause_reason;
+            if (rawPauseReason !== undefined && rawPauseReason !== null &&
+                rawPauseReason !== "manual" &&
+                rawPauseReason !== "operator_assistance") {
+                throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: session pause_reason has an unexpected value: ` +
+                    `${String(rawPauseReason)}`);
+            }
+            if (rawPauseReason === "operator_assistance") {
+                const requestId = typeof lineage.pending_operator_request === "string"
+                    ? lineage.pending_operator_request
+                    : "";
+                const found = requestId
+                    ? findOperatorRequestById(context.history.entries, loopId, requestId)
+                    : { request: null, response: null, detail: "pending request id is missing" };
+                if (!found.request) {
+                    // Fail closed: an assistance pause without a readable request can
+                    // never compile. Claim the lease only to persist the honest stalled
+                    // state; the request reference is preserved in the detail.
+                    const claimed = this.claimSessionEntry(loopId);
+                    if (!claimed)
+                        return this.leaseConflictResult(loopId, persistedEntry);
+                    const stalled = this.lifecycle.reconstructSession(claimed.entry, true, context);
+                    if (!stalled)
+                        return null;
+                    if (claimed.token)
+                        stalled.leaseToken = claimed.token;
+                    stalled.status = "stalled";
+                    stalled.pauseReason = undefined;
+                    stalled.pendingOperatorRequestId = undefined;
+                    try {
+                        this.lifecycle.save(stalled, { releaseLease: true });
+                    }
+                    catch {
+                        // The in-memory status still refuses progression.
+                    }
+                    // Replace any stale live object with the honest stalled state.
+                    this.sessions.set(stalled.sessionId, stalled);
+                    return {
+                        sessionId: stalled.sessionId,
+                        round: stalled.currentRound,
+                        prompt: null,
+                        sessionStatus: "stalled",
+                        stopDetail: `Operator assistance state is inconsistent: request ` +
+                            `${requestId || "(missing id)"} is missing or unreadable` +
+                            (found.detail ? ` (${found.detail})` : "") +
+                            ". Call loopforge_stop to end this loop.",
+                        submissionError: {
+                            code: "assistance_unavailable",
+                            details: {
+                                request_id: requestId,
+                                reason_code: "assistance_unavailable",
+                                next: "loopforge_stop",
+                            },
+                        },
+                    };
+                }
+                if (!found.response) {
+                    // Still waiting: return the pending question without claiming a
+                    // lease, compiling, or writing anything.
+                    const live = this.getByLoopId(loopId);
+                    let pendingSession = live && live.status !== "stopped" ? live : null;
+                    if (!pendingSession) {
+                        pendingSession = this.lifecycle.reconstructSession(persistedEntry, true, context);
+                        if (!pendingSession)
+                            return null;
+                        pendingSession.leaseToken = undefined;
+                        this.sessions.set(pendingSession.sessionId, pendingSession);
+                    }
+                    pendingSession.status = "paused";
+                    pendingSession.pauseReason = "operator_assistance";
+                    pendingSession.pendingOperatorRequestId = requestId;
+                    return this.operatorPendingAdvanceResult(pendingSession, found.request, null);
+                }
+                // A recorded answer: fall through, claim, and let lifecycle.unpause
+                // publish it into the SAME held round.
+            }
             const claimed = this.claimSessionEntry(loopId);
             if (!claimed)
                 return this.leaseConflictResult(loopId, persistedEntry);
@@ -1087,6 +1763,12 @@ export class SessionManager {
                 session = this.lifecycle.reconstructSession(claimedEntry.entry, true);
                 if (session && claimedEntry.token)
                     session.leaseToken = claimedEntry.token;
+                // v4.1.5: an operator-assistance pause holds no write authority while
+                // it waits. Reconstruct + register it, then drop the claimed lease.
+                if (session?.pauseReason === "operator_assistance" && claimedEntry.token) {
+                    this.sessionStore?.releaseLease?.(lid, claimedEntry.token);
+                    session.leaseToken = undefined;
+                }
             }
             catch (error) {
                 if (error instanceof LegacyHistoryError) {
@@ -1153,328 +1835,6 @@ export class SessionManager {
             }
         }
         return result;
-    }
-    // ── v2.12: User/Agent gates ────────────────────────────────────────────
-    /** Persist a gate_opened record for a structured preflight. Only
-     *  user_required actions are recorded — agent_allowed needs no human
-     *  authorization and opens no record. */
-    recordOpenedGate(loopId, round, verdict, canonicalAction, lease) {
-        this.loopStore.appendEntry({
-            id: randomUUID(),
-            task_id: `loop:${loopId}:gate:${verdict.gateId}`,
-            task_type: "gate_opened",
-            loop_id: loopId,
-            timestamp: new Date().toISOString(),
-            gate_id: verdict.gateId,
-            gate_action: canonicalAction,
-            gate_kind: "user",
-            gate_structured: true,
-            loop_lineage: {
-                round,
-                gate_id: verdict.gateId,
-                action_hash: verdict.actionHash,
-            },
-        }, lease ? { fence: lease } : {});
-    }
-    gateInvalidResult(session) {
-        const handle = makeSubmissionHandle(session);
-        return {
-            error: "gate_invalid",
-            errorMessage: `Session is ${session.status}; a gate check requires a running held evaluation.`,
-            sessionId: session.sessionId,
-            ...(handle ? { submissionHandle: handle } : {}),
-            details: { reason_code: "session_not_running" },
-        };
-    }
-    gateLeaseConflictResult(session) {
-        const conflict = this.leaseConflictResult(session.loopId, this.findSessionEntry(session.loopId));
-        return {
-            error: "lease_conflict",
-            errorMessage: conflict.stopDetail ?? "Another process owns this loop.",
-            sessionId: session.sessionId,
-            details: { reason_code: "lease_conflict" },
-        };
-    }
-    /** v3.7.1: structured gate preflight. The agent submits a
-     *  GateActionDescriptor; the runtime classifies it (conservative:
-     *  anything not provably safe is user_required with reason codes). A
-     *  user_required verdict persists a gate_opened record bound to
-     *  loop + round + actionHash; agent_allowed records nothing and returns
-     *  the evidence suggestion instead. No action is executed and no round
-     *  advances from this call. */
-    async checkGate(handle, action) {
-        const parsed = parseSubmissionHandle(handle);
-        if (!parsed) {
-            const detail = "submissionHandle must be an object with exactly sessionId, roundId, " +
-                "and transactionId as non-empty strings.";
-            return {
-                error: "submission_handle_required",
-                errorMessage: `${detail} Copy it from the latest LoopForge response. ${LOST_HANDLE_ROUTING}`,
-                details: { reason_code: "shape", detail },
-            };
-        }
-        const session = this.sessions.get(parsed.sessionId);
-        if (!session) {
-            return {
-                error: "session_not_found",
-                errorMessage: `session not found: ${parsed.sessionId}`,
-                sessionId: parsed.sessionId,
-            };
-        }
-        if (session.status !== "running") {
-            return this.gateInvalidResult(session);
-        }
-        const check = validateSubmissionHandle(parsed, session);
-        if (!check.ok)
-            return this.checkpointMismatchResult(check, session);
-        return this.runLoopMutation(session.loopId, "gate", async (operation) => {
-            const current = this.sessions.get(session.sessionId);
-            if (!current)
-                return { ...this.sessionNotFoundResult(session.sessionId) };
-            if (current.status !== "running") {
-                return this.gateInvalidResult(current);
-            }
-            // The authoritative re-check is inside the queue. A gate record must
-            // never be opened for a handle that lost the held attempt while this
-            // call was waiting behind another session mutation.
-            const inside = validateSubmissionHandle(parsed, current);
-            if (!inside.ok)
-                return this.checkpointMismatchResult(inside, current);
-            try {
-                operation.guardSession(current);
-            }
-            catch (error) {
-                if (error instanceof OperationInterruptedError) {
-                    return error.reason === "lease"
-                        ? this.gateLeaseConflictResult(current)
-                        : this.gateInvalidResult(current);
-                }
-                throw error;
-            }
-            if (!current.leaseToken ||
-                !this.renewSessionLease(current.loopId, current.leaseToken)) {
-                this.invalidateLoop(current.loopId, "lease_lost");
-                return this.gateLeaseConflictResult(current);
-            }
-            const verdict = preflightStructuredGate(action);
-            if (verdict.kind === "user") {
-                this.recordOpenedGate(current.loopId, current.currentRound, verdict, canonicalizeGateAction(action), current.leaseToken);
-            }
-            return {
-                submissionHandle: inside.handle,
-                gateId: verdict.gateId,
-                risk: verdict.risk,
-                decision: verdict.decision,
-                reasonCodes: verdict.reasonCodes,
-                ...(verdict.kind === "user"
-                    ? {
-                        blockedScope: verdict.blockedScope,
-                        allowedBeforeApproval: verdict.allowedBeforeApproval,
-                        requiredEvidence: [],
-                        approvalQuestion: verdict.approvalQuestion,
-                    }
-                    : {
-                        blockedScope: [],
-                        allowedBeforeApproval: [],
-                        requiredEvidence: verdict.requiredEvidence,
-                    }),
-            };
-        });
-    }
-    /** Record a user decision for a recorded gate. The gateId embeds the
-     *  canonicalized action hash — if the action changed, the match fails and
-     *  the old approval expires automatically. */
-    async resolveGate(sessionId, gateId, approved, note) {
-        // The durable loop identity is resolved before the queue (a read-only
-        // lookup); all claims and writes re-run inside it.
-        let loopId = this.sessions.get(sessionId)?.loopId;
-        if (!loopId) {
-            const persistedEntry = this.sessionStore?.list().find((entry) => {
-                if (entry.task_type !== "session_state")
-                    return false;
-                const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : {};
-                return lineage.session_id === sessionId;
-            });
-            loopId = persistedEntry?.loop_id;
-        }
-        if (!loopId) {
-            return {
-                error: "session_not_found",
-                errorMessage: `session not found: ${sessionId}`,
-                sessionId,
-            };
-        }
-        try {
-            return await this.runLoopMutation(loopId, "gate", (operation) => this.resolveGateLocked(sessionId, gateId, approved, note, loopId, operation));
-        }
-        catch (error) {
-            if (error instanceof OperationInterruptedError) {
-                return {
-                    error: error.reason === "lease" ? "lease_conflict" : "state_unavailable",
-                    errorMessage: error.reason === "lease"
-                        ? "Another process owns this loop; the gate decision was not recorded."
-                        : "The session was paused or stopped; the gate decision was not recorded.",
-                    sessionId,
-                    details: {
-                        reason_code: error.reason === "lease" ? "lease_conflict" : "operation_interrupted",
-                    },
-                };
-            }
-            throw error;
-        }
-    }
-    async resolveGateLocked(sessionId, gateId, approved, note, loopId, operation) {
-        const session = this.sessions.get(sessionId);
-        let currentRound = session?.currentRound ?? 0;
-        let temporaryLeaseToken = null;
-        // A gate is durable independently of the process that opened it. On a
-        // cold process, locate the owning session by its persisted session_id and
-        // claim a short lease for the decision write; no in-memory reconstruction
-        // is needed for this read/append operation.
-        let persistedEntry;
-        if (!session) {
-            persistedEntry = this.sessionStore?.list().find((entry) => {
-                if (entry.task_type !== "session_state")
-                    return false;
-                const lineage = isRecord(entry.loop_lineage) ? entry.loop_lineage : {};
-                return lineage.session_id === sessionId;
-            });
-            if (persistedEntry?.loop_id !== loopId) {
-                return {
-                    error: "session_not_found",
-                    errorMessage: `session not found: ${sessionId}`,
-                    sessionId,
-                };
-            }
-            const claimed = this.claimSessionEntry(loopId);
-            if (!claimed) {
-                return { ...this.leaseConflictResult(loopId, persistedEntry) };
-            }
-            temporaryLeaseToken = claimed.token;
-            const lineage = isRecord(claimed.entry.loop_lineage)
-                ? claimed.entry.loop_lineage
-                : {};
-            currentRound = typeof lineage.current_round === "number"
-                ? lineage.current_round
-                : 0;
-        }
-        try {
-            const gatePrefix = `loop:${loopId}:gate:`;
-            const opened = loadCommittedHistory(this.loopStore, loopId).entries
-                .filter((entry) => String(entry.task_id ?? "").startsWith(gatePrefix))
-                .find((entry) => entry.task_type === "gate_opened" && entry.gate_id === gateId);
-            if (!opened) {
-                return {
-                    error: "state_unavailable",
-                    errorMessage: `no gate_opened record for gate ${gateId} — the gate may have ` +
-                        "expired or was never recorded",
-                };
-            }
-            const actionText = typeof opened.gate_action === "string" ? opened.gate_action : "";
-            const openedLineage = isRecord(opened.loop_lineage) ? opened.loop_lineage : {};
-            const gateRound = typeof openedLineage.round === "number"
-                ? openedLineage.round
-                : currentRound;
-            // v4.0.9: only a structured user gate is resolvable. The id is
-            // re-derived from the stored canonical action, so a changed action no
-            // longer matches and the old approval expires.
-            if (opened.gate_structured !== true || opened.gate_kind !== "user") {
-                return {
-                    error: "state_unavailable",
-                    errorMessage: `gate ${gateId} is not a structured user gate — only an ` +
-                        "explicit GateActionDescriptor recorded by loopforge_gate_check can be resolved",
-                };
-            }
-            let descriptor;
-            try {
-                descriptor = JSON.parse(actionText);
-            }
-            catch {
-                return {
-                    error: "state_unavailable",
-                    errorMessage: `gate ${gateId} has a corrupted structured action — ` +
-                        "re-run loopforge_gate_check",
-                };
-            }
-            const verdict = preflightStructuredGate(descriptor);
-            const matchedId = verdict.gateId;
-            const userKind = verdict.kind === "user";
-            const userScope = verdict.blockedScope ?? [];
-            const actionHash = typeof openedLineage.action_hash === "string"
-                ? openedLineage.action_hash
-                : verdict.actionHash;
-            if (matchedId !== gateId) {
-                return {
-                    error: "invalid_argument",
-                    errorMessage: "gateId does not match the recorded action — the action changed, " +
-                        "old approvals expire",
-                };
-            }
-            if (!userKind) {
-                return {
-                    error: "invalid_argument",
-                    errorMessage: "agent gates are resolved by submitting the required evidence, " +
-                        "not by user approval",
-                };
-            }
-            const decision = makeGateDecision({
-                gateId,
-                kind: "user",
-                approved: approved === true,
-                scope: userScope,
-                note: typeof note === "string" ? note : "",
-                decidedAt: new Date().toISOString(),
-                actionHash: actionHash ?? "",
-            });
-            const entry = {
-                id: randomUUID(),
-                task_id: `loop:${loopId}:gate:${gateId}:decision`,
-                task_type: "gate_decision",
-                loop_id: loopId,
-                timestamp: new Date().toISOString(),
-                gate_id: gateId,
-                approved: decision.approved,
-                decision_note: decision.note,
-                gate_decision: decision,
-                loop_lineage: {
-                    round: gateRound,
-                    gate_id: gateId,
-                    action_hash: actionHash,
-                },
-            };
-            // A control decision that superseded this request must not write a gate
-            // decision after it (gate_resolve shares the loop's FIFO).
-            operation.guard();
-            // An in-memory session already owns a lease; a cold process holds the
-            // short-lived token it claimed above. Never write a decision without one.
-            const fence = session
-                ? (session.leaseToken &&
-                    this.renewSessionLease(session.loopId, session.leaseToken)
-                    ? session.leaseToken
-                    : null)
-                : temporaryLeaseToken;
-            if (!fence) {
-                return session
-                    ? this.gateLeaseConflictResult(session)
-                    : { ...this.leaseConflictResult(loopId, persistedEntry) };
-            }
-            try {
-                this.loopStore.appendEntry(entry, { fence });
-            }
-            catch (error) {
-                if (!this.isLeaseConflict(error))
-                    throw error;
-                return session
-                    ? this.gateLeaseConflictResult(session)
-                    : { ...this.leaseConflictResult(loopId, persistedEntry) };
-            }
-            return { sessionId, loopId, gateId, approved: decision.approved };
-        }
-        finally {
-            if (temporaryLeaseToken) {
-                this.sessionStore?.releaseLease?.(loopId, temporaryLeaseToken);
-            }
-        }
     }
     // ── v2.12: Typed projection + audit ────────────────────────────────────
     /** The compile context for this round.
@@ -1661,17 +2021,29 @@ export class SessionManager {
     }
     sessionStateResult(session) {
         const handle = makeSubmissionHandle(session);
+        const assistancePending = session.status === "paused" &&
+            session.pauseReason === "operator_assistance";
         return {
             sessionId: session.sessionId,
             round: session.currentRound,
             ...(handle ? { submissionHandle: handle } : {}),
             prompt: null,
             sessionStatus: session.status,
+            ...(session.pauseReason ? { pauseReason: session.pauseReason } : {}),
+            ...(session.pendingOperatorRequestId
+                ? { pendingOperatorRequestId: session.pendingOperatorRequestId }
+                : {}),
             stopDetail: session.status === "stalled"
                 ? "Session is stalled. Call loopforge_resume to continue it, or " +
                     "loopforge_stop to end it."
-                : `Session is ${session.status}. Use loopforge_resume to restart a ` +
-                    "paused session, or loopforge_start for a new task.",
+                : assistancePending
+                    ? `Session is paused for operator assistance (request ` +
+                        `${session.pendingOperatorRequestId ?? "unknown"}). Call ` +
+                        "loopforge_status (view=session) or loopforge_resume for the " +
+                        "pending question; after the operator replies, deliver the answer " +
+                        "with loopforge_operator_assist(operation=\"respond\")."
+                    : `Session is ${session.status}. Use loopforge_resume to restart a ` +
+                        "paused session, or loopforge_start for a new task.",
         };
     }
     /** v4.1.4: a stalled session holds no lease (its stalled save released
@@ -1794,6 +2166,18 @@ export class SessionManager {
             const pendingInside = this.restorePendingResult(current, context.history);
             if (pendingInside)
                 return pendingInside;
+            // v4.1.5: the request-first crash window. An open operator request for
+            // this held attempt must block every write until resume repairs it.
+            const openAssistance = findOpenOperatorRequest(context.history.entries, {
+                loopId: current.loopId,
+                round: inside.snapshot.round,
+                attempt: inside.snapshot.attempt,
+                branchId: inside.snapshot.branchId,
+                transactionId: inside.snapshot.transactionId,
+            });
+            if (openAssistance) {
+                return this.assistancePendingGuardResult(current, openAssistance);
+            }
             // Identity is established for the attempt named by the handle. Only now
             // does the payload boundary judge the submission against that attempt's
             // reference space.
@@ -1895,6 +2279,16 @@ export class SessionManager {
             const pendingInside = this.restorePendingResult(current, context.history);
             if (pendingInside)
                 return pendingInside;
+            const openAssistance = findOpenOperatorRequest(context.history.entries, {
+                loopId: current.loopId,
+                round: inside.snapshot.round,
+                attempt: inside.snapshot.attempt,
+                branchId: inside.snapshot.branchId,
+                transactionId: inside.snapshot.transactionId,
+            });
+            if (openAssistance) {
+                return this.assistancePendingGuardResult(current, openAssistance);
+            }
             const governance = this.governanceMutationGuard(current, context);
             if (governance)
                 return governance;
@@ -1983,6 +2377,16 @@ export class SessionManager {
             const pending = this.restorePendingResult(current, context.history);
             if (pending)
                 return this.dreamRefusal(pending, held, "restore_pending");
+            const openAssistance = findOpenOperatorRequest(context.history.entries, {
+                loopId: current.loopId,
+                round: held.round,
+                attempt: held.attempt,
+                branchId: held.branchId,
+                transactionId: held.transactionId,
+            });
+            if (openAssistance) {
+                return this.dreamRefusal(this.assistancePendingGuardResult(current, openAssistance), held, "assistance_pending");
+            }
             const governance = this.governanceMutationGuard(current, context);
             if (governance)
                 return this.dreamRefusal(governance, held, "loop_terminal");
@@ -2399,6 +2803,28 @@ export class SessionManager {
                     sessionId: current.sessionId,
                     submissionHandle: inside.handle,
                     details: { reason_code: "restore_pending" },
+                };
+            }
+            const openAssistance = findOpenOperatorRequest(context.history.entries, {
+                loopId: current.loopId,
+                round: inside.snapshot.round,
+                attempt: inside.snapshot.attempt,
+                branchId: inside.snapshot.branchId,
+                transactionId: inside.snapshot.transactionId,
+            });
+            if (openAssistance) {
+                return {
+                    error: "assistance_pending",
+                    errorMessage: `Operator request ${openAssistance.requestId} is open for this held ` +
+                        "attempt. Call loopforge_resume to repair the pause and fetch the " +
+                        "pending question before creating a checkpoint.",
+                    sessionId: current.sessionId,
+                    submissionHandle: inside.handle,
+                    details: {
+                        reason_code: "assistance_pending",
+                        request_id: openAssistance.requestId,
+                        next: "loopforge_resume",
+                    },
                 };
             }
             if (!current.leaseToken ||

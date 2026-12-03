@@ -64,6 +64,7 @@ function committedFeedback(
           ...fixtureBeforeCheckpointError(beforeEvidence ?? []),
           afterEvidence: afterEvidence ?? [],
           dreams: [],
+          operatorAssistanceRequestIds: [],
           operatorAcceptance: {
             task: "Metrics task",
             success_criteria: [],
@@ -278,7 +279,9 @@ describe("live collector — commit semantics (v3.3.1)", () => {
     assert.equal(live.roundAttempts, 4);
     assert.equal(live.committedRounds, 2,
       "only continue/stop decisions commit — terminate/recovery must not inflate it");
-    assert.equal(live.terminatedRounds, 1);
+    // v4.1.5: the runtime no longer produces terminate. A terminate-shaped
+    // live decision is ignored; only an old governance event counts.
+    assert.equal(live.terminatedRounds, 0);
     assert.equal(live.rejectedAttempts, 0);
   });
 });

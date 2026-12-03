@@ -92,7 +92,6 @@ describe("RoundDriver", () => {
       request("driver-retry"),
       rejected,
       "The claimed result is missing required evidence.",
-      1,
     );
 
     assert.ok(retry?.artifact);
@@ -133,7 +132,6 @@ describe("RoundDriver", () => {
       loopId: "driver-cross-round",
       maxRounds: 4,
       selfEval: eval1,
-      consecutiveRejections: 0,
       lease: { ownerId: "driver-test", leaseEpoch: 0 },
     });
     assert.equal(c1.outcome.result.action, "continue");
@@ -171,7 +169,6 @@ describe("RoundDriver", () => {
           outputSummary: "Implemented the durable boundary.",
           remaining: ["Finish the task"],
         }),
-        consecutiveRejections: 0,
         lease: { ownerId: "driver-test", leaseEpoch: 0 },
         });
       assert.equal(c1.outcome.result.action, "continue");

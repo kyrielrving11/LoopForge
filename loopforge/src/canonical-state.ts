@@ -34,6 +34,10 @@ import {
   formatLoopMemorySummary,
 } from "./loop-memory.js";
 import {
+  renderOperatorAssistanceState,
+  type OperatorAssistanceFact,
+} from "./operator-assistance.js";
+import {
   formatEvidencePostureLines,
   formatLastWorkspaceChangeLine,
 } from "./evidence-posture-view.js";
@@ -51,9 +55,10 @@ import {
  *  the Current Task, and removes the Agent-reported test counts.
  *  v4.1.4: schema 12 replaces the aggregated machine status with the last
  *  observed workspace-change round and renders Loop Memory source rounds.
- *  The state file is regenerated every round; an older file is a stale view,
- *  not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 12 as const;
+ *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
+ *  projection. The state file is regenerated every round; an older file is a
+ *  stale view, not a legacy document to decode. */
+export const CANONICAL_STATE_SCHEMA_VERSION = 13 as const;
 
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
@@ -163,6 +168,12 @@ export interface CanonicalLoopState {
    *  projection, never a second factual source and never persisted as its own
    *  store. */
   loopMemory: LoopMemoryView;
+  /** v4.1.5: the current round's ANSWERED Operator Assistance exchanges, in
+   *  reference order. Derived from committed Vault records; the state file
+   *  renders the full bodies and provenance, the prompt renders a section
+   *  reference (or the bodies when the state file is disabled). Never Loop
+   *  Memory, never machine evidence, never carried to a later round. */
+  operatorAssistance: OperatorAssistanceFact[];
   /** Current retry's enforcement notice. A protected protocol fact for the
    *  next prompt, not a committed history field. */
   rejectionNotice: string | null;
@@ -306,14 +317,21 @@ export function renderCanonicalStateMarkdown(
 ): string {
   const context = state.context ?? options?.context;
   const partition = partitionActiveConstraints(state);
+  const stateHash = hashCanonicalState(state);
+  const operatorAssistance = renderOperatorAssistanceState(
+    state.operatorAssistance,
+    stateHash,
+  );
   const lines: string[] = [
     `# LoopForge State — ${state.loopId}`,
     "",
     `> Derived reference, not authority and not memory. This round's facts and ` +
-      `Loop Memory are in the prompt. State hash: \`${hashCanonicalState(state).slice(0, 12)}\`.`,
+      `Loop Memory are in the prompt. Operator Assistance for this round, when ` +
+      `present, is rendered below. State hash: \`${stateHash.slice(0, 12)}\`.`,
     `**Round**: ${state.round}/${state.maxRounds} · **Goal ID**: ${state.goalId}`,
     `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
     "",
+    ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
     "## Governance",
     "",
     "### Working Objective",
@@ -497,6 +515,10 @@ export function createCanonicalLoopState(
     recoveryHistory?: CanonicalLoopState["recoveryHistory"];
     /** v4.1.4: committed governance rejection events (finding history). */
     rejectionHistory?: RejectionFact[];
+    /** v4.1.5: the resolved answered Operator Assistance exchanges. The
+     *  compiler resolves them from Vault records; this module never re-reads
+     *  the Vault. */
+    operatorAssistance?: OperatorAssistanceFact[];
   },
 ): CanonicalLoopState {
   const objective = response.loop_objective;
@@ -576,6 +598,9 @@ export function createCanonicalLoopState(
     // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
     // fact, and every prompt renders it ("0 entries").
     loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
+    // v4.1.5: an empty array is the normal no-assistance state. The array is
+    // derived from Vault records, never from the Agent's declaration.
+    operatorAssistance: derived?.operatorAssistance ?? [],
     criterionStatuses: response.criterion_statuses ?? [],
     lastWorkspaceChangeRound: derived?.lastWorkspaceChangeRound ?? null,
     stateFilePath,

@@ -11,9 +11,7 @@ import {
   GOVERNANCE_EVENT_SCHEMA_VERSION,
   type CancelledEvent,
   type EnforcementRejectedEvent,
-  type EnforcementTerminatedEvent,
   type GovernanceEvent,
-  type RejectionGovernanceView,
   type StopReason,
   type TerminalGovernanceView,
 } from "./protocol.js";
@@ -40,7 +38,6 @@ export interface GovernanceProjection {
   valid: boolean;
   invalidReason: string | null;
   terminal: TerminalGovernanceView | null;
-  rejection: RejectionGovernanceView;
 }
 
 /** Stable JSON: object keys sorted, arrays kept in order. The event id and
@@ -154,31 +151,6 @@ export function buildEnforcementRejectedEvent(input: {
     checkId: input.checkId,
     reason: input.reason,
     notice: input.notice,
-    findingIds: [...new Set(input.findingIds)].sort(),
-    payloadHash: "",
-  };
-  event.payloadHash = governancePayloadHash(event);
-  return event;
-}
-
-export function buildEnforcementTerminatedEvent(input: {
-  loopId: string;
-  branchId: string;
-  round: number;
-  attempt: number;
-  transactionId: string | null;
-  checkId: string | null;
-  stopReason: StopReason;
-  reason: string;
-  findingIds: string[];
-  createdAt?: string;
-}): EnforcementTerminatedEvent {
-  const event: EnforcementTerminatedEvent = {
-    ...base({ ...input, kind: "enforcement_terminated" }),
-    kind: "enforcement_terminated",
-    checkId: input.checkId,
-    stopReason: input.stopReason,
-    reason: input.reason,
     findingIds: [...new Set(input.findingIds)].sort(),
     payloadHash: "",
   };
@@ -338,13 +310,12 @@ export function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult
   return { status: "ok", event };
 }
 
-/** Derive terminal cause and rejection streak from the decoded event log. */
+/** Derive the terminal cause from the decoded event log. Rejection events are
+ *  audit history; they carry no streak or machine decision. */
 export function deriveGovernanceProjection(
   events: ReadonlyArray<GovernanceEvent>,
   input: {
-    activeBranchId: string;
     knownBranchIds: ReadonlySet<string>;
-    lastCommitted: { round: number; attempt: number } | null;
     committedStopReason: StopReason | null;
     hasUnavailable: boolean;
   },
@@ -353,7 +324,6 @@ export function deriveGovernanceProjection(
     valid: false,
     invalidReason: reason,
     terminal: null,
-    rejection: { checkId: null, consecutive: 0, lastEventId: null },
   });
   if (input.hasUnavailable) {
     return invalid("an unsupported governance event schema is present");
@@ -400,32 +370,9 @@ export function deriveGovernanceProjection(
       }
     : null;
 
-  const last = input.lastCommitted;
-  const rechained = ordered.filter(
-    (event): event is EnforcementRejectedEvent =>
-      event.kind === "enforcement_rejected" &&
-      event.branchId === input.activeBranchId &&
-      (last === null ||
-        event.round > last.round ||
-        (event.round === last.round && event.attempt > last.attempt)));
-  let consecutive = 0;
-  let checkId: string | null = null;
-  let lastEventId: string | null = null;
-  for (let index = rechained.length - 1; index >= 0; index--) {
-    const event = rechained[index]!;
-    if (checkId === null) {
-      checkId = event.checkId;
-      consecutive = 1;
-      lastEventId = event.eventId;
-      continue;
-    }
-    if (event.checkId !== checkId) break;
-    consecutive++;
-  }
   return {
     valid: true,
     invalidReason: null,
     terminal,
-    rejection: { checkId, consecutive, lastEventId },
   };
 }

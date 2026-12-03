@@ -11,6 +11,7 @@ import type { CommittedRoundView, LegacyRound } from "./committed-round.js";
 import { loadCommittedHistory } from "./history.js";
 import { deriveRoundProgress } from "./progress.js";
 import { gitRoundFacts } from "./git-facts.js";
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 
 
 export const REPLAY_DEFAULT_ROUNDS = 10;
@@ -60,9 +61,10 @@ export interface ReplayPage {
     valid: boolean;
     invalidReason: string | null;
     terminal: import("./protocol.js").TerminalGovernanceView | null;
-    rejection: import("./protocol.js").RejectionGovernanceView;
     unavailable: Array<{ eventId: string; schemaVersion: number }>;
   };
+  /** v4.1.5: operator-assistance exchanges, separate from the round timeline. */
+  operatorAssistance: ReturnType<typeof deriveOperatorAssistanceAudit>;
 }
 
 function displayed(value: string | undefined, maxChars: number): {
@@ -278,7 +280,6 @@ export class ReplayBackend {
               output_summary: report.text,
               blocker: view.evaluation.blocker ? blocker.text : null,
               worker_results: workerResults,
-              gate_ids: [...(view.evaluation.gate_ids ?? [])],
               discovered_constraints: discoveredConstraints.values,
               truncated: report.truncated ||
                 blocker.truncated ||
@@ -352,9 +353,13 @@ export class ReplayBackend {
         valid: history.governance.valid,
         invalidReason: history.governance.invalidReason,
         terminal: history.governance.terminal,
-        rejection: history.governance.rejection,
         unavailable: history.governanceUnavailable,
       },
+      operatorAssistance: deriveOperatorAssistanceAudit(
+        history.entries,
+        history.rounds,
+        history.governance.terminal !== null,
+      ),
     };
   }
 

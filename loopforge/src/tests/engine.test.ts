@@ -191,9 +191,7 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
     const result = engine.invokeLoopCompile({
       ...req,
       verification_flags: [
-        { severity: "error", field: "evaluation", check: "user_gate_unresolved",
-          detail: "The round cites gates without an approved human decision" },
-        { severity: "warn", field: "outcome", check: "required_command_failed",
+        { severity: "error", field: "outcome", check: "required_command_failed",
           detail: "required command \"verify\" failed (exit 1)" },
       ],
     });
@@ -203,12 +201,9 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
     assert.ok(!prompt.includes("### Verification Gate"),
       "a retry states its findings once, inside the rejected-attempt section");
     assert.ok(prompt.includes("🚫"), "Error flag icon missing");
-    assert.ok(prompt.includes("required_command_failed"), "Warn flag check name missing");
-    // v4.1.4: the two surviving checks carry actionable continuation lines.
-    assert.ok(prompt.includes("→ Fix: The round cites a high-risk action"),
-      "error flag must carry a Fix instruction");
-    assert.ok(prompt.includes("→ Action: Re-run the required verification command"),
-      "warn flag must carry an Action instruction");
+    assert.ok(prompt.includes("required_command_failed"), "Error flag check name missing");
+    assert.ok(prompt.includes("→ Fix: Re-run the required verification command"),
+      "the one surviving check carries an actionable continuation line");
   });
 });
 

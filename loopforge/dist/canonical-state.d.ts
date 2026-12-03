@@ -7,6 +7,7 @@ import type { ConstraintMeta, CriterionStatus, EvidencePosture, LoopCompileReque
 import type { CriterionVerificationBinding } from "./protocol.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { LoopMemoryView } from "./protocol.js";
+import { type OperatorAssistanceFact } from "./operator-assistance.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
  *  reported progress/issues/warnings, compile context and Working Memory
  *  source counts. v4.0.4: schema 8 records the renamed context vocabulary
@@ -16,9 +17,10 @@ import type { LoopMemoryView } from "./protocol.js";
  *  the Current Task, and removes the Agent-reported test counts.
  *  v4.1.4: schema 12 replaces the aggregated machine status with the last
  *  observed workspace-change round and renders Loop Memory source rounds.
- *  The state file is regenerated every round; an older file is a stale view,
- *  not a legacy document to decode. */
-export declare const CANONICAL_STATE_SCHEMA_VERSION: 12;
+ *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
+ *  projection. The state file is regenerated every round; an older file is a
+ *  stale view, not a legacy document to decode. */
+export declare const CANONICAL_STATE_SCHEMA_VERSION: 13;
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
 export interface RejectionFact {
@@ -79,6 +81,12 @@ export interface CanonicalLoopState {
      *  projection, never a second factual source and never persisted as its own
      *  store. */
     loopMemory: LoopMemoryView;
+    /** v4.1.5: the current round's ANSWERED Operator Assistance exchanges, in
+     *  reference order. Derived from committed Vault records; the state file
+     *  renders the full bodies and provenance, the prompt renders a section
+     *  reference (or the bodies when the state file is disabled). Never Loop
+     *  Memory, never machine evidence, never carried to a later round. */
+    operatorAssistance: OperatorAssistanceFact[];
     /** Current retry's enforcement notice. A protected protocol fact for the
      *  next prompt, not a committed history field. */
     rejectionNotice: string | null;
@@ -197,5 +205,9 @@ derived?: {
     recoveryHistory?: CanonicalLoopState["recoveryHistory"];
     /** v4.1.4: committed governance rejection events (finding history). */
     rejectionHistory?: RejectionFact[];
+    /** v4.1.5: the resolved answered Operator Assistance exchanges. The
+     *  compiler resolves them from Vault records; this module never re-reads
+     *  the Vault. */
+    operatorAssistance?: OperatorAssistanceFact[];
 }): CanonicalLoopState;
 //# sourceMappingURL=canonical-state.d.ts.map

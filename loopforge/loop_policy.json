@@ -1,5 +1,5 @@
 {
-  "version": "13",
+  "version": "14",
   "engine": {
     "max_rounds": 200,
     "agent_recovery_enabled": true
@@ -30,8 +30,5 @@
   "mcp": {
     "session_lease_ms": 30000,
     "session_lease_renew_interval_ms": 10000
-  },
-  "gate": {
-    "enabled": false
   }
 }

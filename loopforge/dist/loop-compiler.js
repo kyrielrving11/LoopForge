@@ -15,6 +15,7 @@ import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./c
 import { recoveryBriefLines } from "./recovery.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "./constraint-lifecycle.js";
 import { assemblePromptArtifact } from "./prompt-assembler.js";
+import { resolveOperatorAssistance } from "./operator-assistance.js";
 import { ContextBoundaryUnresolvedError, derivePromptContextBoundary, levelForContext, } from "./context-boundary.js";
 import { evaluationMemoryBase, isLoopMemoryPatchStructure, LOOP_MEMORY_LIMITS, } from "./loop-memory.js";
 import { criterionRefMatches, deriveConstraintId, deriveCriterionId, normalizeText, unique, uniqueNormalized, } from "./token-utils.js";
@@ -377,7 +378,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     const boundary = derivePromptContextBoundary({
         round: request.round,
         attempt: request.attempt,
-        consecutiveRejections: request.consecutive_rejections,
         recoveryBoundary: previous.recoveryBoundary,
         hasPreviousCommittedRound: windowRounds.length > 0,
         previousCommittedNextContext: previousCommittedNextContext(windowRounds[windowRounds.length - 1]),
@@ -467,6 +467,10 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     // the state file, the prompt and the evaluation block. It never becomes
     // prompt control state.
     const recoveryBrief = committedRecoveryBrief(request.loop_id, request.round, context, request.restore_verified === true, pendingDirective);
+    // v4.1.5: resolve the answered operator exchanges the held round references.
+    // The Vault records are the authority; a missing/unreadable record makes the
+    // compile fail closed before any prompt or artifact escapes.
+    const operatorAssistance = resolveOperatorAssistance(history.entries, request.operator_assistance_request_ids ?? [], request.pending_operator_assistance_request_id, { loopId: request.loop_id, round: request.round });
     const state = createCanonicalLoopState(request, response, statePath, {
         lastWorkspaceChangeRound: lastObservedWorkspaceChange(windowRounds),
         // 3.9.3: the same previous-round bundle the level decision used. This is
@@ -498,6 +502,10 @@ export function compileLoop(request, context, options = {}, committedHistory) {
             memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
                 .map((entry) => entry.id),
         })),
+        // v4.1.5: the answered operator exchanges for this round. Derived here,
+        // from the committed Vault records, and shared by the state file and the
+        // prompt assembler.
+        operatorAssistance,
         // v4.1.4: the finding history is the committed governance rejection
         // events, exactly as explain lists them (an unreadable projection lists
         // none, as metrics do).
@@ -556,7 +564,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
             round: request.round,
             maxRounds: request.max_rounds ?? policy.engine.max_rounds,
             commands: commandNames,
-            gateEnabled: policy.gate.enabled === true,
             criteria: criterionStatuses,
         },
         // v3.9.4: the SAME committed Agent-recovery facts the state file renders. The

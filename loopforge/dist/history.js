@@ -40,7 +40,6 @@ export function emptyCommittedHistory(loopId = "") {
             valid: true,
             invalidReason: null,
             terminal: null,
-            rejection: { checkId: null, consecutive: 0, lastEventId: null },
         },
     };
 }
@@ -103,11 +102,7 @@ export function buildCommittedHistory(entries, resolver) {
     const lastCommitted = branch.rounds.at(-1) ?? null;
     const committedStopReason = lastCommitted?.result?.stopReason ?? null;
     const governance = deriveGovernanceProjection(governanceEvents, {
-        activeBranchId,
         knownBranchIds,
-        lastCommitted: lastCommitted
-            ? { round: lastCommitted.round, attempt: lastCommitted.attempt }
-            : null,
         committedStopReason,
         hasUnavailable: governanceUnavailable.length > 0,
     });

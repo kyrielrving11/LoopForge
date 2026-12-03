@@ -20,6 +20,7 @@ import { roundGateActionFor } from "./round-gate.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import { formatContextBoundaryLabel, renderInvocationLostCheck, renderInvocationSpan, renderRoundGuidance, } from "./round-guidance.js";
+import { renderOperatorAssistancePrompt } from "./operator-assistance.js";
 import { assertPromptCoverage, derivePromptCoverage, } from "./prompt-coverage.js";
 export const DEFAULT_PROMPT_BUDGETS = {
     // v4.1.1: aligned with the policy default. Density is decided by the context
@@ -196,6 +197,23 @@ function commonMandatorySections(state, level, recoveryBrief) {
         sections.push({
             id: "current_user_instruction",
             text: section("Current User Instruction", `${instruction}\n\n> ${CURRENT_USER_INSTRUCTION_AUTHORITY}`),
+            mandatory: true,
+            coverageIds: [],
+        });
+    }
+    // v4.1.5: the current round's answered Operator Assistance. The state file
+    // owns the full bodies; the prompt points at its section and state hash.
+    // With the state file disabled the bodies are inlined here, so no pointer
+    // can dangle. This section declares no normative ids.
+    const operatorAssistance = renderOperatorAssistancePrompt(state.operatorAssistance, {
+        stateFilePath: state.stateFilePath,
+        stateHash: hashCanonicalState(state),
+        includeBodies: !state.stateFilePath,
+    });
+    if (operatorAssistance) {
+        sections.push({
+            id: "operator_assistance",
+            text: section("Operator Assistance (current round)", operatorAssistance),
             mandatory: true,
             coverageIds: [],
         });
@@ -383,6 +401,9 @@ const SECTION_PRIORITY = {
     // v4.0.5: the host instruction sits immediately after Current Task; a
     // protected fact must outrank every narrative section.
     current_user_instruction: 1,
+    // v4.1.5: external operator input sits beside the host instruction, before
+    // governance rows. It declares no normative ids.
+    operator_assistance: 2,
     criteria: 2,
     hard_constraints: 3,
     active_constraints: 4,
@@ -642,6 +663,13 @@ export function assemblePromptArtifact(input) {
         // when de-duplication rendered no separate section. Audit fact only.
         ...(input.state.currentUserInstruction
             ? { currentUserInstruction: input.state.currentUserInstruction }
+            : {}),
+        // v4.1.5: the answered Operator Assistance exchanges this prompt carried.
+        // References only; the Vault records remain the authority.
+        ...(input.state.operatorAssistance.length > 0
+            ? {
+                operatorAssistanceRequestIds: input.state.operatorAssistance.map((fact) => fact.requestId),
+            }
             : {}),
     };
 }

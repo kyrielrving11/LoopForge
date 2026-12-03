@@ -53,6 +53,7 @@ import {
   renderInvocationSpan,
   renderRoundGuidance,
 } from "./round-guidance.js";
+import { renderOperatorAssistancePrompt } from "./operator-assistance.js";
 import {
   assertPromptCoverage,
   derivePromptCoverage,
@@ -313,6 +314,27 @@ function commonMandatorySections(
     });
   }
 
+  // v4.1.5: the current round's answered Operator Assistance. The state file
+  // owns the full bodies; the prompt points at its section and state hash.
+  // With the state file disabled the bodies are inlined here, so no pointer
+  // can dangle. This section declares no normative ids.
+  const operatorAssistance = renderOperatorAssistancePrompt(
+    state.operatorAssistance,
+    {
+      stateFilePath: state.stateFilePath,
+      stateHash: hashCanonicalState(state),
+      includeBodies: !state.stateFilePath,
+    },
+  );
+  if (operatorAssistance) {
+    sections.push({
+      id: "operator_assistance",
+      text: section("Operator Assistance (current round)", operatorAssistance),
+      mandatory: true,
+      coverageIds: [],
+    });
+  }
+
   const criteria = formatCriterionRows(state.criterionStatuses, state.successCriteria);
   const constraintIds = [...hard, ...other].map((text) => identityForText(state, text));
   if (inlineGovernance) {
@@ -512,6 +534,9 @@ const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   // v4.0.5: the host instruction sits immediately after Current Task; a
   // protected fact must outrank every narrative section.
   current_user_instruction: 1,
+  // v4.1.5: external operator input sits beside the host instruction, before
+  // governance rows. It declares no normative ids.
+  operator_assistance: 2,
   criteria: 2,
   hard_constraints: 3,
   active_constraints: 4,
@@ -797,6 +822,14 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     // when de-duplication rendered no separate section. Audit fact only.
     ...(input.state.currentUserInstruction
       ? { currentUserInstruction: input.state.currentUserInstruction }
+      : {}),
+    // v4.1.5: the answered Operator Assistance exchanges this prompt carried.
+    // References only; the Vault records remain the authority.
+    ...(input.state.operatorAssistance.length > 0
+      ? {
+          operatorAssistanceRequestIds: input.state.operatorAssistance.map(
+            (fact) => fact.requestId),
+        }
       : {}),
   };
 }

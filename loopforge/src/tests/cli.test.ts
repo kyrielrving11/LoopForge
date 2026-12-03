@@ -120,6 +120,7 @@ describe("loopforge CLI", () => {
               phase: "committed",
               beforeEvidence: [],
               dreams: [],
+              operatorAssistanceRequestIds: [],
               operatorAcceptance: {
                 task: "Inspect task",
                 success_criteria: [],
@@ -205,6 +206,7 @@ describe("loopforge CLI", () => {
               beforeEvidence: [],
               afterEvidence: [],
               dreams: [],
+              operatorAssistanceRequestIds: [],
               operatorAcceptance: {
                 task: "Explain task",
                 success_criteria: [],

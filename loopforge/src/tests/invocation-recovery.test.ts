@@ -1078,9 +1078,6 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
 
       assert.equal(restarted.autoResumeAll(), 1, "the running session is rebuilt");
       const session = restarted.getByLoopId(loopId)!;
-      assert.equal(session.consecutiveRejections, 0,
-        "the rejection cache is not persisted across a restart");
-      assert.equal(session.lastRejectionCheck, "");
       const recompiled = await TOOL_HANDLERS.loopforge_next(restarted, {
         submissionHandle: restarted.getSubmissionHandle(session.sessionId),
         currentUserInstruction: "Apply the new direction",
@@ -1090,9 +1087,6 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       assert.equal(recompiled.contextReason, "rejection_escalation");
       assert.equal(session.roundSnapshot?.attempt, 3);
       assert.match(String(recompiled.prompt), /Apply the new direction/);
-      assert.equal(session.consecutiveRejections, 2,
-        "the cache is re-derived from committed governance events");
-      assert.ok(session.lastRejectionCheck.length > 0);
     } finally {
       mgr.close();
       restarted.close();
@@ -1334,6 +1328,7 @@ describe("v4.0.5 — rebindHeldPrompt keeps the retry identity", () => {
       phase: "prompted",
       beforeEvidence: [],
       dreams: [],
+      operatorAssistanceRequestIds: [],
       operatorAcceptance: {
         task: "Task",
         success_criteria: ["done"],

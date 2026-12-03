@@ -57,6 +57,7 @@ function snapshot(overrides: Partial<RoundTransactionSnapshot> = {}): RoundTrans
     phase: "prompted",
     beforeEvidence: [],
     dreams: [],
+    operatorAssistanceRequestIds: [],
     createdAt: 1,
     updatedAt: 1,
     promptArtifact: artifact(),

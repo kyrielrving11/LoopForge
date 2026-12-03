@@ -29,7 +29,7 @@ export class RoundCoordinator {
     /** Process a single round's self-evaluation through the decision pipeline:
      *  gate → posture → stop declaration mapping. */
     processRound(input) {
-        const { loopId, currentRound, maxRounds, selfEval, consecutiveRejections, evidenceDeltas, } = input;
+        const { loopId, currentRound, maxRounds, selfEval, attempt, evidenceDeltas, } = input;
         const agentOutcome = effectiveOutcome(selfEval);
         // ── 1. Load committed history once ──────────────────────────────────
         const history = input.history ?? (this.store
@@ -57,11 +57,7 @@ export class RoundCoordinator {
         const roundGate = evaluateRoundGate({
             selfEval,
             afterEvidence: after,
-            gateEntries: history.entries.filter((entry) => String(entry.task_id ?? "").startsWith(`loop:${loopId}:gate:`)),
-            rejectionStreak: {
-                checkId: input.lastRejectionCheck ?? null,
-                consecutive: consecutiveRejections,
-            },
+            attempt,
         });
         const verificationFlags = roundGate.findings;
         // ── 3. The ONE evidence posture ─────────────────────────────────────
@@ -81,34 +77,17 @@ export class RoundCoordinator {
         });
         if (roundGate.decision.action === "reject") {
             const enforceResult = roundGate.decision;
-            const newRejections = consecutiveRejections + 1;
             const rejectionPrompt = buildRejectionPrompt(currentRound, enforceResult, verificationFlags);
             logEvent("enforcement_reject", {
                 loopId,
                 round: currentRound,
+                attempt,
                 reason: enforceResult.reason.slice(0, 120),
                 check: enforceResult.check ?? "",
-                consecutiveRejections: newRejections,
             });
             return evaluationResult({
                 action: "reject",
                 rejectionPrompt,
-                verificationFlags,
-                enforcementReason: enforceResult.reason,
-                rejectionCheck: enforceResult.check,
-            });
-        }
-        if (roundGate.decision.action === "terminate") {
-            const enforceResult = roundGate.decision;
-            const terminateReason = "enforcement_terminated";
-            logEvent("session_end", {
-                loopId,
-                stopReason: terminateReason,
-                round: currentRound,
-            });
-            return evaluationResult({
-                action: "terminate",
-                stopReason: terminateReason,
                 verificationFlags,
                 enforcementReason: enforceResult.reason,
                 rejectionCheck: enforceResult.check,

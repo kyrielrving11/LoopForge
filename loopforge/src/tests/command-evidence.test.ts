@@ -219,8 +219,7 @@ describe("v4.1.4 — a capture the collector ends still names its command", () =
     const gate = evaluateRoundGate({
       selfEval: evaluationFor({ outcome: "success", shouldContinue: false }),
       afterEvidence: [observation],
-      gateEntries: [],
-      rejectionStreak: { checkId: null, consecutive: 0 },
+      attempt: 1,
     });
     assert.equal(gate.decision.action, "reject",
       "a required command that never ran did not pass");
@@ -268,8 +267,7 @@ describe("required command verification", () => {
           entrypointFiles: [],
         },
       }],
-      gateEntries: [],
-      rejectionStreak: { checkId: null, consecutive: 0 },
+      attempt: 1,
     });
     assert.equal(result.decision.action, "reject");
     assert.equal(
@@ -313,8 +311,7 @@ describe("required command verification", () => {
             entrypointFiles: [],
           },
         }],
-        gateEntries: [],
-        rejectionStreak: { checkId: null, consecutive: 0 },
+        attempt: 1,
       });
       assert.equal(result.decision.action, "accept");
     } finally {

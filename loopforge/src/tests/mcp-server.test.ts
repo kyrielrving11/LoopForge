@@ -396,28 +396,19 @@ describe("MCP stdio input boundary", () => {
       assert.match(String(contextMode.description), /recovery_redo/);
       assert.match(String(contextMode.description), /provider prompt\/KV caches/);
       assert.match(String(contextMode.description), /implicit model habits/);
-      // v3.7.1: the gate tools are opt-in — hidden by default.
-      const gate = tools.find((tool) => tool.name === "loopforge_gate_check");
-      assert.equal(gate, undefined, "gate tools are hidden when policy.gate.enabled=false");
-      const hidden = await rpc.request("tools/call", {
+      // v4.1.5: the gate tools are gone; operator assistance is always on.
+      const assist = tools.find((tool) => tool.name === "loopforge_operator_assist");
+      assert.ok(assist, "loopforge_operator_assist must be advertised");
+      assert.equal(
+        tools.find((tool) => tool.name === "loopforge_gate_check"),
+        undefined,
+        "the retired gate tool is never advertised",
+      );
+      const removed = await rpc.request("tools/call", {
         name: "loopforge_gate_check",
-        arguments: {
-          submissionHandle: {
-            sessionId: "session",
-            roundId: "loop:test:round:1",
-            transactionId: "tx-test-1",
-          },
-          action: {
-            description: "Deploy", scope: [], effects: [], reversibility: "unknown",
-            authorization: "unknown",
-          },
-        },
+        arguments: {},
       });
-      const hiddenResult = hidden.result as Record<string, unknown>;
-      const hiddenContent = hiddenResult.content as Array<{ text: string }>;
-      const hiddenError = JSON.parse(hiddenContent[0].text as string) as Record<string, unknown>;
-      assert.equal(hiddenError.ok, false);
-      assert.equal((hiddenError.error as Record<string, unknown>).code, "gate_disabled");
+      assert.equal((removed.error as Record<string, unknown>).code, -32602);
 
       const direct = await rpc.request("tools/call", {
         name: "loopforge_status",

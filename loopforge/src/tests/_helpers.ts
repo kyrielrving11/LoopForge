@@ -279,7 +279,6 @@ export interface EvaluationFixtureOptions {
   retractedConstraints?: string[];
   objectiveRefinement?: string;
   blocker?: string;
-  gateIds?: string[];
   workerResults?: import("../protocol.js").WorkerResult[];
 }
 
@@ -307,7 +306,6 @@ export function evaluationFor(
       ? { objective_refinement: opts.objectiveRefinement }
       : {}),
     ...(opts.blocker !== undefined ? { blocker: opts.blocker } : {}),
-    ...(opts.gateIds !== undefined ? { gate_ids: [...opts.gateIds] } : {}),
     ...(shouldContinue
       ? { next_context: opts.nextContext ?? ("same_invocation" as const) }
       : {}),
@@ -508,7 +506,6 @@ export function committedFeedbackRound(
     evidencePosture?: EvidencePosture;
     /** v4.0.3: Agent-report fields surfaced by replay/explain. */
     workerResults?: import("../protocol.js").WorkerResult[];
-    gateIds?: string[];
     noChangeReason?: string;
     /** v4.1.1: the committed Loop Memory patch carried by this round. */
     memoryPatch?: import("../protocol.js").LoopMemoryPatch;
@@ -557,7 +554,6 @@ export function committedFeedbackRound(
     memoryPatch: opts.memoryPatch ?? { upsert: [], remove: [] },
     nextContext,
     workerResults: opts.workerResults ?? [],
-    gateIds: opts.gateIds ?? [],
     discoveredConstraints: opts.discoveredConstraints ?? [],
     claims: criterionClaims(opts.met ?? [], opts.remaining ?? []),
   });
@@ -585,6 +581,7 @@ export function committedFeedbackRound(
           // v4.1.4: schema 14 requires the held round's dreams (empty here
           // unless the test supplies them).
           dreams: opts.dreams ?? [],
+          operatorAssistanceRequestIds: [],
           operatorAcceptance: {
             task: opts.task ?? "Test task",
             success_criteria: opts.criteria ?? [],
@@ -685,6 +682,7 @@ export function committedBacktrackRound(
           // v4.1.4: a rollback directive never carries the held round's
           // dreams.
           dreams: [],
+          operatorAssistanceRequestIds: [],
           operatorAcceptance: {
             task: opts.task ?? "Test task",
             success_criteria: [],
@@ -768,6 +766,7 @@ export function withTransaction(
     beforeEvidence: evidence.beforeEvidence ?? [],
     afterEvidence: evidence.afterEvidence ?? [],
     dreams: [],
+    operatorAssistanceRequestIds: [],
     operatorAcceptance: {
       task: String(entry.task ?? "Test task"),
       success_criteria: [],
@@ -905,6 +904,7 @@ export function mergedLineageRound(
     beforeEvidence: opts.beforeEvidence ?? [],
     afterEvidence: opts.roundEvidence ?? [],
     dreams: [],
+    operatorAssistanceRequestIds: [],
     operatorAcceptance: {
       task: opts.task ?? "Test task",
       success_criteria: [],

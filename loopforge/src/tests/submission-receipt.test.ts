@@ -73,6 +73,7 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
       constraintsRetired: [],
     },
     dreams: [],
+    operatorAssistanceRequestIds: [],
     evaluation: selfEval,
     result: pr,
     createdAt: 0,

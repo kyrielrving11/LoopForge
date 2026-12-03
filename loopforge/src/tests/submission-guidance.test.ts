@@ -66,8 +66,6 @@ function sessionView(overrides: Partial<McpSession> = {}): McpSession {
     maxRounds: 20,
     status: "running",
     createdAt: 0,
-    consecutiveRejections: 0,
-    lastRejectionCheck: "",
     roundSnapshot: {
       schemaVersion: 3,
       roundId: "loop:guidance-loop:round:2",
@@ -76,6 +74,7 @@ function sessionView(overrides: Partial<McpSession> = {}): McpSession {
       attempt: 1,
       phase: "prompted",
       beforeEvidence: [],
+      operatorAssistanceRequestIds: [],
       createdAt: 0,
       updatedAt: 0,
     },
@@ -270,7 +269,6 @@ describe("3.9.3 — MCP requests carry current-round context only", () => {
   it("buildLoopRequest carries current-round context only", () => {
     const request = buildLoopRequest(sessionView());
     assert.equal(request.attempt, 1);
-    assert.equal(request.consecutive_rejections, 0);
     assert.equal(request.loop_id, "guidance-loop");
   });
 
@@ -307,7 +305,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
   ): SelfEvalPromptContext => ({
     round: 1,
     commands: ["verify"],
-    gateEnabled: false,
     criteria: [],
     ...overrides,
   });
@@ -315,8 +312,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
   it("applies the semantic applicability rules", () => {
     assert.equal(isFieldApplicable("claims", facts()), false);
     assert.equal(isFieldApplicable("claims", facts({ criteria: [criterion] })), true);
-    assert.equal(isFieldApplicable("gate_ids", facts({ gateEnabled: true })), true);
-    assert.equal(isFieldApplicable("gate_ids", facts()), false);
   });
 
   it("keeps one level-independent optional-field set in FIELD_ORDER", () => {
@@ -348,7 +343,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      gateEnabled: false,
       criteria: [criterion],
     };
     const block = renderSelfEvalBlock(ctx);
@@ -369,7 +363,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      gateEnabled: false,
       criteria: [criterion],
     };
     const block = renderSelfEvalBlock(ctx);
@@ -390,7 +383,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      gateEnabled: false,
       criteria: [criterion],
     };
     const block = renderSelfEvalBlock(ctx);
@@ -407,7 +399,6 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
-      gateEnabled: false,
       criteria,
     };
     const block = renderSelfEvalBlock(ctx);

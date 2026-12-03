@@ -73,7 +73,6 @@ export const FIELD_ORDER = [
   "memory_patch",
   "next_context",
   "worker_results",
-  "gate_ids",
   "blocker",
 ] as const;
 
@@ -330,18 +329,6 @@ const GUIDES: FieldGuide[] = [
     reportOnly: true,
   },
   {
-    path: "gate_ids",
-    array: true,
-    purpose: "Approved gate ids this round's work depended on.",
-    when: "Only when the gate layer is enabled and an approval was obtained.",
-    nature: "control",
-    downstream: "Checked only when gate enabled.",
-    toolDescription:
-      "Optional. Approved loopforge_gate_check ids this round depended on. " +
-      "Enforced only when policy.gate.enabled: a cited, unapproved gate rejects " +
-      "the round. Without the gate layer this is saved but has no effect.",
-  },
-  {
     path: "blocker",
     purpose: "A concrete description of what blocks the work.",
     when: "Required when outcome=blocked; ignored (with a diagnostic) otherwise.",
@@ -349,8 +336,11 @@ const GUIDES: FieldGuide[] = [
     downstream: "Stop reason.",
     toolDescription:
       "Required when outcome=blocked (trim non-empty, at most 500 chars). State " +
-      "what cannot proceed and why. When another outcome is declared it is " +
-      "dropped with a diagnostic and never rejects the round.",
+      "what cannot proceed and why. Before declaring blocked, if a specific " +
+      "question to the operator could unblock the round, call " +
+      "loopforge_operator_assist(operation=\"request\") instead of stopping. " +
+      "When another outcome is declared it is dropped with a diagnostic and " +
+      "never rejects the round.",
   },
 ];
 
@@ -559,8 +549,6 @@ export function fieldExample(
         resultSummary: "<worker report>",
         outcome: "success",
       }];
-    case "gate_ids":
-      return ["<approved gateId>"];
     case "blocker": return "<what cannot proceed and why>";
     default: return null;
   }
@@ -584,8 +572,6 @@ export function isFieldApplicable(path: string, facts: SelfEvalPromptContext): b
       return (facts.criteria ?? []).length > 0;
     case "objective_refinement":
       return true;
-    case "gate_ids":
-      return facts.gateEnabled === true;
     default:
       return true;
   }
@@ -613,7 +599,6 @@ export interface SelfEvalPromptContext {
   round: number;
   maxRounds?: number;
   commands: ReadonlyArray<string>;
-  gateEnabled?: boolean;
   criteria?: ReadonlyArray<CriterionStatus>;
 }
 
@@ -625,7 +610,7 @@ function optionalSubmissionFields(ctx: SelfEvalPromptContext): string[] {
   const topLevel = new Set(paths.map((path) => path.split(".")[0]!));
   return [
     "claims", "objective_refinement", "discovered_constraints",
-    "retracted_constraints", "worker_results", "gate_ids", "blocker",
+    "retracted_constraints", "worker_results", "blocker",
   ].filter((path) => topLevel.has(path));
 }
 

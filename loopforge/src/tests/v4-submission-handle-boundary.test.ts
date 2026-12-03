@@ -6,12 +6,7 @@ import { VaultSessionStateStore } from "../storage.js";
 import type { SessionSaveOptions } from "../storage.js";
 import type { VaultEntry } from "../loop-store.js";
 import { makeSelfEvaluation } from "../protocol.js";
-import type { GateActionDescriptor } from "../protocol.js";
-import {
-  DEFAULT_POLICY,
-  resetPolicy,
-  setPolicyForTest,
-} from "../policy.js";
+import { resetPolicy } from "../policy.js";
 import {
   MemoryLoopStore,
   evaluationFor,
@@ -115,96 +110,6 @@ describe("v4.0.0 submission-handle boundary", () => {
     );
     assert.equal(sessionStore.saves, 0);
     assert.equal(sessionStore.renews, 0);
-  });
-
-  it("a stale gate check writes no gate_opened record", async () => {
-    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
-    const started = await mgr.create({ task: "Stale gate", loopId: "stale-gate" });
-    const current = started.submissionHandle!;
-    const openedBefore = store.listEntries().filter((entry) =>
-      entry.task_type === "gate_opened").length;
-    const action: GateActionDescriptor = {
-      description: "Deploy the release to production",
-      scope: ["prod"],
-      effects: ["production"],
-      reversibility: "irreversible",
-      authorization: "user_required",
-    };
-
-    const result = await mgr.checkGate(
-      { ...current, transactionId: "tx-stale-gate" },
-      action,
-    );
-
-    assert.equal(result.error, "submission_handle_mismatch");
-    assert.deepEqual(result.submissionHandle, current);
-    assert.equal(
-      store.listEntries().filter((entry) => entry.task_type === "gate_opened").length,
-      openedBefore,
-      "a stale handle must not open a gate",
-    );
-  });
-
-  it("a paused session cannot open a gate with its formerly held handle", async () => {
-    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
-    const started = await mgr.create({ task: "Paused gate", loopId: "paused-gate" });
-    const handle = started.submissionHandle!;
-    assert.equal(mgr.pause(started.sessionId).status, "paused");
-    sessionStore.saves = 0;
-    sessionStore.renews = 0;
-    const openedBefore = store.listEntries().filter((entry) =>
-      entry.task_type === "gate_opened").length;
-
-    const result = await mgr.checkGate(handle, {
-      description: "Deploy the release to production",
-      scope: ["prod"],
-      effects: ["production"],
-      reversibility: "irreversible",
-      authorization: "user_required",
-    });
-
-    assert.equal(result.error, "gate_invalid");
-    assert.equal(sessionStore.saves, 0);
-    assert.equal(sessionStore.renews, 0);
-    assert.equal(
-      store.listEntries().filter((entry) => entry.task_type === "gate_opened").length,
-      openedBefore,
-    );
-  });
-
-  it("a gate check whose process no longer owns the lease writes no gate", async () => {
-    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
-    const started = await mgr.create({ task: "Fenced gate", loopId: "fenced-gate" });
-    const handle = started.submissionHandle!;
-    sessionStore.renews = 0;
-    sessionStore.renewResult = false;
-    const openedBefore = store.listEntries().filter((entry) =>
-      entry.task_type === "gate_opened").length;
-
-    const result = await mgr.checkGate(handle, {
-      description: "Deploy the release to production",
-      scope: ["prod"],
-      effects: ["production"],
-      reversibility: "irreversible",
-      authorization: "user_required",
-    });
-
-    assert.equal(result.error, "lease_conflict");
-    assert.equal(sessionStore.renews, 1);
-    assert.equal(
-      store.listEntries().filter((entry) => entry.task_type === "gate_opened").length,
-      openedBefore,
-    );
-
-    const readOnlyResult = await mgr.checkGate(handle, {
-      description: "Format a local source file",
-      scope: ["src/example.ts"],
-      effects: ["workspace_write"],
-      reversibility: "reversible",
-      authorization: "agent_allowed",
-    });
-    assert.equal(readOnlyResult.error, "lease_conflict");
-    assert.equal(sessionStore.renews, 2);
   });
 
   it("returns no top-level round/transaction anchors and persists no handle", async () => {

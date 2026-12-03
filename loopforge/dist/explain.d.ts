@@ -11,6 +11,7 @@
  */
 import type { EvidencePosture, NextContext, PromptContextMode, PromptContextReason, RoundOutcome, StopReason, SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 export interface ExplainObservation {
     providerId: string;
     kind: string;
@@ -77,7 +78,6 @@ export interface ExplainRound {
             result_summary: string;
             outcome: string;
         }>;
-        gate_ids: string[];
         /** v4.0.3: the remaining Agent report fields, bounded for display. */
         discovered_constraints: string[];
         truncated: Record<string, boolean>;
@@ -184,6 +184,9 @@ export interface ExplainResult {
         events: CommittedHistory["governanceEvents"];
         unavailable: CommittedHistory["governanceUnavailable"];
     };
+    /** v4.1.5: operator-assistance exchanges from the same Vault window. They
+     *  are collaboration facts, not rounds, evidence or Loop Memory. */
+    operatorAssistance: ReturnType<typeof deriveOperatorAssistanceAudit>;
 }
 /** Build the explain view from the ONE committed-history window. Pure and
  *  read-only. Legacy rounds and governance facts come from the same loader, so

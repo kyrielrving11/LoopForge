@@ -27,8 +27,10 @@ boundary. Do not grow this file with behavior that a test can state instead.
      it.
   4. One cognitive source — Loop Memory only; no second memory projection or
      cognitive channel (questions, assumptions, task boundaries, sub-goals).
+     Agent-requested operator assistance is external input recorded in the
+     Vault, not a Loop Memory channel.
   5. No Agent work-item ledger — no Round Contract or contract-item state.
-  6. Only the round gate's two vetoes — no extra gate modules or checks, no
+  6. Only the round gate's ONE veto — no extra gate modules or checks, no
      frozen binding hashes or per-round binding evaluation.
   7. One factual and progress source — committed documents only; no lineage
      fallback, parallel projection, phase milestone, delegation journal,
@@ -39,20 +41,27 @@ boundary. Do not grow this file with behavior that a test can state instead.
   9. No compatibility shims or migration — unknown fields are discarded with a
      diagnostic; older loops are reported as legacy, never migrated.
   10. No host or external integration — no host task API, automatic memory
-      discovery, external vault writes or external-context injection.
+      discovery, external vault writes or automatic external-context
+      injection. Operator assistance is Agent-requested, Vault-recorded and
+      delivered only into the held round; it is not host memory and not an
+      automatic external-context channel.
 
 ## Boundaries
 
 ### 1. One factual source, one cognitive source
 
-Committed typed round documents and committed governance event documents in the
-Vault are the only factual source. Compiling never writes the Vault; only
+Committed typed round documents, committed governance event documents and
+operator-assistance request/response records in the Vault are the only factual
+source. Operator-assistance records are collaboration facts: they are not
+rounds, governance events, history, machine evidence, Operator Acceptance or
+Loop Memory. Compiling never writes the Vault; only
 `RoundTransactionCoordinator` commits a round, and only the governance event
-store appends a reject/terminate/cancel decision. `CommittedRoundView` and the
+store appends a reject/cancel decision (an old `enforcement_terminated` event is
+readable history but is never produced again). `CommittedRoundView` and the
 governance projection are the only history interpretation and
-`loadCommittedHistory` the only runtime read path; compile, projections, gates,
-audit, explain, replay and metrics share that window. Governance events never
-advance the round cursor, enter a branch walk, or become round history.
+`loadCommittedHistory` the only runtime read path; compile, projections, audit,
+explain, replay and metrics share that window. Governance events never advance
+the round cursor, enter a branch walk, or become round history.
 `CanonicalLoopState` is compiled from committed facts. Work decomposition never comes from a parallel notion of
 progress. Replay, Audit, Metrics and Explain are read-only views: they must not
 write history or derive an independent rule.
@@ -69,7 +78,11 @@ input to a gate, success, acceptance or machine evidence. Every view entry names
 the round that last changed it (`(rN)`); the hash covers it. LoopForge never
 reads, imports, exports or writes host-native memory (CLAUDE.md/AGENTS.md or
 provider memory); host memory is the host's environment, not a LoopForge fact,
-and Loop Memory is never mirrored into it.
+and Loop Memory is never mirrored into it. An operator answer is external input
+relayed by the Agent: the Vault record is the authority, the canonical state and
+state file are projections, and the answer is never auto-written into Loop
+Memory or carried into a later round. The Agent may preserve a durable lesson
+with its own `memory_patch`.
 
 ### 2. Stable identity only
 
@@ -90,13 +103,14 @@ command status, exit code, `required`, the three-state `entrypointChanged`,
 the Git workspace delta and inter-round drift. It records what was observed; it
 carries no status, success boolean, acceptance label, findings or file list.
 
-The ONLY machine vetoes are the round gate's two rules: a success claim
-contradicted by a failed required after-phase command, and — only when
-`policy.gate.enabled` — a cited user gate with no approval. `completed` is the
-Agent's success stop that passed that gate, never a machine verification
-verdict. A configured provider always records its outcome, including
-`unavailable`, `timeout`, `error` and `aborted`; never filter a failed
-observation out.
+The ONLY machine veto is the round gate's one rule: a success claim contradicted
+by a failed required after-phase command. `completed` is the Agent's success
+stop that passed that gate, never a machine verification verdict. A repeated
+rejection returns a retry; there is no automatic termination. A configured
+provider always records its outcome, including `unavailable`, `timeout`, `error`
+and `aborted`; never filter a failed observation out. Operator assistance is
+Agent-requested, operator-provided guidance: it is not evidence, not a veto, not
+a permission and not a second cognitive source.
 
 ### 4. The submission handle is a derived projection
 
@@ -157,11 +171,14 @@ invocation (L1/L0) already holds them — and the MCP instructions carry the
 same rules — so it gets a one-line submit contract, a one-line lost-invocation
 check and the bare state-file path. The state file is a derived pull reference, never
 authority: governance text and provenance, criterion claim rows, recent
-evidence, recovery lineage, invocation facts, capability facts and finding
+evidence, recovery lineage, invocation facts, capability facts, finding
 history (the committed governance rejection events, never the held retry's
-in-flight findings). It never carries the Loop Memory body, field semantics, round
-instructions or rule prose. Loop Memory is the only cognition channel. The tool
-schema carries field meaning (see §8).
+in-flight findings) and the current round's answered Operator Assistance with
+the full question/response bodies and their provenance. The prompt carries a
+state-hash-bound `#operator-assistance` reference when the state file exists;
+with the file disabled it inlines the bodies. It never carries the Loop Memory
+body, field semantics, round instructions or rule prose. Loop Memory is the
+only cognition channel. The tool schema carries field meaning (see §8).
 
 Machine Evidence is the previous committed round's persisted `EvidencePosture`.
 It is protected, declares no normative ids and is never re-derived by a read
@@ -178,8 +195,8 @@ boundary. Every continuing round states the Agent's `next_context`:
 `"same_invocation"` continues the current invocation
 (`same_invocation / agent_continuation`); `"fresh_invocation"` starts the next
 round clean (`fresh_invocation / agent_requested`). A stopping round omits it.
-The first round, a committed recovery redo, repeated same-check rejection
-escalation and a host-declared lost invocation are fresh regardless of the
+The first round, a committed recovery redo, the third attempt and later
+rejections, and a host-declared lost invocation are fresh regardless of the
 Agent's value. The artifact records
 `invocationStartRound`; the header states when the invocation started and how
 many rounds it has lasted. LoopForge does not read token counts, compression
@@ -206,13 +223,13 @@ invocation_recovery` at L2; it is not a new round, attempt, recovery or
 restore. LoopForge never reads or writes host memory; loop continuity never
 depends on it.
 
-The current user instruction is invocation input, not loop identity: it
-projects into one prompt/artifact and never rewrites `session.task`,
-`OperatorAcceptance`, criteria, hard constraints or goalId. The working
-objective text may evolve only through a committed `objective_refinement`;
-changing Operator Acceptance requires a new loop. The one prose source is
-`src/round-guidance.ts`; the skill keeps definitions and pointers, never a
-second copy of the executable rules.
+The current user instruction and an operator answer are invocation input, not
+loop identity: they project into one prompt/artifact and never rewrite
+`session.task`, `OperatorAcceptance`, criteria, hard constraints or goalId. The
+working objective text may evolve only through a committed
+`objective_refinement`; changing Operator Acceptance requires a new loop. The
+one prose source is `src/round-guidance.ts`; the skill keeps definitions and
+pointers, never a second copy of the executable rules.
 
 ### 8. `submission-guidance.ts` is the single source of field meaning
 
@@ -241,10 +258,14 @@ State writes are atomic and protected by owned locks. MCP mutations are
 serialized per session and fenced by renewable cross-process leases. A stopped
 or stalled session holds no lease, in the store or in memory; a stop or a
 recovery from a stalled session re-claims it first, as resume does, and every
-other write on it points back to `loopforge_resume`. Derived
-state is separate from committed rounds and from the session document. Schema
-versions are boundaries: older documents are reported, never silently migrated
-or dropped. An invalid policy is never merged over the defaults.
+other write on it points back to `loopforge_resume`. An operator-assistance
+pause also holds no lease while it waits; resume reports the pending request,
+respond re-claims the lease, and stop ends the wait. The assistance request and
+response are flat Vault entries (one round-document event each), never round
+documents, session state or a second ledger. Derived state is separate from
+committed rounds and from the session document. Schema versions are boundaries:
+older documents are reported, never silently migrated or dropped. An invalid
+policy is never merged over the defaults.
 
 ### 11. Evidence posture is an observation projection
 

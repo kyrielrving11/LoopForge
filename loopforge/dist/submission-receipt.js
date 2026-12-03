@@ -17,7 +17,6 @@ import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
 import { effectiveOutcome } from "./self-eval.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
-import { getPolicy } from "./policy.js";
 import { deriveConstraintId, normalizeText, } from "./token-utils.js";
 const HANDLING_PRIORITY = {
     "not_applied": 6,
@@ -49,12 +48,6 @@ function baseReportHandling(path, input) {
         return {
             handling: "saved_not_expanded",
             detail: "saved as a report; it does not change derived state automatically",
-        };
-    }
-    if (path === "gate_ids" && getPolicy().gate.enabled !== true) {
-        return {
-            handling: "saved_not_expanded",
-            detail: "the gate layer is disabled; the citation has no runtime effect",
         };
     }
     return { handling: "saved" };
@@ -323,6 +316,10 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         // the rebuilt receipt would measure the evaluation against a base that
         // never saw them.
         dreams: view.dreams,
+        // v4.1.5: the same artifact reference the committed round carried.
+        operatorAssistanceRequestIds: [
+            ...(view.promptArtifact?.operatorAssistanceRequestIds ?? []),
+        ],
         result: view.result ?? undefined,
         ...(view.normalizationDiagnostics.length > 0
             ? { normalizationDiagnostics: view.normalizationDiagnostics }

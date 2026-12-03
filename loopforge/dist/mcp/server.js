@@ -10,7 +10,6 @@ import { TOOL_HANDLERS, TOOL_SCHEMAS, ToolInputValidationError, validateToolDisp
 import { isRecord } from "../token-utils.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { renderRoundGuidance } from "../round-guidance.js";
-import { getPolicy } from "../policy.js";
 import { GUIDANCE_ID } from "../submission-guidance.js";
 import { VERSION } from "../version.js";
 const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
@@ -84,7 +83,12 @@ export const SERVER_INSTRUCTIONS = [
     "durable change); a continuing round states `next_context`. Include optional ",
     "fields only when their events occur. `loopforge_checkpoint` creates a mid-round ",
     "savepoint with no round/progress; `loopforge_dream` rewrites Loop Memory and ",
-    "never ends the round. A stale handle never submits work. ",
+    "never ends the round. `loopforge_operator_assist` is the durable operator ",
+    "channel: operation=\"request\" records a specific question and pauses the held ",
+    "round; ask it in conversation, then deliver the operator's actual answer with ",
+    "operation=\"respond\". The answer is operator-provided guidance, not machine ",
+    "evidence or a permission, and you decide whether to use it. A stale handle ",
+    "never submits work. ",
     LOST_HANDLE_ROUTING,
     " Never edit or reconstruct a handle. Recovery targets a checkpoint id (ck-...), ",
     "never a round number. The `loopforge_next` tool schema is the source for ",
@@ -282,14 +286,8 @@ export class McpServer {
                 instructions: SERVER_INSTRUCTIONS,
             };
         }
-        // v3.7.1: the two gate tools are hidden when policy.gate.enabled=false
-        // (the default) — they are opt-in governance, not a stable surface.
         if (req.method === "tools/list") {
-            const tools = getPolicy().gate.enabled
-                ? TOOL_SCHEMAS
-                : TOOL_SCHEMAS.filter((tool) => tool.name !== "loopforge_gate_check" &&
-                    tool.name !== "loopforge_gate_resolve");
-            return { tools };
+            return { tools: TOOL_SCHEMAS };
         }
         if (req.method !== "tools/call") {
             throw new JsonRpcError(-32601, `Unknown method: ${req.method}`);

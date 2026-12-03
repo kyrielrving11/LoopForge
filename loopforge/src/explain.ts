@@ -26,6 +26,7 @@ import type {
 import { renderResultFacts } from "./result-facts.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
 import type { CommittedHistory } from "./history.js";
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 
 export interface ExplainObservation {
   providerId: string;
@@ -92,7 +93,6 @@ export interface ExplainRound {
       result_summary: string;
       outcome: string;
     }>;
-    gate_ids: string[];
     /** v4.0.3: the remaining Agent report fields, bounded for display. */
     discovered_constraints: string[];
     truncated: Record<string, boolean>;
@@ -228,6 +228,9 @@ export interface ExplainResult {
     events: CommittedHistory["governanceEvents"];
     unavailable: CommittedHistory["governanceUnavailable"];
   };
+  /** v4.1.5: operator-assistance exchanges from the same Vault window. They
+   *  are collaboration facts, not rounds, evidence or Loop Memory. */
+  operatorAssistance: ReturnType<typeof deriveOperatorAssistanceAudit>;
 }
 
 /** Build the explain view from the ONE committed-history window. Pure and
@@ -310,7 +313,6 @@ export function buildExplain(
                 outcome: claim.outcome,
               })),
             worker_results: workerResults,
-            gate_ids: [...(view.evaluation.gate_ids ?? [])],
             discovered_constraints: discoveredConstraints.values,
             truncated: {
               output_summary: reportText.truncated,
@@ -388,6 +390,11 @@ export function buildExplain(
       events: history.governanceEvents,
       unavailable: history.governanceUnavailable,
     },
+    operatorAssistance: deriveOperatorAssistanceAudit(
+      history.entries,
+      all,
+      history.governance.terminal !== null,
+    ),
     rollbacks: rollbacks.map((view) => ({
       round: view.round,
       transactionId: view.transactionId ?? view.roundId,
@@ -435,11 +442,37 @@ export function renderExplain(result: ExplainResult): string {
       `(${result.governance.terminal.kind}, ${result.governance.terminal.eventId}).`,
     );
   }
-  if (result.governance.rejection.consecutive > 0) {
+  if (result.operatorAssistance.exchanges.length > 0) {
     lines.push(
-      `Rejection streak: ${result.governance.rejection.consecutive} ` +
-      `(${result.governance.rejection.checkId ?? "unknown check"}).`,
+      "",
+      "Operator Assistance (operator-provided; relayed by the Agent; not machine-verified)",
     );
+    for (const exchange of result.operatorAssistance.exchanges) {
+      lines.push(
+        `  ${exchange.requestId} r${exchange.round}.${exchange.attempt} ` +
+          `[${exchange.state}]` +
+          (exchange.usedByRound !== null
+            ? ` used by round ${exchange.usedByRound}`
+            : ""),
+        `    question (Agent report): ${exchange.question}`,
+        ...(exchange.response !== null
+          ? [`    operator response: ${exchange.response}`]
+          : []),
+        `    requested ${exchange.requestedAt}` +
+          (exchange.respondedAt
+            ? ` · responded ${exchange.respondedAt}`
+            : ""),
+      );
+    }
+  }
+  for (const problem of result.operatorAssistance.invalid) {
+    lines.push(
+      `  operator assistance invalid: ${problem.taskId} — ${problem.detail}`);
+  }
+  for (const problem of result.operatorAssistance.unavailable) {
+    lines.push(
+      `  operator assistance unavailable: ${problem.taskId} ` +
+        `(schema ${problem.schemaVersion})`);
   }
   for (const round of result.rounds) {
     lines.push(
@@ -478,7 +511,7 @@ export function renderExplain(result: ExplainResult): string {
           },
           loopforge: {
             action: round.action as
-              | "continue" | "stop" | "reject" | "terminate" | "recovery",
+              | "continue" | "stop" | "reject" | "recovery",
             loopStopReason: round.loopStopReason,
             enforcementReason: round.enforcementReason,
           },
@@ -506,9 +539,6 @@ export function renderExplain(result: ExplainResult): string {
       }
       for (const worker of round.report.worker_results) {
         lines.push(`    worker ${worker.agent_id} (${worker.outcome}): ${worker.result_summary.slice(0, 160)}`);
-      }
-      if (round.report.gate_ids.length > 0) {
-        lines.push(`    gate ids: ${round.report.gate_ids.join(", ")}`);
       }
       for (const discovered of round.report.discovered_constraints) {
         lines.push(`    discovered constraint (Agent report): ${discovered.slice(0, 160)}`);

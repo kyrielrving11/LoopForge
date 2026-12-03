@@ -1,21 +1,22 @@
-/** v2.12 / v4.1.4: Read-only, replayable end-of-loop audit.
+/** v2.12 / v4.1.5: Read-only, replayable end-of-loop audit.
  *
  *  Positioning vs loopforge_replay: replay is the factual timeline (what
  *  happened per round); audit adds record integrity and the loop-level facts
- *  that are not round rows (gates, decisions, terminal reason). Everything is
- *  derived from committed vault entries — audit never writes.
+ *  that are not round rows (operator assistance, terminal reason). Everything
+ *  is derived from committed vault entries — audit never writes.
  *
  *  v4.1.4: the audit no longer judges the work. `integrity` answers one
  *  question — is the committed record itself intact (valid governance
  *  projection, complete round sequence, readable governance documents)?
- *  Command failures, entrypoint changes, unapproved gates and the termination
- *  reason are listed as FACTS and never change `integrity`. Agent claims are
- *  listed verbatim as declarations.
+ *  Command failures, entrypoint changes and the termination reason are listed
+ *  as FACTS and never change `integrity`. Agent claims are listed verbatim as
+ *  declarations.
  */
 import type { LoopStore } from "./loop-store.js";
 import type { EvidencePosture, SubmissionDiagnostic } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 export interface AuditRound {
     round: number;
     agentOutcome: string;
@@ -62,19 +63,11 @@ export interface AuditRound {
         } | null;
     };
 }
-export interface AuditGate {
-    gateId: string;
-    kind: "user" | "agent";
-    actionHash: string;
-    approved: boolean;
-    decidedAt: string;
-    round: number;
-}
 export interface AuditResult {
     loopId: string;
     /** Record integrity only. `broken` iff the governance projection is
      *  invalid, the round sequence is incomplete, or a governance document is
-     *  unreadable. Command failures and unapproved gates never change it. */
+     *  unreadable. Command failures and entrypoint changes never change it. */
     integrity: "intact" | "broken";
     rounds: AuditRound[];
     /** Committed rollback directives — events, never normal rounds. */
@@ -90,8 +83,6 @@ export interface AuditResult {
         /** Loop Memory ids carried by the directive. */
         memoryUpsertedIds: string[];
     }>;
-    gates: AuditGate[];
-    unresolvedUserGates: string[];
     /** Observation facts listed for the reader; never verdicts. */
     commandFailures: Array<{
         round: number;
@@ -112,7 +103,6 @@ export interface AuditResult {
         valid: boolean;
         invalidReason: string | null;
         terminal: CommittedHistory["governance"]["terminal"];
-        rejection: CommittedHistory["governance"]["rejection"];
         events: CommittedHistory["governanceEvents"];
         unavailable: CommittedHistory["governanceUnavailable"];
     };
@@ -120,6 +110,9 @@ export interface AuditResult {
      *  are NOT part of history (the version break is hard) — this list makes the
      *  loss visible instead of letting the loop look complete. */
     legacyRounds: number[];
+    /** v4.1.5: operator-assistance exchanges and their used-by-round link. Read
+     *  from the same Vault window; never round history or machine evidence. */
+    operatorAssistance: ReturnType<typeof deriveOperatorAssistanceAudit>;
 }
 /** Build the audit from the ONE committed-history window. Pure, read-only.
  *  @param store Optional LoopStore — when provided, sequence integrity is

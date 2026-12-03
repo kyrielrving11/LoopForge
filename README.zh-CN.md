@@ -42,7 +42,9 @@ Vault 中的类型化轮次文档和治理事件是事实来源。prompt、recei
 
 Agent 可以报告结果、工作摘要、对成功标准的判断或阻塞原因，这些内容都属于声明。Git 观察和明确配置的命令则提供机器观察。持久化的 `EvidencePosture` 会记录命令状态、退出码、是否为必需命令、入口文件变化、工作区差异和轮次间漂移等事实。
 
-机器观察不等于正确性判决。round gate 只有两种机器否决：成功声明与失败的必需 after 阶段命令相矛盾；或者启用了可选 gate 时，被引用的用户 gate 尚未获批。`completed` 表示 Agent 的成功停止通过了该 gate，并不普遍证明任务正确。
+机器观察不等于正确性判决。round gate 只有一种机器否决：成功声明与失败的必需 after 阶段命令相矛盾。重复失败只会返回新的修复轮次，LoopForge 不会自动终止 loop。`completed` 表示 Agent 的成功停止通过了该 gate，并不普遍证明任务正确。
+
+当 Agent 被缺失的信息、需要人做的决定或外部环境事实阻塞时，可以通过 `loopforge_operator_assist` 向操作者提问。问题与操作者的回复都是 Vault 中的持久事实；LoopForge 会暂停当前持有轮次，然后用同一个 round/attempt 重新编译 prompt，并加入 `Operator Assistance` 区块。回复是经 Agent 转交的操作者指导，不是机器证据、不是权限，也不会自动进入后续轮次或 Loop Memory。
 
 ### 上下文边界由 Agent 明确声明
 
@@ -62,7 +64,7 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 ### Handle 用来保护当前持有轮次
 
-持有轮次的响应会返回持久的 `loopId` 和精确的 `submissionHandle`。调用 `loopforge_next`、`loopforge_dream`、`loopforge_checkpoint` 和 gate 工具时，必须原样传回该 handle。过期 handle 不会产生副作用，不能提交结果、保存状态、创建检查点或推进轮次。
+持有轮次的响应会返回持久的 `loopId` 和精确的 `submissionHandle`。调用 `loopforge_next`、`loopforge_dream`、`loopforge_checkpoint` 和 `loopforge_operator_assist` 时，必须原样传回该 handle。过期 handle 不会产生副作用，不能提交结果、保存状态、创建检查点或推进轮次。
 
 ## 一次典型的工作循环
 

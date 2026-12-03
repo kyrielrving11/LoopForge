@@ -31,7 +31,7 @@ Keep the returned identifiers:
 | --- | --- |
 | `loopId` | Durable identity for resume and loop views. |
 | `sessionId` | Live session controls such as pause or stop. |
-| `submissionHandle` | Exact held round/attempt for next, dream, checkpoint, or gate calls. |
+| `submissionHandle` | Exact held round/attempt for next, dream, checkpoint, or operator-assist calls. |
 
 Pass the handle unchanged. If only it is lost, fetch it with `loopforge_status`;
 if the prompt or live session is gone, use `loopforge_resume(loopId)`. A stopped
@@ -108,6 +108,7 @@ reference for the acceptance boundary.
 Read [`references/evidence-and-acceptance.md`](references/evidence-and-acceptance.md)
 for Operator bindings, evidence, and claim boundaries. Read
 [`references/recovery-and-views.md`](references/recovery-and-views.md) for
-recovery, checkpoints, context density, status views, gates, and delegation.
+recovery, checkpoints, context density, status views, operator assistance, and
+delegation.
 Refresh `tools/list` when the prompt or response reports a different
 `guidanceId`.

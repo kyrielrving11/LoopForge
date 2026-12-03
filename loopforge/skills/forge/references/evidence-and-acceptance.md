@@ -23,8 +23,8 @@ is not a second rule set.
 - **Context:** `next_context` — `same_invocation` continues this conversation;
   `fresh_invocation` starts the next one clean. Required while continuing,
   omitted when stopping.
-- **Lifecycle:** `blocker` (required only when `outcome` is blocked),
-  `objective_refinement`, and `gate_ids`.
+- **Lifecycle:** `blocker` (required only when `outcome` is blocked) and
+  `objective_refinement`.
 
 An OPTIONAL field is included only when its event actually happened; the
 required contract fields are never optional. The tool schema decides current

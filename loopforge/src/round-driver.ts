@@ -20,7 +20,7 @@ import type { BoundaryCapture } from "./git-boundary.js";
 import { writeStateFile } from "./policy.js";
 import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
-import { REJECTION_ESCALATION_THRESHOLD } from "./context-boundary.js";
+import { RETRY_CLEAN_CONTEXT_ATTEMPT } from "./context-boundary.js";
 import type {
   LoopCompileRequest,
   LoopCompileResponse,
@@ -82,9 +82,6 @@ export interface CompleteRoundInput {
   /** v4.0.1: the pre-commit history the advance path already loaded. */
   history?: CommittedHistory;
   selfEval: SelfEvaluation;
-  consecutiveRejections: number;
-  /** L4 (v3.7.x): previous round's rejection check (own-streak basis). */
-  lastRejectionCheck?: string;
   /** v3.8.3: trusted round-start entrypoint fingerprints (see RoundProcessInput). */
   entrypointTrust?: Record<string, string>;
   /** v3.9.1: normalization diagnostics and the submitted-field manifest. */
@@ -154,7 +151,14 @@ export class RoundDriver {
     opts.operation?.guard();
     // v4.1.4: `prepare` covers a new round, a redo and a missing prompt — none
     // of them belongs to a held round, so none may inherit held dreams.
-    const freshRequest: LoopCompileRequest = { ...request, held_dreams: [] };
+    // v4.1.5: the same rule applies to operator-assistance references: a new
+    // round/redo never inherits the abandoned or previous round's exchanges.
+    const freshRequest: LoopCompileRequest = {
+      ...request,
+      held_dreams: [],
+      operator_assistance_request_ids: [],
+    };
+    delete freshRequest.pending_operator_assistance_request_id;
     let boundary: BoundaryCapture | undefined;
     let response: LoopCompileResponse;
     let evidenceBaseline: MachineObservation[];
@@ -250,14 +254,13 @@ export class RoundDriver {
   /** Compile a fresh prompt for a zero-commit enforcement retry. The logical
    * round ID and before-evidence snapshot remain stable; only attempt changes.
    *
-   * v4.0.5: `invocationRecovery` marks the cold-handoff case. It only applies
-   * below the escalation threshold — an escalated retry is already clean
-   * context and keeps `rejection_escalation`. */
+   * v4.1.5: the retry attempt itself is the escalation fact. The third
+   * attempt and later compile clean context; `invocationRecovery` only applies
+   * below that boundary. */
   async prepareRetry(
     request: LoopCompileRequest,
     rejected: RoundTransactionSnapshot,
     rejectionNotice: string,
-    consecutiveRejections: number,
     opts: {
       invocationRecovery?: boolean;
       operation?: OperationHooks;
@@ -265,11 +268,11 @@ export class RoundDriver {
     } = {},
   ): Promise<PreparedRound> {
     opts.operation?.guard();
+    const retryAttempt = rejected.attempt + 1;
     const retryRequest = {
       ...request,
       round: rejected.round,
-      attempt: rejected.attempt + 1,
-      consecutive_rejections: consecutiveRejections,
+      attempt: retryAttempt,
       rejection_notice: rejectionNotice,
       // v4.1.1: an in-context retry keeps the invocation it continues; the
       // request carries the start round from the rejected artifact.
@@ -277,7 +280,7 @@ export class RoundDriver {
         ? { invocation_start_round: rejected.promptArtifact.invocationStartRound }
         : {}),
       ...(opts.invocationRecovery &&
-          consecutiveRejections < REJECTION_ESCALATION_THRESHOLD
+          retryAttempt < RETRY_CLEAN_CONTEXT_ATTEMPT
         ? { invocation_recovery: true }
         : {}),
       // v4.0.5: a rejected retry of a verified redo keeps the restore fact, so
@@ -287,7 +290,12 @@ export class RoundDriver {
       // The retry prompt renders the held round's dreams unchanged; the
       // request is the only carrier (never `session.roundSnapshot`).
       held_dreams: rejected.dreams,
+      // v4.1.5: the same round's answered operator exchanges ride the retry.
+      operator_assistance_request_ids: [
+        ...(rejected.operatorAssistanceRequestIds ?? []),
+      ],
     } as LoopCompileRequest;
+    delete retryRequest.pending_operator_assistance_request_id;
     const response = this.compile(
       retryRequest,
       rejected.loopId,
@@ -355,7 +363,6 @@ export class RoundDriver {
       ...request,
       round: held.round,
       attempt: held.attempt,
-      consecutive_rejections: request.consecutive_rejections,
       rejection_notice:
         request.rejection_notice || held.retryContext?.rejectionNotice || "",
       // v4.1.1: a recompiled retry keeps the invocation it continues.
@@ -369,6 +376,12 @@ export class RoundDriver {
       // dream path is about to install (and would leak the OLD prompt's
       // dreams into the new compile).
       held_dreams: held.dreams,
+      // v4.1.5: the held snapshot is also the operator-exchange carrier. A
+      // respond/recovery compile adds `pending_operator_assistance_request_id`
+      // on the request; the compiler appends it to this array.
+      operator_assistance_request_ids: [
+        ...(held.operatorAssistanceRequestIds ?? []),
+      ],
     } as LoopCompileRequest;
     const response = this.compile(
       compileRequest,
@@ -529,8 +542,6 @@ export class RoundDriver {
       history: input.history ??
         loadCommittedHistory(this.store, input.loopId),
       selfEval: input.selfEval,
-      consecutiveRejections: input.consecutiveRejections,
-      lastRejectionCheck: input.lastRejectionCheck,
       actualEvidence,
       entrypointTrust: input.entrypointTrust,
       normalizationDiagnostics: input.normalizationDiagnostics,

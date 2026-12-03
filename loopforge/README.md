@@ -50,8 +50,9 @@ the package-owned skill tree (including its `references/` files).
 The core loop is `loopforge_start` followed by `loopforge_next` for each held
 round. Every response that holds a round returns a `submissionHandle` and the
 durable `loopId`; keep both. Pass the handle unchanged to `loopforge_next`,
-`loopforge_dream`, `loopforge_checkpoint`, and `loopforge_gate_check`. Never
-edit or reconstruct it. A rejection keeps the logical round but returns a new handle; an invalid
+`loopforge_dream`, `loopforge_checkpoint`, and `loopforge_operator_assist`.
+Never edit or reconstruct it. A rejection keeps the logical round but returns
+a new handle; an invalid
 evaluation keeps the same handle. A stale handle never submits work: if only the
 handle was lost while the current prompt is still in context, re-anchor it with
 `loopforge_status` using the live `sessionId` or durable `loopId`; if the prompt
@@ -130,20 +131,22 @@ Prompts carry compact Machine Evidence (the previous committed round's evidence
 posture: workspace/change counts, provider and command facts, entrypoint-change
 facts) and the full Loop Memory. The state file is a derived pull reference:
 governance text and provenance, criterion claim rows, recent evidence, recovery
-lineage, invocation facts, capability facts and finding history; it carries only
-a Loop Memory summary line. Each Loop Memory entry names the round that last
-changed it (`(rN)`). Between evaluations, `loopforge_dream` rewrites Loop
-Memory inside the held round against the committed record (up to 64 operations
-per dream, four dreams per round); it adds no round, runs no command and changes
-no workspace. A dream that changes memory recompiles the held prompt with a new
-handle; `{}` or a same-text upsert is `no_effect` and keeps the handle. A
-continuing invocation renders active governance as a complete id list plus a
-pointer into the state file, while hard constraints stay inline; L2 inlines the
-governance body once. With the state file disabled, the prompt falls back to
-inline text. The default prompt ceilings are 20,000 / 50,000 / 100,000
-characters for L0 / L1 / L2; they are safety ceilings, and Loop Memory is never
-cut by the budget. Loop Memory is derived from committed facts on the current
-branch, never a second history, and does not feed a gate. Older history is
+lineage, invocation facts, capability facts, finding history, and the current
+round's answered Operator Assistance with the full question/response bodies and
+their provenance; it carries only a Loop Memory summary line. Each Loop Memory
+entry names the round that last changed it (`(rN)`). Between evaluations,
+`loopforge_dream` rewrites Loop Memory inside the held round against the
+committed record (up to 64 operations per dream, four dreams per round); it adds
+no round, runs no command and changes no workspace. A dream that changes memory
+recompiles the held prompt with a new handle; `{}` or a same-text upsert is
+`no_effect` and keeps the handle. A continuing invocation renders active
+governance as a complete id list plus a pointer into the state file, while hard
+constraints stay inline; L2 inlines the governance body once. With the state
+file disabled, the prompt falls back to inline text — including the operator
+answer. The default prompt ceilings are 20,000 / 50,000 / 100,000 characters
+for L0 / L1 / L2; they are safety ceilings, and Loop Memory is never cut by the
+budget. Loop Memory is derived from committed facts on the current branch, never
+a second history, and does not feed the round gate. Older history is
 available through `loopforge_replay` (`start`/`end`; default last 10 committed
 positions, at most 50 in an explicit window) and `loopforge_status view:
 "explain"`.
@@ -174,7 +177,12 @@ the evidence posture; `loopforge_status` returns the full posture and the full
 receipt (`last_submission`), and explain/replay keep the committed history.
 
 The server also provides dream, status, stop, pause, resume, and replay tools.
-Two gate tools are available only when `policy.gate.enabled` is true. See the
+`loopforge_operator_assist` is always available: `operation="request"` records a
+durable question to the operator and pauses the held round; `operation="respond"`
+delivers the operator's actual answer, recompiles the SAME round/attempt with an
+`Operator Assistance` reference, and returns a new handle. The answer is
+operator-provided guidance (relayed by the Agent; not machine-verified), never a
+permission or Machine Evidence, and the Agent decides whether to use it. See the
 MCP tool schemas for exact input and output shapes.
 
 ## Evidence and acceptance
@@ -189,9 +197,9 @@ unknown; they are not treated as a pass or an empty diff.
 The persisted evidence posture is a pure observation: command status, exit code,
 `required`, the three-state `entrypointChanged` fact, the Git workspace delta,
 and inter-round drift. It carries no verdict, success boolean, acceptance label,
-findings or file list. The only machine vetoes are the round gate's two rules: a
-success claim contradicted by a failed required after-phase command, and an
-opt-in cited user gate with no approval.
+findings or file list. The only machine veto is the round gate's one rule: a
+success claim contradicted by a failed required after-phase command. A repeated
+rejection returns a retry; LoopForge never terminates the loop automatically.
 
 The Operator may bind success criteria to configured, enabled, after-capable
 command ids at loop start (`criterionBindings`). Bindings are immutable
@@ -278,9 +286,9 @@ missing file uses defaults; a present but invalid file is reported as
 `policy_invalid`. Durable loop data is stored under `.loopforge/loops/`, with
 regenerable state views under `.loopforge/state/`.
 
-Evidence commands are explicitly configured and disabled by default. The
-optional user gate is also disabled by default. `loopforge doctor` reports
-policy validity, storage readiness, provider registration, command
+Evidence commands are explicitly configured and disabled by default. Operator
+assistance is a collaboration action, not a policy switch. `loopforge doctor`
+reports policy validity, storage readiness, provider registration, command
 configuration, and evidence posture; it does not execute commands.
 
 ## Development

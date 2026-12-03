@@ -295,8 +295,6 @@ describe("v4.0.3 — RetryContext survives resume", () => {
       maxRounds: 10,
       status: "running" as const,
       createdAt: 1,
-      consecutiveRejections: 1,
-      lastRejectionCheck: "success_with_remaining_criteria",
       roundSnapshot: snapshot,
     } satisfies McpSession;
     const request = buildLoopRequest(session);

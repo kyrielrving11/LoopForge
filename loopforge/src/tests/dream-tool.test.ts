@@ -543,7 +543,6 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
 
       assert.equal(restarted.autoResumeAll(), 1);
       const session = restarted.getByLoopId(loopId)!;
-      assert.equal(session.consecutiveRejections, 0);
       const result = await dream(restarted, session.sessionId, {
         upsert: [{ id: "plan", text: "escalated dream" }],
       });
@@ -552,7 +551,6 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.equal(result.contextReason, "rejection_escalation");
       assert.equal(result.contextMode, "fresh_invocation");
       assert.equal(dreamBlock(result).applied, true);
-      assert.equal(session.consecutiveRejections, 2);
     } finally {
       mgr.close();
       restarted.close();

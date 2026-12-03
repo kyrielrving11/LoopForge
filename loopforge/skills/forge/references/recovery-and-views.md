@@ -119,7 +119,7 @@ Use these to inspect, never to advance:
 - `loopforge_status` `view: "loop"`: committed health counts.
 - `loopforge_status` `view: "all"`: every persisted loop summary.
 - `loopforge_status` `view: "audit"`: end-of-loop record integrity, per-round
-  facts, gate decisions, command failures and entrypoint changes.
+  facts, operator-assistance exchanges, command failures and entrypoint changes.
 - `loopforge_status` `view: "explain"` (with `round`): the per-round "why" view
   over committed facts, including the committed report, context boundary,
   persisted observation posture, command observations, criterion claims, dream
@@ -136,15 +136,20 @@ truth: committed typed rounds are authoritative, the file's Agent-reported
 summaries are claims, and a state hash that differs from the prompt header
 means the file is stale. Re-align with status or resume.
 
-## Gates and delegation
+## Operator assistance and delegation
 
-The gate tools are opt-in through `policy.gate.enabled`. When enabled, use the
-live tool schema for `loopforge_gate_check` and `loopforge_gate_resolve`: the
-check preflights an action and never executes or approves anything; the resolve
-records a human decision. Present the approval question, then cite the approved
-gate id where the evaluation schema asks for it. LoopForge records the process
-but cannot prove a human was present because the Agent submits the resolve
-call.
+`loopforge_operator_assist` is always available. Use `operation="request"` when
+you are blocked by information, a decision, or an external fact the workspace
+and committed history cannot resolve: it records the question and pauses the
+held round. Ask that question in conversation, then call
+`operation="respond"` with the operator's actual answer. Respond recompiles the
+SAME round/attempt and returns a new handle. The answer is operator-provided
+guidance (relayed by you; not machine-verified), not a permission, not machine
+evidence and not Loop Memory; you decide whether to use it. The state file
+renders the full exchange with provenance, and the prompt points at its
+`#operator-assistance` section (or inlines it when the state file is disabled).
+A later round does not carry the answer; save a durable lesson with
+`memory_patch` if needed.
 
 Delegation does not create another LoopForge mode. Give each worker a
 self-contained subtask and hard constraints, then place the result in the

@@ -65,6 +65,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     lastWorkspaceChangeRound: null,
     stateFilePath: ".loopforge/state/test.md",
     loopMemory: emptyLoopMemoryView(),
+    operatorAssistance: [],
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
     ...overrides,
   };
@@ -473,14 +474,11 @@ describe("v3.2 — verification flag actions", () => {
       state: minimalState({
         verificationFlags: [
           flag("error", "required_command_failed"),
-          flag("error", "user_gate_unresolved"),
         ],
       }),
     }));
     assert.match(artifact.renderedPrompt,
       /→ Fix: Re-run the required verification command/);
-    assert.match(artifact.renderedPrompt,
-      /→ Fix: The round cites a high-risk action/);
     assert.ok(artifact.renderedPrompt.includes("🚫"));
   });
 
@@ -498,8 +496,8 @@ describe("v3.2 — verification flag actions", () => {
   it("covers every round-gate check (no name drift)", () => {
     assert.deepEqual(
       [...ROUND_GATE_CHECKS],
-      ["required_command_failed", "user_gate_unresolved"],
-      "the round gate has exactly two checks",
+      ["required_command_failed"],
+      "the round gate has exactly one check",
     );
     for (const check of ROUND_GATE_CHECKS) {
       const action = roundGateActionFor(check);

@@ -267,7 +267,6 @@ describe("v4.1.4 — the library commit path refuses it too", () => {
           shouldContinue: false,
           remaining: [CRITERION],
         }),
-        consecutiveRejections: 0,
         actualEvidence: [],
         lease: { ownerId: "contract-test", leaseEpoch: 0 },
       }),

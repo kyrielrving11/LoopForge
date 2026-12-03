@@ -11,6 +11,7 @@
  */
 import { LoopForgeEngine } from "../engine.js";
 import type { CheckpointRef, EvidencePosture, LoopCompileRequest, LoopMemoryPatch, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
+import type { PendingOperatorRequestView } from "../operator-assistance.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
 import { type CommittedHistory } from "../history.js";
@@ -38,10 +39,13 @@ export interface McpSession {
     maxRounds: number;
     status: "running" | "stopped" | "stalled" | "paused";
     createdAt: number;
-    consecutiveRejections: number;
-    /** Which enforcement check the cached streak names. Same cache rules as
-     *  `consecutiveRejections`; only same-check rejections accumulate. */
-    lastRejectionCheck: string;
+    /** v4.1.5: why the session is paused. Absent on a running/stopped session;
+     *  `manual` is the ordinary loopforge_pause. An operator-assistance pause
+     *  also names the pending request below. */
+    pauseReason?: "manual" | "operator_assistance";
+    /** v4.1.5: the open operator request this paused session is waiting on. A
+     *  reference only; the assistance record owns the question/response. */
+    pendingOperatorRequestId?: string;
     /** v3.8.3: the trusted round-start fingerprint of every enabled command's
      *  entrypoint files, captured when the CURRENT in-flight round was prepared.
      *
@@ -202,6 +206,10 @@ export interface AdvanceResult {
      *  `StopReason`; `running` is present only where the caller needs the
      *  distinction. */
     sessionStatus?: "running" | "stopped" | "paused" | "stalled";
+    /** v4.1.5: why a paused session is paused. */
+    pauseReason?: "manual" | "operator_assistance";
+    /** v4.1.5: the open operator request a paused session is waiting on. */
+    pendingOperatorRequest?: PendingOperatorRequestView;
     /** v2.0.1: Human-readable context for why the loop stopped.
      *  Provides facts the agent can use to decide its next action,
      *  without LoopForge prescribing a specific behavior. */
@@ -219,16 +227,16 @@ export interface AdvanceResult {
     /** v4.0.4: the Agent's declared should_continue of the same round. */
     agentShouldContinue?: boolean;
     warnings?: string[];
-    /** v1.13: Enforcement action for this round. accept/reject/terminate.
+    /** v1.13: Enforcement action for this round. accept/reject/recovery.
      *  When "reject", the prompt contains a rejection notice and the agent
      *  must redo the same round. Round counter does NOT increment. */
-    enforcementAction?: "accept" | "reject" | "terminate" | "recovery";
+    enforcementAction?: "accept" | "reject" | "recovery";
     /** v4.0.3: the ONE evidence posture of the round this result is about.
      *  Accepted rounds carry the persisted posture; a rejection carries its
      *  transient copy. Never a verdict about the agent's work quality. */
     evidencePosture?: EvidencePosture;
-    /** v1.13: When enforcementAction is "reject" or "terminate", the reason
-     *  why the round was rejected or the loop was terminated. */
+    /** v1.13: When enforcementAction is "reject", the reason why the round was
+     *  rejected. */
     enforcementReason?: string;
     /** v3.9.7: the committed rollback directive facts and the verified restore
      *  that produced the redo prompt. The Agent does not restore the workspace;
@@ -260,7 +268,7 @@ export interface AdvanceResult {
      *  `validateSubmission` in submission-boundary.ts, which SessionManager
      *  runs before its queue and lease heartbeat. */
     submissionError?: {
-        code: "evaluation_invalid" | "invalid_argument" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit" | "restore_failed" | "restore_pending"
+        code: "evaluation_invalid" | "invalid_argument" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit" | "restore_failed" | "restore_pending" | "assistance_invalid" | "assistance_pending" | "assistance_request_mismatch" | "assistance_not_pending" | "assistance_already_answered" | "assistance_response_conflict" | "assistance_limit" | "assistance_unavailable"
         /** v4.0.4: another live process owns the session lease; this is a
          *  session error, not a loop terminal reason. */
          | "lease_conflict"
@@ -334,9 +342,6 @@ export declare class RoundLifecycle {
     private appendGovernance;
     private requireLease;
     private governanceFindingIds;
-    /** Refresh the in-memory compile cache from the committed projection. The
-     *  session document never persists these counters; history is the source. */
-    private syncGovernanceCache;
     /** Read-only governance gate for resume/unpause. An unsupported document or
      *  a self-contradictory event log must never be resumed silently. */
     private governanceGuard;
@@ -437,6 +442,11 @@ export declare class RoundLifecycle {
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
     recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    /** v4.1.5: publish an operator answer into the SAME held round/attempt. The
+     *  response record is already written; this compiles the same prompt with
+     *  the new exchange and returns the new handle. A compile failure keeps the
+     *  session paused (the caller restores it) so the fact can be retried. */
+    recompileHeldForOperatorResponse(session: McpSession, held: RoundTransactionSnapshot, requestId: string, operation: OperationContext, context: HistoryContext): Promise<AdvanceResult>;
     /** The committed view of a held round on its own branch. A
      *  held prompt whose round already committed is a STALE view: a crash
      *  landed between the Vault commit and the session save, and
@@ -531,6 +541,11 @@ export declare class RoundLifecycle {
      *  result unpause returns instead of persisting a null prompt.
      *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
      *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
+    /** v4.1.5: publish a recorded operator answer after a restart or a failed
+     *  compile. It only runs for a session that names a pending request; a
+     *  paused session with no answer is returned as pending by the manager
+     *  BEFORE this path. A missing/unreadable request fails closed. */
+    private completeOperatorResponseRecovery;
     resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** Unpause tail: the session has been reconstructed and registered with
      *  status "running". Reconcile a committed round, restore the held prompt,
@@ -540,9 +555,8 @@ export declare class RoundLifecycle {
     /** The boundary supplies the typed evaluation. Free-text parsing is
      *  deliberately not part of the round state machine. */
     private extractEvaluation;
-    /** Execute the round transaction and apply per-rule rejection tracking.
-     *  MUTATES: session.roundSnapshot, session.consecutiveRejections,
-     *           session.lastRejectionCheck */
+    /** Execute the round transaction and apply its held-snapshot result.
+     *  MUTATES: session.roundSnapshot */
     private executeRoundTransaction;
     /** Build a rejection result: compile a retry prompt, persist, return.
      *  MUTATES: session.roundSnapshot, session.currentPrompt, session.currentLevel */
@@ -576,12 +590,6 @@ export declare class RoundLifecycle {
      *  fact blocks as a live stop. A loop with no committed stop round reports
      *  the session status and says so instead of inventing a reason. */
     stoppedLoopResult(loopId: string, currentRound: number, context?: HistoryContext): AdvanceResult;
-    /** Build a termination result: persist stopped status, notify sinks.
-     *  MUTATES: session.status, session.currentPrompt
-     *
-     *  v4.1.1: an enforcement termination is always `enforcement_terminated`;
-     *  only a caller-supplied guarded reason can override it. */
-    private buildTerminationResult;
     /** Build a stop result: persist stopped/stalled status, notify sinks.
      *  MUTATES: session.status, session.currentPrompt */
     private buildStopResult;
@@ -595,6 +603,9 @@ export declare class RoundLifecycle {
      *  NOT a held prompt, so this result carries no handle; the Agent must call
      *  `loopforge_resume`, which reconciles the commit and compiles the next
      *  prompt. Re-submitting an old handle can never resurrect the old round. */
+    /** v4.1.5: a fail-closed operator-assistance state. The session stalls and
+     *  the caller gets the stable assistance code instead of a projection code. */
+    private stalledForAssistance;
     private stalledAfterCommit;
     private advanceUnlocked;
     /** v3.9.6: Agent-initiated recovery. The Agent selects the target; this

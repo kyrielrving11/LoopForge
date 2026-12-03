@@ -92,8 +92,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       committedFeedbackRound(1, { loopId }),
       committedFeedbackRound(2, { loopId, evidencePosture: richPosture(2) }),
     ], {
-      attempt: 2,
-      consecutive_rejections: 2,
+      attempt: 3,
       rejection_notice: "redo this round",
       retry_evidence_posture: richPosture(3),
     });

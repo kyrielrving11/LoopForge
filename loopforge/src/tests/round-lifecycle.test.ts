@@ -82,7 +82,6 @@ function makeSessionEntry(overrides: {
       max_rounds: 20,
       status: overrides.status ?? "running",
       created_at: Date.now(),
-      consecutive_rejections: 0,
       last_rejection_check: "",
       round_snapshot: overrides.roundSnapshot ?? null,
       last_self_eval: null,
@@ -142,8 +141,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
     assert.equal(session.status, "running");
     // v4.0.9: the persisted counters are no longer authoritative; the
     // projection is refreshed from committed governance events on resume.
-    assert.equal(session.consecutiveRejections, 0);
-    assert.equal(session.lastRejectionCheck, "");
     // Evidence baseline comes from the persisted snapshot
     assert.deepEqual(session.roundSnapshot?.beforeEvidence, snapshot.beforeEvidence);
     assert.equal(session.roundSnapshot?.roundId, snapshot.roundId);
@@ -172,8 +169,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
       maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
-      consecutiveRejections: 0,
-      lastRejectionCheck: "",
       roundSnapshot: prepareRoundTransaction(
         "loop-rt",
         4,
@@ -218,8 +213,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
       maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
-      consecutiveRejections: 0,
-      lastRejectionCheck: "",
       entrypointTrust: trust,
       roundSnapshot: prepareRoundTransaction("loop-trust", 2, []),
     };
@@ -298,8 +291,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
       maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
-      consecutiveRejections: 0,
-      lastRejectionCheck: "",
     };
 
     // Process A persists a running session — its entry carries lease_owner A
@@ -337,8 +328,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
       maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
-      consecutiveRejections: 0,
-      lastRejectionCheck: "",
       roundSnapshot: prepareRoundTransaction(
         "loop-held",
         2,
@@ -380,8 +369,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
       maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
-      consecutiveRejections: 0,
-      lastRejectionCheck: "",
     };
     lifecycle.save(session, { expectAbsent: true });
 
@@ -412,7 +399,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
       loopId: session.loopId,
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "partial", shouldContinue: true }),
-      consecutiveRejections: 0,
       lease: session.leaseToken!,
     });
 
@@ -443,7 +429,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
       loopId: session.loopId,
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "success", shouldContinue: false }),
-      consecutiveRejections: 0,
       lease: session.leaseToken!,
     });
 
@@ -541,7 +526,6 @@ describe("RoundLifecycle — advance", async () => {
       loopId: session.loopId,
       maxRounds: session.maxRounds,
       selfEval: evalFor({ outcome: "partial" }),
-      consecutiveRejections: 0,
       lease: session.leaseToken!,
     });
     mgr.pause(sid);

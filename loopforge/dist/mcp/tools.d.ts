@@ -1,7 +1,7 @@
 /** LoopForge MCP — Tool definitions and handlers.
  *
- * 11 tools: start, next, dream, status, stop, pause, resume, replay,
- *           checkpoint, gate_check, gate_resolve.
+ * 10 tools: start, next, dream, status, stop, pause, resume, replay,
+ *           checkpoint, operator_assist.
  * status is the unified inspection tool (view=session|loop|all|audit|explain).
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
@@ -20,11 +20,6 @@ export declare const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema>;
 /** MCP tool contracts include the model-visible input and structured output
  *  schemas. The dispatch layer is separate and never published. */
 export declare const TOOL_SCHEMAS: ({
-    inputSchema: JsonSchema;
-    outputSchema: JsonSchema;
-    name: string;
-    description: string;
-} | {
     inputSchema: JsonSchema;
     outputSchema: JsonSchema;
     name: string;

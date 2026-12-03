@@ -5,7 +5,7 @@
  *  loop for cancellation); the payload hash covers only the decision content.
  *  Nothing here reads the workspace, a session document or a gate result.
  */
-import { GOVERNANCE_EVENT_SCHEMA_VERSION, type CancelledEvent, type EnforcementRejectedEvent, type EnforcementTerminatedEvent, type GovernanceEvent, type RejectionGovernanceView, type StopReason, type TerminalGovernanceView } from "./protocol.js";
+import { GOVERNANCE_EVENT_SCHEMA_VERSION, type CancelledEvent, type EnforcementRejectedEvent, type GovernanceEvent, type StopReason, type TerminalGovernanceView } from "./protocol.js";
 import type { VaultEntry } from "./loop-store.js";
 export interface LoopGovernanceDocument {
     schemaVersion: typeof GOVERNANCE_EVENT_SCHEMA_VERSION;
@@ -37,7 +37,6 @@ export interface GovernanceProjection {
     valid: boolean;
     invalidReason: string | null;
     terminal: TerminalGovernanceView | null;
-    rejection: RejectionGovernanceView;
 }
 /** Stable JSON: object keys sorted, arrays kept in order. The event id and
  *  payload hash share this ONE serialization. */
@@ -64,18 +63,6 @@ export declare function buildEnforcementRejectedEvent(input: {
     findingIds: string[];
     createdAt?: string;
 }): EnforcementRejectedEvent;
-export declare function buildEnforcementTerminatedEvent(input: {
-    loopId: string;
-    branchId: string;
-    round: number;
-    attempt: number;
-    transactionId: string | null;
-    checkId: string | null;
-    stopReason: StopReason;
-    reason: string;
-    findingIds: string[];
-    createdAt?: string;
-}): EnforcementTerminatedEvent;
 export declare function buildCancelledEvent(input: {
     loopId: string;
     branchId: string;
@@ -89,14 +76,10 @@ export declare function isStopReason(value: unknown): value is StopReason;
 /** Decode one flat governance entry. Unsupported schemas are reported, not
  *  guessed; malformed current-schema documents are invalid. */
 export declare function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult | null;
-/** Derive terminal cause and rejection streak from the decoded event log. */
+/** Derive the terminal cause from the decoded event log. Rejection events are
+ *  audit history; they carry no streak or machine decision. */
 export declare function deriveGovernanceProjection(events: ReadonlyArray<GovernanceEvent>, input: {
-    activeBranchId: string;
     knownBranchIds: ReadonlySet<string>;
-    lastCommitted: {
-        round: number;
-        attempt: number;
-    } | null;
     committedStopReason: StopReason | null;
     hasUnavailable: boolean;
 }): GovernanceProjection;

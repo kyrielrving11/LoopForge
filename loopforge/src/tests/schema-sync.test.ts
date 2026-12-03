@@ -30,6 +30,7 @@ import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
 import { CANONICAL_STATE_SCHEMA_VERSION } from "../canonical-state.js";
 import { POLICY_SCHEMA_VERSION } from "../policy.js";
 import { CHECKPOINT_SCHEMA_VERSION } from "../workspace-checkpoint.js";
+import { OPERATOR_ASSISTANCE_SCHEMA_VERSION } from "../operator-assistance.js";
 
 // In npm scripts, process.cwd() is the package root (loopforge/).
 // The generated schema is written to the repo root (../loopforge-protocol.json).
@@ -260,9 +261,10 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (boundaryProps.schemaVersion as SchemaNode).const,
       WORKSPACE_BOUNDARY_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 14);
-    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 12);
-    assert.equal(POLICY_SCHEMA_VERSION, "13");
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 15);
+    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 13);
+    assert.equal(POLICY_SCHEMA_VERSION, "14");
+    assert.equal(OPERATOR_ASSISTANCE_SCHEMA_VERSION, 1);
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 2);
     assert.equal(WORKSPACE_BOUNDARY_SCHEMA_VERSION, 1);
   });

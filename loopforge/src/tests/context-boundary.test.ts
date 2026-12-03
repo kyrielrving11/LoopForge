@@ -11,7 +11,10 @@ import {
   promptContextPairIssue,
 } from "../context-boundary.js";
 import { compileLoop } from "../loop-compiler.js";
-import { makeLoopCompileRequest } from "../protocol.js";
+import {
+  makeLoopCompileRequest,
+  PROMPT_ARTIFACT_SCHEMA_VERSION,
+} from "../protocol.js";
 import { committedBacktrackRound, committedFeedbackRound } from "./_helpers.js";
 
 function compile(
@@ -31,7 +34,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 3,
         attempt: 2,
-        consecutiveRejections: 1,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -46,7 +48,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 3,
         attempt: 3,
-        consecutiveRejections: 2,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -61,7 +62,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 3,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -76,7 +76,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 1,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: false,
         previousCommittedNextContext: "same_invocation",
@@ -91,7 +90,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 4,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -106,7 +104,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 4,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "fresh_invocation",
@@ -121,7 +118,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       () => derivePromptContextBoundary({
         round: 2,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: false,
         previousCommittedNextContext: "same_invocation",
@@ -137,7 +133,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       () => derivePromptContextBoundary({
         round: 2,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: null,
@@ -153,7 +148,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 4,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -165,7 +159,6 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
       derivePromptContextBoundary({
         round: 4,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "fresh_invocation",
@@ -284,8 +277,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
       })],
     }, {
       round: 2,
-      attempt: 2,
-      consecutive_rejections: 2,
+      attempt: 3,
       rejection_notice: "rebuild from committed facts",
     });
     assert.equal(response.recompile_level, "l2");
@@ -295,7 +287,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.match(response.prompt, /rejected attempt's posture is transient/);
     assert.match(response.prompt, /Inspect the current workspace before acting/);
     assert.equal(response.prompt_artifact?.round, 2);
-    assert.equal(response.prompt_artifact?.attempt, 2);
+    assert.equal(response.prompt_artifact?.attempt, 3);
   });
 });
 
@@ -305,7 +297,6 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       derivePromptContextBoundary({
         round: 3,
         attempt: 2,
-        consecutiveRejections: 1,
         recoveryBoundary: true,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -320,7 +311,6 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       derivePromptContextBoundary({
         round: 3,
         attempt: 3,
-        consecutiveRejections: 2,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -335,7 +325,6 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       derivePromptContextBoundary({
         round: 3,
         attempt: 2,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -350,7 +339,6 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       derivePromptContextBoundary({
         round: 3,
         attempt: 1,
-        consecutiveRejections: 0,
         recoveryBoundary: false,
         hasPreviousCommittedRound: true,
         previousCommittedNextContext: "same_invocation",
@@ -452,7 +440,7 @@ describe("the decoder enforces the same context pairs", () => {
       loopId: "illegal-pair",
       attempt: 2,
       promptArtifact: {
-        schemaVersion: 13,
+        schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
         roundId: "loop:illegal-pair:round:1",
         round: 1,
         attempt: 2,

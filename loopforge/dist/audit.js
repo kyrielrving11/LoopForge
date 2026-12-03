@@ -1,44 +1,53 @@
-/** v2.12 / v4.1.4: Read-only, replayable end-of-loop audit.
+/** v2.12 / v4.1.5: Read-only, replayable end-of-loop audit.
  *
  *  Positioning vs loopforge_replay: replay is the factual timeline (what
  *  happened per round); audit adds record integrity and the loop-level facts
- *  that are not round rows (gates, decisions, terminal reason). Everything is
- *  derived from committed vault entries — audit never writes.
+ *  that are not round rows (operator assistance, terminal reason). Everything
+ *  is derived from committed vault entries — audit never writes.
  *
  *  v4.1.4: the audit no longer judges the work. `integrity` answers one
  *  question — is the committed record itself intact (valid governance
  *  projection, complete round sequence, readable governance documents)?
- *  Command failures, entrypoint changes, unapproved gates and the termination
- *  reason are listed as FACTS and never change `integrity`. Agent claims are
- *  listed verbatim as declarations.
+ *  Command failures, entrypoint changes and the termination reason are listed
+ *  as FACTS and never change `integrity`. Agent claims are listed verbatim as
+ *  declarations.
  */
 import { eventSequence, StorageCorruptionError } from "./loop-store.js";
-import { auditOrder } from "./cognitive-governance.js";
-import { entryRound, isRecord, } from "./token-utils.js";
+import { entryRound } from "./token-utils.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
-/** Structured gate records store the canonical JSON of the
- *  GateActionDescriptor. Audit displays the descriptor's description; the
- *  recorded `gate_kind` — not this text — drives classification. */
-function displayGateAction(entry, fallback) {
-    const raw = typeof entry.gate_action === "string" ? entry.gate_action : "";
-    if (!raw)
-        return fallback;
-    try {
-        const parsed = JSON.parse(raw);
-        if (typeof parsed.description === "string" && parsed.description) {
-            return parsed.description;
-        }
-    }
-    catch {
-        // Not canonical JSON: display the recorded text verbatim.
-    }
-    return raw;
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
+/** Deterministic replay order for audit — backends may return entries in
+ *  different physical orders, so insertion order can never decide which
+ *  decision or observation wins. */
+function auditOrder(entries) {
+    return entries
+        .map((entry, index) => ({ entry, index }))
+        .sort((left, right) => {
+        const roundDiff = entryRound(left.entry) - entryRound(right.entry);
+        if (roundDiff !== 0)
+            return roundDiff;
+        const timeLeft = Date.parse(left.entry.timestamp ?? "");
+        const timeRight = Date.parse(right.entry.timestamp ?? "");
+        const validLeft = Number.isFinite(timeLeft);
+        const validRight = Number.isFinite(timeRight);
+        if (validLeft && validRight && timeLeft !== timeRight)
+            return timeLeft - timeRight;
+        if (validLeft !== validRight)
+            return validLeft ? -1 : 1;
+        const key = (entry) => [
+            entry.task_type ?? "",
+            entry.task_id ?? entry.id ?? "",
+        ].join("\0");
+        const keyDiff = key(left.entry).localeCompare(key(right.entry));
+        return keyDiff !== 0 ? keyDiff : left.index - right.index;
+    })
+        .map(({ entry }) => entry);
 }
 /** Build the audit from the ONE committed-history window. Pure, read-only.
  *  @param store Optional LoopStore — when provided, sequence integrity is
  *  checked and provenanceAvailable becomes true. */
 export function buildAudit(loopId, history, store) {
-    // A multi-loop entry list must not leak another loop's gates into this
+    // A multi-loop entry list must not leak another loop's entries into this
     // audit. A loop-scoped loader supplies an already-scoped window; this
     // filter keeps direct callers isolated too.
     const loopEntries = history.entries.filter((entry) => entry.loop_id === loopId ||
@@ -115,45 +124,6 @@ export function buildAudit(loopId, history, store) {
             },
         });
     }
-    // ── Gates: latest decision wins; opened-without-decision stays open ────
-    const decisionsByGate = new Map();
-    const openedGates = new Map();
-    for (const entry of ordered) {
-        const gateId = String(entry.gate_id ?? "");
-        if (!gateId)
-            continue;
-        if (entry.task_type === "gate_decision" && isRecord(entry.gate_decision)) {
-            const decision = entry.gate_decision;
-            decisionsByGate.set(gateId, {
-                gateId,
-                kind: decision.kind === "agent" ? "agent" : "user",
-                actionHash: typeof decision.actionHash === "string" ? decision.actionHash : "",
-                approved: decision.approved === true,
-                decidedAt: typeof decision.decidedAt === "string" ? decision.decidedAt : "",
-                round: entryRound(entry),
-            });
-        }
-        else if (entry.task_type === "gate_opened") {
-            openedGates.set(gateId, {
-                description: displayGateAction(entry, gateId),
-                // The recorded structured kind is the only classification source. A
-                // record without one is not counted as a user gate.
-                kind: entry.gate_kind === "user"
-                    ? "user"
-                    : entry.gate_kind === "agent" ? "agent" : null,
-                round: entryRound(entry),
-            });
-        }
-    }
-    const gates = [...decisionsByGate.values()];
-    const unresolvedUserGates = [];
-    for (const [gateId, opened] of openedGates) {
-        if (decisionsByGate.has(gateId))
-            continue;
-        if (opened.kind === "user") {
-            unresolvedUserGates.push(`${gateId} (round ${opened.round}): ${opened.description}`);
-        }
-    }
     // ── Sequence integrity ─────────────────────────────────────────────────
     let sequenceComplete = true;
     const provenanceAvailable = store !== undefined;
@@ -190,8 +160,6 @@ export function buildAudit(loopId, history, store) {
             memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
                 .map((entry) => entry.id),
         })),
-        gates,
-        unresolvedUserGates,
         commandFailures,
         entrypointChanges,
         sequenceComplete,
@@ -200,11 +168,11 @@ export function buildAudit(loopId, history, store) {
             valid: history.governance.valid,
             invalidReason: history.governance.invalidReason,
             terminal: history.governance.terminal,
-            rejection: history.governance.rejection,
             events: history.governanceEvents,
             unavailable: history.governanceUnavailable,
         },
         legacyRounds: history.legacyRounds.map((item) => item.round),
+        operatorAssistance: deriveOperatorAssistanceAudit(loopEntries, views, history.governance.terminal !== null),
     };
 }
 //# sourceMappingURL=audit.js.map

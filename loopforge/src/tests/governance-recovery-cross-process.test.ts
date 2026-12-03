@@ -63,7 +63,7 @@ function writeEventFromChild(
   const governanceUrl = pathToFileURL(resolve("dist/governance-events.js")).href;
   const source = [
     `import { FileLoopStore } from ${JSON.stringify(loopStoreUrl)}`,
-    `import { buildEnforcementRejectedEvent, buildEnforcementTerminatedEvent, buildCancelledEvent } from ${JSON.stringify(governanceUrl)}`,
+    `import { buildEnforcementRejectedEvent, buildCancelledEvent, deriveGovernanceEventId, governancePayloadHash } from ${JSON.stringify(governanceUrl)}`,
     `const store = new FileLoopStore(process.env.TEST_STORE)`,
     `const loopId = ${JSON.stringify(loopId)}`,
     `const branchId = ${JSON.stringify(rootBranchId(loopId))}`,
@@ -86,7 +86,7 @@ describe("cross-process governance recovery", () => {
     const owner = `${process.pid}:parent`;
     seedRunningSession(root, loopId, owner);
     writeEventFromChild(root, loopId, owner,
-      "const built = buildEnforcementTerminatedEvent({ loopId, branchId, round: 1, attempt: 1, transactionId: null, checkId: 'progress_stall', stopReason: 'enforcement_terminated', reason: 'stalled', findingIds: [] })");
+      "const built = (() => { const e = { schemaVersion: 1, eventId: '', eventSequence: 0, loopId, kind: 'enforcement_terminated', branchId, round: 1, attempt: 1, transactionId: null, createdAt: new Date().toISOString(), payloadHash: '', checkId: 'progress_stall', stopReason: 'enforcement_terminated', reason: 'stalled', findingIds: [] }; e.eventId = deriveGovernanceEventId(e); e.payloadHash = governancePayloadHash(e); return e })()");
 
     const manager = new SessionManager(new FileLoopStore(root));
     const resumed = await manager.resume(loopId);

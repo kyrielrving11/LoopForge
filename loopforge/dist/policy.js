@@ -5,8 +5,10 @@ import { resolve } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 /** v3.8.1: the policy schema version. A policy file that does not declare
  *  exactly this version is REJECTED — see loadPolicy. v4.1.4 removed the
- *  stall lookback and the enforcement escalation switch. */
-export const POLICY_SCHEMA_VERSION = "13";
+ *  stall lookback and the enforcement escalation switch. v4.1.5 removed the
+ *  opt-in gate layer; operator assistance is an always-available collaboration
+ *  action, not a policy switch. */
+export const POLICY_SCHEMA_VERSION = "14";
 export const DEFAULT_POLICY = {
     version: POLICY_SCHEMA_VERSION,
     engine: { max_rounds: 200, agent_recovery_enabled: true },
@@ -30,9 +32,6 @@ export const DEFAULT_POLICY = {
     mcp: {
         session_lease_ms: 30_000,
         session_lease_renew_interval_ms: 10_000,
-    },
-    gate: {
-        enabled: false,
     },
 };
 /** Write a full default `loop_policy.json` to the target directory.

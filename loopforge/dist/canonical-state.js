@@ -8,6 +8,7 @@ import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, u
 import { getPolicy } from "./policy.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
+import { renderOperatorAssistanceState, } from "./operator-assistance.js";
 import { formatEvidencePostureLines, formatLastWorkspaceChangeLine, } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guidance.js";
 /** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
@@ -19,9 +20,10 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  the Current Task, and removes the Agent-reported test counts.
  *  v4.1.4: schema 12 replaces the aggregated machine status with the last
  *  observed workspace-change round and renders Loop Memory source rounds.
- *  The state file is regenerated every round; an older file is a stale view,
- *  not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 12;
+ *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
+ *  projection. The state file is regenerated every round; an older file is a
+ *  stale view, not a legacy document to decode. */
+export const CANONICAL_STATE_SCHEMA_VERSION = 13;
 /** The state file lists at most this many recent rejections; explain carries
  *  every governance event. */
 const FINDING_HISTORY_CAP = 10;
@@ -137,14 +139,18 @@ export function constraintProvenanceLabel(meta) {
 export function renderCanonicalStateMarkdown(state, options) {
     const context = state.context ?? options?.context;
     const partition = partitionActiveConstraints(state);
+    const stateHash = hashCanonicalState(state);
+    const operatorAssistance = renderOperatorAssistanceState(state.operatorAssistance, stateHash);
     const lines = [
         `# LoopForge State — ${state.loopId}`,
         "",
         `> Derived reference, not authority and not memory. This round's facts and ` +
-            `Loop Memory are in the prompt. State hash: \`${hashCanonicalState(state).slice(0, 12)}\`.`,
+            `Loop Memory are in the prompt. Operator Assistance for this round, when ` +
+            `present, is rendered below. State hash: \`${stateHash.slice(0, 12)}\`.`,
         `**Round**: ${state.round}/${state.maxRounds} · **Goal ID**: ${state.goalId}`,
         `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
         "",
+        ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
         "## Governance",
         "",
         "### Working Objective",
@@ -349,6 +355,9 @@ derived) {
         // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
         // fact, and every prompt renders it ("0 entries").
         loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
+        // v4.1.5: an empty array is the normal no-assistance state. The array is
+        // derived from Vault records, never from the Agent's declaration.
+        operatorAssistance: derived?.operatorAssistance ?? [],
         criterionStatuses: response.criterion_statuses ?? [],
         lastWorkspaceChangeRound: derived?.lastWorkspaceChangeRound ?? null,
         stateFilePath,

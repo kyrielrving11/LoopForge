@@ -95,7 +95,6 @@ describe("cross-process commit fencing", () => {
         snapshot,
         maxRounds: 3,
         selfEval: continuingEvaluation(),
-        consecutiveRejections: 0,
         actualEvidence: [],
         lease: { ownerId: parentOwner, leaseEpoch: 0 },
       }),

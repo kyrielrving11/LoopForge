@@ -41,6 +41,7 @@ import type {
 } from "../protocol.js";
 import { captureEntrypointTrust } from "../evidence-provider.js";
 import type { MachineObservation } from "../protocol.js";
+import type { PendingOperatorRequestView } from "../operator-assistance.js";
 import {
   deriveRoundObservationDelta,
   deriveTransactionId,
@@ -81,6 +82,7 @@ import {
   boundaryResolverFor,
   boundaryStoreFor,
   checkRoundSequence,
+  StorageCorruptionError,
 } from "../loop-store.js";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import {
@@ -115,14 +117,14 @@ import type { SessionSaveOptions, SessionStateStore } from "../storage.js";
 import { leaseTokenOf, LeaseFenceError } from "../lease.js";
 import {
   buildEnforcementRejectedEvent,
-  buildEnforcementTerminatedEvent,
   type GovernanceAppendResult,
 } from "../governance-events.js";
 import { deriveFindingId } from "../token-utils.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
+import { findOperatorRequestById } from "../operator-assistance.js";
 import { isRecord, normalizeText } from "../token-utils.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
-import { REJECTION_ESCALATION_THRESHOLD } from "../context-boundary.js";
+import { RETRY_CLEAN_CONTEXT_ATTEMPT } from "../context-boundary.js";
 import { CompileFailureError, GovernanceWriteError, LegacyHistoryError } from "../errors.js";
 import { renderResultFacts, type ResultFacts } from "../result-facts.js";
 import {
@@ -205,13 +207,13 @@ export interface McpSession {
   maxRounds: number;
   status: "running" | "stopped" | "stalled" | "paused";
   createdAt: number;
-  // v4.0.9: compile cache ONLY — derived from committed governance events by
-  // `syncGovernanceCache` before every compile. Never persisted in the session
-  // document and never the authority for a streak or terminal decision.
-  consecutiveRejections: number;
-  /** Which enforcement check the cached streak names. Same cache rules as
-   *  `consecutiveRejections`; only same-check rejections accumulate. */
-  lastRejectionCheck: string;
+  /** v4.1.5: why the session is paused. Absent on a running/stopped session;
+   *  `manual` is the ordinary loopforge_pause. An operator-assistance pause
+   *  also names the pending request below. */
+  pauseReason?: "manual" | "operator_assistance";
+  /** v4.1.5: the open operator request this paused session is waiting on. A
+   *  reference only; the assistance record owns the question/response. */
+  pendingOperatorRequestId?: string;
   /** v3.8.3: the trusted round-start fingerprint of every enabled command's
    *  entrypoint files, captured when the CURRENT in-flight round was prepared.
    *
@@ -474,6 +476,10 @@ export interface AdvanceResult {
    *  `StopReason`; `running` is present only where the caller needs the
    *  distinction. */
   sessionStatus?: "running" | "stopped" | "paused" | "stalled";
+  /** v4.1.5: why a paused session is paused. */
+  pauseReason?: "manual" | "operator_assistance";
+  /** v4.1.5: the open operator request a paused session is waiting on. */
+  pendingOperatorRequest?: PendingOperatorRequestView;
   /** v2.0.1: Human-readable context for why the loop stopped.
    *  Provides facts the agent can use to decide its next action,
    *  without LoopForge prescribing a specific behavior. */
@@ -491,16 +497,16 @@ export interface AdvanceResult {
   /** v4.0.4: the Agent's declared should_continue of the same round. */
   agentShouldContinue?: boolean;
   warnings?: string[];
-  /** v1.13: Enforcement action for this round. accept/reject/terminate.
+  /** v1.13: Enforcement action for this round. accept/reject/recovery.
    *  When "reject", the prompt contains a rejection notice and the agent
    *  must redo the same round. Round counter does NOT increment. */
-  enforcementAction?: "accept" | "reject" | "terminate" | "recovery";
+  enforcementAction?: "accept" | "reject" | "recovery";
   /** v4.0.3: the ONE evidence posture of the round this result is about.
    *  Accepted rounds carry the persisted posture; a rejection carries its
    *  transient copy. Never a verdict about the agent's work quality. */
   evidencePosture?: EvidencePosture;
-  /** v1.13: When enforcementAction is "reject" or "terminate", the reason
-   *  why the round was rejected or the loop was terminated. */
+  /** v1.13: When enforcementAction is "reject", the reason why the round was
+   *  rejected. */
   enforcementReason?: string;
   /** v3.9.7: the committed rollback directive facts and the verified restore
    *  that produced the redo prompt. The Agent does not restore the workspace;
@@ -547,6 +553,14 @@ export interface AdvanceResult {
       | "checkpoint_limit"
       | "restore_failed"
       | "restore_pending"
+      | "assistance_invalid"
+      | "assistance_pending"
+      | "assistance_request_mismatch"
+      | "assistance_not_pending"
+      | "assistance_already_answered"
+      | "assistance_response_conflict"
+      | "assistance_limit"
+      | "assistance_unavailable"
       /** v4.0.4: another live process owns the session lease; this is a
        *  session error, not a loop terminal reason. */
       | "lease_conflict"
@@ -662,15 +676,44 @@ export function buildLoopRequest(
     max_rounds: session.maxRounds,
     verification_flags: retry ? [...retry.verificationFlags] : [],
     attempt: heldAttempt,
-    consecutive_rejections: session.consecutiveRejections,
     rejection_notice: retry?.rejectionNotice ?? "",
     ...(retry ? { retry_evidence_posture: retry.evidencePosture } : {}),
+    // v4.1.5: the held round's answered operator exchanges ride every compile
+    // of that round. A respond/recovery compile adds the pending request id
+    // explicitly; the compiler appends it to this array.
+    ...((held?.operatorAssistanceRequestIds ?? []).length > 0
+      ? {
+          operator_assistance_request_ids: [
+            ...(held!.operatorAssistanceRequestIds ?? []),
+          ],
+        }
+      : {}),
     // v4.0.5: invocation input only. It never replaces `task`; the compiler
     // and assembler project it into the current prompt/state/artifact.
     ...(inputs?.currentUserInstruction !== undefined
       ? { current_user_instruction: inputs.currentUserInstruction }
       : {}),
   };
+}
+
+/** v4.1.5: a persisted pause reason is a closed enum. An unknown value is a
+ *  storage defect, not a silent "manual" pause. */
+function parsePauseReason(value: unknown): McpSession["pauseReason"] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === "manual" || value === "operator_assistance") return value;
+  throw new StorageCorruptionError(
+    "invalid_format",
+    `session pause_reason has an unexpected value: ${String(value)}`,
+  );
+}
+
+function parsePendingOperatorRequestId(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string" && value.length > 0) return value;
+  throw new StorageCorruptionError(
+    "invalid_format",
+    "session pending_operator_request must be a non-empty string or null",
+  );
 }
 
 // ── RoundLifecycle ─────────────────────────────────────────────────────────
@@ -739,16 +782,6 @@ export class RoundLifecycle {
     }));
   }
 
-  /** Refresh the in-memory compile cache from the committed projection. The
-   *  session document never persists these counters; history is the source. */
-  private syncGovernanceCache(
-    session: McpSession,
-    history: ReturnType<typeof loadCommittedHistory>,
-  ): void {
-    session.consecutiveRejections = history.governance.rejection.consecutive;
-    session.lastRejectionCheck = history.governance.rejection.checkId ?? "";
-  }
-
   /** Read-only governance gate for resume/unpause. An unsupported document or
    *  a self-contradictory event log must never be resumed silently. */
   private governanceGuard(
@@ -757,7 +790,6 @@ export class RoundLifecycle {
   ): AdvanceResult | null {
     const history = context?.history ??
       loadCommittedHistory(this.store, session.loopId);
-    this.syncGovernanceCache(session, history);
     // v4.1.0: a committed terminal decision is authoritative even when the
     // resume request was already queued behind the operation that wrote it.
     if (history.governance.valid && history.governance.terminal) {
@@ -902,6 +934,10 @@ export class RoundLifecycle {
           max_rounds: session.maxRounds,
           status: session.status,
           created_at: session.createdAt,
+          // v4.1.5: why the session is paused and which operator request it is
+          // waiting on. References only; the assistance record owns the body.
+          pause_reason: session.pauseReason ?? null,
+          pending_operator_request: session.pendingOperatorRequestId ?? null,
           // v4.0.9: the enforcement streak is derived from committed
           // governance events; it is never persisted on the session document.
           // v3.8.3: the in-flight entrypoint trust baseline. Read back
@@ -935,11 +971,14 @@ export class RoundLifecycle {
       ...options,
       expectedLease: token,
     });
-    // A stopped/stalled session must not keep write authority. A PAUSED
-    // session keeps its lease so an in-flight advance can still finish (the
+    // A stopped/stalled session must not keep write authority. A MANUAL
+    // pause keeps its lease so an in-flight advance can still finish (the
     // tool contract says pause never tears a commit in half); the lease is
-    // released on close, stop or expiry.
-    if (session.status === "stopped" || session.status === "stalled") {
+    // released on close, stop or expiry. v4.1.5: an operator-assistance pause
+    // and autoResumeAll pass releaseLease — waiting for a human holds no
+    // write authority.
+    if (options.releaseLease === true ||
+        session.status === "stopped" || session.status === "stalled") {
       this.sessionStore.releaseLease?.(session.loopId, token);
       // v4.1.4: the in-memory token goes with the store lease. A later stop
       // or recovery re-claims the lease instead of writing with a released
@@ -1036,6 +1075,9 @@ export class RoundLifecycle {
     // No synthesized evaluation snapshot: a held prompt is exactly the parsed
     // session snapshot. Resume/unpause recompile from committed history.
     const roundSnapshot = parsedSnapshot ?? undefined;
+    const pauseReason = parsePauseReason(lineage.pause_reason);
+    const pendingOperatorRequestId =
+      parsePendingOperatorRequestId(lineage.pending_operator_request);
 
     const engine = new LoopForgeEngine(this.store);
     return {
@@ -1046,11 +1088,10 @@ export class RoundLifecycle {
       currentRound, maxRounds,
       status: status as McpSession["status"],
       createdAt: (lineage.created_at as number) ?? Date.now(),
-      // v4.0.9: the rejection streak is a projection of committed governance
-      // events. The session only holds a transient compile cache; it starts
-      // empty and is refreshed from history before any prompt is compiled.
-      consecutiveRejections: 0,
-      lastRejectionCheck: "",
+      // v4.1.5: the durable control reason and its request reference. Both
+      // are absent outside a paused operator-assistance session.
+      ...(pauseReason ? { pauseReason } : {}),
+      ...(pendingOperatorRequestId ? { pendingOperatorRequestId } : {}),
       // v4.0.3: an absent baseline stays absent. `{}` must not masquerade as
       // a trusted baseline (there is nothing to compare, and re-capturing it
       // from a modified workspace would launder the change).
@@ -1315,30 +1356,19 @@ export class RoundLifecycle {
 
     const pr = recovered.result;
     session.roundSnapshot = recovered.snapshot;
-    this.syncGovernanceCache(
-      session,
-      context?.history ?? loadCommittedHistory(this.store, session.loopId),
-    );
 
-    if (pr.action === "stop" || pr.action === "terminate") {
-      // v3.8.3: a replayed termination carries the gate's own reason for the
-      // same reason the live path does (see buildTerminationResult) — the
-      // crash-recovery path must report the fact it replayed, not a generic
-      // substitute. Only a stop without a named reason falls back.
-      const reason = pr.stopReason
-        ?? (pr.action === "terminate" ? "enforcement_terminated" : "stalled");
+    if (pr.action === "stop") {
+      const reason = pr.stopReason ?? "stalled";
       operation?.guardSession(session);
       session.status = reason === "stalled" ? "stalled" : "stopped";
       this.saveWithOperation(session, operation);
       void this.notifyTerminalOnce(session, reason);
       // v4.0.4: the crash-recovery stop renders the SAME three fact blocks as
-      // the live path. A committed stop also carries the equivalent receipt;
-      // a termination never fabricates one.
+      // the live path. A committed stop also carries the equivalent receipt.
       const history = context?.history ??
         loadCommittedHistory(this.store, session.loopId);
-      const committedView = pr.action === "stop"
-        ? history.rounds.find((view) => view.round === recovered.snapshot.round) ?? null
-        : null;
+      const committedView =
+        history.rounds.find((view) => view.round === recovered.snapshot.round) ?? null;
       const receipt = committedView
         ? deriveCommittedSubmissionView(
             committedView,
@@ -1373,8 +1403,6 @@ export class RoundLifecycle {
       // performs the restore; here we only align the cursor.
       operation?.guardSession(session);
       session.currentRound = pr.recovery?.target.redo_round ?? session.currentRound;
-      session.consecutiveRejections = 0;
-      session.lastRejectionCheck = "";
       this.saveWithOperation(session, operation);
       // Return null — caller (resume/unpause) will restore/recompile.
       return null;
@@ -1637,6 +1665,24 @@ export class RoundLifecycle {
     }, operation, context);
   }
 
+  /** v4.1.5: publish an operator answer into the SAME held round/attempt. The
+   *  response record is already written; this compiles the same prompt with
+   *  the new exchange and returns the new handle. A compile failure keeps the
+   *  session paused (the caller restores it) so the fact can be retried. */
+  async recompileHeldForOperatorResponse(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+    requestId: string,
+    operation: OperationContext,
+    context: HistoryContext,
+  ): Promise<AdvanceResult> {
+    return this.recompileHeldPrompt(session, held, {}, operation, context, {
+      requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
+      pendingRequestId: requestId,
+      keepPausedOnCompileFailure: true,
+    });
+  }
+
   /** The committed view of a held round on its own branch. A
    *  held prompt whose round already committed is a STALE view: a crash
    *  landed between the Vault commit and the session save, and
@@ -1702,6 +1748,13 @@ export class RoundLifecycle {
     inputs: InvocationInputs & { invocationRecovery?: boolean },
     operation?: OperationContext,
     context?: HistoryContext,
+    assistance?: {
+      requestIds?: string[];
+      pendingRequestId?: string;
+      /** v4.1.5: a respond compile keeps the session paused on failure so
+       *  resume/respond can retry the SAME compile; the response is durable. */
+      keepPausedOnCompileFailure?: boolean;
+    },
   ): Promise<AdvanceResult> {
     // One history read before the compile, and the same guards
     // the dream path runs (cache re-sync, committed round, decided attempt).
@@ -1711,12 +1764,51 @@ export class RoundLifecycle {
     if (guard) return guard;
     const request = buildLoopRequest(session, inputs);
     if (inputs.invocationRecovery) request.invocation_recovery = true;
+    if (assistance) {
+      request.operator_assistance_request_ids = [
+        ...(assistance.requestIds ?? held.operatorAssistanceRequestIds),
+      ];
+      if (assistance.pendingRequestId !== undefined) {
+        request.pending_operator_assistance_request_id =
+          assistance.pendingRequestId;
+      }
+    }
     let prepared: PreparedRound;
     try {
       prepared = await this.driver(session.engine, session.loopId)
         .recompileHeld(request, held, operation, history);
     } catch (error) {
       if (error instanceof OperationInterruptedError) throw error;
+      if (assistance?.keepPausedOnCompileFailure &&
+          (error instanceof CompileFailureError ||
+           error instanceof ProjectionCoverageError)) {
+        // The response record is already durable. Keep the session paused
+        // (the caller restores the in-memory status) and let resume/respond
+        // retry this SAME compile; never advance or fabricate a prompt.
+        return {
+          sessionId: session.sessionId,
+          round: session.currentRound,
+          prompt: null,
+          sessionStatus: "paused",
+          ...(session.pauseReason ? { pauseReason: session.pauseReason } : {}),
+          stopDetail:
+            `The operator response was recorded, but the prompt could not be ` +
+            `recompiled: ${error.message}. Call loopforge_resume to retry; the ` +
+            "response is durably stored.",
+          submissionError: {
+            code: error instanceof ProjectionCoverageError
+              ? "projection_incomplete"
+              : "assistance_unavailable",
+            details: {
+              reason_code: "assistance_prompt_pending",
+              request_id: assistance.pendingRequestId ?? "",
+              ...(error instanceof ProjectionCoverageError
+                ? { coverage: error.coverage }
+                : {}),
+            },
+          },
+        };
+      }
       const stalled = this.compileStalledResult(
         session, error, "The held prompt could not be recompiled", operation,
       );
@@ -1752,7 +1844,6 @@ export class RoundLifecycle {
     held: RoundTransactionSnapshot,
     history: CommittedHistory,
   ): AdvanceResult | null {
-    this.syncGovernanceCache(session, history);
     const committed = this.committedHeldGuard(session, held, history);
     if (committed) return committed;
     const decided = governanceRejectionAtOrAfterAttempt(
@@ -2071,7 +2162,6 @@ export class RoundLifecycle {
         request,
         rejected,
         retryContext.rejectionNotice,
-        session.consecutiveRejections,
         {
           ...(opts.invocationRecovery ? { invocationRecovery: true } : {}),
           ...(opts.operation ? { operation: opts.operation } : {}),
@@ -2136,7 +2226,7 @@ export class RoundLifecycle {
           ? { currentUserInstruction: instruction }
           : {}),
         invocationRecovery: invocationLost &&
-          session.consecutiveRejections < REJECTION_ESCALATION_THRESHOLD,
+          held.attempt + 1 < RETRY_CLEAN_CONTEXT_ATTEMPT,
         operation,
         context,
       });
@@ -2179,11 +2269,11 @@ export class RoundLifecycle {
         "attempt cannot be recompiled in cold context.",
       );
     }
-    if (session.consecutiveRejections >= REJECTION_ESCALATION_THRESHOLD) {
+    if (held.attempt >= RETRY_CLEAN_CONTEXT_ATTEMPT) {
       return this.invocationRecoveryUnavailable(
         session,
-        "The retry has reached the rejection escalation threshold; it is " +
-        "already clean context and is not rewritten as an invocation recovery.",
+        "The retry has reached the clean-context attempt; it is already clean " +
+        "context and is not rewritten as an invocation recovery.",
       );
     }
     return recover();
@@ -2211,7 +2301,6 @@ export class RoundLifecycle {
       );
       return driver.prepareRetry(
         request, rejected, rejected.retryContext.rejectionNotice,
-        session.consecutiveRejections,
         {
           // v4.1.1: this retry prompt never reached an invocation. It is
           // compiled for a new invocation; the escalation threshold still
@@ -2244,6 +2333,76 @@ export class RoundLifecycle {
    *  result unpause returns instead of persisting a null prompt.
    *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
    *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
+  /** v4.1.5: publish a recorded operator answer after a restart or a failed
+   *  compile. It only runs for a session that names a pending request; a
+   *  paused session with no answer is returned as pending by the manager
+   *  BEFORE this path. A missing/unreadable request fails closed. */
+  private async completeOperatorResponseRecovery(
+    session: McpSession,
+    inputs?: InvocationInputs,
+    operation?: OperationContext,
+    context?: HistoryContext,
+  ): Promise<AdvanceResult | null> {
+    const requestId = session.pendingOperatorRequestId;
+    if (!requestId || session.pauseReason !== "operator_assistance") return null;
+    const history = context?.history ??
+      loadCommittedHistory(this.store, session.loopId);
+    const found = findOperatorRequestById(
+      history.entries, session.loopId, requestId);
+    if (!found.request) {
+      const detail =
+        `Operator request ${requestId} is missing or unreadable` +
+        (found.detail ? `: ${found.detail}` : "") +
+        ". The session is stalled; call loopforge_resume to retry, or " +
+        "loopforge_stop to end the loop.";
+      return this.stalledForAssistance(
+        session, detail, requestId, "assistance_unavailable", operation);
+    }
+    if (!found.response) {
+      const detail =
+        `Operator request ${requestId} has no recorded response yet. The ` +
+        "session is stalled; deliver the operator's answer with " +
+        "loopforge_operator_assist(operation=\"respond\") or stop the loop.";
+      return this.stalledForAssistance(
+        session, detail, requestId, "assistance_response_missing", operation);
+    }
+    const held = heldPromptSnapshot(session);
+    if (!held ||
+        found.request.transactionId !== held.transactionId ||
+        found.request.round !== held.round ||
+        found.request.attempt !== held.attempt ||
+        found.request.branchId !== held.branchId) {
+      const detail =
+        `Operator request ${requestId} does not belong to the current held ` +
+        "round/attempt. The session is stalled; call loopforge_stop to end it.";
+      return this.stalledForAssistance(
+        session, detail, requestId, "assistance_request_mismatch", operation);
+    }
+    // The answer is a fact; publish it into the SAME held round/attempt. A
+    // compile failure keeps the wait (and the durable response) so the next
+    // resume retries the SAME compile instead of losing the exchange.
+    session.status = "running";
+    session.pauseReason = undefined;
+    session.pendingOperatorRequestId = undefined;
+    const result = await this.recompileHeldPrompt(
+      session, held, inputs ?? {}, operation, context, {
+        requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
+        pendingRequestId: requestId,
+        keepPausedOnCompileFailure: true,
+      });
+    if (result.prompt === null) {
+      session.status = "paused";
+      session.pauseReason = "operator_assistance";
+      session.pendingOperatorRequestId = requestId;
+      try {
+        this.saveWithOperation(session, operation, { releaseLease: true });
+      } catch {
+        // The in-memory guard remains; the next resume repairs it.
+      }
+    }
+    return result;
+  }
+
   async resume(
     session: McpSession,
     inputs?: ResumeInputs,
@@ -2265,6 +2424,10 @@ export class RoundLifecycle {
     const reconciled = await this.reconcileCommittedRound(
       session, inputs, operation, context);
     if (reconciled) return reconciled;
+
+    const operatorRecovery = await this.completeOperatorResponseRecovery(
+      session, inputs, operation, context);
+    if (operatorRecovery) return operatorRecovery;
 
     const retryRecovery = await this.recompileForLostInvocation(
       session, inputs ?? {}, operation, context);
@@ -2337,6 +2500,10 @@ export class RoundLifecycle {
       session, inputs, operation, context);
     if (reconciled) return reconciled;
 
+    const operatorRecovery = await this.completeOperatorResponseRecovery(
+      session, inputs, operation, context);
+    if (operatorRecovery) return operatorRecovery;
+
     const retryRecovery = await this.recompileForLostInvocation(
       session, inputs ?? {}, operation, context);
     if (retryRecovery) return retryRecovery;
@@ -2393,9 +2560,8 @@ export class RoundLifecycle {
     return preExtractedEval ?? null;
   }
 
-  /** Execute the round transaction and apply per-rule rejection tracking.
-   *  MUTATES: session.roundSnapshot, session.consecutiveRejections,
-   *           session.lastRejectionCheck */
+  /** Execute the round transaction and apply its held-snapshot result.
+   *  MUTATES: session.roundSnapshot */
   private async executeRoundTransaction(
     session: McpSession,
     selfEval: SelfEvaluation,
@@ -2420,8 +2586,6 @@ export class RoundLifecycle {
       lease: this.requireLease(session),
       ...(history ? { history } : {}),
       selfEval,
-      consecutiveRejections: session.consecutiveRejections,
-      lastRejectionCheck: session.lastRejectionCheck,
       entrypointTrust: session.entrypointTrust,
       normalizationDiagnostics,
       submittedFields,
@@ -2470,49 +2634,8 @@ export class RoundLifecycle {
           `Attempt ${outcome.snapshot.round}.${outcome.snapshot.attempt} already has a different rejection decision.`,
         );
       }
-      const event = written.event;
-      if (event.kind === "enforcement_rejected") {
-        session.consecutiveRejections =
-          event.checkId === session.lastRejectionCheck
-            ? session.consecutiveRejections + 1
-            : 1;
-        session.lastRejectionCheck = event.checkId;
-      }
-    } else if (pr.action === "terminate") {
-      const written = this.appendGovernance(session, buildEnforcementTerminatedEvent({
-        loopId: session.loopId,
-        branchId: outcome.snapshot.branchId,
-        round: outcome.snapshot.round,
-        attempt: outcome.snapshot.attempt,
-        transactionId: outcome.snapshot.transactionId,
-        checkId: pr.rejectionCheck ?? null,
-        stopReason: pr.stopReason ?? "enforcement_terminated",
-        reason: pr.enforcementReason ?? "enforcement termination",
-        findingIds,
-      }));
-      const terminal = written.status === "conflict"
-        ? written.existing
-        : written.event;
-      if (!terminal) {
-        throw new GovernanceWriteError(
-          "loop_already_terminal",
-          "The loop already has a terminal decision that cannot be read.",
-        );
-      }
-      if (terminal.kind === "enforcement_terminated") {
-        pr.stopReason = terminal.stopReason;
-        pr.enforcementReason = terminal.reason;
-      } else if (terminal.kind === "cancelled") {
-        pr.stopReason = "cancelled";
-        pr.enforcementReason = terminal.reason;
-      }
-      session.consecutiveRejections = 0;
-      session.lastRejectionCheck = "";
-    } else {
-      // A committed round resets the same-check rejection streak. History is
-      // still the authority; this only refreshes the in-memory compile cache.
-      session.consecutiveRejections = 0;
-      session.lastRejectionCheck = "";
+      // The event is the durable rejection fact. There is no streak or
+      // terminal counter to update.
     }
 
     return {
@@ -2586,7 +2709,6 @@ export class RoundLifecycle {
         retryRequest,
         session.roundSnapshot,
         pr.rejectionPrompt ?? "",
-        session.consecutiveRejections,
         {
           ...(operation ? { operation } : {}),
           ...(context ? { history: context.history } : {}),
@@ -2967,8 +3089,6 @@ export class RoundLifecycle {
       skippedFiles: directive.skipped_files.length,
     });
 
-    session.consecutiveRejections = 0;
-    session.lastRejectionCheck = "";
     const recoveryFlags = pr.verificationFlags ?? [];
     const outcome = await this.runRestoreAndPrepare(session, directive, {
       verificationFlags: recoveryFlags,
@@ -3168,61 +3288,6 @@ export class RoundLifecycle {
     };
   }
 
-  /** Build a termination result: persist stopped status, notify sinks.
-   *  MUTATES: session.status, session.currentPrompt
-   *
-   *  v4.1.1: an enforcement termination is always `enforcement_terminated`;
-   *  only a caller-supplied guarded reason can override it. */
-  private buildTerminationResult(
-    sessionId: string,
-    session: McpSession,
-    pr: RoundProcessResult,
-    /** v3.8.3: see buildStopResult. */
-    guardedReason: StopReason | undefined,
-    receiptBase: ReceiptBase,
-    operation?: OperationContext,
-    context?: HistoryContext,
-  ): AdvanceResult {
-    const reason = guardedReason ?? pr.stopReason ?? "enforcement_terminated";
-    operation?.guardSession(session);
-    session.status = "stopped";
-    // v3.8.3: no round is in flight once the loop stops — the in-flight trust
-    // baseline goes with it, so a later resume cannot compare against a state
-    // from a previous life.
-    session.entrypointTrust = undefined;
-    this.saveWithOperation(session, operation);
-    void this.notifyTerminalOnce(session, reason);
-    logEvent("session_end", {
-      sessionId, loopId: session.loopId,
-      stopReason: reason, round: session.currentRound,
-    });
-    return {
-      sessionId,
-      round: session.currentRound,
-      prompt: null,
-      stopReason: reason,
-      sessionStatus: "stopped",
-      agentOutcome: pr.agentOutcome,
-      agentShouldContinue: receiptBase.selfEval.should_continue,
-      // v4.0.6: the Agent's outcome/blocker are the report; LoopForge's
-      // terminal reason is `stopReason`.
-      // v4.0.4: a terminated attempt never committed, so its posture is
-      // explicitly transient; no committed receipt is fabricated.
-      stopDetail: renderResultFacts(
-        this.terminalFacts(pr, reason, receiptBase.selfEval, false),
-        "terminal",
-      ).join("\n"),
-      enforcementAction: "terminate",
-      evidencePosture: pr.evidencePosture,
-      enforcementReason: pr.enforcementReason,
-      submission_receipt: this.buildReceipt(receiptBase, {
-        disposition: "terminated",
-        nextArtifact: null,
-        constraintsActiveAfter: null,
-      }, context),
-    };
-  }
-
   /** Build a stop result: persist stopped/stalled status, notify sinks.
    *  MUTATES: session.status, session.currentPrompt */
   private buildStopResult(
@@ -3239,8 +3304,7 @@ export class RoundLifecycle {
     const reason = guardedReason ?? pr.stopReason ?? "stalled";
     operation?.guardSession(session);
     session.status = reason === "stalled" ? "stalled" : "stopped";
-    // v3.8.3: see buildTerminationResult — the in-flight trust baseline dies
-    // with the in-flight round.
+    // v3.8.3: the in-flight trust baseline dies with the in-flight round.
     session.entrypointTrust = undefined;
     this.saveWithOperation(session, operation);
     void this.notifyTerminalOnce(session, reason);
@@ -3424,6 +3488,38 @@ export class RoundLifecycle {
    *  NOT a held prompt, so this result carries no handle; the Agent must call
    *  `loopforge_resume`, which reconciles the commit and compiles the next
    *  prompt. Re-submitting an old handle can never resurrect the old round. */
+  /** v4.1.5: a fail-closed operator-assistance state. The session stalls and
+   *  the caller gets the stable assistance code instead of a projection code. */
+  private stalledForAssistance(
+    session: McpSession,
+    detail: string,
+    requestId: string,
+    reasonCode: string,
+    operation?: OperationContext,
+  ): AdvanceResult {
+    session.status = "stalled";
+    try {
+      this.saveWithOperation(session, operation);
+    } catch (error) {
+      logEvent("session_save_failed", {
+        loopId: session.loopId,
+        round: session.currentRound,
+        error: String(error),
+      });
+    }
+    return {
+      sessionId: session.sessionId,
+      round: session.currentRound,
+      prompt: null,
+      stopReason: "stalled",
+      stopDetail: detail,
+      submissionError: {
+        code: "assistance_unavailable",
+        details: { request_id: requestId, reason_code: reasonCode },
+      },
+    };
+  }
+
   private stalledAfterCommit(
     sessionId: string,
     session: McpSession,
@@ -3501,7 +3597,6 @@ export class RoundLifecycle {
     // before facts and the evaluation coordinator share it.
     const history = context?.history ??
       loadCommittedHistory(this.store, session.loopId);
-    this.syncGovernanceCache(session, history);
     // v4.0.9 crash matrix: a terminal event is authoritative even when the
     // session save that followed it never ran. A submission must never
     // commit another round after it; report the committed terminal cause.
@@ -3692,11 +3787,6 @@ export class RoundLifecycle {
     // coordinator, so it is already correct at the point it is reported.
     const finalizedReason = tx.pr.stopReason;
 
-    if (tx.pr.action === "terminate") {
-      return this.buildTerminationResult(
-        sessionId, session, tx.pr, finalizedReason, receiptBase, operation,
-        postContext);
-    }
     if (tx.pr.action === "stop") {
       return this.buildStopResult(
         sessionId, session, tx.pr, finalizedReason, receiptBase, operation,

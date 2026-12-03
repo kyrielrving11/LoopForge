@@ -1,7 +1,7 @@
 /** LoopForge MCP — Tool definitions and handlers.
  *
- * 11 tools: start, next, dream, status, stop, pause, resume, replay,
- *           checkpoint, gate_check, gate_resolve.
+ * 10 tools: start, next, dream, status, stop, pause, resume, replay,
+ *           checkpoint, operator_assist.
  * status is the unified inspection tool (view=session|loop|all|audit|explain).
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
@@ -30,6 +30,7 @@ import {
   StartFailureError,
 } from "../errors.js";
 import { isRecord } from "../token-utils.js";
+import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import {
@@ -301,12 +302,6 @@ const TOOL_BASE_SCHEMAS = [
               maxLength: 500,
               description: fieldGuideDescription("blocker"),
             },
-            gate_ids: {
-              type: "array" as const,
-              maxItems: 20,
-              description: fieldGuideDescription("gate_ids"),
-              items: { type: "string" as const },
-            },
             // v4.1.2: the ONE cognitive channel, required every round. The
             // advertised schema replaces this base with the shared
             // memoryPatchSchemaHint(); the dispatch schema stubs evaluation,
@@ -528,87 +523,65 @@ const TOOL_BASE_SCHEMAS = [
     },
   },
   {
-    name: "loopforge_gate_check",
+    name: "loopforge_operator_assist",
     description:
-      "Structured preflight for a high-risk action. Classifies a " +
-      "GateActionDescriptor as user_required (needs human authorization — " +
-      "persists a gate_opened record you must cite via evaluation.gate_ids " +
-      "once approved) or agent_allowed (no record, no human needed). " +
-      "Never executes the action, never approves it, never advances a round. " +
-      "Hidden when policy.gate.enabled=false (direct calls return gate_disabled).",
+      "Durable operator assistance for the current held round. Use " +
+      "operation=\"request\" when you are blocked by information, a decision, " +
+      "or an external-environment fact that the workspace, committed facts and " +
+      "your own tools cannot resolve: it records the question, pauses the held " +
+      "round, and returns a requestId. Ask that question in conversation, then " +
+      "deliver the operator's ACTUAL answer with operation=\"respond\"; respond " +
+      "recompiles the SAME round/attempt and returns a new submissionHandle. " +
+      "It grants no permission, executes nothing, and the answer is " +
+      "operator-provided guidance (relayed by you; not machine-verified), never " +
+      "Machine Evidence. Question and answer are stored verbatim in the loop " +
+      "Vault and the derived state file; do not include secrets.",
     inputSchema: {
       type: "object" as const,
       properties: {
+        operation: {
+          type: "string" as const,
+          enum: ["request", "respond"],
+          description:
+            "request opens a durable question; respond delivers the operator's answer.",
+        },
         submissionHandle: SUBMISSION_HANDLE_SCHEMA,
-        action: {
-          type: "object" as const,
-          description: "The action the agent plans to perform.",
-          properties: {
-            description: {
-              type: "string" as const,
-              description: "What the action does, e.g. 'Deploy to production'.",
-            },
-            scope: {
-              type: "array" as const,
-              items: { type: "string" as const },
-              description: "Files / systems / services the action touches.",
-            },
-            effects: {
-              type: "array" as const,
-              items: {
-                type: "string" as const,
-                enum: [
-                  "workspace_write", "production", "credentials", "data_migration",
-                  "public_api", "publish", "payment", "external_communication",
-                  "network",
-                ],
-              },
-            },
-            reversibility: {
-              type: "string" as const,
-              enum: ["reversible", "recoverable", "irreversible", "unknown"],
-            },
-            authorization: {
-              type: "string" as const,
-              enum: ["agent_allowed", "user_required", "unknown"],
-            },
-          },
-          required: ["description", "scope", "effects", "reversibility", "authorization"],
+        question: {
+          type: "string" as const,
+          maxLength: 1000,
+          description:
+            "request only. One specific question the operator can answer.",
+        },
+        blocker: {
+          type: "string" as const,
+          maxLength: 1000,
+          description:
+            "request only. The concrete blocking fact, as you observed it.",
+        },
+        context: {
+          type: "string" as const,
+          maxLength: 2000,
+          description: "request only. Optional context for this problem.",
+        },
+        attempted: {
+          type: "array" as const,
+          maxItems: 20,
+          description: "request only. What you already tried.",
+          items: { type: "string" as const, maxLength: 300 },
+        },
+        requestId: {
+          type: "string" as const,
+          description:
+            "respond only. The requestId returned by operation=\"request\".",
+        },
+        response: {
+          type: "string" as const,
+          maxLength: 8000,
+          description:
+            "respond only. The operator's actual answer, relayed verbatim.",
         },
       },
-      required: ["submissionHandle", "action"],
-    },
-  },
-  {
-    name: "loopforge_gate_resolve",
-    description:
-      "Record a human decision for a previously opened user gate. " +
-      "The caller is still the Agent — LoopForge cannot machine-verify that a " +
-      "human is present; the decision is recorded and audited, and the gate's " +
-      "approval binds to the canonical action (any change expires it). " +
-      "Agent gates are resolved by submitting evidence, never here. " +
-      "Hidden when policy.gate.enabled=false (direct calls return gate_disabled).",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        sessionId: {
-          type: "string" as const,
-          description: "Session ID whose loop owns the gate.",
-        },
-        gateId: {
-          type: "string" as const,
-          description: "Gate id returned by loopforge_gate_check.",
-        },
-        approved: {
-          type: "boolean" as const,
-          description: "Whether the human authorizes the action.",
-        },
-        note: {
-          type: "string" as const,
-          description: "Optional human note recorded with the decision.",
-        },
-      },
-      required: ["sessionId", "gateId", "approved"],
+      required: ["operation", "submissionHandle"],
     },
   },
 ];
@@ -672,7 +645,7 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
       additionalProperties: true,
       description: "Explicit machine fact when the automatic before-image could not be captured.",
     },
-    enforcementAction: { enum: ["accept", "reject", "terminate", "recovery"] },
+    enforcementAction: { enum: ["accept", "reject", "recovery"] },
     enforcementReason: { type: ["string", "null"] },
     recovery: {
       type: ["object", "null"],
@@ -766,6 +739,29 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_dream: DREAM_OUTPUT_SCHEMA,
   loopforge_resume: ADVANCE_OUTPUT_SCHEMA,
   loopforge_checkpoint: CHECKPOINT_OUTPUT_SCHEMA,
+  loopforge_operator_assist: {
+    type: "object",
+    properties: {
+      ok: { type: "boolean" },
+      error: { type: "object", additionalProperties: true },
+      sessionId: { type: "string" },
+      loopId: { type: "string" },
+      round: { type: "number" },
+      attempt: { type: "number" },
+      requestId: { type: "string" },
+      sessionStatus: { type: "string" },
+      pauseReason: { type: "string", enum: ["manual", "operator_assistance"] },
+      submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
+      pendingOperatorRequest: {
+        type: ["object", "null"],
+        additionalProperties: true,
+      },
+      prompt: { type: ["string", "null"] },
+      instruction: { type: "string" },
+      stopDetail: { type: "string" },
+    },
+    additionalProperties: true,
+  },
   loopforge_status: {
     type: "object",
     properties: {
@@ -845,35 +841,6 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
           "Rounds whose persisted envelope version is unsupported. " +
           "They are NOT history; the list makes the loss visible.",
       },
-    },
-    additionalProperties: true,
-  },
-  loopforge_gate_check: {
-    type: "object",
-    properties: {
-      ok: { type: "boolean" },
-      error: { type: "object", additionalProperties: true },
-      submissionHandle: SUBMISSION_HANDLE_SCHEMA,
-      gateId: { type: "string" },
-      risk: { type: "string", enum: ["low", "high", "unknown"] },
-      decision: { type: "string", enum: ["agent_allowed", "user_required"] },
-      reasonCodes: { type: "array", items: { type: "string" } },
-      blockedScope: { type: "array", items: { type: "string" } },
-      allowedBeforeApproval: { type: "array", items: { type: "string" } },
-      requiredEvidence: { type: "array", items: { type: "string" } },
-      approvalQuestion: { type: "string" },
-    },
-    additionalProperties: true,
-  },
-  loopforge_gate_resolve: {
-    type: "object",
-    properties: {
-      ok: { type: "boolean" },
-      error: { type: "object", additionalProperties: true },
-      sessionId: { type: "string" },
-      loopId: { type: "string" },
-      gateId: { type: "string" },
-      approved: { type: "boolean" },
     },
     additionalProperties: true,
   },
@@ -1595,6 +1562,12 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       beforeCheckpointError: session.roundSnapshot?.beforeCheckpointError ?? null,
       maxRounds: session.maxRounds,
       status: projectedStatus,
+      // v4.1.5: the operator-assistance state. The full answer text is the
+      // derived state file's job; this read view is the recovery path when
+      // that file is missing or stale.
+      pauseReason: session.pauseReason ?? null,
+      pendingOperatorRequest: mgr.getPendingOperatorRequest(session, context),
+      operatorAssistance: mgr.getOperatorAssistance(session, context),
       ...(stopFacts
         ? {
             loopStopReason: stopFacts.stopReason ?? null,
@@ -1865,50 +1838,115 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     return advanceOutput({ ...result, loopId });
   },
 
-  async loopforge_gate_check(mgr, input): Promise<Record<string, unknown>> {
-    // v3.7.1: hidden when disabled — direct calls get a stable error.
-    if (!getPolicy().gate.enabled) return { error: "gate_disabled" };
-    const action = input.action as Record<string, unknown> | undefined;
-    if (!action || !isRecord(action)) {
-      return { error: "invalid_argument", errorMessage: "action is required" };
+  async loopforge_operator_assist(mgr, input): Promise<Record<string, unknown>> {
+    const invalid = (message: string): Record<string, unknown> => ({
+      error: "assistance_invalid",
+      errorMessage: message,
+    });
+    const operation = input.operation;
+    if (operation !== "request" && operation !== "respond") {
+      return invalid("operation must be \"request\" or \"respond\"");
     }
-    const descriptor: import("../protocol.js").GateActionDescriptor = {
-      description: String(action.description ?? ""),
-      scope: Array.isArray(action.scope)
-        ? action.scope.filter((v): v is string => typeof v === "string")
-        : [],
-      effects: Array.isArray(action.effects)
-        ? action.effects.filter((v): v is string => typeof v === "string")
-            .filter((_v): _v is "workspace_write" | "production" | "credentials" |
-              "data_migration" | "public_api" | "publish" | "payment" |
-              "external_communication" | "network" => true)
-        : [],
-      reversibility: (["reversible", "recoverable", "irreversible", "unknown"]
-        .includes(String(action.reversibility))
-        ? String(action.reversibility)
-        : "unknown") as import("../protocol.js").GateActionDescriptor["reversibility"],
-      authorization: (["agent_allowed", "user_required", "unknown"]
-        .includes(String(action.authorization))
-        ? String(action.authorization)
-        : "unknown") as import("../protocol.js").GateActionDescriptor["authorization"],
+    const forbidden = (keys: string[]): Record<string, unknown> | null => {
+      const present = keys.filter((key) => input[key] !== undefined);
+      return present.length > 0
+        ? invalid(
+            `${present.join(", ")} ${present.length === 1 ? "is" : "are"} not ` +
+              `valid with operation="${operation}"`,
+          )
+        : null;
     };
-    if (!descriptor.description.trim()) {
+    if (operation === "request") {
+      const bad = forbidden(["requestId", "response"]);
+      if (bad) return bad;
+      const question = typeof input.question === "string"
+        ? input.question.trim()
+        : "";
+      const blocker = typeof input.blocker === "string"
+        ? input.blocker.trim()
+        : "";
+      if (!question) return invalid("question is required for operation=\"request\"");
+      if (question.length > 1000) {
+        return invalid("question must be at most 1000 characters");
+      }
+      if (!blocker) return invalid("blocker is required for operation=\"request\"");
+      if (blocker.length > 1000) {
+        return invalid("blocker must be at most 1000 characters");
+      }
+      let context: string | undefined;
+      if (input.context !== undefined) {
+        if (typeof input.context !== "string") {
+          return invalid("context must be a string");
+        }
+        const trimmed = input.context.trim();
+        if (trimmed.length > 2000) {
+          return invalid("context must be at most 2000 characters");
+        }
+        if (trimmed.length > 0) context = trimmed;
+      }
+      let attempted: string[] | undefined;
+      if (input.attempted !== undefined) {
+        if (!Array.isArray(input.attempted) || input.attempted.length > 20) {
+          return invalid("attempted must be an array of at most 20 strings");
+        }
+        const items: string[] = [];
+        for (const item of input.attempted) {
+          if (typeof item !== "string") {
+            return invalid("attempted entries must be strings");
+          }
+          const trimmed = item.trim();
+          if (trimmed.length === 0 || trimmed.length > 300) {
+            return invalid(
+              "each attempted entry must be 1..300 characters after trimming");
+          }
+          items.push(trimmed);
+        }
+        if (items.length > 0) attempted = items;
+      }
+      return mgr.requestOperatorAssistance(input.submissionHandle, {
+        question,
+        blocker,
+        ...(context !== undefined ? { context } : {}),
+        ...(attempted !== undefined ? { attempted } : {}),
+      });
+    }
+
+    const bad = forbidden(["question", "blocker", "context", "attempted"]);
+    if (bad) return bad;
+    const requestId = typeof input.requestId === "string"
+      ? input.requestId.trim()
+      : "";
+    if (!isOperatorAssistanceRequestId(requestId)) {
+      return invalid(
+        "requestId must be the oa-... id returned by operation=\"request\"");
+    }
+    const response = typeof input.response === "string"
+      ? input.response.trim()
+      : "";
+    if (!response) return invalid("response is required for operation=\"respond\"");
+    if (response.length > 8000) {
+      return invalid("response must be at most 8000 characters");
+    }
+    const result = await mgr.respondToOperatorAssistance(
+      input.submissionHandle, requestId, response);
+    const loopId = result.sessionId
+      ? mgr.get(result.sessionId)?.loopId
+      : undefined;
+    if (result.submissionError) {
       return {
-        error: "invalid_argument",
-        errorMessage: "action.description is required",
+        error: result.submissionError.code,
+        errorMessage: result.stopDetail ?? "the operator answer was refused",
+        details: result.submissionError.details,
+        ...(result.sessionId ? { sessionId: result.sessionId } : {}),
+        ...(loopId ? { loopId } : {}),
+        ...(result.submissionHandle
+          ? { submissionHandle: result.submissionHandle }
+          : {}),
+        ...(result.pendingOperatorRequest
+          ? { pendingOperatorRequest: result.pendingOperatorRequest }
+          : {}),
       };
     }
-    return mgr.checkGate(input.submissionHandle, descriptor);
-  },
-
-  async loopforge_gate_resolve(mgr, input): Promise<Record<string, unknown>> {
-    // v3.7.1: hidden when disabled — direct calls get a stable error.
-    if (!getPolicy().gate.enabled) return { error: "gate_disabled" };
-    return await mgr.resolveGate(
-      String(input.sessionId ?? ""),
-      String(input.gateId ?? ""),
-      input.approved === true,
-      input.note === undefined ? undefined : String(input.note),
-    );
+    return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
   },
 };

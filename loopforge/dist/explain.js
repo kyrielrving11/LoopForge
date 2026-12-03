@@ -13,6 +13,7 @@ import { gitRoundFacts } from "./git-facts.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import { renderResultFacts } from "./result-facts.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 /** v4.0.2: display caps for report facts. Committed originals stay in the
  *  transaction; explain is a bounded read-only view. */
 function clip(text, maxChars) {
@@ -110,7 +111,6 @@ export function buildExplain(loopId, history, round) {
                         outcome: claim.outcome,
                     })),
                     worker_results: workerResults,
-                    gate_ids: [...(view.evaluation.gate_ids ?? [])],
                     discovered_constraints: discoveredConstraints.values,
                     truncated: {
                         output_summary: reportText.truncated,
@@ -187,6 +187,7 @@ export function buildExplain(loopId, history, round) {
             events: history.governanceEvents,
             unavailable: history.governanceUnavailable,
         },
+        operatorAssistance: deriveOperatorAssistanceAudit(history.entries, all, history.governance.terminal !== null),
         rollbacks: rollbacks.map((view) => ({
             round: view.round,
             transactionId: view.transactionId ?? view.roundId,
@@ -227,9 +228,27 @@ export function renderExplain(result) {
         lines.push(`Governance terminal: ${result.governance.terminal.stopReason} ` +
             `(${result.governance.terminal.kind}, ${result.governance.terminal.eventId}).`);
     }
-    if (result.governance.rejection.consecutive > 0) {
-        lines.push(`Rejection streak: ${result.governance.rejection.consecutive} ` +
-            `(${result.governance.rejection.checkId ?? "unknown check"}).`);
+    if (result.operatorAssistance.exchanges.length > 0) {
+        lines.push("", "Operator Assistance (operator-provided; relayed by the Agent; not machine-verified)");
+        for (const exchange of result.operatorAssistance.exchanges) {
+            lines.push(`  ${exchange.requestId} r${exchange.round}.${exchange.attempt} ` +
+                `[${exchange.state}]` +
+                (exchange.usedByRound !== null
+                    ? ` used by round ${exchange.usedByRound}`
+                    : ""), `    question (Agent report): ${exchange.question}`, ...(exchange.response !== null
+                ? [`    operator response: ${exchange.response}`]
+                : []), `    requested ${exchange.requestedAt}` +
+                (exchange.respondedAt
+                    ? ` · responded ${exchange.respondedAt}`
+                    : ""));
+        }
+    }
+    for (const problem of result.operatorAssistance.invalid) {
+        lines.push(`  operator assistance invalid: ${problem.taskId} — ${problem.detail}`);
+    }
+    for (const problem of result.operatorAssistance.unavailable) {
+        lines.push(`  operator assistance unavailable: ${problem.taskId} ` +
+            `(schema ${problem.schemaVersion})`);
     }
     for (const round of result.rounds) {
         lines.push("", `Round ${round.round} (${round.roundId}, attempt ${round.attempt})`);
@@ -276,9 +295,6 @@ export function renderExplain(result) {
             }
             for (const worker of round.report.worker_results) {
                 lines.push(`    worker ${worker.agent_id} (${worker.outcome}): ${worker.result_summary.slice(0, 160)}`);
-            }
-            if (round.report.gate_ids.length > 0) {
-                lines.push(`    gate ids: ${round.report.gate_ids.join(", ")}`);
             }
             for (const discovered of round.report.discovered_constraints) {
                 lines.push(`    discovered constraint (Agent report): ${discovered.slice(0, 160)}`);

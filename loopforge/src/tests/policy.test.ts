@@ -101,7 +101,8 @@ describe("Policy — the schema version is a boundary", () => {
   it("loads the shipped loop_policy.json and inherits the keys it omits", () => {
     const policy = loadPolicy("loop_policy.json");
     assert.equal(policy.version, POLICY_SCHEMA_VERSION);
-    assert.equal(policy.gate.enabled, false);
+    assert.equal("gate" in policy, false,
+      "v4.1.5 removed the opt-in gate layer");
   });
 
   it("v4.0.9: machine backtrack policy keys are absent and rejected as unknown", () => {

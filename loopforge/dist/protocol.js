@@ -36,18 +36,6 @@ export const WORKSPACE_BOUNDARY_SCHEMA_VERSION = 1;
  *  restore preflight all read this ONE constant. Version 2 replaced the inline
  *  boundary fingerprint map with a content-addressed `boundaryHash` reference. */
 export const CHECKPOINT_SCHEMA_VERSION = 2;
-export function makeGateDecision(overrides = {}) {
-    return {
-        gateId: "",
-        kind: "user",
-        approved: false,
-        scope: [],
-        note: "",
-        decidedAt: new Date().toISOString(),
-        actionHash: "",
-        ...overrides,
-    };
-}
 export function makeSelfEvaluation(overrides = {}) {
     return {
         outcome: "failed",
@@ -115,7 +103,6 @@ export function makeLoopCompileRequest(overrides = {}) {
         constraints_from_plan: [],
         verification_flags: [],
         attempt: 1,
-        consecutive_rejections: 0,
         rejection_notice: "",
         ...overrides,
     };
@@ -175,7 +162,7 @@ export function isPromptContextReason(value) {
  *  `loop_memory` section (the committed Loop Memory every prompt renders), the
  *  per-round `submission_guidance` projection is gone, and the REQUIRED
  *  `invocationStartRound` fact is added. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 13;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 14;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

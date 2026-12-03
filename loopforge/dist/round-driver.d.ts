@@ -46,9 +46,6 @@ export interface CompleteRoundInput {
     /** v4.0.1: the pre-commit history the advance path already loaded. */
     history?: CommittedHistory;
     selfEval: SelfEvaluation;
-    consecutiveRejections: number;
-    /** L4 (v3.7.x): previous round's rejection check (own-streak basis). */
-    lastRejectionCheck?: string;
     /** v3.8.3: trusted round-start entrypoint fingerprints (see RoundProcessInput). */
     entrypointTrust?: Record<string, string>;
     /** v3.9.1: normalization diagnostics and the submitted-field manifest. */
@@ -103,10 +100,10 @@ export declare class RoundDriver {
     /** Compile a fresh prompt for a zero-commit enforcement retry. The logical
      * round ID and before-evidence snapshot remain stable; only attempt changes.
      *
-     * v4.0.5: `invocationRecovery` marks the cold-handoff case. It only applies
-     * below the escalation threshold — an escalated retry is already clean
-     * context and keeps `rejection_escalation`. */
-    prepareRetry(request: LoopCompileRequest, rejected: RoundTransactionSnapshot, rejectionNotice: string, consecutiveRejections: number, opts?: {
+     * v4.1.5: the retry attempt itself is the escalation fact. The third
+     * attempt and later compile clean context; `invocationRecovery` only applies
+     * below that boundary. */
+    prepareRetry(request: LoopCompileRequest, rejected: RoundTransactionSnapshot, rejectionNotice: string, opts?: {
         invocationRecovery?: boolean;
         operation?: OperationHooks;
         history?: CommittedHistory;

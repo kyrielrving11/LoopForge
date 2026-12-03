@@ -243,7 +243,6 @@ describe("RoundTransactionCoordinator", () => {
           ...continuingEvaluation(),
           memory_patch: { remove: ["ghost"] },
         },
-        consecutiveRejections: 0,
         actualEvidence: [],
         lease: { ownerId: "transaction-test", leaseEpoch: 0 },
       }),
@@ -262,7 +261,6 @@ describe("RoundTransactionCoordinator", () => {
       snapshot: prepared,
       maxRounds: 3,
       selfEval: rejectedEvaluation(),
-      consecutiveRejections: 0,
       actualEvidence: [failedRequiredObservation()],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
@@ -281,7 +279,6 @@ describe("RoundTransactionCoordinator", () => {
       snapshot: rejected.snapshot,
       maxRounds: 3,
       selfEval: continuingEvaluation(),
-      consecutiveRejections: 1,
       actualEvidence: [],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
@@ -303,7 +300,6 @@ describe("RoundTransactionCoordinator", () => {
       snapshot: rejected.snapshot,
       maxRounds: 3,
       selfEval: rejectedEvaluation(),
-      consecutiveRejections: 1,
       actualEvidence: [failedRequiredObservation()],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
@@ -329,7 +325,6 @@ describe("RoundTransactionCoordinator", () => {
       snapshot: prepared,
       maxRounds: 3,
       selfEval: continuingEvaluation(),
-      consecutiveRejections: 0,
       actualEvidence: [],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
@@ -342,7 +337,6 @@ describe("RoundTransactionCoordinator", () => {
         ...continuingEvaluation(),
         memory_patch: { remove: ["ghost"] },
       },
-      consecutiveRejections: 0,
       actualEvidence: [],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });
@@ -529,7 +523,6 @@ describe("backtrack commit replay", () => {
       snapshot: root,
       maxRounds: 3,
       selfEval: continuingEvaluation(),
-      consecutiveRejections: 0,
       actualEvidence: [],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
     });

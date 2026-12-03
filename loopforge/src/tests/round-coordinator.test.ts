@@ -96,8 +96,8 @@ function minimalInput(overrides: Partial<RoundProcessInput> = {}): RoundProcessI
     currentRound: 2,
     maxRounds: 20,
     selfEval: se(),
-    consecutiveRejections: 0,
     evidenceDeltas: deltasFrom([cmdSnap()]),
+    attempt: 1,
     ...overrides,
   };
 }
@@ -118,7 +118,6 @@ describe("v4.0.1 — one pre-commit history read", () => {
       history: emptyCommittedHistory("test-loop"),
     }));
     assert.notEqual(result.action, "reject");
-    assert.notEqual(result.action, "terminate");
   });
 });
 
@@ -242,15 +241,14 @@ describe("v4.1.4 — rejection", () => {
     assert.equal(result.verificationFlags?.[0]!.severity, "error");
   });
 
-  it("terminates on the third consecutive same-check rejection", () => {
+  it("still rejects on the third attempt instead of terminating", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({ outcome: "success", should_continue: false }),
       evidenceDeltas: deltasFrom([failingRequired()]),
-      consecutiveRejections: 2,
-      lastRejectionCheck: "required_command_failed",
+      attempt: 3,
     }));
-    assert.equal(result.action, "terminate");
-    assert.equal(result.stopReason, "enforcement_terminated");
+    assert.equal(result.action, "reject");
+    assert.match(result.rejectionPrompt ?? "", /already been rejected/);
   });
 
   it("never rejects a partial declaration, even with a failed required command whose entrypoint changed", () => {
@@ -307,11 +305,9 @@ describe("v4.1.4 — rejection", () => {
     }
   });
 
-  it("accepts a clean retry regardless of the persisted streak", () => {
+  it("accepts a clean retry regardless of the attempt", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({ outcome: "partial" }),
-      consecutiveRejections: 5,
-      lastRejectionCheck: "required_command_failed",
     }));
     assert.equal(result.action, "continue",
       "there is no rejection-counter catch-all");

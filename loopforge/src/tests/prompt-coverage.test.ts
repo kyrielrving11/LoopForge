@@ -63,6 +63,7 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     ],
     stateFilePath: ".loopforge/state/coverage-state.md",
     loopMemory: emptyLoopMemoryView(),
+    operatorAssistance: [],
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
     ...overrides,
   };

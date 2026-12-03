@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   buildCancelledEvent,
   buildEnforcementRejectedEvent,
-  buildEnforcementTerminatedEvent,
   decodeGovernanceEntry,
   deriveGovernanceEventId,
   deriveGovernanceProjection,
@@ -39,6 +38,31 @@ function rejected(
     findingIds: [],
     createdAt,
   });
+}
+
+/** v4.1.5: the runtime no longer produces this event kind, but the decoder
+ *  must still read an old terminated document. Build the raw shape here. */
+function terminated(round: number, attempt: number, checkId: string | null): GovernanceEvent {
+  const event = {
+    schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
+    eventId: "",
+    eventSequence: 0,
+    loopId: LOOP,
+    kind: "enforcement_terminated" as const,
+    branchId: ROOT,
+    round,
+    attempt,
+    transactionId: `tx-${round}-${attempt}`,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    payloadHash: "",
+    checkId,
+    stopReason: "enforcement_terminated" as const,
+    reason: "terminated",
+    findingIds: [],
+  };
+  event.eventId = deriveGovernanceEventId(event);
+  event.payloadHash = governancePayloadHash(event as GovernanceEvent);
+  return event as GovernanceEvent;
 }
 
 function append(store: MemoryLoopStore, event: GovernanceEvent) {
@@ -119,17 +143,7 @@ describe("governance events", () => {
       sessionId: "session-a",
     });
     assert.equal(append(store, cancellation).status, "appended");
-    const termination = buildEnforcementTerminatedEvent({
-      loopId: LOOP,
-      branchId: ROOT,
-      round: 2,
-      attempt: 1,
-      transactionId: "tx-2-1",
-      checkId: "progress_stall",
-      stopReason: "enforcement_terminated",
-      reason: "stalled",
-      findingIds: [],
-    });
+    const termination = terminated(2, 1, "progress_stall");
     const second = append(store, termination);
     assert.equal(second.status, "existing");
     assert.equal(second.event.kind, "cancelled");
@@ -138,7 +152,7 @@ describe("governance events", () => {
     assert.equal(rejectedAfter.status, "conflict");
   });
 
-  it("derives the same-check streak after the last committed round", () => {
+  it("keeps rejection events as audit history without a streak projection", () => {
     const store = new MemoryLoopStore();
     append(store, rejected(1, 1, "check-a"));
     append(store, rejected(2, 1, "check-a"));
@@ -147,18 +161,19 @@ describe("governance events", () => {
     const history = buildCommittedHistory(store.listEntries(LOOP));
     assert.equal(history.rounds.length, 0);
     assert.equal(history.governanceEvents.length, 4);
-    assert.equal(projection(history).rejection.consecutive, 1);
-    assert.equal(projection(history).rejection.checkId, "check-b");
     assert.equal(history.governance.valid, true);
+    assert.equal(history.governance.terminal, null);
+    assert.ok(!("rejection" in projection(history)),
+      "v4.1.5 removed the machine rejection counter");
   });
 
-  it("a committed round resets the streak and events never become rounds", () => {
+  it("events never become rounds and a committed round does not erase them", () => {
     const store = new MemoryLoopStore();
     append(store, rejected(1, 1, "check-a"));
     append(store, rejected(1, 2, "check-a"));
     const before = buildCommittedHistory(store.listEntries(LOOP));
-    assert.equal(projection(before).rejection.consecutive, 2);
     assert.equal(before.rounds.length, 0, "events never enter the round window");
+    assert.equal(before.governanceEvents.length, 2);
     // The accepted attempt 3 commits; the earlier attempts are history.
     store.appendEntry(committedFeedbackRound(1, {
       loopId: LOOP,
@@ -168,8 +183,7 @@ describe("governance events", () => {
     const after = buildCommittedHistory(store.listEntries(LOOP));
     assert.equal(after.rounds.length, 1);
     assert.equal(after.governanceEvents.length, 2);
-    assert.equal(projection(after).rejection.consecutive, 0);
-    assert.equal(projection(after).rejection.checkId, null);
+    assert.equal(after.governance.terminal, null);
   });
 
   it("reports an unsupported governance document as unavailable", () => {
@@ -217,19 +231,9 @@ describe("governance events", () => {
       findingIds: ["f-12345678", 7],
     }))?.status, "invalid");
 
-    const terminated = buildEnforcementTerminatedEvent({
-      loopId: LOOP,
-      branchId: ROOT,
-      round: 3,
-      attempt: 2,
-      transactionId: "tx-3-2",
-      checkId: "check-a",
-      stopReason: "enforcement_terminated",
-      reason: "terminated",
-      findingIds: [],
-    });
+    const terminatedEvent = terminated(3, 2, "check-a");
     const invalidReason = {
-      ...terminated,
+      ...terminatedEvent,
       stopReason: "invented_reason",
       payloadHash: "",
     } as unknown as GovernanceEvent;

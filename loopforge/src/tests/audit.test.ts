@@ -105,6 +105,7 @@ function committedFeedback(
           beforeEvidence: [],
           afterEvidence,
           dreams: [],
+          operatorAssistanceRequestIds: [],
           operatorAcceptance: {
             task: "Audit task",
             success_criteria: criteria,
@@ -135,54 +136,6 @@ function committedFeedback(
         },
       },
     },
-  };
-}
-
-function gateOpened(
-  gateId: string,
-  description: string,
-  kind: "user" | "agent" | null = "user",
-): VaultEntry {
-  return {
-    id: `loop:audit-loop:gate:${gateId}`,
-    task_id: `loop:audit-loop:gate:${gateId}`,
-    task_type: "gate_opened",
-    loop_id: "audit-loop",
-    timestamp: new Date().toISOString(),
-    gate_id: gateId,
-    gate_action: kind === null
-      ? description
-      : JSON.stringify({
-          description,
-          scope: ["prod"],
-          effects: ["production"],
-          reversibility: "unknown",
-          authorization: "user_required",
-        }),
-    ...(kind === null ? {} : { gate_kind: kind, gate_structured: true }),
-    loop_lineage: { round: 2, gate_id: gateId },
-  };
-}
-
-function gateDecision(gateId: string, approved: boolean, at: string): VaultEntry {
-  return {
-    id: `loop:audit-loop:gate:${gateId}:decision`,
-    task_id: `loop:audit-loop:gate:${gateId}:decision`,
-    task_type: "gate_decision",
-    loop_id: "audit-loop",
-    timestamp: at,
-    gate_id: gateId,
-    approved,
-    gate_decision: {
-      gateId,
-      kind: "user",
-      approved,
-      scope: ["prod"],
-      note: "",
-      decidedAt: at,
-      actionHash: "abc123",
-    },
-    loop_lineage: { round: 2, gate_id: gateId, action_hash: "abc123" },
   };
 }
 
@@ -346,42 +299,12 @@ describe("buildAudit — rounds", () => {
       committedFeedback(1, {
         outcome: "success", output_summary: "r1", should_continue: true,
       }),
-      gateOpened("gate-abc", "Deploy to production"),
+      committedFeedback(2, {
+        outcome: "partial", output_summary: "r2", should_continue: true,
+      }),
     ];
     const before = JSON.stringify(entries);
     buildAudit("audit-loop", historyOf(entries));
     assert.equal(JSON.stringify(entries), before);
-  });
-});
-
-describe("buildAudit — gates", () => {
-  it("keeps the latest gate decision and lists unresolved user gates", () => {
-    const entries = [
-      gateOpened("gate-abc", "Deploy to production"),
-      gateDecision("gate-abc", true, "2026-08-01T00:00:00.000Z"),
-      gateDecision("gate-abc", false, "2026-08-02T00:00:00.000Z"),
-      gateOpened("gate-def", "Production database migration"),
-    ];
-    const audit = buildAudit("audit-loop", historyOf(entries));
-    assert.equal(audit.gates.length, 1);
-    assert.equal(audit.gates[0].approved, false); // latest wins
-    assert.equal(audit.unresolvedUserGates.length, 1);
-    assert.ok(audit.unresolvedUserGates[0].includes("gate-def"));
-    assert.equal(audit.integrity, "intact");
-  });
-
-  it("a gate record without a structured kind is not a user gate", () => {
-    const entries = [gateOpened("gate-123", "依赖版本冲突，需要升级内部库", null)];
-    const audit = buildAudit("audit-loop", historyOf(entries));
-    assert.equal(audit.unresolvedUserGates.length, 0,
-      "no text classifier can promote a flat record to a user gate");
-    assert.equal(audit.integrity, "intact");
-  });
-
-  it("displays the structured action description", () => {
-    const entries = [gateOpened("gate-abc", "Deploy to production")];
-    const audit = buildAudit("audit-loop", historyOf(entries));
-    assert.equal(audit.unresolvedUserGates.length, 1);
-    assert.ok(audit.unresolvedUserGates[0].endsWith(": Deploy to production"));
   });
 });

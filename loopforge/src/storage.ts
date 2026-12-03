@@ -71,6 +71,10 @@ export interface SessionSaveOptions {
    *  already guarded synchronously; this is the cross-process/defense-in-depth
    *  arm and adds no persisted scheduling field. */
   expectedStatus?: PersistedSessionStatus;
+  /** v4.1.5: release the session lease immediately after this write. An
+   *  operator-assistance pause holds no write authority while it waits for the
+   *  operator; stopped/stalled sessions release unconditionally. */
+  releaseLease?: boolean;
 }
 
 export class SessionLeaseConflictError extends Error {

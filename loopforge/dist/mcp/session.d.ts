@@ -12,7 +12,6 @@
  * advance pipeline. All round processing still goes through the
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
-import type { GateActionDescriptor } from "../protocol.js";
 import type { LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
 import type { LoopStore } from "../loop-store.js";
@@ -21,6 +20,7 @@ import type { PolicyMetricsSnapshot } from "../policy-metrics.js";
 import type { SessionStateStore } from "../storage.js";
 import type { McpSession, McpSessionSummary, StartInput, AdvanceResult, InvocationInputs, ResumeInputs, SessionRegistry } from "./round-lifecycle.js";
 import { type HistoryContext } from "../history-context.js";
+import { type OperatorAssistanceFact, type PendingOperatorRequestView } from "../operator-assistance.js";
 export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, DreamOutcome, } from "./round-lifecycle.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
@@ -119,6 +119,42 @@ export declare class SessionManager implements SessionRegistry {
      *  second live session for the same loop, so the scan is unambiguous. A
      *  persisted-only loop has no live session: call `resume` to rebuild it. */
     getByLoopId(loopId: string): McpSession | undefined;
+    /** The pending request a paused session is waiting on. Read-only; used by
+     *  status and by the operation refusals. A missing/unreadable record is
+     *  reported as `unavailable`, never as an empty projection. */
+    getPendingOperatorRequest(session: McpSession, context?: HistoryContext): PendingOperatorRequestView | null;
+    /** The current held round's answered exchanges, full facts. This is the
+     *  recovery view when the derived state file is missing or stale; the
+     *  Vault record remains the authority. Read-only. */
+    getOperatorAssistance(session: McpSession, context?: HistoryContext): OperatorAssistanceFact[];
+    private operatorPendingView;
+    private operatorPendingAdvanceResult;
+    private operatorPendingResult;
+    private assistanceRefusal;
+    private assistanceFailureRecord;
+    /** v4.1.5: open a durable operator question for the current held round.
+     *
+     *  The request entry and the paused session are two documents. The entry is
+     *  written first; a crash before the session save is repaired by resume or
+     *  by a retried request (same requestId). The session then holds no lease
+     *  while it waits. */
+    requestOperatorAssistance(handle: unknown, payload: {
+        question: string;
+        blocker: string;
+        context?: string;
+        attempted?: string[];
+    }): Promise<Record<string, unknown>>;
+    /** v4.1.5: deliver the operator's answer for a pending request. Writes the
+     *  response entry, recompiles the SAME held round/attempt with the
+     *  exchange, and returns the new prompt/handle. The response record is
+     *  durable before the compile; a compile failure keeps the session paused so
+     *  the same compile can be retried. */
+    respondToOperatorAssistance(handle: unknown, requestId: string, response: string): Promise<AdvanceResult>;
+    private assistanceAdvanceFailure;
+    /** v4.1.5: a running session whose held attempt has an OPEN request is the
+     *  request-first crash window. A write path must refuse with zero side
+     *  effects; resume repairs the pause and returns the pending question. */
+    private assistancePendingGuardResult;
     getLeaseStatus(loopId: string): Record<string, unknown> | null;
     /** v4.1.0: manual stop is a synchronous control decision.
      *
@@ -168,25 +204,6 @@ export declare class SessionManager implements SessionRegistry {
      *  Returns the number of sessions resumed. */
     autoResumeAll(): number;
     list(): McpSessionSummary[];
-    /** Persist a gate_opened record for a structured preflight. Only
-     *  user_required actions are recorded — agent_allowed needs no human
-     *  authorization and opens no record. */
-    private recordOpenedGate;
-    private gateInvalidResult;
-    private gateLeaseConflictResult;
-    /** v3.7.1: structured gate preflight. The agent submits a
-     *  GateActionDescriptor; the runtime classifies it (conservative:
-     *  anything not provably safe is user_required with reason codes). A
-     *  user_required verdict persists a gate_opened record bound to
-     *  loop + round + actionHash; agent_allowed records nothing and returns
-     *  the evidence suggestion instead. No action is executed and no round
-     *  advances from this call. */
-    checkGate(handle: unknown, action: GateActionDescriptor): Promise<Record<string, unknown>>;
-    /** Record a user decision for a recorded gate. The gateId embeds the
-     *  canonicalized action hash — if the action changed, the match fails and
-     *  the old approval expires automatically. */
-    resolveGate(sessionId: string, gateId: string, approved: boolean, note?: string): Promise<Record<string, unknown>>;
-    private resolveGateLocked;
     /** The compile context for this round.
      *
      *  v3.8.1: delegates to the SHARED implementation in round-lifecycle.ts —

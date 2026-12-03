@@ -152,135 +152,6 @@ describe("MCP — loopforge_start", async () => {
   });
 });
 
-describe("MCP — durable gate resolution", async () => {
-  it("resolves a persisted gate after the owning process is recreated", async () => {
-    resetPolicy();
-    // v3.7.1: gates are opt-in; v4.0.9: only an explicit structured
-    // GateActionDescriptor opens one.
-    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
-    installTestCommandProvider();
-    const store = new MemoryLoopStore();
-    const first = new SessionManager(store);
-    const started = await TOOL_HANDLERS.loopforge_start(first, {
-      task: "Review the release workflow",
-    });
-    const sessionId = String(started.sessionId);
-    const loopId = String(store.listLoopIds()[0] ?? "");
-    const checked = await TOOL_HANDLERS.loopforge_gate_check(first, {
-      submissionHandle: started.submissionHandle,
-      action: {
-        description: "publish the release to production",
-        scope: ["release"],
-        effects: ["publish"],
-        reversibility: "unknown",
-        authorization: "user_required",
-      },
-    });
-    assert.equal(checked.error, undefined);
-    const gateId = String(checked.gateId);
-    assert.ok(store.entries.some((entry) =>
-      entry.task_type === "gate_opened" && entry.gate_id === gateId &&
-      entry.gate_structured === true && entry.gate_kind === "user"));
-
-    // Release the first owner's lease, then use a fresh manager as a process
-    // restart. The new manager has no in-memory session registry entry.
-    first.close();
-    const restarted = new SessionManager(store);
-    const resolved = await restarted.resolveGate(sessionId, gateId, true, "approved");
-    assert.deepEqual(resolved, {
-      sessionId,
-      loopId,
-      gateId,
-      approved: true,
-    });
-    const decision = store.entries.find((entry) => entry.task_type === "gate_decision");
-    assert.ok(decision);
-    assert.equal(decision?.loop_id, loopId);
-    assert.equal((decision?.loop_lineage as Record<string, unknown>)?.round, 1);
-    restarted.close();
-    resetPolicy();
-  });
-
-  it("an explicit GateActionDescriptor still opens and resolves a gate", async () => {
-    resetPolicy();
-    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
-    installTestCommandProvider();
-    const store = new MemoryLoopStore();
-    const mgr = new SessionManager(store);
-    const started = await TOOL_HANDLERS.loopforge_start(mgr, {
-      task: "Ship the release",
-    });
-    const checked = await TOOL_HANDLERS.loopforge_gate_check(mgr, {
-      submissionHandle: started.submissionHandle,
-      action: {
-        description: "Publish the release",
-        scope: ["release"],
-        effects: ["publish"],
-        reversibility: "unknown",
-        authorization: "user_required",
-      },
-    });
-    assert.equal(checked.error, undefined);
-    const gateId = String(checked.gateId);
-    assert.ok(store.entries.some((entry) =>
-      entry.task_type === "gate_opened" && entry.gate_id === gateId &&
-      entry.gate_structured === true && entry.gate_kind === "user"));
-
-    const resolved = await TOOL_HANDLERS.loopforge_gate_resolve(mgr, {
-      sessionId: started.sessionId,
-      gateId,
-      approved: true,
-      note: "operator approved",
-    });
-    assert.equal(resolved.error, undefined);
-    assert.ok(store.entries.some((entry) =>
-      entry.task_type === "gate_decision" && entry.gate_id === gateId &&
-      entry.approved === true));
-    mgr.close();
-    resetPolicy();
-  });
-
-  it("resolves an in-process structured gate against a fenced file store", async () => {
-    resetPolicy();
-    setPolicyForTest({ ...DEFAULT_POLICY, gate: { enabled: true } });
-    installTestCommandProvider();
-    const dir = mkdtempSync(join(tmpdir(), "loopforge-gate-fence-"));
-    const store = new FileLoopStore(dir);
-    const mgr = new SessionManager(store);
-    try {
-      const started = await TOOL_HANDLERS.loopforge_start(mgr, {
-        task: "Ship the release",
-      });
-      const checked = await TOOL_HANDLERS.loopforge_gate_check(mgr, {
-        submissionHandle: started.submissionHandle,
-        action: {
-          description: "Publish the release",
-          scope: ["release"],
-          effects: ["publish"],
-          reversibility: "unknown",
-          authorization: "user_required",
-        },
-      });
-      assert.equal(checked.error, undefined);
-      const gateId = String(checked.gateId);
-
-      const resolved = await TOOL_HANDLERS.loopforge_gate_resolve(mgr, {
-        sessionId: started.sessionId,
-        gateId,
-        approved: true,
-        note: "operator approved",
-      });
-      assert.equal(resolved.error, undefined, JSON.stringify(resolved));
-      assert.ok(store.listEntries(String(started.loopId)).some((entry) =>
-        entry.task_type === "gate_decision" && entry.gate_id === gateId &&
-        entry.approved === true));
-    } finally {
-      mgr.close();
-      rmSync(dir, { recursive: true, force: true });
-      resetPolicy();
-    }
-  });
-});
 
 describe("v4.0.9 — invalid governance projections", async () => {
   it("keeps session identity and never aborts the loop listing", async () => {
@@ -504,7 +375,6 @@ describe("MCP — multi-round lifecycle", async () => {
     // nothing — no vault/session entry, no metrics, no rejection state.
     assert.equal(store.listEntries().length, entriesBefore,
       "invalid evaluation must not append any vault/session entry");
-    assert.equal(status?.consecutiveRejections, 0, "no rejection state");
     assert.equal(status?.roundSnapshot?.roundId, (start.submissionHandle as { roundId?: string } | null)?.roundId, "round not consumed");
   });
 
@@ -1805,7 +1675,6 @@ describe("MCP P0 lifecycle regressions", () => {
       snapshot: session.roundSnapshot,
       maxRounds: session.maxRounds,
       selfEval: evaluation,
-      consecutiveRejections: 0,
       actualEvidence: session.roundSnapshot?.beforeEvidence ?? [],
       lease: session.leaseToken!,
     });

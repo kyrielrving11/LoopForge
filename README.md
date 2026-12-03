@@ -62,11 +62,19 @@ machine observations. The persisted `EvidencePosture` records facts such as
 command status, exit code, requiredness, entrypoint changes, workspace deltas,
 and inter-round drift.
 
-An observation is not a correctness verdict. The round gate has only two
-machine vetoes: a success claim contradicted by a failed required after-phase
-command, and an unresolved cited user gate when the optional gate layer is
-enabled. `completed` is the agent's success stop after that gate; it is not a
-universal proof that the task is correct.
+An observation is not a correctness verdict. The round gate has one machine
+veto: a success claim contradicted by a failed required after-phase command.
+A repeated rejection returns a retry; LoopForge never terminates the loop
+automatically. `completed` is the agent's success stop after that gate; it is
+not a universal proof that the task is correct.
+
+When the agent is blocked by information, a decision, or an external fact it
+cannot resolve from the workspace and committed history, it can ask the operator
+through `loopforge_operator_assist`. The question and the operator's answer are
+durable Vault facts; LoopForge pauses the held round, then recompiles the SAME
+round/attempt with an `Operator Assistance` section. The answer is
+operator-provided guidance relayed by the agent, not machine evidence, not a
+permission, and never auto-carried into a later round or Loop Memory.
 
 ### Context boundaries are explicit
 
@@ -107,9 +115,9 @@ memory.
 
 Responses that hold a round return a durable `loopId` and an exact
 `submissionHandle`. Pass the handle unchanged to `loopforge_next`,
-`loopforge_dream`, `loopforge_checkpoint`, and gate calls. A stale handle has
-zero side effects; it cannot submit, save, capture a checkpoint, or advance the
-round.
+`loopforge_dream`, `loopforge_checkpoint`, and `loopforge_operator_assist`. A
+stale handle has zero side effects; it cannot submit, save, capture a
+checkpoint, or advance the round.
 
 ## A typical loop
 

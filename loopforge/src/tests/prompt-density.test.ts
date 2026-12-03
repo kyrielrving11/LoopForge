@@ -75,6 +75,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     lastWorkspaceChangeRound: null,
     stateFilePath: ".loopforge/state/density-loop-state.md",
     loopMemory: emptyLoopMemoryView(),
+    operatorAssistance: [],
     capability: deriveConfiguredCapability(DEFAULT_POLICY),
     ...overrides,
   };
@@ -106,7 +107,6 @@ function assemble(
     round: state.round,
     maxRounds: state.maxRounds,
     commands: ["verify"],
-    gateEnabled: false,
     criteria: state.criterionStatuses,
   };
   return assemblePromptArtifact({

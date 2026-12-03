@@ -199,11 +199,9 @@ export class PolicyMetricsCollector {
             else if (result.action === "continue" || result.action === "stop") {
                 metric.committedRounds++;
             }
-            if (result.action === "terminate")
-                metric.terminatedRounds++;
             if (result.action === "stop")
                 metric.stoppedRounds++;
-            if (result.action === "reject" || result.action === "terminate") {
+            if (result.action === "reject") {
                 const reason = result.rejectionCheck ?? result.enforcementReason;
                 if (reason)
                     increment(metric.enforcementReasons, reason);
@@ -337,7 +335,7 @@ export function derivePolicyMetrics(loopId, history) {
         for (const observation of round.afterEvidence) {
             increment(metric.observationStatusCounts, observation.status);
         }
-        if ((result.action === "reject" || result.action === "terminate") &&
+        if (result.action === "reject" &&
             typeof result.rejectionCheck === "string" && result.rejectionCheck.length > 0) {
             increment(metric.enforcementReasons, result.rejectionCheck);
         }

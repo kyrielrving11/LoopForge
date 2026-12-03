@@ -153,16 +153,10 @@ export interface SelfEvaluation {
   /** v2.12 / v4.0.6: Flat blocker description, required when
    *  outcome==="blocked" (trim non-empty, ≤ 500 chars). When another outcome
    *  is declared it is dropped with a diagnostic and never rejects the round.
-   *  Also feeds the user/agent gate classification (P2). */
+   *  Before declaring blocked, the Agent should consider whether a specific
+   *  question to the operator could unblock the round
+   *  (`loopforge_operator_assist(operation="request")`). */
   blocker?: string;
-  /** v3.7.1: gate_opened ids this round's work depended on (returned by
-   *  loopforge_gate_check). Lenient format — non-string entries are
-   *  ignored, ≤ 20 entries. Enforced ONLY when policy.gate.enabled: a
-   *  cited gate that does not exist, is not a user gate, or has no
-   *  approved gate_decision produces the user_gate_unresolved error and
-   *  the round is rejected. Safe pre-work (investigation, dry-runs,
-   *  rollback evidence) never needs a gate. */
-  gate_ids?: string[];
   /** v4.1.2: the Agent's decision about the NEXT round's context.
    *
    *  REQUIRED when `should_continue=true`; MUST be omitted when
@@ -415,59 +409,6 @@ export interface RecoveryDirective {
 /** v2.12 / v4.0.6: the ONE round outcome, required on every evaluation.
  *  Shared by the dual gates, the stop mapping, and every read view. */
 export type RoundOutcome = "success" | "partial" | "failed" | "blocked";
-
-/** v2.12: Structured high-risk action descriptor (internal — audit display
- *  and gate classification). The MCP surface uses a flat gate text instead. */
-export interface GateActionDescriptor {
-  description: string;
-  scope: string[];
-  effects: Array<
-    | "workspace_write" | "production" | "credentials" | "data_migration"
-    | "public_api" | "publish" | "payment" | "external_communication" | "network"
-  >;
-  reversibility: "reversible" | "recoverable" | "irreversible" | "unknown";
-  authorization: "agent_allowed" | "user_required" | "unknown";
-}
-
-/** v2.12: Classified gate — user gates need human authorization, agent
- *  gates are resolved by the agent submitting verifiable evidence. */
-export interface DerivedGate {
-  kind: "user" | "agent";
-  question?: string;
-  blockedScope?: string[];
-  allowedWork?: string[];
-  problem?: string;
-  requiredEvidence?: string[];
-  suggestedResolution?: string;
-}
-
-/** v2.12: A persisted user decision for a gate. The actionHash binds the
- *  approval to the exact canonicalized action — an edited action changes
- *  the hash, so stale approvals fail the gateId match automatically. */
-export interface GateDecision {
-  gateId: string;
-  kind: "user" | "agent";
-  approved: boolean;
-  scope: string[];
-  note: string;
-  decidedAt: string;
-  actionHash: string;
-}
-
-export function makeGateDecision(
-  overrides: Partial<GateDecision> = {},
-): GateDecision {
-  return {
-    gateId: "",
-    kind: "user",
-    approved: false,
-    scope: [],
-    note: "",
-    decidedAt: new Date().toISOString(),
-    actionHash: "",
-    ...overrides,
-  };
-}
 
 /** v3.9.1: One normalization diagnostic. The submission boundary NEVER drops
  *  an optional value silently: every drop, truncation or normalization is
@@ -835,8 +776,6 @@ export interface LoopCompileRequest {
    * `evaluation_invalid`/`contract_invalid` do not change attempt or the
    * handle). It does not advance `round`. */
   attempt: number;
-  /** Consecutive zero-commit enforcement rejections for this round. */
-  consecutive_rejections: number;
   /** Structured enforcement feedback rendered into retry prompts. */
   rejection_notice: string;
   /** v4.0.3: the rejected attempt's transient evidence posture. Rendered only
@@ -857,6 +796,15 @@ export interface LoopCompileRequest {
    *  `[]`; only `prepareRetry` and `recompileHeld` carry the held round's
    *  dreams. */
   held_dreams?: LoopMemoryPatch[];
+  /** v4.1.5: the answered Operator Assistance exchanges the held round
+   *  carries, in reference order. Resolved from the committed Vault records by
+   *  the compiler; a missing or unreadable record fails the compile closed.
+   *  A new round always compiles with none. */
+  operator_assistance_request_ids?: string[];
+  /** v4.1.5: the request being answered by this compile (respond/response
+   *  recovery). It is appended to the referenced exchanges after the array and
+   *  must already have a response record. Never Agent input. */
+  pending_operator_assistance_request_id?: string;
 }
 
 export function makeLoopCompileRequest(
@@ -870,7 +818,6 @@ export function makeLoopCompileRequest(
     constraints_from_plan: [],
     verification_flags: [],
     attempt: 1,
-    consecutive_rejections: 0,
     rejection_notice: "",
     ...overrides,
   };
@@ -1038,7 +985,7 @@ export function isPromptContextReason(
  *  `loop_memory` section (the committed Loop Memory every prompt renders), the
  *  per-round `submission_guidance` projection is gone, and the REQUIRED
  *  `invocationStartRound` fact is added. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 13 as const;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 14 as const;
 
 export interface PromptArtifact {
   schemaVersion: typeof PROMPT_ARTIFACT_SCHEMA_VERSION;
@@ -1092,6 +1039,10 @@ export interface PromptArtifact {
    *  `CompiledRoundFacts`, Loop Memory or a gate, and read views project it
    *  from here instead of keeping a second copy. */
   currentUserInstruction?: string;
+  /** v4.1.5: the answered Operator Assistance exchanges THIS prompt carried,
+   *  in reference order. They are the audit link from a committed round back
+   *  to the Vault records; the records remain the authority. */
+  operatorAssistanceRequestIds?: string[];
 }
 
 export interface LoopCompileResponse {
@@ -1181,17 +1132,15 @@ export type StopReason =
 
 // ── Enforcement Gate types (v1.13) ──────────────────────────────────────────
 
-/** Result of round-boundary enforcement. Decides whether to accept the round,
- *  reject it (force the agent to redo the SAME round), or terminate the loop.
+/** Result of round-boundary enforcement. Decides whether to accept the round
+ *  or reject it (force the agent to redo the SAME round).
  *
- *  accept:    round passes; proceed to next round as normal.
- *  reject:    agent's self-evaluation or output is invalid; the agent receives
- *             a rejection prompt and must redo the same round. Round counter
- *             does NOT increment.
- *  terminate: loop has reached an unrecoverable state; stop immediately with
- *             stopReason "enforcement_terminated". */
+ *  accept: round passes; proceed to next round as normal.
+ *  reject: agent's self-evaluation or output is invalid; the agent receives
+ *          a rejection prompt and must redo the same round. Round counter
+ *          does NOT increment. There is no automatic termination. */
 export interface EnforcementResult {
-  action: "accept" | "reject" | "terminate";
+  action: "accept" | "reject";
   /** Human-readable reason for the enforcement decision. */
   reason: string;
   /** For reject: concrete instructions the agent must follow.
@@ -1310,13 +1259,6 @@ export interface TerminalGovernanceView {
   eventSequence: number;
   round: number;
   attempt: number;
-}
-
-/** The compact rejection streak derived from active-branch events. */
-export interface RejectionGovernanceView {
-  checkId: string | null;
-  consecutive: number;
-  lastEventId: string | null;
 }
 
 // ── Gate findings (v1.6; v4.1.4 round gate) ──────────────────────────────────
@@ -1676,14 +1618,21 @@ export interface EvidenceCapability {
  *  - `submission_handle_mismatch` — the handle no longer names the held
  *    attempt. A `next`/`recover` submission returns the held prompt with a
  *    warning and `ok: true` when one exists so the agent can recover the
- *    response it missed; with no held prompt, or for `checkpoint`/
- *    `gate_check`, it is this stable error.
+ *    response it missed; with no held prompt, or for `checkpoint`, it is
+ *    this stable error.
  *  - `session_not_found` / `state_unavailable` — the named session or read
  *    model is not there.
  *  - `invalid_argument` — the request itself is malformed at the tool boundary.
- *  - `gate_disabled` / `gate_invalid` / `loop_already_running` /
- *    `lease_conflict` — a state
- *    condition, not a defect. */
+ *  - `loop_already_running` / `lease_conflict` — a state condition, not a
+ *    defect.
+ *  - `assistance_invalid` — an operator-assistance payload is malformed; the
+ *    same held handle may retry with a corrected payload.
+ *  - `assistance_pending` / `assistance_request_mismatch` /
+ *    `assistance_not_pending` / `assistance_already_answered` /
+ *    `assistance_response_conflict` / `assistance_limit` /
+ *    `assistance_unavailable` — operator-assistance state conditions. They are
+ *    never retryable with the same payload; the detail routes the Agent to
+ *    `loopforge_resume`, `loopforge_operator_assist`, or `loopforge_stop`. */
 export type ToolErrorCode =
   | "evaluation_invalid"
   | "policy_invalid"
@@ -1693,8 +1642,14 @@ export type ToolErrorCode =
   | "submission_handle_mismatch"
   | "state_unavailable"
   | "invalid_argument"
-  | "gate_disabled"
-  | "gate_invalid"
+  | "assistance_invalid"
+  | "assistance_pending"
+  | "assistance_request_mismatch"
+  | "assistance_not_pending"
+  | "assistance_already_answered"
+  | "assistance_response_conflict"
+  | "assistance_limit"
+  | "assistance_unavailable"
   | "loop_already_running"
   | "lease_conflict"
   | "start_failed"

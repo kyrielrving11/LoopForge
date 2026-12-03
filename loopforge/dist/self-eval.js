@@ -409,7 +409,6 @@ export function buildSelfEvaluation(raw, sink, facts) {
             typeof raw.blocker === "string" && raw.blocker.trim().length > 0
             ? raw.blocker.slice(0, BLOCKER_MAX)
             : undefined,
-        gate_ids: boundedStringArray(raw.gate_ids, 20, 64, sink, "gate_ids"),
         memory_patch: memoryPatch,
         next_context: nextContext,
     });

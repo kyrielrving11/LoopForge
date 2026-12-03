@@ -101,7 +101,6 @@ function commit(
     snapshot,
     maxRounds: 4,
     selfEval,
-    consecutiveRejections: 0,
     actualEvidence: [],
     lease: LEASE,
   });

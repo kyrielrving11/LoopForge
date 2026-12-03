@@ -8,6 +8,7 @@
 import { loadCommittedHistory } from "./history.js";
 import { deriveRoundProgress } from "./progress.js";
 import { gitRoundFacts } from "./git-facts.js";
+import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 export const REPLAY_DEFAULT_ROUNDS = 10;
 export const REPLAY_MAX_WINDOW_ROUNDS = 50;
 const REPORT_DISPLAY_CHARS = 4000;
@@ -201,7 +202,6 @@ export class ReplayBackend {
                         output_summary: report.text,
                         blocker: view.evaluation.blocker ? blocker.text : null,
                         worker_results: workerResults,
-                        gate_ids: [...(view.evaluation.gate_ids ?? [])],
                         discovered_constraints: discoveredConstraints.values,
                         truncated: report.truncated ||
                             blocker.truncated ||
@@ -276,9 +276,9 @@ export class ReplayBackend {
                 valid: history.governance.valid,
                 invalidReason: history.governance.invalidReason,
                 terminal: history.governance.terminal,
-                rejection: history.governance.rejection,
                 unavailable: history.governanceUnavailable,
             },
+            operatorAssistance: deriveOperatorAssistanceAudit(history.entries, history.rounds, history.governance.terminal !== null),
         };
     }
     /** v3.9.1: explicit legacy-envelope report for the tool envelope. */

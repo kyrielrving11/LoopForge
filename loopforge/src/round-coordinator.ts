@@ -55,11 +55,9 @@ export interface RoundProcessInput {
   history?: CommittedHistory;
   /** The agent's self-evaluation for this round. */
   selfEval: SelfEvaluation;
-  /** How many consecutive rounds have been rejected by enforcement. */
-  consecutiveRejections: number;
-  /** Which check rejected the previous round — the ladder counts the check's
-   *  own streak. */
-  lastRejectionCheck?: string;
+  /** The one-based attempt being evaluated. It selects the retry prompt
+   *  density and the escalation notice; it never terminates the loop. */
+  attempt: number;
   /** Evidence snapshots from configured providers. */
   evidenceDeltas?: ObservationDelta[];
   /** Full round-start observations for drift facts. */
@@ -77,7 +75,7 @@ export interface RoundProcessInput {
 /** Result of processing a round through the coordinator. */
 export interface RoundProcessResult {
   /** What the caller should do next. */
-  action: "continue" | "stop" | "reject" | "terminate" | "recovery";
+  action: "continue" | "stop" | "reject" | "recovery";
   /** The Agent's recovery reason (recovery directives only). */
   reason?: string;
   /** Committed rollback directive facts. */
@@ -119,7 +117,7 @@ export class RoundCoordinator {
     const {
       loopId, currentRound, maxRounds,
       selfEval,
-      consecutiveRejections,
+      attempt,
       evidenceDeltas,
     } = input;
 
@@ -154,12 +152,7 @@ export class RoundCoordinator {
     const roundGate = evaluateRoundGate({
       selfEval,
       afterEvidence: after,
-      gateEntries: history.entries.filter((entry) =>
-        String(entry.task_id ?? "").startsWith(`loop:${loopId}:gate:`)),
-      rejectionStreak: {
-        checkId: input.lastRejectionCheck ?? null,
-        consecutive: consecutiveRejections,
-      },
+      attempt,
     });
     const verificationFlags = roundGate.findings;
 
@@ -183,37 +176,19 @@ export class RoundCoordinator {
 
     if (roundGate.decision.action === "reject") {
       const enforceResult: EnforcementResult = roundGate.decision;
-      const newRejections = consecutiveRejections + 1;
       const rejectionPrompt = buildRejectionPrompt(
         currentRound, enforceResult, verificationFlags,
       );
       logEvent("enforcement_reject", {
         loopId,
         round: currentRound,
+        attempt,
         reason: enforceResult.reason.slice(0, 120),
         check: enforceResult.check ?? "",
-        consecutiveRejections: newRejections,
       });
       return evaluationResult({
         action: "reject",
         rejectionPrompt,
-        verificationFlags,
-        enforcementReason: enforceResult.reason,
-        rejectionCheck: enforceResult.check,
-      });
-    }
-
-    if (roundGate.decision.action === "terminate") {
-      const enforceResult: EnforcementResult = roundGate.decision;
-      const terminateReason: StopReason = "enforcement_terminated";
-      logEvent("session_end", {
-        loopId,
-        stopReason: terminateReason,
-        round: currentRound,
-      });
-      return evaluationResult({
-        action: "terminate",
-        stopReason: terminateReason,
         verificationFlags,
         enforcementReason: enforceResult.reason,
         rejectionCheck: enforceResult.check,

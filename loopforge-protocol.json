@@ -140,12 +140,6 @@
         "blocker": {
           "type": "string"
         },
-        "gate_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "next_context": {
           "$ref": "#/$defs/NextContext"
         },
@@ -581,243 +575,6 @@
         "failed",
         "blocked"
       ]
-    },
-    "GateActionDescriptor": {
-      "type": "object",
-      "properties": {
-        "description": {
-          "type": "string"
-        },
-        "scope": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "effects": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "workspace_write"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "production"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "credentials"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "data_migration"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "public_api"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "publish"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "payment"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "external_communication"
-                ]
-              },
-              {
-                "type": "string",
-                "enum": [
-                  "network"
-                ]
-              }
-            ]
-          }
-        },
-        "reversibility": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "reversible"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "recoverable"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "irreversible"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "unknown"
-              ]
-            }
-          ]
-        },
-        "authorization": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "agent_allowed"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "user_required"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "unknown"
-              ]
-            }
-          ]
-        }
-      },
-      "required": [
-        "description",
-        "scope",
-        "effects",
-        "reversibility",
-        "authorization"
-      ],
-      "description": "v2.12: Structured high-risk action descriptor (internal — audit display\nand gate classification). The MCP surface uses a flat gate text instead."
-    },
-    "DerivedGate": {
-      "type": "object",
-      "properties": {
-        "kind": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "user"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "agent"
-              ]
-            }
-          ]
-        },
-        "question": {
-          "type": "string"
-        },
-        "blockedScope": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "allowedWork": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "problem": {
-          "type": "string"
-        },
-        "requiredEvidence": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "suggestedResolution": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "kind"
-      ],
-      "description": "v2.12: Classified gate — user gates need human authorization, agent\ngates are resolved by the agent submitting verifiable evidence."
-    },
-    "GateDecision": {
-      "type": "object",
-      "properties": {
-        "gateId": {
-          "type": "string"
-        },
-        "kind": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "user"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "agent"
-              ]
-            }
-          ]
-        },
-        "approved": {
-          "type": "boolean"
-        },
-        "scope": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "note": {
-          "type": "string"
-        },
-        "decidedAt": {
-          "type": "string"
-        },
-        "actionHash": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "gateId",
-        "kind",
-        "approved",
-        "scope",
-        "note",
-        "decidedAt",
-        "actionHash"
-      ],
-      "description": "v2.12: A persisted user decision for a gate. The actionHash binds the\napproval to the exact canonicalized action — an edited action changes\nthe hash, so stale approvals fail the gateId match automatically."
     },
     "SubmissionDiagnosticHandling": {
       "type": "string",
@@ -1626,9 +1383,6 @@
         "attempt": {
           "type": "number"
         },
-        "consecutive_rejections": {
-          "type": "number"
-        },
         "rejection_notice": {
           "type": "string"
         },
@@ -1643,6 +1397,15 @@
           "items": {
             "$ref": "#/$defs/LoopMemoryPatch"
           }
+        },
+        "operator_assistance_request_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pending_operator_assistance_request_id": {
+          "type": "string"
         }
       },
       "required": [
@@ -1651,7 +1414,6 @@
         "task",
         "constraints_from_plan",
         "attempt",
-        "consecutive_rejections",
         "rejection_notice"
       ]
     },
@@ -1765,7 +1527,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 13
+          "const": 14
         },
         "roundId": {
           "type": "string"
@@ -1851,6 +1613,12 @@
         },
         "currentUserInstruction": {
           "type": "string"
+        },
+        "operatorAssistanceRequestIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -1994,12 +1762,6 @@
               "enum": [
                 "reject"
               ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "terminate"
-              ]
             }
           ]
         },
@@ -2018,7 +1780,7 @@
         "reason",
         "fix_instructions"
       ],
-      "description": "Result of round-boundary enforcement. Decides whether to accept the round,\nreject it (force the agent to redo the SAME round), or terminate the loop.\n\naccept:    round passes; proceed to next round as normal.\nreject:    agent's self-evaluation or output is invalid; the agent receives\n           a rejection prompt and must redo the same round. Round counter\n           does NOT increment.\nterminate: loop has reached an unrecoverable state; stop immediately with\n           stopReason \"enforcement_terminated\"."
+      "description": "Result of round-boundary enforcement. Decides whether to accept the round\nor reject it (force the agent to redo the SAME round).\n\naccept: round passes; proceed to next round as normal.\nreject: agent's self-evaluation or output is invalid; the agent receives\n        a rejection prompt and must redo the same round. Round counter\n        does NOT increment. There is no automatic termination."
     },
     "LoopTerminalEvent": {
       "type": "object",
@@ -2303,30 +2065,6 @@
         "attempt"
       ],
       "description": "The compact terminal cause derived from the event log."
-    },
-    "RejectionGovernanceView": {
-      "type": "object",
-      "properties": {
-        "checkId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "consecutive": {
-          "type": "number"
-        },
-        "lastEventId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "consecutive"
-      ],
-      "description": "The compact rejection streak derived from active-branch events."
     },
     "VerificationFlag": {
       "type": "object",
@@ -3256,8 +2994,14 @@
         "submission_handle_mismatch",
         "state_unavailable",
         "invalid_argument",
-        "gate_disabled",
-        "gate_invalid",
+        "assistance_invalid",
+        "assistance_pending",
+        "assistance_request_mismatch",
+        "assistance_not_pending",
+        "assistance_already_answered",
+        "assistance_response_conflict",
+        "assistance_limit",
+        "assistance_unavailable",
         "loop_already_running",
         "lease_conflict",
         "start_failed",

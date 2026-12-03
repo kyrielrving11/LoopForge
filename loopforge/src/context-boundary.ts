@@ -21,9 +21,10 @@ import type {
 } from "./protocol.js";
 import type { PromptLevel } from "./prompt-policy.js";
 
-/** The one repeated-same-check rejection count that escalates to a clean
- *  invocation. Shared by the boundary, the compiler and the MCP lifecycle. */
-export const REJECTION_ESCALATION_THRESHOLD = 2;
+/** v4.1.5: the attempt that starts a clean-context retry. The held attempt is
+ *  the fact; there is no independent rejection counter. Shared by the
+ *  boundary, the compiler and the MCP lifecycle. */
+export const RETRY_CLEAN_CONTEXT_ATTEMPT = 3;
 
 /** The round>1-without-a-committed-predecessor case cannot be resolved from
  *  committed facts. Callers fail closed instead of inventing a boundary. */
@@ -45,8 +46,6 @@ export interface ContextBoundaryInput {
   round: number;
   /** One-based attempt within the same logical round. */
   attempt: number;
-  /** Existing same-check rejection streak. */
-  consecutiveRejections: number;
   /** A committed rollback directive controls this round's redo. */
   recoveryBoundary: boolean;
   /** A committed evaluation round exists on the branch before this one. */
@@ -73,7 +72,7 @@ export function levelForContext(mode: PromptContextMode): PromptLevel {
 }
 
 /** Fixed priority:
- *  1. attempt > 1, rejection streak >= threshold → fresh / rejection_escalation
+ *  1. attempt >= RETRY_CLEAN_CONTEXT_ATTEMPT   → fresh / rejection_escalation
  *  2. attempt > 1                              → same_round_retry / enforcement_retry
  *  3. recovery boundary                        → fresh / recovery_redo
  *  4. round 1, no prior committed round        → fresh / first_round
@@ -104,7 +103,7 @@ function baseBoundary(
   input: ContextBoundaryInput & { attempt: number },
 ): PromptContextBoundary {
   if (input.attempt > 1) {
-    if (input.consecutiveRejections >= REJECTION_ESCALATION_THRESHOLD) {
+    if (input.attempt >= RETRY_CLEAN_CONTEXT_ATTEMPT) {
       return { mode: "fresh_invocation", reason: "rejection_escalation" };
     }
     return { mode: "same_round_retry", reason: "enforcement_retry" };

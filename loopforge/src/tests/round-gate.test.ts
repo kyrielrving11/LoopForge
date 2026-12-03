@@ -1,6 +1,6 @@
-/** v4.1.4 — the ONE round gate: two checks, one ladder. */
+/** v4.1.5 — the ONE round gate: one check, no automatic termination. */
 
-import { afterEach, describe, it } from "node:test";
+import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import {
@@ -10,17 +10,12 @@ import {
   ROUND_GATE_ACTIONS,
   ROUND_GATE_CHECKS,
   roundGateActionFor,
-  type RejectionStreak,
 } from "../round-gate.js";
 import type {
   CommandObservation,
   SelfEvaluation,
 } from "../protocol.js";
-import type { VaultEntry } from "../loop-store.js";
-import { resetPolicy, getPolicy } from "../policy.js";
 import { evaluationFor } from "./_helpers.js";
-
-afterEach(() => resetPolicy());
 
 function commandObservation(
   status: CommandObservation["status"],
@@ -62,31 +57,27 @@ function successStop(): SelfEvaluation {
   return evaluationFor({ outcome: "success", shouldContinue: false });
 }
 
-function streak(checkId: string | null, consecutive: number): RejectionStreak {
-  return { checkId, consecutive };
-}
-
-const NO_STREAK = streak(null, 0);
-
-describe("v4.1.4 — the round gate's rule set", () => {
-  it("has exactly two checks", () => {
+describe("v4.1.5 — the round gate's rule set", () => {
+  it("has exactly one check", () => {
     assert.deepEqual(
       [...ROUND_GATE_CHECKS],
-      ["required_command_failed", "user_gate_unresolved"],
-      "the round gate has exactly the required-command check and the opt-in gate check",
+      ["required_command_failed"],
+      "the only machine veto is the required-command contradiction",
     );
-    assert.deepEqual(Object.keys(ROUND_GATE_ACTIONS).sort(), [...ROUND_GATE_CHECKS].sort(),
-      "every check has exactly one action entry");
+    assert.deepEqual(
+      Object.keys(ROUND_GATE_ACTIONS).sort(),
+      [...ROUND_GATE_CHECKS].sort(),
+      "every check has exactly one action entry",
+    );
   });
 });
 
-describe("v4.1.4 — required_command_failed", () => {
+describe("v4.1.5 — required_command_failed", () => {
   it("rejects a success declaration contradicted by a failed required command", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: [commandObservation("failed")],
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
+      attempt: 1,
     });
     assert.equal(result.decision.action, "reject");
     assert.equal(result.decision.check, "required_command_failed");
@@ -99,8 +90,7 @@ describe("v4.1.4 — required_command_failed", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: [commandObservation("failed", { required: false })],
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
+      attempt: 1,
     });
     assert.equal(result.decision.action, "accept");
     assert.deepEqual(result.findings, []);
@@ -110,8 +100,7 @@ describe("v4.1.4 — required_command_failed", () => {
     const result = evaluateRoundGate({
       selfEval: evaluationFor({ outcome: "failed" }),
       afterEvidence: [commandObservation("failed")],
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
+      attempt: 1,
     });
     assert.equal(result.decision.action, "accept");
   });
@@ -120,8 +109,7 @@ describe("v4.1.4 — required_command_failed", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: [commandObservation("passed")],
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
+      attempt: 1,
     });
     assert.equal(result.decision.action, "accept");
   });
@@ -131,8 +119,7 @@ describe("v4.1.4 — required_command_failed", () => {
       const result = evaluateRoundGate({
         selfEval: successStop(),
         afterEvidence: [commandObservation(status)],
-        gateEntries: [],
-        rejectionStreak: NO_STREAK,
+        attempt: 1,
       });
       assert.equal(result.decision.action, "reject",
         `${status} must not silently pass the gate`);
@@ -141,177 +128,61 @@ describe("v4.1.4 — required_command_failed", () => {
   });
 });
 
-describe("v4.1.4 — user_gate_unresolved (opt-in)", () => {
-  function citeMissingGate(): SelfEvaluation {
-    return evaluationFor({
-      outcome: "success",
-      shouldContinue: false,
-      gateIds: ["gate-missing"],
-    });
-  }
-
-  it("is skipped entirely when policy.gate.enabled is false", () => {
-    const result = evaluateRoundGate({
-      selfEval: citeMissingGate(),
-      afterEvidence: [],
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
-    });
-    assert.equal(result.decision.action, "accept");
-  });
-
-  it("rejects a cited gate that was never opened", () => {
-    getPolicy().gate.enabled = true;
-    const result = evaluateRoundGate({
-      selfEval: citeMissingGate(),
-      afterEvidence: [],
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
-    });
-    assert.equal(result.decision.action, "reject");
-    assert.equal(result.decision.check, "user_gate_unresolved");
-    assert.match(result.decision.reason, /gate-missing \(not_found\)/);
-  });
-
-  it("rejects an agent-classified gate", () => {
-    getPolicy().gate.enabled = true;
-    const gateEntries = [{
-      task_type: "gate_opened",
-      gate_id: "gate-agent",
-      gate_structured: true,
-      gate_kind: "agent",
-    }] as unknown as VaultEntry[];
-    const result = evaluateRoundGate({
-      selfEval: evaluationFor({
-        outcome: "success",
-        shouldContinue: false,
-        gateIds: ["gate-agent"],
-      }),
-      afterEvidence: [],
-      gateEntries,
-      rejectionStreak: NO_STREAK,
-    });
-    assert.equal(result.decision.action, "reject");
-    assert.match(result.decision.reason, /not_user_gate/);
-  });
-
-  it("rejects a user gate without an approved decision", () => {
-    getPolicy().gate.enabled = true;
-    const gateEntries = [{
-      task_type: "gate_opened",
-      gate_id: "gate-user",
-      gate_structured: true,
-      gate_kind: "user",
-    }] as unknown as VaultEntry[];
-    const result = evaluateRoundGate({
-      selfEval: evaluationFor({
-        outcome: "success",
-        shouldContinue: false,
-        gateIds: ["gate-user"],
-      }),
-      afterEvidence: [],
-      gateEntries,
-      rejectionStreak: NO_STREAK,
-    });
-    assert.equal(result.decision.action, "reject");
-    assert.match(result.decision.reason, /not_approved/);
-  });
-
-  it("stays silent when the cited user gate is approved", () => {
-    getPolicy().gate.enabled = true;
-    const gateEntries = [
-      {
-        task_type: "gate_opened",
-        gate_id: "gate-user",
-        gate_structured: true,
-        gate_kind: "user",
-      },
-      {
-        task_type: "gate_decision",
-        gate_id: "gate-user",
-        approved: true,
-      },
-    ] as unknown as VaultEntry[];
-    const result = evaluateRoundGate({
-      selfEval: evaluationFor({
-        outcome: "success",
-        shouldContinue: false,
-        gateIds: ["gate-user"],
-      }),
-      afterEvidence: [],
-      gateEntries,
-      rejectionStreak: NO_STREAK,
-    });
-    assert.equal(result.decision.action, "accept");
-  });
-});
-
-describe("v4.1.4 — the ONE rejection ladder", () => {
+describe("v4.1.5 — the retry ladder never terminates", () => {
   const failing = [commandObservation("failed")];
 
-  it("rejects the first occurrence", () => {
+  it("rejects the first occurrence without the escalation notice", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: failing,
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
+      attempt: 1,
     });
     assert.equal(result.decision.action, "reject");
     assert.equal(result.decision.fix_instructions, "");
   });
 
-  it("rejects the second occurrence with the escalation notice", () => {
+  it("rejects the second occurrence with the escalation/assistance notice", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: failing,
-      gateEntries: [],
-      rejectionStreak: streak("required_command_failed", 1),
+      attempt: 2,
     });
     assert.equal(result.decision.action, "reject");
     assert.equal(result.decision.fix_instructions, ESCALATION_NOTICE);
+    assert.match(ESCALATION_NOTICE, /loopforge_operator_assist/);
+    assert.doesNotMatch(ESCALATION_NOTICE, /terminated/i);
   });
 
-  it("terminates the third occurrence", () => {
-    const result = evaluateRoundGate({
-      selfEval: successStop(),
-      afterEvidence: failing,
-      gateEntries: [],
-      rejectionStreak: streak("required_command_failed", 2),
-    });
-    assert.equal(result.decision.action, "terminate");
+  it("still rejects (never terminates) the third and later occurrences", () => {
+    for (const attempt of [3, 4, 10]) {
+      const result = evaluateRoundGate({
+        selfEval: successStop(),
+        afterEvidence: failing,
+        attempt,
+      });
+      assert.equal(result.decision.action, "reject",
+        `attempt ${attempt} must stay a retry`);
+      assert.equal(result.decision.fix_instructions, ESCALATION_NOTICE);
+    }
   });
 
-  it("does not inherit a streak from a different check", () => {
-    const result = evaluateRoundGate({
-      selfEval: successStop(),
-      afterEvidence: failing,
-      gateEntries: [],
-      rejectionStreak: streak("user_gate_unresolved", 2),
-    });
-    assert.equal(result.decision.action, "reject",
-      "the required-command check starts its own streak");
-    assert.equal(result.decision.fix_instructions, "");
-  });
-
-  it("always accepts a clean retry, whatever the persisted streak", () => {
+  it("always accepts a clean retry, whatever the attempt", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: [commandObservation("passed")],
-      gateEntries: [],
-      rejectionStreak: streak("required_command_failed", 5),
+      attempt: 5,
     });
     assert.equal(result.decision.action, "accept",
       "there is no rejection-counter catch-all");
   });
 });
 
-describe("v4.1.4 — the rejection notice", () => {
+describe("v4.1.5 — the rejection notice", () => {
   it("names the round and the check and never restates the finding", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: [commandObservation("failed")],
-      gateEntries: [],
-      rejectionStreak: NO_STREAK,
+      attempt: 1,
     });
     const prompt = buildRejectionPrompt(4, result.decision, result.findings);
     assert.match(prompt, /rejected round 4 \(`required_command_failed`\)/);
@@ -333,19 +204,17 @@ describe("v4.1.4 — the rejection notice", () => {
     const result = evaluateRoundGate({
       selfEval: successStop(),
       afterEvidence: [commandObservation("failed")],
-      gateEntries: [],
-      rejectionStreak: streak("required_command_failed", 1),
+      attempt: 2,
     });
     const prompt = buildRejectionPrompt(2, result.decision, result.findings);
     assert.ok(prompt.includes(ESCALATION_NOTICE));
   });
 });
 
-describe("v4.1.4 — action texts", () => {
+describe("v4.1.5 — action texts", () => {
   it("has one actionable text per check", () => {
     assert.ok(roundGateActionFor("required_command_failed")!.includes("Re-run"));
-    assert.ok(roundGateActionFor("user_gate_unresolved")!.includes("gate_check"));
-    assert.equal(roundGateActionFor("evidence_integrity"), null,
+    assert.equal(roundGateActionFor("user_gate_unresolved"), null,
       "a removed check has no action");
   });
 });

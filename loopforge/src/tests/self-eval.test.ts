@@ -344,6 +344,19 @@ describe("v3.9.1 — normalization diagnostics", () => {
     assert.ok(!result.submittedFields.includes("agent_stop_reason"));
   });
 
+  it("v4.1.5: diagnoses the retired gate_ids citation", () => {
+    const result = normalizeSelfEvaluation({
+      ...base,
+      gate_ids: ["gate-1"],
+    });
+    assert.equal("gate_ids" in result.evaluation, false);
+    const diagnostic = result.diagnostics.find((item) => item.path === "gate_ids");
+    assert.ok(diagnostic);
+    assert.equal(diagnostic!.code, "unknown_field");
+    assert.equal(diagnostic!.handling, "dropped");
+    assert.ok(!result.submittedFields.includes("gate_ids"));
+  });
+
   it("v4.0.1: diagnoses removed prompt channels while accepting objective_refinement", () => {
     const result = normalizeSelfEvaluation({
       ...base,

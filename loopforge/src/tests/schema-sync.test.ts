@@ -59,6 +59,29 @@ function protocolSelfEvalProps(): SchemaNode {
 }
 
 describe("MCP schema ↔ protocol schema sync", () => {
+  it("publishes operator-assistance status fields and operation branches", () => {
+    const status = TOOL_OUTPUT_SCHEMAS.loopforge_status as SchemaNode;
+    const statusProps = status.properties as SchemaNode;
+    for (const field of [
+      "pauseReason",
+      "pendingOperatorRequest",
+      "operatorAssistance",
+      "operatorAssistanceDiagnostics",
+    ]) {
+      assert.ok(field in statusProps, `status output must publish ${field}`);
+    }
+    const assist = TOOL_SCHEMAS.find((tool) =>
+      tool.name === "loopforge_operator_assist");
+    assert.ok(assist);
+    const input = assist.inputSchema as SchemaNode;
+    const branches = input.oneOf as SchemaNode[];
+    assert.equal(branches.length, 2);
+    assert.ok((branches[0]!.required as string[]).includes("question"));
+    assert.ok((branches[0]!.required as string[]).includes("blocker"));
+    assert.ok((branches[1]!.required as string[]).includes("requestId"));
+    assert.ok((branches[1]!.required as string[]).includes("response"));
+  });
+
   it("v4.1.4: no tool or output description names a removed verdict concept", () => {
     const published = JSON.stringify([TOOL_SCHEMAS, TOOL_OUTPUT_SCHEMAS]);
     for (const removed of [

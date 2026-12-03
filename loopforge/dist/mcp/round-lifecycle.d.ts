@@ -466,10 +466,9 @@ export declare class RoundLifecycle {
     private recompileHeldPrompt;
     /** The guards every path that replaces a held prompt shares —
      *  `loopforge_dream` and every held recompile (instruction-only next, a new
-     *  resume/unpause instruction, a lost invocation). The rejection counter is
-     *  a cache derived from committed governance events and is not persisted:
-     *  after a restart it is 0, which would compile an escalated retry as
-     *  `same_round_retry`. So: re-sync it, refuse a held round that already
+     *  resume/unpause instruction, a lost invocation). Escalation comes from the
+     *  held retry context, not a counter: after a restart the same snapshot must
+     *  still compile with the same boundary. So: re-sync it, refuse a held round that already
      *  committed, and refuse an attempt whose rejection is already decided.
      *  ONE history read is supplied by the caller. */
     heldRecompileGuard(session: McpSession, held: RoundTransactionSnapshot, history: CommittedHistory): AdvanceResult | null;

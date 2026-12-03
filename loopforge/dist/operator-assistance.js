@@ -468,7 +468,9 @@ export function findOperatorRequestById(entries, loopId, requestId) {
     return {
         request,
         response,
-        detail: request ? null : unavailableDetail(index, requestId),
+        detail: request && response
+            ? null
+            : unavailableDetail(index, requestId),
     };
 }
 // ── Rendering ───────────────────────────────────────────────────────────────

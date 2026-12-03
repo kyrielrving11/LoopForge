@@ -103,6 +103,14 @@ export interface PendingOperatorRequestView {
   detail?: string;
 }
 
+/** A held prompt reference that cannot be projected into a complete exchange.
+ *  This is a read-only diagnostic; it is never a round fact or Agent claim. */
+export interface OperatorAssistanceDiagnostic {
+  requestId: string;
+  status: "unavailable";
+  detail: string;
+}
+
 export type OperatorAssistanceDecode =
   | { status: "request"; record: OperatorAssistanceRequestRecord }
   | { status: "response"; record: OperatorAssistanceResponseRecord }
@@ -686,7 +694,9 @@ export function findOperatorRequestById(
   return {
     request,
     response,
-    detail: request ? null : unavailableDetail(index, requestId),
+    detail: request && response
+      ? null
+      : unavailableDetail(index, requestId),
   };
 }
 

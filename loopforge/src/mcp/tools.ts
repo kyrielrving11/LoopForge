@@ -41,7 +41,10 @@ import {
   memoryPatchSchemaHint,
 } from "../submission-guidance.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
-import { CONTEXT_MODE_DESCRIPTION } from "../round-guidance.js";
+import {
+  CONTEXT_MODE_DESCRIPTION,
+  OPERATOR_ASSISTANCE_GUIDANCE,
+} from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
 import { summarizeSubmissionReceipt } from "../submission-receipt.js";
@@ -525,11 +528,9 @@ const TOOL_BASE_SCHEMAS = [
   {
     name: "loopforge_operator_assist",
     description:
-      "Durable operator assistance for the current held round. Use " +
-      "operation=\"request\" when you are blocked by information, a decision, " +
-      "or an external-environment fact that the workspace, committed facts and " +
-      "your own tools cannot resolve: it records the question, pauses the held " +
-      "round, and returns a requestId. Ask that question in conversation, then " +
+      "Durable operator assistance for the current held round. " +
+      OPERATOR_ASSISTANCE_GUIDANCE + " A request records the question, pauses " +
+      "the held round, and returns a requestId. Ask that question in conversation, then " +
       "deliver the operator's ACTUAL answer with operation=\"respond\"; respond " +
       "recompiles the SAME round/attempt and returns a new submissionHandle. " +
       "It grants no permission, executes nothing, and the answer is " +
@@ -581,6 +582,34 @@ const TOOL_BASE_SCHEMAS = [
             "respond only. The operator's actual answer, relayed verbatim.",
         },
       },
+      oneOf: [
+        {
+          properties: {
+            operation: { const: "request" },
+          },
+          required: ["operation", "submissionHandle", "question", "blocker"],
+          not: {
+            anyOf: [
+              { required: ["requestId"] },
+              { required: ["response"] },
+            ],
+          },
+        },
+        {
+          properties: {
+            operation: { const: "respond" },
+          },
+          required: ["operation", "submissionHandle", "requestId", "response"],
+          not: {
+            anyOf: [
+              { required: ["question"] },
+              { required: ["blocker"] },
+              { required: ["context"] },
+              { required: ["attempted"] },
+            ],
+          },
+        },
+      ],
       required: ["operation", "submissionHandle"],
     },
   },
@@ -694,6 +723,55 @@ const CHECKPOINT_OUTPUT_SCHEMA: JsonSchema = {
   additionalProperties: true,
 };
 
+const PENDING_OPERATOR_REQUEST_OUTPUT_SCHEMA: JsonSchema = {
+  type: ["object", "null"],
+  properties: {
+    requestId: { type: "string" },
+    round: { type: "integer", minimum: 0 },
+    attempt: { type: "integer", minimum: 0 },
+    question: { type: ["string", "null"] },
+    blocker: { type: ["string", "null"] },
+    status: {
+      enum: ["awaiting_operator", "answered_prompt_pending", "unavailable"],
+    },
+    detail: { type: "string" },
+  },
+  required: ["requestId", "round", "attempt", "question", "blocker", "status"],
+  additionalProperties: false,
+};
+
+const OPERATOR_ASSISTANCE_FACT_OUTPUT_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    requestId: { type: "string" },
+    round: { type: "integer", minimum: 1 },
+    requestedAttempt: { type: "integer", minimum: 1 },
+    requestedAt: { type: "string" },
+    question: { type: "string" },
+    blocker: { type: "string" },
+    context: { type: ["string", "null"] },
+    attempted: { type: "array", items: { type: "string" } },
+    response: { type: "string" },
+    respondedAt: { type: "string" },
+  },
+  required: [
+    "requestId", "round", "requestedAttempt", "requestedAt", "question",
+    "blocker", "context", "attempted", "response", "respondedAt",
+  ],
+  additionalProperties: false,
+};
+
+const OPERATOR_ASSISTANCE_DIAGNOSTIC_OUTPUT_SCHEMA: JsonSchema = {
+  type: "object",
+  properties: {
+    requestId: { type: "string" },
+    status: { const: "unavailable" },
+    detail: { type: "string" },
+  },
+  required: ["requestId", "status", "detail"],
+  additionalProperties: false,
+};
+
 /** v4.1.4: a dream response never changes the round, so it has no stop
  *  reason or receipt; it reports the dream outcome and, when applied, the
  *  recompiled prompt with a new handle. */
@@ -750,11 +828,20 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       attempt: { type: "number" },
       requestId: { type: "string" },
       sessionStatus: { type: "string" },
-      pauseReason: { type: "string", enum: ["manual", "operator_assistance"] },
+      pauseReason: {
+        type: ["string", "null"],
+        enum: ["manual", "operator_assistance", null],
+      },
       submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
-      pendingOperatorRequest: {
-        type: ["object", "null"],
+      pendingOperatorRequest: PENDING_OPERATOR_REQUEST_OUTPUT_SCHEMA,
+      operatorAssistance: {
+        type: ["array", "object", "null"],
+        items: OPERATOR_ASSISTANCE_FACT_OUTPUT_SCHEMA,
         additionalProperties: true,
+      },
+      operatorAssistanceDiagnostics: {
+        type: "array",
+        items: OPERATOR_ASSISTANCE_DIAGNOSTIC_OUTPUT_SCHEMA,
       },
       prompt: { type: ["string", "null"] },
       instruction: { type: "string" },
@@ -775,6 +862,20 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       beforeCheckpointError: { type: ["object", "null"], additionalProperties: true },
       maxRounds: { type: "number" },
       status: { enum: ["running", "stopped", "stalled", "paused"] },
+      pauseReason: {
+        type: ["string", "null"],
+        enum: ["manual", "operator_assistance", null],
+      },
+      pendingOperatorRequest: PENDING_OPERATOR_REQUEST_OUTPUT_SCHEMA,
+      operatorAssistance: {
+        type: ["array", "object", "null"],
+        items: OPERATOR_ASSISTANCE_FACT_OUTPUT_SCHEMA,
+        additionalProperties: true,
+      },
+      operatorAssistanceDiagnostics: {
+        type: "array",
+        items: OPERATOR_ASSISTANCE_DIAGNOSTIC_OUTPUT_SCHEMA,
+      },
       // v4.0.4: a stopped loop's committed terminal facts are readable from
       // view=session without calling resume.
       loopStopReason: {
@@ -1496,6 +1597,10 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
             loopId,
             round: stopped.round,
             status: stopped.sessionStatus ?? "stopped",
+            pauseReason: null,
+            pendingOperatorRequest: null,
+            operatorAssistance: [],
+            operatorAssistanceDiagnostics: [],
             loopStopReason: stopped.stopReason ?? null,
             agentOutcome: stopped.agentOutcome ?? null,
             agentShouldContinue: stopped.agentShouldContinue ?? null,
@@ -1546,6 +1651,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     const stopFacts = projectedStatus === "stopped" && session.status !== "stopped"
       ? mgr.getStoppedLoopSummary(session.loopId, context)
       : null;
+    const operatorAssistance = mgr.getOperatorAssistanceStatus(session, context);
     return {
       sessionId: liveSessionId,
       loopId: session.loopId,
@@ -1567,7 +1673,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       // that file is missing or stale.
       pauseReason: session.pauseReason ?? null,
       pendingOperatorRequest: mgr.getPendingOperatorRequest(session, context),
-      operatorAssistance: mgr.getOperatorAssistance(session, context),
+      ...operatorAssistance,
       ...(stopFacts
         ? {
             loopStopReason: stopFacts.stopReason ?? null,

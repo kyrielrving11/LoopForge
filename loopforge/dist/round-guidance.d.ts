@@ -13,10 +13,13 @@
  *  This module is pure: no I/O, no policy, no time, no randomness.
  */
 import type { PromptContextMode, PromptContextReason } from "./protocol.js";
-export declare const ROUND_BOUNDARY_PRINCIPLE: string;
-export declare const ROUND_BOUNDARY_SIZING: string;
+export declare const ROUND_BOUNDARY_PRINCIPLE = "A round is a reviewable work slice; leave a coherent result, checkable.";
+export declare const ROUND_BOUNDARY_SIZING = "Keep coupled changes/checks together. Submit at a stable boundary when remaining work is separable.";
 export declare const ROUND_BOUNDARY_SUBMISSION: string;
-export declare const ROUND_BOUNDARY_NON_BOUNDARIES: string;
+export declare const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
+/** The Agent decides whether a blocker needs external input. LoopForge only
+ *  exposes the durable collaboration route; it never parses or opens one. */
+export declare const OPERATOR_ASSISTANCE_GUIDANCE: string;
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between

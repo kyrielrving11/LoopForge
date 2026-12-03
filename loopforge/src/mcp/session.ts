@@ -122,6 +122,8 @@ import {
   findOpenOperatorRequest,
   findOperatorRequestById,
   loadOperatorAssistance,
+  OPERATOR_ASSISTANCE_LIMITS,
+  type OperatorAssistanceDiagnostic,
   type OperatorAssistanceFact,
   type OperatorAssistanceRequestRecord,
   type OperatorAssistanceResponseRecord,
@@ -974,17 +976,63 @@ export class SessionManager implements SessionRegistry {
     session: McpSession,
     context?: HistoryContext,
   ): OperatorAssistanceFact[] {
+    return this.projectOperatorAssistance(session, context).facts;
+  }
+
+  /** Read-only diagnostics for held assistance references that could not be
+   *  paired into a complete request/response fact. Empty means there were no
+   *  referenced exchanges, not that an unreadable record was silently dropped. */
+  getOperatorAssistanceDiagnostics(
+    session: McpSession,
+    context?: HistoryContext,
+  ): OperatorAssistanceDiagnostic[] {
+    return this.projectOperatorAssistance(session, context).diagnostics;
+  }
+
+  getOperatorAssistanceStatus(
+    session: McpSession,
+    context?: HistoryContext,
+  ): {
+    operatorAssistance: OperatorAssistanceFact[] | null;
+    operatorAssistanceDiagnostics: OperatorAssistanceDiagnostic[];
+  } {
+    const projection = this.projectOperatorAssistance(session, context);
+    return {
+      operatorAssistance: projection.diagnostics.length > 0
+        ? null
+        : projection.facts,
+      operatorAssistanceDiagnostics: projection.diagnostics,
+    };
+  }
+
+  private projectOperatorAssistance(
+    session: McpSession,
+    context?: HistoryContext,
+  ): {
+    facts: OperatorAssistanceFact[];
+    diagnostics: OperatorAssistanceDiagnostic[];
+  } {
     const held = heldPromptSnapshot(session);
     const requestIds = held?.operatorAssistanceRequestIds ?? [];
-    if (requestIds.length === 0) return [];
+    if (requestIds.length === 0) return { facts: [], diagnostics: [] };
     const history = context?.history ??
       loadCommittedHistory(this.loopStore, session.loopId);
-    const index = loadOperatorAssistance(history.entries);
     const facts: OperatorAssistanceFact[] = [];
+    const diagnostics: OperatorAssistanceDiagnostic[] = [];
     for (const requestId of requestIds) {
-      const request = index.requestsById.get(requestId);
-      const response = index.responsesById.get(requestId);
-      if (!request || !response) continue;
+      const found = findOperatorRequestById(
+        history.entries, session.loopId, requestId);
+      if (!found.request || !found.response) {
+        diagnostics.push({
+          requestId,
+          status: "unavailable",
+          detail: found.detail ??
+            "operator-assistance request or response is missing",
+        });
+        continue;
+      }
+      const request = found.request;
+      const response = found.response;
       facts.push({
         requestId,
         round: request.round,
@@ -998,7 +1046,7 @@ export class SessionManager implements SessionRegistry {
         respondedAt: response.respondedAt,
       });
     }
-    return facts;
+    return { facts, diagnostics };
   }
 
   private operatorPendingView(
@@ -1191,6 +1239,26 @@ export class SessionManager implements SessionRegistry {
       const index = loadOperatorAssistance(context.history.entries);
       const existingRequest = index.requestsById.get(requestId) ?? null;
       const existingResponse = index.responsesById.get(requestId) ?? null;
+
+      // Reject a new exchange before its request record is written. The
+      // projection limit includes the pending exchange, so allowing a ninth
+      // request would persist an unpublishable state and strand the round.
+      const carriedRequestIds = held.operatorAssistanceRequestIds ?? [];
+      if (!existingRequest &&
+          carriedRequestIds.length >= OPERATOR_ASSISTANCE_LIMITS.maxExchangesPerRound) {
+        return this.assistanceRefusal(
+          "assistance_limit",
+          `This round already carries the maximum of ` +
+            `${OPERATOR_ASSISTANCE_LIMITS.maxExchangesPerRound} operator exchanges. ` +
+            "Continue the round or use a later round for another question.",
+          current,
+          {
+            requestId,
+            reason_code: "assistance_limit",
+            max_exchanges: OPERATOR_ASSISTANCE_LIMITS.maxExchangesPerRound,
+          },
+        );
+      }
 
       if (existingResponse) {
         return this.assistanceRefusal(

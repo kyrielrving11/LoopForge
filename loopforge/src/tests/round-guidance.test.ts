@@ -16,6 +16,7 @@ import {
   ROUND_BOUNDARY_SIZING,
   ROUND_BOUNDARY_INVOCATION_LOST,
   ROUND_BOUNDARY_SUBMISSION,
+  OPERATOR_ASSISTANCE_GUIDANCE,
   formatContextBoundaryLabel,
   renderInvocationLostCheck,
   renderInvocationSpan,
@@ -39,6 +40,7 @@ describe("v4.0.4 — runtime round guidance", () => {
       ROUND_BOUNDARY_SIZING,
       ROUND_BOUNDARY_SUBMISSION,
       ROUND_BOUNDARY_NON_BOUNDARIES,
+      OPERATOR_ASSISTANCE_GUIDANCE,
     ]) {
       assert.ok(prompt.includes(sentence), "prompt guidance must use the shared constant");
     }
@@ -50,6 +52,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.match(ROUND_BOUNDARY_SIZING, /remaining work is separable/);
     assert.match(ROUND_BOUNDARY_SUBMISSION, /rejection retries the round/);
     assert.match(ROUND_BOUNDARY_SUBMISSION, /maxRounds stops/);
+    assert.match(OPERATOR_ASSISTANCE_GUIDANCE, /loopforge_operator_assist/);
     // Keep the fresh prompt's round definition under the 500-character ceiling.
     assert.ok(prompt.length <= 500,
       `fresh prompt guidance must stay <= 500 chars, got ${prompt.length}`);

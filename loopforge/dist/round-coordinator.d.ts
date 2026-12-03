@@ -4,7 +4,7 @@
  *
  *    round gate → evidence posture → stop declaration mapping
  *
- *  The gate has exactly two machine vetoes (`evaluateRoundGate`). The posture
+ *  The gate has exactly one machine veto (`evaluateRoundGate`). The posture
  *  is a pure observation projection, derived once here and persisted with the
  *  accepted transaction. The stop reason is a pure mapping of the Agent's
  *  declaration — `completed` means the success stop passed the gate, never a

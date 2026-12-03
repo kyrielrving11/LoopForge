@@ -444,6 +444,79 @@ describe("MCP — operator assistance request/respond", () => {
       mgr.close();
     }
   });
+
+  it("rejects a ninth exchange before writing an unpublishable request", async () => {
+    const loopId = "assist-exchange-limit";
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Exchange limit", loopId });
+      let handle = started.submissionHandle!;
+      for (let i = 1; i <= 8; i++) {
+        const requested = await TOOL_HANDLERS.loopforge_operator_assist(mgr, {
+          ...requestPayload({ question: `Question ${i}?` }),
+          submissionHandle: handle,
+        });
+        assert.equal(requested.error, undefined);
+        const firstRequestHandle = handle;
+        const answered = await TOOL_HANDLERS.loopforge_operator_assist(mgr, {
+          operation: "respond",
+          submissionHandle: firstRequestHandle,
+          requestId: requested.requestId,
+          response: `Answer ${i}`,
+        });
+        assert.equal(answered.error, undefined);
+        handle = answered.submissionHandle as typeof handle;
+      }
+      const requestsBefore = requestEntries(store).length;
+      const responsesBefore = responseEntries(store).length;
+      const ninth = await TOOL_HANDLERS.loopforge_operator_assist(mgr, {
+        ...requestPayload({ question: "Question 9?" }),
+        submissionHandle: handle,
+      });
+      assert.equal(ninth.error, "assistance_limit");
+      assert.equal(requestEntries(store).length, requestsBefore);
+      assert.equal(responseEntries(store).length, responsesBefore);
+      assert.equal(mgr.getByLoopId(loopId)?.status, "running");
+    } finally {
+      mgr.close();
+    }
+  });
+});
+
+describe("MCP — operator assistance diagnostics", () => {
+  it("keeps a missing response visible instead of projecting an empty list", async () => {
+    const loopId = "assist-status-diagnostic";
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Status diagnostic", loopId });
+      const requested = await TOOL_HANDLERS.loopforge_operator_assist(mgr, {
+        submissionHandle: started.submissionHandle,
+        ...requestPayload(),
+      });
+      const answered = await TOOL_HANDLERS.loopforge_operator_assist(mgr, {
+        operation: "respond",
+        submissionHandle: started.submissionHandle,
+        requestId: requested.requestId,
+        response: "Use release/2.",
+      });
+      assert.equal(answered.error, undefined);
+      store.entries = store.entries.filter((entry) =>
+        entry.task_type !== "operator_assistance_response");
+
+      const status = await TOOL_HANDLERS.loopforge_status(mgr, {
+        sessionId: started.sessionId,
+      });
+      assert.equal(status.operatorAssistance, null);
+      const diagnostics = status.operatorAssistanceDiagnostics as Array<Record<string, unknown>>;
+      assert.equal(diagnostics.length, 1);
+      assert.equal(diagnostics[0]!.requestId, requested.requestId);
+      assert.match(String(diagnostics[0]!.detail), /missing|unavailable/i);
+    } finally {
+      mgr.close();
+    }
+  });
 });
 
 describe("MCP — crash windows fail closed and recover", () => {

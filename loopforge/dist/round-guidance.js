@@ -13,15 +13,15 @@
  *  This module is pure: no I/O, no policy, no time, no randomness.
  */
 import { LOOP_MEMORY_CROSS_ROUND_GUIDANCE, NEXT_CONTEXT_DECISION_GUIDANCE, } from "./submission-guidance.js";
-export const ROUND_BOUNDARY_PRINCIPLE = "A round is one reviewable work slice: produce a coherent result from the " +
-    "current workspace and leave it checkable.";
-export const ROUND_BOUNDARY_SIZING = "Keep coupled changes and checks together. Submit at a stable boundary when " +
-    "remaining work is separable.";
-export const ROUND_BOUNDARY_SUBMISSION = "should_continue=false only when the task is complete or stopping is required; " +
-    "otherwise true. next_context chooses the conversation; " +
-    "rejection retries the round; maxRounds stops.";
-export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, session changes, redelivery, checkpoints, restores, dreams and resume " +
-    "do not end rounds.";
+export const ROUND_BOUNDARY_PRINCIPLE = "A round is a reviewable work slice; leave a coherent result, checkable.";
+export const ROUND_BOUNDARY_SIZING = "Keep coupled changes/checks together. Submit at a stable boundary when remaining work is separable.";
+export const ROUND_BOUNDARY_SUBMISSION = "should_continue=false only if complete or stopping; otherwise true. " +
+    "next_context picks conversation; rejection retries the round; maxRounds stops.";
+export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
+/** The Agent decides whether a blocker needs external input. LoopForge only
+ *  exposes the durable collaboration route; it never parses or opens one. */
+export const OPERATOR_ASSISTANCE_GUIDANCE = "If externally blocked, call loopforge_operator_assist before declaring blocked; " +
+    "you decide.";
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
@@ -73,8 +73,8 @@ export const CONTEXT_MODE_DESCRIPTION = "Derived from the returned PromptArtifac
     "(prior next_context=\"fresh_invocation\"), recovery_redo, " +
     "rejection_escalation, invocation_recovery. same_invocation " +
     "(agent_continuation) follows committed next_context=\"same_invocation\" " +
-    "into the next round. same_round_retry (enforcement_retry) continues the " +
-    "original invocation below the repeated same-check rejection threshold. " +
+    "into the next round. same_round_retry (enforcement_retry) is selected by " +
+    "the held attempt, not by matching rejected check ids. " +
     "The boundary selects prompt density (L2/L1/L0), never vice versa. LoopForge " +
     "reads no token counts, compression events, provider summaries or cache " +
     "state, and manages no provider prompt/KV caches or implicit model habits.";
@@ -91,8 +91,8 @@ export const CONTEXT_CONTINUITY_RULES = "A fresh invocation is a context boundar
     NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
     NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
     NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
-    NEXT_CONTEXT_DECISION_GUIDANCE.compression + " Below the repeated " +
-    "same-check rejection threshold, continue a live " +
+    NEXT_CONTEXT_DECISION_GUIDANCE.compression + " Before the attempt-based " +
+    "clean-context escalation, continue a live " +
     "invocation with the rejection notice and findings. If it is gone, " +
     ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical " +
     "round and attempt as clean-context invocation_recovery; never carry an " +
@@ -115,6 +115,7 @@ export function renderRoundGuidance(density) {
             ROUND_BOUNDARY_SIZING,
             ROUND_BOUNDARY_SUBMISSION,
             ROUND_BOUNDARY_NON_BOUNDARIES,
+            OPERATOR_ASSISTANCE_GUIDANCE,
         ].join("\n");
     }
     return [
@@ -122,6 +123,7 @@ export function renderRoundGuidance(density) {
         ROUND_BOUNDARY_SIZING,
         ROUND_BOUNDARY_SUBMISSION,
         ROUND_BOUNDARY_NON_BOUNDARIES,
+        OPERATOR_ASSISTANCE_GUIDANCE,
         CONTEXT_CONTINUITY_RULES,
     ].join("\n");
 }

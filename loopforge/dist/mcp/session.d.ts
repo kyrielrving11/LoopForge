@@ -20,7 +20,7 @@ import type { PolicyMetricsSnapshot } from "../policy-metrics.js";
 import type { SessionStateStore } from "../storage.js";
 import type { McpSession, McpSessionSummary, StartInput, AdvanceResult, InvocationInputs, ResumeInputs, SessionRegistry } from "./round-lifecycle.js";
 import { type HistoryContext } from "../history-context.js";
-import { type OperatorAssistanceFact, type PendingOperatorRequestView } from "../operator-assistance.js";
+import { type OperatorAssistanceDiagnostic, type OperatorAssistanceFact, type PendingOperatorRequestView } from "../operator-assistance.js";
 export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, DreamOutcome, } from "./round-lifecycle.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
@@ -127,6 +127,15 @@ export declare class SessionManager implements SessionRegistry {
      *  recovery view when the derived state file is missing or stale; the
      *  Vault record remains the authority. Read-only. */
     getOperatorAssistance(session: McpSession, context?: HistoryContext): OperatorAssistanceFact[];
+    /** Read-only diagnostics for held assistance references that could not be
+     *  paired into a complete request/response fact. Empty means there were no
+     *  referenced exchanges, not that an unreadable record was silently dropped. */
+    getOperatorAssistanceDiagnostics(session: McpSession, context?: HistoryContext): OperatorAssistanceDiagnostic[];
+    getOperatorAssistanceStatus(session: McpSession, context?: HistoryContext): {
+        operatorAssistance: OperatorAssistanceFact[] | null;
+        operatorAssistanceDiagnostics: OperatorAssistanceDiagnostic[];
+    };
+    private projectOperatorAssistance;
     private operatorPendingView;
     private operatorPendingAdvanceResult;
     private operatorPendingResult;

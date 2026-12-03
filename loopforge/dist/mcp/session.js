@@ -46,7 +46,7 @@ import { loadHistoryContext, } from "../history-context.js";
 import { OperationInterruptedError, WorkspaceMutex, } from "../operation.js";
 import { validateSubmission } from "./submission-boundary.js";
 import { heldPromptSnapshot, makeSubmissionHandle, parseSubmissionHandle, staleHandleWarning, validateSubmissionHandle, } from "./submission-handle.js";
-import { buildOperatorAssistanceRequestEntry, buildOperatorAssistanceResponseEntry, deriveOperatorAssistanceRequestId, findOpenOperatorRequest, findOperatorRequestById, loadOperatorAssistance, } from "../operator-assistance.js";
+import { buildOperatorAssistanceRequestEntry, buildOperatorAssistanceResponseEntry, deriveOperatorAssistanceRequestId, findOpenOperatorRequest, findOperatorRequestById, loadOperatorAssistance, OPERATOR_ASSISTANCE_LIMITS, } from "../operator-assistance.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
 export class SessionClosedError extends Error {
@@ -734,19 +734,45 @@ export class SessionManager {
      *  recovery view when the derived state file is missing or stale; the
      *  Vault record remains the authority. Read-only. */
     getOperatorAssistance(session, context) {
+        return this.projectOperatorAssistance(session, context).facts;
+    }
+    /** Read-only diagnostics for held assistance references that could not be
+     *  paired into a complete request/response fact. Empty means there were no
+     *  referenced exchanges, not that an unreadable record was silently dropped. */
+    getOperatorAssistanceDiagnostics(session, context) {
+        return this.projectOperatorAssistance(session, context).diagnostics;
+    }
+    getOperatorAssistanceStatus(session, context) {
+        const projection = this.projectOperatorAssistance(session, context);
+        return {
+            operatorAssistance: projection.diagnostics.length > 0
+                ? null
+                : projection.facts,
+            operatorAssistanceDiagnostics: projection.diagnostics,
+        };
+    }
+    projectOperatorAssistance(session, context) {
         const held = heldPromptSnapshot(session);
         const requestIds = held?.operatorAssistanceRequestIds ?? [];
         if (requestIds.length === 0)
-            return [];
+            return { facts: [], diagnostics: [] };
         const history = context?.history ??
             loadCommittedHistory(this.loopStore, session.loopId);
-        const index = loadOperatorAssistance(history.entries);
         const facts = [];
+        const diagnostics = [];
         for (const requestId of requestIds) {
-            const request = index.requestsById.get(requestId);
-            const response = index.responsesById.get(requestId);
-            if (!request || !response)
+            const found = findOperatorRequestById(history.entries, session.loopId, requestId);
+            if (!found.request || !found.response) {
+                diagnostics.push({
+                    requestId,
+                    status: "unavailable",
+                    detail: found.detail ??
+                        "operator-assistance request or response is missing",
+                });
                 continue;
+            }
+            const request = found.request;
+            const response = found.response;
             facts.push({
                 requestId,
                 round: request.round,
@@ -760,7 +786,7 @@ export class SessionManager {
                 respondedAt: response.respondedAt,
             });
         }
-        return facts;
+        return { facts, diagnostics };
     }
     operatorPendingView(requestId, request, response, detail) {
         if (!request) {
@@ -892,6 +918,20 @@ export class SessionManager {
             const index = loadOperatorAssistance(context.history.entries);
             const existingRequest = index.requestsById.get(requestId) ?? null;
             const existingResponse = index.responsesById.get(requestId) ?? null;
+            // Reject a new exchange before its request record is written. The
+            // projection limit includes the pending exchange, so allowing a ninth
+            // request would persist an unpublishable state and strand the round.
+            const carriedRequestIds = held.operatorAssistanceRequestIds ?? [];
+            if (!existingRequest &&
+                carriedRequestIds.length >= OPERATOR_ASSISTANCE_LIMITS.maxExchangesPerRound) {
+                return this.assistanceRefusal("assistance_limit", `This round already carries the maximum of ` +
+                    `${OPERATOR_ASSISTANCE_LIMITS.maxExchangesPerRound} operator exchanges. ` +
+                    "Continue the round or use a later round for another question.", current, {
+                    requestId,
+                    reason_code: "assistance_limit",
+                    max_exchanges: OPERATOR_ASSISTANCE_LIMITS.maxExchangesPerRound,
+                });
+            }
             if (existingResponse) {
                 return this.assistanceRefusal("assistance_already_answered", `Operator request ${requestId} already has a recorded response. ` +
                     "Call loopforge_resume to publish it into this held round.", current, { requestId, next: "loopforge_resume" });

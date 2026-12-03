@@ -89,6 +89,13 @@ export interface PendingOperatorRequestView {
     /** Present for an unavailable record: why it cannot be read. */
     detail?: string;
 }
+/** A held prompt reference that cannot be projected into a complete exchange.
+ *  This is a read-only diagnostic; it is never a round fact or Agent claim. */
+export interface OperatorAssistanceDiagnostic {
+    requestId: string;
+    status: "unavailable";
+    detail: string;
+}
 export type OperatorAssistanceDecode = {
     status: "request";
     record: OperatorAssistanceRequestRecord;

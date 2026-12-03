@@ -3,6 +3,11 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   GUIDANCE_ID,
+  LOOP_MEMORY_CONTINUITY_REMINDER,
+  LOOP_MEMORY_CROSS_ROUND_GUIDANCE,
+  LOOP_MEMORY_PROMPT_GUIDANCE,
+  NEXT_CONTEXT_DECISION_GUIDANCE,
+  NEXT_CONTEXT_PROMPT_GUIDANCE,
   allFieldGuidePaths,
   computeGuidanceId,
   fieldExample,
@@ -214,6 +219,24 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       assert.doesNotMatch(text, /"upsert"/);
       assert.doesNotMatch(text, /"remove"/);
     }
+  });
+
+  it("teaches that Loop Memory spans rounds independently of conversation choice", () => {
+    const memory = fieldGuideDescription("memory_patch");
+    const nextContext = fieldGuideDescription("next_context");
+    const l2 = renderSelfEvalBlock({ round: 1, commands: [] });
+    const l1 = renderSubmitLine({ round: 2, commands: [] });
+
+    assert.ok(memory.includes(LOOP_MEMORY_CROSS_ROUND_GUIDANCE));
+    assert.ok(nextContext.includes(NEXT_CONTEXT_DECISION_GUIDANCE.same));
+    assert.ok(nextContext.includes(NEXT_CONTEXT_DECISION_GUIDANCE.fresh));
+    assert.ok(nextContext.includes(NEXT_CONTEXT_DECISION_GUIDANCE.prepare));
+    assert.ok(nextContext.includes(NEXT_CONTEXT_DECISION_GUIDANCE.compression));
+    assert.ok(l2.includes(LOOP_MEMORY_PROMPT_GUIDANCE));
+    assert.ok(l2.includes(NEXT_CONTEXT_PROMPT_GUIDANCE));
+    assert.ok(l1.includes(LOOP_MEMORY_CONTINUITY_REMINDER));
+    assert.ok(!l1.includes(NEXT_CONTEXT_DECISION_GUIDANCE.fresh),
+      "L1 keeps the decision reminder compact");
   });
 });
 

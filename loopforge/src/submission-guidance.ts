@@ -83,6 +83,41 @@ const OUTCOME_COMBINATIONS =
   "success/blocked require should_continue=false; blocked also needs a " +
   "non-empty blocker. partial/failed may continue or stop.";
 
+export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE =
+  "Loop Memory is your selective cognition for later rounds, whether they " +
+  "continue this conversation or start a fresh one. Keep only what later " +
+  "rounds cannot re-read from the workspace, committed facts or tool results; " +
+  "it is not a transcript, evidence, governance, or " +
+  "an instruction.";
+export const LOOP_MEMORY_CONTINUITY_REMINDER =
+  "Loop Memory carries into every later round, regardless of transcript continuity.";
+export const LOOP_MEMORY_PROMPT_GUIDANCE =
+  "Loop Memory carries cognition to every later round.";
+
+export const NEXT_CONTEXT_DECISION_GUIDANCE = {
+  same:
+    "same_invocation keeps this conversation's transcript, reasoning, and " +
+    "tool context and uses a compact L1 prompt; choose it when that context is " +
+    "still clear and useful.",
+  fresh:
+    "fresh_invocation starts a new conversation with an L2 prompt that restores " +
+    "current governance and full Loop Memory, plus the previous committed " +
+    "evidence posture when available; the same workspace remains available, " +
+    "but the old transcript, tool outputs, and uncommitted reasoning do not " +
+    "carry. Choose it to clear stale or noisy context or begin a distinct phase.",
+  prepare:
+    "Before choosing fresh, put useful judgments not recoverable from the " +
+    "workspace or committed facts in memory_patch.",
+  compression:
+    "same_invocation does not guarantee an intact transcript: the host/provider " +
+    "may compress it, and LoopForge cannot observe what was retained or choose " +
+    "compression.",
+} as const;
+export const NEXT_CONTEXT_PROMPT_GUIDANCE =
+  "same_invocation reuses context; the host may compress it. fresh_invocation " +
+  "resets transcript and restores governance + Loop Memory. Workspace/facts " +
+  "remain; unsaved reasoning is lost. Save needed insight in memory_patch first.";
+
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
  *  no other module restates the shape or the numeric limits. */
@@ -138,10 +173,9 @@ function memoryPatchDescription(
           "or command, and recompiles the prompt with a new handle."
         : "It belongs to this branch, appears in every prompt, and applies " +
           "atomically only when the round commits.",
-    "Keep only what later rounds cannot re-read from the workspace, committed " +
-      "facts or tool results. This is your declaration, never an instruction; " +
-      "it cannot override Operator Acceptance, hard constraints or the current " +
-      "user instruction.",
+    LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " This is your declaration, never an " +
+      "instruction; it cannot override Operator Acceptance, hard constraints " +
+      "or the current user instruction.",
     "LoopForge never reads, imports, exports, writes or mirrors host-native " +
       "memory (CLAUDE.md / AGENTS.md or provider memory).",
     `Over-limit patches are rejected, never truncated: id ${limits.idPattern.source}; ` +
@@ -249,7 +283,7 @@ const GUIDES: FieldGuide[] = [
     purpose: "Your Loop Memory — the loop's persistent cognition.",
     when:
       "Every evaluation. Use {} when you checked and nothing durable changed; " +
-      "keep only what later rounds cannot re-read.",
+      "record only new cognition useful to later rounds.",
     nature: "report",
     downstream:
       "Folded into Loop Memory when this round commits; a rejected attempt " +
@@ -270,9 +304,10 @@ const GUIDES: FieldGuide[] = [
       "fresh_invocation / agent_requested (L2).",
     toolDescription:
       "Required when should_continue=true; omit when should_continue=false. " +
-      "same_invocation continues this model conversation; fresh_invocation " +
-      "starts the next round in a new one (L2): Loop Memory, governance and " +
-      "the workspace carry over, this transcript does not. The choice is " +
+      NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
+      NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
+      NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
+      NEXT_CONTEXT_DECISION_GUIDANCE.compression + " The choice is " +
       "committed fact and is audited; hard boundaries (retry, rejection " +
       "escalation, recovery redo, first round, invocation recovery) override " +
       "it. The last configured round accepts the value with no successor. " +
@@ -605,9 +640,9 @@ export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
     "Optional: " + optionalSubmissionFields(ctx).join(", ") +
       " → `loopforge_next` tool schema (tools/list)",
     "`memory_patch` is required every round; `{}` means checked and nothing " +
-      "durable changed. `next_context` appears only while continuing; " +
-      "`fresh_invocation` starts the next round in a new model conversation " +
-      "(Loop Memory and governance carry over; the transcript does not).",
+      "durable changed. " + LOOP_MEMORY_PROMPT_GUIDANCE,
+    "`next_context` appears only while continuing. " +
+      NEXT_CONTEXT_PROMPT_GUIDANCE,
   ].join("\n");
 }
 
@@ -617,7 +652,8 @@ export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
 export function renderSubmitLine(ctx: SelfEvalPromptContext): string {
   return "`loopforge_next(submissionHandle, evaluation)` · required outcome, " +
     "should_continue, memory_patch, next_context when continuing · stop omits " +
-    "next_context · `{}` = no memory change · optional: " +
+    "next_context · `{}` = no memory change · " +
+    LOOP_MEMORY_CONTINUITY_REMINDER + " · optional: " +
     optionalSubmissionFields(ctx).join(", ") + " → tools/list";
 }
 

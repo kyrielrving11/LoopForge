@@ -48,6 +48,16 @@ export interface FieldGuide {
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "gate_ids", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
+export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
+export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
+export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";
+export declare const NEXT_CONTEXT_DECISION_GUIDANCE: {
+    readonly same: string;
+    readonly fresh: string;
+    readonly prepare: string;
+    readonly compression: string;
+};
+export declare const NEXT_CONTEXT_PROMPT_GUIDANCE: string;
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
  *  no other module restates the shape or the numeric limits. */

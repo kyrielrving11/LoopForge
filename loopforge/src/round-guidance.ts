@@ -17,22 +17,27 @@ import type {
   PromptContextMode,
   PromptContextReason,
 } from "./protocol.js";
+import {
+  LOOP_MEMORY_CROSS_ROUND_GUIDANCE,
+  NEXT_CONTEXT_DECISION_GUIDANCE,
+} from "./submission-guidance.js";
 
 export const ROUND_BOUNDARY_PRINCIPLE =
-  "One round is a work slice with before/after evidence, not file/token/commit " +
-  "count.";
+  "A round is one reviewable work slice: produce a coherent result from the " +
+  "current workspace and leave it checkable.";
 
 export const ROUND_BOUNDARY_SIZING =
-  "Keep coupled work together; split when unsafe to verify.";
+  "Keep coupled changes and checks together. Submit at a stable boundary when " +
+  "remaining work is separable.";
 
 export const ROUND_BOUNDARY_SUBMISSION =
-  "Agent chooses continuation via should_continue and the next invocation via " +
-  "next_context; a stopping round ends the loop, a rejection retries the round " +
-  "(+1), maxRounds stops.";
+  "should_continue=false only when the task is complete or stopping is required; " +
+  "otherwise true. next_context chooses the conversation; " +
+  "rejection retries the round; maxRounds stops.";
 
 export const ROUND_BOUNDARY_NON_BOUNDARIES =
-  "Time, invocation/session/stage changes, redelivery, checkpoints, restores, " +
-  "dreams, status, resume and unpause do not end rounds.";
+  "Time, session changes, redelivery, checkpoints, restores, dreams and resume " +
+  "do not end rounds.";
 
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules
@@ -111,7 +116,12 @@ export const CONTEXT_CONTINUITY_RULES =
   "A continuing round states next_context: \"same_invocation\" continues the " +
   "conversation; \"fresh_invocation\" starts the next round clean. A stopping " +
   "round omits it. Loop Memory and governance carry over; the transcript does " +
-  "not. Below the repeated same-check rejection threshold, continue a live " +
+  "not. " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " " +
+  NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
+  NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
+  NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
+  NEXT_CONTEXT_DECISION_GUIDANCE.compression + " Below the repeated " +
+  "same-check rejection threshold, continue a live " +
   "invocation with the rejection notice and findings. If it is gone, " +
   ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical " +
   "round and attempt as clean-context invocation_recovery; never carry an " +

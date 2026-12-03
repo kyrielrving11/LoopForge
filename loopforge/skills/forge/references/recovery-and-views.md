@@ -67,13 +67,20 @@ Read the live values; do not infer them from prompt size or an older transcript.
 - `fresh_invocation` (L2) starts a new model conversation. The Agent chooses it
   with `next_context: "fresh_invocation"`; the first round, a committed recovery
   redo, a repeated same-check rejection escalation, and a host-declared lost
-  invocation are fresh regardless. The prompt inlines governance text once and
-  carries 2–3 principles.
+  invocation are fresh regardless. It receives the current L2 action prompt;
+  prior transcript and uncommitted reasoning do not carry.
 - `same_invocation` (L1) continues the current conversation for the next
   round. Governance renders as the complete set of active ids plus a pointer to
   the state file; hard constraints stay inline.
 - `same_round_retry` (L0) is in-context repair after a rejection. It carries the
   rejection notice and findings; governance stays id-and-pointer.
+
+`next_context` controls transcript continuity, not Loop Memory. Loop Memory is
+the Agent's selective cognition for every later round, whether the conversation
+continues or starts clean. Before choosing a fresh invocation, preserve useful
+judgment that cannot be recovered from the workspace or committed facts in
+`memory_patch`. A continuing invocation may be compressed by its host/provider;
+LoopForge cannot observe what transcript details remain.
 
 LoopForge never reads token counts, compression events, provider summaries, or
 cache state. A fresh invocation is not a host-runtime restart and not a
@@ -82,7 +89,10 @@ call `loopforge_resume(loopId, invocationLost: true)`; LoopForge recompiles the
 SAME round and attempt as a cold-context prompt.
 
 Loop Memory is rendered in full in every prompt, last and protected, and is
-never shortened by the prompt budget. The state file is a derived pull
+never shortened by the prompt budget. It carries Agent reasoning that later
+rounds cannot recover from the workspace, committed facts,
+or tool results; `{}` means this round added no durable cognition. The state
+file is a derived pull
 reference: its fixed sections cover governance, criterion claims and binding
 metadata, evidence, recovery, invocation, capability, and findings. It carries
 only a

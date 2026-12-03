@@ -40,11 +40,10 @@ never changes the task, criteria, constraints, or loop identity.
 
 ## Round Boundary
 
-A round is one coherent before/after work slice. Keep coupled work together and
-split when it becomes unsafe to verify. The boundary is chosen by the round
-rules in the MCP server instructions, not by prompt size, tokens, commits, or
-time. A retry is another attempt, not new round history; a checkpoint is
-recovery material, not progress.
+A round is one reviewable work slice that produces a coherent, checkable result.
+The MCP server instructions define when to submit and how continuation works.
+A retry is another attempt, not a new round; a checkpoint is recovery material,
+not progress.
 
 ## Work and Submit
 
@@ -75,8 +74,16 @@ continuing round states `next_context`; the first round, recovery redo,
 rejection escalation, and declared lost invocation are fresh regardless. If
 an in-context invocation is gone, call
 `loopforge_resume(loopId, invocationLost: true)` for the same round and attempt.
+The host/provider may compress a continuing transcript; LoopForge cannot
+observe which details remain.
 
-Loop Memory is branch-scoped Agent cognition, not an instruction or evidence.
+`next_context` chooses transcript continuity; `memory_patch` chooses which
+selective Agent cognition enters later rounds. Loop Memory is branch-scoped,
+durable cognition for every later round, whether the next invocation continues
+this conversation or starts clean. Before choosing `fresh_invocation`, write
+any useful judgment that the workspace and committed facts cannot recover into
+`memory_patch`. It is not a transcript, instruction, evidence, or governance
+source.
 LoopForge never reads, imports, exports, or writes host-native memory
 (`CLAUDE.md`, `AGENTS.md`, or provider memory). `loopforge_dream` rewrites the
 same memory inside the held round; it adds no round or command and returns a

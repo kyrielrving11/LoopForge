@@ -1,7 +1,10 @@
-/** Long-horizon verification (4.1.1).
+/** Long-horizon MCP protocol simulation.
  *
- * Drives one loop of eight rounds through the real MCP server over a real git
- * workspace and checks what only emerges across many rounds:
+ * Drives scripted evaluations through the real MCP server over a real Git
+ * workspace. Workspace changes come from the test driver, never from Agent
+ * report fields. This validates protocol continuity, not model behavior.
+ *
+ * The scenario checks what only emerges across many rounds:
  *
  *   Context boundary decides density:
  *     - R1 L2 first_round
@@ -14,8 +17,8 @@
  *     ids each patch changed.
  *   Governance: discovery (id-only in L1, inline in L2), Agent retraction,
  *     objective_refinement.
- *   Machine motion: every reported file is really written, so the git
- *     provider observes each round's work.
+ *   Machine motion: the test driver writes each fixture file, so the Git
+ *     provider observes workspace work independently of Agent claims.
  *   Persistence and read surfaces: replay, explain, status, round files.
  */
 
@@ -46,13 +49,10 @@ interface JsonRpcResponse {
 class McpClient {
   private proc: ChildProcess; private rl: Interface;
   private pending = new Map<number, { resolve: (v: JsonRpcResponse) => void; reject: (e: Error) => void }>();
-  private nextId = 1; private stderr = ""; private workCounter = 0;
+  private nextId = 1; private stderr = "";
   /** v4.0.0: the held submission handle; every next/resume result refreshes it. */
   private submissionHandle: unknown = undefined;
-  private readonly storeDir: string;
-
   constructor(storeDir: string) {
-    this.storeDir = storeDir;
     mkdirSync(storeDir, { recursive: true });
     this.proc = spawn(process.execPath, [CLI_PATH, "mcp"], { cwd: storeDir, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env } });
     this.proc.stderr?.on("data", (chunk: Buffer) => { this.stderr += chunk.toString("utf8"); });
@@ -70,33 +70,9 @@ class McpClient {
       this.proc.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? {} }) + "\n");
     });
   }
-  /** v3.8.1: THE fixture's agent actually does the work it reports.
-   *
-   *  The git provider observes this directory, and the stall evaluator lets
-   *  machine motion decide whenever it is observable — so a round that claims
-   *  `files_changed` without touching a file is exactly the unverifiable
-   *  self-report that evaluator exists to catch. Content changes on every
-   *  submission, so each round's before→after delta is non-empty. */
-  private materialize(evaluation: unknown): void {
-    const report = (evaluation as {
-      execution_report?: { files_changed?: unknown };
-    } | null)?.execution_report;
-    const files = Array.isArray(report?.files_changed) ? report.files_changed : [];
-    this.workCounter += 1;
-    for (const file of files) {
-      if (typeof file !== "string" || file.length === 0) continue;
-      const target = join(this.storeDir, file);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, `// ${file} — written by fixture round ${this.workCounter}
-`);
-    }
-  }
-
   async tool(name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     if (name === "loopforge_next") {
       args = { ...args, submissionHandle: args.submissionHandle ?? this.submissionHandle };
-      // The fixture agent does the work before it reports it.
-      if (args.evaluation !== undefined) this.materialize(args.evaluation);
     }
     const r = await this.call("tools/call", { name, arguments: args });
     const direct = r.structuredContent && typeof r.structuredContent === "object"
@@ -148,7 +124,7 @@ function receiptOf(result: Record<string, unknown>): Receipt {
   return (result.submission_receipt ?? {}) as Receipt;
 }
 
-describe("Long-Horizon Verification", () => {
+describe("Long-Horizon MCP protocol simulation", () => {
   let client: McpClient; let storeDir: string; let sessionId: string; let loopId: string; let submissionHandle: unknown;
   /** The context path, one entry per delivered prompt. */
   const path: string[] = [];
@@ -177,7 +153,13 @@ describe("Long-Horizon Verification", () => {
 
   async function next(
     evaluation: import("../protocol.js").SelfEvaluation | Record<string, unknown>,
+    workspaceFile?: string,
   ): Promise<Record<string, unknown>> {
+    if (workspaceFile) {
+      const target = join(storeDir, "src", workspaceFile);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, `export const fixtureRound = ${JSON.stringify(workspaceFile)};\n`);
+    }
     const patched = { ...evaluation };
     if (!("memory_patch" in patched)) {
       patched.memory_patch = { upsert: [], remove: [] };
@@ -214,7 +196,7 @@ describe("Long-Horizon Verification", () => {
     path.push("R1:L2");
   });
 
-  it("R2 L1 — the default next round continues the invocation and carries the new memory", async () => {
+  it("R2 L1 — continuation carries memory and the observed workspace delta", async () => {
     const r = await next(evaluationFor({
       outcome: "partial",
       outputSummary: "Implemented isPalindrome and capitalize.",
@@ -223,13 +205,14 @@ describe("Long-Horizon Verification", () => {
         { id: "plan", text: "1) core functions 2) tests 3) truncate + toCamelCase 4) pipeline" },
         { id: "decision-esm", text: "Declare type:module instead of renaming files to .mjs." },
       ] },
-    }));
+    }), "round-1.ts");
     assert.equal(r.round, 2);
     assert.equal(r.level, "l1");
     assert.equal(r.contextMode, "same_invocation");
     assert.equal(r.contextReason, "agent_continuation");
     const p = String(r.prompt ?? "");
     assert.ok(p.includes("Machine Evidence (delta)"), "L1 carries the previous posture as one delta line");
+    assert.match(p, /R1: .*workspace 1 path changed/);
     assert.ok(p.includes("- [plan] (r1) 1) core functions"), "Loop Memory renders in full at L1");
     assert.ok(p.includes("### Governance (IDs; full text in the state file)"));
     assert.ok(!p.includes(ESM_DISCOVERY), "a continuing invocation shows discovered governance by id only");
@@ -249,7 +232,7 @@ describe("Long-Horizon Verification", () => {
       memoryPatch: { upsert: [
         { id: "plan", text: "1) DONE core 2) fix capitalize empty input 3) truncate + toCamelCase 4) pipeline" },
       ] },
-    }));
+    }), "round-2.ts");
     assert.equal(r.round, 3);
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "agent_requested");
@@ -268,13 +251,13 @@ describe("Long-Horizon Verification", () => {
     const r = await next(evaluationFor({
       outcome: "partial",
       outputSummary: "Fixed capitalize empty input. All tests pass.",
-    }));
+    }), "round-3.ts");
     assert.equal(r.round, 4);
     assert.equal(r.level, "l1");
     const p = String(r.prompt ?? "");
     assert.match(p, /Invocation: started round 3; 2 round\(s\) so far/);
-    assert.ok(!p.includes("evidence_integrity"),
-      "the fixture writes what it reports, so the machine observes the same files");
+    assert.match(p, /R3: .*workspace 1 path changed/,
+      "the prompt reports the test driver's actual Git workspace change");
     assert.ok(p.includes("### Submit"), "a continuing invocation ends with one submit line");
     assert.ok(!p.includes("## Round Boundary"), "the round-boundary rules are not repeated in L1");
     assert.equal(receiptOf(r).effects, undefined, "a round without a patch or declaration changes nothing");
@@ -285,7 +268,7 @@ describe("Long-Horizon Verification", () => {
       outcome: "partial",
       outputSummary: "Implemented truncate. The empty-string rule was wrong: each function handles edges naturally.",
       retractedConstraints: [EMPTY_STRING_DISCOVERY],
-    }));
+    }), "round-4.ts");
     assert.equal(r.round, 5);
     assert.equal(r.level, "l1");
     assert.deepEqual(receiptOf(r).effects?.constraints_retracted, [EMPTY_STRING_DISCOVERY]);
@@ -296,7 +279,7 @@ describe("Long-Horizon Verification", () => {
       outcome: "partial",
       outputSummary: "Implemented toCamelCase; the overall objective now includes a pipeline.",
       objectiveRefinement: REFINED_OBJECTIVE,
-    }));
+    }), "round-5.ts");
     assert.equal(r.round, 6);
     assert.equal(r.level, "l1");
     assert.ok(String(r.prompt ?? "").includes(REFINED_OBJECTIVE));
@@ -334,7 +317,7 @@ describe("Long-Horizon Verification", () => {
       outcome: "partial",
       outputSummary: "Withdrew the false claim. Implemented the pipeline with tests.",
       memoryPatch: { remove: ["decision-esm"] },
-    }));
+    }), "round-6.ts");
     assert.equal(r.round, 7);
     assert.equal(r.level, "l1");
     const p = String(r.prompt ?? "");
@@ -351,7 +334,7 @@ describe("Long-Horizon Verification", () => {
     const r = await next(evaluationFor({
       outcome: "partial",
       outputSummary: "Added JSDoc and a README. All tests pass.",
-    }));
+    }), "round-7.ts");
     assert.equal(r.round, 8);
     assert.equal(r.level, "l1");
   });
@@ -362,7 +345,7 @@ describe("Long-Horizon Verification", () => {
       outputSummary: "All functions and the pipeline are implemented, tested and documented.",
       shouldContinue: false,
       met: [DEFAULT_SUCCESS_CRITERION],
-    }));
+    }), "round-8.ts");
     assert.equal(r.stopReason, "completed");
     assert.equal(r.prompt, null);
     assert.equal(receiptOf(r).loop_stop_reason, "completed");
@@ -416,7 +399,7 @@ describe("Long-Horizon Verification", () => {
 
   it("📊 SUMMARY", () => {
     console.log([
-      "", "══════════════════════════════════════════════", "  Long-Horizon Verification — COMPLETE", "══════════════════════════════════════════════",
+      "", "══════════════════════════════════════════════", "  Long-Horizon MCP Protocol Simulation — COMPLETE", "══════════════════════════════════════════════",
       `  Context path: ${path.join(" → ")}`, `  Storage:      ${storeDir}`, `  Loop ID:      ${loopId}`, "",
       "  Mechanisms exercised:",
       "    L2 first_round              ✓ R1  fresh invocation, empty Loop Memory",

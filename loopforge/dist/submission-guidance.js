@@ -52,7 +52,12 @@ export const NEXT_CONTEXT_DECISION_GUIDANCE = {
         "current governance and full Loop Memory, plus the previous committed " +
         "evidence posture when available; the same workspace remains available, " +
         "but the old transcript, tool outputs, and uncommitted reasoning do not " +
-        "carry. Choose it to clear stale or noisy context or begin a distinct phase.",
+        "carry. Prefer it as a soft choice when crossing a major implementation " +
+        "phase, when the transcript has become long or noisy, when compression may " +
+        "have made earlier details unreliable, when you are repeating searches or " +
+        "tool calls because the working thread is unclear, or when the next phase " +
+        "needs a clean plan. It is not a timer or requirement; keep " +
+        "same_invocation while the current thread remains clear and useful.",
     prepare: "Before choosing fresh, put useful judgments not recoverable from the " +
         "workspace or committed facts in memory_patch.",
     compression: "same_invocation does not guarantee an intact transcript: the host/provider " +
@@ -60,8 +65,9 @@ export const NEXT_CONTEXT_DECISION_GUIDANCE = {
         "compression.",
 };
 export const NEXT_CONTEXT_PROMPT_GUIDANCE = "same_invocation reuses context; the host may compress it. fresh_invocation " +
-    "resets transcript and restores governance + Loop Memory. Workspace/facts " +
-    "remain; unsaved reasoning is lost. Save needed insight in memory_patch first.";
+    "resets transcript and restores governance + Loop Memory. Choose fresh for " +
+    "a major phase change or a long/noisy thread; save needed insight in " +
+    "memory_patch first.";
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
  *  no other module restates the shape or the numeric limits. */

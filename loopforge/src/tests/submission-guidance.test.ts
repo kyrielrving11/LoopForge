@@ -237,6 +237,21 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.ok(!l1.includes(NEXT_CONTEXT_DECISION_GUIDANCE.fresh),
       "L1 keeps the decision reminder compact");
   });
+
+  it("gives a soft fresh-context trigger without making it a schedule", () => {
+    const nextContext = fieldGuideDescription("next_context");
+    for (const signal of [
+      "major implementation phase",
+      "long or noisy",
+      "compression",
+      "repeating searches or tool calls",
+      "clean plan",
+    ]) {
+      assert.ok(nextContext.includes(signal),
+        `next_context guidance should mention ${signal}`);
+    }
+    assert.match(nextContext, /not a timer or requirement/);
+  });
 });
 
 describe("v3.9.1 — submitted-field manifest", () => {

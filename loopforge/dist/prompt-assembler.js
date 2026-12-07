@@ -38,11 +38,11 @@ function section(title, body) {
 function bullets(values, prefix = "- ") {
     return values.map((value) => `${prefix}${value}`).join("\n");
 }
-/** v4.1.4: the round gate owns the ONE action table for its two checks.
+/** v4.1.4: the round gate owns the ONE action table for its checks.
  *  Re-exported here for the existing coverage test. */
 export { roundGateActionFor } from "./round-gate.js";
 /** v3.9.7: the ONE finding renderer. The `f-` id is the stable handle the
- *  Agent can cite; the detail is a machine fact. Actions are attached by
+ *  Agent can cite; the detail names an observed fact or declared combination. Actions are attached by
  *  `verificationText` once per check, so repeated findings never repeat the
  *  same continuation line. */
 function verificationFlagLine(flag) {
@@ -83,9 +83,9 @@ function verificationText(state) {
             renderedActions.add(flag.check);
         }
     }
-    // No verdict line. The findings are the machine facts that
-    // contradicted the declaration; the rejection notice above them already
-    // states the decision.
+    // No verdict line. The findings name the observation or declaration
+    // combination that caused the retry; the notice above them states the
+    // decision.
     return lines.join("\n");
 }
 /** v3.9.4: the ONE identity of a text in the prompt's normative namespaces.

@@ -15,8 +15,8 @@
 import { LOOP_MEMORY_CROSS_ROUND_GUIDANCE, NEXT_CONTEXT_DECISION_GUIDANCE, } from "./submission-guidance.js";
 export const ROUND_BOUNDARY_PRINCIPLE = "A round is a reviewable work slice; leave a coherent result, checkable.";
 export const ROUND_BOUNDARY_SIZING = "Keep coupled changes/checks together. Submit at a stable boundary when remaining work is separable.";
-export const ROUND_BOUNDARY_SUBMISSION = "should_continue=false only if complete or stopping; otherwise true. " +
-    "next_context picks conversation; rejection retries the round; maxRounds stops.";
+export const ROUND_BOUNDARY_SUBMISSION = "should_continue=false for success or blocked; partial/failed continue. " +
+    "next_context picks context; the gate retries illegal stops; maxRounds stops.";
 export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
 /** The Agent decides whether a blocker needs external input. LoopForge only
  *  exposes the durable collaboration route; it never parses or opens one. */

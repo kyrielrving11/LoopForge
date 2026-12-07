@@ -36,7 +36,7 @@ export const FIELD_ORDER = [
     "blocker",
 ];
 const OUTCOME_COMBINATIONS = "success/blocked require should_continue=false; blocked also needs a " +
-    "non-empty blocker. partial/failed may continue or stop.";
+    "non-empty blocker. partial/failed require should_continue=true.";
 export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE = "Loop Memory is your selective cognition for later rounds, whether they " +
     "continue this conversation or start a fresh one. Keep only what later " +
     "rounds cannot re-read from the workspace, committed facts or tool results; " +
@@ -147,11 +147,11 @@ const GUIDES = [
     {
         path: "should_continue",
         purpose: "Whether the loop should advance to another round.",
-        when: "Every round; false only when the whole task is complete or a stop is required.",
+        when: "Every round; false only for success or a concrete blocked stop.",
         nature: "control",
         downstream: "Controls the next round; partial progress is true.",
-        toolDescription: "Required. false ONLY when the ENTIRE task is complete or a stop is " +
-            "required. Partial progress = true.",
+        toolDescription: "Required. false ONLY for outcome=success or outcome=blocked with a " +
+            "non-empty blocker. Partial or failed work must use true.",
         core: true,
         required: true,
     },
@@ -486,7 +486,7 @@ function optionalSubmissionFields(ctx) {
         "retracted_constraints", "worker_results", "blocker",
     ].filter((path) => topLevel.has(path));
 }
-/** The fresh-conversation (L2) submission contract: two minimal legal shapes,
+/** The fresh-conversation (L2) submission contract: the minimal legal shapes,
  *  the optional field NAMES, and one sentence for the context decision. */
 export function renderSelfEvalBlock(ctx) {
     return [

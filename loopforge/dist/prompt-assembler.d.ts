@@ -42,7 +42,7 @@ export interface PromptAssemblyInput {
      *  without a driver-side post-fix. */
     warnings?: string[];
 }
-/** v4.1.4: the round gate owns the ONE action table for its two checks.
+/** v4.1.4: the round gate owns the ONE action table for its checks.
  *  Re-exported here for the existing coverage test. */
 export { roundGateActionFor } from "./round-gate.js";
 export declare function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifact;

@@ -1448,9 +1448,9 @@ describe("MCP — resume / list-vault / health", async () => {
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ outcome: "failed", shouldContinue: false }),
+      output: agentOutput({ outcome: "success", shouldContinue: false }),
       evaluation: {
-        ...evalParam({ outcome: "failed", shouldContinue: false }),
+        ...evalParam({ outcome: "success", shouldContinue: false }),
         memory_patch: {
           upsert: [{ id: "plan", text: "keep the parser first" }],
         },
@@ -1537,9 +1537,9 @@ describe("MCP P0 lifecycle regressions", () => {
     const next = await toolNext(restarted, {
       sessionId: resumedId,
       submissionHandle: resumed.submissionHandle,
-      evaluation: evalParam({ outcome: "failed", shouldContinue: false }),
+      evaluation: evalParam({ outcome: "success", shouldContinue: false }),
     });
-    assert.equal(next.stopReason, "failed");
+    assert.equal(next.stopReason, "completed");
   });
 
   it("commits the terminal trajectory and keeps completed replay available", async () => {

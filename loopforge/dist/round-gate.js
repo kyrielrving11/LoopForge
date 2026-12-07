@@ -1,29 +1,37 @@
-/** v4.1.5 — the ONE round gate.
+/** v4.1.6 — the ONE round gate.
  *
- *  A committed round is judged by one machine fact only:
+ *  A committed round is governed by two narrow machine/protocol facts only:
  *
  *  - `required_command_failed`: the Agent declares success while a required
  *    after-phase command it configured did not pass.
+ *  - `nonterminal_outcome_stop`: the Agent declares partial/failed work while
+ *    also asking to stop the loop.
  *
  *  Everything else is a recorded fact on a read surface or belongs to the
  *  Agent. There is no user-gate approval, no rejection counter, no stall rule
  *  and no automatic termination: every repairable finding returns a retry and
  *  the Agent decides whether to continue, ask the operator or stop.
  *
- *  Nothing here is a verdict on the Agent's work: a finding names the machine
- *  fact that contradicts a declaration.
+ *  Nothing here is a verdict on the Agent's work: a finding names the exact
+ *  machine observation or declared stop combination that caused the retry.
  */
 import { makeEnforcementResult, makeVerificationFlag } from "./protocol.js";
 import { effectiveSuccess } from "./round-outcome.js";
 export const CHECK_REQUIRED_COMMAND_FAILED = "required_command_failed";
-/** v4.1.5: the stable checklist of round-gate checks. Tests pin this list so
+export const CHECK_NONTERMINAL_OUTCOME_STOP = "nonterminal_outcome_stop";
+/** v4.1.6: the stable checklist of round-gate checks. Tests pin this list so
  *  the rule set can only shrink or be restated deliberately. */
-export const ROUND_GATE_CHECKS = [CHECK_REQUIRED_COMMAND_FAILED];
+export const ROUND_GATE_CHECKS = [
+    CHECK_REQUIRED_COMMAND_FAILED,
+    CHECK_NONTERMINAL_OUTCOME_STOP,
+];
 /** The ONE actionable instruction per check. The retry prompt renders it
  *  beside the finding; no other surface restates the fix text. */
 export const ROUND_GATE_ACTIONS = {
     [CHECK_REQUIRED_COMMAND_FAILED]: "Re-run the required verification command and report its actual output; " +
         "do not report success while the evidence contradicts it.",
+    [CHECK_NONTERMINAL_OUTCOME_STOP]: "Continue the round with should_continue=true, or declare outcome=blocked " +
+        "with a specific non-empty blocker when work cannot proceed.",
 };
 /** The action for a check, or null when the check has none (never widened
  *  into a generic fallback: an unmapped finding is a code defect). */
@@ -31,9 +39,9 @@ export function roundGateActionFor(check) {
     return ROUND_GATE_ACTIONS[check] ?? null;
 }
 /** The escalation sentence rendered on a successive rejection. It replaces
- *  the old automatic-termination threat: a repeated machine fact is a reason
+ *  the old automatic-termination threat: a repeated finding is a reason
  *  to seek external input, not a reason for LoopForge to stop the loop. */
-export const ESCALATION_NOTICE = "🆘 This attempt has already been rejected. State the machine fact and what " +
+export const ESCALATION_NOTICE = "🆘 This attempt has already been rejected. State the finding and what " +
     "you tried. If it cannot be resolved from the workspace and committed " +
     "facts, call loopforge_operator_assist(operation=\"request\") for a durable " +
     "operator answer instead of repeating the same attempt.";
@@ -63,14 +71,32 @@ function checkRequiredCommandFailed(selfEval, afterEvidence) {
     }
     return null;
 }
-/** Evaluate the round gate. A finding describes the machine fact that
- *  contradicted the declaration; every finding is retryable and nothing
- *  automatically terminates the loop. */
+function checkNonterminalOutcomeStop(selfEval) {
+    if (selfEval.should_continue !== false)
+        return null;
+    if (selfEval.outcome !== "partial" && selfEval.outcome !== "failed") {
+        return null;
+    }
+    return makeVerificationFlag({
+        severity: "error",
+        field: "should_continue",
+        check: CHECK_NONTERMINAL_OUTCOME_STOP,
+        detail: `outcome=${selfEval.outcome} cannot stop with should_continue=false; ` +
+            "continue the round or declare outcome=blocked with a specific blocker",
+        ref: selfEval.outcome,
+    });
+}
+/** Evaluate the round gate. A finding names the machine observation or
+ *  protocol combination that caused the retry; every finding is retryable and
+ *  nothing automatically terminates the loop. */
 export function evaluateRoundGate(input) {
     const findings = [];
     const requiredFailure = checkRequiredCommandFailed(input.selfEval, input.afterEvidence);
     if (requiredFailure)
         findings.push(requiredFailure);
+    const nonterminalStop = checkNonterminalOutcomeStop(input.selfEval);
+    if (nonterminalStop)
+        findings.push(nonterminalStop);
     const fired = findings.find((finding) => ROUND_GATE_CHECKS.includes(finding.check));
     if (!fired) {
         return {
@@ -116,8 +142,8 @@ export function buildRejectionPrompt(currentRound, enforceResult, verificationFl
         ...(enforceResult.fix_instructions
             ? [`Required fix: ${enforceResult.fix_instructions}`]
             : []),
-        "To dispute a finding, name the machine fact you dispute; the gate " +
-            "re-evaluates facts, not explanations.",
+        "To dispute a finding, name the observation or declared field you dispute; " +
+            "the gate rechecks those inputs, not explanations.",
     ].join("\n");
 }
 //# sourceMappingURL=round-gate.js.map

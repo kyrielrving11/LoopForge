@@ -1,4 +1,4 @@
-/** v4.1.5 — the ONE round gate: one check, no automatic termination. */
+/** v4.1.6 — the ONE round gate: two narrow checks, no automatic termination. */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -58,11 +58,11 @@ function successStop(): SelfEvaluation {
 }
 
 describe("v4.1.5 — the round gate's rule set", () => {
-  it("has exactly one check", () => {
+  it("has exactly the two narrow checks", () => {
     assert.deepEqual(
       [...ROUND_GATE_CHECKS],
-      ["required_command_failed"],
-      "the only machine veto is the required-command contradiction",
+      ["required_command_failed", "nonterminal_outcome_stop"],
+      "the round gate only enforces the command contradiction and legal stop combination",
     );
     assert.deepEqual(
       Object.keys(ROUND_GATE_ACTIONS).sort(),
@@ -125,6 +125,42 @@ describe("v4.1.5 — required_command_failed", () => {
         `${status} must not silently pass the gate`);
       assert.match(result.decision.reason, new RegExp(status));
     }
+  });
+});
+
+describe("v4.1.6 — nonterminal_outcome_stop", () => {
+  it("rejects partial and failed stop declarations", () => {
+    for (const outcome of ["partial", "failed"] as const) {
+      const result = evaluateRoundGate({
+        selfEval: evaluationFor({ outcome, shouldContinue: false }),
+        afterEvidence: [],
+        attempt: 1,
+      });
+      assert.equal(result.decision.action, "reject");
+      assert.equal(result.decision.check, "nonterminal_outcome_stop");
+      assert.match(result.decision.reason, new RegExp(`outcome=${outcome}`));
+      assert.equal(result.findings.length, 1);
+      assert.equal(result.findings[0]!.field, "should_continue");
+    }
+  });
+
+  it("accepts a continuing nonterminal outcome and a concrete blocked stop", () => {
+    const continuing = evaluateRoundGate({
+      selfEval: evaluationFor({ outcome: "partial", shouldContinue: true }),
+      afterEvidence: [],
+      attempt: 1,
+    });
+    assert.equal(continuing.decision.action, "accept");
+    const blocked = evaluateRoundGate({
+      selfEval: evaluationFor({
+        outcome: "blocked",
+        shouldContinue: false,
+        blocker: "waiting for credentials",
+      }),
+      afterEvidence: [],
+      attempt: 1,
+    });
+    assert.equal(blocked.decision.action, "accept");
   });
 });
 
@@ -214,6 +250,7 @@ describe("v4.1.5 — the rejection notice", () => {
 describe("v4.1.5 — action texts", () => {
   it("has one actionable text per check", () => {
     assert.ok(roundGateActionFor("required_command_failed")!.includes("Re-run"));
+    assert.ok(roundGateActionFor("nonterminal_outcome_stop")!.includes("should_continue=true"));
     assert.equal(roundGateActionFor("user_gate_unresolved"), null,
       "a removed check has no action");
   });

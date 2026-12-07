@@ -162,7 +162,7 @@ export interface SelfEvalPromptContext {
     commands: ReadonlyArray<string>;
     criteria?: ReadonlyArray<CriterionStatus>;
 }
-/** The fresh-conversation (L2) submission contract: two minimal legal shapes,
+/** The fresh-conversation (L2) submission contract: the minimal legal shapes,
  *  the optional field NAMES, and one sentence for the context decision. */
 export declare function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string;
 /** The continuing-invocation (L1/L0) submission contract: ONE line. The

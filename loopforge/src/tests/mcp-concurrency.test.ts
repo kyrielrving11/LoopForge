@@ -55,7 +55,7 @@ function useProvider(provider: EvidenceProvider): void {
 }
 
 const STOP_EVALUATION = {
-  outcome: "failed",
+  outcome: "success",
   output_summary: "no more work",
   should_continue: false,
   memory_patch: { upsert: [], remove: [] },
@@ -131,7 +131,7 @@ describe("MCP concurrency — workspace and read-only lanes", () => {
         "status is served while the after-evidence command is still running");
       assert.equal(status.status, "running");
       const nextResult = await next;
-      assert.equal(nextResult.stopReason, "failed");
+      assert.equal(nextResult.stopReason, "completed");
     } finally {
       mgr.close();
     }

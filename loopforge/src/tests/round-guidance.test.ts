@@ -45,12 +45,13 @@ describe("v4.0.4 — runtime round guidance", () => {
       assert.ok(prompt.includes(sentence), "prompt guidance must use the shared constant");
     }
     assert.match(ROUND_BOUNDARY_SUBMISSION, /should_continue/);
+    assert.match(ROUND_BOUNDARY_SUBMISSION, /partial\/failed continue/);
     assert.match(ROUND_BOUNDARY_PRINCIPLE, /reviewable work slice/);
     assert.match(ROUND_BOUNDARY_PRINCIPLE, /coherent result/);
     assert.match(ROUND_BOUNDARY_PRINCIPLE, /checkable/);
     assert.match(ROUND_BOUNDARY_SIZING, /stable/);
     assert.match(ROUND_BOUNDARY_SIZING, /remaining work is separable/);
-    assert.match(ROUND_BOUNDARY_SUBMISSION, /rejection retries the round/);
+    assert.match(ROUND_BOUNDARY_SUBMISSION, /gate retries illegal stops/);
     assert.match(ROUND_BOUNDARY_SUBMISSION, /maxRounds stops/);
     assert.match(OPERATOR_ASSISTANCE_GUIDANCE, /loopforge_operator_assist/);
     // Keep the fresh prompt's round definition under the 500-character ceiling.

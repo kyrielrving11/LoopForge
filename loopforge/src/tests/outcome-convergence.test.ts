@@ -72,6 +72,31 @@ describe("v4.0.6 — outcome / blocker strictness", () => {
     }
   });
 
+  it("routes a nonterminal stop through the round gate and retries the same round", async () => {
+    for (const outcome of ["partial", "failed"] as const) {
+      const loopId = `outcome-${outcome}-stop`;
+      const started = await start(loopId);
+      const result = await mgr.advance(started.submissionHandle!, "", {
+        outcome,
+        output_summary: "work remains",
+        should_continue: false,
+        memory_patch: {},
+      });
+      assert.equal(result.submissionError, undefined);
+      assert.equal(result.enforcementAction, "reject");
+      assert.match(result.enforcementReason ?? "", new RegExp(`outcome=${outcome}`));
+      assert.equal(mgr.get(started.sessionId)?.currentRound, 1);
+      assert.equal(mgr.get(started.sessionId)?.roundSnapshot?.attempt, 2,
+        "the retry advances the attempt, not the logical round");
+      assert.equal(store.listEntries(loopId)
+        .filter((entry) => entry.task_type === "feedback").length, 0,
+      "the rejected attempt never commits a feedback round");
+      assert.equal(store.listEntries(loopId)
+        .filter((entry) => entry.task_type === "governance_event").length, 1,
+      "the gate records its retryable rejection as a governance fact");
+    }
+  });
+
   it("a non-blocked blocker is dropped with a diagnostic, not rejected", async () => {
     const started = await start("outcome-stray-blocker");
     const result = await mgr.advance(started.submissionHandle!, "", {

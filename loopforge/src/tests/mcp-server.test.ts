@@ -49,7 +49,7 @@ function firstToolPayload(response: Record<string, unknown>): Record<string, unk
 }
 
 const STOP_EVALUATION = {
-  outcome: "failed",
+  outcome: "success",
   output_summary: "no more work",
   should_continue: false,
   memory_patch: { upsert: [], remove: [] },
@@ -501,7 +501,7 @@ describe("MCP concurrency — read-only and control lanes", () => {
       const statusPayload = toolPayload(await status);
       assert.equal(statusPayload.status, "running");
       const nextPayload = toolPayload(await next);
-      assert.equal(nextPayload.stopReason, "failed",
+      assert.equal(nextPayload.stopReason, "completed",
         "the slow next still completes after status answered");
     } finally {
       await rpc.close();

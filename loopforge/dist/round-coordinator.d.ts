@@ -1,10 +1,10 @@
-/** RoundCoordinator — the round-boundary pipeline (v1.17 / v4.1.4).
+/** RoundCoordinator — the round-boundary pipeline (v1.17 / v4.1.6).
  *
  *  Three steps, in this order:
  *
  *    round gate → evidence posture → stop declaration mapping
  *
- *  The gate has exactly one machine veto (`evaluateRoundGate`). The posture
+ *  The gate has exactly two narrow vetoes (`evaluateRoundGate`). The posture
  *  is a pure observation projection, derived once here and persisted with the
  *  accepted transaction. The stop reason is a pure mapping of the Agent's
  *  declaration — `completed` means the success stop passed the gate, never a

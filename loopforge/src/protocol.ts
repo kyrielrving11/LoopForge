@@ -113,7 +113,8 @@ export interface LoopMemoryView {
 export interface SelfEvaluation {
   /** The ONE round conclusion. `success` requires `should_continue=false`;
    *  `blocked` requires `should_continue=false` and a non-empty `blocker`;
-   *  `partial` and `failed` may continue or stop. */
+   *  `partial` and `failed` require `should_continue=true`. The round gate
+   *  rejects either nonterminal outcome when it is submitted as a stop. */
   outcome: RoundOutcome;
   /** Optional, specific summary of what was DONE this round. It is always an
    *  Agent report — never machine evidence, never current governance and
@@ -1104,15 +1105,16 @@ export function makeLoopCompileResponse(
 }
 
 /** Why a LOOP stopped — the LoopForge terminal reason (`loop_stop_reason` in
- *  read surfaces). It is a pure declaration mapping, never a machine verdict:
+ *  read surfaces). For current evaluation commits it is a pure declaration
+ *  mapping, never a machine verdict:
  *
  *    Agent outcome=success + should_continue=false → `completed`
- *    Agent outcome=partial + should_continue=false → `incomplete`
- *    Agent outcome=failed  + should_continue=false → `failed`
  *    Agent outcome=blocked + should_continue=false → `blocked`
  *
  *  `completed` means the Agent's success stop declaration passed the round
- *  gate; it is NOT a machine verification verdict. `max_rounds`,
+ *  gate; it is NOT a machine verification verdict. `failed` and `incomplete`
+ *  remain readable for older committed history but are not emitted for a
+ *  current evaluation stop. `max_rounds`,
  *  `enforcement_terminated`, `cancelled` and `stalled` are LoopForge's own
  *  events. `paused` exists in the type but a committed round never carries
  *  it; pause is a session status. */

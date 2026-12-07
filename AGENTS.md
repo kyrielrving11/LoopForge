@@ -30,8 +30,8 @@ boundary. Do not grow this file with behavior that a test can state instead.
      Agent-requested operator assistance is external input recorded in the
      Vault, not a Loop Memory channel.
   5. No Agent work-item ledger — no Round Contract or contract-item state.
-  6. Only the round gate's ONE veto — no extra gate modules or checks, no
-     frozen binding hashes or per-round binding evaluation.
+  6. One round gate with exactly two narrow vetoes — no extra gate modules or
+     checks, no frozen binding hashes or per-round binding evaluation.
   7. One factual and progress source — committed documents only; no lineage
      fallback, parallel projection, phase milestone, delegation journal,
      custom progress snapshot/selector or preserved abandoned-branch
@@ -103,14 +103,19 @@ command status, exit code, `required`, the three-state `entrypointChanged`,
 the Git workspace delta and inter-round drift. It records what was observed; it
 carries no status, success boolean, acceptance label, findings or file list.
 
-The ONLY machine veto is the round gate's one rule: a success claim contradicted
-by a failed required after-phase command. `completed` is the Agent's success
-stop that passed that gate, never a machine verification verdict. A repeated
-rejection returns a retry; there is no automatic termination. A configured
-provider always records its outcome, including `unavailable`, `timeout`, `error`
-and `aborted`; never filter a failed observation out. Operator assistance is
-Agent-requested, operator-provided guidance: it is not evidence, not a veto, not
-a permission and not a second cognitive source.
+The round gate has exactly two narrow vetoes: `required_command_failed` rejects
+a success claim contradicted by a failed required after-phase command, and
+`nonterminal_outcome_stop` rejects `partial` or `failed` paired with
+`should_continue=false`. The latter checks only the declared outcome/stop
+combination; it does not interpret the blocker text, agent reports, criteria,
+workspace changes or scores. Both checks return a retry and neither derives a
+machine success verdict or automatically terminates the loop. `completed` is
+the Agent's success stop that passed the gate, never a machine verification
+verdict. A configured provider always records its outcome, including
+`unavailable`, `timeout`, `error` and `aborted`; never filter a failed
+observation out. Operator assistance is Agent-requested, operator-provided
+guidance: it is not evidence, not a veto, not a permission and not a second
+cognitive source.
 
 ### 4. The submission handle is a derived projection
 

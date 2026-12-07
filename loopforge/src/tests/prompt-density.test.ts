@@ -330,7 +330,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     it(`${level} carries the minimal submission contract without per-field prose`, () => {
       const prompt = assemble(minimalState({ stateFilePath: "" }), { level }).renderedPrompt;
       // Every level names the required fields and the optional field names;
-      // L2 spells the two legal shapes out once per conversation, L1/L0 keep
+      // L2 spells the minimal continuing/stopping shapes out once, L1/L0 keep
       // it to one line.
       if (level === "l2") {
         assert.match(prompt,

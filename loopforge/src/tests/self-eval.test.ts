@@ -115,6 +115,30 @@ describe("buildSelfEvaluation", () => {
     }));
   });
 
+  it("leaves nonterminal stop declarations to the round gate", () => {
+    for (const outcome of ["partial", "failed"] as const) {
+      const raw = rawWith({
+        outcome,
+        should_continue: false,
+      });
+      assert.deepEqual(evaluationContractIssues(raw), [],
+        "the stop veto belongs to the round gate, not structural validation");
+      assert.equal(buildSelfEvaluation(raw).outcome, outcome);
+    }
+  });
+
+  it("keeps success and blocked as the only legal evaluation stops", () => {
+    assert.doesNotThrow(() => buildValid({
+      outcome: "success",
+      should_continue: false,
+    }));
+    assert.doesNotThrow(() => buildValid({
+      outcome: "blocked",
+      should_continue: false,
+      blocker: "waiting on an operator decision",
+    }));
+  });
+
   it("keeps an absent or invalid optional output_summary undefined", () => {
     assert.equal(
       buildValid({ output_summary: undefined }).output_summary,

@@ -66,7 +66,7 @@ export interface RejectionFact {
   round: number;
   attempt: number;
   checkId: string;
-  /** The gate's reason: the machine fact that contradicted the declaration. */
+  /** The gate's reason: an observed fact or declared combination that caused a retry. */
   reason: string;
   /** The stable `f-` ids of the attempt's findings. */
   findingIds: string[];

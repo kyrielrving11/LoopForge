@@ -144,20 +144,20 @@ describe("v4.1.4 — stop declaration mapping", () => {
     assert.equal(result.stopReason, "completed");
   });
 
-  it("maps outcome=partial + stop to incomplete", () => {
+  it("rejects outcome=partial + stop through the round gate", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({ outcome: "partial", should_continue: false }),
     }));
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "incomplete");
+    assert.equal(result.action, "reject");
+    assert.equal(result.rejectionCheck, "nonterminal_outcome_stop");
   });
 
-  it("maps outcome=failed + stop to failed", () => {
+  it("rejects outcome=failed + stop through the round gate", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({ outcome: "failed", should_continue: false }),
     }));
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "failed");
+    assert.equal(result.action, "reject");
+    assert.equal(result.rejectionCheck, "nonterminal_outcome_stop");
   });
 
   it("maps outcome=blocked + stop to blocked", () => {
@@ -251,7 +251,7 @@ describe("v4.1.4 — rejection", () => {
     assert.match(result.rejectionPrompt ?? "", /already been rejected/);
   });
 
-  it("never rejects a partial declaration, even with a failed required command whose entrypoint changed", () => {
+  it("records partial evidence while continuing, and rejects only its illegal stop", () => {
     const git = gitAfter(["scripts/verify.mjs"]);
     const required = failingRequired();
     const command = {
@@ -263,10 +263,15 @@ describe("v4.1.4 — rejection", () => {
         selfEval: se({ outcome: "partial", should_continue: shouldContinue }),
         evidenceDeltas: deltasFrom([git, command]),
       }));
-      assert.equal(result.action, shouldContinue ? "continue" : "stop");
-      if (!shouldContinue) assert.equal(result.stopReason, "incomplete");
-      assert.equal(result.verificationFlags, undefined,
-        "an accepted round commits no findings");
+      assert.equal(result.action, shouldContinue ? "continue" : "reject");
+      if (!shouldContinue) {
+        assert.equal(result.rejectionCheck, "nonterminal_outcome_stop");
+        assert.equal(result.verificationFlags?.[0]?.check,
+          "nonterminal_outcome_stop");
+      } else {
+        assert.equal(result.verificationFlags, undefined,
+          "an accepted round commits no findings");
+      }
       const observed = result.evidencePosture.commands[0]!;
       assert.equal(observed.status, "failed");
       assert.equal(observed.required, true);

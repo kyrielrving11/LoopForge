@@ -482,6 +482,18 @@ describe("v3.2 — verification flag actions", () => {
     assert.ok(artifact.renderedPrompt.includes("🚫"));
   });
 
+  it("renders the nonterminal stop veto action on retry", () => {
+    const artifact = assemblePromptArtifact(input({
+      level: "l0",
+      state: minimalState({
+        rejectionNotice: "retry this round",
+        verificationFlags: [flag("error", "nonterminal_outcome_stop")],
+      }),
+    }));
+    assert.match(artifact.renderedPrompt,
+      /Continue the round with should_continue=true/);
+  });
+
   it("adds no action for an unmapped check", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l0",
@@ -496,8 +508,8 @@ describe("v3.2 — verification flag actions", () => {
   it("covers every round-gate check (no name drift)", () => {
     assert.deepEqual(
       [...ROUND_GATE_CHECKS],
-      ["required_command_failed"],
-      "the round gate has exactly one check",
+      ["required_command_failed", "nonterminal_outcome_stop"],
+      "the round gate has exactly two narrow checks",
     );
     for (const check of ROUND_GATE_CHECKS) {
       const action = roundGateActionFor(check);

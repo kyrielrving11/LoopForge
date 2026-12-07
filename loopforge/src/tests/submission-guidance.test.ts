@@ -107,6 +107,14 @@ describe("v3.9.1 — FIELD_GUIDES and tool schema", () => {
     assert.ok(!("next_action" in properties));
   });
 
+  it("publishes the same terminal outcome rule in the field guide and tool schema", () => {
+    const outcome = fieldGuideDescription("outcome");
+    const shouldContinue = fieldGuideDescription("should_continue");
+    assert.match(outcome, /partial\/failed require should_continue=true/);
+    assert.match(shouldContinue, /outcome=blocked with a non-empty blocker/);
+    assert.doesNotMatch(outcome, /partial\/failed may continue or stop/);
+  });
+
   it("v4.0.9: current guidance copy names no removed outcome token", () => {
     for (const path of allFieldGuidePaths()) {
       const guide = fieldGuide(path)!;
@@ -354,7 +362,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.equal(fieldExample("claims", { ...ctx, criteria: [] }), null);
   });
 
-  it("renders the two legal shapes, optional names and a schema pointer", () => {
+  it("renders both minimal shapes, optional names and a schema pointer", () => {
     const ctx: SelfEvalPromptContext = {
       round: 2,
       commands: ["verify"],
@@ -368,6 +376,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.match(block, /Optional: claims, objective_refinement/);
     assert.match(block, /memory_patch` is required every round/);
     assert.match(block, /next_context` appears only while continuing/);
+    assert.doesNotMatch(block, /partial\/failed may continue or stop/);
     assert.match(block, /`loopforge_next` tool schema/);
     assert.doesNotMatch(block, /cr-12345678/,
       "field semantics and criterion ids stay in tools/list and the prompt body");

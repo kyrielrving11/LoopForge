@@ -1,10 +1,10 @@
-/** RoundCoordinator — the round-boundary pipeline (v1.17 / v4.1.4).
+/** RoundCoordinator — the round-boundary pipeline (v1.17 / v4.1.6).
  *
  *  Three steps, in this order:
  *
  *    round gate → evidence posture → stop declaration mapping
  *
- *  The gate has exactly one machine veto (`evaluateRoundGate`). The posture
+ *  The gate has exactly two narrow vetoes (`evaluateRoundGate`). The posture
  *  is a pure observation projection, derived once here and persisted with the
  *  accepted transaction. The stop reason is a pure mapping of the Agent's
  *  declaration — `completed` means the success stop passed the gate, never a
@@ -94,20 +94,14 @@ export class RoundCoordinator {
             });
         }
         // ── 4. Stop declaration mapping ─────────────────────────────────────
-        //   blocked  → blocked
-        //   success  → completed
-        //   partial  → incomplete
-        //   failed   → failed
+        // The gate has already rejected partial/failed stop declarations, so
+        // only success and a declared blocked state can reach this mapping.
         // The mapping is correct by construction; `completed` is the Agent's
         // success stop having passed the gate, never a machine verdict.
         if (!selfEval.should_continue) {
             const reason = declaresBlocked(selfEval)
                 ? "blocked"
-                : agentOutcome === "success"
-                    ? "completed"
-                    : agentOutcome === "partial"
-                        ? "incomplete"
-                        : "failed";
+                : "completed";
             return evaluationResult({
                 action: "stop",
                 stopReason: reason,

@@ -16,6 +16,7 @@ import {
   ROUND_BOUNDARY_SIZING,
   ROUND_BOUNDARY_INVOCATION_LOST,
   ROUND_BOUNDARY_SUBMISSION,
+  ROUND_WORK_LOGIC,
   OPERATOR_ASSISTANCE_GUIDANCE,
   formatContextBoundaryLabel,
   renderInvocationLostCheck,
@@ -54,7 +55,21 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.match(ROUND_BOUNDARY_SUBMISSION, /gate retries illegal stops/);
     assert.match(ROUND_BOUNDARY_SUBMISSION, /maxRounds stops/);
     assert.match(OPERATOR_ASSISTANCE_GUIDANCE, /loopforge_operator_assist/);
-    // Keep the fresh prompt's round definition under the 500-character ceiling.
+    for (const phrase of [
+      "may sketch a simple, adjustable plan",
+      "requirements and known dependencies",
+      "Do not try to enumerate every stage in advance",
+      "revise the plan as new information appears",
+      "semantically coherent stage or natural sub-slice",
+      "merging tightly coupled work",
+      "stable enough to support follow-on work",
+      "overall task or some tests remain incomplete",
+      "Tests validate changes",
+      "The first submission need not wait for every requirement",
+    ]) {
+      assert.ok(ROUND_WORK_LOGIC.includes(phrase),
+        `work logic must state: ${phrase}`);
+    }
     assert.ok(prompt.length <= 500,
       `fresh prompt guidance must stay <= 500 chars, got ${prompt.length}`);
     assert.ok(!prompt.includes(CONTEXT_CONTINUITY_RULES),
@@ -117,6 +132,7 @@ describe("v4.0.4 — runtime round guidance", () => {
       ROUND_BOUNDARY_SIZING,
       ROUND_BOUNDARY_SUBMISSION,
       ROUND_BOUNDARY_NON_BOUNDARIES,
+      ROUND_WORK_LOGIC,
       CONTEXT_CONTINUITY_RULES,
     ]) {
       assert.ok(SERVER_INSTRUCTIONS.includes(sentence),

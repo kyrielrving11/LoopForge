@@ -28,6 +28,18 @@ export const ROUND_BOUNDARY_PRINCIPLE =
 export const ROUND_BOUNDARY_SIZING =
   "Keep coupled changes/checks together. Submit at a stable boundary when remaining work is separable.";
 
+/** Work-logic guidance delivered with the MCP server instructions. It expands
+ *  the compact prompt boundary rules without increasing the protected L2/L1/L0
+ *  prompt surface or introducing a progress ledger. */
+export const ROUND_WORK_LOGIC =
+  "At the start, you may sketch a simple, adjustable plan from the requirements and known " +
+  "dependencies. Do not try to enumerate every stage in advance; revise the plan as new " +
+  "information appears. Advance one semantically coherent stage or natural sub-slice per round, " +
+  "merging tightly coupled work. Submit when the current result is stable enough to support " +
+  "follow-on work, even if the overall task or some tests remain incomplete. Tests validate " +
+  "changes; they do not alone set the round boundary. The first submission need not wait for " +
+  "every requirement.";
+
 export const ROUND_BOUNDARY_SUBMISSION =
   "should_continue=false for success or blocked; partial/failed continue. " +
   "next_context picks context; the gate retries illegal stops; maxRounds stops.";
@@ -158,6 +170,7 @@ export function renderRoundGuidance(density: GuidanceDensity): string {
     ROUND_BOUNDARY_SUBMISSION,
     ROUND_BOUNDARY_NON_BOUNDARIES,
     OPERATOR_ASSISTANCE_GUIDANCE,
+    ROUND_WORK_LOGIC,
     CONTEXT_CONTINUITY_RULES,
   ].join("\n");
 }

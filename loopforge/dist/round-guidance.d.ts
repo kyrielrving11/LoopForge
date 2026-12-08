@@ -15,6 +15,10 @@
 import type { PromptContextMode, PromptContextReason } from "./protocol.js";
 export declare const ROUND_BOUNDARY_PRINCIPLE = "A round is a reviewable work slice; leave a coherent result, checkable.";
 export declare const ROUND_BOUNDARY_SIZING = "Keep coupled changes/checks together. Submit at a stable boundary when remaining work is separable.";
+/** Work-logic guidance delivered with the MCP server instructions. It expands
+ *  the compact prompt boundary rules without increasing the protected L2/L1/L0
+ *  prompt surface or introducing a progress ledger. */
+export declare const ROUND_WORK_LOGIC: string;
 export declare const ROUND_BOUNDARY_SUBMISSION: string;
 export declare const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
 /** The Agent decides whether a blocker needs external input. LoopForge only

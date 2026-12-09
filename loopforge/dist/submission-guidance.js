@@ -41,7 +41,9 @@ export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE = "Loop Memory is your selective c
     "continue this conversation or start a fresh one. Keep only what later " +
     "rounds cannot re-read from the workspace, committed facts or tool results; " +
     "it is not a transcript, evidence, governance, or " +
-    "an instruction.";
+    "an instruction. If the context available in a fresh conversation and " +
+    "your existing Loop Memory would leave the next step unclear, you can " +
+    "briefly note here what you plan to do next and why before ending this round.";
 export const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
 export const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";
 export const NEXT_CONTEXT_DECISION_GUIDANCE = {

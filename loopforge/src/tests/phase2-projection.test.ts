@@ -86,6 +86,29 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     assert.match(prompt, /not a judgment of the Agent's work/);
   });
 
+  it("omits empty command collections from prompts while preserving workspace facts", () => {
+    const loopId = "me-empty-commands";
+    const response = compile(loopId, 2, [
+      committedFeedbackRound(1, {
+        loopId,
+        evidencePosture: fixtureEvidencePosture(1),
+        nextContext: "fresh_invocation",
+      }),
+    ]);
+    assert.match(response.prompt, /Machine Evidence — previous committed round R1/);
+    assert.ok(!response.prompt.includes("commands: none"));
+    assert.match(response.prompt, /workspace: not applicable/);
+
+    const state = createCanonicalLoopState(
+      makeLoopCompileRequest({ loop_id: loopId, round: 2, task: "Continue" }),
+      makeLoopCompileResponse({}),
+      "state.md",
+      { evidenceHistory: [fixtureEvidencePosture(1)] },
+    );
+    const stateFile = renderCanonicalStateMarkdown(state);
+    assert.ok(stateFile.includes("- commands: none"));
+  });
+
   it("renders both committed and rejected-attempt evidence on a fresh retry", () => {
     const loopId = "me-retry";
     const response = compile(loopId, 3, [

@@ -13,6 +13,8 @@ import type { EvidencePosture } from "./protocol.js";
 export interface EvidencePostureViewOptions {
   /** Prompt/profile display: shorter arrays and no provider list. */
   compact?: boolean;
+  /** Prompt display: omit rows whose collections were observed empty. */
+  omitEmptyCollections?: boolean;
   /** The latest committed round whose workspace observation showed a change. */
   lastWorkspaceChangeRound?: number | null;
 }
@@ -94,7 +96,7 @@ export function formatEvidencePostureLines(
   const lines: string[] = [];
 
   if (posture.commands.length === 0) {
-    lines.push("- commands: none");
+    if (!options.omitEmptyCollections) lines.push("- commands: none");
   } else {
     const shown = compact
       ? posture.commands.slice(0, COMPACT_CAPS.commands)
@@ -130,11 +132,15 @@ export function formatEvidencePostureLines(
 
 /** ONE line for an in-context continuation or a rejected attempt. The full
  *  posture stays pullable through explain/state. */
-export function formatEvidencePostureSummary(posture: EvidencePosture): string {
+export function formatEvidencePostureSummary(
+  posture: EvidencePosture,
+  options: Pick<EvidencePostureViewOptions, "omitEmptyCollections"> = {},
+): string {
   const commands = posture.commands.length === 0
-    ? "no commands"
+    ? (options.omitEmptyCollections ? "" : "no commands")
     : posture.commands.map(commandText).join(", ");
-  return `R${posture.round}: ${commands}; workspace ${workspaceText(posture)}`;
+  const commandPart = commands.length > 0 ? `${commands}; ` : "";
+  return `R${posture.round}: ${commandPart}workspace ${workspaceText(posture)}`;
 }
 
 /** The fixed sentence that keeps Machine Evidence distinct from a judgment of

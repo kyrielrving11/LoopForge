@@ -324,6 +324,7 @@ function commonMandatorySections(state, level, recoveryBrief) {
             text: section(`Machine Evidence — previous committed round R${previousPosture.round}`, [
                 ...formatEvidencePostureLines(previousPosture, {
                     compact: true,
+                    omitEmptyCollections: true,
                     lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
                 }),
                 "",
@@ -336,7 +337,9 @@ function commonMandatorySections(state, level, recoveryBrief) {
     else if (level === "l1" && previousPosture) {
         sections.push({
             id: "machine_evidence_previous",
-            text: section("Machine Evidence (delta)", `- ${formatEvidencePostureSummary(previousPosture)}`),
+            text: section("Machine Evidence (delta)", `- ${formatEvidencePostureSummary(previousPosture, {
+                omitEmptyCollections: true,
+            })}`),
             mandatory: true,
             coverageIds: [],
         });
@@ -348,7 +351,9 @@ function commonMandatorySections(state, level, recoveryBrief) {
             text: section("Machine Evidence — rejected attempt (not committed)", [
                 "> Not committed history. Inspect the current workspace before acting.",
                 "",
-                `- ${formatEvidencePostureSummary(state.retryEvidencePosture)}`,
+                `- ${formatEvidencePostureSummary(state.retryEvidencePosture, {
+                    omitEmptyCollections: true,
+                })}`,
             ].join("\n")),
             mandatory: true,
             coverageIds: [],

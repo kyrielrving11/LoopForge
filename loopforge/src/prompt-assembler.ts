@@ -444,6 +444,7 @@ function commonMandatorySections(
         [
           ...formatEvidencePostureLines(previousPosture, {
             compact: true,
+            omitEmptyCollections: true,
             lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
           }),
           "",
@@ -458,7 +459,9 @@ function commonMandatorySections(
       id: "machine_evidence_previous",
       text: section(
         "Machine Evidence (delta)",
-        `- ${formatEvidencePostureSummary(previousPosture)}`,
+        `- ${formatEvidencePostureSummary(previousPosture, {
+          omitEmptyCollections: true,
+        })}`,
       ),
       mandatory: true,
       coverageIds: [],
@@ -473,7 +476,9 @@ function commonMandatorySections(
         [
           "> Not committed history. Inspect the current workspace before acting.",
           "",
-          `- ${formatEvidencePostureSummary(state.retryEvidencePosture)}`,
+          `- ${formatEvidencePostureSummary(state.retryEvidencePosture, {
+            omitEmptyCollections: true,
+          })}`,
         ].join("\n"),
       ),
       mandatory: true,

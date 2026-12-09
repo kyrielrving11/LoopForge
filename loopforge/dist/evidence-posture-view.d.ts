@@ -11,6 +11,8 @@ import type { EvidencePosture } from "./protocol.js";
 export interface EvidencePostureViewOptions {
     /** Prompt/profile display: shorter arrays and no provider list. */
     compact?: boolean;
+    /** Prompt display: omit rows whose collections were observed empty. */
+    omitEmptyCollections?: boolean;
     /** The latest committed round whose workspace observation showed a change. */
     lastWorkspaceChangeRound?: number | null;
 }
@@ -29,7 +31,7 @@ export declare function formatLastWorkspaceChangeLine(round: number | null): str
 export declare function formatEvidencePostureLines(posture: EvidencePosture, options?: EvidencePostureViewOptions): string[];
 /** ONE line for an in-context continuation or a rejected attempt. The full
  *  posture stays pullable through explain/state. */
-export declare function formatEvidencePostureSummary(posture: EvidencePosture): string;
+export declare function formatEvidencePostureSummary(posture: EvidencePosture, options?: Pick<EvidencePostureViewOptions, "omitEmptyCollections">): string;
 /** The fixed sentence that keeps Machine Evidence distinct from a judgment of
  *  the Agent's work. */
 export declare const MACHINE_EVIDENCE_AUTHORITY: string;

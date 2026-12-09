@@ -78,7 +78,8 @@ export function formatEvidencePostureLines(posture, options = {}) {
     const compact = options.compact === true;
     const lines = [];
     if (posture.commands.length === 0) {
-        lines.push("- commands: none");
+        if (!options.omitEmptyCollections)
+            lines.push("- commands: none");
     }
     else {
         const shown = compact
@@ -106,11 +107,12 @@ export function formatEvidencePostureLines(posture, options = {}) {
 }
 /** ONE line for an in-context continuation or a rejected attempt. The full
  *  posture stays pullable through explain/state. */
-export function formatEvidencePostureSummary(posture) {
+export function formatEvidencePostureSummary(posture, options = {}) {
     const commands = posture.commands.length === 0
-        ? "no commands"
+        ? (options.omitEmptyCollections ? "" : "no commands")
         : posture.commands.map(commandText).join(", ");
-    return `R${posture.round}: ${commands}; workspace ${workspaceText(posture)}`;
+    const commandPart = commands.length > 0 ? `${commands}; ` : "";
+    return `R${posture.round}: ${commandPart}workspace ${workspaceText(posture)}`;
 }
 /** The fixed sentence that keeps Machine Evidence distinct from a judgment of
  *  the Agent's work. */

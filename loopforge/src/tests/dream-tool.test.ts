@@ -148,6 +148,16 @@ describe("loopforge_dream — tool surface", () => {
     assert.match(MEMORY_PATCH_GUIDANCE.dreamDescription,
       /cannot re-read from the workspace, committed facts or tool results/);
   });
+
+  it("states that a dream is durable before the round commits", () => {
+    // A fact about the held snapshot, not advice on what to save: the Agent
+    // can only use a mid-round durable write if it knows the write is one.
+    assert.match(DREAM_TOOL_DESCRIPTION, /durable at once/);
+    assert.match(DREAM_TOOL_DESCRIPTION,
+      /survives compression, a retry and a restart/);
+    assert.match(DREAM_TOOL_DESCRIPTION, /commits with the round/);
+    assert.match(DREAM_TOOL_DESCRIPTION, /a recovery discards it/);
+  });
 });
 
 describe("loopforge_dream — apply without advancing", () => {

@@ -61,13 +61,27 @@ export const OPERATOR_ASSISTANCE_GUIDANCE =
 export const ROUND_BOUNDARY_INVOCATION_LOST =
   "call loopforge_resume(loopId, invocationLost: true)";
 
+/** The ONE routing rule for a host-compressed transcript. Compression is not a
+ *  context boundary and not a lost invocation: LoopForge cannot observe it,
+ *  and the held prompt it may have removed is re-delivered unchanged by a
+ *  plain resume. The server-density continuity rules and the
+ *  `loopforge_resume` tool description share this sentence — the two channels
+ *  that outlive a compressed transcript. It is never rendered in a prompt. */
+export const COMPRESSED_PROMPT_ROUTING =
+  "A compressed transcript is still the same invocation, but the held " +
+  "prompt — Loop Memory and constraints included — may be gone from it: " +
+  "loopforge_resume(loopId) re-delivers it with the same handle and adds no " +
+  "round, attempt or boundary.";
+
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
- *  A stateless host that starts a new conversation must declare the loss
- *  this prompt is the only place it can notice. */
+ *  A stateless host that starts a new conversation must declare the loss;
+ *  this prompt is the only place it can notice. The check names a NEW
+ *  conversation: a compressed one is the same invocation and follows
+ *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
 export function renderInvocationLostCheck(invocationStartRound: number): string {
   return `This conversation should already contain the prompt for round ` +
-    `${invocationStartRound}; if it does not, ${ROUND_BOUNDARY_INVOCATION_LOST} ` +
-    "instead of continuing from this prompt.";
+    `${invocationStartRound}; a new conversation without it must ` +
+    `${ROUND_BOUNDARY_INVOCATION_LOST} instead of continuing from this prompt.`;
 }
 
 /** The one rendering of the invocation-duration fact. The prompt header
@@ -134,7 +148,8 @@ export const CONTEXT_CONTINUITY_RULES =
   NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
   NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
   NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
-  NEXT_CONTEXT_DECISION_GUIDANCE.compression + " Before the attempt-based " +
+  NEXT_CONTEXT_DECISION_GUIDANCE.compression + " " +
+  COMPRESSED_PROMPT_ROUTING + " Before the attempt-based " +
   "clean-context escalation, continue a live " +
   "invocation with the rejection notice and findings. If it is gone, " +
   ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical " +

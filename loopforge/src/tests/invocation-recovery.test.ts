@@ -658,6 +658,54 @@ describe("v4.1.1 — invocationLost covers every in-context prompt", () => {
       mgr.close();
     }
   });
+
+  it("a plain resume of a live in-context round re-delivers the held prompt and handle unchanged", async () => {
+    // A host-compressed transcript is still the same invocation: the Agent
+    // re-reads the held prompt through a plain resume. Nothing is compiled,
+    // committed, re-keyed or re-bounded, so the route is safe to repeat.
+    const provider = countingProvider();
+    const store = new MemoryLoopStore();
+    const loopId = "compressed-redelivery";
+    const mgr = new SessionManager(store);
+    try {
+      const started = await mgr.create({ task: "Compressed transcript", loopId });
+      const continuation = await advanceWithHeld(
+        mgr, started.sessionId, "", continuingEvaluation(),
+        started.submissionHandle);
+      assert.equal(continuation.contextMode, "same_invocation");
+      assert.equal(continuation.level, "l1");
+      const heldBefore = structuredClone(
+        mgr.get(started.sessionId)!.roundSnapshot!);
+      const captures = provider.reset();
+
+      for (const call of ["first", "repeated"]) {
+        const redelivered = await mgr.resume(loopId);
+        assert.equal(redelivered?.prompt, continuation.prompt,
+          `${call} resume returns the exact held prompt`);
+        assert.deepEqual(redelivered?.submissionHandle,
+          continuation.submissionHandle, `${call} resume keeps the handle`);
+        assert.equal(redelivered?.round, 2);
+        assert.equal(redelivered?.level, "l1");
+        assert.equal(redelivered?.contextMode, "same_invocation");
+        assert.equal(redelivered?.contextReason, "agent_continuation",
+          "a re-delivery is not an invocation recovery");
+      }
+      assert.equal(provider.reset(), captures, "a re-delivery compiles nothing");
+      assert.deepEqual(mgr.get(started.sessionId)!.roundSnapshot, heldBefore,
+        "the held snapshot, attempt and invocation span are untouched");
+      assert.equal(queryFeedback(store, loopId).length, 1,
+        "no round is committed by a re-delivery");
+
+      // The re-delivered handle is the live one: it still submits the round.
+      const accepted = await advanceWithHeld(
+        mgr, started.sessionId, "", continuingEvaluation(),
+        continuation.submissionHandle);
+      assert.equal(accepted.round, 3);
+      assert.equal(accepted.contextMode, "same_invocation");
+    } finally {
+      mgr.close();
+    }
+  });
 });
 
 describe("v4.0.5 — loopforge_next instruction recompile mode", () => {

@@ -117,7 +117,10 @@ export const NEXT_CONTEXT_DECISION_GUIDANCE = {
   compression:
     "same_invocation does not guarantee an intact transcript: the host/provider " +
     "may compress it, and LoopForge cannot observe what was retained or choose " +
-    "compression.",
+    "compression. If your next step depends on an earlier conclusion whose " +
+    "basis is unclear, check the committed observations. If you need to " +
+    "verify current behavior, rerun the relevant check and report the " +
+    "result as a new observation.",
 } as const;
 export const NEXT_CONTEXT_PROMPT_GUIDANCE =
   "same_invocation reuses context; the host may compress it. fresh_invocation " +
@@ -155,13 +158,19 @@ export const MEMORY_PATCH_GUIDANCE = {
 } as const;
 
 /** v4.1.4: the ONE model-facing description of `loopforge_dream`. It states
- *  purpose only — never a per-round hint or a fixed checklist. */
+ *  purpose and durability only — never a per-round hint or a fixed checklist.
+ *  The durability sentence is a fact about the held snapshot, not advice on
+ *  what to save: an applied dream is already persisted, so a retry, a restart
+ *  or a host-compressed transcript LoopForge cannot observe does not lose it.
+ *  It still commits only with the round, and a recovery discards it. */
 export const DREAM_TOOL_DESCRIPTION =
   "Rewrite Loop Memory in the held round. Check the committed record with " +
   "loopforge_replay or loopforge_status view=explain; observations are facts, " +
   "earlier reports are claims. Submit one memory_patch with the held handle. " +
   "A dream changes only Loop Memory, adds no round or command, and recompiles " +
-  "the prompt with a new handle.";
+  "the prompt with a new handle. A dream is durable at once: it survives " +
+  "compression, a retry and a restart, and commits with the round; a " +
+  "recovery discards it.";
 
 function memoryPatchDescription(
   variant: "evaluation" | "recovery" | "dream",

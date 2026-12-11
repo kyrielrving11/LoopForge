@@ -30,9 +30,18 @@ export declare const OPERATOR_ASSISTANCE_GUIDANCE: string;
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
 export declare const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
+/** The ONE routing rule for a host-compressed transcript. Compression is not a
+ *  context boundary and not a lost invocation: LoopForge cannot observe it,
+ *  and the held prompt it may have removed is re-delivered unchanged by a
+ *  plain resume. The server-density continuity rules and the
+ *  `loopforge_resume` tool description share this sentence — the two channels
+ *  that outlive a compressed transcript. It is never rendered in a prompt. */
+export declare const COMPRESSED_PROMPT_ROUTING: string;
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
- *  A stateless host that starts a new conversation must declare the loss
- *  this prompt is the only place it can notice. */
+ *  A stateless host that starts a new conversation must declare the loss;
+ *  this prompt is the only place it can notice. The check names a NEW
+ *  conversation: a compressed one is the same invocation and follows
+ *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
 export declare function renderInvocationLostCheck(invocationStartRound: number): string;
 /** The one rendering of the invocation-duration fact. The prompt header
  *  and the state file both call it, so the two surfaces cannot count the same

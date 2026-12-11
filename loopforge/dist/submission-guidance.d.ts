@@ -87,7 +87,11 @@ export declare const MEMORY_PATCH_GUIDANCE: {
     readonly dreamDescription: string;
 };
 /** v4.1.4: the ONE model-facing description of `loopforge_dream`. It states
- *  purpose only — never a per-round hint or a fixed checklist. */
+ *  purpose and durability only — never a per-round hint or a fixed checklist.
+ *  The durability sentence is a fact about the held snapshot, not advice on
+ *  what to save: an applied dream is already persisted, so a retry, a restart
+ *  or a host-compressed transcript LoopForge cannot observe does not lose it.
+ *  It still commits only with the round, and a recovery discards it. */
 export declare const DREAM_TOOL_DESCRIPTION: string;
 /** v4.1.2: every field the submission contract requires. `next_context` is
  *  conditionally required (continuing rounds only); it is still listed here

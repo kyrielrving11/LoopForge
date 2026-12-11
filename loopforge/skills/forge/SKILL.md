@@ -34,9 +34,10 @@ Keep the returned identifiers:
 | `submissionHandle` | Exact held round/attempt for next, dream, checkpoint, or operator-assist calls. |
 
 Pass the handle unchanged. If only it is lost, fetch it with `loopforge_status`;
-if the prompt or live session is gone, use `loopforge_resume(loopId)`. A stopped
-or legacy loop is read-only. `currentUserInstruction` is invocation input and
-never changes the task, criteria, constraints, or loop identity.
+if the prompt is gone or was compressed out of context, or the live session is
+gone, use `loopforge_resume(loopId)`. A stopped or legacy loop is read-only.
+`currentUserInstruction` is invocation input and never changes the task,
+criteria, constraints, or loop identity.
 
 ## Round Boundary
 
@@ -75,7 +76,9 @@ rejection escalation, and declared lost invocation are fresh regardless. If
 an in-context invocation is gone, call
 `loopforge_resume(loopId, invocationLost: true)` for the same round and attempt.
 The host/provider may compress a continuing transcript; LoopForge cannot
-observe which details remain.
+observe which details remain. A compressed transcript is still the same
+invocation: a plain `loopforge_resume(loopId)` re-delivers the held prompt and
+handle unchanged, and `invocationLost` is only for a new conversation.
 
 `next_context` chooses transcript continuity; `memory_patch` chooses which
 selective Agent cognition enters later rounds. Loop Memory is branch-scoped,
@@ -88,8 +91,8 @@ LoopForge never reads, imports, exports, or writes host-native memory
 (`CLAUDE.md`, `AGENTS.md`, or provider memory). `loopforge_dream` rewrites the
 same memory inside the held round; it adds no round or command and returns a
 recompiled prompt when changed. `{}` or a same-text upsert has no effect; dreams
-survive retry and restart but recovery discards them. Dream limits and patch
-shape are in the live schema.
+survive compression, retry and restart but recovery discards them. Dream limits
+and patch shape are in the live schema.
 
 Operator criterion bindings are immutable declaration metadata rendered beside
 criteria. They do not label criteria or set a stop reason; strictness comes

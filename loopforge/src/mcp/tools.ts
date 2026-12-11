@@ -42,6 +42,7 @@ import {
 } from "../submission-guidance.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import {
+  COMPRESSED_PROMPT_ROUTING,
   CONTEXT_MODE_DESCRIPTION,
   OPERATOR_ASSISTANCE_GUIDANCE,
 } from "../round-guidance.js";
@@ -478,11 +479,12 @@ const TOOL_BASE_SCHEMAS = [
     name: "loopforge_resume",
     description:
       "Resume a loop from vault state. Requires the durable loopId returned by " +
-      "loopforge_start (not sessionId). Use this when the held prompt was lost, " +
-      "no live session exists, or the session is paused/stalled; if only the " +
-      "submissionHandle was lost while the prompt is still in context, prefer " +
-      "loopforge_status. Returns the held prompt and its current " +
-      "submissionHandle, or a newly compiled prompt when none is held. A " +
+      "loopforge_start (not sessionId). Use this when the held prompt was lost " +
+      "or compressed out of context, no live session exists, or the session " +
+      "is paused/stalled; if only the submissionHandle was lost while the " +
+      "prompt is still in context, prefer loopforge_status. Returns the held " +
+      "prompt and its current submissionHandle, or a newly compiled prompt " +
+      "when none is held. " + COMPRESSED_PROMPT_ROUTING + " A " +
       "terminal loop returns no prompt, the committed stopReason when one was " +
       "committed, and/or sessionStatus (paused/stopped/stalled); a stopped " +
       "loop without a committed stop round reports sessionStatus only. " +
@@ -509,7 +511,8 @@ const TOOL_BASE_SCHEMAS = [
             "Memory and the retry/recovery facts). A prompt compiled during " +
             "resume for a committed-but-undelivered round is also invocation " +
             "recovery. On an already clean-context prompt this is an " +
-            "idempotent no-op.",
+            "idempotent no-op. A compressed transcript is not a lost " +
+            "invocation: omit this flag.",
         },
         currentUserInstruction: {
           type: "string" as const,

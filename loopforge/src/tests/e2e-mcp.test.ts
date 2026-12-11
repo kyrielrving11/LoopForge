@@ -597,7 +597,7 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
     });
     assert.equal(continuing.meta.level, "l1");
     t.diagnostic(`L1 round on the wire: ${continuing.chars} chars`);
-    // Measured at ~2,190 with a one-entry memory (~6,000 before the 4.1.1
+    // Measured at ~2,300 with a one-entry memory (~6,000 before the 4.1.1
     // prompt and receipt slimming); the ceiling fails any return of repeated
     // prose, a full receipt or the evidence posture.
     assert.ok(continuing.chars <= 2_400,
@@ -620,7 +620,7 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
     assert.equal(rejected.meta.level, "l0");
     assert.equal(rejected.meta.enforcementAction, "reject");
     t.diagnostic(`L0 retry on the wire: ${rejected.chars} chars`);
-    // Measured at ~3,220 (~8,200 before): one rejected-attempt section and a
+    // Measured at ~3,090 (~8,200 before): one rejected-attempt section and a
     // receipt summary.
     assert.ok(rejected.chars <= 3_500,
       `an L0 retry put ${rejected.chars} chars on the wire`);

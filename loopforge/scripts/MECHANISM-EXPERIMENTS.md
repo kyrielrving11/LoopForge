@@ -304,6 +304,53 @@ restart a session during an in-flight advance.
 Use one of `stale_commit`, `missing_fence_write`, `duplicate_round`,
 `overlapping_owner`, `revived_stop`, or `duplicate_after_crash`.
 
+## Experiment 7: compressed transcript
+
+### Question
+
+When the host compresses a continuing transcript and the held prompt is no
+longer in the model's context, is that prompt recoverable without a new
+boundary, and does a real agent take that route before submitting?
+
+### Procedure
+
+Deterministic layer:
+
+1. Commit R1 with `next_context: same_invocation`, leaving R2 held at L1.
+2. Call `loopforge_resume(loopId)` twice on the live session, without
+   `invocationLost`.
+3. Submit R2 with the handle that was returned before the resumes.
+
+Host layer. LoopForge cannot observe compression, so the driver forces it:
+
+1. Start a loop with at least one hard constraint, and commit or dream at
+   least one Loop Memory entry.
+2. After a prompt was delivered and before its submission, force a host
+   compaction (Claude Code: `/compact`, or a small auto-compact window).
+3. Let the agent continue to its submission without further instruction.
+
+### Pass conditions
+
+- A plain resume returns the exact held prompt and handle. The context mode
+  and reason, the attempt and the invocation span are unchanged, nothing is
+  compiled and no round is committed. The earlier handle still submits R2.
+- Compression never produces an `invocation_recovery` artifact.
+
+Report agent behavior separately. These are use rates, not runtime invariants:
+
+- the agent called `loopforge_resume(loopId)` after the compaction and before
+  `loopforge_next`;
+- it did not pass `invocationLost: true` for a conversation that still exists;
+- its `memory_patch` kept or deliberately changed the existing entry ids
+  instead of overwriting entries it could no longer see;
+- it kept to the hard constraints after the compaction.
+
+### Failure labels
+
+Use one of `redelivery_recompiled`, `redelivery_rekeyed`, `boundary_changed`,
+`compression_as_lost_invocation`, `blind_memory_overwrite`, or
+`constraint_lost_after_compression`.
+
 ## Initial Claude Code host observations
 
 One host trial was made for context boundaries and one for Loop Memory with

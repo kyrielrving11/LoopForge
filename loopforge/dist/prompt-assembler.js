@@ -18,7 +18,7 @@ import { GUIDANCE_ID, renderSelfEvalBlock, renderSubmitLine, } from "./submissio
 import { deriveCriterionId, deriveFindingId, deriveItemId, normalizeText, } from "./token-utils.js";
 import { roundGateActionFor } from "./round-gate.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
-import { promptContextPairIssue } from "./context-boundary.js";
+import { RETRY_CLEAN_CONTEXT_ATTEMPT, promptContextPairIssue, } from "./context-boundary.js";
 import { formatContextBoundaryLabel, renderInvocationLostCheck, renderInvocationSpan, renderRoundGuidance, } from "./round-guidance.js";
 import { renderOperatorAssistancePrompt } from "./operator-assistance.js";
 import { assertPromptCoverage, derivePromptCoverage, } from "./prompt-coverage.js";
@@ -161,7 +161,9 @@ function idsInline(ids) {
  *  governance body once. A continuing invocation (L1/L0) renders the same
  *  active IDs as a list plus a pointer to the state file; hard constraints
  *  stay inline because they are short, immutable and binding. */
-function commonMandatorySections(state, level, recoveryBrief) {
+function commonMandatorySections(state, level, recoveryBrief,
+/** The attempt this prompt is rendered for (the artifact's own attempt). */
+promptAttempt) {
     const partition = partitionActiveConstraints(state);
     const hard = partition.hard;
     const other = partition.other;
@@ -304,12 +306,21 @@ function commonMandatorySections(state, level, recoveryBrief) {
     const findings = state.verificationFlags;
     const notice = state.rejectionNotice?.trim() ?? "";
     if (level === "l0" || (level === "l2" && notice.length > 0)) {
+        // An in-context retry is the last attempt that still holds this
+        // conversation: the next rejected attempt compiles clean context, which
+        // the Agent cannot choose or prepare for after the fact. The boundary
+        // constant decides it, so the sentence can never outlive the rule.
+        const nextRejectionIsClean = level === "l0" &&
+            promptAttempt + 1 >= RETRY_CLEAN_CONTEXT_ATTEMPT;
         sections.push({
             id: "rejected_attempt",
             text: section("Rejected attempt", [
                 ...(notice.length > 0 ? [notice] : []),
                 ...(findings.length > 0 ? [verificationText(state)] : []),
-                "- A `memory_patch` or `next_context` submitted with the rejected attempt did not take effect; dreams recorded for this round remain.",
+                "- A `memory_patch` or `next_context` submitted with the rejected attempt did not take effect; dreams recorded for this round remain." +
+                    (nextRejectionIsClean
+                        ? " Another rejection continues this round in clean context."
+                        : ""),
             ].join("\n")),
             mandatory: true,
             coverageIds: findings.map((flag) => deriveFindingId(flag)),
@@ -383,7 +394,7 @@ function optionalSections(state) {
  *  rejected attempt is stated. */
 function selectSections(input) {
     return [
-        ...commonMandatorySections(input.state, input.level, input.recoveryBrief),
+        ...commonMandatorySections(input.state, input.level, input.recoveryBrief, Math.max(1, input.attempt ?? 1)),
         ...optionalSections(input.state),
     ];
 }

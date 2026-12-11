@@ -139,6 +139,27 @@ describe("assemblePromptArtifact — L0", () => {
     assert.ok(!prompt.includes("## ⛔"), "no nested top-level rejection heading");
   });
 
+  it("an in-context retry states that another rejection continues in clean context", () => {
+    // The Agent neither chooses nor can prepare for the escalation after the
+    // fact, so the last in-context attempt names it beside the dream fact.
+    const state = minimalState({ rejectionNotice: "fix the finding" });
+    const inContext = assemblePromptArtifact(input({ level: "l0", state }))
+      .renderedPrompt;
+    assert.match(inContext,
+      /dreams recorded for this round remain\. Another rejection continues this round in clean context\./);
+    assert.equal(
+      inContext.split("Another rejection continues this round").length - 1, 1,
+      "stated once");
+
+    // A clean-context retry is already past that boundary: it is not news.
+    const escalated = assemblePromptArtifact(input({
+      level: "l2", attempt: 3, state,
+    }));
+    assert.equal(escalated.contextReason, "rejection_escalation");
+    assert.ok(escalated.renderedPrompt.includes("did not take effect"));
+    assert.ok(!escalated.renderedPrompt.includes("Another rejection continues"));
+  });
+
   it("states a rejected attempt's findings as facts without a verdict line", () => {
     const state = minimalState({
       rejectionNotice: "the round gate rejected round 1",

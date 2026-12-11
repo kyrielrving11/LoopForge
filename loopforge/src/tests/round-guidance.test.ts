@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  COMPRESSED_PROMPT_ROUTING,
   CONTEXT_CONTINUITY_RULES,
   CONTEXT_MODE_DESCRIPTION,
   HOST_INVOCATION_CONTRACT,
@@ -25,6 +26,7 @@ import {
 } from "../round-guidance.js";
 import { promptContextPairIssue } from "../context-boundary.js";
 import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
+import { TOOL_SCHEMAS } from "../mcp/tools.js";
 import { fieldGuideDescription } from "../submission-guidance.js";
 
 const SKILL_DIR = resolve(process.cwd(), "skills", "forge");
@@ -198,6 +200,41 @@ describe("v4.0.4 — runtime round guidance", () => {
       /invocationLost: true\): LoopForge recompiles the same logical round and attempt/);
     assert.equal(ROUND_BOUNDARY_INVOCATION_LOST,
       "call loopforge_resume(loopId, invocationLost: true)");
+  });
+
+  it("routes a compressed transcript to a plain resume, never to invocationLost", () => {
+    // Compression is not a boundary LoopForge can observe. The route lives in
+    // the two channels that outlive a compressed transcript — the server
+    // instructions and the resume tool description — as ONE shared sentence.
+    assert.ok(CONTEXT_CONTINUITY_RULES.includes(COMPRESSED_PROMPT_ROUTING),
+      "the server continuity rules carry the compressed-prompt route");
+    assert.ok(SERVER_INSTRUCTIONS.includes(COMPRESSED_PROMPT_ROUTING),
+      "the MCP instructions carry the compressed-prompt route");
+    const resume = TOOL_SCHEMAS.find((tool) => tool.name === "loopforge_resume");
+    assert.ok(resume, "the resume tool is published");
+    assert.ok(resume.description.includes(COMPRESSED_PROMPT_ROUTING),
+      "the resume tool description reuses the same sentence");
+    assert.match(resume.description, /lost or compressed out of context/);
+
+    assert.match(COMPRESSED_PROMPT_ROUTING, /still the same invocation/);
+    assert.match(COMPRESSED_PROMPT_ROUTING, /loopforge_resume\(loopId\) re-delivers it/);
+    assert.match(COMPRESSED_PROMPT_ROUTING, /adds no round, attempt or boundary/);
+    assert.ok(!COMPRESSED_PROMPT_ROUTING.includes("invocationLost"),
+      "a compressed transcript never declares the invocation lost");
+    const invocationLost = (resume.inputSchema.properties as Record<
+      string, { description?: string }>).invocationLost;
+    assert.match(String(invocationLost?.description),
+      /compressed transcript is not a lost invocation: omit this flag/);
+
+    // The per-round check names a NEW conversation, so a compressed one is
+    // not sent to an invocation recovery by the L1/L0 prompt itself.
+    const check = renderInvocationLostCheck(3);
+    assert.match(check, /a new conversation without it must call loopforge_resume/);
+    assert.doesNotMatch(check, /if it does not/);
+
+    // It is server-density guidance: no prompt level renders it.
+    assert.ok(!renderRoundGuidance("prompt").includes(COMPRESSED_PROMPT_ROUTING),
+      "the compressed-prompt route is never per-round prompt prose");
   });
 
   it("renders the invocation span from one function for prompt and state file", () => {

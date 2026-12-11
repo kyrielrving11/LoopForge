@@ -88,7 +88,9 @@ summaries, or cache state.
 A fresh invocation keeps the loop identity and current workspace, but does not
 carry the previous transcript, tool output, or uncommitted reasoning. A retry
 keeps the logical round and uses a new attempt. A lost invocation can be
-recompiled as the same round and attempt through `loopforge_resume`.
+recompiled as the same round and attempt through `loopforge_resume`. A
+transcript the host compressed is still the same invocation: `loopforge_resume`
+re-delivers the held prompt and handle unchanged.
 
 ### Recovery is explicit and verified
 

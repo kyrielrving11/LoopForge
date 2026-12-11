@@ -86,7 +86,11 @@ LoopForge never reads token counts, compression events, provider summaries, or
 cache state. A fresh invocation is not a host-runtime restart and not a
 workspace reset. If the invocation that received an in-context prompt is gone,
 call `loopforge_resume(loopId, invocationLost: true)`; LoopForge recompiles the
-SAME round and attempt as a cold-context prompt.
+SAME round and attempt as a cold-context prompt. A compressed transcript is not
+a lost invocation: the held prompt, with its full Loop Memory and hard
+constraints, may be gone from it, and a plain `loopforge_resume(loopId)`
+re-delivers that prompt and its handle unchanged, with no new round, attempt or
+boundary.
 
 Loop Memory is rendered in full in every prompt, last and protected, and is
 never shortened by the prompt budget. It carries Agent reasoning that later

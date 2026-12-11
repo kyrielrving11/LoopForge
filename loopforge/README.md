@@ -83,7 +83,9 @@ round.
 the failure lessons injected. If that invocation is gone, call
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
 round and attempt as `fresh_invocation` / `invocation_recovery` at L2, with
-Machine Evidence, the rejection lessons and the full Loop Memory. The context
+Machine Evidence, the rejection lessons and the full Loop Memory. A transcript
+the host compressed is not a lost invocation: a plain `loopforge_resume`
+re-delivers the held prompt and handle unchanged. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
 Use the returned `contextMode` and `contextReason`. Only recovery restores a
 checkpoint.

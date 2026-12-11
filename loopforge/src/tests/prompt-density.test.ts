@@ -120,8 +120,8 @@ function assemble(
 }
 
 describe("v4.1.1 — prompt density budgets", () => {
-  // Measured on the reference fixtures below (empty Loop Memory): L2 2,931;
-  // L1 ~1,320; L0 ~1,400. A continuing invocation (L1/L0) carries no
+  // Measured on the reference fixtures below (empty Loop Memory): L2 3,200;
+  // L1 1,351; L0 1,548. A continuing invocation (L1/L0) carries no
   // completion steps, round-boundary rules or state-file explanation — the
   // conversation already holds them from its fresh prompt. The ceilings leave
   // headroom for a small memory while failing any regression to that prose.

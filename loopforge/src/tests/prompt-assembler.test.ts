@@ -776,7 +776,9 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
     })).renderedPrompt;
     assert.ok(fresh.includes("## How to Complete This Round"));
     assert.ok(fresh.includes(renderRoundGuidance("prompt")));
-    assert.ok(fresh.includes("### LoopForge Evaluation (Required)"));
+    assert.match(fresh, /`evaluation` .* or request `recovery`, never both/);
+    assert.ok(fresh.includes("### LoopForge Evaluation\n"));
+    assert.ok(!fresh.includes("### LoopForge Evaluation (Required)"));
     for (const level of ["l0", "l1"] as const) {
       const prompt = assemblePromptArtifact(input({
         level,
@@ -786,7 +788,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
         contextReason: level === "l0" ? "enforcement_retry" : "agent_continuation",
       })).renderedPrompt;
       assert.ok(!prompt.includes(ROUND_BOUNDARY_SUBMISSION), level);
-      assert.ok(!prompt.includes("### LoopForge Evaluation (Required)"), level);
+      assert.ok(!prompt.includes("### LoopForge Evaluation"), level);
       assert.match(prompt,
         /### Submit\n`loopforge_next\(submissionHandle, evaluation\)` · required/, level);
     }

@@ -804,8 +804,8 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
       "2. Call **`loopforge_next`** with the current `submissionHandle`; never " +
         "edit or reconstruct it. A rejection returns a new handle; an invalid " +
         "payload keeps the same one.",
-      "3. Submit one `evaluation` using the template below; field details are " +
-        "in the `loopforge_next` tool schema.",
+      "3. Submit `evaluation` (below) or request `recovery`, never both. " +
+        "See the `loopforge_next` tool schema.",
       `   ${LOST_HANDLE_ROUTING}`,
       "",
       `${renderSelfEvalBlock(input.submission)}\n`,

@@ -40,6 +40,7 @@ import {
   CORE_SELF_EVALUATION_FIELDS,
   DREAM_DELIVERY_GUIDANCE,
   DREAM_TOOL_DESCRIPTION,
+  NEXT_ACTIONS,
   claimsSchemaHint,
   fieldGuideDescription,
   memoryPatchSchemaHint,
@@ -49,6 +50,7 @@ import {
   COMPRESSED_PROMPT_ROUTING,
   CONTEXT_MODE_DESCRIPTION,
   OPERATOR_ASSISTANCE_GUIDANCE,
+  ROUND_BOUNDARY_INVOCATION_LOST,
 } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
@@ -205,14 +207,17 @@ const TOOL_BASE_SCHEMAS = [
   {
     name: "loopforge_next",
     description:
-      "Submit one evaluation for the held attempt. Returns the next prompt (with its derived contextMode/contextReason and a strategy label), or null with stopReason/stopDetail when the loop ends. The submission may be accepted, rejected (same logical round, attempt+1, new handle), replayed, or answered with a rollback directive. A structured evaluation is required unless currentUserInstruction is the only argument: then the held prompt is recompiled for that instruction without submitting or advancing. If the held prompt continues an earlier model invocation (same_invocation or same_round_retry) and that invocation is gone, do NOT use next — call loopforge_resume(loopId, invocationLost: true) so LoopForge recompiles the same round/attempt as a cold-context prompt.",
+      NEXT_ACTIONS + " Returns the next prompt or null with stopReason/stopDetail " +
+      "when the loop ends. Rejection retries the same round with a new handle. " +
+      "If the invocation for same_invocation or same_round_retry is gone, " +
+      ROUND_BOUNDARY_INVOCATION_LOST + " instead.",
     inputSchema: {
       type: "object" as const,
       properties: {
         submissionHandle: SUBMISSION_HANDLE_SCHEMA,
         output: {
           type: "string" as const,
-          description: "Optional. The agent's full output from executing the current round's prompt. The structured evaluation is the authoritative report.",
+          description: "Optional; not used as the report. Use evaluation.output_summary instead of duplicating output.",
         },
         currentUserInstruction: {
           type: "string" as const,
@@ -259,7 +264,7 @@ const TOOL_BASE_SCHEMAS = [
         },
         evaluation: {
           type: "object" as const,
-          description: "Structured self-evaluation for this round. Required when recovery is absent. Free-text or embedded evaluation blocks are not accepted.",
+          description: "Structured round report. Omit for recovery or instruction-only recompilation. No embedded evaluation blocks.",
           required: ["outcome", "should_continue", "memory_patch"],
           properties: {
             outcome: {
@@ -394,7 +399,8 @@ const TOOL_BASE_SCHEMAS = [
       "distribution and policy metrics. view=all: " +
       "summary of every persisted loop. view=audit: end-of-loop record " +
       "integrity audit with the observed facts listed. view=explain: " +
-      "per-round \"why\" view over committed facts. view=handle: only the " +
+      "per-round facts including evaluation and dream patch text (round=N). " +
+      "view=handle: only the " +
       "identity, status and current submissionHandle (or the recovery route) " +
       "for an agent that lost the handle; it computes no metrics, receipts, " +
       "history narrative or workspace observation.",
@@ -465,11 +471,11 @@ const TOOL_BASE_SCHEMAS = [
       "Replay committed rounds as an auditable timeline. Pass sessionId for a " +
       "live session, or loopId to replay straight from the vault (works after " +
       "a process restart). Returns the last 10 committed rounds by default; " +
-      "pass start/end for an explicit window (at most 50 rounds). Each round " +
-      "carries its context boundary, the committed next_context decision, " +
-      "committed report, retracted constraints, blocker, memory operations " +
-      "(including the round's dreams) and machine observations. Read-only " +
-      "projection.",
+      "pass start/end for an explicit window (at most 50 rounds). Read-only: " +
+      "context boundary, next_context, report, retractions, blocker, machine " +
+      "observations and memory operation IDs (including dreams). An upsert " +
+      "need not change text. For patch text use loopforge_status(loopId, " +
+      "view=explain, round=N).",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -1442,22 +1448,20 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     const handle = input.submissionHandle;
     const rawInstruction = input.currentUserInstruction;
 
-    if (rawRecovery !== undefined && rawEval !== undefined) {
-      return {
-        error: "recovery_invalid",
-        errorMessage: "evaluation and recovery are mutually exclusive",
-      };
-    }
-
-    // v4.0.0: the handle is the only identity. The runtime validates its
-    // shape, resolves the session, checks the exact held attempt, then runs
-    // the payload boundary — all before its queue/lease heartbeat. This
-    // handler only maps the refusal onto the tool envelope.
-    // v4.0.5: handle + instruction alone is the instruction-recompile mode:
-    // no submission and no round/attempt advance.
-    let result: Awaited<ReturnType<SessionManager["advance"]>>;
+    let result: AdvanceResult;
     try {
-      if (rawRecovery !== undefined) {
+      if (rawRecovery !== undefined && rawEval !== undefined) {
+        // Neither action may run. Use the same identity check and stale
+        // re-delivery as the single-action paths, without entering a queue.
+        const preflight = mgr.preflightNext(handle);
+        if (!("refusal" in preflight)) {
+          return {
+            error: "recovery_invalid",
+            errorMessage: "evaluation and recovery are mutually exclusive",
+          };
+        }
+        result = preflight.refusal;
+      } else if (rawRecovery !== undefined) {
         result = await mgr.recover(
           handle,
           rawRecovery,

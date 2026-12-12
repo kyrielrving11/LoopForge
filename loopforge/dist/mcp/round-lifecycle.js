@@ -120,8 +120,7 @@ export function normalizeCurrentUserInstruction(raw) {
     }
     return text;
 }
-/** v4.0.5: normalize a whole transport input bundle before any state is read
- *  or mutated. */
+/** v4.0.5: normalize a transport input bundle before any mutation. */
 export function normalizeInvocationInputs(inputs) {
     if (!inputs)
         return undefined;

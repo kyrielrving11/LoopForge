@@ -1,0 +1,32 @@
+[
+  {
+    "mode": "none",
+    "round": 2,
+    "level": "l2",
+    "reason": "invocation_recovery",
+    "revised": false,
+    "committed": [
+      1
+    ]
+  },
+  {
+    "mode": "effect",
+    "round": 2,
+    "level": "l2",
+    "reason": "invocation_recovery",
+    "revised": true,
+    "committed": [
+      1
+    ]
+  },
+  {
+    "mode": "full",
+    "round": 2,
+    "level": "l2",
+    "reason": "invocation_recovery",
+    "revised": true,
+    "committed": [
+      1
+    ]
+  }
+]

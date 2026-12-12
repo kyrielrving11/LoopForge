@@ -48,6 +48,8 @@ export interface FieldGuide {
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
+export declare const NEXT_ACTIONS: string;
+export declare const MEMORY_ID_GUIDANCE = "Choose a stable ID for a new Loop Memory entry; reuse the exact ID to revise it.";
 export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
 export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
 export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";

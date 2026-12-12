@@ -38,6 +38,10 @@ export const FIELD_ORDER = [
 ];
 const OUTCOME_COMBINATIONS = "success/blocked require should_continue=false; blocked also needs a " +
     "non-empty blocker. partial/failed require should_continue=true.";
+export const NEXT_ACTIONS = "Always pass the held submissionHandle. Submit either evaluation or recovery, " +
+    "never both. With just the handle and currentUserInstruction, recompile " +
+    "without submitting or advancing.";
+export const MEMORY_ID_GUIDANCE = "Choose a stable ID for a new Loop Memory entry; reuse the exact ID to revise it.";
 export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE = "Loop Memory is your selective cognition for later rounds, whether they " +
     "continue this conversation or start a fresh one. Keep only what later " +
     "rounds cannot re-read from the workspace, committed facts or tool results; " +
@@ -108,22 +112,19 @@ export const MEMORY_PATCH_GUIDANCE = {
  *  what to save: an applied dream is already persisted, so a retry, a restart
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
-export const DREAM_TOOL_DESCRIPTION = "Rewrite Loop Memory in the held round. Check the committed record with " +
-    "loopforge_replay or loopforge_status view=explain; observations are facts, " +
-    "earlier reports are claims. Submit one memory_patch with the held handle. " +
-    "A dream changes only Loop Memory, adds no round or command, and recompiles " +
-    "the prompt with a new handle. delivery \"full\" (default) returns that " +
-    "recompiled prompt; delivery \"effect\" returns only the new handle, what " +
-    "the patch changed and the current stateHash, for when you already know the " +
-    "change and do not need to re-read the whole cognition. A dream is durable " +
-    "at once: it survives compression, a retry and a restart, and commits with " +
-    "the round; a recovery discards it.";
+export const DREAM_TOOL_DESCRIPTION = "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
+    "a round or command. For committed memory operations use loopforge_replay " +
+    "for IDs, loopforge_status(loopId, view=explain, round=N) for text. " +
+    "Reports are claims, not observations. An applied dream returns a new handle " +
+    "and is durable at once: it survives compression, a retry and a restart, " +
+    "and commits with the round; a recovery discards it. On no_effect ({} or " +
+    "unchanged text), keep the same handle; no prompt is returned.";
 /** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
  *  describes a capability and its cost — never a frequency rule. The
  *  `effect` stateHash is authoritative for the derived state file from that
  *  response onward; the old prompt header's `State:` line is stale by
  *  construction (the dream changed the cognition). */
-export const DREAM_DELIVERY_GUIDANCE = "Response-shape only: full (default) returns the recompiled prompt and its " +
+export const DREAM_DELIVERY_GUIDANCE = "Only when applied: full (default) returns the recompiled prompt and its " +
     "new handle; effect returns the new handle, the applied upserts/removals, " +
     "entry and character counts, dreams_this_round and the full stateHash — no " +
     "prompt or memory bodies. After effect, check the state file against that " +
@@ -135,14 +136,12 @@ function memoryPatchDescription(variant) {
     return [
         "Required Loop Memory channel. Shape: {\"upsert\":[{\"id\":\"<id>\",\"text\":\"<text>\"}]," +
             "\"remove\":[\"<id>\"]}; keys are optional; {} means checked, nothing " +
-            "durable changed. Upsert adds/replaces by stable id; remove deletes an " +
-            "existing id.",
+            "durable changed. Upsert adds or replaces by ID; remove deletes by ID.",
         variant === "recovery"
             ? "Recovery patches are upsert-only; remove is rejected, so remove " +
                 "entries in the redo round."
             : variant === "dream"
-                ? "A dream changes only Loop Memory in the held round, adds no round " +
-                    "or command, and recompiles the prompt with a new handle."
+                ? "Only an applied dream recompiles the held prompt and changes the handle."
                 : "It belongs to this branch, appears in every prompt, and applies " +
                     "atomically only when the round commits.",
         LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " This is your declaration, never an " +
@@ -340,13 +339,12 @@ export function memoryPatchSchemaHint(variant) {
         description,
         properties: {
             upsert: {
-                description: "Optional. Entries to add or replace by stable id; each entry is " +
-                    "{ id, text }.",
+                description: "Optional. Entries: { id, text }. " + MEMORY_ID_GUIDANCE,
                 items: {
                     description: "One entry: { id, text }.",
                     properties: {
                         id: {
-                            description: "Stable id; exact matching only. Must match the limit below.",
+                            description: "Stable ID matching the patch limits.",
                         },
                         text: {
                             description: "Entry text; kept trimmed and rendered in every prompt.",
@@ -422,6 +420,7 @@ export function guidanceIdFacts() {
         },
         // v4.1.7: the dream tool's model-facing contract. The delivery choice is
         // part of the tool semantics, so changing it must move GUIDANCE_ID.
+        nextActions: NEXT_ACTIONS,
         dream: {
             toolDescription: DREAM_TOOL_DESCRIPTION,
             delivery: DREAM_DELIVERY_GUIDANCE,
@@ -524,7 +523,7 @@ function optionalSubmissionFields(ctx) {
  *  the optional field NAMES, and one sentence for the context decision. */
 export function renderSelfEvalBlock(ctx) {
     return [
-        "### LoopForge Evaluation (Required)",
+        "### LoopForge Evaluation",
         "",
         `Continuing: ${SUBMISSION_CONTINUE_BASE}`,
         `Stopping: ${SUBMISSION_STOP_BASE}`,

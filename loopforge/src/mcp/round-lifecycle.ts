@@ -325,8 +325,7 @@ export function normalizeCurrentUserInstruction(
   return text;
 }
 
-/** v4.0.5: normalize a whole transport input bundle before any state is read
- *  or mutated. */
+/** v4.0.5: normalize a transport input bundle before any mutation. */
 export function normalizeInvocationInputs<T extends InvocationInputs>(
   inputs?: T,
 ): T | undefined {

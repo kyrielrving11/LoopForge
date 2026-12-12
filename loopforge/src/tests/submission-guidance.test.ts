@@ -26,6 +26,7 @@ import { LOOP_MEMORY_LIMITS } from "../loop-memory.js";
 import type {
   SelfEvalPromptContext,
 } from "../submission-guidance.js";
+import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
 import { TOOL_SCHEMAS } from "../mcp/tools.js";
 import { buildLoopRequest } from "../mcp/round-lifecycle.js";
 import type { McpSession } from "../mcp/round-lifecycle.js";
@@ -152,6 +153,31 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
   function memoryNode(read: SchemaNode): SchemaNode {
     return (read.properties as SchemaNode).memory_patch as SchemaNode;
   }
+
+  it("next distinguishes both submissions from a held recompile and avoids duplicate output", () => {
+    const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next")!;
+    for (const text of [SERVER_INSTRUCTIONS, next.description]) {
+      assert.match(text, /held submissionHandle/);
+      assert.match(text, /either evaluation or recovery, never both/);
+      assert.match(text, /handle and currentUserInstruction, recompile without submitting/);
+    }
+    assert.deepEqual(next.inputSchema.required, ["submissionHandle"]);
+    const output = (next.inputSchema.properties as SchemaNode).output as SchemaNode;
+    assert.match(String(output.description), /evaluation.output_summary/);
+    assert.match(String(nextEvaluation().description), /Omit for recovery or instruction-only/);
+  });
+
+  it("existing references use supplied IDs but the Agent names new memory in all three patches", () => {
+    assert.doesNotMatch(SERVER_INSTRUCTIONS, /use only IDs rendered/);
+    assert.match(SERVER_INSTRUCTIONS, /supplied IDs for existing references/);
+    const next = TOOL_SCHEMAS.find(t => t.name === "loopforge_next")!;
+    const dream = TOOL_SCHEMAS.find(t => t.name === "loopforge_dream")!;
+    const recovery = (next.inputSchema.properties as SchemaNode).recovery as SchemaNode;
+    for (const parent of [nextEvaluation(), recovery, dream.inputSchema]) {
+      const upsert = (memoryNode(parent).properties as SchemaNode).upsert as SchemaNode;
+      assert.match(String(upsert.description), /Choose a stable ID .*reuse the exact ID/);
+    }
+  });
 
   it("publishes the same nested memory shape for evaluation and recovery", () => {
     const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next")!;

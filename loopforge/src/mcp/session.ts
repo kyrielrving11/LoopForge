@@ -2806,6 +2806,23 @@ export class SessionManager implements SessionRegistry {
     };
   }
 
+  /** Identity only, including when next has conflicting actions. No history,
+   *  queue or lease access. Mutations must recheck the handle inside the queue. */
+  preflightNext(handle: unknown):
+    | { session: McpSession; handle: SubmissionHandle }
+    | { refusal: AdvanceResult } {
+    const parsed = parseSubmissionHandle(handle);
+    if (!parsed) return { refusal: this.handleRequiredResult() };
+    const session = this.sessions.get(parsed.sessionId);
+    if (!session) return { refusal: this.sessionNotFoundResult(parsed.sessionId) };
+    if (session.status !== "running" && session.status !== "stalled") {
+      return { refusal: this.sessionStateResult(session) };
+    }
+    const check = validateSubmissionHandle(parsed, session);
+    if (!check.ok) return { refusal: this.handleMismatchResult(check, session) };
+    return { session, handle: check.handle };
+  }
+
   /** Core cycle: extract self-eval → record feedback → check stop → compile next.
    *
    *  v4.0.0: the caller supplies the ONE `submissionHandle`; identity is
@@ -2818,18 +2835,10 @@ export class SessionManager implements SessionRegistry {
     submission?: unknown,
     inputs?: InvocationInputs,
   ): Promise<AdvanceResult> {
+    const preflight = this.preflightNext(handle);
+    if ("refusal" in preflight) return preflight.refusal;
+    const { session, handle: parsed } = preflight;
     const normalizedInputs = normalizeInvocationInputs(inputs);
-    const parsed = parseSubmissionHandle(handle);
-    if (!parsed) return this.handleRequiredResult();
-    const session = this.sessions.get(parsed.sessionId);
-    if (!session) return this.sessionNotFoundResult(parsed.sessionId);
-    if (session.status !== "running" && session.status !== "stalled") {
-      return this.sessionStateResult(session);
-    }
-    // The pre-queue check is identity only: shape, live session and the exact
-    // held attempt. A stale handle short-circuits with ZERO history reads.
-    const check = validateSubmissionHandle(parsed, session);
-    if (!check.ok) return this.handleMismatchResult(check, session);
 
     return this.runLoopMutation(session.loopId, "advance", async (operation) => {
       const current = this.sessions.get(session.sessionId);
@@ -2948,18 +2957,12 @@ export class SessionManager implements SessionRegistry {
     handle: unknown,
     instruction: string,
   ): Promise<AdvanceResult> {
+    const preflight = this.preflightNext(handle);
+    if ("refusal" in preflight) return preflight.refusal;
+    const { session, handle: parsed } = preflight;
     const normalizedInputs = normalizeInvocationInputs({
       currentUserInstruction: instruction,
     });
-    const parsed = parseSubmissionHandle(handle);
-    if (!parsed) return this.handleRequiredResult();
-    const session = this.sessions.get(parsed.sessionId);
-    if (!session) return this.sessionNotFoundResult(parsed.sessionId);
-    if (session.status !== "running" && session.status !== "stalled") {
-      return this.sessionStateResult(session);
-    }
-    const check = validateSubmissionHandle(parsed, session);
-    if (!check.ok) return this.handleMismatchResult(check, session);
 
     return this.runLoopMutation(session.loopId, "advance", async (operation) => {
       const current = this.sessions.get(session.sessionId);
@@ -3222,23 +3225,17 @@ export class SessionManager implements SessionRegistry {
     recovery: unknown,
     inputs?: InvocationInputs,
   ): Promise<AdvanceResult> {
+    const preflight = this.preflightNext(handle);
+    if ("refusal" in preflight) return preflight.refusal;
+    const { session, handle: parsed } = preflight;
     const normalizedInputs = normalizeInvocationInputs(inputs);
-    const parsed = parseSubmissionHandle(handle);
-    if (!parsed) return this.handleRequiredResult();
-    const session = this.sessions.get(parsed.sessionId);
-    if (!session) return this.sessionNotFoundResult(parsed.sessionId);
-    if (session.status !== "running" && session.status !== "stalled") {
-      return this.sessionStateResult(session);
-    }
-    const check = validateSubmissionHandle(parsed, session);
-    if (!check.ok) return this.handleMismatchResult(check, session);
     if (!getPolicy().engine.agent_recovery_enabled) {
-      return this.recoveryDisabledResult(check.handle, session);
+      return this.recoveryDisabledResult(parsed, session);
     }
     const invalid = (detail: string): AdvanceResult => ({
       sessionId: session.sessionId,
       round: session.currentRound,
-      submissionHandle: check.handle,
+      submissionHandle: parsed,
       prompt: null,
       submissionError: {
         code: "recovery_invalid",
@@ -3268,7 +3265,7 @@ export class SessionManager implements SessionRegistry {
       return {
         sessionId: session.sessionId,
         round: session.currentRound,
-        submissionHandle: check.handle,
+        submissionHandle: parsed,
         prompt: null,
         submissionError: {
           code: "recovery_invalid",
@@ -3286,7 +3283,7 @@ export class SessionManager implements SessionRegistry {
       return {
         sessionId: session.sessionId,
         round: session.currentRound,
-        submissionHandle: check.handle,
+        submissionHandle: parsed,
         prompt: null,
         submissionError: {
           code: "recovery_invalid",

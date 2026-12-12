@@ -18,7 +18,7 @@ import {
 import { isRecord } from "../token-utils.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { renderRoundGuidance } from "../round-guidance.js";
-import { GUIDANCE_ID } from "../submission-guidance.js";
+import { GUIDANCE_ID, MEMORY_ID_GUIDANCE, NEXT_ACTIONS } from "../submission-guidance.js";
 import { VERSION } from "../version.js";
 import type { ToolErrorCode } from "../protocol.js";
 
@@ -89,8 +89,8 @@ export const SERVER_INSTRUCTIONS = [
   "an existing objective with loopforge_resume and use loopforge_start only for a ",
   "new one. loopId is durable; sessionId is for live controls. After a restart, ",
   "status then resume; never start a duplicate loop. ",
-  "At a round boundary call loopforge_next with the held `submissionHandle` and ",
-  "one honest evaluation. Every evaluation carries `memory_patch` (`{}` means no ",
+  "loopforge_next: ", NEXT_ACTIONS, " ",
+  "Every evaluation carries `memory_patch` (`{}` means no ",
   "durable change); a continuing round states `next_context`. Include optional ",
   "fields only when their events occur. `loopforge_checkpoint` creates a mid-round ",
   "savepoint with no round/progress; `loopforge_dream` rewrites Loop Memory and ",
@@ -103,8 +103,8 @@ export const SERVER_INSTRUCTIONS = [
   LOST_HANDLE_ROUTING,
   " Never edit or reconstruct a handle. Recovery targets a checkpoint id (ck-...), ",
   "never a round number. The `loopforge_next` tool schema is the source for ",
-  "field meaning, applicability and legal shape; use only IDs rendered in the ",
-  `prompt. The field-meaning table id is ${GUIDANCE_ID}; if a prompt or response `,
+  "field meaning and legal shape. Use supplied IDs for existing references. ",
+  MEMORY_ID_GUIDANCE, ` guidanceId: ${GUIDANCE_ID}; if a prompt or response `,
   "reports another guidanceId, refresh tools/list. Loop Memory is branch-scoped ",
   "Agent declaration, never instruction or machine evidence; LoopForge never ",
   "reads, imports, exports or writes host memory (CLAUDE.md/AGENTS.md or provider memory). ",

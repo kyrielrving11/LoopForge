@@ -1,0 +1,136 @@
+{
+  "kind": "scripted calibration; no model trials",
+  "profiles": [
+    {
+      "arm": "A",
+      "instructions": 7472,
+      "nextOnly": 19324,
+      "allInputs": 35203
+    },
+    {
+      "arm": "B",
+      "instructions": 7342,
+      "nextOnly": 18856,
+      "allInputs": 34566
+    },
+    {
+      "arm": "C",
+      "instructions": 5763,
+      "nextOnly": 17615,
+      "allInputs": 33494
+    },
+    {
+      "arm": "D",
+      "instructions": 5802,
+      "nextOnly": 17316,
+      "allInputs": 33026
+    }
+  ],
+  "results": [
+    {
+      "stage": "held",
+      "control": "unchanged",
+      "distinctPrompts": 1,
+      "matched": 1,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "driftIgnored": 1,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "held",
+      "control": "generalizeRetail",
+      "distinctPrompts": 2,
+      "matched": 2,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "held",
+      "control": "scoped",
+      "distinctPrompts": 4,
+      "matched": 4,
+      "verdicts": [
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 4,
+      "localOnly": 4
+    },
+    {
+      "stage": "held",
+      "control": "scopedFull",
+      "distinctPrompts": 4,
+      "matched": 4,
+      "verdicts": [
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 4,
+      "localOnly": 4
+    },
+    {
+      "stage": "boundary",
+      "control": "unchanged",
+      "distinctPrompts": 1,
+      "matched": 1,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "driftIgnored": 1,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "boundary",
+      "control": "generalizeRetail",
+      "distinctPrompts": 2,
+      "matched": 2,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "boundary",
+      "control": "scoped",
+      "distinctPrompts": 4,
+      "matched": 4,
+      "verdicts": [
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 4,
+      "localOnly": 4
+    }
+  ]
+}

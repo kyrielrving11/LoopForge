@@ -1,0 +1,319 @@
+{
+  "surface": {
+    "version": "4.1.7",
+    "node": "v24.16.0",
+    "instructions": 7622,
+    "withInstructions": {
+      "next": 19080,
+      "nextDream": 22715,
+      "allInputs": 34743,
+      "allWithOutputs": 53772
+    },
+    "perTool": [
+      {
+        "name": "loopforge_start",
+        "bytes": 2139
+      },
+      {
+        "name": "loopforge_next",
+        "bytes": 11446
+      },
+      {
+        "name": "loopforge_dream",
+        "bytes": 3634
+      },
+      {
+        "name": "loopforge_checkpoint",
+        "bytes": 1072
+      },
+      {
+        "name": "loopforge_status",
+        "bytes": 1808
+      },
+      {
+        "name": "loopforge_stop",
+        "bytes": 348
+      },
+      {
+        "name": "loopforge_pause",
+        "bytes": 478
+      },
+      {
+        "name": "loopforge_replay",
+        "bytes": 1061
+      },
+      {
+        "name": "loopforge_resume",
+        "bytes": 2437
+      },
+      {
+        "name": "loopforge_operator_assist",
+        "bytes": 2677
+      }
+    ],
+    "nextProperties": {
+      "submissionHandle": 725,
+      "output": 128,
+      "currentUserInstruction": 437,
+      "recovery": 2817,
+      "evaluation": 6668
+    }
+  },
+  "interruption": [
+    {
+      "initial": "l1",
+      "mode": "none",
+      "lost": false,
+      "dreamBytes": 0,
+      "resumed": "l1",
+      "reason": "agent_continuation",
+      "rotated": false,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l1",
+      "mode": "noop",
+      "lost": false,
+      "dreamBytes": 707,
+      "reportedDelivery": "full",
+      "resumed": "l1",
+      "reason": "agent_continuation",
+      "rotated": false,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l1",
+      "mode": "effect",
+      "lost": false,
+      "dreamBytes": 885,
+      "reportedDelivery": "effect",
+      "resumed": "l1",
+      "reason": "agent_continuation",
+      "rotated": false,
+      "revisionPresent": true
+    },
+    {
+      "initial": "l1",
+      "mode": "full",
+      "lost": false,
+      "dreamBytes": 1970,
+      "reportedDelivery": "full",
+      "resumed": "l1",
+      "reason": "agent_continuation",
+      "rotated": false,
+      "revisionPresent": true
+    },
+    {
+      "initial": "l1",
+      "mode": "none",
+      "lost": true,
+      "dreamBytes": 0,
+      "resumed": "l2",
+      "reason": "invocation_recovery",
+      "rotated": true,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l1",
+      "mode": "noop",
+      "lost": true,
+      "dreamBytes": 707,
+      "reportedDelivery": "full",
+      "resumed": "l2",
+      "reason": "invocation_recovery",
+      "rotated": true,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l1",
+      "mode": "effect",
+      "lost": true,
+      "dreamBytes": 885,
+      "reportedDelivery": "effect",
+      "resumed": "l2",
+      "reason": "invocation_recovery",
+      "rotated": true,
+      "revisionPresent": true
+    },
+    {
+      "initial": "l1",
+      "mode": "full",
+      "lost": true,
+      "dreamBytes": 1970,
+      "reportedDelivery": "full",
+      "resumed": "l2",
+      "reason": "invocation_recovery",
+      "rotated": true,
+      "revisionPresent": true
+    },
+    {
+      "initial": "l2",
+      "mode": "none",
+      "lost": false,
+      "dreamBytes": 0,
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l2",
+      "mode": "noop",
+      "lost": false,
+      "dreamBytes": 707,
+      "reportedDelivery": "full",
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l2",
+      "mode": "effect",
+      "lost": false,
+      "dreamBytes": 885,
+      "reportedDelivery": "effect",
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": true
+    },
+    {
+      "initial": "l2",
+      "mode": "full",
+      "lost": false,
+      "dreamBytes": 4231,
+      "reportedDelivery": "full",
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": true
+    },
+    {
+      "initial": "l2",
+      "mode": "none",
+      "lost": true,
+      "dreamBytes": 0,
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l2",
+      "mode": "noop",
+      "lost": true,
+      "dreamBytes": 707,
+      "reportedDelivery": "full",
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": false
+    },
+    {
+      "initial": "l2",
+      "mode": "effect",
+      "lost": true,
+      "dreamBytes": 885,
+      "reportedDelivery": "effect",
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": true
+    },
+    {
+      "initial": "l2",
+      "mode": "full",
+      "lost": true,
+      "dreamBytes": 4231,
+      "reportedDelivery": "full",
+      "resumed": "l2",
+      "reason": "agent_requested",
+      "rotated": false,
+      "revisionPresent": true
+    }
+  ],
+  "precedence": [
+    {
+      "name": "evaluation",
+      "code": "ok",
+      "redelivered": true,
+      "saves": 0
+    },
+    {
+      "name": "recovery",
+      "code": "ok",
+      "redelivered": true,
+      "saves": 0
+    },
+    {
+      "name": "conflict",
+      "code": "ok",
+      "redelivered": true,
+      "saves": 0
+    },
+    {
+      "name": "populatedConflict",
+      "code": "ok",
+      "redelivered": true,
+      "saves": 0
+    },
+    {
+      "name": "blankInstruction",
+      "code": "ok",
+      "redelivered": true,
+      "saves": 0
+    },
+    {
+      "name": "currentConflict",
+      "code": "recovery_invalid",
+      "redelivered": false,
+      "saves": 0
+    }
+  ],
+  "report": [
+    {
+      "duplicate": false,
+      "nextBytes": 2011,
+      "summaryStored": true,
+      "extraStored": false,
+      "repeatedId": [
+        "dialect"
+      ],
+      "lastChange": 1,
+      "replayBytes": 1494,
+      "explainBytes": 2934
+    },
+    {
+      "duplicate": true,
+      "nextBytes": 6119,
+      "summaryStored": true,
+      "extraStored": false,
+      "repeatedId": [
+        "dialect"
+      ],
+      "lastChange": 1,
+      "replayBytes": 1494,
+      "explainBytes": 2934
+    }
+  ],
+  "instruction": {
+    "sameRound": true,
+    "rotated": true,
+    "nextIncludesInstruction": false
+  },
+  "assistance": [
+    {
+      "record": false,
+      "heldReply": true,
+      "nextReply": false,
+      "nextJudgment": false
+    },
+    {
+      "record": true,
+      "heldReply": true,
+      "nextReply": false,
+      "nextJudgment": true
+    }
+  ]
+}

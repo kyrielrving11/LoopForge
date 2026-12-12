@@ -132,8 +132,7 @@ export declare class InvocationInputError extends Error {
  *  empty/whitespace is a structural defect. The trimmed text is stored
  *  verbatim — no case folding, no internal-whitespace folding. */
 export declare function normalizeCurrentUserInstruction(raw: unknown): string | undefined;
-/** v4.0.5: normalize a whole transport input bundle before any state is read
- *  or mutated. */
+/** v4.0.5: normalize a transport input bundle before any mutation. */
 export declare function normalizeInvocationInputs<T extends InvocationInputs>(inputs?: T): T | undefined;
 /** v3.9.4: a structural defect in the start criteria argument. The MCP
  *  handler maps this to `invalid_argument`; it is never a policy defect. */

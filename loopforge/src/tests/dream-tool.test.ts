@@ -124,6 +124,7 @@ describe("loopforge_dream — tool surface", () => {
     const tool = TOOL_SCHEMAS.find((item) => item.name === "loopforge_dream");
     assert.ok(tool, "the dream tool is published");
     assert.equal(tool!.description, DREAM_TOOL_DESCRIPTION);
+    assert.match(tool.description, /no_effect .*same handle; no prompt/);
     const memoryPatch = (tool!.inputSchema.properties as Record<
       string, Record<string, unknown>>).memory_patch;
     const description = String(memoryPatch.description);
@@ -311,9 +312,15 @@ describe("loopforge_dream — apply without advancing", () => {
         upsert: [{ id: "plan", text: "same text" }],
       });
       assert.equal(dreamBlock(applied).applied, true);
-      const sameText = await dream(mgr, sessionId, {
-        upsert: [{ id: "plan", text: "same text" }],
+      counter.saves = 0;
+      const sameText = await TOOL_HANDLERS.loopforge_dream(mgr, {
+        submissionHandle: applied.submissionHandle,
+        delivery: "effect",
+        memory_patch: { upsert: [{ id: "plan", text: "same text" }] },
       });
+      assert.equal(sameText.prompt, null);
+      assert.deepEqual(sameText.submissionHandle, applied.submissionHandle);
+      assert.equal(counter.saves, 0);
       assert.equal(sameText.error, undefined);
       assert.equal(dreamBlock(sameText).reason, "no_effect");
       assert.equal(dreamBlock(sameText).applied, false);

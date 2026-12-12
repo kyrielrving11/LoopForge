@@ -18,8 +18,8 @@ is not a second rule set.
   replaces entries by id and removes existing ids; `{}` is a legal no-op
   ("checked; nothing durable changed"). It applies atomically only when the
   round commits. `loopforge_dream` rewrites the same channel inside the held
-  round (64 operations per dream, four per round); it adds no round and returns
-  a recompiled prompt with a new handle. A recovery discards held dreams.
+  round without advancing it. Only an applied dream returns a new handle. See
+  the tool schema for delivery and limits. Recovery discards held dreams.
 - **Context:** `next_context` — `same_invocation` continues this conversation;
   `fresh_invocation` starts the next one clean. Required while continuing,
   omitted when stopping.
@@ -81,7 +81,8 @@ checkpoint discards work the target boundary did not already carry.
 
 Prompts render stable IDs beside criteria (`cr-*`) and constraints (`c-*`). Use
 those ids where a field asks for a reference. Never invent one; when an id is
-absent, omit the field rather than guessing.
+absent, omit the field rather than guessing. New Loop Memory IDs, by contrast,
+are yours to choose.
 
 LoopForge validates structure, command bindings, and references. It does not
 judge whether a criterion is phrased well, whether a command semantically

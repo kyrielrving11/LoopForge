@@ -51,15 +51,15 @@ not progress.
 Execute the returned prompt in the workspace. Check the actual workspace and
 configured command observations before reporting success. Submit one
 evaluation or one Agent-requested recovery through `loopforge_next`; they are
-mutually exclusive. A `currentUserInstruction` alone recompiles the held prompt
-without submitting or advancing it.
+mutually exclusive. Always include `submissionHandle`. With only that handle
+and `currentUserInstruction`, the held prompt recompiles without advancing.
 
 Every evaluation includes `memory_patch` (`{}` means checked, no durable change).
 Continuing rounds include `next_context` (`same_invocation` or
 `fresh_invocation`); stopping rounds omit it. Include optional fields only when
 their event occurred. The prompt contract, its `guidanceId`, and the live tool
-schema define field meaning, applicability, IDs, and legal shapes. Never invent
-an ID or treat an Agent claim as machine evidence.
+schema define field meaning and legal shapes. Use supplied IDs for existing
+references. You name new Loop Memory entries. Agent claims are not evidence.
 
 A recovery is an explicit action, not an evaluation: LoopForge restores and
 verifies its target before issuing the redo prompt. Never restore the workspace
@@ -90,8 +90,9 @@ source.
 LoopForge never reads, imports, exports, or writes host-native memory
 (`CLAUDE.md`, `AGENTS.md`, or provider memory). `loopforge_dream` rewrites the
 same memory inside the held round; it adds no round or command. `{}` or a
-same-text upsert has no effect; dreams survive compression, retry and restart
-but recovery discards them. `delivery: "effect"` asks for the new handle, the
+same-text upsert returns `no_effect`: same handle, no prompt. Applied dreams
+survive compression, retry and restart but recovery discards them.
+`delivery: "effect"` asks for the new handle, the
 applied change and the current stateHash instead of the recompiled prompt;
 LoopForge falls back to the full prompt when the recompile changes anything
 outside Loop Memory. Dream limits and patch shape are in the live schema.

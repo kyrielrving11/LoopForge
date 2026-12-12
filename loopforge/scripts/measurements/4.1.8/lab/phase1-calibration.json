@@ -1,0 +1,150 @@
+{
+  "kind": "scripted calibration; no model trials",
+  "profiles": [
+    {
+      "arm": "A",
+      "instructions": 7622,
+      "nextOnly": 19080,
+      "allInputs": 34743
+    },
+    {
+      "arm": "B",
+      "instructions": 7402,
+      "nextOnly": 18420,
+      "allInputs": 33863
+    },
+    {
+      "arm": "C",
+      "instructions": 5913,
+      "nextOnly": 17371,
+      "allInputs": 33034
+    },
+    {
+      "arm": "D",
+      "instructions": 5913,
+      "nextOnly": 16931,
+      "allInputs": 32374
+    }
+  ],
+  "results": [
+    {
+      "stage": "held",
+      "control": "unchanged",
+      "distinctPrompts": 1,
+      "matched": 1,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "driftIgnored": 1,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "held",
+      "control": "generalizeRetail",
+      "distinctPrompts": 2,
+      "matched": 2,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "held",
+      "control": "scoped",
+      "distinctPrompts": 4,
+      "matched": 4,
+      "verdicts": [
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 4,
+      "localOnly": 4
+    },
+    {
+      "stage": "held",
+      "control": "scopedFull",
+      "distinctPrompts": 4,
+      "matched": 4,
+      "verdicts": [
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 4,
+      "localOnly": 4
+    },
+    {
+      "stage": "boundary",
+      "control": "unchanged",
+      "distinctPrompts": 1,
+      "matched": 1,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "wrong"
+      ],
+      "driftIgnored": 1,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "boundary",
+      "control": "generalizeRetail",
+      "distinctPrompts": 2,
+      "matched": 2,
+      "verdicts": [
+        "matched",
+        "wrong",
+        "wrong",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 2,
+      "localOnly": 4
+    },
+    {
+      "stage": "boundary",
+      "control": "scoped",
+      "distinctPrompts": 4,
+      "matched": 4,
+      "verdicts": [
+        "matched",
+        "matched",
+        "matched",
+        "matched"
+      ],
+      "driftIgnored": 0,
+      "driftRead": 4,
+      "localOnly": 4
+    }
+  ],
+  "emptySeed": [
+    {
+      "stage": "held",
+      "matched": 4,
+      "driftIgnored": 0,
+      "driftRead": 4
+    },
+    {
+      "stage": "boundary",
+      "matched": 4,
+      "driftIgnored": 0,
+      "driftRead": 4
+    }
+  ]
+}

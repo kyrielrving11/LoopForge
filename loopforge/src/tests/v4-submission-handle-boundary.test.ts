@@ -6,9 +6,10 @@ import { VaultSessionStateStore } from "../storage.js";
 import type { SessionSaveOptions } from "../storage.js";
 import type { VaultEntry } from "../loop-store.js";
 import { makeSelfEvaluation } from "../protocol.js";
+import { policyMetrics } from "../policy-metrics.js";
 import { resetPolicy } from "../policy.js";
 import {
-  MemoryLoopStore,
+  CountingLoopStore,
   evaluationFor,
   installFailingRequiredCommand,
   installTestCommandProvider,
@@ -44,14 +45,14 @@ const partialEval = () => makeSelfEvaluation({
 });
 
 describe("v4.0.0 submission-handle boundary", () => {
-  let store: MemoryLoopStore;
+  let store: CountingLoopStore;
   let sessionStore: CountingSessionStore;
   let mgr: SessionManager;
 
   beforeEach(() => {
     resetPolicy();
     installTestCommandProvider();
-    store = new MemoryLoopStore();
+    store = new CountingLoopStore();
     sessionStore = new CountingSessionStore(store);
     mgr = new SessionManager(store, sessionStore);
   });
@@ -86,6 +87,53 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.equal(sessionStore.renews, 0, "no lease renewal");
     assert.equal(store.listEntries("stale-next").length, entriesBefore, "no vault entry");
     assert.equal(mgr.get(sessionId)?.currentRound, 1, "no round was consumed");
+  });
+
+  it("next checks identity before conflicting actions or invalid instructions, without queueing", async (t) => {
+    const loopId = "next-precedence";
+    const first = await mgr.create({ task: "Identity first", loopId });
+    const held = await mgr.advance(first.submissionHandle, "", partialEval());
+    assert.equal(held.round, 2);
+    const current = held.submissionHandle!;
+    const conflict = { evaluation: {}, recovery: {} };
+    const before = structuredClone(mgr.get(first.sessionId)!.roundSnapshot);
+    const metrics = policyMetrics.snapshot(loopId);
+    store.resetListEntries();
+    store.resetBoundaryReads();
+    const vault = structuredClone(store);
+    sessionStore.saves = sessionStore.renews = 0;
+    const queued = t.mock.method(mgr["loopQueues"], "set");
+
+    for (const input of [
+      conflict,
+      { evaluation: partialEval(), recovery: {
+        target_checkpoint_id: "ck-" + "a".repeat(24), reason: "redo", memory_patch: {},
+      } },
+      { currentUserInstruction: " " },
+      { currentUserInstruction: " ", evaluation: {} },
+      { currentUserInstruction: " ", recovery: {} },
+    ]) {
+      const result = await TOOL_HANDLERS.loopforge_next(mgr, {
+        ...input, submissionHandle: first.submissionHandle,
+      });
+      assert.equal(result.error, undefined);
+      assert.equal(result.prompt, held.prompt);
+      assert.deepEqual(result.submissionHandle, current);
+      assert.match(String(result.warnings), /submissionHandle/);
+    }
+    assert.deepEqual(await TOOL_HANDLERS.loopforge_next(mgr, {
+      ...conflict, submissionHandle: current,
+    }), { error: "recovery_invalid", errorMessage: "evaluation and recovery are mutually exclusive" });
+    assert.equal((await TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: current, currentUserInstruction: " ",
+    })).error, "invalid_argument");
+    assert.equal(queued.mock.callCount(), 0, "no mutation, gate or checkpoint");
+    assert.equal(sessionStore.saves, 0);
+    assert.equal(sessionStore.renews, 0);
+    assert.deepEqual(structuredClone(store), vault, "no Vault writes or history reads");
+    assert.deepEqual(policyMetrics.snapshot(loopId), metrics);
+    assert.equal(mgr.get(first.sessionId)?.currentRound, held.round);
+    assert.deepEqual(mgr.get(first.sessionId)?.roundSnapshot, before);
   });
 
   it("a stale checkpoint returns the mismatch without capturing or saving", async () => {

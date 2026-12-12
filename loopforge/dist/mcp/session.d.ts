@@ -278,6 +278,14 @@ export declare class SessionManager implements SessionRegistry {
      *  Read-only; used before the queue/lease so a stale handle cannot mask the
      *  "call resume" recovery UX. */
     private restorePendingResult;
+    /** Identity only, including when next has conflicting actions. No history,
+     *  queue or lease access. Mutations must recheck the handle inside the queue. */
+    preflightNext(handle: unknown): {
+        session: McpSession;
+        handle: SubmissionHandle;
+    } | {
+        refusal: AdvanceResult;
+    };
     /** Core cycle: extract self-eval → record feedback → check stop → compile next.
      *
      *  v4.0.0: the caller supplies the ONE `submissionHandle`; identity is

@@ -40,31 +40,6 @@ function rejected(
   });
 }
 
-/** v4.1.5: the runtime no longer produces this event kind, but the decoder
- *  must still read an old terminated document. Build the raw shape here. */
-function terminated(round: number, attempt: number, checkId: string | null): GovernanceEvent {
-  const event = {
-    schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
-    eventId: "",
-    eventSequence: 0,
-    loopId: LOOP,
-    kind: "enforcement_terminated" as const,
-    branchId: ROOT,
-    round,
-    attempt,
-    transactionId: `tx-${round}-${attempt}`,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    payloadHash: "",
-    checkId,
-    stopReason: "enforcement_terminated" as const,
-    reason: "terminated",
-    findingIds: [],
-  };
-  event.eventId = deriveGovernanceEventId(event);
-  event.payloadHash = governancePayloadHash(event as GovernanceEvent);
-  return event as GovernanceEvent;
-}
-
 function append(store: MemoryLoopStore, event: GovernanceEvent) {
   return store.appendGovernanceEvent({
     schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
@@ -143,8 +118,16 @@ describe("governance events", () => {
       sessionId: "session-a",
     });
     assert.equal(append(store, cancellation).status, "appended");
-    const termination = terminated(2, 1, "progress_stall");
-    const second = append(store, termination);
+    // v4.1.7: cancellation is the only committed terminal event; a second
+    // decision returns the first.
+    const second = append(store, buildCancelledEvent({
+      loopId: LOOP,
+      branchId: ROOT,
+      round: 2,
+      attempt: 1,
+      transactionId: null,
+      sessionId: "session-b",
+    }));
     assert.equal(second.status, "existing");
     assert.equal(second.event.kind, "cancelled");
     assert.equal(store.governanceEvents.get(LOOP)?.length, 1);
@@ -231,13 +214,22 @@ describe("governance events", () => {
       findingIds: ["f-12345678", 7],
     }))?.status, "invalid");
 
-    const terminatedEvent = terminated(3, 2, "check-a");
-    const invalidReason = {
-      ...terminatedEvent,
-      stopReason: "invented_reason",
+    // A current-schema cancellation with an empty session identity is
+    // malformed, never guessed at.
+    const cancelled = buildCancelledEvent({
+      loopId: LOOP,
+      branchId: ROOT,
+      round: 3,
+      attempt: 2,
+      transactionId: null,
+      sessionId: "session-c",
+    });
+    const malformed = {
+      ...cancelled,
+      sessionId: "",
       payloadHash: "",
     } as unknown as GovernanceEvent;
-    invalidReason.payloadHash = governancePayloadHash(invalidReason);
-    assert.equal(decodeGovernanceEntry(entry(invalidReason))?.status, "invalid");
+    malformed.payloadHash = governancePayloadHash(malformed);
+    assert.equal(decodeGovernanceEntry(entry(malformed))?.status, "invalid");
   });
 });

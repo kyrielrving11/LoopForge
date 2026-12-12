@@ -1,7 +1,12 @@
 /** Tests for prompt-assembler — single-pass prompt rendering. */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assemblePromptArtifact, DEFAULT_PROMPT_BUDGETS, roundGateActionFor } from "../prompt-assembler.js";
+import {
+  assemblePromptArtifact,
+  DEFAULT_PROMPT_BUDGETS,
+  roundGateActionFor,
+  truncatedSectionsOf,
+} from "../prompt-assembler.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import type { PromptAssemblyInput } from "../prompt-assembler.js";
@@ -651,6 +656,24 @@ describe("assemblePromptArtifact — budget determinism", () => {
     if (artifact.droppedSections.length > 0) {
       assert.ok(artifact.droppedSections.includes("compile_warnings"));
     }
+  });
+
+  it("v4.1.7: a partially rendered optional section is recorded as truncated, not dropped", () => {
+    const state = minimalState({ warnings: [`a compile warning ${"x".repeat(2000)}`] });
+    let found = null as ReturnType<typeof assemblePromptArtifact> | null;
+    for (let budget = 500; budget <= 6000; budget += 50) {
+      const artifact = assemblePromptArtifact(input({
+        level: "l2", state, budgets: { l2: budget },
+      }));
+      if (truncatedSectionsOf(artifact).includes("compile_warnings")) {
+        found = artifact;
+        break;
+      }
+    }
+    assert.ok(found, "some budget partially renders compile_warnings");
+    assert.ok(found!.sections.includes("compile_warnings"));
+    assert.ok(!found!.droppedSections.includes("compile_warnings"),
+      "a truncated section is counted as included, so it is not in droppedSections");
   });
 
   it("is deterministic: identical input gives an identical prompt and artifact", () => {

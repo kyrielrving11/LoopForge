@@ -1,5 +1,42 @@
 # Changelog
 
+## 4.1.7 (unreleased)
+
+Breaking storage release. Loop Store schema 2 and history segment format 1.
+Schema-1 directories are reported as `legacy_store`; they are never migrated,
+read or overwritten. Policy 15, canonical state 14, prompt artifact 15, round
+transaction 16, checkpoint manifest 3 and Git index object 1 are unchanged.
+
+- History is content-addressed 64-document segments published through one
+  `metadata.json` directory. A fingerprinted process LRU avoids re-reading
+  unchanged segments; startup, resume, audit and the recovery preflight verify
+  fully. Unreferenced segments are reclaimed; an interrupted reclamation is
+  retried on the next publish.
+- One ordered Loop Memory replay kernel folds directives, dreams, evaluations
+  and a held round's dreams. Metrics, audit and explain derive every effect in
+  one pass instead of replaying a prefix per round.
+- `loopforge_dream` accepts `delivery: "effect"` for a reduced response (new
+  handle, applied upserts/removals, counts, and the current stateHash).
+  LoopForge falls back to the full prompt and names the reason when the
+  recompile changes anything outside Loop Memory.
+- `loopforge_status` adds `view: "handle"` (minimal re-anchor; no metrics,
+  receipts or workspace observation) and reports unreadable loops in
+  `view: "all"`. Lost-handle routing points at the new view.
+- The derived state file is published after the authoritative save. A prompt
+  referencing it records an optional digest of its path and bytes so resume
+  can repair edits even when the declared state hash survives. Git evidence,
+  checkpoints and restores exclude the generated names while retaining
+  project files in a shared directory. A respond recompile keeps the held
+  current user instruction.
+- Removed the dead `enforcement_terminated` governance event and the `failed`
+  and `incomplete` stop reasons. Schema-1 history is legacy; a schema-2 store
+  containing one of these values is corruption.
+- The continuing submission line keeps the call shape and required fields.
+  Non-memory prompt bytes fell by 23.0% at L1 and 22.5% at L0 on the
+  fixed empty-memory workload. The tools/list payload measured 46,760 B
+  against 49,384 B in 4.1.6.
+
+
 ## 4.1.6 (unreleased)
 
 Breaking release. Policy 15, canonical state 14, prompt artifact 15,

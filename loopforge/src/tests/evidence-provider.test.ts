@@ -11,6 +11,7 @@ import {
   deriveObservationDeltas,
 } from "../evidence-provider.js";
 import type { GitObservation, MachineObservation } from "../protocol.js";
+import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
 
 function gitSnapshot(
   files: string[],
@@ -91,6 +92,41 @@ describe("EvidenceProvider round diffs", () => {
         .some((file) => file.startsWith(".loopforge/")),
       "the boundary excludes the runtime state directory");
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("v4.1.7: only generated state files are excluded in a shared directory", async () => {
+    const dir = join(tmpdir(), `lf-state-custom-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(dir, { recursive: true });
+    const git = (...args: string[]): string =>
+      execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+    setPolicyForTest({
+      ...DEFAULT_POLICY,
+      state_file: { enabled: true, directory: ".custom-state" },
+    });
+    try {
+      git("init", "-q");
+      writeFileSync(join(dir, "src.ts"), "export const a = 1;\n");
+      mkdirSync(join(dir, ".custom-state"), { recursive: true });
+      writeFileSync(join(dir, ".custom-state", "work.ts"), "export const x = 1;");
+      writeFileSync(join(dir, ".custom-state", "loop-state.md"), "# State\n");
+      const snapshot = await new GitEvidenceProvider().capture({
+        signal: new AbortController().signal,
+        timeoutMs: 10000,
+        phase: "after",
+        cwd: dir,
+      });
+      assert.ok(snapshot && snapshot.kind === "git");
+      assert.ok(snapshot.files.includes("src.ts"));
+      assert.ok(snapshot.files.includes(".custom-state/work.ts"));
+      assert.ok(!snapshot.files.some((file) => file === ".custom-state/loop-state.md"),
+        "the derived state file is not the Agent's work");
+      assert.ok(!snapshot.data.dirty.some((file) => file === ".custom-state/loop-state.md"));
+      assert.ok(!Object.keys(snapshot.data.fingerprints)
+        .some((file) => file === ".custom-state/loop-state.md"));
+    } finally {
+      resetPolicy();
       rmSync(dir, { recursive: true, force: true });
     }
   });

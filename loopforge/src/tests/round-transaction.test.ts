@@ -11,7 +11,6 @@ import {
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import type { MachineObservation, SelfEvaluation } from "../protocol.js";
-import { queryLoopEntries } from "../loop-store.js";
 import { decodeCommittedRound } from "../committed-round.js";
 import { VaultRoundCommitStore } from "../storage.js";
 import {
@@ -22,6 +21,7 @@ import {
   evaluationFor,
   fixtureEvidencePosture,
   fixtureRollbackEvidencePosture,
+  queryLoopEntries,
 } from "./_helpers.js";
 import { getPolicyMetrics, resetPolicyMetrics } from "../policy-metrics.js";
 

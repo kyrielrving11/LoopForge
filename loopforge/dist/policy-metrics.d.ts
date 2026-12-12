@@ -46,7 +46,6 @@ export interface PolicyMetricsSnapshot {
     roundAttempts: number;
     committedRounds: number;
     rejectedAttempts: number;
-    terminatedRounds: number;
     stoppedRounds: number;
     replayedTransactions: number;
     /** Per-status counts of after-phase observations. */

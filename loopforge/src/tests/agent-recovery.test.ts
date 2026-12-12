@@ -32,10 +32,9 @@ import {
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 import { VaultSessionStateStore } from "../storage.js";
-import { queryLoopEntries } from "../loop-store.js";
 import { getPolicy, resetPolicy, setPolicyForTest } from "../policy.js";
 import { MemoryLoopStore } from "./_helpers.js";
-import { advanceWithHeld, evaluationFor } from "./_helpers.js";
+import { advanceWithHeld, evaluationFor, queryLoopEntries } from "./_helpers.js";
 import {
   pendingRollbackDirective,
   readOnlyRollbacks,
@@ -277,6 +276,34 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       }
     }
     resetPolicy();
+  });
+
+  it("mid checkpoint and restore preserve project files beside a state file at workspace root", async () => {
+    const loopId = "shared-directory";
+    setPolicyForTest({ ...getPolicy(), state_file: { enabled: true, directory: "." } });
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store, new VaultSessionStateStore(store),
+      id => new FileWorkspaceCheckpointStore(join(storeRoot, id), id));
+    try {
+      const started = await mgr.create({ loopId, task: "Shared state directory" });
+      assert.ok(existsSync(loopId + "-state.md"));
+      writeFileSync("a.ts", "checkpoint content");
+      const mid = await TOOL_HANDLERS.loopforge_checkpoint(mgr, {
+        submissionHandle: started.submissionHandle,
+      });
+      assert.equal(mid.ok, true);
+      writeFileSync("a.ts", "discarded edit");
+      const redo = await mgr.recover(started.submissionHandle, {
+        target_checkpoint_id: String(mid.checkpointId),
+        reason: "return to the mid checkpoint",
+        memory_patch: {},
+      });
+      assert.ok(redo.prompt, JSON.stringify(redo.submissionError ?? redo.stopDetail));
+      assert.equal(readFileSync("a.ts", "utf8"), "checkpoint content");
+      assert.ok(existsSync(loopId + "-state.md"));
+    } finally {
+      mgr.close();
+    }
   });
 
   it("creates a mid checkpoint, rejects a stale transaction, restores, and survives a restart", async () => {

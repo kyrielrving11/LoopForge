@@ -714,7 +714,7 @@ export function parseRoundTransactionSnapshot(value, resolver) {
     if (value.kind === "rollback") {
         if (!isRecoveryDirective(value.recovery))
             return null;
-        if (!isOperatorAcceptance(value.operatorAcceptance))
+        if (value.operatorAcceptance === undefined)
             return null;
         if (value.compiled !== undefined)
             return null;
@@ -738,9 +738,8 @@ export function parseRoundTransactionSnapshot(value, resolver) {
     // history.
     if (value.kind === "evaluation" &&
         (value.phase === "evaluated" || value.phase === "committed")) {
-        if (!isOperatorAcceptance(value.operatorAcceptance))
-            return null;
-        if (!isCompiledRoundFacts(value.compiled))
+        // Present fields have already passed the shape checks above.
+        if (value.operatorAcceptance === undefined || value.compiled === undefined)
             return null;
     }
     const beforeEvidence = parseMachineObservations(value.beforeEvidence, resolver);
@@ -917,6 +916,9 @@ export function parseRoundTransactionSnapshot(value, resolver) {
             typeof artifact.renderedPrompt !== "string" ||
             typeof artifact.promptHash !== "string" ||
             typeof artifact.stateHash !== "string" ||
+            (artifact.stateFileDigest !== undefined &&
+                (typeof artifact.stateFileDigest !== "string" ||
+                    !/^[0-9a-f]{64}$/.test(artifact.stateFileDigest))) ||
             !["l0", "l1", "l2"].includes(String(artifact.level)) ||
             !contextModeValid ||
             !contextReasonValid ||
@@ -1229,7 +1231,14 @@ export class RoundTransactionCoordinator {
             transactionId,
         }))
             return null;
-        return { snapshot, result, replayed: true };
+        // v4.1.7: a committed entry is frozen and shared by the decode memory.
+        // A snapshot that re-enters mutable session state is a copy, never an
+        // alias of the frozen committed document.
+        return {
+            snapshot: structuredClone(snapshot),
+            result: structuredClone(result),
+            replayed: true,
+        };
     }
     /** Recover an already committed decision without evaluating or writing. */
     recover(snapshot) {
@@ -1277,7 +1286,13 @@ export class RoundTransactionCoordinator {
         // the redo submission. The transaction id is the branch-scoped identity.
         if (snapshot.transactionId !== expected.transactionId)
             return null;
-        return { snapshot, result, replayed: true };
+        // v4.1.7: see readRecoveryCommitted — never hand a frozen committed
+        // object to mutable session state by reference.
+        return {
+            snapshot: structuredClone(snapshot),
+            result: structuredClone(result),
+            replayed: true,
+        };
     }
 }
 //# sourceMappingURL=round-transaction.js.map

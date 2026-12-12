@@ -31,6 +31,8 @@ import { CANONICAL_STATE_SCHEMA_VERSION } from "../canonical-state.js";
 import { POLICY_SCHEMA_VERSION } from "../policy.js";
 import { CHECKPOINT_SCHEMA_VERSION } from "../workspace-checkpoint.js";
 import { OPERATOR_ASSISTANCE_SCHEMA_VERSION } from "../operator-assistance.js";
+import { LOOP_STORE_SCHEMA_VERSION } from "../loop-store.js";
+import { HISTORY_SEGMENT_FORMAT } from "../history-segment.js";
 
 // In npm scripts, process.cwd() is the package root (loopforge/).
 // The generated schema is written to the repo root (../loopforge-protocol.json).
@@ -290,6 +292,10 @@ describe("MCP schema ↔ protocol schema sync", () => {
     assert.equal(OPERATOR_ASSISTANCE_SCHEMA_VERSION, 1);
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 3);
     assert.equal(WORKSPACE_BOUNDARY_SCHEMA_VERSION, 1);
+    // v4.1.7 storage boundary: the store schema and the history segment
+    // format are versioned separately and must move together.
+    assert.equal(LOOP_STORE_SCHEMA_VERSION, 2);
+    assert.equal(HISTORY_SEGMENT_FORMAT, 1);
   });
 
   it("v4.0.9: machine backtrack is absent from the protocol schema", () => {
@@ -388,28 +394,50 @@ describe("MCP schema ↔ protocol schema sync", () => {
     assert.ok(!("agent_stop_reason" in selfEvalProps));
   });
 
-  it("v4.0.7: the tools/list contextMode description is the one shared source", () => {
+  it("v4.1.7: every output keeps the context enum; the long description has ONE home", () => {
+    // v4.1.7: the full context-mode prose is published once, on the primary
+    // `loopforge_next` output. Start/resume/dream keep the enum (and the same
+    // runtime whitelist) without repeating the paragraph in every tool.
+    const full = TOOL_OUTPUT_SCHEMAS.loopforge_next as SchemaNode;
+    const fullContext = (full.properties as SchemaNode).contextMode as SchemaNode;
+    assert.equal(fullContext.description, CONTEXT_MODE_DESCRIPTION,
+      "loopforge_next carries the one full description");
+    for (const reason of PROMPT_CONTEXT_REASONS) {
+      assert.ok((fullContext.description as string).includes(reason));
+    }
     for (const tool of [
       "loopforge_start",
-      "loopforge_next",
       "loopforge_resume",
+      "loopforge_dream",
     ]) {
       const output = TOOL_OUTPUT_SCHEMAS[tool] as SchemaNode;
       const props = output.properties as SchemaNode;
       const contextMode = props.contextMode as SchemaNode;
-      assert.equal(contextMode.description, CONTEXT_MODE_DESCRIPTION,
-        `${tool} contextMode description must be the shared constant`);
       assert.deepEqual(
         [...(contextMode.enum as string[])].sort(),
         [...PROMPT_CONTEXT_MODES].sort(),
         `${tool} contextMode enum must match the runtime whitelist`,
       );
-      for (const reason of PROMPT_CONTEXT_REASONS) {
-        assert.ok(
-          (contextMode.description as string).includes(reason),
-          `${tool} contextMode description must name ${reason}`,
-        );
-      }
+      assert.equal(contextMode.description, undefined,
+        `${tool} does not repeat the long context description`);
+    }
+  });
+
+  it("v4.1.7: status publishes the handle view and the compact handle schema has one route home", () => {
+    const status = TOOL_SCHEMAS.find((tool) => tool.name === "loopforge_status")!;
+    const view = ((status.inputSchema as SchemaNode).properties as SchemaNode)
+      .view as SchemaNode;
+    assert.ok((view.enum as string[]).includes("handle"));
+    const next = TOOL_SCHEMAS.find((tool) => tool.name === "loopforge_next")!;
+    const nextHandle = ((next.inputSchema as SchemaNode).properties as SchemaNode)
+      .submissionHandle as SchemaNode;
+    assert.match(String(nextHandle.description), /loopforge_status view="handle"/);
+    for (const name of ["loopforge_dream", "loopforge_checkpoint", "loopforge_operator_assist"]) {
+      const tool = TOOL_SCHEMAS.find((item) => item.name === name)!;
+      const handle = ((tool.inputSchema as SchemaNode).properties as SchemaNode)
+        .submissionHandle as SchemaNode;
+      assert.doesNotMatch(String(handle.description), /loopforge_status view="handle"/,
+        `${name} does not repeat the lost-handle route`);
     }
   });
 });

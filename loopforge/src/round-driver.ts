@@ -17,7 +17,6 @@ import type {
   WorkspaceCheckpointManifest,
 } from "./protocol.js";
 import type { BoundaryCapture } from "./git-boundary.js";
-import { writeStateFile } from "./policy.js";
 import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
 import { RETRY_CLEAN_CONTEXT_ATTEMPT } from "./context-boundary.js";
@@ -243,7 +242,9 @@ export class RoundDriver {
         response.error || "the compiler produced no prompt",
       );
     }
-    writeStateFile(loopId, response.state_file_content);
+    // v4.1.7: compiling is pure. The derived state file is published by the
+    // lifecycle only AFTER the authoritative session save succeeds, so a
+    // failed save can never leave a new file beside an old held prompt.
     return response;
   }
 

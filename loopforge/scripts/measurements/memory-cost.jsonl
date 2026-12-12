@@ -1,0 +1,11 @@
+{"kind":"single","n":100,"foldMedianMs":0.7115000000000009,"metricsMs":20.551600000000008}
+{"kind":"single","n":250,"foldMedianMs":0.8231999999999857,"metricsMs":92.82979999999998}
+{"kind":"single","n":500,"foldMedianMs":1.0756000000000085,"metricsMs":306.55719999999997}
+{"kind":"single","n":1000,"foldMedianMs":2.550200000000018,"metricsMs":1273.3629}
+{"kind":"full","n":100,"foldMedianMs":1.9781000000000404,"metricsMs":112.15779999999995}
+{"kind":"full","n":250,"foldMedianMs":5.218600000000151,"metricsMs":626.3231000000001}
+{"kind":"full","n":500,"foldMedianMs":11.30159999999978,"metricsMs":2497.1847}
+{"kind":"full","n":1000,"foldMedianMs":20.360900000000584,"metricsMs":12549.147799999999}
+{"kind":"dream","n":100,"foldMedianMs":0.820400000000518,"metricsMs":70.5747999999985}
+{"kind":"dream","n":250,"foldMedianMs":0.9839999999967404,"metricsMs":462.1470999999983}
+{"kind":"dream","n":500,"foldMedianMs":2.655000000002474,"metricsMs":2014.2901999999995}

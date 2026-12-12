@@ -188,7 +188,7 @@ describe("v4.0.4 — runtime round guidance", () => {
 
   it("routes a lost invocation through ONE sentence in the prompt check and the server rules", () => {
     const check = renderInvocationLostCheck(3);
-    assert.ok(check.includes("prompt for round 3"));
+    assert.ok(check.includes("round-3 prompt"));
     assert.ok(check.includes(ROUND_BOUNDARY_INVOCATION_LOST),
       "the L1/L0 self check uses the shared route");
     assert.ok(!check.includes("\n"), "the per-round check stays one line");
@@ -229,7 +229,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     // The per-round check names a NEW conversation, so a compressed one is
     // not sent to an invocation recovery by the L1/L0 prompt itself.
     const check = renderInvocationLostCheck(3);
-    assert.match(check, /a new conversation without it must call loopforge_resume/);
+    assert.match(check, /A new conversation without it: call loopforge_resume/);
     assert.doesNotMatch(check, /if it does not/);
 
     // It is server-density guidance: no prompt level renders it.

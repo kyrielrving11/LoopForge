@@ -1,7 +1,7 @@
 /** Persistence adapters for session state and committed round lookup. */
 import { randomUUID } from "node:crypto";
 import { LoopExistsError } from "./errors.js";
-import { LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
+import { committedEntryCopy, LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 import { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
 import { leaseTokenOf, } from "./lease.js";
@@ -49,7 +49,9 @@ export class VaultSessionStateStore {
     }
     list() {
         const result = [];
-        for (const loopId of this.store.listLoopIds()) {
+        // Unreadable directories never hide a readable sibling; they are reported
+        // separately through `LoopStore.listLoops().unreadable`.
+        for (const loopId of this.store.listLoops().loopIds) {
             const session = this.store.readSession(loopId);
             if (session)
                 result.push(session.entry);
@@ -287,8 +289,7 @@ export class VaultRoundCommitStore {
                     round_transaction: durable,
                 },
             };
-            this.appendRunningLocked(loopId, entry, lease);
-            return entry;
+            return this.appendRunningLocked(loopId, round, entry, lease);
         });
     }
     /** v4.1.0: put every observed Git boundary BEFORE the document that names
@@ -305,9 +306,11 @@ export class VaultRoundCommitStore {
      *  directives are round writes; a persisted paused/stopped/stalled session
      *  must refuse them even if the in-process guard was bypassed. The status
      *  read and the append share one store lock. */
-    appendRunningLocked(loopId, entry, lease) {
+    appendRunningLocked(loopId, round, entry, lease) {
         this.assertRunningStatus(loopId);
-        this.store.appendEntry(entry, { fence: lease });
+        const committed = committedEntryCopy(entry, loopId, round);
+        this.store.appendEntry(committed, { fence: lease });
+        return committed;
     }
     assertRunningStatus(loopId) {
         const lineage = this.store.readSession(loopId)?.entry.loop_lineage;
@@ -352,8 +355,7 @@ export class VaultRoundCommitStore {
                     round_transaction: durable,
                 },
             };
-            this.appendRunningLocked(loopId, entry, lease);
-            return entry;
+            return this.appendRunningLocked(loopId, round, entry, lease);
         });
     }
 }

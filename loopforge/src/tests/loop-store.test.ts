@@ -1,7 +1,12 @@
+/** v4.1.7 — Loop Store schema 2: content-addressed history segments and the
+ *  directory document that is the only publication point. */
+
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -10,7 +15,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { FileLoopStore, StorageCorruptionError } from "../loop-store.js";
+import {
+  FileLoopStore,
+  LegacyStoreError,
+  StorageCorruptionError,
+} from "../loop-store.js";
 import { buildCancelledEvent } from "../governance-events.js";
 import { buildCommittedHistory } from "../history.js";
 import { VaultSessionStateStore } from "../storage.js";
@@ -20,6 +29,7 @@ import type { PromptArtifact } from "../protocol.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import type { VaultEntry } from "../loop-store.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
+import { segmentHash, serializeSegment } from "../history-segment.js";
 
 function temporaryDirectory(): string {
   return mkdtempSync(join(tmpdir(), "loopforge-store-"));
@@ -52,8 +62,50 @@ function allFiles(directory: string): string[] {
   return result;
 }
 
-describe("FileLoopStore", () => {
-  it("persists one typed session and round document without Markdown", () => {
+function loopDir(root: string, loopId: string): string {
+  return join(root, "loops", createHash("sha256").update(loopId).digest("hex"));
+}
+
+function readDirectory(root: string, loopId: string): {
+  schemaVersion: number;
+  revision: number;
+  rounds: string[];
+  governance: string[];
+} {
+  return JSON.parse(readFileSync(join(loopDir(root, loopId), "metadata.json"), "utf8"));
+}
+
+function writeDirectory(
+  root: string,
+  loopId: string,
+  document: Record<string, unknown>,
+): void {
+  writeFileSync(
+    join(loopDir(root, loopId), "metadata.json"),
+    JSON.stringify(document),
+    "utf8",
+  );
+}
+
+/** Write a segment file and point the directory at its hash. */
+function installSegment(
+  root: string,
+  loopId: string,
+  kind: "rounds" | "governance",
+  index: number,
+  segment: unknown,
+): void {
+  const bytes = serializeSegment(segment as import("../history-segment.js").HistorySegment);
+  const hash = segmentHash(bytes);
+  writeFileSync(join(loopDir(root, loopId), "history", kind, `${hash}.json`), bytes);
+  const directory = readDirectory(root, loopId);
+  const hashes = [...directory[kind]];
+  hashes[index] = hash;
+  writeDirectory(root, loopId, { ...directory, revision: directory.revision + 1, [kind]: hashes });
+}
+
+describe("FileLoopStore schema 2", () => {
+  it("persists one typed session and one content-addressed round segment", () => {
     const root = temporaryDirectory();
     try {
       const store = new FileLoopStore(root);
@@ -131,21 +183,32 @@ describe("FileLoopStore", () => {
         outcome: "success",
       }, { fence: lease });
 
+      assert.equal(store.readSession(loopId)?.schemaVersion, 2);
       assert.equal(store.readSession(loopId)?.entry.task_type, "session_state");
       const round = store.readRound(loopId, 1);
       assert.equal(round?.feedback?.outcome, "success");
       assert.equal(round?.transaction?.phase, "committed");
       assert.equal(round?.promptArtifact?.renderedPrompt, "prompt");
-      // v3.9.1: the transaction lives ONCE, in the feedback entry. The round
-      // document no longer persists a second copy (or a third prompt copy).
-      const roundPath = allFiles(root).find(
-        (path) => /[\\/]rounds[\\/]1\.json$/.test(path),
+      // The transaction lives ONCE, in the feedback entry inside the segment;
+      // the segment document has no duplicate transaction/prompt copy.
+      const directory = readDirectory(root, loopId);
+      assert.equal(directory.schemaVersion, 2);
+      assert.equal(directory.rounds.length, 1);
+      const segmentPath = join(
+        loopDir(root, loopId), "history", "rounds", `${directory.rounds[0]}.json`,
       );
-      assert.ok(roundPath, "round document exists");
-      const raw = JSON.parse(readFileSync(roundPath!, "utf8")) as Record<string, unknown>;
-      assert.ok(!("transaction" in raw), "no duplicate transaction copy");
-      assert.ok(!("promptArtifact" in raw), "no duplicate prompt artifact copy");
+      const segment = JSON.parse(readFileSync(segmentPath, "utf8")) as Record<string, unknown>;
+      assert.deepEqual(
+        Object.keys(segment).sort(),
+        ["documents", "format", "index", "kind", "loopId"],
+      );
+      const documents = segment.documents as Array<Record<string, unknown>>;
+      assert.deepEqual(Object.keys(documents[0]!).sort(), ["events", "feedback", "round"]);
+      assert.ok(!("transaction" in documents[0]!), "no duplicate transaction copy");
+      assert.ok(!("promptArtifact" in documents[0]!), "no duplicate prompt artifact copy");
       assert.equal(allFiles(root).some((path) => path.endsWith(".md")), false);
+      assert.equal(existsSync(join(loopDir(root, loopId), "rounds")), false,
+        "the old per-round directory is never created");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -158,7 +221,7 @@ describe("FileLoopStore", () => {
       for (const loopId of ["alpha", "alpha-long"]) {
         store.appendEntry(committedFeedbackRound(1, { loopId }));
       }
-      assert.deepEqual(store.listLoopIds(), ["alpha", "alpha-long"]);
+      assert.deepEqual(store.listLoops().loopIds, ["alpha", "alpha-long"]);
       assert.equal(store.listEntries("alpha").length, 1);
       assert.equal(readdirSync(join(root, "loops")).length, 2);
     } finally {
@@ -166,13 +229,13 @@ describe("FileLoopStore", () => {
     }
   });
 
-  it("surfaces corrupt JSON as StorageCorruptionError instead of silently repairing", () => {
+  it("surfaces corrupt session JSON instead of silently repairing", () => {
     const dir = temporaryDirectory();
     try {
       const store = new FileLoopStore(dir);
       const loopId = "corrupt-loop";
       store.writeSession(loopId, {
-        schemaVersion: 1,
+        schemaVersion: 2,
         loopId,
         updatedAt: new Date().toISOString(),
         entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
@@ -181,7 +244,6 @@ describe("FileLoopStore", () => {
       assert.ok(sessionPath, "session.json should exist");
       writeFileSync(sessionPath, "{ corrupted json", "utf8");
 
-      // v2.14: corrupt JSON surfaces — it is never treated as "missing"
       assert.throws(
         () => store.readSession(loopId),
         (error: unknown) =>
@@ -192,32 +254,48 @@ describe("FileLoopStore", () => {
     }
   });
 
-  it("refuses to silently overwrite a corrupted round document", () => {
+  it("refuses to overwrite a corrupt or tampered referenced segment", () => {
     const dir = temporaryDirectory();
     try {
       const store = new FileLoopStore(dir);
       const loopId = "corrupt-round";
-      // Commit a round so rounds/1.json exists
       store.appendEntry(committedFeedbackRound(1, { loopId }));
-      const roundPath = allFiles(dir).find((p) => p.endsWith("1.json"));
-      assert.ok(roundPath, "rounds/1.json should exist");
-      writeFileSync(roundPath, "{ corrupted json", "utf8");
+      const directory = readDirectory(dir, loopId);
+      const segmentPath = join(
+        loopDir(dir, loopId), "history", "rounds", `${directory.rounds[0]}.json`,
+      );
+      writeFileSync(segmentPath, "{ corrupted json", "utf8");
 
-      // A later write for the same round must refuse — not overwrite the
-      // corrupted document with a fresh empty one (the pre-v2.14 behavior).
+      // A later write must read the referenced bytes first; the content hash
+      // no longer matches, so it refuses instead of replacing the document.
       assert.throws(
         () => store.appendEntry(committedFeedbackRound(1, { loopId })),
         (error: unknown) =>
-          error instanceof StorageCorruptionError && error.kind === "invalid_json",
+          error instanceof StorageCorruptionError &&
+          error.kind === "segment_hash_mismatch",
       );
-      assert.equal(
-        readFileSync(roundPath, "utf8"),
-        "{ corrupted json",
-        "corrupted document must remain untouched",
-      );
+      assert.equal(readFileSync(segmentPath, "utf8"), "{ corrupted json",
+        "tampered segment must remain untouched");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
-      // A valid-JSON document with the wrong shape is invalid_format, not "missing"
-      writeFileSync(roundPath, JSON.stringify({ schemaVersion: 1, loopId: "other", round: 99 }), "utf8");
+  it("validates segment structure after the content hash matches", () => {
+    const dir = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(dir);
+      const loopId = "bad-structure";
+      store.appendEntry(committedFeedbackRound(1, { loopId }));
+      // A self-consistent segment whose round document has the wrong shape:
+      // the hash is valid, so the structural check must reject it.
+      installSegment(dir, loopId, "rounds", 0, {
+        format: 1,
+        kind: "rounds",
+        loopId,
+        index: 0,
+        documents: [{ round: 1, events: "not-an-array" }],
+      });
       assert.throws(
         () => store.readRound(loopId, 1),
         (error: unknown) =>
@@ -228,57 +306,59 @@ describe("FileLoopStore", () => {
     }
   });
 
-  it("discovers a session-only loop (no committed rounds) and orphaned dirs", () => {
+  it("discovers a session-only loop and never rescues a session without its directory", () => {
     const dir = temporaryDirectory();
     try {
       const store = new FileLoopStore(dir);
       const loopId = "session-only";
       store.writeSession(loopId, {
-        schemaVersion: 1,
+        schemaVersion: 2,
         loopId,
         updatedAt: new Date().toISOString(),
         entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
       });
-      // No rounds committed yet — the session alone must make the loop
-      // visible (previously listLoopIds required metadata.json, which was
-      // only written by the round path, orphaning created-but-uncommitted
-      // loops from list / auto-resume).
-      assert.deepEqual(store.listLoopIds(), [loopId]);
+      assert.deepEqual(store.listLoops().loopIds, [loopId]);
+      const metadataPath = join(loopDir(dir, loopId), "metadata.json");
+      assert.ok(existsSync(metadataPath), "writeSession publishes the directory first");
 
-      // Pre-v2.14 orphan: metadata.json missing (crash between writes) —
-      // listLoopIds recovers the loopId from the session document itself.
-      const metadataPath = allFiles(dir).find((p) => p.endsWith("metadata.json"));
-      assert.ok(metadataPath, "writeSession must stamp metadata.json");
+      // v2 publishes the directory before the session; a session without it is
+      // corruption, not a recoverable orphan.
       rmSync(metadataPath);
-      assert.deepEqual(store.listLoopIds(), [loopId]);
+      const listing = store.listLoops();
+      assert.deepEqual(listing.loopIds, []);
+      assert.deepEqual(listing.unreadable.map((loop) => ({
+        loopId: loop.loopId, reason: loop.reason,
+      })), [{ loopId, reason: "corrupt" }]);
+      assert.throws(
+        () => store.listEntries(loopId),
+        (error: unknown) =>
+          error instanceof StorageCorruptionError && error.kind === "invalid_format",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("does not treat malformed metadata as a missing loop directory", () => {
+  it("reports malformed metadata as an unreadable loop and never replaces it", () => {
     const dir = temporaryDirectory();
     try {
       const store = new FileLoopStore(dir);
       const loopId = "malformed-metadata";
       store.writeSession(loopId, {
-        schemaVersion: 1,
+        schemaVersion: 2,
         loopId,
         updatedAt: new Date().toISOString(),
         entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
       });
-      const metadataPath = allFiles(dir).find((p) => p.endsWith("metadata.json"));
-      assert.ok(metadataPath, "metadata.json should exist");
+      const metadataPath = join(loopDir(dir, loopId), "metadata.json");
       writeFileSync(metadataPath, "null", "utf8");
 
-      assert.throws(
-        () => store.listLoopIds(),
-        (error: unknown) =>
-          error instanceof StorageCorruptionError && error.kind === "invalid_format",
-      );
+      const listing = store.listLoops();
+      assert.deepEqual(listing.loopIds, []);
+      assert.equal(listing.unreadable[0]?.reason, "corrupt");
       assert.throws(
         () => store.writeSession(loopId, {
-          schemaVersion: 1,
+          schemaVersion: 2,
           loopId,
           updatedAt: new Date().toISOString(),
           entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
@@ -368,18 +448,27 @@ describe("FileLoopStore", () => {
         event,
       }, { fence: { ownerId, leaseEpoch: 0 } });
 
-      const governancePath = allFiles(dir).find((path) =>
-        path.includes("governance") && path.endsWith(".json"));
-      assert.ok(governancePath);
-      writeFileSync(governancePath!, JSON.stringify({
-        schemaVersion: 99,
+      // A self-consistent future-schema governance segment: unknown schemas
+      // become explicit unavailable entries, never silently empty history.
+      installSegment(dir, loopId, "governance", 0, {
+        format: 1,
+        kind: "governance",
         loopId,
-        futureEventShape: { decision: "cancelled" },
-      }), "utf8");
+        index: 0,
+        documents: [{
+          schemaVersion: 99,
+          loopId,
+          event: { eventId: "evt-future", loopId },
+        }],
+      });
+      // The replaced segment is now an orphan; the directory names the new one.
 
       const entries = store.listEntries(loopId);
-      const unavailable = entries.find((entry) => entry.task_type === "governance_event");
-      assert.equal((unavailable?.governance_unavailable as { schemaVersion: number }).schemaVersion, 99);
+      const unavailable = entries.find((item) => item.task_type === "governance_event");
+      assert.equal(
+        (unavailable?.governance_unavailable as { schemaVersion: number }).schemaVersion,
+        99,
+      );
       const history = buildCommittedHistory(entries);
       assert.equal(history.governance.valid, false);
       assert.match(history.governance.invalidReason ?? "", /unsupported/);
@@ -396,13 +485,15 @@ describe("FileLoopStore", () => {
             sessionId: "schema-test-2",
           }),
         }, { fence: { ownerId, leaseEpoch: 0 } }),
+        (error: unknown) =>
+          error instanceof StorageCorruptionError && error.kind === "invalid_format",
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("ignores atomic-write temp files left in the governance directory", () => {
+  it("ignores atomic-write temp files left in a history directory", () => {
     const dir = temporaryDirectory();
     try {
       const store = new FileLoopStore(dir);
@@ -434,18 +525,109 @@ describe("FileLoopStore", () => {
         "appended",
       );
 
-      const governancePath = allFiles(dir).find((path) =>
-        path.includes("governance") && path.endsWith(".json"));
-      assert.ok(governancePath);
-      // A crash between atomicWrite's write and rename leaves this file behind.
-      writeFileSync(`${governancePath}.tmp.1234abcd`, "{\"half\":", "utf8");
-
+      // A crash between write and link leaves a temp file behind; a reader only
+      // follows the directory's content hashes, so it is never a decision.
+      writeFileSync(
+        join(loopDir(dir, loopId), "history", "governance", "deadbeef.json.tmp.1234abcd"),
+        "{\"half\":",
+        "utf8",
+      );
       const history = buildCommittedHistory(store.listEntries(loopId));
       assert.equal(history.governance.valid, true);
       assert.equal(
         store.appendGovernanceEvent(document, { fence: { ownerId, leaseEpoch: 0 } }).status,
         "existing",
         "the writer must not trip over its own atomic temp file",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes every round of one appendEntries batch in a single revision", () => {
+    const dir = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(dir);
+      const loopId = "batch-publish";
+      store.appendEntries([
+        committedFeedbackRound(1, { loopId }),
+        committedFeedbackRound(2, { loopId }),
+      ]);
+      assert.equal(readDirectory(dir, loopId).revision, 1);
+      assert.equal(store.listRoundDocuments(loopId).length, 2);
+      // A byte-identical re-append is a zero-side-effect no-op.
+      store.appendEntry(committedFeedbackRound(2, { loopId }));
+      assert.equal(readDirectory(dir, loopId).revision, 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reclaims a replaced segment after the directory moves on", () => {
+    const dir = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(dir);
+      const loopId = "gc-replaced";
+      store.appendEntry(committedFeedbackRound(1, {
+        loopId, outputSummary: "first",
+      }));
+      const firstHash = readDirectory(dir, loopId).rounds[0]!;
+      store.appendEntry(committedFeedbackRound(1, {
+        loopId, outputSummary: "second",
+      }));
+      const secondHash = readDirectory(dir, loopId).rounds[0]!;
+      assert.notEqual(firstHash, secondHash);
+      assert.equal(
+        existsSync(join(loopDir(dir, loopId), "history", "rounds", `${firstHash}.json`)),
+        false,
+        "the orphaned segment is reclaimed",
+      );
+      const feedback = store.readRound(loopId, 1)?.feedback;
+      const evaluation = (feedback?.loop_lineage as {
+        round_transaction?: { snapshot?: { evaluation?: { output_summary?: unknown } } };
+      } | undefined)?.round_transaction?.snapshot?.evaluation;
+      assert.equal(evaluation?.output_summary, "second");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a legacy v1 directory per loop without hiding readable siblings", () => {
+    const dir = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(dir);
+      const legacyId = "legacy-v1";
+      const legacyDir = loopDir(dir, legacyId);
+      mkdirSync(legacyDir, { recursive: true });
+      writeFileSync(join(legacyDir, "metadata.json"), JSON.stringify({
+        schemaVersion: 1,
+        loopId: legacyId,
+      }), "utf8");
+      store.appendEntry(committedFeedbackRound(1, { loopId: "modern" }));
+
+      const listing = store.listLoops();
+      assert.deepEqual(listing.loopIds, ["modern"]);
+      assert.deepEqual(listing.unreadable.map((loop) => ({
+        loopId: loop.loopId, reason: loop.reason, storeVersion: loop.storeVersion,
+      })), [{ loopId: legacyId, reason: "legacy_store", storeVersion: 1 }]);
+
+      assert.throws(
+        () => store.listEntries(legacyId),
+        (error: unknown) => error instanceof LegacyStoreError && error.storeVersion === 1,
+      );
+      assert.throws(
+        () => store.writeSession(legacyId, {
+          schemaVersion: 2,
+          loopId: legacyId,
+          updatedAt: new Date().toISOString(),
+          entry: entry(legacyId, `loop:${legacyId}:session`, "session_state"),
+        }),
+        (error: unknown) => error instanceof LegacyStoreError,
+      );
+      assert.equal(
+        JSON.parse(readFileSync(join(legacyDir, "metadata.json"), "utf8")).schemaVersion,
+        1,
+        "the legacy directory is never overwritten",
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

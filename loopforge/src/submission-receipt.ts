@@ -334,6 +334,14 @@ export function summarizeSubmissionReceipt(
   };
 }
 
+/** v4.1.7: a caller that already replayed the history once (audit, explain)
+ *  supplies the view's receipt memory effect. `memoryEffect: null` is a real
+ *  precomputed "no effect"; omitting the options object keeps the historical
+ *  per-view computation path (public API). */
+export interface CommittedReceiptOptions {
+  memoryEffect?: LoopMemoryEffect | null;
+}
+
 /** Rebuild the same receipt from committed history. No new persistence and
  *  no second history: `allViews` is the loader's current-branch evaluation
  *  window. `rollbacks` is the loader's directive chain; it supplies the
@@ -342,6 +350,7 @@ export function deriveCommittedSubmissionView(
   view: CommittedRoundView,
   allViews: ReadonlyArray<CommittedRoundView>,
   rollbacks: ReadonlyArray<CommittedRoundView> = [],
+  options?: CommittedReceiptOptions,
 ): SubmissionReceipt {
   const beforeRounds = allViews.filter((item) => item.round < view.round);
   const next = allViews.find((item) => item.round === view.round + 1) ?? null;
@@ -436,18 +445,20 @@ export function deriveCommittedSubmissionView(
     recoveryDirective,
     // A directive's patch is measured against its own recovery base (the fold
     // at its redo round, before it existed); an evaluation's patch against the
-    // fold below its round.
-    memoryEffect: view.kind === "rollback"
-      ? view.recovery
-        ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
-        : null
-      : loopMemoryEffect(
-          evaluationMemoryBase(
-            { rounds: beforeRounds, directives: rollbacks },
-            view.round,
-            view.dreams,
+    // fold below its round. A caller that already replayed supplies the value.
+    memoryEffect: options && "memoryEffect" in options
+      ? options.memoryEffect ?? null
+      : view.kind === "rollback"
+        ? view.recovery
+          ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
+          : null
+        : loopMemoryEffect(
+            evaluationMemoryBase(
+              { rounds: beforeRounds, directives: rollbacks },
+              view.round,
+              view.dreams,
+            ),
+            view.evaluation?.memory_patch,
           ),
-          view.evaluation?.memory_patch,
-        ),
   });
 }

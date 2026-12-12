@@ -391,6 +391,68 @@ describe("v4.1.0 — history read budget", () => {
       mgr.close();
     }
   });
+
+  it("v4.1.7: resume, unpause, audit and startup reconstruction verify fully; hot paths do not", async () => {
+    const verifyFlags = (store: CountingLoopStore, loopId: string): boolean[] =>
+      store.listEntriesCalls
+        .filter((call) => call.loopId === loopId)
+        .map((call) => call.opts?.verify === true);
+
+    const { store, mgr } = freshManager();
+    try {
+      const started = await mgr.create({ task: "verify boundaries", loopId: "verify-loop" });
+      const handle = mgr.getSubmissionHandle(started.sessionId);
+
+      store.resetListEntries();
+      await mgr.advance(handle, "", CONTINUE_EVALUATION);
+      await mgr.dream(mgr.getSubmissionHandle(started.sessionId), {
+        upsert: [{ id: "plan", text: "P" }],
+      });
+      await TOOL_HANDLERS.loopforge_status(mgr, { sessionId: started.sessionId });
+      assert.deepEqual(verifyFlags(store, "verify-loop").filter(Boolean), [],
+        "next, dream and status are hot reads");
+
+      mgr.pause(started.sessionId);
+      mgr.close();
+      const restarted = new SessionManager(store);
+      store.resetListEntries();
+      await restarted.unpause("verify-loop");
+      assert.ok(verifyFlags(store, "verify-loop").every(Boolean),
+        "unpause (a lease takeover) verifies every segment");
+      assert.ok(verifyFlags(store, "verify-loop").length > 0);
+
+      store.resetListEntries();
+      await TOOL_HANDLERS.loopforge_status(restarted, {
+        loopId: "verify-loop", view: "audit",
+      });
+      assert.ok(verifyFlags(store, "verify-loop").every(Boolean),
+        "a full audit verifies every segment");
+      assert.ok(verifyFlags(store, "verify-loop").length > 0);
+      restarted.close();
+    } finally {
+      mgr.close();
+    }
+  });
+
+  it("v4.1.7: autoResumeAll reconstructs with full verification", async () => {
+    const { store, mgr } = freshManager();
+    try {
+      // Leave a persisted running session behind without a live manager.
+      await mgr.create({ task: "startup verify", loopId: "verify-startup" });
+      mgr.close();
+      const restarted = new SessionManager(store);
+      store.resetListEntries();
+      restarted.autoResumeAll();
+      const flags = store.listEntriesCalls
+        .filter((call) => call.loopId === "verify-startup")
+        .map((call) => call.opts?.verify === true);
+      assert.ok(flags.length > 0);
+      assert.ok(flags.every(Boolean), "startup reconstruction verifies fully");
+      restarted.close();
+    } finally {
+      mgr.close();
+    }
+  });
 });
 
 describe("v4.1.0 — recovery read budget", () => {

@@ -63,4 +63,31 @@ export declare function validateSubmissionHandle(raw: unknown, session: HeldSess
 /** The one deterministic warning used whenever a stale handle returns the
  *  held prompt. It names no ids and never changes with the attempt. */
 export declare function staleHandleWarning(): string;
+/** v4.1.7: why a held prompt's handle cannot (or should not) be delivered. */
+export type HeldHandleReason = "no_held_prompt" | "stopped" | "governance_invalid" | "loop_terminal" | "attempt_decided" | "round_already_committed" | "lease_lost";
+export type HeldHandleNext = "loopforge_next" | "loopforge_resume" | "loopforge_operator_assist";
+/** The ONE deliverability projection shared by `loopforge_status` view=session
+ *  and view=handle. The caller supplies the committed/projection facts; this
+ *  function owns the order, so the two views can never disagree about whether
+ *  the same held transaction may be used. */
+export interface HeldHandleFacts {
+    status: "running" | "stopped" | "stalled" | "paused";
+    pauseReason?: "manual" | "operator_assistance";
+    /** The derived handle, or null when no held prompt exists. */
+    handle: SubmissionHandle | null;
+    governanceValid: boolean;
+    governanceTerminal: boolean;
+    /** A rejection was recorded for this attempt with no retry snapshot. */
+    attemptDecided: boolean;
+    /** The held round already committed on its branch (crash window). */
+    roundCommitted: boolean;
+    /** Running, but this process no longer holds the durable lease. */
+    leaseLost: boolean;
+}
+export interface HeldHandleState {
+    handle: SubmissionHandle | null;
+    reason?: HeldHandleReason;
+    next: HeldHandleNext | null;
+}
+export declare function heldHandleState(facts: HeldHandleFacts): HeldHandleState;
 //# sourceMappingURL=submission-handle.d.ts.map

@@ -1,0 +1,4 @@
+{"backend":"file","i":10,"n":10,"elapsedMs":719,"medianMs":67.59779999999995,"p95Ms":86.13,"reads":20,"entries":120,"readMs":35.16899999999998,"heapUsed":13096256,"rss":62881792,"bytes":96568,"promptBytes":1090}
+{"backend":"file","i":100,"n":90,"elapsedMs":6930,"medianMs":67.24980000000005,"p95Ms":74.9996000000001,"reads":180,"entries":10080,"readMs":300.56919999999775,"heapUsed":27397464,"rss":126009344,"bytes":937667,"promptBytes":3373}
+{"backend":"file","i":500,"n":400,"elapsedMs":35171,"medianMs":68.55659999999989,"p95Ms":77.75859999999739,"reads":800,"entries":240800,"readMs":1454.999199999923,"heapUsed":60337792,"rss":217698304,"bytes":4711267,"promptBytes":3373}
+{"backend":"file","i":1000,"n":500,"elapsedMs":67413,"medianMs":61.24659999999858,"p95Ms":77.04690000000119,"reads":1000,"entries":751000,"readMs":1871.148700000027,"heapUsed":67675976,"rss":243523584,"bytes":9428290,"promptBytes":3378}

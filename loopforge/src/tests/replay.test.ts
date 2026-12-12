@@ -201,7 +201,7 @@ describe("ReplayBackend", () => {
     for (let round = 1; round <= 4; round++) appendRound(store, round);
     let calls = 0;
     const original = store.listEntries.bind(store);
-    store.listEntries = (loopId?: string, opts?: { sinceRound?: number }) => {
+    store.listEntries = (loopId: string, opts?: { verify?: boolean }) => {
       calls++;
       return original(loopId, opts);
     };

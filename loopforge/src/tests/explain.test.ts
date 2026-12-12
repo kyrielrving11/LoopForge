@@ -200,18 +200,18 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
   it("renders Agent report, LoopForge decision and Machine evidence once", () => {
     const result = buildExplain(loopId, historyOf([
       entryFor(1, {
-        outcome: "failed",
+        outcome: "blocked",
         shouldContinue: false,
-        stopReason: "failed",
-        outputSummary: "tried and failed",
+        stopReason: "blocked",
+        outputSummary: "tried and was blocked",
         blocker: "missing credentials",
       }),
     ]));
     const round = result.rounds[0]!;
-    assert.equal(round.loopStopReason, "failed");
-    assert.equal(round.agentOutcome, "failed");
+    assert.equal(round.loopStopReason, "blocked");
+    assert.equal(round.agentOutcome, "blocked");
     assert.equal(round.agentShouldContinue, false);
-    assert.equal(round.agentOutcome, "failed");
+    assert.equal(round.agentOutcome, "blocked");
     assert.ok(!("machineBackedSuccess" in round),
       "the posture owns machineBackedSuccess; explain must not repeat it");
 
@@ -219,9 +219,9 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
     assert.ok(text.includes("Agent report"));
     assert.ok(text.includes("LoopForge decision"));
     assert.ok(text.includes("Machine evidence"));
-    assert.ok(text.includes("loop_stop_reason: failed"));
-    assert.ok(text.includes("outcome: failed"));
-    assert.ok(text.includes("output_summary (Agent report): tried and failed"));
+    assert.ok(text.includes("loop_stop_reason: blocked"));
+    assert.ok(text.includes("outcome: blocked"));
+    assert.ok(text.includes("output_summary (Agent report): tried and was blocked"));
     assert.ok(text.includes("blocker: missing credentials"));
     assert.equal(text.match(/blocker: missing credentials/g)?.length, 1,
       "the blocker appears once in the three fact blocks");
@@ -289,5 +289,31 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
     const round = result.rounds[0]!;
     assert.equal(round.submission.loop_stop_reason, round.loopStopReason);
     assert.equal(round.submission.agent_outcome, round.agentOutcome);
+  });
+});
+
+describe("v4.1.7 — explain stops at the requested round", () => {
+  it("a corrupt later round does not break an earlier round's explanation", () => {
+    const loopId = "explain-bound";
+    const history = historyOf([
+      committedFeedbackRound(1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "a", text: "A" }] },
+      }),
+      committedFeedbackRound(2, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "b", text: "B" }] },
+      }),
+      committedFeedbackRound(3, {
+        loopId,
+        memoryPatch: { remove: ["ghost"] },
+      }),
+    ]);
+    const result = buildExplain(loopId, history, 1);
+    assert.equal(result.rounds.length, 1);
+    assert.equal(result.rounds[0]!.round, 1);
+    // The full view (and the round at the damage) still fails closed.
+    assert.throws(() => buildExplain(loopId, history), /loop_memory_invalid/);
+    assert.throws(() => buildExplain(loopId, history, 3), /loop_memory_invalid/);
   });
 });

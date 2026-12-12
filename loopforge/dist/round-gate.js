@@ -81,8 +81,7 @@ function checkNonterminalOutcomeStop(selfEval) {
         severity: "error",
         field: "should_continue",
         check: CHECK_NONTERMINAL_OUTCOME_STOP,
-        detail: `outcome=${selfEval.outcome} cannot stop with should_continue=false; ` +
-            "continue the round or declare outcome=blocked with a specific blocker",
+        detail: `outcome=${selfEval.outcome} cannot stop with should_continue=false.`,
         ref: selfEval.outcome,
     });
 }
@@ -135,15 +134,13 @@ export function buildRejectionPrompt(currentRound, enforceResult, verificationFl
     return [
         `The enforcement gate rejected round ${currentRound}` +
             (enforceResult.check ? ` (\`${enforceResult.check}\`)` : "") +
-            " — a machine/protocol decision, not a judgment of your reasoning. " +
-            `Redo round ${currentRound} without advancing and resubmit with the new ` +
+            ". Retry this round with the new " +
             "`submissionHandle`.",
         ...(reasonIsFinding ? [] : [`Reason: ${enforceResult.reason}`]),
         ...(enforceResult.fix_instructions
             ? [`Required fix: ${enforceResult.fix_instructions}`]
             : []),
-        "To dispute a finding, name the observation or declared field you dispute; " +
-            "the gate rechecks those inputs, not explanations.",
+        "To dispute a finding, name the observation or field for the gate to recheck.",
     ].join("\n");
 }
 //# sourceMappingURL=round-gate.js.map

@@ -13,11 +13,8 @@
  *  declarations.
  */
 
-import type { LoopStore } from "./loop-store.js";
-import { eventSequence, StorageCorruptionError } from "./loop-store.js";
-import type { VaultEntry } from "./loop-store.js";
-import { entryRound } from "./token-utils.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
+import { committedMemoryEffects } from "./loop-memory.js";
 import type {
   EvidencePosture,
   SubmissionDiagnostic,
@@ -98,9 +95,6 @@ export interface AuditResult {
     round: number;
     commandId: string;
   }>;
-  sequenceComplete: boolean;
-  /** False when no LoopStore was provided (sequence/provenance degraded). */
-  provenanceAvailable: boolean;
   /** Committed loop-level decisions, derived from the same history window as
    *  every other read surface. */
   governance: {
@@ -119,40 +113,12 @@ export interface AuditResult {
   operatorAssistance: ReturnType<typeof deriveOperatorAssistanceAudit>;
 }
 
-/** Deterministic replay order for audit — backends may return entries in
- *  different physical orders, so insertion order can never decide which
- *  decision or observation wins. */
-function auditOrder(entries: VaultEntry[]): VaultEntry[] {
-  return entries
-    .map((entry, index) => ({ entry, index }))
-    .sort((left, right) => {
-      const roundDiff = entryRound(left.entry) - entryRound(right.entry);
-      if (roundDiff !== 0) return roundDiff;
-
-      const timeLeft = Date.parse(left.entry.timestamp ?? "");
-      const timeRight = Date.parse(right.entry.timestamp ?? "");
-      const validLeft = Number.isFinite(timeLeft);
-      const validRight = Number.isFinite(timeRight);
-      if (validLeft && validRight && timeLeft !== timeRight) return timeLeft - timeRight;
-      if (validLeft !== validRight) return validLeft ? -1 : 1;
-
-      const key = (entry: VaultEntry): string => [
-        entry.task_type ?? "",
-        entry.task_id ?? entry.id ?? "",
-      ].join("\0");
-      const keyDiff = key(left.entry).localeCompare(key(right.entry));
-      return keyDiff !== 0 ? keyDiff : left.index - right.index;
-    })
-    .map(({ entry }) => entry);
-}
-
 /** Build the audit from the ONE committed-history window. Pure, read-only.
- *  @param store Optional LoopStore — when provided, sequence integrity is
- *  checked and provenanceAvailable becomes true. */
+ *  v4.1.7: sequence completeness is structural (the directory references
+ *  dense, validated segments), so the audit no longer takes a store. */
 export function buildAudit(
   loopId: string,
   history: CommittedHistory,
-  store?: LoopStore,
 ): AuditResult {
   // A multi-loop entry list must not leak another loop's entries into this
   // audit. A loop-scoped loader supplies an already-scoped window; this
@@ -160,16 +126,20 @@ export function buildAudit(
   const loopEntries = history.entries.filter((entry) =>
     entry.loop_id === loopId ||
     String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
-  const ordered = auditOrder(loopEntries);
   const views = history.rounds;
   const rollbacks = history.directives;
+  // ONE replay for every receipt effect; a non-composing fold throws here,
+  // exactly as the per-view receipt did.
+  const memoryEffects = committedMemoryEffects(history);
 
   const rounds: AuditRound[] = [];
   const commandFailures: AuditResult["commandFailures"] = [];
   const entrypointChanges: AuditResult["entrypointChanges"] = [];
   for (const view of views) {
     const round = view.round;
-    const receipt = deriveCommittedSubmissionView(view, views, rollbacks);
+    const receipt = deriveCommittedSubmissionView(view, views, rollbacks, {
+      memoryEffect: memoryEffects.get(view) ?? null,
+    });
     for (const command of view.evidencePosture?.commands ?? []) {
       if (command.status !== "passed") {
         commandFailures.push({
@@ -234,24 +204,9 @@ export function buildAudit(
     });
   }
 
-  // ── Sequence integrity ─────────────────────────────────────────────────
-  let sequenceComplete = true;
-  const provenanceAvailable = store !== undefined;
-  if (store) {
-    try {
-      const sequences = eventSequence(store, loopId);
-      const max = sequences.length > 0 ? Math.max(...sequences) : 0;
-      sequenceComplete = sequences.length === max;
-    } catch (error) {
-      sequenceComplete = false;
-      if (!(error instanceof StorageCorruptionError)) throw error;
-    }
-  }
-
   // ── Record integrity: structure only. ──────────────────────────────────
   const integrity: AuditResult["integrity"] =
     history.governance.valid &&
-      sequenceComplete &&
       history.governanceUnavailable.length === 0
       ? "intact"
       : "broken";
@@ -273,8 +228,6 @@ export function buildAudit(
     })),
     commandFailures,
     entrypointChanges,
-    sequenceComplete,
-    provenanceAvailable,
     governance: {
       valid: history.governance.valid,
       invalidReason: history.governance.invalidReason,

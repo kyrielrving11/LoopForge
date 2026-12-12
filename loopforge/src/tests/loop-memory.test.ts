@@ -18,6 +18,7 @@ import {
   loopMemoryEffect,
   loopMemoryView,
   recoveryLoopMemoryBase,
+  replayLoopMemory,
   recoveryMemoryEffect,
   survivingMemoryDirectives,
   validateLoopMemoryPatch,
@@ -629,5 +630,53 @@ describe("Loop Memory — formatting and receipt effect", () => {
       { id: "b", text: "B", round: 1 },
     ]).hash);
     assert.equal(a.chars, 2);
+  });
+});
+
+describe("v4.1.7 — the ONE replay kernel", () => {
+  it("applies every committed operation exactly once (linear observe count)", () => {
+    const loopId = "linear-replay";
+    const entries = Array.from({ length: 20 }, (_, index) =>
+      committedFeedbackRound(index + 1, {
+        loopId,
+        ...(index === 9
+          ? {
+              dreams: [
+                { upsert: [{ id: "d1", text: "one" }] },
+                { upsert: [{ id: "d2", text: "two" }] },
+              ],
+            }
+          : {}),
+        memoryPatch: {
+          upsert: [{ id: `m${index % 5}`, text: `v${index}` }],
+        },
+      }));
+    const history = historyOf(entries);
+    let applications = 0;
+    let dreams = 0;
+    const view = replayLoopMemory(history, {
+      observe: (fact) => {
+        assert.equal(fact.error, undefined);
+        applications++;
+        if (fact.kind === "dream") dreams++;
+      },
+    });
+    // 20 evaluation patches + 2 committed dreams; no directive on the branch.
+    assert.equal(applications, 22);
+    assert.equal(dreams, 2);
+    assert.deepEqual(view, deriveLoopMemory(history, Number.POSITIVE_INFINITY));
+  });
+
+  it("is deterministic and produces the same view from a fresh replay", () => {
+    const loopId = "kernel-determinism";
+    const history = historyOf(Array.from({ length: 6 }, (_, index) =>
+      committedFeedbackRound(index + 1, {
+        loopId,
+        memoryPatch: { upsert: [{ id: "plan", text: `v${index}` }] },
+      })));
+    const first = replayLoopMemory(history);
+    const second = replayLoopMemory(history);
+    assert.deepEqual(first, second);
+    assert.equal(first.hash, second.hash);
   });
 });

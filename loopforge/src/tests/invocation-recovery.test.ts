@@ -633,7 +633,7 @@ describe("v4.1.1 — invocationLost covers every in-context prompt", () => {
       const again = await mgr.resume("continuation-recovery");
       assert.equal(again?.prompt, recovered.prompt);
       assert.deepEqual(again?.submissionHandle, recovered.submissionHandle);
-      assert.equal(store.listEntries().length, 2,
+      assert.equal(store.listEntries("continuation-recovery").length, 2,
         "one session and one committed round; no extra writes");
     } finally {
       mgr.close();

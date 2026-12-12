@@ -4,6 +4,25 @@
  * maps their `code` onto the uniform error envelope without re-deriving the
  * meaning from prose.
  */
+/** v4.1.7: Physical history storage is unreadable or inconsistent. There is
+ *  no severity ladder and no automatic repair: every kind is a hard stop for
+ *  the affected loop, and the loop is reported rather than silently skipped
+ *  when a bulk scan can continue. */
+export type StorageCorruptionKind = "invalid_json" | "invalid_format" | "segment_missing" | "segment_hash_mismatch" | "read_unstable";
+export declare class StorageCorruptionError extends Error {
+    readonly code: "storage_corruption";
+    readonly kind: StorageCorruptionKind;
+    readonly loopId: string | null;
+    constructor(kind: StorageCorruptionKind, message: string, loopId?: string | null);
+}
+/** v4.1.7: The loop directory belongs to an older store schema (v1). It is
+ *  reported, never migrated, read or overwritten. */
+export declare class LegacyStoreError extends Error {
+    readonly loopId: string | null;
+    readonly storeVersion: number | null;
+    readonly code: "legacy_store";
+    constructor(loopId: string | null, storeVersion: number | null, detail: string);
+}
 /** The compiler did not produce a prompt. The message carries the compiler's
  *  own error when it supplied one. Never a session state. */
 export declare class CompileFailureError extends Error {

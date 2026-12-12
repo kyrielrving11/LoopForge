@@ -260,7 +260,7 @@ export function summarizeSubmissionReceipt(receipt) {
  *  no second history: `allViews` is the loader's current-branch evaluation
  *  window. `rollbacks` is the loader's directive chain; it supplies the
  *  directive that governed a redo after that redo has committed. */
-export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
+export function deriveCommittedSubmissionView(view, allViews, rollbacks = [], options) {
     const beforeRounds = allViews.filter((item) => item.round < view.round);
     const next = allViews.find((item) => item.round === view.round + 1) ?? null;
     const selfEval = view.evaluation ?? {
@@ -351,12 +351,14 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = []) {
         recoveryDirective,
         // A directive's patch is measured against its own recovery base (the fold
         // at its redo round, before it existed); an evaluation's patch against the
-        // fold below its round.
-        memoryEffect: view.kind === "rollback"
-            ? view.recovery
-                ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
-                : null
-            : loopMemoryEffect(evaluationMemoryBase({ rounds: beforeRounds, directives: rollbacks }, view.round, view.dreams), view.evaluation?.memory_patch),
+        // fold below its round. A caller that already replayed supplies the value.
+        memoryEffect: options && "memoryEffect" in options
+            ? options.memoryEffect ?? null
+            : view.kind === "rollback"
+                ? view.recovery
+                    ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
+                    : null
+                : loopMemoryEffect(evaluationMemoryBase({ rounds: beforeRounds, directives: rollbacks }, view.round, view.dreams), view.evaluation?.memory_patch),
     });
 }
 //# sourceMappingURL=submission-receipt.js.map

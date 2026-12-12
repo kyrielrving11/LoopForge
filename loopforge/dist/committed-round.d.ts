@@ -37,7 +37,6 @@ export interface CommittedRoundView {
     readonly operatorAcceptance: OperatorAcceptance | null;
     /** v4.0.1: the compile facts stamped at commit, when present. */
     readonly compiled: CompiledRoundFacts | null;
-    readonly sequence?: number;
     readonly attempt: number;
     readonly promptArtifact: PromptArtifact | null;
     readonly evaluation: SelfEvaluation | null;
@@ -118,7 +117,11 @@ export interface BranchView {
 /** Resolve the current branch from already-decoded committed views. This is
  *  the branch walker itself; `resolveBranch` is only the entry-decoding
  *  wrapper, so a caller that already holds the views (the history loader)
- *  never decodes the same entries twice. */
+ *  never decodes the same entries twice.
+ *
+ *  v4.1.7: evaluations and rollbacks are grouped by exact branch id ONCE, so
+ *  each chain step is a lookup instead of a full scan. Ordering, truncation,
+ *  duplicate-round resolution and the cycle guard are unchanged. */
 export declare function resolveBranchViews(records: ReadonlyArray<CommittedRoundView>): BranchView;
 /** Resolve the current branch from committed records in the raw entry view.
  *  Decoding happens once here; the walker itself is `resolveBranchViews`. */
@@ -156,5 +159,9 @@ export interface LegacyRound {
      *  or over its caps, or a rollback directive carries dreams. */
     envelope: "transaction" | "prompt_artifact" | "prompt_context" | "observation" | "evaluation" | "recovery" | "dreams";
 }
+/** One entry's legacy verdict, or null when it is not a legacy round.
+ *  `legacyTransactionRounds` is the list form; the history decoder memoizes
+ *  this per verified entry by object identity. */
+export declare function legacyTransactionRound(entry: unknown): LegacyRound | null;
 export declare function legacyTransactionRounds(entries: unknown[]): LegacyRound[];
 //# sourceMappingURL=committed-round.d.ts.map

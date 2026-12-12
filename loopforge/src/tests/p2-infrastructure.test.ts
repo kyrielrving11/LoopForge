@@ -195,20 +195,16 @@ describe("P2 pluggable storage", () => {
   it("derives bare loop IDs from typed round documents", () => {
     const store = new MemoryLoopStore();
     store.rounds.set("adapter:1", {
-      schemaVersion: LOOP_STORE_SCHEMA_VERSION,
       loopId: "adapter",
       round: 1,
-      updatedAt: "",
       events: [],
     });
     store.rounds.set("adapter:10", {
-      schemaVersion: LOOP_STORE_SCHEMA_VERSION,
       loopId: "adapter",
       round: 10,
-      updatedAt: "",
       events: [],
     });
-    assert.deepEqual(store.listLoopIds(), ["adapter"]);
+    assert.deepEqual(store.listLoops().loopIds, ["adapter"]);
   });
 });
 

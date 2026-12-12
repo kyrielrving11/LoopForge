@@ -56,8 +56,8 @@ source. Operator-assistance records are collaboration facts: they are not
 rounds, governance events, history, machine evidence, Operator Acceptance or
 Loop Memory. Compiling never writes the Vault; only
 `RoundTransactionCoordinator` commits a round, and only the governance event
-store appends a reject/cancel decision (an old `enforcement_terminated` event is
-readable history but is never produced again). `CommittedRoundView` and the
+store appends a reject/cancel decision (`cancelled` is the only committed
+terminal governance event). `CommittedRoundView` and the
 governance projection are the only history interpretation and
 `loadCommittedHistory` the only runtime read path; compile, projections, audit,
 explain, replay and metrics share that window. Governance events never advance
@@ -260,7 +260,10 @@ never rejects a round. A commit alone adds no change when content is unchanged.
 ### 10. Persistence boundaries
 
 State writes are atomic and protected by owned locks. MCP mutations are
-serialized per session and fenced by renewable cross-process leases. A stopped
+serialized per session and fenced by renewable cross-process leases. History is
+published as content-addressed immutable segments through one directory
+document; the process segment cache is discardable and never a fact source
+(v4.1.7). A stopped
 or stalled session holds no lease, in the store or in memory; a stop or a
 recovery from a stalled session re-claims it first, as resume does, and every
 other write on it points back to `loopforge_resume`. An operator-assistance

@@ -104,7 +104,8 @@ metadata, evidence, recovery, invocation, capability, and findings. It carries
 only a
 summary line for Loop Memory and never repeats field semantics, rule prose, or
 this round's instructions. A state hash that differs from the prompt header
-means the file is stale; re-align with status or resume.
+means the file is stale: call `loopforge_resume`, which republishes the derived
+file for the held prompt. Status is read-only and cannot repair it.
 
 The optional `currentUserInstruction` on `loopforge_next` / `loopforge_resume`
 is invocation input: it is rendered in the prompt and recorded in that prompt's
@@ -123,7 +124,14 @@ Use these to inspect, never to advance:
   `loopId` without resuming. A running/paused/stalled loop without a live
   session means call `loopforge_resume`. It never returns the held prompt.
 - `loopforge_status` `view: "loop"`: committed health counts.
-- `loopforge_status` `view: "all"`: every persisted loop summary.
+- `loopforge_status` `view: "all"`: every persisted loop summary, plus
+  `unreadableLoops` (legacy or corrupt directories, reported but never
+  migrated or hidden).
+- `loopforge_status` `view: "handle"`: the minimal re-anchor for an agent that
+  still holds the prompt but lost the `submissionHandle`. Returns the identity,
+  session status, current handle (or the reason it cannot be used) and the next
+  step; it computes no metrics, receipts, workspace observation or history
+  narrative and never writes.
 - `loopforge_status` `view: "audit"`: end-of-loop record integrity, per-round
   facts, operator-assistance exchanges, command failures and entrypoint changes.
 - `loopforge_status` `view: "explain"` (with `round`): the per-round "why" view
@@ -140,7 +148,8 @@ The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
 Read it when the prompt points to it, but never treat it as a second source of
 truth: committed typed rounds are authoritative, the file's Agent-reported
 summaries are claims, and a state hash that differs from the prompt header
-means the file is stale. Re-align with status or resume.
+means the file is stale. Call `loopforge_resume` to have it republished for the
+held prompt; status cannot repair it.
 
 ## Operator assistance and delegation
 

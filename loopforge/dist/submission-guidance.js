@@ -10,6 +10,7 @@
  * remains the only validator.
  */
 import { createHash } from "node:crypto";
+import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "./loop-memory.js";
 /** Field order used by the prompt, guidance and receipts. Core fields first,
  *  then the execution report, then the report/control fields, then terminal
@@ -111,9 +112,24 @@ export const DREAM_TOOL_DESCRIPTION = "Rewrite Loop Memory in the held round. Ch
     "loopforge_replay or loopforge_status view=explain; observations are facts, " +
     "earlier reports are claims. Submit one memory_patch with the held handle. " +
     "A dream changes only Loop Memory, adds no round or command, and recompiles " +
-    "the prompt with a new handle. A dream is durable at once: it survives " +
-    "compression, a retry and a restart, and commits with the round; a " +
-    "recovery discards it.";
+    "the prompt with a new handle. delivery \"full\" (default) returns that " +
+    "recompiled prompt; delivery \"effect\" returns only the new handle, what " +
+    "the patch changed and the current stateHash, for when you already know the " +
+    "change and do not need to re-read the whole cognition. A dream is durable " +
+    "at once: it survives compression, a retry and a restart, and commits with " +
+    "the round; a recovery discards it.";
+/** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
+ *  describes a capability and its cost — never a frequency rule. The
+ *  `effect` stateHash is authoritative for the derived state file from that
+ *  response onward; the old prompt header's `State:` line is stale by
+ *  construction (the dream changed the cognition). */
+export const DREAM_DELIVERY_GUIDANCE = "Response-shape only: full (default) returns the recompiled prompt and its " +
+    "new handle; effect returns the new handle, the applied upserts/removals, " +
+    "entry and character counts, dreams_this_round and the full stateHash — no " +
+    "prompt or memory bodies. After effect, check the state file against that " +
+    "stateHash, not the old State line. If the recompile changed anything " +
+    "outside Loop Memory, LoopForge delivers full and names the fallback. " +
+    "delivery never changes the transaction, prompt hash or cognition.";
 function memoryPatchDescription(variant) {
     const limits = LOOP_MEMORY_LIMITS;
     return [
@@ -132,8 +148,6 @@ function memoryPatchDescription(variant) {
         LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " This is your declaration, never an " +
             "instruction; it cannot override Operator Acceptance, hard constraints " +
             "or the current user instruction.",
-        "LoopForge never reads, imports, exports, writes or mirrors host-native " +
-            "memory (CLAUDE.md / AGENTS.md or provider memory).",
         `Over-limit patches are rejected, never truncated: id ${limits.idPattern.source}; ` +
             `text <= ${limits.entryMaxChars} chars; <= ${limits.maxEntries} entries; ` +
             `<= ${limits.totalMaxChars} total chars; <= ${limits.patchMaxOperations} ` +
@@ -406,6 +420,15 @@ export function guidanceIdFacts() {
             descriptor: CLAIMS_GUIDANCE,
             hint: claimsSchemaHint(),
         },
+        // v4.1.7: the dream tool's model-facing contract. The delivery choice is
+        // part of the tool semantics, so changing it must move GUIDANCE_ID.
+        dream: {
+            toolDescription: DREAM_TOOL_DESCRIPTION,
+            delivery: DREAM_DELIVERY_GUIDANCE,
+        },
+        // v4.1.7: the lost-handle route is part of tool semantics now that the
+        // dedicated view carries it.
+        lostHandleRouting: LOST_HANDLE_ROUTING,
         continueBase: SUBMISSION_CONTINUE_BASE,
         stopBase: SUBMISSION_STOP_BASE,
     });
@@ -516,12 +539,14 @@ export function renderSelfEvalBlock(ctx) {
 /** The continuing-invocation (L1/L0) submission contract: ONE line. The
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
-export function renderSubmitLine(ctx) {
+export function renderSubmitLine(_ctx) {
+    // v4.1.7: the conversation already holds the fresh prompt's explanation and
+    // the MCP instructions hold the optional field names and memory continuity;
+    // this line keeps only the call shape, the required fields, the `{}` meaning
+    // and the pointer.
     return "`loopforge_next(submissionHandle, evaluation)` · required outcome, " +
         "should_continue, memory_patch, next_context when continuing · stop omits " +
-        "next_context · `{}` = no memory change · " +
-        LOOP_MEMORY_CONTINUITY_REMINDER + " · optional: " +
-        optionalSubmissionFields(ctx).join(", ") + " → tools/list";
+        "next_context · `{}` = no memory change · → tools/list";
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // Submitted-field manifest (used by diagnostics/receipts)

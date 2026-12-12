@@ -680,6 +680,10 @@ export interface LoopCompileRequest {
     /** v4.0.3: compile-context fact — this prompt was compiled after a verified
      *  restore of the pending directive. Never Agent input, never persisted. */
     restore_verified?: boolean;
+    /** v4.1.7: LoopForge's OWN fact — the derived state file could not be
+     *  published, so this compile inlines the bodies and carries no file
+     *  reference. Not Agent input, never persisted. */
+    state_file_unavailable?: boolean;
     /** v4.1.4: the HELD round's dreams, in the order the Agent applied them.
      *
      *  This is a compile input, not part of committed history: the compiler
@@ -843,6 +847,11 @@ export interface PromptArtifact {
     renderedPrompt: string;
     promptHash: string;
     stateHash: string;
+    /** Present only for a prompt referencing a state file. SHA-256 of its
+     *  UTF-8 reference path, a NUL separator and the exact rendered bytes.
+     *  Detects a missing, moved or edited derived reference on redelivery.
+     *  Never an input to memory, evidence, prompt identity or the gate. */
+    stateFileDigest?: string;
     /** The id of the field-meaning table this prompt was built
      *  against. The host refreshes tools/list when it changes. */
     guidanceId: string;
@@ -881,6 +890,10 @@ export interface PromptArtifact {
      *  to the Vault records; the records remain the authority. */
     operatorAssistanceRequestIds?: string[];
 }
+/** v4.1.7: how a dream's response is delivered. `delivery` affects ONLY the
+ *  response shape; it never enters cognition, the held snapshot, the
+ *  transaction identity or the prompt hash. */
+export type DreamDelivery = "full" | "effect";
 export interface LoopCompileResponse {
     status: AgentStatus;
     prompt: string;
@@ -915,6 +928,10 @@ export interface LoopCompileResponse {
     compiled?: CompiledRoundFacts;
     /** v4.0.1: the immutable operator surface this compile used. */
     operatorAcceptance?: OperatorAcceptance;
+    /** v4.1.7: optional sections the prompt budget truncated or dropped. A
+     *  non-persisted compile fact used to decide whether a reduced delivery is
+     *  safe (the prompt visibly lost content). */
+    truncated_sections?: string[];
 }
 export declare function makeLoopCompileResponse(overrides?: Partial<LoopCompileResponse>): LoopCompileResponse;
 /** Why a LOOP stopped — the LoopForge terminal reason (`loop_stop_reason` in
@@ -925,17 +942,16 @@ export declare function makeLoopCompileResponse(overrides?: Partial<LoopCompileR
  *    Agent outcome=blocked + should_continue=false → `blocked`
  *
  *  `completed` means the Agent's success stop declaration passed the round
- *  gate; it is NOT a machine verification verdict. `failed` and `incomplete`
- *  remain readable for older committed history but are not emitted for a
- *  current evaluation stop. `max_rounds`,
- *  `enforcement_terminated`, `cancelled` and `stalled` are LoopForge's own
- *  events. `paused` exists in the type but a committed round never carries
- *  it; pause is a session status. */
-export type StopReason = "completed" | "failed" | "blocked" | "cancelled" | "max_rounds" | "stalled" | "enforcement_terminated"
+ *  gate; it is NOT a machine verification verdict. `max_rounds`, `cancelled`
+ *  and `stalled` are LoopForge's own events. `paused` exists in the type but
+ *  a committed round never carries it; pause is a session status.
+ *
+ *  v4.1.7: `failed`, `incomplete` and `enforcement_terminated` were removed.
+ *  No producer has emitted them since v4.1.4; a v2 store that contains one is
+ *  corruption, never migrated history. */
+export type StopReason = "completed" | "blocked" | "cancelled" | "max_rounds" | "stalled"
 /** Loop was paused by user or signal. */
- | "paused"
-/** The Agent stopped with outcome=partial. */
- | "incomplete";
+ | "paused";
 /** Result of round-boundary enforcement. Decides whether to accept the round
  *  or reject it (force the agent to redo the SAME round).
  *
@@ -981,7 +997,7 @@ export type LoopTerminalSink = (event: LoopTerminalEvent) => Promise<void> | voi
  *  cursor, do not enter the branch walker, and carry no EvidencePosture, raw
  *  observations or Agent report. */
 export declare const GOVERNANCE_EVENT_SCHEMA_VERSION: 1;
-export type GovernanceEventKind = "enforcement_rejected" | "enforcement_terminated" | "cancelled";
+export type GovernanceEventKind = "enforcement_rejected" | "cancelled";
 export interface GovernanceEventBase {
     schemaVersion: typeof GOVERNANCE_EVENT_SCHEMA_VERSION;
     /** Content-addressed stable id. */
@@ -994,7 +1010,7 @@ export interface GovernanceEventBase {
     branchId: string;
     round: number;
     attempt: number;
-    /** The rejected/terminated held transaction, when one exists. Context only,
+    /** The rejected/cancelled held transaction, when one exists. Context only,
      *  never part of the event identity. */
     transactionId: string | null;
     /** Informational; ordering always uses eventSequence. */
@@ -1011,22 +1027,16 @@ export interface EnforcementRejectedEvent extends GovernanceEventBase {
     /** Stable `f-` finding ids only. */
     findingIds: string[];
 }
-export interface EnforcementTerminatedEvent extends GovernanceEventBase {
-    kind: "enforcement_terminated";
-    checkId: string | null;
-    stopReason: StopReason;
-    reason: string;
-    findingIds: string[];
-}
 export interface CancelledEvent extends GovernanceEventBase {
     kind: "cancelled";
     sessionId: string;
     reason: "cancelled";
 }
-export type GovernanceEvent = EnforcementRejectedEvent | EnforcementTerminatedEvent | CancelledEvent;
-/** The compact terminal cause derived from the event log. */
+export type GovernanceEvent = EnforcementRejectedEvent | CancelledEvent;
+/** The compact terminal cause derived from the event log. Cancellation is
+ *  the only committed terminal event; a held round may also stop. */
 export interface TerminalGovernanceView {
-    kind: "enforcement_terminated" | "cancelled";
+    kind: "cancelled";
     stopReason: StopReason;
     checkId: string | null;
     reason: string;
@@ -1366,7 +1376,13 @@ export type ToolErrorCode = "evaluation_invalid" | "policy_invalid" | "projectio
  *  a held round that is already committed on its branch — a crash landed
  *  between the Vault commit and the session save. A state condition, never
  *  retryable with the same handle: `loopforge_resume` reconciles it. */
- | "round_already_committed";
+ | "round_already_committed"
+/** v4.1.7: the loop directory belongs to an older store schema. Never
+ *  migrated or read; start a new loop. */
+ | "legacy_store"
+/** v4.1.7: physical history storage is missing, inconsistent or changed
+ *  while reading. Never retryable with the same payload. */
+ | "storage_corruption";
 /** v3.8: The structured error inside the uniform `{ok: false}` envelope. */
 export interface ToolError {
     code: ToolErrorCode;

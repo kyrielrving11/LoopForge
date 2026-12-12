@@ -10,11 +10,7 @@ import type { RoundProcessResult } from "./round-coordinator.js";
 import type { CommittedHistory } from "./history.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
 import {
-  classifyLoopMemoryPatch,
-  evaluationMemoryBase,
-  LOOP_MEMORY_LIMITS,
-  recoveryLoopMemoryBase,
-  survivingMemoryDirectives,
+  replayLoopMemory,
   type LoopMemoryPatchClassification,
 } from "./loop-memory.js";
 import { REQUIRED_SELF_EVALUATION_FIELDS } from "./submission-guidance.js";
@@ -61,7 +57,6 @@ export interface PolicyMetricsSnapshot {
   roundAttempts: number;
   committedRounds: number;
   rejectedAttempts: number;
-  terminatedRounds: number;
   stoppedRounds: number;
   replayedTransactions: number;
   /** Per-status counts of after-phase observations. */
@@ -178,9 +173,13 @@ function addLoopMemoryEntryCounts(
   metrics.removedEntries += classification.removedIds.length;
 }
 
-/** The ONE Loop Memory metrics derivation. It reads the same committed views
- *  and baselines receipts use; a memory-only gap marks the block incomplete and
- *  never the global projection flag. */
+/** The ONE Loop Memory metrics derivation. v4.1.7: the same ordered replay
+ *  kernel folds every committed operation once; the observer classifies each
+ *  operation against the exact state the old per-prefix replay used. A
+ *  memory-only gap marks the block incomplete and never the global projection
+ *  flag. The first non-composing operation stops the fold (the old round loop
+ *  broke there too); the two documented directive-failure texts are the only
+ *  wording that may differ from 4.1.6. */
 function deriveLoopMemoryMetrics(
   loopId: string,
   history: CommittedHistory,
@@ -192,71 +191,75 @@ function deriveLoopMemoryMetrics(
       `${history.legacyRounds.length} legacy round(s) are not decoded`,
     );
   }
-  for (const round of history.rounds) {
-    if (round.loopId !== loopId) continue;
-    const patch = round.evaluation?.memory_patch;
-    if (!round.evaluation || !patch) {
-      markLoopMemoryIncomplete(
-        metrics,
-        `round ${round.round} has no decodable evaluation/memory_patch`,
-      );
+  // A round with no decodable evaluation contributes its dreams to every
+  // later fold but is not counted; its gap is recorded at its fold position.
+  const roundStates = new Map<number, "count" | "gap" | "fold">();
+  for (const view of history.rounds) {
+    if (view.loopId !== loopId) {
+      roundStates.set(view.round, "fold");
       continue;
     }
-    try {
-      // v4.1.4 (P2): the same base every receipt uses — the committed fold
-      // plus this round's committed dreams, applied in submission order. Each
-      // dream's entries count in the same ledger as the evaluation patch; the
-      // patch counters themselves stay evaluation/dream-specific.
-      let before = evaluationMemoryBase(history, round.round, []);
-      for (const [index, dream] of round.dreams.entries()) {
-        const classification = classifyLoopMemoryPatch(before, dream, {
-          allowRemove: true,
-          maxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
-        });
-        metrics.dreamPatches++;
-        if (classification.upsertedIds.length + classification.removedIds.length > 0) {
-          metrics.effectiveDreamPatches++;
-        }
-        addLoopMemoryEntryCounts(metrics, classification);
-        before = evaluationMemoryBase(
-          history, round.round, round.dreams.slice(0, index + 1));
-      }
-      const classification = classifyLoopMemoryPatch(
-        before, patch, { allowRemove: true });
-      addLoopMemoryClassification(metrics, classification, "evaluation");
-    } catch (error) {
-      markLoopMemoryIncomplete(
-        metrics,
-        `round ${round.round}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      // A non-composing fold makes later evaluation baselines unreliable.
-      break;
-    }
+    roundStates.set(
+      view.round,
+      view.evaluation && view.evaluation.memory_patch ? "count" : "gap",
+    );
   }
-  for (const directive of survivingMemoryDirectives(history)) {
-    if (directive.loopId !== loopId) continue;
-    const recovery = directive.recovery;
-    const patch = recovery?.memory_patch;
-    if (!recovery || !patch) {
+  const gapRounds = [...roundStates.entries()]
+    .filter(([, state]) => state === "gap")
+    .map(([round]) => round)
+    .sort((left, right) => left - right);
+  let nextGap = 0;
+  const flushGapsThrough = (round: number): void => {
+    while (nextGap < gapRounds.length && gapRounds[nextGap]! <= round) {
       markLoopMemoryIncomplete(
         metrics,
-        `rollback directive at round ${directive.round} has no memory_patch`,
+        `round ${gapRounds[nextGap]} has no decodable evaluation/memory_patch`,
       );
-      continue;
+      nextGap++;
     }
-    try {
-      const before = recoveryLoopMemoryBase(history, recovery);
-      const classification = classifyLoopMemoryPatch(
-        before, patch, { allowRemove: false });
-      addLoopMemoryClassification(metrics, classification, "recovery");
-    } catch (error) {
-      markLoopMemoryIncomplete(
-        metrics,
-        `rollback directive at round ${directive.round}: ` +
-          (error instanceof Error ? error.message : String(error)),
-      );
-      break;
-    }
+  };
+  let recordedFailure: Error | undefined;
+  try {
+    replayLoopMemory(history, {
+      observe: (fact) => {
+        flushGapsThrough(fact.round);
+        const round = fact.view?.round ?? fact.round;
+        if (fact.error) {
+          recordedFailure = fact.error;
+          markLoopMemoryIncomplete(
+            metrics,
+            fact.kind === "directive"
+              ? `rollback directive at round ${round}: ${fact.error.message}`
+              : `round ${round}: ${fact.error.message}`,
+          );
+          return;
+        }
+        const classification = fact.classification;
+        if (!classification) return;
+        if (fact.kind === "directive") {
+          if (fact.loopId === loopId) {
+            addLoopMemoryClassification(metrics, classification, "recovery");
+          }
+          return;
+        }
+        if (roundStates.get(round) !== "count") return;
+        if (fact.kind === "dream") {
+          metrics.dreamPatches++;
+          if (classification.upsertedIds.length +
+              classification.removedIds.length > 0) {
+            metrics.effectiveDreamPatches++;
+          }
+          addLoopMemoryEntryCounts(metrics, classification);
+          return;
+        }
+        addLoopMemoryClassification(metrics, classification, "evaluation");
+      },
+    });
+    flushGapsThrough(Number.POSITIVE_INFINITY);
+  } catch (error) {
+    // A rejected operation was already reported. Never turn an unexpected
+    // projection failure into seemingly complete partial metrics.
+    if (!recordedFailure || recordedFailure !== error) throw error;
   }
   return metrics;
 }
@@ -269,7 +272,6 @@ function empty(loopId?: string): MutableMetrics {
     roundAttempts: 0,
     committedRounds: 0,
     rejectedAttempts: 0,
-    terminatedRounds: 0,
     stoppedRounds: 0,
     replayedTransactions: 0,
     observationStatusCounts: zeroObservationCounts(),
@@ -444,9 +446,6 @@ export function derivePolicyMetrics(
     if (event.kind === "enforcement_rejected") {
       rejectedAttempts++;
       increment(metric.enforcementReasons, event.checkId);
-    } else if (event.kind === "enforcement_terminated") {
-      metric.terminatedRounds++;
-      increment(metric.enforcementReasons, event.checkId ?? event.stopReason);
     }
   }
   metric.rejectedAttempts = rejectedAttempts;
@@ -503,8 +502,7 @@ export function derivePolicyMetrics(
       }
     }
   }
-  metric.roundAttempts =
-    metric.committedRounds + rejectedAttempts + metric.terminatedRounds;
+  metric.roundAttempts = metric.committedRounds + rejectedAttempts;
   return snapshotFrom(metric);
 }
 
@@ -522,7 +520,6 @@ export function mergePolicyMetrics(
     roundAttempts: derived.roundAttempts,
     committedRounds: derived.committedRounds,
     rejectedAttempts: derived.rejectedAttempts,
-    terminatedRounds: derived.terminatedRounds,
     stoppedRounds: derived.stoppedRounds,
     replayedTransactions: live.replayedTransactions,
     observationStatusCounts: { ...derived.observationStatusCounts },

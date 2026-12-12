@@ -771,15 +771,18 @@ describe("3.9.3 — committed-fact prompt level", () => {
       "machine motion never selects the context boundary");
     assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
     const prompt = response.prompt;
+    // v4.1.7: the continuing line keeps the call shape and the required
+    // fields; the optional names and their meaning live at L2 and in
+    // tools/list. Their absence here is what keeps L1 small.
     for (const path of [
       "discovered_constraints",
       "objective_refinement",
       "worker_results",
     ]) {
-      assert.match(prompt, new RegExp(path.replace(/\./g, "\\.")),
-        `the evaluation block still offers ${path}`);
+      assert.doesNotMatch(prompt, new RegExp(path.replace(/\./g, "\\.")),
+        `the compact L1 line does not list ${path}`);
     }
-    assert.match(prompt, /claims/, "the optional field list carries the claims channel");
+    assert.match(prompt, /→ tools\/list/);
     assert.match(prompt, /cr-[a-f0-9]{8}/, "real criterion id at L1");
     assert.match(prompt, /#governance/, "the criterion body moves behind the pointer");
     assert.doesNotMatch(prompt, /Ship it/,

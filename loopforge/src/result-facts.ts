@@ -50,11 +50,8 @@ export interface ResultFacts {
 const LOOP_STOP_REASON_FACTS: Record<StopReason, string> = {
   completed:
     "Agent stopped with outcome=success; no required command contradicted it.",
-  failed: "Agent stopped with outcome=failed.",
   blocked: "Agent declared a blocked stop.",
-  incomplete: "Agent stopped with outcome=partial.",
   max_rounds: "The configured maximum number of rounds was reached.",
-  enforcement_terminated: "The round gate terminated the loop.",
   stalled: "The next prompt could not be compiled; call loopforge_resume to retry.",
   cancelled: "The loop was cancelled manually.",
   paused:

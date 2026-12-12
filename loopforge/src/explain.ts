@@ -12,6 +12,7 @@
 
 import { gitRoundFacts } from "./git-facts.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
+import { committedMemoryEffects } from "./loop-memory.js";
 import type {
   EvidencePosture,
   GitObservation,
@@ -248,13 +249,21 @@ export function buildExplain(
   const selected = round === undefined
     ? all
     : all.filter((view) => view.round === round);
+  // ONE replay for every selected receipt. A round bound stops the fold at
+  // that round's evaluation, so later damage cannot break the explanation.
+  const memoryEffects = committedMemoryEffects(
+    history,
+    round === undefined ? {} : { throughRound: round },
+  );
 
   const rounds: ExplainRound[] = selected.map((view) => {
     const git = gitRoundFacts(view.observationDelta);
     const coverage = view.afterEvidence.find(
       (item): item is GitObservation => item.kind === "git",
     );
-    const submission = deriveCommittedSubmissionView(view, all, rollbacks);
+    const submission = deriveCommittedSubmissionView(view, all, rollbacks, {
+      memoryEffect: memoryEffects.get(view) ?? null,
+    });
 
     const reportText = clip(view.evaluation?.output_summary, 4000);
     const retracted = clipList(view.retractedConstraints, 500);

@@ -68,7 +68,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.ok(current);
     sessionStore.saves = 0;
     sessionStore.renews = 0;
-    const entriesBefore = store.listEntries().length;
+    const entriesBefore = store.listEntries("stale-next").length;
 
     const stale = await mgr.advance(
       { ...current, transactionId: "tx-stale-attempt" },
@@ -84,7 +84,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     );
     assert.equal(sessionStore.saves, 0, "no session save");
     assert.equal(sessionStore.renews, 0, "no lease renewal");
-    assert.equal(store.listEntries().length, entriesBefore, "no vault entry");
+    assert.equal(store.listEntries("stale-next").length, entriesBefore, "no vault entry");
     assert.equal(mgr.get(sessionId)?.currentRound, 1, "no round was consumed");
   });
 
@@ -143,7 +143,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     const lost = started.submissionHandle!;
     sessionStore.saves = 0;
     sessionStore.renews = 0;
-    const entriesBefore = store.listEntries().length;
+    const entriesBefore = store.listEntries("status-reanchor").length;
 
     const status = await TOOL_HANDLERS.loopforge_status(mgr, {
       loopId: "status-reanchor",
@@ -156,7 +156,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.ok(!("prompt" in status), "status never returns the held prompt");
     assert.equal(sessionStore.saves, 0, "no session save");
     assert.equal(sessionStore.renews, 0, "no lease renewal");
-    assert.equal(store.listEntries().length, entriesBefore, "no vault entry");
+    assert.equal(store.listEntries("status-reanchor").length, entriesBefore, "no vault entry");
     assert.equal(mgr.get(started.sessionId)?.currentRound, 1, "no round advance");
 
     const advanced = await mgr.advance(status.submissionHandle, "", partialEval());

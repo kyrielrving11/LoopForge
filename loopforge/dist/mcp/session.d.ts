@@ -12,7 +12,7 @@
  * advance pipeline. All round processing still goes through the
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
-import type { LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
+import type { DreamDelivery, LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
 import type { LoopStore } from "../loop-store.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
@@ -20,6 +20,7 @@ import type { PolicyMetricsSnapshot } from "../policy-metrics.js";
 import type { SessionStateStore } from "../storage.js";
 import type { McpSession, McpSessionSummary, StartInput, AdvanceResult, InvocationInputs, ResumeInputs, SessionRegistry } from "./round-lifecycle.js";
 import { type HistoryContext } from "../history-context.js";
+import type { HeldHandleState } from "./submission-handle.js";
 import { type OperatorAssistanceDiagnostic, type OperatorAssistanceFact, type PendingOperatorRequestView } from "../operator-assistance.js";
 export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, DreamOutcome, } from "./round-lifecycle.js";
 /** Thrown when the server is shutting down and a request tries to register
@@ -103,6 +104,10 @@ export declare class SessionManager implements SessionRegistry {
     private runLoopMutation;
     create(input: StartInput): Promise<AdvanceResult>;
     private createLocked;
+    /** v4.1.7: the ONE deliverability projection for a held prompt. Status'
+     *  session and handle views both read it, so the same held transaction can
+     *  never be described as usable by one and stale by the other. */
+    getHeldHandleState(session: McpSession, context?: HistoryContext): HeldHandleState;
     /** v4.0.0: the current held handle, derived on demand. A read-only
      *  projection; never persisted. */
     getSubmissionHandle(sessionId: string, context?: HistoryContext): SubmissionHandle | null;
@@ -213,6 +218,8 @@ export declare class SessionManager implements SessionRegistry {
      *  Returns the number of sessions resumed. */
     autoResumeAll(): number;
     list(): McpSessionSummary[];
+    /** Loop directories this runtime reports but never reads or migrates. */
+    listUnreadableLoops(): import("../loop-store.js").UnreadableLoop[];
     /** The compile context for this round.
      *
      *  v3.8.1: delegates to the SHARED implementation in round-lifecycle.ts —
@@ -293,7 +300,7 @@ export declare class SessionManager implements SessionRegistry {
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or
      *  round/attempt change. */
-    dream(handle: unknown, memoryPatch: unknown): Promise<AdvanceResult>;
+    dream(handle: unknown, memoryPatch: unknown, delivery?: DreamDelivery): Promise<AdvanceResult>;
     /** v4.1.4: a dream refusal never re-delivers a prompt; the current handle
      *  rides the result so the caller can re-anchor. */
     private dreamMismatchResult;

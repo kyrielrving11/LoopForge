@@ -10,7 +10,7 @@
  * session ownership, queues, and leases remain in SessionManager.
  */
 import { LoopForgeEngine } from "../engine.js";
-import type { CheckpointRef, EvidencePosture, LoopCompileRequest, LoopMemoryPatch, OperatorAcceptance, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
+import type { CheckpointRef, EvidencePosture, LoopCompileRequest, DreamDelivery, LoopCompileResponse, LoopMemoryPatch, OperatorAcceptance, PromptArtifact, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
 import type { PendingOperatorRequestView } from "../operator-assistance.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
@@ -167,6 +167,15 @@ export interface DreamOutcome {
     reason: string;
     memory: LoopMemoryEffect | null;
     dreams_this_round: number;
+    /** v4.1.7: the response mode actually used. Only an explicit `effect`
+     *  request whose five safety conditions hold returns "effect". */
+    delivery?: DreamDelivery;
+    /** Why a requested `effect` was delivered as `full`. */
+    delivery_fallback?: "held_prompt_changed" | "action_surface_changed" | "state_file_unavailable" | "operator_assistance_reference";
+    /** The full state hash of the prompt this response describes. */
+    stateHash?: string;
+    /** The held attempt the dream belongs to. */
+    attempt?: number;
 }
 /** v4.1.4: a dream that passed every read-only check and will change Loop
  *  Memory: the normalized patch and its effect on the held round's baseline. */
@@ -294,6 +303,19 @@ export interface AdvanceResult {
      *  only; rebuilt from the transaction on a lost-response replay. */
     submission_receipt?: SubmissionReceipt;
 }
+/** v4.1.7: the facts a prepared prompt must carry so its derived state file
+ *  can be published after the authoritative save (and replaced inline when
+ *  publication fails). */
+export interface StateFilePrepared {
+    prompt: string;
+    level: string;
+    snapshot: RoundTransactionSnapshot;
+    warnings: string[];
+    stateFileContent?: string;
+    entrypointTrust?: Record<string, string>;
+    compileResponse?: LoopCompileResponse | null;
+    artifact?: PromptArtifact;
+}
 /** Narrow view of the session registry the lifecycle may touch. The owning
  *  SessionManager implements this over its private Map, so the lifecycle
  *  never holds or mutates registry state directly. */
@@ -395,6 +417,18 @@ export declare class RoundLifecycle {
      *  a recovery that clears the held snapshot must not reset the branch to
      *  root or lose the operator's acceptance surface. */
     private prepareOptions;
+    /** Project a driver-prepared round onto the publication facts. */
+    private stateFileFacts;
+    /** v4.1.7: publish the derived state file AFTER the authoritative session
+     *  save. A publication failure never rolls back that save: LoopForge
+     *  recompiles the SAME held prompt as `state_file_unavailable` (its own
+     *  fact, never Agent input), saves the inline replacement and delivers it
+     *  with a warning. Never deliver a dangling reference or an unsaved
+     *  replacement if this second step also fails. */
+    publishPreparedStateFile(session: McpSession, prepared: StateFilePrepared, operation?: OperationContext, history?: CommittedHistory): Promise<{
+        prepared: StateFilePrepared;
+        warning?: string;
+    }>;
     private persistPrepared;
     /** v4.0.2: the context boundary carried by a prompt-bearing result. It is
      *  a PROJECTION of the artifact that produced the prompt — never a second
@@ -434,10 +468,10 @@ export declare class RoundLifecycle {
     /** v4.0.5: map a compile failure onto the existing stalled/coverage result.
      *  Returns null for an unexpected error so the caller can rethrow it. */
     private compileStalledResult;
-    /** v4.0.5: ONE held-prompt entry for resume/unpause/recovery. With no new
-     *  instruction it re-delivers the stored prompt and handle unchanged; with a
-     *  new instruction it recompiles the SAME round/attempt and preserves the
-     *  held context boundary (including an existing invocation recovery). */
+    /** Inline prompts have no reference to repair. Only reproduce the held
+     *  compilation if the expected path or exact file bytes changed. A match
+     *  repairs just the derived file and never saves or rotates the handle. */
+    private ensureHeldStateFile;
     private heldPromptWithInputs;
     /** v4.0.5: the public `loopforge_next` instruction-recompile entry. It only
      *  recompiles the held prompt for a new invocation instruction: no
@@ -512,7 +546,11 @@ export declare class RoundLifecycle {
      *  candidate snapshot (held + this dream) is compiled first and installed
      *  only after the compile and the session save succeed; a failure reverts
      *  everything and never stalls the session (P6). */
-    applyDream(session: McpSession, held: RoundTransactionSnapshot, plan: DreamPlan, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    applyDream(session: McpSession, held: RoundTransactionSnapshot, plan: DreamPlan, operation?: OperationContext, context?: HistoryContext, delivery?: DreamDelivery): Promise<AdvanceResult>;
+    /** v4.1.7: decide whether a requested `effect` delivery is safe. The rules
+     *  compare only structural fields, stable identities and hashes — never the
+     *  meaning of memory text. */
+    private dreamDeliveryFacts;
     private dreamInvalid;
     /** v4.0.5: compile the retry prompt for a rejected attempt that has no held
      *  prompt (its retry compile failed before). This is the one path that

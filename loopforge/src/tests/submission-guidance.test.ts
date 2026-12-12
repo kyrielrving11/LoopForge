@@ -241,7 +241,10 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.ok(nextContext.includes(NEXT_CONTEXT_DECISION_GUIDANCE.compression));
     assert.ok(l2.includes(LOOP_MEMORY_PROMPT_GUIDANCE));
     assert.ok(l2.includes(NEXT_CONTEXT_PROMPT_GUIDANCE));
-    assert.ok(l1.includes(LOOP_MEMORY_CONTINUITY_REMINDER));
+    // v4.1.7: the continuing line is compact; the reminder lives in L2's
+    // memory guidance and the tool schema.
+    assert.ok(!l1.includes(LOOP_MEMORY_CONTINUITY_REMINDER));
+    assert.ok(!l1.includes("optional:"));
     assert.ok(!l1.includes(NEXT_CONTEXT_DECISION_GUIDANCE.fresh),
       "L1 keeps the decision reminder compact");
   });

@@ -5,6 +5,48 @@
  * meaning from prose.
  */
 
+/** v4.1.7: Physical history storage is unreadable or inconsistent. There is
+ *  no severity ladder and no automatic repair: every kind is a hard stop for
+ *  the affected loop, and the loop is reported rather than silently skipped
+ *  when a bulk scan can continue. */
+export type StorageCorruptionKind =
+  | "invalid_json"
+  | "invalid_format"
+  | "segment_missing"
+  | "segment_hash_mismatch"
+  | "read_unstable";
+
+export class StorageCorruptionError extends Error {
+  readonly code = "storage_corruption" as const;
+  readonly kind: StorageCorruptionKind;
+  readonly loopId: string | null;
+
+  constructor(kind: StorageCorruptionKind, message: string, loopId: string | null = null) {
+    super(message);
+    this.name = "StorageCorruptionError";
+    this.kind = kind;
+    this.loopId = loopId;
+  }
+}
+
+/** v4.1.7: The loop directory belongs to an older store schema (v1). It is
+ *  reported, never migrated, read or overwritten. */
+export class LegacyStoreError extends Error {
+  readonly code = "legacy_store" as const;
+  constructor(
+    readonly loopId: string | null,
+    readonly storeVersion: number | null,
+    detail: string,
+  ) {
+    super(
+      `Loop ${loopId ? `"${loopId}" ` : "directory "}uses Loop Store schema ` +
+      `${storeVersion ?? "unknown"}, which this runtime does not read or migrate. ` +
+      `${detail} Start a new loop with a different loopId.`,
+    );
+    this.name = "LegacyStoreError";
+  }
+}
+
 /** The compiler did not produce a prompt. The message carries the compiler's
  *  own error when it supplied one. Never a session state. */
 export class CompileFailureError extends Error {

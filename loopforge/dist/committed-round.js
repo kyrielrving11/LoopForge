@@ -39,6 +39,38 @@ function evidenceIncomplete(after, deltas) {
     // including a missing before baseline.
     return deltas.some((delta) => delta.kind === "git" && delta.changedFiles === null);
 }
+// Shared accessors keep the same object layout across long histories. The
+// delta stays lazy and belongs to the lifetime of this one decoded view.
+const observedDeltas = new WeakMap();
+const evidenceAccessors = {
+    observationDelta: {
+        enumerable: true,
+        get() {
+            let delta = observedDeltas.get(this);
+            if (!delta) {
+                delta = deriveRoundObservationDelta(this.beforeEvidence, this.afterEvidence);
+                if (Object.isFrozen(this)) {
+                    for (const row of delta) {
+                        if (row.changedFiles)
+                            Object.freeze(row.changedFiles);
+                        if (row.progress)
+                            Object.freeze(row.progress);
+                        Object.freeze(row);
+                    }
+                    Object.freeze(delta);
+                }
+                observedDeltas.set(this, delta);
+            }
+            return delta;
+        },
+    },
+    evidenceIncomplete: {
+        enumerable: true,
+        get() {
+            return evidenceIncomplete(this.afterEvidence, this.observationDelta);
+        },
+    },
+};
 /** v3.9.1: ONE view builder over ONE transaction snapshot. Both the durable
  *  feedback entry and the engine's hydrated merged entry call it, so there is
  *  no second evaluation/history interpretation. */
@@ -72,7 +104,6 @@ function viewFromSnapshot(input) {
         restore: snapshot.restore ?? null,
         operatorAcceptance: snapshot.operatorAcceptance ?? null,
         compiled: snapshot.compiled ?? null,
-        sequence: input.sequence,
         attempt: snapshot.attempt,
         promptArtifact: snapshot.promptArtifact ?? null,
         evaluation,
@@ -103,28 +134,7 @@ function viewFromSnapshot(input) {
             : [],
         retractedConstraints: strings(evaluation?.retracted_constraints),
     };
-    // v4.1.0: the delta and the incomplete verdict are LAZY memoized getters.
-    // A status/metrics/contract consumer that never asks for a change set does
-    // not resolve a single boundary object; an equal before/after content
-    // address resolves none even when the delta is asked for.
-    let delta;
-    let incomplete;
-    Object.defineProperty(view, "observationDelta", {
-        enumerable: true,
-        configurable: false,
-        get() {
-            delta ??= deriveRoundObservationDelta(beforeEvidence, afterEvidence);
-            return delta;
-        },
-    });
-    Object.defineProperty(view, "evidenceIncomplete", {
-        enumerable: true,
-        configurable: false,
-        get() {
-            incomplete ??= evidenceIncomplete(afterEvidence, view.observationDelta);
-            return incomplete;
-        },
-    });
+    Object.defineProperties(view, evidenceAccessors);
     return view;
 }
 export function decodeCommittedRound(entry, resolver) {
@@ -159,7 +169,6 @@ export function decodeCommittedRound(entry, resolver) {
         sourceEntry: entry,
         snapshot,
         result: resultValue,
-        sequence: typeof entry.sequence === "number" ? entry.sequence : undefined,
     });
 }
 /** v3.9.6: decode a committed rollback directive event. It is a typed event
@@ -192,7 +201,6 @@ export function decodeRollbackEvent(entry, resolver) {
         sourceEntry: entry,
         snapshot,
         result,
-        sequence: typeof entry.sequence === "number" ? entry.sequence : undefined,
     });
 }
 /** Normalize committed history: rollback directives disappear, later records
@@ -243,7 +251,11 @@ export function entryLineage(entry) {
 /** Resolve the current branch from already-decoded committed views. This is
  *  the branch walker itself; `resolveBranch` is only the entry-decoding
  *  wrapper, so a caller that already holds the views (the history loader)
- *  never decodes the same entries twice. */
+ *  never decodes the same entries twice.
+ *
+ *  v4.1.7: evaluations and rollbacks are grouped by exact branch id ONCE, so
+ *  each chain step is a lookup instead of a full scan. Ordering, truncation,
+ *  duplicate-round resolution and the cycle guard are unchanged. */
 export function resolveBranchViews(records) {
     const kindOf = (view) => view.kind ?? "evaluation";
     const first = records.find((view) => kindOf(view) === "evaluation") ?? records[0];
@@ -252,19 +264,40 @@ export function resolveBranchViews(records) {
     }
     const loopId = first.loopId;
     const branchOf = (view) => view.branchId ?? rootBranchId(loopId);
+    const evaluationsByBranch = new Map();
+    const rollbacksByBranch = new Map();
+    for (const view of records) {
+        const branch = branchOf(view);
+        if (kindOf(view) === "evaluation") {
+            let list = evaluationsByBranch.get(branch);
+            if (!list) {
+                list = [];
+                evaluationsByBranch.set(branch, list);
+            }
+            list.push(view);
+        }
+        else if (view.recovery !== null && view.recovery !== undefined) {
+            let list = rollbacksByBranch.get(branch);
+            if (!list) {
+                list = [];
+                rollbacksByBranch.set(branch, list);
+            }
+            list.push(view);
+        }
+    }
+    for (const list of evaluationsByBranch.values()) {
+        list.sort((a, b) => a.round - b.round);
+    }
+    for (const list of rollbacksByBranch.values()) {
+        list.sort((a, b) => a.round - b.round ||
+            (a.transactionId ?? "").localeCompare(b.transactionId ?? ""));
+    }
     let branchId = rootBranchId(loopId);
-    let rounds = records
-        .filter((view) => kindOf(view) === "evaluation" && branchOf(view) === branchId)
-        .sort((a, b) => a.round - b.round);
+    let rounds = [...(evaluationsByBranch.get(branchId) ?? [])];
     const directives = [];
     const seen = new Set();
     for (;;) {
-        const candidates = records
-            .filter((view) => kindOf(view) === "rollback" &&
-            branchOf(view) === branchId &&
-            view.recovery !== null && view.recovery !== undefined)
-            .sort((a, b) => a.round - b.round ||
-            (a.transactionId ?? "").localeCompare(b.transactionId ?? ""));
+        const candidates = rollbacksByBranch.get(branchId) ?? [];
         if (candidates.length === 0)
             break;
         // A branch closes exactly once. If corrupt data has more, the latest one
@@ -279,10 +312,7 @@ export function resolveBranchViews(records) {
         // round. A before/mid checkpoint's redo round is its owning round.
         rounds = rounds.filter((view) => view.round < recovery.target.redo_round);
         const child = recovery.transaction_id;
-        const childRounds = records
-            .filter((view) => kindOf(view) === "evaluation" && branchOf(view) === child)
-            .sort((a, b) => a.round - b.round);
-        rounds = [...rounds, ...childRounds];
+        rounds = [...rounds, ...(evaluationsByBranch.get(child) ?? [])];
         directives.push(directive);
         branchId = child;
     }
@@ -294,7 +324,7 @@ export function resolveBranchViews(records) {
     const latest = directives[directives.length - 1];
     if (latest && latest.recovery) {
         const child = latest.recovery.transaction_id;
-        const hasChildRound = records.some((view) => kindOf(view) === "evaluation" && branchOf(view) === child);
+        const hasChildRound = (evaluationsByBranch.get(child) ?? []).length > 0;
         if (!hasChildRound)
             pendingDirective = latest;
     }
@@ -339,140 +369,138 @@ export function readOnlyRounds(entries) {
 export function readOnlyRollbacks(entries) {
     return branchDirectives(entries);
 }
+/** One entry's legacy verdict, or null when it is not a legacy round.
+ *  `legacyTransactionRounds` is the list form; the history decoder memoizes
+ *  this per verified entry by object identity. */
+export function legacyTransactionRound(entry) {
+    if (!isRecord(entry))
+        return null;
+    const lineage = entryLineage(entry);
+    const envelope = isRecord(lineage.round_transaction)
+        ? lineage.round_transaction
+        : isRecord(entry.round_transaction) ? entry.round_transaction : null;
+    if (!envelope || !isRecord(envelope.snapshot))
+        return null;
+    const round = entryRound(entry);
+    if (round < 1)
+        return null;
+    const version = transactionSchemaVersionOf(envelope.snapshot);
+    if (version !== null && version !== ROUND_TRANSACTION_SCHEMA_VERSION) {
+        return { round, schemaVersion: version, envelope: "transaction" };
+    }
+    // v3.8.1: the PromptArtifact schema is versioned separately, and the
+    // transaction parser rejects a snapshot whose artifact version it does
+    // not know — dropping the whole round. Reporting only the transaction
+    // version would let an artifact-version break delete committed history
+    // silently, which is the one thing this function exists to prevent.
+    const snapshot = envelope.snapshot;
+    if (isRecord(snapshot.promptArtifact)) {
+        const artifact = snapshot.promptArtifact;
+        const artifactVersion = artifact.schemaVersion;
+        if (typeof artifactVersion === "number" &&
+            artifactVersion !== PROMPT_ARTIFACT_SCHEMA_VERSION) {
+            return { round, schemaVersion: artifactVersion, envelope: "prompt_artifact" };
+        }
+        // v4.0.5: the same runtime whitelists the decoder uses. A malformed
+        // optional invocation instruction is a legacy artifact, not accepted
+        // silently.
+        const validInstruction = artifact.currentUserInstruction === undefined ||
+            (typeof artifact.currentUserInstruction === "string" &&
+                artifact.currentUserInstruction.trim().length > 0);
+        const validInvocationStart = typeof artifact.invocationStartRound === "number" &&
+            Number.isInteger(artifact.invocationStartRound) &&
+            artifact.invocationStartRound >= 1 &&
+            typeof artifact.round === "number" &&
+            artifact.invocationStartRound <= artifact.round &&
+            (artifact.contextMode !== "fresh_invocation" ||
+                artifact.invocationStartRound === artifact.round);
+        const validAssistanceIds = artifact.operatorAssistanceRequestIds === undefined ||
+            (Array.isArray(artifact.operatorAssistanceRequestIds) &&
+                artifact.operatorAssistanceRequestIds.every((id) => typeof id === "string" && id.length > 0));
+        const validContextFields = (artifact.level === "l0" || artifact.level === "l1" || artifact.level === "l2") &&
+            isPromptContextMode(artifact.contextMode) &&
+            isPromptContextReason(artifact.contextReason) &&
+            validInstruction &&
+            validInvocationStart &&
+            validAssistanceIds &&
+            typeof artifact.attempt === "number" &&
+            typeof artifact.round === "number";
+        const contextIssue = validContextFields
+            ? promptContextPairIssue({
+                level: artifact.level,
+                mode: artifact.contextMode,
+                reason: artifact.contextReason,
+                attempt: artifact.attempt,
+                round: artifact.round,
+            })
+            : "missing or malformed context boundary fields";
+        if (contextIssue !== null) {
+            return {
+                round,
+                schemaVersion: typeof artifactVersion === "number" ? artifactVersion : -1,
+                envelope: "prompt_context",
+            };
+        }
+    }
+    // v3.9.1: an observation schema mismatch is also a hard break. The
+    // transaction parser drops the whole round on it; report the loss here
+    // instead of letting the round vanish from history.
+    const observations = [
+        ...(Array.isArray(snapshot.beforeEvidence) ? snapshot.beforeEvidence : []),
+        ...(Array.isArray(snapshot.afterEvidence) ? snapshot.afterEvidence : []),
+    ];
+    for (const item of observations) {
+        if (!isRecord(item)) {
+            return { round, schemaVersion: -1, envelope: "observation" };
+        }
+        // v3.9.9: the SAME version judgment the transaction parser uses.
+        const issue = observationVersionIssue(item.kind, item.schemaVersion, item.data, item.status);
+        if (issue) {
+            return {
+                round,
+                schemaVersion: issue.schemaVersion,
+                envelope: "observation",
+            };
+        }
+    }
+    // v4.1.4: mirror the decoder's `dreams` rules. A current-version round
+    // with a missing/malformed dream array, an over-cap dream patch, or a
+    // rollback directive carrying dreams is legacy, never silent loss.
+    const dreams = snapshot.dreams;
+    if (!Array.isArray(dreams) ||
+        dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
+        !dreams.every((patch) => isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+        (snapshot.kind === "rollback" && dreams.length > 0)) {
+        return { round, schemaVersion: version ?? -1, envelope: "dreams" };
+    }
+    // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
+    // a current-version round cannot silently vanish from history.
+    if (snapshot.kind === "rollback") {
+        if (!isRecoveryDirective(snapshot.recovery)) {
+            return {
+                round,
+                schemaVersion: version ?? -1,
+                envelope: "recovery",
+            };
+        }
+    }
+    else if (snapshot.evaluation !== undefined &&
+        (!isRecord(snapshot.evaluation) ||
+            evaluationContractIssues(snapshot.evaluation).length > 0)) {
+        return {
+            round,
+            schemaVersion: version ?? -1,
+            envelope: "evaluation",
+        };
+    }
+    return null;
+}
 export function legacyTransactionRounds(entries) {
     const out = [];
     for (const entry of entries) {
-        if (!isRecord(entry))
-            continue;
-        const lineage = entryLineage(entry);
-        const envelope = isRecord(lineage.round_transaction)
-            ? lineage.round_transaction
-            : isRecord(entry.round_transaction) ? entry.round_transaction : null;
-        if (!envelope || !isRecord(envelope.snapshot))
-            continue;
-        const round = entryRound(entry);
-        if (round < 1)
-            continue;
-        const version = transactionSchemaVersionOf(envelope.snapshot);
-        if (version !== null && version !== ROUND_TRANSACTION_SCHEMA_VERSION) {
-            out.push({ round, schemaVersion: version, envelope: "transaction" });
-            continue;
-        }
-        // v3.8.1: the PromptArtifact schema is versioned separately, and the
-        // transaction parser rejects a snapshot whose artifact version it does
-        // not know — dropping the whole round. Reporting only the transaction
-        // version would let an artifact-version break delete committed history
-        // silently, which is the one thing this function exists to prevent.
-        const snapshot = envelope.snapshot;
-        if (isRecord(snapshot.promptArtifact)) {
-            const artifact = snapshot.promptArtifact;
-            const artifactVersion = artifact.schemaVersion;
-            if (typeof artifactVersion === "number" &&
-                artifactVersion !== PROMPT_ARTIFACT_SCHEMA_VERSION) {
-                out.push({ round, schemaVersion: artifactVersion, envelope: "prompt_artifact" });
-                continue;
-            }
-            // v4.0.5: the same runtime whitelists the decoder uses. A malformed
-            // optional invocation instruction is a legacy artifact, not accepted
-            // silently.
-            const validInstruction = artifact.currentUserInstruction === undefined ||
-                (typeof artifact.currentUserInstruction === "string" &&
-                    artifact.currentUserInstruction.trim().length > 0);
-            const validInvocationStart = typeof artifact.invocationStartRound === "number" &&
-                Number.isInteger(artifact.invocationStartRound) &&
-                artifact.invocationStartRound >= 1 &&
-                typeof artifact.round === "number" &&
-                artifact.invocationStartRound <= artifact.round &&
-                (artifact.contextMode !== "fresh_invocation" ||
-                    artifact.invocationStartRound === artifact.round);
-            const validAssistanceIds = artifact.operatorAssistanceRequestIds === undefined ||
-                (Array.isArray(artifact.operatorAssistanceRequestIds) &&
-                    artifact.operatorAssistanceRequestIds.every((id) => typeof id === "string" && id.length > 0));
-            const validContextFields = (artifact.level === "l0" || artifact.level === "l1" || artifact.level === "l2") &&
-                isPromptContextMode(artifact.contextMode) &&
-                isPromptContextReason(artifact.contextReason) &&
-                validInstruction &&
-                validInvocationStart &&
-                validAssistanceIds &&
-                typeof artifact.attempt === "number" &&
-                typeof artifact.round === "number";
-            const contextIssue = validContextFields
-                ? promptContextPairIssue({
-                    level: artifact.level,
-                    mode: artifact.contextMode,
-                    reason: artifact.contextReason,
-                    attempt: artifact.attempt,
-                    round: artifact.round,
-                })
-                : "missing or malformed context boundary fields";
-            if (contextIssue !== null) {
-                out.push({
-                    round,
-                    schemaVersion: typeof artifactVersion === "number" ? artifactVersion : -1,
-                    envelope: "prompt_context",
-                });
-                continue;
-            }
-        }
-        // v3.9.1: an observation schema mismatch is also a hard break. The
-        // transaction parser drops the whole round on it; report the loss here
-        // instead of letting the round vanish from history.
-        const observations = [
-            ...(Array.isArray(snapshot.beforeEvidence) ? snapshot.beforeEvidence : []),
-            ...(Array.isArray(snapshot.afterEvidence) ? snapshot.afterEvidence : []),
-        ];
-        let observationBroken = false;
-        for (const item of observations) {
-            if (!isRecord(item)) {
-                out.push({ round, schemaVersion: -1, envelope: "observation" });
-                observationBroken = true;
-                break;
-            }
-            // v3.9.9: the SAME version judgment the transaction parser uses.
-            const issue = observationVersionIssue(item.kind, item.schemaVersion, item.data, item.status);
-            if (issue) {
-                out.push({
-                    round,
-                    schemaVersion: issue.schemaVersion,
-                    envelope: "observation",
-                });
-                observationBroken = true;
-                break;
-            }
-        }
-        if (observationBroken)
-            continue;
-        // v4.1.4: mirror the decoder's `dreams` rules. A current-version round
-        // with a missing/malformed dream array, an over-cap dream patch, or a
-        // rollback directive carrying dreams is legacy, never silent loss.
-        const dreams = snapshot.dreams;
-        if (!Array.isArray(dreams) ||
-            dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
-            !dreams.every((patch) => isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
-            (snapshot.kind === "rollback" && dreams.length > 0)) {
-            out.push({ round, schemaVersion: version ?? -1, envelope: "dreams" });
-            continue;
-        }
-        // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
-        // a current-version round cannot silently vanish from history.
-        if (snapshot.kind === "rollback") {
-            if (!isRecoveryDirective(snapshot.recovery)) {
-                out.push({
-                    round,
-                    schemaVersion: version ?? -1,
-                    envelope: "recovery",
-                });
-            }
-        }
-        else if (snapshot.evaluation !== undefined &&
-            (!isRecord(snapshot.evaluation) ||
-                evaluationContractIssues(snapshot.evaluation).length > 0)) {
-            out.push({
-                round,
-                schemaVersion: version ?? -1,
-                envelope: "evaluation",
-            });
-        }
+        const round = legacyTransactionRound(entry);
+        if (round)
+            out.push(round);
     }
     return out.sort((a, b) => a.round - b.round);
 }

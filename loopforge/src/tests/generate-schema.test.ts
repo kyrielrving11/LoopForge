@@ -157,7 +157,6 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("GovernanceEvent"));
     assert.ok(names.includes("GovernanceEventKind"));
     assert.ok(names.includes("EnforcementRejectedEvent"));
-    assert.ok(names.includes("EnforcementTerminatedEvent"));
     assert.ok(names.includes("CancelledEvent"));
     assert.ok(names.includes("TerminalGovernanceView"));
     assert.ok(names.includes("InterRoundDrift"));

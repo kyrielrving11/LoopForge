@@ -46,7 +46,9 @@ export declare function emptyCommittedHistory(loopId?: string): CommittedHistory
 /** Build the read model from an already-loaded flat entry view.
  *
  *  The resolver is attached to every decoded view but NEVER used eagerly: a
- *  consumer that does not ask for a boundary map causes zero object reads. */
+ *  consumer that does not ask for a boundary map causes zero object reads.
+ *  A direct caller never memoizes; only `loadCommittedHistory` supplies the
+ *  per-(store, loopId) decode memory. */
 export declare function buildCommittedHistory(entries: ReadonlyArray<VaultEntry>, resolver?: BoundaryResolver): CommittedHistory;
 /** The rejection decision for a held attempt, including any later attempt on
  *  the same round (a stale session document must not resubmit it). */
@@ -63,8 +65,15 @@ export type TerminalCause = {
     reason: StopReason;
 } | null;
 export declare function resolveTerminalCause(history: CommittedHistory): TerminalCause;
-/** The one Vault read used by the runtime's read paths. */
-export declare function loadCommittedHistory(store: LoopStore, loopId: string): CommittedHistory;
+/** The one Vault read used by the runtime's read paths.
+ *
+ *  `verify: true` bypasses the process segment cache and fully validates every
+ *  referenced segment: the callers are crash recovery, lease takeover, a full
+ *  audit and the destructive-recovery preflight. An ordinary next/dream/status
+ *  read trusts the fingerprinted cache. */
+export declare function loadCommittedHistory(store: LoopStore, loopId: string, opts?: {
+    verify?: boolean;
+}): CommittedHistory;
 /** The compile window: current-branch evaluation rounds below `currentRound`.
  *  This is the same rule as `derivationRounds(entries, currentRound)`, but it
  *  reads the branch already resolved by the loader instead of decoding the

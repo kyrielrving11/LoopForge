@@ -62,11 +62,10 @@ machine observations. The persisted `EvidencePosture` records facts such as
 command status, exit code, requiredness, entrypoint changes, workspace deltas,
 and inter-round drift.
 
-An observation is not a correctness verdict. The round gate has one machine
-veto: a success claim contradicted by a failed required after-phase command.
-A repeated rejection returns a retry; LoopForge never terminates the loop
-automatically. `completed` is the agent's success stop after that gate; it is
-not a universal proof that the task is correct.
+The round gate requests a retry in exactly two cases. A required after-phase
+command failed despite a success claim, or the agent paired `partial` or
+`failed` with `should_continue=false`. Both retry the same round. The agent
+judges completion. `completed` records its success stop after the gate.
 
 When the agent is blocked by information, a decision, or an external fact it
 cannot resolve from the workspace and committed history, it can ask the operator
@@ -113,6 +112,13 @@ without adding a round, running a command, or changing the workspace. LoopForge
 does not read, import, export, or write `CLAUDE.md`, `AGENTS.md`, or provider
 memory.
 
+An effective Dream returns the full prompt and a new handle by default. An
+agent that still holds the context can request `delivery: "effect"` to receive
+the changes and new handle. If the rest of the action surface may have changed,
+LoopForge returns the full prompt and explains why. Use
+`loopforge_status(view="handle")` for a lost handle. For a lost conversation,
+use `loopforge_resume` with `invocationLost: true`.
+
 ### The handle protects the held round
 
 Responses that hold a round return a durable `loopId` and an exact
@@ -129,7 +135,9 @@ the state file. With that file disabled, both texts stay inline.
 
 Start a new loop with policy schema 15. Invalid policy values and excess
 distinct criteria (default limit 12) fail before the loop starts. Earlier
-transaction schemas are legacy and are never migrated.
+transaction schemas are legacy and are never migrated. Version 4.1.7 uses
+Loop Store schema 2. Schema-1 directories report `legacy_store` and stay
+untouched. Use a new loop ID for new work.
 
 Checkpoints bind the current Git branch and staged changes. Agent-requested
 recovery saves a local pre-restore backup before committing the directive.

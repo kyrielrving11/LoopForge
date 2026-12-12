@@ -8,14 +8,19 @@
 
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import {
   MemoryLoopStore,
+  committedFeedbackRound,
   installTestCommandProvider,
   evaluationFor,
   promptArtifact,
 } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
-import { resetPolicy } from "../policy.js";
+import { getPolicy, resetPolicy } from "../policy.js";
 import { LoopForgeEngine } from "../engine.js";
 import { SessionManager } from "../mcp/session.js";
 import { RoundLifecycle } from "../mcp/round-lifecycle.js";
@@ -24,7 +29,7 @@ import { RoundDriver } from "../round-driver.js";
 import { prepareRoundTransaction } from "../round-transaction.js";
 import { VaultSessionStateStore } from "../storage.js";
 import { SessionLeaseConflictError } from "../storage.js";
-import { StorageCorruptionError } from "../loop-store.js";
+import { FileLoopStore, StorageCorruptionError } from "../loop-store.js";
 import type { LoopStore, VaultEntry } from "../loop-store.js";
 import type { SelfEvaluation } from "../protocol.js";
 
@@ -237,47 +242,39 @@ describe("RoundLifecycle — reconstructSession", async () => {
     assert.deepEqual(recovered.entrypointTrust, { "ok.js": "33188:abc" });
   });
 
-  it("surfaces round-sequence gaps at load time (reconstructSession)", () => {
-    const store = new MemoryLoopStore();
-    // Session entry claims the loop is running
-    store.writeSession("gap-loop", {
-      schemaVersion: 1,
-      loopId: "gap-loop",
-      updatedAt: new Date().toISOString(),
-      entry: {
-        task_id: "loop:gap-loop:session",
-        task_type: "session_state",
-        loop_id: "gap-loop",
-        loop_lineage: { session_id: "sess-gap", status: "running", current_round: 4 },
-      },
-    });
-    // Rounds 1 and 3 committed — round 2 was deleted
-    store.writeRound("gap-loop", {
-      schemaVersion: 1,
-      loopId: "gap-loop",
-      round: 1,
-      sequence: 1,
-      updatedAt: new Date().toISOString(),
-      events: [],
-    });
-    store.writeRound("gap-loop", {
-      schemaVersion: 1,
-      loopId: "gap-loop",
-      round: 3,
-      sequence: 3,
-      updatedAt: new Date().toISOString(),
-      events: [],
-    });
+  it("surfaces unreadable history at load time (reconstructSession)", () => {
+    // v4.1.7: continuity and identity are validated when a segment is read;
+    // reconstructSession performs a full-verification read, so a missing
+    // authoritative segment is a hard storage error.
+    const root = mkdtempSync(join(tmpdir(), "loopforge-lifecycle-"));
+    try {
+      const store = new FileLoopStore(root);
+      const loopId = "gap-loop";
+      store.appendEntry(committedFeedbackRound(1, { loopId }));
+      store.writeSession(loopId, {
+        schemaVersion: 2,
+        loopId,
+        updatedAt: new Date().toISOString(),
+        entry: makeSessionEntry({ loopId, sessionId: "sess-gap", currentRound: 2 }),
+      });
+      const hash = createHash("sha256").update(loopId).digest("hex");
+      const directory = JSON.parse(readFileSync(
+        join(root, "loops", hash, "metadata.json"), "utf8",
+      )) as { rounds: string[] };
+      rmSync(join(root, "loops", hash, "history", "rounds",
+        `${directory.rounds[0]}.json`));
 
-    // v2.14: reconstructing a gapped loop must surface the corruption —
-    // previously the gap was only visible through the read-only audit.
-    const lifecycle = makeLifecycle(store, makeRegistry());
-    const entry = new VaultSessionStateStore(store).load("gap-loop")!;
-    assert.throws(
-      () => lifecycle.reconstructSession(entry),
-      (error: unknown) =>
-        error instanceof StorageCorruptionError && error.kind === "sequence_gap",
-    );
+      const lifecycle = makeLifecycle(store, makeRegistry());
+      const entry = new VaultSessionStateStore(store).load(loopId)!;
+      assert.throws(
+        () => lifecycle.reconstructSession(entry),
+        (error: unknown) =>
+          error instanceof StorageCorruptionError &&
+          error.kind === "segment_missing",
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("throws SessionLeaseConflictError when another owner holds the lease", () => {
@@ -319,6 +316,10 @@ describe("RoundLifecycle — resume / crash window", async () => {
   });
 
   it("resume returns the held prompt without recompiling", async () => {
+    // This unit test hands the lifecycle a hand-built held prompt whose fake
+    // hashes cannot be reproduced by a real compile. The derived state file
+    // is irrelevant here; disable it so the redelivery path is isolated.
+    getPolicy().state_file.enabled = false;
     const session: McpSession = {
       sessionId: "sess-held",
       loopId: "loop-held",

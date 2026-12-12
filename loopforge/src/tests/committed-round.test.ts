@@ -32,7 +32,6 @@ describe("CommittedRoundView", () => {
       met: [deriveCriterionId("criterion")],
       attempt: 3,
     });
-    raw.sequence = 2;
     const durable = decodeCommittedRound(raw)!;
     assert.equal(durable.round, 2);
     assert.equal(durable.attempt, 3);
@@ -40,7 +39,6 @@ describe("CommittedRoundView", () => {
     assert.deepEqual(durable.claims, [
       { id: deriveCriterionId("criterion"), outcome: "met" },
     ]);
-    assert.equal(durable.sequence, 2);
   });
 
   it("excludes in-flight and rejected snapshots", () => {

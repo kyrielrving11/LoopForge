@@ -42,13 +42,11 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     resetPolicy();
   });
 
-  it("stalls on a compile exception after the commit and recovers the round", async () => {
+  it("a failed state-file publication falls back inline after a successful commit", async () => {
     const work = join(tmpdir(), `lf-m4-${randomUUID()}`);
     mkdirSync(work, { recursive: true });
     process.chdir(work);
 
-    // State file directory inside the temporary workspace; sabotage it with
-    // a same-named FILE between rounds to make writeStateFile throw.
     const stateDir = ".lf-state";
     const statePath = join(work, stateDir);
     setPolicyForTest({
@@ -59,15 +57,67 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
 
     const store = new FileLoopStore(join(work, "vault"));
     const mgr = new SessionManager(store);
-    const started = await mgr.create({ task: "M4 compile failure", loopId: "m4-fail" });
+    const started = await mgr.create({ task: "M4 state file", loopId: "m4-inline" });
     const sessionId = started.sessionId;
-
-    const round2 = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation()); // commits round 1
+    const round2 = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation());
     assert.ok(round2.submissionHandle, "round 2 holds a handle");
-    // Sabotage: the state directory becomes a file — the next compile's
-    // writeStateFile (round-driver compile step) throws.
+
+    // The state directory becomes a file: the round commits, then the derived
+    // file cannot be published. LoopForge must keep the commit and replace the
+    // prompt inline with a new handle — never roll back or stall.
     rmSync(statePath, { recursive: true, force: true });
     writeFileSync(statePath, "not a directory");
+    const advanced = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation());
+
+    assert.equal(advanced.round, 3);
+    assert.equal(advanced.stopReason, undefined);
+    assert.equal(typeof advanced.prompt, "string");
+    assert.ok(advanced.submissionHandle, "the inline replacement carries a new handle");
+    assert.ok(
+      (advanced.warnings ?? []).some((warning: string) =>
+        warning.startsWith("state_file_unavailable")),
+      "the response explains the inline fallback",
+    );
+    assert.ok(!String(advanced.prompt).includes("📄 State file:"),
+      "an inline prompt never points at a file that was not published");
+    // The committed round is durable and the loop continues.
+    assert.equal(store.listRoundDocuments("m4-inline").length, 2);
+    const next = await advanceWithHeld(
+      mgr, sessionId, "", continuingEvaluation(),
+      advanced.submissionHandle as never,
+    );
+    assert.equal(next.round, 4);
+  });
+
+  it("stalls on a compile exception after the commit and recovers the round", async () => {
+    const work = join(tmpdir(), `lf-m4-${randomUUID()}`);
+    mkdirSync(work, { recursive: true });
+    process.chdir(work);
+    setPolicyForTest({
+      ...DEFAULT_POLICY,
+      state_file: { enabled: true, directory: ".lf-state" },
+    });
+    mkdirSync(join(work, ".lf-state"), { recursive: true });
+
+    const store = new FileLoopStore(join(work, "vault"));
+    const mgr = new SessionManager(store);
+    const started = await mgr.create({ task: "M4 compile failure", loopId: "m4-fail" });
+    const sessionId = started.sessionId;
+    const round2 = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation());
+    assert.ok(round2.submissionHandle, "round 2 holds a handle");
+
+    // A REAL compile exception injected after the round-2 commit (the
+    // committed facts are already durable; only the next prompt fails).
+    const session = mgr.get(sessionId)!;
+    const engine = session.engine as unknown as {
+      invokeLoopCompile: (...args: unknown[]) => unknown;
+    };
+    const original = engine.invokeLoopCompile;
+    let failCompile = true;
+    engine.invokeLoopCompile = function (...args: unknown[]) {
+      if (failCompile) throw new Error("injected compile failure");
+      return original.apply(this, args);
+    };
 
     const failed = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation()); // commits round 2, then compile of round 3 throws
     assert.equal(failed.stopReason, "stalled",
@@ -84,10 +134,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     assert.equal(stale.prompt, null);
     assert.equal(stale.round, 3, "the stale attempt does not advance the counter");
 
-    // Clear the fault: restore the directory.
-    rmSync(statePath, { force: true });
-    mkdirSync(statePath, { recursive: true });
-
+    failCompile = false;
     // Resume reconciles the committed round and compiles round 3 — never
     // skipping it (pre-fix a resubmission advanced to 4 without compiling 3).
     const recovered = await mgr.resume("m4-fail");
@@ -98,7 +145,6 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     assert.equal(typeof recovered!.prompt, "string");
     assert.ok((recovered!.prompt as string).length > 0);
     assert.ok(recovered!.submissionHandle, "the resumed attempt carries a handle");
-    // And the loop continues normally afterwards.
     const next = await advanceWithHeld(
       mgr, sessionId, "", continuingEvaluation(), recovered!.submissionHandle ?? undefined,
     );

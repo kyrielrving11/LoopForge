@@ -310,6 +310,29 @@ function doctor(json: boolean): number {
         "`loopforge init --client generic --force` in this workspace to refresh it",
     });
   }
+  // v4.1.7: unreadable loop directories are REPORTED per loop. A legacy or
+  // corrupt directory is a warning, never a workspace failure: it cannot hide
+  // the readable loops and it is never migrated or repaired automatically.
+  try {
+    const unreadable = new FileLoopStore(policy.backend.root_dir).listLoops().unreadable;
+    for (const loop of unreadable) {
+      checks.push({
+        name: `loop:${loop.loopId ?? loop.directory}`,
+        ok: false,
+        required: false,
+        detail:
+          `${loop.reason} (store schema ${loop.storeVersion ?? "unknown"}) — ` +
+          `${loop.detail}; it is reported, never migrated.`,
+      });
+    }
+  } catch (error) {
+    checks.push({
+      name: "loops",
+      ok: false,
+      required: false,
+      detail: `the loop store could not be scanned: ${String(error)}`,
+    });
+  }
   const report = {
     version: VERSION,
     ok: checks.every((check) => check.ok || !check.required),
@@ -382,7 +405,7 @@ function inspect(args: string[]): void {
     print(result, json);
     return;
   }
-  const rounds = store.listRoundSequences(loopId).map((doc) => doc.round);
+  const rounds = store.listRoundDocuments(loopId);
   const summary = { loopId, session: store.readSession(loopId), rounds };
   print(includePrompt ? summary : withoutPrompts(summary), json);
 }

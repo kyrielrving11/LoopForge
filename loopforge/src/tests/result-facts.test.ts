@@ -64,8 +64,9 @@ describe("v4.1.4 — result facts stay separate", () => {
   it("states each stop trigger as a declaration mapping", () => {
     const reasons = {
       completed: /outcome=success; no required command contradicted it/,
-      incomplete: /outcome=partial/,
-      failed: /outcome=failed/,
+      blocked: /Agent declared a blocked stop/,
+      cancelled: /cancelled manually/,
+      max_rounds: /maximum number of rounds/,
     } as const;
     for (const [reason, expected] of Object.entries(reasons)) {
       const rendered = text(facts({
@@ -82,13 +83,13 @@ describe("v4.1.4 — result facts stay separate", () => {
   it("renders the declared outcome without a derived/declared split", () => {
     const rendered = text(facts({
       agent: {
-        outcome: "failed",
+        outcome: "blocked",
         shouldContinue: false,
         blocker: null,
       },
-      loopforge: { action: "stop", loopStopReason: "failed", enforcementReason: null },
+      loopforge: { action: "stop", loopStopReason: "blocked", enforcementReason: null },
     }));
-    assert.ok(rendered.includes("outcome: failed"));
+    assert.ok(rendered.includes("outcome: blocked"));
     assert.ok(rendered.includes("blocker: none"));
     assert.ok(!rendered.includes("derived; declared"));
     assert.ok(!rendered.includes("agent_stop_reason"));

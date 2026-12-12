@@ -10,12 +10,12 @@ import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { buildAudit } from "../audit.js";
 import { buildCancelledEvent } from "../governance-events.js";
-import { FileLoopStore } from "../loop-store.js";
+import { FileLoopStore, StorageCorruptionError } from "../loop-store.js";
 import type { VaultEntry } from "../loop-store.js";
 import type { CommandObservation } from "../protocol.js";
 
@@ -143,8 +143,6 @@ describe("buildAudit — record integrity", () => {
   it("an empty loop's record is intact", () => {
     const audit = buildAudit("audit-loop", historyOf([]));
     assert.equal(audit.integrity, "intact");
-    assert.equal(audit.provenanceAvailable, false);
-    assert.equal(audit.sequenceComplete, true);
   });
 
   it("a valid cancelled governance event is a fact, not a broken record", () => {
@@ -178,7 +176,7 @@ describe("buildAudit — record integrity", () => {
     assert.equal(buildAudit("audit-loop", historyOf([unavailable])).integrity, "broken");
   });
 
-  it("a sequence gap breaks the record", () => {
+  it("a missing referenced segment is storage corruption, never an incomplete audit", () => {
     const dir = mkdtempSync(join(tmpdir(), "loopforge-audit-"));
     try {
       const store = new FileLoopStore(dir);
@@ -188,11 +186,15 @@ describe("buildAudit — record integrity", () => {
         }));
       }
       const hash = createHash("sha256").update("audit-loop").digest("hex");
-      rmSync(join(dir, "loops", hash, "rounds", "2.json"));
-      const audit = buildAudit("audit-loop", historyOf(store.listEntries()), store);
-      assert.equal(audit.sequenceComplete, false);
-      assert.equal(audit.integrity, "broken");
-      assert.equal(audit.provenanceAvailable, true);
+      const metadata = JSON.parse(
+        readFileSync(join(dir, "loops", hash, "metadata.json"), "utf8"),
+      ) as { rounds: string[] };
+      rmSync(join(dir, "loops", hash, "history", "rounds", `${metadata.rounds[0]}.json`));
+      assert.throws(
+        () => store.listEntries("audit-loop"),
+        (error: unknown) =>
+          error instanceof StorageCorruptionError && error.kind === "segment_missing",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

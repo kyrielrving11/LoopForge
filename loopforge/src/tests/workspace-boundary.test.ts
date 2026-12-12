@@ -27,6 +27,8 @@ import {
   fixtureEvidencePosture,
   persistedBoundaryObservation,
 } from "./_helpers.js";
+import { loadCommittedHistory } from "../history.js";
+import { committedEntryCopy } from "../loop-store.js";
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 import {
@@ -597,6 +599,22 @@ describe("v4.1.0 — boundary read budget", () => {
       before = after;
     }
   }
+
+  it("a resolved boundary never hides a missing object on the next hot read", () => {
+    const source = new CountingLoopStore();
+    seed(source, 1);
+    const store = new CountingLoopStore();
+    const row = source.listEntries(loopId)[0]!;
+    const committed = committedEntryCopy(row, loopId, 1);
+    store.appendEntry(committed);
+    assert.ok(Object.isFrozen(committed.loop_lineage?.round_transaction));
+    store.readBoundary = source.readBoundary.bind(source);
+    const first = loadCommittedHistory(store, loopId);
+    assert.ok(first.rounds[0]!.observationDelta.length > 0);
+    store.readBoundary = () => { throw new Error("object now missing"); };
+    const next = loadCommittedHistory(store, loopId);
+    assert.throws(() => next.rounds[0]!.observationDelta, /object now missing/);
+  });
 
   it("status resolves a constant number of objects regardless of history length", async () => {
     const store = new CountingLoopStore();

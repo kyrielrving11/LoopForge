@@ -148,6 +148,11 @@ export interface CanonicalLoopState {
 /** Deterministic JSON serialization used by state and prompt hashes. */
 export declare function stableStringify(value: unknown): string;
 export declare function hashCanonicalState(state: CanonicalLoopState): string;
+/** v4.1.7: the full state hash a rendered state file declares about itself.
+ *  `null` means the file is not one this runtime rendered (or was truncated
+ *  before its preamble). This is display metadata, never proof that the
+ *  body is current. */
+export declare function declaredStateHash(markdown: string): string | null;
 /** v3.9.7: the ONE constraint provenance label shared by the state file and
  *  the prompt. A discovered constraint is an Agent report, never a
  *  machine-verified fact. */

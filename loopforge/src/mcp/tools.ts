@@ -15,6 +15,7 @@ import {
   type AdvanceResult,
 } from "./round-lifecycle.js";
 import { OperationInterruptedError } from "../operation.js";
+import { heldPromptSnapshot } from "./submission-handle.js";
 import {
   NEXT_CONTEXTS,
   PROMPT_CONTEXT_MODES,
@@ -25,9 +26,11 @@ import { ProjectionCoverageError } from "../prompt-coverage.js";
 import {
   GovernanceWriteError,
   LegacyHistoryError,
+  LegacyStoreError,
   LoopExistsError,
   OperatorAcceptanceConflictError,
   StartFailureError,
+  StorageCorruptionError,
 } from "../errors.js";
 import { isRecord } from "../token-utils.js";
 import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
@@ -35,6 +38,7 @@ import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import {
   CORE_SELF_EVALUATION_FIELDS,
+  DREAM_DELIVERY_GUIDANCE,
   DREAM_TOOL_DESCRIPTION,
   claimsSchemaHint,
   fieldGuideDescription,
@@ -79,6 +83,15 @@ const SUBMISSION_HANDLE_SCHEMA = {
   },
   required: ["sessionId", "roundId", "transactionId"],
   additionalProperties: false,
+};
+
+/** v4.1.7: the handle shape without the full lost-handle route. The route
+ *  lives once, in the `loopforge_next` input and the server instructions. */
+const SUBMISSION_HANDLE_SCHEMA_COMPACT = {
+  ...SUBMISSION_HANDLE_SCHEMA,
+  description:
+    "The submissionHandle returned with the held prompt. Copy it verbatim; " +
+    "never edit or reconstruct it. A stale handle never submits work.",
 };
 
 /** Output form: absent/null on terminal or non-held results, exact shape when
@@ -332,13 +345,20 @@ const TOOL_BASE_SCHEMAS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
         memory_patch: {
           // The advertised schema replaces this with the shared
           // memoryPatchSchemaHint("dream"); the dispatch schema stubs it so
           // the runtime owns the dream shape/limits.
           type: "object" as const,
           description: fieldGuideDescription("memory_patch"),
+        },
+        // v4.1.7: response-shape choice only. The dispatch schema owns the
+        // enum; the runtime applies the same values.
+        delivery: {
+          type: "string" as const,
+          enum: ["full", "effect"],
+          description: DREAM_DELIVERY_GUIDANCE,
         },
       },
       required: ["submissionHandle", "memory_patch"],
@@ -357,7 +377,7 @@ const TOOL_BASE_SCHEMAS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
       },
       required: ["submissionHandle"],
       additionalProperties: false,
@@ -374,7 +394,10 @@ const TOOL_BASE_SCHEMAS = [
       "distribution and policy metrics. view=all: " +
       "summary of every persisted loop. view=audit: end-of-loop record " +
       "integrity audit with the observed facts listed. view=explain: " +
-      "per-round \"why\" view over committed facts.",
+      "per-round \"why\" view over committed facts. view=handle: only the " +
+      "identity, status and current submissionHandle (or the recovery route) " +
+      "for an agent that lost the handle; it computes no metrics, receipts, " +
+      "history narrative or workspace observation.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -394,8 +417,8 @@ const TOOL_BASE_SCHEMAS = [
         },
         view: {
           type: "string" as const,
-          enum: ["session", "loop", "all", "audit", "explain"],
-          description: "Which view to return. Defaults to session. explain is the read-only per-round \"why\" view over committed facts.",
+          enum: ["session", "loop", "all", "audit", "explain", "handle"],
+          description: "Which view to return. Defaults to session. handle is the minimal re-anchor for an agent that still holds the prompt but lost the submissionHandle. explain is the read-only per-round \"why\" view over committed facts.",
         },
         round: {
           type: "number" as const,
@@ -549,7 +572,7 @@ const TOOL_BASE_SCHEMAS = [
           description:
             "request opens a durable question; respond delivers the operator's answer.",
         },
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
         question: {
           type: "string" as const,
           maxLength: 1000,
@@ -620,9 +643,10 @@ const TOOL_BASE_SCHEMAS = [
 
 type JsonSchema = Record<string, unknown>;
 
-const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
-  type: "object",
-  properties: {
+function advanceOutputSchema(contextModeDescription?: string): JsonSchema {
+  return {
+    type: "object",
+    properties: {
     ok: { type: "boolean" },
     error: { type: "object", additionalProperties: true },
     details: { type: "object", additionalProperties: true },
@@ -637,8 +661,8 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
     stopReason: {
       type: ["string", "null"],
       enum: [
-        "completed", "failed", "blocked", "cancelled", "max_rounds",
-        "stalled", "enforcement_terminated", "paused", "incomplete", null,
+        "completed", "blocked", "cancelled", "max_rounds",
+        "stalled", "paused", null,
       ],
       description: "Loop terminal reason, distinct from session status, tool error and Agent outcome.",
     },
@@ -650,13 +674,12 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
     level: { type: ["string", "null"] },
     contextMode: {
       enum: [...PROMPT_CONTEXT_MODES],
-      description: CONTEXT_MODE_DESCRIPTION,
+      ...(contextModeDescription ? { description: contextModeDescription } : {}),
     },
     contextReason: {
       // v4.0.5: the ONE runtime whitelist; a new reason cannot drift between
       // the protocol, the decoder and this output schema.
       enum: [...PROMPT_CONTEXT_REASONS],
-      description: "Why the context boundary was selected.",
     },
     checkpoints: {
       type: ["array", "null"],
@@ -698,9 +721,13 @@ const ADVANCE_OUTPUT_SCHEMA: JsonSchema = {
         "in the prompt; status exposes the full receipt as last_submission.",
     },
     warnings: { type: "array", items: { type: "string" } },
-  },
-  additionalProperties: true,
-};
+    },
+    additionalProperties: true,
+  };
+}
+
+const ADVANCE_OUTPUT_SCHEMA = advanceOutputSchema(CONTEXT_MODE_DESCRIPTION);
+const ADVANCE_OUTPUT_SCHEMA_COMPACT = advanceOutputSchema();
 
 /** Declared structured-output contracts for every tool. The MCP server
  *  validates each handler's output against these before returning it —
@@ -787,7 +814,9 @@ const DREAM_OUTPUT_SCHEMA: JsonSchema = {
     sessionId: { type: "string" },
     loopId: { type: "string" },
     round: { type: "number" },
+    attempt: { type: "number" },
     submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
+    stateHash: { type: "string" },
     dream: {
       type: "object",
       additionalProperties: true,
@@ -796,29 +825,34 @@ const DREAM_OUTPUT_SCHEMA: JsonSchema = {
         reason: { type: "string" },
         memory: { type: ["object", "null"], additionalProperties: true },
         dreams_this_round: { type: "number" },
+        delivery: { enum: ["full", "effect"] },
+        delivery_fallback: {
+          enum: [
+            "held_prompt_changed",
+            "action_surface_changed",
+            "state_file_unavailable",
+            "operator_assistance_reference",
+          ],
+        },
+        stateHash: { type: "string" },
+        attempt: { type: "number" },
       },
       required: ["applied", "reason", "memory", "dreams_this_round"],
     },
     prompt: { type: ["string", "null"] },
     level: { type: ["string", "null"] },
-    contextMode: {
-      enum: [...PROMPT_CONTEXT_MODES],
-      description: CONTEXT_MODE_DESCRIPTION,
-    },
-    contextReason: {
-      enum: [...PROMPT_CONTEXT_REASONS],
-      description: "Why the context boundary was selected.",
-    },
+    contextMode: { enum: [...PROMPT_CONTEXT_MODES] },
+    contextReason: { enum: [...PROMPT_CONTEXT_REASONS] },
     warnings: { type: "array", items: { type: "string" } },
   },
   additionalProperties: true,
 };
 
 export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
-  loopforge_start: ADVANCE_OUTPUT_SCHEMA,
+  loopforge_start: ADVANCE_OUTPUT_SCHEMA_COMPACT,
   loopforge_next: ADVANCE_OUTPUT_SCHEMA,
   loopforge_dream: DREAM_OUTPUT_SCHEMA,
-  loopforge_resume: ADVANCE_OUTPUT_SCHEMA,
+  loopforge_resume: ADVANCE_OUTPUT_SCHEMA_COMPACT,
   loopforge_checkpoint: CHECKPOINT_OUTPUT_SCHEMA,
   loopforge_operator_assist: {
     type: "object",
@@ -884,8 +918,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       loopStopReason: {
         type: ["string", "null"],
         enum: [
-          "completed", "failed", "blocked", "cancelled", "max_rounds",
-          "stalled", "enforcement_terminated", "paused", "incomplete", null,
+          "completed", "blocked", "cancelled", "max_rounds",
+          "stalled", "paused", null,
         ],
       },
       agentShouldContinue: { type: ["boolean", "null"] },
@@ -1256,6 +1290,28 @@ function stateErrorResult(error: unknown): Record<string, unknown> | null {
       details: { loopId: error.loopId },
     };
   }
+  // v4.1.7: a legacy store is reported with its identity and version; storage
+  // corruption with its kind. Neither is retryable with the same payload.
+  if (error instanceof LegacyStoreError) {
+    return {
+      error: error.code,
+      errorMessage: error.message,
+      details: {
+        loopId: error.loopId,
+        storeVersion: error.storeVersion,
+      },
+    };
+  }
+  if (error instanceof StorageCorruptionError) {
+    return {
+      error: error.code,
+      errorMessage: error.message,
+      details: {
+        kind: error.kind,
+        loopId: error.loopId,
+      },
+    };
+  }
   return null;
 }
 
@@ -1458,9 +1514,16 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   },
 
   async loopforge_dream(mgr, input): Promise<Record<string, unknown>> {
+    const delivery = input.delivery === undefined ? "full" : input.delivery;
+    if (delivery !== "full" && delivery !== "effect") {
+      return {
+        error: "invalid_argument",
+        errorMessage: "delivery must be \"full\" or \"effect\"",
+      };
+    }
     let result: AdvanceResult;
     try {
-      result = await mgr.dream(input.submissionHandle, input.memory_patch);
+      result = await mgr.dream(input.submissionHandle, input.memory_patch, delivery);
     } catch (error) {
       const interrupted = interruptedResult(error);
       if (interrupted) return interrupted;
@@ -1484,6 +1547,23 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
         ...(result.dream ? { dream: result.dream } : {}),
       };
     }
+    if (result.dream?.delivery === "effect") {
+      // Reduced delivery: the new handle, what the patch changed and the
+      // current stateHash. No prompt, memory body, rules or history.
+      return {
+        sessionId: result.sessionId,
+        ...(loopId ? { loopId } : {}),
+        round: result.round,
+        ...(result.dream.attempt !== undefined ? { attempt: result.dream.attempt } : {}),
+        ...(result.submissionHandle ? { submissionHandle: result.submissionHandle } : {}),
+        ...(result.guidanceId ? { guidanceId: result.guidanceId } : {}),
+        ...(result.dream.stateHash ? { stateHash: result.dream.stateHash } : {}),
+        ...(result.warnings && result.warnings.length > 0
+          ? { warnings: result.warnings }
+          : {}),
+        dream: result.dream,
+      };
+    }
     return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
   },
 
@@ -1505,15 +1585,69 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
 
   async loopforge_status(mgr, input): Promise<Record<string, unknown>> {
     const view = input.view === "loop" || input.view === "all" ||
-        input.view === "audit" || input.view === "explain"
+        input.view === "audit" || input.view === "explain" ||
+        input.view === "handle"
       ? input.view
       : "session";
     const sessionId = String(input.sessionId ?? "");
     const loopId = String(input.loopId ?? "");
 
+    // v4.1.7: view=handle — the minimal re-anchor. It reads ONE history
+    // window plus session.json, computes no metrics/receipt/workspace
+    // observation, and never claims or renews a lease.
+    if (view === "handle") {
+      if (!sessionId && !loopId) {
+        return {
+          error: "invalid_argument",
+          errorMessage: "sessionId or loopId is required for view=handle",
+        };
+      }
+      const session = (sessionId ? mgr.get(sessionId) : undefined) ??
+        (loopId ? mgr.getByLoopId(loopId) : undefined);
+      if (!session) {
+        return {
+          error: "session_not_found",
+          errorMessage: sessionId
+            ? `session not found: ${sessionId} (process restarted?) — call loopforge_status view="all" for the loopId, then loopforge_resume`
+            : `no live session for loop "${loopId}" — call loopforge_resume with this loopId`,
+          ...(sessionId ? { sessionId } : {}),
+          ...(loopId ? { loopId } : {}),
+          details: {
+            next: "loopforge_resume",
+            ...(loopId ? { loopId } : {}),
+          },
+        };
+      }
+      const context = mgr.historyContext(session.loopId);
+      const state = mgr.getHeldHandleState(session, context);
+      const held = heldPromptSnapshot(session);
+      return {
+        ok: true,
+        view: "handle",
+        loopId: session.loopId,
+        sessionId: session.sessionId,
+        round: session.currentRound,
+        ...(held ? { attempt: held.attempt } : {}),
+        status: mgr.getProjectedSessionStatus(
+          session.loopId, session.status, context),
+        pauseReason: session.pauseReason ?? null,
+        ...(held?.promptArtifact?.guidanceId
+          ? { guidanceId: held.promptArtifact.guidanceId }
+          : {}),
+        submissionHandle: state.handle,
+        ...(state.reason ? { reason: state.reason } : {}),
+        next: state.next,
+      };
+    }
+
     // v2.12: view=all — every persisted loop (formerly loopforge_list).
+    // v4.1.7: unreadable directories are reported beside the readable ones and
+    // never hide them.
     if (view === "all") {
-      return { sessions: mgr.list() };
+      return {
+        sessions: mgr.list(),
+        unreadableLoops: mgr.listUnreadableLoops(),
+      };
     }
 
     // v2.12: view=audit — read-only verification audit.
@@ -1521,15 +1655,21 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       if (!loopId) {
         return { error: "invalid_argument", errorMessage: "loopId is required for view=audit" };
       }
-      const audit = mgr.getAudit(loopId);
-      if (!audit) {
-        return {
-          error: "state_unavailable",
-          errorMessage: `no audit data found for loop "${loopId}"`,
-          sessionId,
-        };
+      try {
+        const audit = mgr.getAudit(loopId);
+        if (!audit) {
+          return {
+            error: "state_unavailable",
+            errorMessage: `no audit data found for loop "${loopId}"`,
+            sessionId,
+          };
+        }
+        return audit;
+      } catch (error) {
+        const stateFailure = stateErrorResult(error);
+        if (stateFailure) return stateFailure;
+        throw error;
       }
-      return audit;
     }
 
     // v3.8: view=explain — the read-only per-round "why" view.
@@ -1541,7 +1681,13 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       const round = typeof roundValue === "number" && Number.isInteger(roundValue) && roundValue >= 1
         ? roundValue
         : undefined;
-      return mgr.getExplain(loopId, round);
+      try {
+        return mgr.getExplain(loopId, round);
+      } catch (error) {
+        const stateFailure = stateErrorResult(error);
+        if (stateFailure) return stateFailure;
+        throw error;
+      }
     }
 
     // v2.12: view=loop — loop health (formerly loopforge_health).
@@ -1549,11 +1695,17 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       if (!loopId) {
         return { error: "invalid_argument", errorMessage: "loopId is required for view=loop" };
       }
-      const health = mgr.getHealth(loopId);
-      return health ?? {
-        error: "state_unavailable",
-        errorMessage: `no health data for loop "${loopId}"`,
-      };
+      try {
+        const health = mgr.getHealth(loopId);
+        return health ?? {
+          error: "state_unavailable",
+          errorMessage: `no health data for loop "${loopId}"`,
+        };
+      } catch (error) {
+        const stateFailure = stateErrorResult(error);
+        if (stateFailure) return stateFailure;
+        throw error;
+      }
     }
 
     if (!sessionId && !loopId) {
@@ -1649,7 +1801,10 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       sessionId: liveSessionId,
       loopId: session.loopId,
       round: session.currentRound,
-      submissionHandle: mgr.getSubmissionHandle(liveSessionId, context),
+      submissionHandle: mgr.getHeldHandleState(session, context).handle,
+      ...(session.roundSnapshot?.promptArtifact?.guidanceId
+        ? { guidanceId: session.roundSnapshot.promptArtifact.guidanceId }
+        : {}),
       recoveryBackups: context.history.views.flatMap(({recovery}) => recovery?.backup ? [{ transactionId: recovery.transaction_id, ...recovery.backup }] : []),
       checkpoints: session.roundSnapshot
         ? [

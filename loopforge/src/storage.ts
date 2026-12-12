@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { LoopExistsError } from "./errors.js";
 import type { LoopStore, LoopSessionDocument, VaultEntry } from "./loop-store.js";
-import { LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
+import { committedEntryCopy, LOOP_STORE_SCHEMA_VERSION } from "./loop-store.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 import { encodeRoundTransactionSnapshot } from "./boundary-codec.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
@@ -123,7 +123,9 @@ export class VaultSessionStateStore implements SessionStateStore {
 
   list(): VaultEntry[] {
     const result: VaultEntry[] = [];
-    for (const loopId of this.store.listLoopIds()) {
+    // Unreadable directories never hide a readable sibling; they are reported
+    // separately through `LoopStore.listLoops().unreadable`.
+    for (const loopId of this.store.listLoops().loopIds) {
       const session = this.store.readSession(loopId);
       if (session) result.push(session.entry);
     }
@@ -380,8 +382,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
           round_transaction: durable,
         },
       };
-      this.appendRunningLocked(loopId, entry, lease);
-      return entry;
+      return this.appendRunningLocked(loopId, round, entry, lease);
     });
   }
 
@@ -408,11 +409,14 @@ export class VaultRoundCommitStore implements RoundCommitStore {
    *  read and the append share one store lock. */
   private appendRunningLocked(
     loopId: string,
+    round: number,
     entry: VaultEntry,
     lease: LeaseToken,
-  ): void {
+  ): VaultEntry {
     this.assertRunningStatus(loopId);
-    this.store.appendEntry(entry, { fence: lease });
+    const committed = committedEntryCopy(entry, loopId, round);
+    this.store.appendEntry(committed, { fence: lease });
+    return committed;
   }
 
   private assertRunningStatus(loopId: string): void {
@@ -463,8 +467,7 @@ export class VaultRoundCommitStore implements RoundCommitStore {
           round_transaction: durable,
         },
       };
-      this.appendRunningLocked(loopId, entry, lease);
-      return entry;
+      return this.appendRunningLocked(loopId, round, entry, lease);
     });
   }
 }

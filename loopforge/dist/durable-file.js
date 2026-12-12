@@ -14,6 +14,10 @@ export function syncDirectory(path) {
 }
 /** Retry only publication, never replay the transaction after a directory sync failure. */
 export function publishFile(temp, path, immutable = false) {
+    // On Windows an overlapping reader can temporarily deny replacement.
+    // Fixed 50 ms retries can repeatedly meet the same polling interval.
+    // Bound the additional wait to 524 ms, retrying only the link or rename.
+    const delays = process.platform === "win32" ? [9, 19, 37, 71, 137, 251] : [50, 50];
     for (let attempt = 0;; attempt++) {
         try {
             if (immutable)
@@ -23,9 +27,11 @@ export function publishFile(temp, path, immutable = false) {
             break;
         }
         catch (error) {
-            if (attempt >= 2 || !["EBUSY", "EPERM", "EACCES"].includes(error.code ?? ""))
+            const delay = delays[attempt];
+            const code = error.code;
+            if (delay === undefined || !["EBUSY", "EPERM", "EACCES"].includes(code ?? ""))
                 throw error;
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
         }
     }
     if (immutable)

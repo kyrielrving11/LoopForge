@@ -55,7 +55,7 @@ Never edit or reconstruct it. A rejection keeps the logical round but returns
 a new handle; an invalid
 evaluation keeps the same handle. A stale handle never submits work: if only the
 handle was lost while the current prompt is still in context, re-anchor it with
-`loopforge_status` using the live `sessionId` or durable `loopId`; if the prompt
+`loopforge_status(view="handle")` using the live `sessionId` or durable `loopId`. If the prompt
 was also lost, or status reports no live session or no current handle, use
 `loopforge_resume` with the `loopId`. After a process restart,
 `loopforge_resume` requires the `loopId` (not `sessionId`).
@@ -141,7 +141,11 @@ entry names the round that last changed it (`(rN)`). Between evaluations,
 committed record (up to 64 operations per dream, four dreams per round); it adds
 no round, runs no command and changes no workspace. A dream that changes memory
 recompiles the held prompt with a new handle; `{}` or a same-text upsert is
-`no_effect` and keeps the handle. A continuing invocation renders active
+`no_effect` and keeps the handle. The default delivery is the full prompt.
+With the current context intact, the agent may request `delivery: "effect"`
+for a change receipt and the new handle. LoopForge returns the full prompt
+and a fallback reason if other action information could have changed.
+A continuing invocation renders active
 governance as a complete id list plus a pointer into the state file, while hard
 constraints stay inline; L2 inlines the governance body once. With the state
 file disabled, the prompt falls back to inline text — including the operator
@@ -199,9 +203,9 @@ unknown; they are not treated as a pass or an empty diff.
 The persisted evidence posture is a pure observation: command status, exit code,
 `required`, the three-state `entrypointChanged` fact, the Git workspace delta,
 and inter-round drift. It carries no verdict, success boolean, acceptance label,
-findings or file list. The only machine veto is the round gate's one rule: a
-success claim contradicted by a failed required after-phase command. A repeated
-rejection returns a retry; LoopForge never terminates the loop automatically.
+findings or file list. The gate retries a success claim contradicted by a
+failed required after-phase command. It also retries `partial` or `failed`
+paired with `should_continue=false`. Neither check ends the loop.
 
 The Operator may bind success criteria to configured, enabled, after-capable
 command ids at loop start (`criterionBindings`). Bindings are immutable
@@ -322,8 +326,16 @@ the state file is disabled. Earlier transactions are legacy. No migration.
 
 Runtime policy is read from `loop_policy.json` in the selected workspace. A
 missing file uses defaults; a present but invalid file is reported as
-`policy_invalid`. Durable loop data is stored under `.loopforge/loops/`, with
-regenerable state views under `.loopforge/state/`.
+`policy_invalid`. Durable loop data lives under
+`.loopforge/loops/<sha256(loopId)>/`: `metadata.json` is the directory that
+names content-addressed `history/rounds` and `history/governance` segments,
+`session.json` holds the session, and `boundaries/`, `checkpoints/`, `indexes/`
+and `objects/` hold immutable supporting material. Loop Store schema 2 is the
+only readable format; a schema-1 directory is reported as `legacy_store` and is
+never migrated or hidden. Regenerable state views live under
+`.loopforge/state/`. When enabled, the state directory reserves direct
+`<loopId>-state.md` files and their atomic-write temporary names. Sibling
+project files outside the vault remain visible to Git and checkpoints.
 
 Evidence commands are explicitly configured and disabled by default. Operator
 assistance is a collaboration action, not a policy switch. `loopforge doctor`

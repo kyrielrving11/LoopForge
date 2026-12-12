@@ -4,6 +4,32 @@
  * maps their `code` onto the uniform error envelope without re-deriving the
  * meaning from prose.
  */
+export class StorageCorruptionError extends Error {
+    code = "storage_corruption";
+    kind;
+    loopId;
+    constructor(kind, message, loopId = null) {
+        super(message);
+        this.name = "StorageCorruptionError";
+        this.kind = kind;
+        this.loopId = loopId;
+    }
+}
+/** v4.1.7: The loop directory belongs to an older store schema (v1). It is
+ *  reported, never migrated, read or overwritten. */
+export class LegacyStoreError extends Error {
+    loopId;
+    storeVersion;
+    code = "legacy_store";
+    constructor(loopId, storeVersion, detail) {
+        super(`Loop ${loopId ? `"${loopId}" ` : "directory "}uses Loop Store schema ` +
+            `${storeVersion ?? "unknown"}, which this runtime does not read or migrate. ` +
+            `${detail} Start a new loop with a different loopId.`);
+        this.loopId = loopId;
+        this.storeVersion = storeVersion;
+        this.name = "LegacyStoreError";
+    }
+}
 /** The compiler did not produce a prompt. The message carries the compiler's
  *  own error when it supplied one. Never a session state. */
 export class CompileFailureError extends Error {

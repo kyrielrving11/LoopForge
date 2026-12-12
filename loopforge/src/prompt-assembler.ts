@@ -282,27 +282,31 @@ function commonMandatorySections(
   const other = partition.other;
   const inlineGovernance = level === "l2" || !state.stateFilePath;
   const sections: Section[] = [];
-  if (state.operatorTask && state.operatorTask.trim() !== state.objective.trim()) {
-    sections.push({
-      id: "operator_task",
-      text: section("Original Operator Task", inlineGovernance
-        ? state.operatorTask : statePointer(state, "original-operator-task")!),
-      mandatory: true, coverageIds: [],
-    });
-  }
+  // v4.1.7: the Original Operator Task is one line under the objective, not
+  // its own heading. The content (full text inline or the same state pointer)
+  // is unchanged.
+  const operatorTaskLine =
+    state.operatorTask && state.operatorTask.trim() !== state.objective.trim()
+      ? "Original Operator Task: " + (inlineGovernance
+          ? state.operatorTask
+          : statePointer(state, "original-operator-task")!)
+      : null;
+  const objectiveText = operatorTaskLine
+    ? `${state.objective}\n${operatorTaskLine}`
+    : state.objective;
   const mergeObjectiveAndTask =
     state.currentTask.trim() === state.objective.trim();
   if (mergeObjectiveAndTask) {
     sections.push({
       id: "objective",
-      text: section("Objective / Current Task", state.objective),
+      text: section("Objective / Current Task", objectiveText),
       mandatory: true,
       coverageIds: [],
     });
   } else {
     sections.push({
       id: "objective",
-      text: section("Objective", state.objective),
+      text: section("Objective", objectiveText),
       mandatory: true,
       coverageIds: [],
     });
@@ -399,7 +403,7 @@ function commonMandatorySections(
     if (governanceLines.length > 0) {
       sections.push({
         id: "governance_ids",
-        text: section("Governance (IDs; full text in the state file)", governanceLines.join("\n")),
+        text: section("Governance (IDs)", governanceLines.join("\n")),
         mandatory: true,
         coverageIds: [...criteria.ids, ...constraintIds],
       });
@@ -620,6 +624,9 @@ function renderWithinBudget(
   rendered: string;
   included: string[];
   dropped: string[];
+  /** Optional sections rendered PARTIALLY. They are counted as included, so
+   *  `dropped` alone cannot reveal the cut (v4.1.7). */
+  truncated: string[];
   protectedOverflow: boolean;
 } {
   // Total order: priority, then declaration order. Deterministic by
@@ -634,6 +641,7 @@ function renderWithinBudget(
   let rendered = fixedText;
   const included: string[] = [];
   const dropped: string[] = [];
+  const truncated: string[] = [];
   for (const { item } of ranked) {
     if (!item.text || !item.mandatory) continue;
     rendered += item.text;
@@ -677,10 +685,11 @@ function renderWithinBudget(
     if (room >= TRUNCATION_MIN_CHARS) {
       rendered += truncateAtLine(next.item.text, room);
       included.push(next.item.id);
+      truncated.push(next.item.id);
       dropped.shift();
     }
   }
-  return { rendered, included, dropped, protectedOverflow };
+  return { rendered, included, dropped, truncated, protectedOverflow };
 }
 
 export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifact {
@@ -739,8 +748,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
       ? `📄 State file: \`${stateFilePath}\` — derived, not an independent ` +
         "ledger. If its hash does not match, treat it as stale; use " +
         "`loopforge_status` or `loopforge_resume`."
-      : `📄 State file: \`${stateFilePath}\`` +
-        (input.level === "l1" ? ` (updated round ${input.state.round})` : "");
+      : `📄 State file: \`${stateFilePath}\``;
   // Fresh context carries 2–3 principles. A continuing invocation already
   // has the conversation and gets no LoopForge prose beyond the position.
   const authorityBoundary = input.level !== "l2"
@@ -752,8 +760,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
           "the transcript and uncommitted reasoning are gone; the loop, " +
           "workspace and committed history continue.",
         "- Agent reports are claims; Machine Evidence is observation. Loop Memory " +
-          "is your own declaration for this loop's current branch; LoopForge " +
-          "never reads or writes host memory.",
+          "is your own declaration for this loop's current branch.",
         "- You own judgment and action; LoopForge owns durable facts and checks.",
         ...(contextReason === "rejection_escalation"
           ? ["- The rejected attempt's posture is transient. Inspect the current workspace before acting."]
@@ -768,12 +775,14 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     `## LoopForge Round ${input.state.round}`,
     `State: ${stateHash.slice(0, 12)} | Level: ${input.level.toUpperCase()} | ` +
       `Attempt: ${attempt} | Context: ${contextLabel} | Guidance: ${GUIDANCE_ID}`,
-    `Invocation: ${renderInvocationSpan(input.state.round, invocationStartRound)}`,
-    // v4.1.1: an in-context prompt carries its own loss check; a fresh
-    // invocation has no earlier prompt to expect.
-    ...(contextMode === "fresh_invocation"
-      ? []
-      : [renderInvocationLostCheck(invocationStartRound)]),
+    // v4.1.7: the invocation span and the in-context loss check are ONE line.
+    // A fresh invocation has no earlier prompt to expect.
+    [
+      `Invocation: ${renderInvocationSpan(input.state.round, invocationStartRound)}`,
+      ...(contextMode === "fresh_invocation"
+        ? []
+        : [renderInvocationLostCheck(invocationStartRound)]),
+    ].join(" · "),
     "",
     ...(authorityBoundary ? [authorityBoundary] : []),
     stateFileRef,
@@ -835,7 +844,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   });
   assertPromptCoverage(coverage);
 
-  return {
+  const artifact: PromptArtifact = {
     schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
     roundId: `loop:${input.state.loopId}:round:${input.state.round}`,
     round: input.state.round,
@@ -872,4 +881,20 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
         }
       : {}),
   };
+  // v4.1.7: a non-enumerable compile fact. It is never persisted, hashed or
+  // rendered; the delivery decision (Dream reduced output) reads it.
+  Object.defineProperty(artifact, "truncatedSections", {
+    enumerable: false,
+    configurable: false,
+    value: [...selected.truncated],
+  });
+  return artifact;
+}
+
+/** The sections a prompt budget truncated (non-enumerable artifact fact). */
+export function truncatedSectionsOf(artifact: PromptArtifact): string[] {
+  const value = (artifact as { truncatedSections?: unknown }).truncatedSections;
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
 }

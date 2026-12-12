@@ -33,7 +33,7 @@ Keep the returned identifiers:
 | `sessionId` | Live session controls such as pause or stop. |
 | `submissionHandle` | Exact held round/attempt for next, dream, checkpoint, or operator-assist calls. |
 
-Pass the handle unchanged. If only it is lost, fetch it with `loopforge_status`;
+Pass the handle unchanged. If only it is lost, fetch it with `loopforge_status` `view="handle"`;
 if the prompt is gone or was compressed out of context, or the live session is
 gone, use `loopforge_resume(loopId)`. A stopped or legacy loop is read-only.
 `currentUserInstruction` is invocation input and never changes the task,
@@ -89,10 +89,12 @@ any useful judgment that the workspace and committed facts cannot recover into
 source.
 LoopForge never reads, imports, exports, or writes host-native memory
 (`CLAUDE.md`, `AGENTS.md`, or provider memory). `loopforge_dream` rewrites the
-same memory inside the held round; it adds no round or command and returns a
-recompiled prompt when changed. `{}` or a same-text upsert has no effect; dreams
-survive compression, retry and restart but recovery discards them. Dream limits
-and patch shape are in the live schema.
+same memory inside the held round; it adds no round or command. `{}` or a
+same-text upsert has no effect; dreams survive compression, retry and restart
+but recovery discards them. `delivery: "effect"` asks for the new handle, the
+applied change and the current stateHash instead of the recompiled prompt;
+LoopForge falls back to the full prompt when the recompile changes anything
+outside Loop Memory. Dream limits and patch shape are in the live schema.
 
 Operator criterion bindings are immutable declaration metadata rendered beside
 criteria. They do not label criteria or set a stop reason; strictness comes

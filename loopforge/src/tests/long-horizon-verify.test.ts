@@ -26,6 +26,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { FileLoopStore } from "../loop-store.js";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -214,7 +215,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.ok(p.includes("Machine Evidence (delta)"), "L1 carries the previous posture as one delta line");
     assert.match(p, /R1: .*workspace 1 path changed/);
     assert.ok(p.includes("- [plan] (r1) 1) core functions"), "Loop Memory renders in full at L1");
-    assert.ok(p.includes("### Governance (IDs; full text in the state file)"));
+    assert.ok(p.includes("### Governance (IDs)"));
     assert.ok(!p.includes(ESM_DISCOVERY), "a continuing invocation shows discovered governance by id only");
     assert.ok(p.includes(CONSTRAINTS[0]!), "hard constraints stay inline every round");
     const receipt = receiptOf(r);
@@ -389,12 +390,9 @@ describe("Long-Horizon MCP protocol simulation", () => {
 
     const loopsDir = join(storeDir, ".loopforge", "loops");
     assert.ok(existsSync(loopsDir));
-    let maxR = 0;
-    for (const d of readdirSync(loopsDir)) {
-      const rd = join(loopsDir, d, "rounds");
-      if (existsSync(rd)) maxR = Math.max(maxR, readdirSync(rd).filter((f) => f.endsWith(".json")).length);
-    }
-    assert.ok(maxR >= 8, `round files: ${maxR}`);
+    const persisted = new FileLoopStore(join(storeDir, ".loopforge"));
+    assert.ok(persisted.listRoundDocuments(loopId).length >= 8,
+      `round documents: ${persisted.listRoundDocuments(loopId).length}`);
   });
 
   it("📊 SUMMARY", () => {

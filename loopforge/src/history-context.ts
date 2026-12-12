@@ -66,8 +66,9 @@ function makeContext<P extends HistoryPhase>(
 export function loadHistoryContext(
   store: LoopStore,
   loopId: string,
+  opts: { verify?: boolean } = {},
 ): RequestHistoryContext {
-  return makeContext("request", loopId, loadCommittedHistory(store, loopId));
+  return makeContext("request", loopId, loadCommittedHistory(store, loopId, opts));
 }
 
 /** The ONE post-write load. Callers must use the returned context for every
@@ -75,18 +76,21 @@ export function loadHistoryContext(
 export function refreshHistoryContext(
   store: LoopStore,
   previous: HistoryContext,
+  opts: { verify?: boolean } = {},
 ): PostWriteHistoryContext {
   return makeContext(
     "post_write",
     previous.loopId,
-    loadCommittedHistory(store, previous.loopId),
+    loadCommittedHistory(store, previous.loopId, opts),
   );
 }
 
-/** Project a context onto the same committed history without a phase claim.
- *  Read-only consumers that do not build post-write facts can accept this. */
-export function contextHistory(
-  context: HistoryContext | undefined,
-): CommittedHistory | undefined {
-  return context?.history;
+/** Mark an already-loaded context whose committed facts include the write a
+ *  consumer reports. The one use is a directive that committed in an EARLIER
+ *  request and is being completed now: no write in this call can change the
+ *  receipt facts. Never use this to bypass a same-call refresh. */
+export function committedHistoryContext(
+  context: HistoryContext,
+): PostWriteHistoryContext {
+  return context as PostWriteHistoryContext;
 }

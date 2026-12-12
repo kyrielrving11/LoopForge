@@ -81,20 +81,6 @@ function writeEventFromChild(
 }
 
 describe("cross-process governance recovery", () => {
-  it("a termination written by another process is the resumed terminal cause", async () => {
-    const { loopId, root } = workspace("terminate");
-    const owner = `${process.pid}:parent`;
-    seedRunningSession(root, loopId, owner);
-    writeEventFromChild(root, loopId, owner,
-      "const built = (() => { const e = { schemaVersion: 1, eventId: '', eventSequence: 0, loopId, kind: 'enforcement_terminated', branchId, round: 1, attempt: 1, transactionId: null, createdAt: new Date().toISOString(), payloadHash: '', checkId: 'progress_stall', stopReason: 'enforcement_terminated', reason: 'stalled', findingIds: [] }; e.eventId = deriveGovernanceEventId(e); e.payloadHash = governancePayloadHash(e); return e })()");
-
-    const manager = new SessionManager(new FileLoopStore(root));
-    const resumed = await manager.resume(loopId);
-    assert.ok(resumed);
-    assert.equal(resumed!.sessionStatus, "stopped");
-    assert.equal(resumed!.stopReason, "enforcement_terminated");
-  });
-
   it("a cancellation written by another process is visible to stopped status", async () => {
     const { loopId, root } = workspace("cancel");
     const owner = `${process.pid}:parent`;

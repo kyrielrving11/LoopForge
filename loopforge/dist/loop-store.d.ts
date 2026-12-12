@@ -1,12 +1,28 @@
+/** Typed per-loop persistence — Loop Store schema 2.
+ *
+ * Layout:
+ *   .loopforge/loops/<sha256(loopId)>/metadata.json      directory (only locator)
+ *   .loopforge/loops/<sha256(loopId)>/session.json
+ *   .loopforge/loops/<sha256(loopId)>/history/rounds/<sha256>.json
+ *   .loopforge/loops/<sha256(loopId)>/history/governance/<sha256>.json
+ *   .loopforge/loops/<sha256(loopId)>/{boundaries,checkpoints,indexes,objects}/
+ *
+ * History is split into immutable, content-addressed 64-document segments.
+ * `metadata.json` names the current segments and is the one publication point;
+ * a segment file that the directory does not reference is an uncommitted
+ * orphan, never history. Markdown state files are derived views; these JSON
+ * documents are the only durable transaction truth.
+ */
 import type { PromptArtifact, WorkspaceBoundaryHash, WorkspaceBoundaryObject } from "./protocol.js";
 import type { BoundaryObjectStore } from "./workspace-boundary.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import { type LeaseToken } from "./lease.js";
 import { type GovernanceAppendResult, type LoopGovernanceDocument } from "./governance-events.js";
+export { LegacyStoreError, StorageCorruptionError } from "./errors.js";
+export type { StorageCorruptionKind } from "./errors.js";
 /** Loose per-loop entry shape shared by session documents, round documents,
- *  and the flat list views (listEntries/queryLoopEntries). The single
- *  durable truth is the typed per-loop documents; entries are what the
- *  runtime writes into them. */
+ *  and the flat list view. The single durable truth is the typed per-loop
+ *  documents; entries are what the runtime writes into them. */
 export interface VaultEntry {
     id?: string;
     task_id?: string;
@@ -27,20 +43,20 @@ export interface VaultEntry {
     full_prompt?: string;
     [key: string]: unknown;
 }
-export declare const LOOP_STORE_SCHEMA_VERSION: 1;
-/** v2.12: Storage corruption taxonomy. Only sequence gaps/duplicates are
- *  recoverable (manual file deletion etc.); structural corruption is not. */
-export type StorageCorruptionKind = "invalid_json" | "invalid_format" | "sequence_gap" | "sequence_duplicate" | "sequence_cross_loop" | "sequence_invalid";
-export type StorageCorruptionSeverity = "recoverable" | "corrupted";
-/** v2.12: Typed corruption error carrying a severity class. Callers may
- *  recover from `recoverable` errors (record and continue) but must surface
- *  `corrupted` errors — the runtime never silently repairs storage. */
-export declare class StorageCorruptionError extends Error {
-    readonly code: "storage_corruption";
-    readonly kind: StorageCorruptionKind;
-    readonly severity: StorageCorruptionSeverity;
-    constructor(kind: StorageCorruptionKind, message: string);
-    get recoverable(): boolean;
+export declare const LOOP_STORE_SCHEMA_VERSION: 2;
+/** One loop directory a bulk scan could not read. It is reported, never
+ *  guessed at, and never hides a readable sibling loop. */
+export interface UnreadableLoop {
+    /** The loop directory name (sha256 of the loop id). */
+    directory: string;
+    loopId: string | null;
+    reason: "legacy_store" | "corrupt";
+    storeVersion: number | null;
+    detail: string;
+}
+export interface LoopListing {
+    loopIds: string[];
+    unreadable: UnreadableLoop[];
 }
 export interface LoopSessionDocument {
     schemaVersion: typeof LOOP_STORE_SCHEMA_VERSION;
@@ -49,13 +65,8 @@ export interface LoopSessionDocument {
     entry: VaultEntry;
 }
 export interface LoopRoundDocument {
-    schemaVersion: typeof LOOP_STORE_SCHEMA_VERSION;
     loopId: string;
     round: number;
-    /** v2.12: Monotonic round stamp distinguishing new-format loops (strict
-     *  continuity checked) from legacy loops (no stamp → exempt). */
-    sequence?: number;
-    updatedAt: string;
     feedback?: VaultEntry;
     /** DERIVED ON READ from feedback.loop_lineage.round_transaction; never
      *  persisted. The factual copy lives in the feedback entry (one copy). */
@@ -70,28 +81,27 @@ export interface LoopStore {
      *  still matches. Used for writes that publish referenced objects before a
      *  document but must leave no stale-owner side effects. */
     withLease<T>(loopId: string, token: LeaseToken, fn: () => T): T;
-    listLoopIds(): string[];
+    /** Every loop directory, classified independently. One unreadable or legacy
+     *  loop never throws away the others. */
+    listLoops(): LoopListing;
     /** v4.1.0: immutable, content-addressed workspace boundary objects. The
      *  reference shape persists in round/session documents; the object itself is
      *  written before any document that names it. */
     putBoundary(loopId: string, object: WorkspaceBoundaryObject): WorkspaceBoundaryHash;
     readBoundary(loopId: string, hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject;
-    /** Flat entry view over the durable documents. v3.0.1: `sinceRound` skips
-     *  round documents older than the given round (the session document is
-     *  always included) — used by incremental compile hydration. */
-    listEntries(loopId?: string, opts?: {
-        sinceRound?: number;
+    /** The ONE flat entry view over the durable documents. `verify: true` reads
+     *  and validates every referenced segment instead of trusting the process
+     *  cache. */
+    listEntries(loopId: string, opts?: {
+        verify?: boolean;
     }): VaultEntry[];
     /** A fenced append. The fence is checked inside the SAME store lock as the
      *  write; a stale owner/epoch must leave no entry behind. */
     appendEntry(entry: VaultEntry, opts?: {
         fence?: LeaseToken;
     }): void;
-    /** Append several entries in one call. Part of the public store contract
-     *  (implementers may batch atomically); the LoopForge runtime itself
-     *  always goes through appendEntry — per-entry error isolation keeps one
-     *  bad write from masking the others, so callers of the library should
-     *  prefer the single-entry path too. */
+    /** Append several entries in one call. Within one loop the round writes are
+     *  merged and published in ONE directory revision. */
     appendEntries(entries: VaultEntry[], opts?: {
         fence?: LeaseToken;
     }): number;
@@ -103,46 +113,20 @@ export interface LoopStore {
     readSession(loopId: string): LoopSessionDocument | null;
     writeSession(loopId: string, document: LoopSessionDocument): void;
     readRound(loopId: string, round: number): LoopRoundDocument | null;
-    /** v2.12: Per-round sequence stamps for continuity checking. Backends
-     *  without round documents return []. v3.7: all loops are stamped — the
-     *  legacy exemption and the vault migration API were removed. */
-    listRoundSequences(loopId: string): Array<{
-        round: number;
-        sequence?: number;
-    }>;
+    /** Every committed logical round. Used by `cli inspect` and tests. */
+    listRoundDocuments(loopId: string): number[];
 }
-/** Filter a loop's flat entry view with the legacy VaultBackend query
- *  options. Derived read-only view over the single durable truth (typed
- *  session/round documents) — never a separate write path. Feedback
- *  entries are excluded by default, mirroring the historical
- *  queryEntries({ feedbackOnly }) semantics. */
-export declare function queryLoopEntries(store: LoopStore, loopId: string, opts?: {
-    prefix?: string;
-    feedbackOnly?: boolean;
-    /** v3.0.1: only entries from round documents >= this round. Passed
-     *  through to listEntries so incremental hydration skips old docs. */
-    sinceRound?: number;
-}): VaultEntry[];
-/** v2.12: Ordered round sequence for a loop. Throws StorageCorruptionError
- *  on gaps (recoverable) or mixed-format corruption; returns [] for loops
- *  with no rounds. Consumed by audit (sequenceComplete) and resume. */
-export declare function eventSequence(store: LoopStore, loopId: string): number[];
+/** Own the exact durable JSON value at the commit boundary. A store that
+ *  retains references must not let later mutations of the session, snapshot
+ *  or caller's evaluation alter a committed transaction. Deserialized entries
+ *  still need independent validation by the reader. */
+export declare function committedEntryCopy(entry: VaultEntry, loopId: string, round: number): VaultEntry;
+export declare function isVerifiedHistoryEntry(value: unknown): boolean;
 /** v4.1.0: a loop-scoped boundary object store over any LoopStore. */
 export declare function boundaryStoreFor(store: Pick<LoopStore, "putBoundary" | "readBoundary">, loopId: string): BoundaryObjectStore;
 /** v4.1.0: a loop-scoped read-only resolver for committed-history views. */
 export declare function boundaryResolverFor(store: Pick<LoopStore, "readBoundary">, loopId: string): {
     read: (hash: WorkspaceBoundaryHash) => WorkspaceBoundaryObject;
-};
-/** v2.12/v3.7: Validate that a loop's round documents form a contiguous
- *  sequence 1..max where every document carries a valid stamp
- *  (sequence === round). An unstamped/mismatched document is corrupted
- *  (sequence_invalid); missing rounds are a recoverable gap (sequence_gap,
- *  autoResumeAll skips the loop gracefully). v3.7: the legacy exemptions
- *  (all-unstamped loops, monotonic upgrade from an unstamped prefix) were
- *  removed together with the legacy vault migration API — all loops are
- *  new-format and stamping is mandatory. Throws StorageCorruptionError. */
-export declare function checkRoundSequence(store: LoopStore, loopId: string): {
-    complete: true;
 };
 export declare class FileLoopStore implements LoopStore {
     readonly root: string;
@@ -150,26 +134,41 @@ export declare class FileLoopStore implements LoopStore {
     /** Path-based stores share the immutable object directory; caching the
      *  instance is a convenience, never a correctness requirement. */
     private readonly boundaryStores;
+    /** Discardable read acceleration. Every entry is re-fingerprinted before
+     *  use; a miss only costs a read. */
+    private readonly segmentCache;
+    /** Loops whose next read must fully validate every referenced segment. */
+    private readonly needsVerification;
+    /** One orphan sweep per loop per process, on the first successful publish. */
+    private readonly sweptLoops;
+    /** Stable flat governance entries per validated segment, so repeated reads
+     *  return identical objects (phase 2's decode memory keys on identity). */
+    private readonly governanceEntries;
     constructor(root?: string);
     putBoundary(loopId: string, object: WorkspaceBoundaryObject): WorkspaceBoundaryHash;
     readBoundary(loopId: string, hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject;
     private boundaryStore;
     withLock<T>(fn: () => T): T;
     withLease<T>(loopId: string, token: LeaseToken, fn: () => T): T;
-    listLoopIds(): string[];
+    /** Classify every loop directory independently. A v1 loop is reported as
+     *  legacy; a corrupt directory is reported with its own detail; neither can
+     *  throw away a readable sibling. */
+    listLoops(): LoopListing;
+    private classifyLoopDirectory;
     readSession(loopId: string): LoopSessionDocument | null;
+    private validateSessionEntry;
     writeSession(loopId: string, document: LoopSessionDocument): void;
+    /** Publish the empty directory document for a NEW loop. A v1 session is a
+     *  legacy error; a v2 session without its directory is corruption — neither
+     *  is ever converted or repaired in place. */
+    private ensureDirectory;
     readRound(loopId: string, round: number): LoopRoundDocument | null;
-    listRoundSequences(loopId: string): Array<{
-        round: number;
-        sequence?: number;
-    }>;
-    listEntries(loopId?: string, opts?: {
-        sinceRound?: number;
+    private roundFromDirectory;
+    listRoundDocuments(loopId: string): number[];
+    private roundNumbers;
+    listEntries(loopId: string, opts?: {
+        verify?: boolean;
     }): VaultEntry[];
-    /** Flat governance entries for the history loader. Unsupported documents
-     *  become explicit unavailable entries rather than disappearing. */
-    private listGovernanceEntries;
     appendEntry(entry: VaultEntry, opts?: {
         fence?: LeaseToken;
     }): void;
@@ -182,17 +181,51 @@ export declare class FileLoopStore implements LoopStore {
     appendGovernanceEvent(document: LoopGovernanceDocument, opts: {
         fence: LeaseToken;
     }): GovernanceAppendResult;
-    /** Decode all committed governance documents. Unsupported schemas make the
-     *  projection incomplete: the writer refuses to append on top of them. */
-    private readGovernanceEvents;
-    private writeEntry;
+    /** Decode every committed governance document for the append path. An
+     *  unsupported schema refuses the append (never appends on top of history
+     *  this runtime cannot read). */
+    private readAllGovernanceEvents;
+    /** Merge one append batch per loop and publish it in one directory
+     *  revision. All copying happens before any mutation: cached segment
+     *  objects are frozen and shared. */
+    private writeEntries;
+    private commitRoundEntries;
+    /** The 4.1.6 `writeEntry` merge rules, applied to an explicit copy. */
+    private mergeRoundEntry;
+    /** Read the directory, publishing nothing. `null` means the loop has no
+     *  store directory yet; a v1 directory is a hard legacy error. */
+    private readDirectory;
+    /** A read that must not silently treat a v2 session-without-directory as an
+     *  empty loop. */
+    private readDirectoryOrCorrupt;
+    /** One consistent read window over the directory and every segment it
+     *  references. A directory change mid-read restarts the read (at most three
+     *  attempts); a segment reclaimed by a concurrent GC also restarts it. */
+    private withStableDirectory;
+    private readHistory;
+    private governanceEntryList;
+    /** Full read, hash verification, structural validation, deep freeze and
+     *  cache admission for one referenced segment. */
+    private loadSegment;
+    /** Validate the serialized documents before the directory can reference
+     *  them. A failed directory publish may leave an orphan, but a cache entry
+     *  is usable only for the exact hash named by the current directory. */
+    private publishSegment;
+    private registerSegmentEntries;
+    private publishImmutable;
+    private publishDirectory;
+    /** Reclaim segments the just-published directory no longer references. The
+     *  directory is re-read and confirmed first; a removal failure keeps the
+     *  orphan for a later maintenance pass. */
+    private collectGarbage;
+    private segmentMissing;
+    private segmentKey;
+    private cachePrefix;
+    private directoryPath;
+    private segmentPath;
     /** The loop's durable directory. Public so the checkpoint store can place
      *  content-addressed recovery material under the SAME runtime state root. */
     loopDir(loopId: string): string;
-    /** Read a JSON document, distinguishing missing from corrupt or JSON null.
-     *  ENOENT → sentinel (missing); parse failure → StorageCorruptionError. */
-    private readJson;
-    private readMetadata;
     private atomicWrite;
 }
 //# sourceMappingURL=loop-store.d.ts.map

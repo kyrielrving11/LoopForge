@@ -42,7 +42,7 @@ Vault 中的类型化轮次文档和治理事件是事实来源。prompt、recei
 
 Agent 可以报告结果、工作摘要、对成功标准的判断或阻塞原因，这些内容都属于声明。Git 观察和明确配置的命令则提供机器观察。持久化的 `EvidencePosture` 会记录命令状态、退出码、是否为必需命令、入口文件变化、工作区差异和轮次间漂移等事实。
 
-机器观察不等于正确性判决。round gate 只有一种机器否决：成功声明与失败的必需 after 阶段命令相矛盾。重复失败只会返回新的修复轮次，LoopForge 不会自动终止 loop。`completed` 表示 Agent 的成功停止通过了该 gate，并不普遍证明任务正确。
+轮次门禁只在两种情况下要求重试。一种是 Agent 声明成功，但必需的 after 阶段命令失败。另一种是 Agent 声明 `partial` 或 `failed`，同时提交 `should_continue=false`。两者都在同一轮次重试。是否完成任务由 Agent 判断，`completed` 表示其成功停止声明通过了门禁。
 
 当 Agent 被缺失的信息、需要人做的决定或外部环境事实阻塞时，可以通过 `loopforge_operator_assist` 向操作者提问。问题与操作者的回复都是 Vault 中的持久事实；LoopForge 会暂停当前持有轮次，然后用同一个 round/attempt 重新编译 prompt，并加入 `Operator Assistance` 区块。回复是经 Agent 转交的操作者指导，不是机器证据、不是权限，也不会自动进入后续轮次或 Loop Memory。
 
@@ -62,6 +62,8 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 两次评估之间，`loopforge_dream` 可以改写当前持有轮次的 Loop Memory，不会新增轮次、运行命令或改变工作区。LoopForge 不读取、导入、导出或写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 
+记忆发生变更后，默认返回完整提示词和新句柄。Agent 仍持有当前上下文时，可显式选择 `delivery: "effect"`，只收变更回执和新句柄。若无法确认其他行动信息保持一致，LoopForge 会返回完整提示词并解释原因。只丢失句柄时使用 `loopforge_status(view="handle")`。丢失整个对话时使用 `loopforge_resume` 并声明 `invocationLost: true`。
+
 ### Handle 用来保护当前持有轮次
 
 持有轮次的响应会返回持久的 `loopId` 和精确的 `submissionHandle`。调用 `loopforge_next`、`loopforge_dream`、`loopforge_checkpoint` 和 `loopforge_operator_assist` 时，必须原样传回该 handle。过期 handle 不会产生副作用，不能提交结果、保存状态、创建检查点或推进轮次。
@@ -70,7 +72,7 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 工作目标细化后，新会话同时展示操作者的原始任务和当前工作目标。继续轮次可以通过状态文件的原始任务锚点取得全文。禁用状态文件时，两个不同的目标都在提示中展示。
 
-使用版本 15 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。旧版事务按 legacy 报告，不执行迁移。
+使用版本 15 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.1.7 使用 Loop Store 格式 2。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
 
 检查点区分 Git 分支、暂存内容和工作区内容。Agent 请求恢复时，LoopForge 先保存当前状态的本地副本，再提交恢复指令。可从 Explain 找到指令事务 ID，导出到仓库外的独立空目录。
 

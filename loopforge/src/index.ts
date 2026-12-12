@@ -93,13 +93,14 @@ export type {
 // Durable store
 export {
   FileLoopStore,
-  queryLoopEntries,
   LOOP_STORE_SCHEMA_VERSION,
 } from "./loop-store.js";
 export type {
   LoopStore,
+  LoopListing,
   LoopSessionDocument,
   LoopRoundDocument,
+  UnreadableLoop,
   VaultEntry,
 } from "./loop-store.js";
 

@@ -170,4 +170,36 @@ export function staleHandleWarning() {
     return ("Submitted submissionHandle does not match the current held attempt — " +
         "returning the current prompt. Use the submissionHandle returned with it.");
 }
+export function heldHandleState(facts) {
+    if (facts.status === "stopped") {
+        return { handle: null, reason: "stopped", next: null };
+    }
+    if (!facts.handle) {
+        return { handle: null, reason: "no_held_prompt", next: "loopforge_resume" };
+    }
+    if (!facts.governanceValid) {
+        return { handle: null, reason: "governance_invalid", next: "loopforge_resume" };
+    }
+    if (facts.governanceTerminal) {
+        return { handle: null, reason: "loop_terminal", next: "loopforge_resume" };
+    }
+    if (facts.attemptDecided) {
+        return { handle: null, reason: "attempt_decided", next: "loopforge_resume" };
+    }
+    if (facts.roundCommitted) {
+        return { handle: null, reason: "round_already_committed", next: "loopforge_resume" };
+    }
+    if (facts.status === "running" && facts.leaseLost) {
+        return { handle: null, reason: "lease_lost", next: "loopforge_resume" };
+    }
+    // Waiting for a human holds no lease by design; the held prompt is still the
+    // anchor for the answer.
+    if (facts.status === "paused" && facts.pauseReason === "operator_assistance") {
+        return { handle: facts.handle, next: "loopforge_operator_assist" };
+    }
+    if (facts.status === "paused" || facts.status === "stalled") {
+        return { handle: facts.handle, next: "loopforge_resume" };
+    }
+    return { handle: facts.handle, next: "loopforge_next" };
+}
 //# sourceMappingURL=submission-handle.js.map

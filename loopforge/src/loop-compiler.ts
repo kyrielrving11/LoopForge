@@ -5,7 +5,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { deriveConfiguredCapability, getPolicy } from "./policy.js";
+import { deriveConfiguredCapability, getPolicy, stateFileDigest } from "./policy.js";
 import {
   AgentStatus,
   makeLoopCompileResponse,
@@ -45,7 +45,7 @@ import {
   resolveConstraintRetractions,
   type ConstraintProvenance,
 } from "./constraint-lifecycle.js";
-import { assemblePromptArtifact } from "./prompt-assembler.js";
+import { assemblePromptArtifact, truncatedSectionsOf } from "./prompt-assembler.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import {
   ContextBoundaryUnresolvedError,
@@ -664,8 +664,12 @@ export function compileLoop(
   // L7 (v3.7.x): the state-file path is empty when the file is disabled —
   // prompts must never point at (or collapse content behind) a file that
   // writeStateFile will not create. An empty path propagates into the
-  // assembler's pointer lines and the L1 collapse gate below.
-  const statePath = policy.state_file.enabled
+  // assembler's pointer lines and the L1 collapse gate below. v4.1.7: the
+  // same empty path is the inline fallback when LoopForge could not publish
+  // the derived file (LoopForge's own fact, never Agent input).
+  const stateFileAvailable = policy.state_file.enabled &&
+    request.state_file_unavailable !== true;
+  const statePath = stateFileAvailable
     ? `${policy.state_file.directory}/${request.loop_id}-state.md`
     : "";
   // The recovery brief is a current-round fact, computed once and shared by
@@ -751,7 +755,7 @@ export function compileLoop(
   const commandNames = configuredCapability.commands
     .filter((command) => command.enabled)
     .map((command) => command.commandId);
-  const markdown = renderCanonicalStateMarkdown(state, {
+  const markdown = stateFileAvailable ? renderCanonicalStateMarkdown(state, {
     // v3.7.1: retry attempts are marked in the derived view (attempt is
     // request context, not a committed fact). The Recovery Brief renders in
     // the Recent tier only while a committed Agent recovery directive is this
@@ -765,7 +769,7 @@ export function compileLoop(
       reason: boundary.reason,
       invocationStartRound,
     },
-  });
+  }) : undefined;
 
   // v3.8.1: the L2 budget is a FIXED ceiling. The v2.4 adaptive budget
   // scaled it by round count, milestone count and sub-goal count, which made
@@ -805,7 +809,11 @@ export function compileLoop(
   });
   response.prompt = artifact.renderedPrompt;
   response.prompt_artifact = artifact;
-  response.state_file_content = policy.state_file.enabled ? markdown : undefined;
+  if (markdown !== undefined) {
+    artifact.stateFileDigest = stateFileDigest(statePath, markdown);
+    response.state_file_content = markdown;
+  }
+  response.truncated_sections = truncatedSectionsOf(artifact);
   response.compiled = {
     task: objective.objective,
     goalId: response.goal_id,

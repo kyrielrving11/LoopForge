@@ -52,9 +52,16 @@ export declare function deriveSubmissionReceipt(input: ReceiptInput): Submission
  *  A pure projection: it derives nothing and only omits what the next prompt
  *  already shows, what echoes the Agent's own report, and what is empty. */
 export declare function summarizeSubmissionReceipt(receipt: SubmissionReceipt): SubmissionReceiptSummary;
+/** v4.1.7: a caller that already replayed the history once (audit, explain)
+ *  supplies the view's receipt memory effect. `memoryEffect: null` is a real
+ *  precomputed "no effect"; omitting the options object keeps the historical
+ *  per-view computation path (public API). */
+export interface CommittedReceiptOptions {
+    memoryEffect?: LoopMemoryEffect | null;
+}
 /** Rebuild the same receipt from committed history. No new persistence and
  *  no second history: `allViews` is the loader's current-branch evaluation
  *  window. `rollbacks` is the loader's directive chain; it supplies the
  *  directive that governed a redo after that redo has committed. */
-export declare function deriveCommittedSubmissionView(view: CommittedRoundView, allViews: ReadonlyArray<CommittedRoundView>, rollbacks?: ReadonlyArray<CommittedRoundView>): SubmissionReceipt;
+export declare function deriveCommittedSubmissionView(view: CommittedRoundView, allViews: ReadonlyArray<CommittedRoundView>, rollbacks?: ReadonlyArray<CommittedRoundView>, options?: CommittedReceiptOptions): SubmissionReceipt;
 //# sourceMappingURL=submission-receipt.d.ts.map

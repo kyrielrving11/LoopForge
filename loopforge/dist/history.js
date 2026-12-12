@@ -7,9 +7,9 @@
  * `resolveBranchViews`, `legacyTransactionRounds`) so every consumer sees the
  * same window instead of re-scanning the Vault with its own query pair.
  */
-import { decodeCommittedRecord, legacyTransactionRounds, resolveBranchViews, } from "./committed-round.js";
+import { decodeCommittedRecord, legacyTransactionRound, resolveBranchViews, } from "./committed-round.js";
 import { OperatorAcceptanceConflictError } from "./errors.js";
-import { boundaryResolverFor, StorageCorruptionError, } from "./loop-store.js";
+import { boundaryResolverFor, isVerifiedHistoryEntry, StorageCorruptionError, } from "./loop-store.js";
 import { rootBranchId } from "./round-transaction.js";
 import { decodeGovernanceEntry, deriveGovernanceProjection, } from "./governance-events.js";
 /** Stable canonical text for the immutable operator surface. The field order
@@ -23,6 +23,62 @@ export function operatorAcceptanceKey(value) {
         value.hard_constraints,
         value.criterion_bindings ?? [],
     ]);
+}
+const decodeMemos = new WeakMap();
+function decodeMemoFor(store, loopId, resolver) {
+    let byLoop = decodeMemos.get(store);
+    if (!byLoop) {
+        byLoop = new Map();
+        decodeMemos.set(store, byLoop);
+    }
+    let memo = byLoop.get(loopId);
+    if (!memo) {
+        memo = { resolver, facts: new WeakMap() };
+        byLoop.set(loopId, memo);
+    }
+    return memo;
+}
+function decodeEntry(entry, resolver) {
+    const view = decodeCommittedRecord(entry, resolver);
+    return {
+        view,
+        // The decoder has already checked the versioned envelopes on success.
+        legacy: view ? null : legacyTransactionRound(entry),
+        governance: decodeGovernanceEntry(entry),
+        acceptanceKey: view?.operatorAcceptance
+            ? operatorAcceptanceKey(view.operatorAcceptance)
+            : null,
+    };
+}
+// A decoded view contains fresh arrays and objects in addition to the
+// immutable segment. Do not invoke lazy Git or delta getters while freezing.
+function freezeFact(value) {
+    if (value === null || typeof value !== "object" || Object.isFrozen(value))
+        return;
+    Object.freeze(value);
+    for (const key of Object.keys(value)) {
+        freezeFact(Object.getOwnPropertyDescriptor(value, key)?.value);
+    }
+}
+function entryFact(entry, resolver, memo) {
+    if (!memo || !isVerifiedHistoryEntry(entry)) {
+        return decodeEntry(entry, resolver);
+    }
+    let fact = memo.facts.get(entry);
+    if (!fact) {
+        // The lazy getters cache external bytes on first access. Retire the
+        // memo before resolving a boundary so the next request must observe
+        // replacement, removal or corruption through its own resolver.
+        fact = decodeEntry(entry, {
+            read(hash) {
+                memo.facts.delete(entry);
+                return memo.resolver.read(hash);
+            },
+        });
+        freezeFact(fact);
+        memo.facts.set(entry, fact);
+    }
+    return fact;
 }
 export function emptyCommittedHistory(loopId = "") {
     return {
@@ -46,32 +102,42 @@ export function emptyCommittedHistory(loopId = "") {
 /** Build the read model from an already-loaded flat entry view.
  *
  *  The resolver is attached to every decoded view but NEVER used eagerly: a
- *  consumer that does not ask for a boundary map causes zero object reads. */
+ *  consumer that does not ask for a boundary map causes zero object reads.
+ *  A direct caller never memoizes; only `loadCommittedHistory` supplies the
+ *  per-(store, loopId) decode memory. */
 export function buildCommittedHistory(entries, resolver) {
+    return buildCommittedHistoryInternal(entries, resolver, undefined);
+}
+function buildCommittedHistoryInternal(entries, resolver, memo) {
     const copy = [...entries];
-    const views = copy
-        .map((entry) => decodeCommittedRecord(entry, resolver))
+    const facts = copy.map((entry) => entryFact(entry, resolver, memo));
+    const views = facts
+        .map((fact) => fact.view)
         .filter((view) => view !== null);
     const branch = resolveBranchViews(views);
     const loopId = branch.loopId ||
         copy.find((entry) => typeof entry.loop_id === "string" && entry.loop_id.length > 0)?.loop_id ||
         "";
     let acceptance = null;
-    for (const view of views) {
-        if (!view.operatorAcceptance)
+    let acceptanceKey = null;
+    for (const fact of facts) {
+        const value = fact.view?.operatorAcceptance;
+        if (!value)
             continue;
+        const key = fact.acceptanceKey ?? operatorAcceptanceKey(value);
         if (acceptance === null) {
-            acceptance = view.operatorAcceptance;
+            acceptance = value;
+            acceptanceKey = key;
             continue;
         }
-        if (operatorAcceptanceKey(acceptance) !== operatorAcceptanceKey(view.operatorAcceptance)) {
+        if (acceptanceKey !== key) {
             throw new OperatorAcceptanceConflictError(loopId);
         }
     }
     const governanceEvents = [];
     const governanceUnavailable = [];
-    for (const entry of copy) {
-        const decoded = decodeGovernanceEntry(entry);
+    for (const fact of facts) {
+        const decoded = fact.governance;
         if (!decoded)
             continue;
         if (decoded.status === "invalid") {
@@ -114,7 +180,10 @@ export function buildCommittedHistory(entries, resolver) {
         rounds: branch.rounds,
         directives: branch.directives,
         pendingDirective: branch.pendingDirective,
-        legacyRounds: legacyTransactionRounds(copy),
+        legacyRounds: facts
+            .map((fact) => fact.legacy)
+            .filter((round) => round !== null)
+            .sort((left, right) => left.round - right.round),
         governanceEvents,
         governanceUnavailable,
         governance,
@@ -146,9 +215,15 @@ export function resolveTerminalCause(history) {
         }
         : null;
 }
-/** The one Vault read used by the runtime's read paths. */
-export function loadCommittedHistory(store, loopId) {
-    return buildCommittedHistory(store.listEntries(loopId), boundaryResolverFor(store, loopId));
+/** The one Vault read used by the runtime's read paths.
+ *
+ *  `verify: true` bypasses the process segment cache and fully validates every
+ *  referenced segment: the callers are crash recovery, lease takeover, a full
+ *  audit and the destructive-recovery preflight. An ordinary next/dream/status
+ *  read trusts the fingerprinted cache. */
+export function loadCommittedHistory(store, loopId, opts = {}) {
+    const resolver = boundaryResolverFor(store, loopId);
+    return buildCommittedHistoryInternal(store.listEntries(loopId, opts), resolver, decodeMemoFor(store, loopId, resolver));
 }
 /** The compile window: current-branch evaluation rounds below `currentRound`.
  *  This is the same rule as `derivationRounds(entries, currentRound)`, but it

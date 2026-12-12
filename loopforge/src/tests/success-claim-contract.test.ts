@@ -69,7 +69,7 @@ describe("v4.1.4 — the submission boundary refuses success+remaining", () => {
         criteria: [CRITERION],
       });
       const handle = mgr.getSubmissionHandle(started.sessionId)!;
-      const entriesBefore = store.listEntries().length;
+      const entriesBefore = store.listEntries("success-conflict").length;
       const result = await mgr.advance(
         handle,
         "",
@@ -86,7 +86,7 @@ describe("v4.1.4 — the submission boundary refuses success+remaining", () => {
           .some((diagnostic) => diagnostic.code === "success_with_remaining_claim"),
         "the dedicated diagnostic names the contract defect",
       );
-      assert.equal(store.listEntries().length, entriesBefore,
+      assert.equal(store.listEntries("success-conflict").length, entriesBefore,
         "no Vault entry");
       assert.equal(mgr.get(started.sessionId)?.currentRound, 1,
         "no round advance");
@@ -274,6 +274,6 @@ describe("v4.1.4 — the library commit path refuses it too", () => {
         error instanceof EvaluationContractError &&
         error.issues.some((issue) => issue.code === "success_with_remaining_claim"),
     );
-    assert.equal(store.listEntries().length, 0, "nothing was committed");
+    assert.equal(store.listEntries("library-conflict").length, 0, "nothing was committed");
   });
 });

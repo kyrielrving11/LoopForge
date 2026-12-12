@@ -89,15 +89,6 @@ export function governancePayloadHash(event: GovernanceEvent): string {
       findingIds: [...event.findingIds].sort(),
     });
   }
-  if (event.kind === "enforcement_terminated") {
-    return sha256({
-      kind: event.kind,
-      stopReason: event.stopReason,
-      checkId: event.checkId,
-      reason: event.reason,
-      findingIds: [...event.findingIds].sort(),
-    });
-  }
   return sha256({ kind: event.kind, reason: event.reason });
 }
 
@@ -188,13 +179,16 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
-function terminalKind(value: unknown): value is "enforcement_terminated" | "cancelled" {
-  return value === "enforcement_terminated" || value === "cancelled";
+function terminalKind(value: unknown): value is "cancelled" {
+  return value === "cancelled";
 }
 
+/** v4.1.7: the live StopReason set. `failed`, `incomplete` and
+ *  `enforcement_terminated` were removed together with their last
+ *  (already-unreachable) producers; a stored document carrying one is
+ *  corruption, not history. */
 const STOP_REASONS: ReadonlySet<string> = new Set([
-  "completed", "failed", "blocked", "cancelled", "max_rounds",
-  "stalled", "enforcement_terminated", "paused", "incomplete",
+  "completed", "blocked", "cancelled", "max_rounds", "stalled", "paused",
 ]);
 
 export function isStopReason(value: unknown): value is StopReason {
@@ -230,8 +224,7 @@ export function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult
     };
   }
   const kind = raw.kind;
-  if (kind !== "enforcement_rejected" && kind !== "enforcement_terminated" &&
-      kind !== "cancelled") {
+  if (kind !== "enforcement_rejected" && kind !== "cancelled") {
     return { status: "invalid", detail: `unknown governance kind: ${String(kind)}` };
   }
   const eventId = stringField(raw.eventId);
@@ -275,20 +268,6 @@ export function decodeGovernanceEntry(entry: VaultEntry): GovernanceDecodeResult
       schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
       eventId, eventSequence, loopId, kind, branchId, round, attempt,
       transactionId, createdAt, payloadHash, checkId, reason, notice, findingIds,
-    };
-  } else if (kind === "enforcement_terminated") {
-    const reason = stringField(raw.reason);
-    const stopReason = raw.stopReason;
-    const checkId = raw.checkId === null ? null : stringField(raw.checkId);
-    if (!reason || !isStopReason(stopReason) ||
-        (raw.checkId !== null && checkId === null)) {
-      return { status: "invalid", detail: "termination payload is incomplete" };
-    }
-    event = {
-      schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
-      eventId, eventSequence, loopId, kind, branchId, round, attempt,
-      transactionId, createdAt, payloadHash, checkId,
-      stopReason: stopReason as StopReason, reason, findingIds,
     };
   } else {
     const sessionId = stringField(raw.sessionId);
@@ -354,14 +333,12 @@ export function deriveGovernanceProjection(
       return invalid("a rejection event follows the terminal event");
     }
   }
-  const terminated = terminalEvent?.kind === "enforcement_terminated"
-    ? terminalEvent
-    : null;
+  // v4.1.7: cancellation is the only committed terminal governance event.
   const terminal: TerminalGovernanceView | null = terminalEvent
     ? {
-        kind: terminated ? "enforcement_terminated" : "cancelled",
-        stopReason: terminated ? terminated.stopReason : "cancelled",
-        checkId: terminated?.checkId ?? null,
+        kind: "cancelled",
+        stopReason: "cancelled",
+        checkId: null,
         reason: terminalEvent.reason,
         eventId: terminalEvent.eventId,
         eventSequence: terminalEvent.eventSequence,

@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync, } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { resolveCommandLaunch } from "./command-launch.js";
 import { GIT_OBSERVATION_SCHEMA_VERSION } from "./protocol.js";
 import { GIT_WORKSPACE_COVERAGE, gitMotionSignal, observedGitHead, } from "./git-motion.js";
@@ -24,7 +24,7 @@ import { boundaryObjectFromCapture, } from "./workspace-boundary.js";
 // and workspace checkpoints share ONE scan. These re-exports keep the existing
 // test/library surface stable.
 export { captureGitFileStateAsync } from "./git-boundary.js";
-import { commandConfigHash, deriveConfiguredCapability, getPolicy, normalizeCommandConfig, resolveStateDirectory } from "./policy.js";
+import { commandConfigHash, deriveConfiguredCapability, getPolicy, normalizeCommandConfig, runtimeWorkspacePaths } from "./policy.js";
 import { logEvent } from "./observability.js";
 import { policyMetrics } from "./policy-metrics.js";
 const providerFactories = new Map();
@@ -855,23 +855,6 @@ export class CommandEvidenceProvider {
 // The Git boundary capture/fingerprint implementation lives in
 // git-boundary.ts (shared with workspace checkpoints).
 // ── Built-in: GitEvidenceProvider ──────────────────────────────────────────
-/** The runtime's resolved state directory, or null when it cannot be observed
- *  (configured outside the workspace, or an unresolvable path). */
-function stateDirectory(workspace) {
-    try {
-        return resolveStateDirectory(workspace, getPolicy().backend.root_dir);
-    }
-    catch {
-        return null;
-    }
-}
-/** True when a workspace-relative or absolute file path is the state directory
- *  or lives inside it. */
-function isInsideDirectory(file, workspace, dir) {
-    const absolute = isAbsolute(file) ? file : resolve(workspace, file);
-    const prefix = dir.endsWith(sep) ? dir : `${dir}${sep}`;
-    return absolute === dir || absolute.startsWith(prefix);
-}
 export class GitEvidenceProvider {
     name = "git";
     kind = "git";
@@ -879,14 +862,6 @@ export class GitEvidenceProvider {
         const workspace = context?.cwd ?? process.cwd();
         const phase = context?.phase ?? "after";
         const startedAt = Date.now();
-        // v3.8.1: the runtime's OWN state directory is not the agent's work. The
-        // vault lives inside the workspace by default, so every round's
-        // bookkeeping writes would otherwise read as machine-observed motion —
-        // the very signal the stall evaluator and the restore checks consume. The
-        // exclusion lives here, at the fact, and not in the workspace's
-        // .gitignore (which the runtime does not own and a user may not have).
-        const stateDir = stateDirectory(workspace);
-        const isRuntimeState = (file) => stateDir !== null && isInsideDirectory(file, workspace, stateDir);
         // The collector already races providers, but a library caller has no
         // such guard. Enforce the same budget here: abort the child commands and
         // the hashing loop, and report a TIMEOUT rather than a partial boundary.
@@ -910,7 +885,7 @@ export class GitEvidenceProvider {
                 cwd: workspace,
                 signal: controller.signal,
                 ...(context?.timeoutMs !== undefined ? { timeoutMs: context.timeoutMs } : {}),
-                exclude: isRuntimeState,
+                exclude: runtimeWorkspacePaths(workspace).exclude,
                 ...(context?.materializer ? { materializer: context.materializer } : {}),
                 ...(context?.maxPaths !== undefined ? { maxPaths: context.maxPaths } : {}),
             });

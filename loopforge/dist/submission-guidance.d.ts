@@ -93,6 +93,12 @@ export declare const MEMORY_PATCH_GUIDANCE: {
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
 export declare const DREAM_TOOL_DESCRIPTION: string;
+/** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
+ *  describes a capability and its cost — never a frequency rule. The
+ *  `effect` stateHash is authoritative for the derived state file from that
+ *  response onward; the old prompt header's `State:` line is stale by
+ *  construction (the dream changed the cognition). */
+export declare const DREAM_DELIVERY_GUIDANCE: string;
 /** v4.1.2: every field the submission contract requires. `next_context` is
  *  conditionally required (continuing rounds only); it is still listed here
  *  so prompt templates and metrics never treat it as an optional opportunity. */
@@ -172,7 +178,7 @@ export declare function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string;
 /** The continuing-invocation (L1/L0) submission contract: ONE line. The
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
-export declare function renderSubmitLine(ctx: SelfEvalPromptContext): string;
+export declare function renderSubmitLine(_ctx: SelfEvalPromptContext): string;
 /** The ATTEMPTED manifest: known paths present in the raw payload, in
  *  FIELD_ORDER. Presence means the key is an own property with a defined
  *  value; an explicit `null` is still an attempt (the normalizer diagnoses

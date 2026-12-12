@@ -15,7 +15,11 @@ import {
 import { compileLoop } from "../loop-compiler.js";
 import { makeLoopCompileRequest, makeLoopObjective } from "../protocol.js";
 import type { CriterionStatus } from "../protocol.js";
-import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
+import {
+  emptyLoopMemoryView,
+  formatLoopMemoryPrompt,
+  loopMemoryView,
+} from "../loop-memory.js";
 import { deriveConfiguredCapability, DEFAULT_POLICY, resetPolicy } from "../policy.js";
 import { deriveCriterionId } from "../token-utils.js";
 import {
@@ -29,12 +33,28 @@ const FIRST_ROUND_BASELINE = 7_225;
 const SECOND_ROUND_BASELINE = 7_203;
 const L0_RETRY_BASELINE = 5_317;
 
+// v4.1.7 phase 0: the 4.1.6 NON-memory portion of the L1 and L0 fixtures
+// below (prompt length minus the Loop Memory section), measured on the exact
+// fixtures in this file: L1 1,351 − 265; L0 1,548 − 264. Phase 5 (WP4) uses
+// these to assert the non-memory portion shrinks at least 15%.
+const V416_L1_NON_MEMORY = 1_086;
+const V416_L0_NON_MEMORY = 1_284;
+
 function reduction(baseline: number, current: number): number {
   return 1 - current / baseline;
 }
 
 function occurrences(text: string, marker: string): number {
   return text.split(marker).length - 1;
+}
+
+/** v4.1.7: the prompt portion that is NOT the Loop Memory section. */
+function nonMemoryChars(prompt: string, loopId: string): number {
+  const section =
+    `### Loop Memory — yours · loop \`${loopId}\` · current branch\n` +
+    formatLoopMemoryPrompt(emptyLoopMemoryView()) + "\n\n";
+  assert.ok(prompt.includes(section), "the Loop Memory section is present");
+  return prompt.length - section.length;
 }
 
 function testMemory() {
@@ -159,10 +179,14 @@ describe("v4.1.1 — prompt density budgets", () => {
     });
     assert.equal(response.prompt_artifact?.level, "l1");
     assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
-    assert.ok(response.prompt.length <= 1_500,
+    assert.ok(response.prompt.length <= 1_100,
       `second-round prompt was ${response.prompt.length} chars`);
     assert.ok(reduction(SECOND_ROUND_BASELINE, response.prompt.length) >= 0.75,
       `second-round reduction was ${reduction(SECOND_ROUND_BASELINE, response.prompt.length)}`);
+    const l1NonMemory = nonMemoryChars(response.prompt, loopId);
+    assert.ok(l1NonMemory <= V416_L1_NON_MEMORY * 0.85,
+      `L1 non-memory portion ${l1NonMemory} vs 4.1.6 ${V416_L1_NON_MEMORY} ` +
+      "(target >= 15% reduction)");
   });
 
   it("keeps the minimal L0 retry prompt under 1,600 chars", () => {
@@ -179,10 +203,14 @@ describe("v4.1.1 — prompt density budgets", () => {
       results: [committedFeedbackRound(1, { loopId, outcome: "partial" })],
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
-    assert.ok(response.prompt.length <= 1_600,
+    assert.ok(response.prompt.length <= 1_300,
       `L0 retry prompt was ${response.prompt.length} chars`);
     assert.ok(reduction(L0_RETRY_BASELINE, response.prompt.length) >= 0.70,
       `L0 retry reduction was ${reduction(L0_RETRY_BASELINE, response.prompt.length)}`);
+    const l0NonMemory = nonMemoryChars(response.prompt, loopId);
+    assert.ok(l0NonMemory <= V416_L0_NON_MEMORY * 0.85,
+      `L0 non-memory portion ${l0NonMemory} vs 4.1.6 ${V416_L0_NON_MEMORY} ` +
+      "(target >= 15% reduction)");
   });
 
   it("is deterministic for identical inputs", () => {
@@ -339,16 +367,21 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         assert.match(prompt,
           /Stopping: \{"outcome":"success","should_continue":false,"memory_patch":\{\}\}/);
         assert.match(prompt, /`loopforge_next` tool schema/);
+        assert.match(prompt, /[Oo]ptional: .*claims/);
+        assert.match(prompt, /[Oo]ptional: .*discovered_constraints/);
+        assert.match(prompt, /[Oo]ptional: .*worker_results/);
+        assert.doesNotMatch(prompt, /[Oo]ptional: .*memory_patch/,
+          "a required field is not listed as optional");
       } else {
+        // v4.1.7: a continuing invocation keeps only the call shape and the
+        // required fields; the optional names live at L2 and in tools/list.
         assert.match(prompt,
           /required outcome, should_continue, memory_patch, next_context when continuing/);
         assert.match(prompt, /→ tools\/list/);
+        assert.match(prompt, /`\{\}` = no memory change/);
+        assert.doesNotMatch(prompt, /[Oo]ptional: /);
+        assert.doesNotMatch(prompt, /Loop Memory carries into every later round/);
       }
-      assert.match(prompt, /[Oo]ptional: .*claims/);
-      assert.match(prompt, /[Oo]ptional: .*discovered_constraints/);
-      assert.match(prompt, /[Oo]ptional: .*worker_results/);
-      assert.doesNotMatch(prompt, /[Oo]ptional: .*memory_patch/,
-        "a required field is not listed as optional");
       assert.doesNotMatch(prompt, /success\/blocked require should_continue=false/,
         "field semantics live in tools/list, not every prompt");
     });

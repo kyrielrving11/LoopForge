@@ -57,7 +57,7 @@ describe("committed history reader", () => {
     for (const entry of sampleEntries()) store.appendEntry(entry);
     let calls = 0;
     const original = store.listEntries.bind(store);
-    store.listEntries = (loopId?: string, opts?: { sinceRound?: number }) => {
+    store.listEntries = (loopId: string, opts?: { verify?: boolean }) => {
       calls++;
       return original(loopId, opts);
     };
@@ -120,12 +120,13 @@ describe("committed history reader", () => {
     assert.deepEqual(history.legacyRounds, []);
   });
 
-  it("v4.0.1: runtime consumers never query raw entries directly", () => {
-    // queryLoopEntries is a low-level legacy/CLI query. Every runtime read
-    // goes through loadCommittedHistory so branch, window and legacy
-    // reporting cannot drift between consumers.
+  it("v4.1.7: only the store and the ONE history loader call listEntries", () => {
+    // `loadCommittedHistory` is the only runtime history entry. The store
+    // itself defines the read; the loader performs it. Any other runtime
+    // caller would be a second read path whose branch/window/legacy
+    // reporting could drift.
     const src = fileURLToPath(new URL("../../src", import.meta.url));
-    const allowed = new Set(["loop-store.ts", "history.ts", "cli.ts", "index.ts"]);
+    const allowed = new Set(["loop-store.ts", "history.ts"]);
     const offenders: string[] = [];
     const walk = (dir: string): void => {
       for (const item of readdirSync(dir, { withFileTypes: true })) {
@@ -136,7 +137,7 @@ describe("committed history reader", () => {
         if (!item.name.endsWith(".ts")) continue;
         if (allowed.has(basename(item.name))) continue;
         const text = readFileSync(join(dir, item.name), "utf8");
-        if (/\bqueryLoopEntries\s*\(/.test(text)) offenders.push(item.name);
+        if (/\.listEntries\s*\(/.test(text)) offenders.push(item.name);
       }
     };
     walk(src);

@@ -322,6 +322,11 @@ describe("MCP — operator assistance request/respond", () => {
         running.roundSnapshot?.operatorAssistanceRequestIds,
         [requestId],
       );
+      assert.equal(
+        running.roundSnapshot?.promptArtifact?.currentUserInstruction,
+        "Resolve the release blocker",
+        "respond keeps the held prompt's current user instruction",
+      );
 
       const state = readFileSync(stateFile(loopId), "utf8");
       assert.match(state, /## Operator Assistance/);

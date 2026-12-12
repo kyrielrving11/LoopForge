@@ -124,5 +124,17 @@ export declare function deriveConfiguredCapability(policy: LoopPolicy): Configur
 export declare function isVerificationConfigured(policy?: LoopPolicy): boolean;
 export declare function validateLoopId(loopId: string): void;
 export declare function resolveStateDirectory(workspaceRoot: string, configuredDirectory: string): string;
+/** The vault has a dedicated directory. State files may share a directory
+ *  with project files, even the workspace root. Git observations, automatic
+ *  and mid-round checkpoints, and restores must agree on this boundary. */
+export declare function runtimeWorkspacePaths(workspace: string): {
+    workspace: string;
+    stateDir: string;
+    exclude: (path: string) => boolean;
+};
 export declare function writeStateFile(loopId: string, content: string | undefined): void;
+/** A reference is current only at the path the compiler rendered and with
+ *  the exact bytes it produced. The Markdown's own preamble proves neither. */
+export declare function stateFileDigest(path: string, content: string | Buffer): string;
+export declare function stateFileMatches(loopId: string, digest: string): boolean;
 //# sourceMappingURL=policy.d.ts.map

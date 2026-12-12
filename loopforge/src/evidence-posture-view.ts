@@ -33,17 +33,17 @@ function moreLine(hidden: number): string {
 export function lastObservedWorkspaceChange(
   rounds: ReadonlyArray<{ round: number; evidencePosture?: EvidencePosture | null }>,
 ): number | null {
-  const ordered = [...rounds].sort((left, right) => right.round - left.round);
-  for (const round of ordered) {
+  let latest: number | null = null;
+  for (const round of rounds) {
     const posture = round.evidencePosture;
     if (!posture || posture.kind !== "evaluation") continue;
     if (posture.workspace.status !== "observed") continue;
     if (posture.workspace.changedPathCount > 0 ||
         posture.workspace.headMoved === true) {
-      return posture.round;
+      if (latest === null || posture.round > latest) latest = posture.round;
     }
   }
-  return null;
+  return latest;
 }
 
 /** v4.1.4: the ONE rendering of the last observed workspace change. It is a

@@ -79,9 +79,10 @@ export const COMPRESSED_PROMPT_ROUTING =
  *  conversation: a compressed one is the same invocation and follows
  *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
 export function renderInvocationLostCheck(invocationStartRound: number): string {
-  return `This conversation should already contain the prompt for round ` +
-    `${invocationStartRound}; a new conversation without it must ` +
-    `${ROUND_BOUNDARY_INVOCATION_LOST} instead of continuing from this prompt.`;
+  // v4.1.7: one clause, merged into the Invocation line. It still names the
+  // exact recovery call from the ONE rule constant.
+  return `round-${invocationStartRound} prompt not in this conversation? ` +
+    `A new conversation without it: ${ROUND_BOUNDARY_INVOCATION_LOST}.`;
 }
 
 /** The one rendering of the invocation-duration fact. The prompt header

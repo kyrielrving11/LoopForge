@@ -21,8 +21,8 @@ export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, 
 export type { EvidencePostureInput } from "./evidence-posture.js";
 export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } from "./policy.js";
 export type { LoopPolicy, EnginePolicy, BackendPolicy, PromptPolicy, StateFilePolicy, EvidencePolicy, CommandEvidencePolicy, McpPolicy, } from "./policy.js";
-export { FileLoopStore, queryLoopEntries, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
-export type { LoopStore, LoopSessionDocument, LoopRoundDocument, VaultEntry, } from "./loop-store.js";
+export { FileLoopStore, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
+export type { LoopStore, LoopListing, LoopSessionDocument, LoopRoundDocument, UnreadableLoop, VaultEntry, } from "./loop-store.js";
 export { compileLoop, computeGoalTextHash, deriveGoalId, getPreviousRound, } from "./loop-compiler.js";
 export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, renderSubmitLine, } from "./submission-guidance.js";
 export type { FieldGuide, SelfEvalPromptContext, } from "./submission-guidance.js";

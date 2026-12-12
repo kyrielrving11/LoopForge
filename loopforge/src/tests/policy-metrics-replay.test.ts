@@ -257,7 +257,6 @@ describe("mergePolicyMetrics", () => {
     // entry without a committed event is Observability, not a fact.
     assert.equal(merged.roundAttempts, 1);
     assert.equal(merged.rejectedAttempts, 0);
-    assert.equal(merged.terminatedRounds, 0);
   });
 });
 
@@ -281,7 +280,6 @@ describe("live collector — commit semantics (v3.3.1)", () => {
       "only continue/stop decisions commit — terminate/recovery must not inflate it");
     // v4.1.5: the runtime no longer produces terminate. A terminate-shaped
     // live decision is ignored; only an old governance event counts.
-    assert.equal(live.terminatedRounds, 0);
     assert.equal(live.rejectedAttempts, 0);
   });
 });

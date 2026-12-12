@@ -1467,6 +1467,9 @@
         "restore_verified": {
           "type": "boolean"
         },
+        "state_file_unavailable": {
+          "type": "boolean"
+        },
         "held_dreams": {
           "type": "array",
           "items": {
@@ -1653,6 +1656,9 @@
         "stateHash": {
           "type": "string"
         },
+        "stateFileDigest": {
+          "type": "string"
+        },
         "guidanceId": {
           "type": "string"
         },
@@ -1715,6 +1721,13 @@
         "budget",
         "renderedChars",
         "coverage"
+      ]
+    },
+    "DreamDelivery": {
+      "type": "string",
+      "enum": [
+        "full",
+        "effect"
       ]
     },
     "LoopCompileResponse": {
@@ -1792,6 +1805,12 @@
         },
         "operatorAcceptance": {
           "$ref": "#/$defs/OperatorAcceptance"
+        },
+        "truncated_sections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -1811,14 +1830,11 @@
       "type": "string",
       "enum": [
         "completed",
-        "failed",
         "blocked",
         "cancelled",
         "max_rounds",
         "stalled",
-        "enforcement_terminated",
-        "paused",
-        "incomplete"
+        "paused"
       ]
     },
     "EnforcementResult": {
@@ -1901,7 +1917,6 @@
       "type": "string",
       "enum": [
         "enforcement_rejected",
-        "enforcement_terminated",
         "cancelled"
       ]
     },
@@ -1999,48 +2014,6 @@
         }
       ]
     },
-    "EnforcementTerminatedEvent": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/GovernanceEventBase"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "enum": [
-                "enforcement_terminated"
-              ]
-            },
-            "checkId": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "stopReason": {
-              "$ref": "#/$defs/StopReason"
-            },
-            "reason": {
-              "type": "string"
-            },
-            "findingIds": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "required": [
-            "kind",
-            "stopReason",
-            "reason",
-            "findingIds"
-          ]
-        }
-      ]
-    },
     "CancelledEvent": {
       "allOf": [
         {
@@ -2079,9 +2052,6 @@
           "$ref": "#/$defs/EnforcementRejectedEvent"
         },
         {
-          "$ref": "#/$defs/EnforcementTerminatedEvent"
-        },
-        {
           "$ref": "#/$defs/CancelledEvent"
         }
       ]
@@ -2090,19 +2060,9 @@
       "type": "object",
       "properties": {
         "kind": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "enforcement_terminated"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "cancelled"
-              ]
-            }
+          "type": "string",
+          "enum": [
+            "cancelled"
           ]
         },
         "stopReason": {
@@ -2139,7 +2099,7 @@
         "round",
         "attempt"
       ],
-      "description": "The compact terminal cause derived from the event log."
+      "description": "The compact terminal cause derived from the event log. Cancellation is\nthe only committed terminal event; a held round may also stop."
     },
     "VerificationFlag": {
       "type": "object",
@@ -3096,7 +3056,9 @@
         "governance_write_failed",
         "governance_attempt_already_decided",
         "loop_already_terminal",
-        "round_already_committed"
+        "round_already_committed",
+        "legacy_store",
+        "storage_corruption"
       ]
     },
     "ToolError": {

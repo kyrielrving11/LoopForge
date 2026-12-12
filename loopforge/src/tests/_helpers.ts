@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   LoopStore,
+  LoopListing,
   LoopSessionDocument,
   LoopRoundDocument,
   VaultEntry,
@@ -75,6 +76,29 @@ export const DEFAULT_SUCCESS_CRITERION =
  *  vault entries use this instead of a second decode path. */
 export function historyOf(entries: VaultEntry[]): CommittedHistory {
   return buildCommittedHistory(entries);
+}
+
+/** Test-only filter over one loop's flat entry view. The runtime store no
+ *  longer exposes a query helper; tests keep the same read-shape assertions. */
+export function queryLoopEntries(
+  store: Pick<LoopStore, "listEntries">,
+  loopId: string,
+  opts?: { prefix?: string; feedbackOnly?: boolean },
+): VaultEntry[] {
+  return store.listEntries(loopId).filter((entry) => {
+    const taskId = String(entry.task_id ?? "");
+    if (opts?.feedbackOnly && !taskId.endsWith(":feedback")) return false;
+    if (!opts?.feedbackOnly && taskId.endsWith(":feedback")) return false;
+    if (opts?.prefix) {
+      if (!taskId.startsWith(opts.prefix)) return false;
+      const lastChar = opts.prefix[opts.prefix.length - 1];
+      if (lastChar !== undefined && /^\d$/.test(lastChar)) {
+        const after = taskId[opts.prefix.length];
+        if (after !== undefined && /^\d$/.test(after)) return false;
+      }
+    }
+    return true;
+  });
 }
 
 /** v4.1.0: an in-memory boundary object store that counts reads. Used by
@@ -1067,7 +1091,7 @@ export class MemoryLoopStore implements LoopStore {
     if (!object) throw new BoundaryUnavailableError(hash, "missing fixture object");
     return object;
   }
-  listLoopIds(): string[] {
+  listLoops(): LoopListing {
     const ids = new Set<string>(this.sessions.keys());
     // Round keys are "<loopId>:<round>" — strip the numeric round suffix.
     // Loop IDs may themselves contain colons, so take the LAST ":digits".
@@ -1075,7 +1099,7 @@ export class MemoryLoopStore implements LoopStore {
       const match = key.match(/^(.*):\d+$/);
       if (match) ids.add(match[1]);
     }
-    return [...ids].sort();
+    return { loopIds: [...ids].sort(), unreadable: [] };
   }
   /** Flat entry view. Mirrors FileLoopStore.listEntries: typed session
    *  documents are included alongside raw appended entries. In production
@@ -1083,51 +1107,29 @@ export class MemoryLoopStore implements LoopStore {
    *  routes session_state to session.json and writeSession overwrites the
    *  same file), so a session document replaces any raw entry with the same
    *  task_id instead of appearing twice. */
-  listEntries(loopId?: string, opts?: { sinceRound?: number }): VaultEntry[] {
+  listEntries(loopId: string, _opts?: { verify?: boolean }): VaultEntry[] {
     // FileLoopStore scopes the flat view to one loop; the in-memory store
     // must do the same or a loader that trusts `listEntries(loopId)` would
     // read another loop's history.
-    const result = loopId === undefined
-      ? [...this.entries]
-      : this.entries.filter((entry) =>
-          entry.loop_id === loopId ||
-          String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
-    // v3.0.1: mirror FileLoopStore.listEntries — sinceRound drops entries
-    // from round documents older than the window (session entries have no
-    // round and are always kept).
-    if (opts?.sinceRound !== undefined) {
-      const since = opts.sinceRound;
-      for (let i = result.length - 1; i >= 0; i--) {
-        const entry = result[i];
-        const lineage = entry.loop_lineage as Record<string, unknown> | undefined;
-        let round: number | null = null;
-        if (lineage && typeof lineage.round === "number") round = lineage.round;
-        else {
-          const match = String(entry.task_id ?? "").match(/:r(\d+)(?::|$)/);
-          if (match) round = Number(match[1]);
-        }
-        if (round !== null && round < since) result.splice(i, 1);
-      }
-    }
+    const result = this.entries.filter((entry) =>
+      entry.loop_id === loopId ||
+      String(entry.task_id ?? "").startsWith(`loop:${loopId}:`));
     for (const [id, doc] of this.sessions) {
-      if (loopId && id !== loopId) continue;
+      if (id !== loopId) continue;
       const taskId = String(doc.entry.task_id ?? "");
       const index = result.findIndex((e) => String(e.task_id ?? "") === taskId);
       if (index >= 0) result[index] = doc.entry;
       else result.push(doc.entry);
     }
-    const ids = loopId ? [loopId] : this.listLoopIds();
-    for (const id of ids) {
-      for (const event of this.governanceEvents.get(id) ?? []) {
-        result.push({
-          task_id: `loop:${id}:governance:${event.eventId}`,
-          task_type: "governance_event",
-          loop_id: id,
-          timestamp: event.createdAt,
-          governance_event: event,
-          event_sequence: event.eventSequence,
-        });
-      }
+    for (const event of this.governanceEvents.get(loopId) ?? []) {
+      result.push({
+        task_id: `loop:${loopId}:governance:${event.eventId}`,
+        task_type: "governance_event",
+        loop_id: loopId,
+        timestamp: event.createdAt,
+        governance_event: event,
+        event_sequence: event.eventSequence,
+      });
     }
     return result;
   }
@@ -1167,11 +1169,8 @@ export class MemoryLoopStore implements LoopStore {
     if (!Number.isInteger(round) || round < 1) return;
     const key = `${loopId}:${round}`;
     const current = this.rounds.get(key) ?? {
-      schemaVersion: LOOP_STORE_SCHEMA_VERSION,
       loopId,
       round,
-      sequence: round,
-      updatedAt: new Date().toISOString(),
       events: [],
     };
     const taskId = String(entry.task_id ?? "");
@@ -1183,7 +1182,6 @@ export class MemoryLoopStore implements LoopStore {
         entry,
       ];
     }
-    current.updatedAt = new Date().toISOString();
     this.rounds.set(key, current);
   }
   appendEntries(entries: VaultEntry[], opts: { fence?: LeaseToken } = {}): number {
@@ -1208,10 +1206,8 @@ export class MemoryLoopStore implements LoopStore {
       throw new Error("invalid governance event document");
     }
     const existing = this.governanceEvents.get(loopId) ?? [];
-    const terminal = existing.find((event) =>
-      event.kind === "enforcement_terminated" || event.kind === "cancelled");
-    if ((document.event.kind === "enforcement_terminated" ||
-         document.event.kind === "cancelled") && terminal) {
+    const terminal = existing.find((event) => event.kind === "cancelled");
+    if (document.event.kind === "cancelled" && terminal) {
       return { status: "existing", event: terminal };
     }
     const sameId = existing.find((event) => event.eventId === document.event.eventId);
@@ -1245,26 +1241,26 @@ export class MemoryLoopStore implements LoopStore {
   writeRound(loopId: string, document: LoopRoundDocument): void {
     this.rounds.set(`${loopId}:${document.round}`, document);
   }
-  listRoundSequences(loopId: string): Array<{ round: number; sequence?: number }> {
+  listRoundDocuments(loopId: string): number[] {
     return [...this.rounds.entries()]
       .filter(([key]) => key.startsWith(`${loopId}:`))
-      .map(([key, doc]) => ({ round: doc.round, sequence: doc.sequence }))
-      .sort((a, b) => a.round - b.round);
+      .map(([, doc]) => doc.round)
+      .sort((a, b) => a - b);
   }
 }
 
 /** v4.1.0: counts the ONE full-history read (`listEntries`) per request.
  *  Tests pin the read budget rather than infer it from timing. */
 export class CountingLoopStore extends MemoryLoopStore {
-  listEntriesCalls: Array<{ loopId?: string; opts?: { sinceRound?: number } }> = [];
+  listEntriesCalls: Array<{ loopId: string; opts?: { verify?: boolean } }> = [];
   boundaryReads: Array<{ loopId: string; hash: string }> = [];
 
   override listEntries(
-    loopId?: string,
-    opts?: { sinceRound?: number },
+    loopId: string,
+    opts?: { verify?: boolean },
   ): VaultEntry[] {
     this.listEntriesCalls.push({
-      ...(loopId !== undefined ? { loopId } : {}),
+      loopId,
       ...(opts !== undefined ? { opts } : {}),
     });
     return super.listEntries(loopId, opts);

@@ -17,7 +17,7 @@ import {
   statSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { resolveCommandLaunch } from "./command-launch.js";
 import { GIT_OBSERVATION_SCHEMA_VERSION } from "./protocol.js";
 import type {
@@ -53,7 +53,7 @@ export type {
   GitFileState,
   GitTrackedEntry,
 } from "./git-boundary.js";
-import { commandConfigHash, deriveConfiguredCapability, getPolicy, normalizeCommandConfig, resolveStateDirectory } from "./policy.js";
+import { commandConfigHash, deriveConfiguredCapability, getPolicy, normalizeCommandConfig, runtimeWorkspacePaths } from "./policy.js";
 import type { CommandEvidencePolicy, LoopPolicy } from "./policy.js";
 import { logEvent } from "./observability.js";
 import { policyMetrics } from "./policy-metrics.js";
@@ -1167,24 +1167,6 @@ export class CommandEvidenceProvider implements EvidenceProvider {
 
 // ── Built-in: GitEvidenceProvider ──────────────────────────────────────────
 
-/** The runtime's resolved state directory, or null when it cannot be observed
- *  (configured outside the workspace, or an unresolvable path). */
-function stateDirectory(workspace: string): string | null {
-  try {
-    return resolveStateDirectory(workspace, getPolicy().backend.root_dir);
-  } catch {
-    return null;
-  }
-}
-
-/** True when a workspace-relative or absolute file path is the state directory
- *  or lives inside it. */
-function isInsideDirectory(file: string, workspace: string, dir: string): boolean {
-  const absolute = isAbsolute(file) ? file : resolve(workspace, file);
-  const prefix = dir.endsWith(sep) ? dir : `${dir}${sep}`;
-  return absolute === dir || absolute.startsWith(prefix);
-}
-
 export class GitEvidenceProvider implements EvidenceProvider {
   readonly name = "git";
   readonly kind = "git" as const;
@@ -1193,16 +1175,6 @@ export class GitEvidenceProvider implements EvidenceProvider {
     const workspace = context?.cwd ?? process.cwd();
     const phase = context?.phase ?? "after";
     const startedAt = Date.now();
-    // v3.8.1: the runtime's OWN state directory is not the agent's work. The
-    // vault lives inside the workspace by default, so every round's
-    // bookkeeping writes would otherwise read as machine-observed motion —
-    // the very signal the stall evaluator and the restore checks consume. The
-    // exclusion lives here, at the fact, and not in the workspace's
-    // .gitignore (which the runtime does not own and a user may not have).
-    const stateDir = stateDirectory(workspace);
-    const isRuntimeState = (file: string): boolean =>
-      stateDir !== null && isInsideDirectory(file, workspace, stateDir);
-
     // The collector already races providers, but a library caller has no
     // such guard. Enforce the same budget here: abort the child commands and
     // the hashing loop, and report a TIMEOUT rather than a partial boundary.
@@ -1225,7 +1197,7 @@ export class GitEvidenceProvider implements EvidenceProvider {
         cwd: workspace,
         signal: controller.signal,
         ...(context?.timeoutMs !== undefined ? { timeoutMs: context.timeoutMs } : {}),
-        exclude: isRuntimeState,
+        exclude: runtimeWorkspacePaths(workspace).exclude,
         ...(context?.materializer ? { materializer: context.materializer } : {}),
         ...(context?.maxPaths !== undefined ? { maxPaths: context.maxPaths } : {}),
       });

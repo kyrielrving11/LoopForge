@@ -31,12 +31,18 @@ export type PostWriteHistoryContext = HistoryContext<"post_write">;
  *  append (round, directive or governance event) always changes it. */
 export declare function historyRevision(history: CommittedHistory): string;
 /** The request-phase load: exactly one `listEntries` + one decode. */
-export declare function loadHistoryContext(store: LoopStore, loopId: string): RequestHistoryContext;
+export declare function loadHistoryContext(store: LoopStore, loopId: string, opts?: {
+    verify?: boolean;
+}): RequestHistoryContext;
 /** The ONE post-write load. Callers must use the returned context for every
  *  projection built from the write (receipt, guidance, retry/next compile). */
-export declare function refreshHistoryContext(store: LoopStore, previous: HistoryContext): PostWriteHistoryContext;
-/** Project a context onto the same committed history without a phase claim.
- *  Read-only consumers that do not build post-write facts can accept this. */
-export declare function contextHistory(context: HistoryContext | undefined): CommittedHistory | undefined;
+export declare function refreshHistoryContext(store: LoopStore, previous: HistoryContext, opts?: {
+    verify?: boolean;
+}): PostWriteHistoryContext;
+/** Mark an already-loaded context whose committed facts include the write a
+ *  consumer reports. The one use is a directive that committed in an EARLIER
+ *  request and is being completed now: no write in this call can change the
+ *  receipt facts. Never use this to bypass a same-call refresh. */
+export declare function committedHistoryContext(context: HistoryContext): PostWriteHistoryContext;
 export {};
 //# sourceMappingURL=history-context.d.ts.map

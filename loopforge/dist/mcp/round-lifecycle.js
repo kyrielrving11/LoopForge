@@ -10,7 +10,6 @@
  * session ownership, queues, and leases remain in SessionManager.
  */
 import { randomUUID } from "node:crypto";
-import { relative, resolve, sep } from "node:path";
 import { LoopForgeEngine } from "../engine.js";
 import { makeLoopObjective, } from "../protocol.js";
 import { captureEntrypointTrust } from "../evidence-provider.js";
@@ -21,12 +20,13 @@ import { rollbackEvidencePosture } from "../evidence-posture.js";
 import { RoundDriver } from "../round-driver.js";
 import { deriveRecoveryDirective, findCheckpointRef, validateCheckpointManifest, } from "../recovery.js";
 import { executeRestore, verifyBlobs, verifyBackupIndex, preflightRestore, RestoreFailure, } from "../workspace-restore.js";
-import { resolveStateDirectory } from "../policy.js";
+import { runtimeWorkspacePaths, stateFileMatches, writeStateFile } from "../policy.js";
+import { truncatedSectionsOf } from "../prompt-assembler.js";
 import { getPolicy } from "../policy.js";
-import { boundaryResolverFor, boundaryStoreFor, checkRoundSequence, StorageCorruptionError, } from "../loop-store.js";
+import { boundaryResolverFor, boundaryStoreFor, StorageCorruptionError, } from "../loop-store.js";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
-import { loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
+import { committedHistoryContext, loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
 import { evaluationMemoryBase, LOOP_MEMORY_LIMITS, loopMemoryEffect, loopMemoryStructureIssues, recoveryMemoryEffect, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { heldPromptSnapshot, makeSubmissionHandle, } from "./submission-handle.js";
 import { logEvent } from "../observability.js";
@@ -530,12 +530,6 @@ export class RoundLifecycle {
             return null;
         }
         const loopId = entry.loop_id;
-        // v2.14: load-time gap detection — a runtime loop whose round sequence
-        // has holes (deleted/tampered round documents) must not be resumed
-        // silently. Legacy loops without stamps are exempt; gaps and corruption
-        // surface as StorageCorruptionError. Previously checkRoundSequence was
-        // only reachable through the read-only audit.
-        checkRoundSequence(this.store, loopId);
         const currentRound = lineage.current_round ?? 1;
         const task = entry.task ?? "";
         const maxRounds = lineage.max_rounds ?? getPolicy().engine.max_rounds;
@@ -547,8 +541,11 @@ export class RoundLifecycle {
         if (rawSnapshot !== undefined && rawSnapshot !== null && !parsedSnapshot) {
             throw new LegacyHistoryError(loopId, [currentRound]);
         }
+        // Startup reconstruction is a full-verification read: every referenced
+        // segment is re-read and structurally validated. A supplied context was
+        // loaded by resume/unpause with the same `verify: true`.
         const history = context?.history ??
-            loadCommittedHistory(this.store, loopId);
+            loadCommittedHistory(this.store, loopId, { verify: true });
         // v4.0.9 crash matrix: a session document that still says "running" must
         // not revive a loop whose committed governance projection is incomplete
         // or already terminal. `resume` reports both states from committed facts;
@@ -565,10 +562,12 @@ export class RoundLifecycle {
         // The session cursor is the primary copy; the held snapshot and the
         // visible root transaction are fallbacks. Losing the operator surface
         // during a restore/restart would be unrecoverable.
+        const committedAcceptance = [...branch.rounds, ...branch.directives].find((view) => view.operatorAcceptance !== null)?.operatorAcceptance ?? null;
         const operatorAcceptance = parseOperatorAcceptance(lineage.operator_acceptance) ??
             parsedSnapshot?.operatorAcceptance ??
-            [...branch.rounds, ...branch.directives].find((view) => view.operatorAcceptance !== null)?.operatorAcceptance ??
-            undefined;
+            // v4.1.7: the committed view is frozen and shared by the decode
+            // memory; the session owns a copy.
+            (committedAcceptance ? structuredClone(committedAcceptance) : undefined);
         // No synthesized evaluation snapshot: a held prompt is exactly the parsed
         // session snapshot. Resume/unpause recompile from committed history.
         const roundSnapshot = parsedSnapshot ?? undefined;
@@ -647,12 +646,107 @@ export class RoundLifecycle {
             ...(acceptance ? { operatorAcceptance: acceptance } : {}),
         };
     }
-    persistPrepared(session, prepared, warningsOverride,
+    /** Project a driver-prepared round onto the publication facts. */
+    stateFileFacts(prepared) {
+        return {
+            prompt: prepared.prompt,
+            level: prepared.level,
+            snapshot: prepared.snapshot,
+            warnings: [...(prepared.warnings ?? [])],
+            ...(prepared.stateFileContent !== undefined
+                ? { stateFileContent: prepared.stateFileContent }
+                : {}),
+            ...(prepared.entrypointTrust
+                ? { entrypointTrust: prepared.entrypointTrust }
+                : {}),
+            ...(prepared.compileResponse
+                ? { compileResponse: prepared.compileResponse }
+                : {}),
+            ...(prepared.artifact ? { artifact: prepared.artifact } : {}),
+        };
+    }
+    /** v4.1.7: publish the derived state file AFTER the authoritative session
+     *  save. A publication failure never rolls back that save: LoopForge
+     *  recompiles the SAME held prompt as `state_file_unavailable` (its own
+     *  fact, never Agent input), saves the inline replacement and delivers it
+     *  with a warning. Never deliver a dangling reference or an unsaved
+     *  replacement if this second step also fails. */
+    async publishPreparedStateFile(session, prepared, operation, history) {
+        if (!prepared.stateFileContent)
+            return { prepared };
+        try {
+            writeStateFile(session.loopId, prepared.stateFileContent);
+            return { prepared };
+        }
+        catch (error) {
+            logEvent("state_file_publish_failed", {
+                loopId: session.loopId,
+                round: prepared.snapshot.round,
+                error: String(error),
+            });
+        }
+        const warning = "state_file_unavailable: the derived state file could not be published; " +
+            "this prompt carries the state inline.";
+        const held = prepared.snapshot;
+        if (held.phase !== "prompted" || !held.promptArtifact) {
+            throw new Error("State file unavailable without a held prompt. Call loopforge_resume.");
+        }
+        let replacement;
+        try {
+            const instruction = held.promptArtifact.currentUserInstruction;
+            const request = buildLoopRequest(session, instruction !== undefined
+                ? { currentUserInstruction: instruction }
+                : undefined);
+            request.round = held.round;
+            request.attempt = held.attempt;
+            request.state_file_unavailable = true;
+            replacement = await this.driver(session.engine, session.loopId)
+                .recompileHeld(request, held, operation, history);
+        }
+        catch (error) {
+            if (error instanceof OperationInterruptedError)
+                throw error;
+            logEvent("state_file_inline_compile_failed", {
+                loopId: session.loopId,
+                round: held.round,
+                error: String(error),
+            });
+            throw new Error("State file and inline recompile unavailable. Call loopforge_resume.", { cause: error });
+        }
+        const previousSnapshot = session.roundSnapshot;
+        const previousTrust = session.entrypointTrust;
+        session.roundSnapshot = replacement.snapshot;
+        if (replacement.entrypointTrust) {
+            session.entrypointTrust = replacement.entrypointTrust;
+        }
+        try {
+            this.saveWithOperation(session, operation);
+        }
+        catch (error) {
+            session.roundSnapshot = previousSnapshot;
+            session.entrypointTrust = previousTrust;
+            if (error instanceof OperationInterruptedError)
+                throw error;
+            logEvent("state_file_inline_save_failed", {
+                loopId: session.loopId,
+                round: held.round,
+                error: String(error),
+            });
+            if (error instanceof SessionLeaseConflictError)
+                throw error;
+            throw new Error("Inline prompt save failed. Call loopforge_resume.", { cause: error });
+        }
+        return { prepared: this.stateFileFacts(replacement), warning };
+    }
+    async persistPrepared(session, prepared, warningsOverride,
     /** v4.0.3: a resumed round must NOT re-capture its baseline from a
      *  possibly modified workspace. */
     seedTrust = true,
     /** v4.1.0: control guard around the install + save. */
-    operation) {
+    operation,
+    /** The request's ONE history window; the inline fallback recompile must
+     *  share it or the read budget grows. */
+    history) {
         operation?.guardSession(session);
         // v4.0.5: the shared compile → save → result tail is ATOMIC. If the save
         // fails, the in-memory session must not keep the new snapshot/trust: a
@@ -703,22 +797,30 @@ export class RoundLifecycle {
                     "handle are unchanged; call loopforge_resume to retry.",
             };
         }
-        policyMetrics.recordStrategy(session.loopId, prepared.level);
+        // v4.1.7: the authoritative save succeeded; only NOW publish the derived
+        // state file. A failed publication replaces the prompt inline and swaps
+        // the handle; the save is never rolled back.
+        const publication = await this.publishPreparedStateFile(session, prepared, operation, history);
+        const effective = publication.prepared;
+        policyMetrics.recordStrategy(session.loopId, effective.level);
         return {
             sessionId: session.sessionId,
             round: session.currentRound,
             ...this.heldHandle(session),
             ...this.transactionFacts(session),
-            ...this.contextFacts(prepared.snapshot.promptArtifact),
-            prompt: prepared.prompt,
-            level: prepared.level,
+            ...this.contextFacts(effective.snapshot.promptArtifact),
+            prompt: effective.prompt,
+            level: effective.level,
             agentOutcome: session.roundSnapshot?.result?.agentOutcome ?? null,
             // v4.0.3: the posture of the round that just committed — read from the
             // transaction's committed result, never recomputed here.
             evidencePosture: session.roundSnapshot?.result?.evidencePosture,
-            warnings: warningsOverride ??
-                session.roundSnapshot?.promptArtifact?.warnings ??
-                prepared.warnings ?? [],
+            warnings: [
+                ...(warningsOverride ??
+                    session.roundSnapshot?.promptArtifact?.warnings ??
+                    effective.warnings),
+                ...(publication.warning ? [publication.warning] : []),
+            ],
         };
     }
     /** v4.0.2: the context boundary carried by a prompt-bearing result. It is
@@ -903,8 +1005,9 @@ export class RoundLifecycle {
                 ? { entrypointTrust: prepared.entrypointTrust }
                 : {}),
             snapshot: prepared.snapshot,
+            stateFileContent: prepared.stateFileContent,
             warnings: prepared.warnings ?? [],
-        }, undefined, true, operation);
+        }, undefined, true, operation, context?.history);
     }
     /** v3.9.7: a committed directive with no verified redo snapshot must be
      *  completed BEFORE any ordinary compile/held-prompt path. The restore and
@@ -945,7 +1048,10 @@ export class RoundLifecycle {
         const transaction = isRecord(lineage.round_transaction)
             ? lineage.round_transaction
             : {};
-        const snapshot = parseRoundTransactionSnapshot(transaction.snapshot, boundaryResolverFor(this.store, session.loopId));
+        const parsed = parseRoundTransactionSnapshot(transaction.snapshot, boundaryResolverFor(this.store, session.loopId));
+        // v4.1.7: the committed directive entry is frozen; the restore/receipt
+        // path owns a copy.
+        const snapshot = parsed ? structuredClone(parsed) : null;
         if (!snapshot) {
             session.status = "stalled";
             this.saveWithOperation(session, operation);
@@ -971,7 +1077,7 @@ export class RoundLifecycle {
             submittedFields: [],
             recoveryDirective: directive,
             replayed: true,
-        }, inputs, operation, context);
+        }, inputs, operation, context ? committedHistoryContext(context) : undefined);
     }
     /** v4.0.5: the zero-side-effect refusal for a cold handoff whose held retry
      *  facts are missing or inconsistent. Nothing is saved, compiled or
@@ -1002,10 +1108,46 @@ export class RoundLifecycle {
         }
         return null;
     }
-    /** v4.0.5: ONE held-prompt entry for resume/unpause/recovery. With no new
-     *  instruction it re-delivers the stored prompt and handle unchanged; with a
-     *  new instruction it recompiles the SAME round/attempt and preserves the
-     *  held context boundary (including an existing invocation recovery). */
+    /** Inline prompts have no reference to repair. Only reproduce the held
+     *  compilation if the expected path or exact file bytes changed. A match
+     *  repairs just the derived file and never saves or rotates the handle. */
+    async ensureHeldStateFile(session, held, operation, context) {
+        const artifact = held.promptArtifact;
+        if (!artifact?.stateFileDigest ||
+            stateFileMatches(session.loopId, artifact.stateFileDigest))
+            return null;
+        const inputs = artifact.currentUserInstruction !== undefined
+            ? { currentUserInstruction: artifact.currentUserInstruction }
+            : {};
+        if (getPolicy().state_file.enabled) {
+            const request = buildLoopRequest(session, inputs);
+            request.round = held.round;
+            request.attempt = held.attempt;
+            try {
+                const replay = await this.driver(session.engine, session.loopId)
+                    .recompileHeld(request, held, operation, context?.history);
+                operation?.guardSession(session);
+                if (replay.artifact?.promptHash === artifact.promptHash &&
+                    replay.artifact.stateHash === artifact.stateHash &&
+                    replay.artifact.stateFileDigest === artifact.stateFileDigest &&
+                    replay.stateFileContent) {
+                    writeStateFile(session.loopId, replay.stateFileContent);
+                    return this.heldPromptResult(session, undefined, context);
+                }
+            }
+            catch (error) {
+                if (error instanceof OperationInterruptedError ||
+                    error instanceof SessionLeaseConflictError)
+                    throw error;
+                logEvent("state_file_republish_failed", {
+                    loopId: session.loopId, round: held.round, error: String(error),
+                });
+            }
+        }
+        // Changed inputs or an unwritable file use the guarded save/publication
+        // path. Any inline fallback is durable before its handle is delivered.
+        return this.recompileHeldPrompt(session, held, inputs, operation, context);
+    }
     async heldPromptWithInputs(session, inputs, operation, context) {
         const held = heldPromptSnapshot(session);
         if (!held?.promptArtifact)
@@ -1013,7 +1155,8 @@ export class RoundLifecycle {
         const instruction = inputs?.currentUserInstruction;
         if (instruction === undefined ||
             instruction === held.promptArtifact.currentUserInstruction) {
-            return this.heldPromptResult(session, undefined, context);
+            const repaired = await this.ensureHeldStateFile(session, held, operation, context);
+            return repaired ?? this.heldPromptResult(session, undefined, context);
         }
         return this.recompileHeldPrompt(session, held, {
             currentUserInstruction: instruction,
@@ -1041,9 +1184,7 @@ export class RoundLifecycle {
             };
         }
         if (instruction === held.promptArtifact.currentUserInstruction) {
-            // Idempotent: the exact same instruction returns the same prompt and
-            // handle without compiling again.
-            return this.heldPromptResult(session, undefined, context) ?? {
+            return await this.heldPromptWithInputs(session, { currentUserInstruction: instruction }, operation, context) ?? {
                 sessionId: session.sessionId,
                 round: session.currentRound,
                 prompt: null,
@@ -1058,7 +1199,9 @@ export class RoundLifecycle {
      *  the new exchange and returns the new handle. A compile failure keeps the
      *  session paused (the caller restores it) so the fact can be retried. */
     async recompileHeldForOperatorResponse(session, held, requestId, operation, context) {
-        return this.recompileHeldPrompt(session, held, {}, operation, context, {
+        return this.recompileHeldPrompt(session, held, held.promptArtifact?.currentUserInstruction !== undefined
+            ? { currentUserInstruction: held.promptArtifact.currentUserInstruction }
+            : {}, operation, context, {
             requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
             pendingRequestId: requestId,
             keepPausedOnCompileFailure: true,
@@ -1175,8 +1318,9 @@ export class RoundLifecycle {
             level: prepared.level,
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
+            stateFileContent: prepared.stateFileContent,
             warnings: prepared.warnings ?? [],
-        }, this.resumeWarnings(session, prepared.warnings), false, operation);
+        }, this.resumeWarnings(session, prepared.warnings), false, operation, history);
     }
     /** The guards every path that replaces a held prompt shares —
      *  `loopforge_dream` and every held recompile (instruction-only next, a new
@@ -1311,6 +1455,11 @@ export class RoundLifecycle {
                         reason: "no_effect",
                         memory: null,
                         dreams_this_round: held.dreams.length,
+                        delivery: "full",
+                        ...(held.promptArtifact?.stateHash !== undefined
+                            ? { stateHash: held.promptArtifact.stateHash }
+                            : {}),
+                        attempt: held.attempt,
                     },
                 },
             };
@@ -1322,7 +1471,7 @@ export class RoundLifecycle {
      *  candidate snapshot (held + this dream) is compiled first and installed
      *  only after the compile and the session save succeed; a failure reverts
      *  everything and never stalls the session (P6). */
-    async applyDream(session, held, plan, operation, context) {
+    async applyDream(session, held, plan, operation, context, delivery = "full") {
         const history = context?.history ??
             loadCommittedHistory(this.store, session.loopId);
         const effect = plan.effect;
@@ -1375,22 +1524,110 @@ export class RoundLifecycle {
             return this.dreamInvalid(session, held, "save_failed", "The recompiled prompt could not be saved: " +
                 `${String(error).slice(0, 300)}. The held prompt and handle are unchanged.`);
         }
+        // v4.1.7: publish after the candidate save. A failed publication replaces
+        // the candidate prompt inline; the dream itself is already saved.
+        const publication = await this.publishPreparedStateFile(session, this.stateFileFacts(prepared), operation, history);
+        const effective = publication.prepared;
+        // The delivery decision is a RESPONSE choice only; the candidate above is
+        // already saved and is the one held transaction either way.
+        const deliveryFacts = delivery === "effect"
+            ? await this.dreamDeliveryFacts(session, held, effective, publication.warning, operation, history)
+            : { delivery: "full" };
         return {
             sessionId: session.sessionId,
             round: session.currentRound,
             ...this.heldHandle(session),
             ...this.transactionFacts(session),
-            ...this.contextFacts(prepared.snapshot.promptArtifact),
-            prompt: prepared.prompt,
-            level: prepared.level,
-            warnings: this.resumeWarnings(session, prepared.warnings),
+            ...this.contextFacts(effective.snapshot.promptArtifact),
+            prompt: effective.prompt,
+            level: effective.level,
+            warnings: [
+                ...this.resumeWarnings(session, effective.warnings),
+                ...(publication.warning ? [publication.warning] : []),
+            ],
             dream: {
                 applied: true,
                 reason: "applied",
                 memory: effect,
-                dreams_this_round: prepared.snapshot.dreams.length,
+                dreams_this_round: effective.snapshot.dreams.length,
+                delivery: deliveryFacts.delivery,
+                ...(deliveryFacts.delivery === "full" &&
+                    "delivery_fallback" in deliveryFacts
+                    ? { delivery_fallback: deliveryFacts.delivery_fallback }
+                    : {}),
+                ...(effective.snapshot.promptArtifact?.stateHash !== undefined
+                    ? { stateHash: effective.snapshot.promptArtifact.stateHash }
+                    : {}),
+                attempt: effective.snapshot.attempt,
             },
         };
+    }
+    /** v4.1.7: decide whether a requested `effect` delivery is safe. The rules
+     *  compare only structural fields, stable identities and hashes — never the
+     *  meaning of memory text. */
+    async dreamDeliveryFacts(session, held, candidate, publicationWarning, operation, history) {
+        const heldArtifact = held.promptArtifact;
+        const candidateArtifact = candidate.artifact;
+        if (!heldArtifact || !candidateArtifact) {
+            return { delivery: "full", delivery_fallback: "held_prompt_changed" };
+        }
+        if (publicationWarning?.startsWith("state_file_unavailable")) {
+            return { delivery: "full", delivery_fallback: "state_file_unavailable" };
+        }
+        if (getPolicy().state_file.enabled &&
+            (heldArtifact.operatorAssistanceRequestIds ?? []).length > 0) {
+            // The prompt's operator-assistance reference is bound to the state hash;
+            // a reduced response would leave the Agent's in-context reference stale.
+            return { delivery: "full", delivery_fallback: "operator_assistance_reference" };
+        }
+        let reproduced;
+        try {
+            const instruction = heldArtifact.currentUserInstruction;
+            const request = buildLoopRequest(session, instruction !== undefined
+                ? { currentUserInstruction: instruction }
+                : undefined);
+            request.round = held.round;
+            request.attempt = held.attempt;
+            reproduced = await this.driver(session.engine, session.loopId)
+                .recompileHeld(request, held, operation, history);
+        }
+        catch (error) {
+            if (error instanceof OperationInterruptedError)
+                throw error;
+            return { delivery: "full", delivery_fallback: "held_prompt_changed" };
+        }
+        const reproducedArtifact = reproduced.artifact;
+        if (!reproducedArtifact ||
+            reproducedArtifact.promptHash !== heldArtifact.promptHash ||
+            reproducedArtifact.stateHash !== heldArtifact.stateHash) {
+            return { delivery: "full", delivery_fallback: "held_prompt_changed" };
+        }
+        const same = (field) => JSON.stringify(candidateArtifact[field] ?? null) ===
+            JSON.stringify(heldArtifact[field] ?? null);
+        const structuralSame = same("level") &&
+            same("contextMode") &&
+            same("contextReason") &&
+            same("invocationStartRound") &&
+            same("round") &&
+            same("attempt") &&
+            same("guidanceId") &&
+            same("sections") &&
+            same("droppedSections") &&
+            same("protectedOverflow") &&
+            same("coverage") &&
+            same("warnings") &&
+            same("currentUserInstruction") &&
+            same("operatorAssistanceRequestIds");
+        if (!structuralSame) {
+            return { delivery: "full", delivery_fallback: "action_surface_changed" };
+        }
+        if (truncatedSectionsOf(candidateArtifact).length > 0 ||
+            truncatedSectionsOf(reproducedArtifact).length > 0) {
+            // A truncated optional section is counted as INCLUDED, so a structural
+            // compare cannot see the cut. Any truncation → full.
+            return { delivery: "full", delivery_fallback: "action_surface_changed" };
+        }
+        return { delivery: "effect" };
     }
     dreamInvalid(session, held, reason, detail, issues) {
         return {
@@ -1447,8 +1684,9 @@ export class RoundLifecycle {
             level: prepared.level,
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
+            stateFileContent: prepared.stateFileContent,
             warnings: prepared.warnings ?? [],
-        }, this.resumeWarnings(session, prepared.warnings), false, opts.operation);
+        }, this.resumeWarnings(session, prepared.warnings), false, opts.operation, opts.context?.history);
     }
     /** v4.1.1: recompile the held prompt in cold context when the host declared
      *  the original invocation lost. A held fresh prompt is already clean
@@ -1597,7 +1835,12 @@ export class RoundLifecycle {
         session.status = "running";
         session.pauseReason = undefined;
         session.pendingOperatorRequestId = undefined;
-        const result = await this.recompileHeldPrompt(session, held, inputs ?? {}, operation, context, {
+        const respondInputs = inputs?.currentUserInstruction !== undefined
+            ? inputs
+            : held.promptArtifact?.currentUserInstruction !== undefined
+                ? { currentUserInstruction: held.promptArtifact.currentUserInstruction }
+                : (inputs ?? {});
+        const result = await this.recompileHeldPrompt(session, held, respondInputs, operation, context, {
             requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
             pendingRequestId: requestId,
             keepPausedOnCompileFailure: true,
@@ -1660,8 +1903,9 @@ export class RoundLifecycle {
             level: prepared.level,
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
+            stateFileContent: prepared.stateFileContent,
             warnings: prepared.warnings ?? [],
-        }, this.resumeWarnings(session, prepared.warnings), false, operation);
+        }, this.resumeWarnings(session, prepared.warnings), false, operation, context?.history);
     }
     /** Unpause tail: the session has been reconstructed and registered with
      *  status "running". Reconcile a committed round, restore the held prompt,
@@ -1714,8 +1958,9 @@ export class RoundLifecycle {
             level: prepared.level,
             baseline: prepared.evidenceBaseline,
             snapshot: prepared.snapshot,
+            stateFileContent: prepared.stateFileContent,
             warnings: prepared.warnings ?? [],
-        }, this.resumeWarnings(session, prepared.warnings), false, operation);
+        }, this.resumeWarnings(session, prepared.warnings), false, operation, context?.history);
     }
     /** The boundary supplies the typed evaluation. Free-text parsing is
      *  deliberately not part of the round state machine. */
@@ -1849,20 +2094,27 @@ export class RoundLifecycle {
         operation?.guardSession(session);
         session.roundSnapshot = preparedRetry.snapshot;
         this.saveWithOperation(session, operation);
-        const retryArtifact = preparedRetry.artifact ??
-            preparedRetry.compileResponse?.prompt_artifact ?? null;
+        // v4.1.7: publish the retry prompt's state file only after this save.
+        const publication = await this.publishPreparedStateFile(session, this.stateFileFacts(preparedRetry), operation, context?.history);
+        const effective = publication.prepared;
+        const retryArtifact = effective.artifact ??
+            effective.compileResponse?.prompt_artifact ?? null;
         return {
             sessionId,
             round: session.currentRound,
             ...this.heldHandle(session),
             ...this.transactionFacts(session),
             ...this.contextFacts(retryArtifact),
-            prompt: preparedRetry.prompt,
-            level: preparedRetry.level,
+            prompt: effective.prompt,
+            level: effective.level,
             agentOutcome: pr.agentOutcome,
             enforcementAction: "reject",
             evidencePosture: pr.evidencePosture,
             enforcementReason: pr.enforcementReason,
+            warnings: [
+                ...(effective.warnings ?? []),
+                ...(publication.warning ? [publication.warning] : []),
+            ],
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "rejected",
                 nextArtifact: retryArtifact,
@@ -1873,20 +2125,12 @@ export class RoundLifecycle {
     /** v3.9.7: the workspace/state-dir facts shared by restore preflight and
      *  execution. The state directory is never part of the restored boundary. */
     restoreContext() {
-        const workspace = process.cwd();
-        let stateDir;
         try {
-            stateDir = resolveStateDirectory(workspace, getPolicy().backend.root_dir);
+            return runtimeWorkspacePaths(process.cwd());
         }
         catch (error) {
-            throw new RestoreFailure("state_directory_invalid", `The runtime state directory could not be resolved: ${String(error)}`);
+            throw new RestoreFailure("state_directory_invalid", `The runtime state paths could not be resolved: ${String(error)}`);
         }
-        const exclude = (path) => {
-            const absolute = resolve(workspace, path);
-            const rel = relative(stateDir, absolute);
-            return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== "..");
-        };
-        return { workspace, stateDir, exclude };
     }
     /** Execute the committed directive's restore, verify it, then compile the
      *  redo from the SAME baseline. The directive is never rewritten. */
@@ -2149,16 +2393,19 @@ export class RoundLifecycle {
         session.roundSnapshot = prepared.snapshot;
         session.entrypointTrust = prepared.entrypointTrust ?? session.entrypointTrust;
         this.saveWithOperation(session, operation);
-        const nextArtifact = prepared.artifact ??
-            prepared.compileResponse?.prompt_artifact ?? null;
+        // v4.1.7: publish the redo prompt's state file only after this save.
+        const publication = await this.publishPreparedStateFile(session, this.stateFileFacts(prepared), operation, context?.history);
+        const effective = publication.prepared;
+        const nextArtifact = effective.artifact ??
+            effective.compileResponse?.prompt_artifact ?? null;
         return {
             sessionId,
             round: newRound,
             ...this.heldHandle(session),
             ...this.transactionFacts(session),
             ...this.contextFacts(nextArtifact),
-            prompt: prepared.prompt,
-            level: prepared.level,
+            prompt: effective.prompt,
+            level: effective.level,
             agentOutcome: pr.agentOutcome,
             enforcementAction: "recovery",
             evidencePosture: pr.evidencePosture,
@@ -2179,7 +2426,10 @@ export class RoundLifecycle {
                     verified_at: restore.verifiedAt,
                 },
             },
-            warnings: prepared.warnings ?? [],
+            warnings: [
+                ...(effective.warnings ?? []),
+                ...(publication.warning ? [publication.warning] : []),
+            ],
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "recovery",
                 nextArtifact,
@@ -2392,15 +2642,12 @@ export class RoundLifecycle {
             return this.interruptedResult(session);
         }
         operation?.guardSession(session);
-        const nextPrompt = prepared.prompt;
-        const nextLevel = prepared.level;
         // ATOMIC PUBLISH: no await between these assignments.
         session.currentRound = nextRound;
         session.roundSnapshot = prepared.snapshot;
         // v3.8.3: the round that just committed is history; the trust baseline
         // moves to the round being prepared now.
         session.entrypointTrust = prepared.entrypointTrust ?? session.entrypointTrust;
-        policyMetrics.recordStrategy(session.loopId, nextLevel);
         try {
             this.saveWithOperation(session, operation);
         }
@@ -2416,18 +2663,27 @@ export class RoundLifecycle {
             return this.stalledAfterCommit(sessionId, session, `The round committed but the session state could not be persisted: ${String(error).slice(0, 300)}. ` +
                 `Resume the loop to recover the held prompt.`, undefined, operation);
         }
-        const compiled = prepared.compileResponse;
-        const nextArtifact = prepared.artifact ?? compiled?.prompt_artifact ?? null;
+        // v4.1.7: publish only after the save; a failed publication replaces the
+        // prompt inline and swaps the handle.
+        const publication = await this.publishPreparedStateFile(session, this.stateFileFacts(prepared), operation, context?.history);
+        const effective = publication.prepared;
+        policyMetrics.recordStrategy(session.loopId, effective.level);
+        const compiled = effective.compileResponse;
+        const nextArtifact = effective.artifact ??
+            effective.compileResponse?.prompt_artifact ?? null;
         return {
             sessionId,
             round: session.currentRound,
             ...this.heldHandle(session),
             ...this.transactionFacts(session),
             ...this.contextFacts(nextArtifact),
-            prompt: nextPrompt,
-            level: nextLevel,
+            prompt: effective.prompt,
+            level: effective.level,
             agentOutcome: pr.agentOutcome,
-            warnings: prepared.warnings ?? [],
+            warnings: [
+                ...(effective.warnings ?? []),
+                ...(publication.warning ? [publication.warning] : []),
+            ],
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "accepted",
                 nextArtifact,
@@ -2959,8 +3215,10 @@ export class RoundLifecycle {
                 }, "directive_unavailable", "the committed rollback directive could not be read back", operation);
             }
             // The directive is committed: exactly ONE post-write refresh feeds the
-            // redo compile and the recovery receipt.
-            const postContext = refreshHistoryContext(this.store, context ?? loadHistoryContext(this.store, session.loopId));
+            // redo compile and the recovery receipt. A destructive restore follows,
+            // so this read is the final full verification of the authoritative
+            // segments.
+            const postContext = refreshHistoryContext(this.store, context ?? loadHistoryContext(this.store, session.loopId, { verify: true }), { verify: true });
             return this.restoreAndPrepareRedo(session, directive, inputs, heldOperation, postContext);
         });
     }
@@ -2979,7 +3237,7 @@ export class RoundLifecycle {
         }
         const { restore, prepared } = outcome;
         operation?.guardSession(session);
-        const result = this.persistPrepared(session, {
+        const result = await this.persistPrepared(session, {
             prompt: prepared.prompt,
             level: prepared.level,
             baseline: prepared.evidenceBaseline,
@@ -2987,8 +3245,9 @@ export class RoundLifecycle {
                 ? { entrypointTrust: prepared.entrypointTrust }
                 : {}),
             snapshot: prepared.snapshot,
+            stateFileContent: prepared.stateFileContent,
             warnings: prepared.warnings ?? [],
-        }, undefined, true, operation);
+        }, undefined, true, operation, context?.history);
         return {
             ...result,
             discardedDreams,

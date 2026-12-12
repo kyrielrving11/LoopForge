@@ -7,7 +7,8 @@
 
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,8 +19,8 @@ import {
   evaluationFor,
   DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
-import { toolNext } from "./_helpers.js";
-import { FileLoopStore, queryLoopEntries } from "../loop-store.js";
+import { toolNext, queryLoopEntries } from "./_helpers.js";
+import { FileLoopStore } from "../loop-store.js";
 import type { LoopSessionDocument } from "../loop-store.js";
 import type { LoopTerminalEvent } from "../protocol.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
@@ -166,24 +167,44 @@ describe("v4.0.9 — invalid governance projections", async () => {
       const firstLoopId = String(first.loopId);
       const secondLoopId = String(second.loopId);
 
-      // An unsupported schema becomes an explicit unavailable entry, so the
-      // projection is invalid without the store reader throwing.
-      const firstGovernanceDir = join(store.loopDir(firstLoopId), "governance");
-      mkdirSync(firstGovernanceDir, { recursive: true });
-      writeFileSync(join(firstGovernanceDir, `evt-${"0".repeat(24)}.json`), JSON.stringify({
+      // Install a self-consistent governance segment and point the directory
+      // at it. An unsupported schema becomes an explicit unavailable entry,
+      // so the projection is invalid without the store reader throwing.
+      const injectGovernance = (
+        loopId: string,
+        documents: Array<Record<string, unknown>>,
+      ): void => {
+        const loopPath = store.loopDir(loopId);
+        const metadata = JSON.parse(readFileSync(
+          join(loopPath, "metadata.json"), "utf8",
+        )) as { revision: number };
+        const bytes = JSON.stringify({
+          format: 1,
+          kind: "governance",
+          loopId,
+          index: 0,
+          documents,
+        });
+        const hash = createHash("sha256").update(bytes).digest("hex");
+        mkdirSync(join(loopPath, "history", "governance"), { recursive: true });
+        writeFileSync(join(loopPath, "history", "governance", `${hash}.json`), bytes);
+        writeFileSync(join(loopPath, "metadata.json"), JSON.stringify({
+          ...metadata,
+          revision: metadata.revision + 1,
+          governance: [hash],
+        }), "utf8");
+      };
+      injectGovernance(firstLoopId, [{
         schemaVersion: 99,
         loopId: firstLoopId,
-        event: {},
-      }), "utf8");
-
+        event: { eventId: "evt-future", loopId: firstLoopId },
+      }]);
       // A malformed current-schema document makes the store reader throw.
-      const secondGovernanceDir = join(store.loopDir(secondLoopId), "governance");
-      mkdirSync(secondGovernanceDir, { recursive: true });
-      writeFileSync(join(secondGovernanceDir, `evt-${"1".repeat(24)}.json`), JSON.stringify({
+      injectGovernance(secondLoopId, [{
         schemaVersion: GOVERNANCE_EVENT_SCHEMA_VERSION,
         loopId: secondLoopId,
         event: { kind: "cancelled", loopId: secondLoopId },
-      }), "utf8");
+      }]);
 
       const next = await toolNext(mgr, {
         sessionId: first.sessionId,
@@ -352,7 +373,7 @@ describe("MCP — multi-round lifecycle", async () => {
 
   it("rejects malformed core fields without consuming the round", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Core validation" });
-    const entriesBefore = store.listEntries().length;
+    const entriesBefore = store.listEntries(String(start.loopId)).length;
     const result = await toolNext(mgr, {
       sessionId: start.sessionId,
       submissionHandle: start.submissionHandle,
@@ -373,7 +394,7 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.equal(status?.currentRound, 1);
     // v3.7: an invalid evaluation returns BEFORE the gates and must write
     // nothing — no vault/session entry, no metrics, no rejection state.
-    assert.equal(store.listEntries().length, entriesBefore,
+    assert.equal(store.listEntries(String(start.loopId)).length, entriesBefore,
       "invalid evaluation must not append any vault/session entry");
     assert.equal(status?.roundSnapshot?.roundId, (start.submissionHandle as { roundId?: string } | null)?.roundId, "round not consumed");
   });
@@ -381,7 +402,7 @@ describe("MCP — multi-round lifecycle", async () => {
   it("v4.1.2: missing required contract fields are refused with zero side effects", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Required contract" });
     const sessionId = String(start.sessionId);
-    const entriesBefore = store.listEntries().length;
+    const entriesBefore = store.listEntries(String(start.loopId)).length;
     const roundBefore = mgr.get(sessionId)?.currentRound;
     const handleBefore = mgr.getSubmissionHandle(sessionId);
 
@@ -422,7 +443,7 @@ describe("MCP — multi-round lifecycle", async () => {
 
     assert.equal(mgr.get(sessionId)?.currentRound, roundBefore);
     assert.deepEqual(mgr.getSubmissionHandle(sessionId), handleBefore);
-    assert.equal(store.listEntries().length, entriesBefore,
+    assert.equal(store.listEntries(String(start.loopId)).length, entriesBefore,
       "a required-field refusal writes nothing");
   });
 
@@ -498,7 +519,7 @@ describe("MCP — multi-round lifecycle", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Bad memory" });
     const sessionId = String(start.sessionId);
     const roundBefore = mgr.get(sessionId)?.currentRound;
-    const entriesBefore = store.listEntries().length;
+    const entriesBefore = store.listEntries(String(start.loopId)).length;
     const rejected = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
@@ -513,7 +534,7 @@ describe("MCP — multi-round lifecycle", async () => {
     } | undefined;
     assert.equal(details?.memory_errors?.[0]?.code, "invalid_id");
     assert.equal(mgr.get(sessionId)?.currentRound, roundBefore, "no round advance");
-    assert.equal(store.listEntries().length, entriesBefore, "no vault write");
+    assert.equal(store.listEntries(String(start.loopId)).length, entriesBefore, "no vault write");
     // The same handle still submits a corrected patch.
     const accepted = await toolNext(mgr, {
       sessionId,
@@ -552,7 +573,7 @@ describe("MCP — multi-round lifecycle", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Bad request" });
     const sessionId = String(start.sessionId);
     const roundBefore = mgr.get(sessionId)?.currentRound;
-    const entriesBefore = store.listEntries().length;
+    const entriesBefore = store.listEntries(String(start.loopId)).length;
     const stopping = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
@@ -572,7 +593,7 @@ describe("MCP — multi-round lifecycle", async () => {
     });
     assert.equal(invalid.error, "evaluation_invalid");
     assert.equal(mgr.get(sessionId)?.currentRound, roundBefore);
-    assert.equal(store.listEntries().length, entriesBefore, "no vault write");
+    assert.equal(store.listEntries(String(start.loopId)).length, entriesBefore, "no vault write");
   });
 
   it("3 consecutive success=false rounds continue normally (no false-positive circuit breaker)", async () => {
@@ -985,7 +1006,7 @@ describe("MCP — session persistence (save / resume)", async () => {
 
   it("v4.0.4: a held session with an unsupported snapshot fails closed as legacy", async () => {
     store.writeSession("legacy-held", {
-      schemaVersion: 1,
+      schemaVersion: 2,
       loopId: "legacy-held",
       updatedAt: new Date().toISOString(),
       entry: {
@@ -1951,7 +1972,7 @@ describe("MCP — input and output contract enforcement", () => {
       loop_lineage: { status: "running" },
     });
     store.writeSession("mirror-test", {
-      schemaVersion: 1,
+      schemaVersion: 2,
       loopId: "mirror-test",
       updatedAt: new Date().toISOString(),
       entry: {

@@ -12,7 +12,6 @@
  *  as FACTS and never change `integrity`. Agent claims are listed verbatim as
  *  declarations.
  */
-import type { LoopStore } from "./loop-store.js";
 import type { EvidencePosture, SubmissionDiagnostic } from "./protocol.js";
 import type { SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
@@ -94,9 +93,6 @@ export interface AuditResult {
         round: number;
         commandId: string;
     }>;
-    sequenceComplete: boolean;
-    /** False when no LoopStore was provided (sequence/provenance degraded). */
-    provenanceAvailable: boolean;
     /** Committed loop-level decisions, derived from the same history window as
      *  every other read surface. */
     governance: {
@@ -115,7 +111,7 @@ export interface AuditResult {
     operatorAssistance: ReturnType<typeof deriveOperatorAssistanceAudit>;
 }
 /** Build the audit from the ONE committed-history window. Pure, read-only.
- *  @param store Optional LoopStore — when provided, sequence integrity is
- *  checked and provenanceAvailable becomes true. */
-export declare function buildAudit(loopId: string, history: CommittedHistory, store?: LoopStore): AuditResult;
+ *  v4.1.7: sequence completeness is structural (the directory references
+ *  dense, validated segments), so the audit no longer takes a store. */
+export declare function buildAudit(loopId: string, history: CommittedHistory): AuditResult;
 //# sourceMappingURL=audit.d.ts.map

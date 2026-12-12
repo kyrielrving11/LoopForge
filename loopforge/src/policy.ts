@@ -9,7 +9,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, basename, relative, resolve, sep } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 import type { ConfiguredCapability } from "./protocol.js";
 
@@ -458,6 +458,32 @@ export function resolveStateDirectory(
   return containInWorkspace(workspaceRoot, configuredDirectory);
 }
 
+/** The vault has a dedicated directory. State files may share a directory
+ *  with project files, even the workspace root. Git observations, automatic
+ *  and mid-round checkpoints, and restores must agree on this boundary. */
+export function runtimeWorkspacePaths(workspace: string): {
+  workspace: string;
+  stateDir: string;
+  exclude: (path: string) => boolean;
+} {
+  const policy = getPolicy();
+  const stateDir = resolveStateDirectory(workspace, policy.backend.root_dir);
+  const referenceDir = policy.state_file.enabled
+    ? resolveStateDirectory(workspace, policy.state_file.directory)
+    : null;
+  const exclude = (path: string): boolean => {
+    const absolute = resolve(workspace, path);
+    const rel = relative(stateDir, absolute);
+    if (rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`))) return true;
+    if (!referenceDir || relative(referenceDir, dirname(absolute)) !== "") return false;
+    const name = basename(absolute).replace(/\.tmp\.[a-f0-9]{8}$/, "");
+    if (!name.endsWith("-state.md")) return false;
+    const id = name.slice(0, -"-state.md".length);
+    return !id.includes("..") && LOOP_ID_RE.test(id);
+  };
+  return { workspace, stateDir, exclude };
+}
+
 export function writeStateFile(loopId: string, content: string | undefined): void {
   if (!content) return;
   validateLoopId(loopId);
@@ -478,4 +504,25 @@ export function writeStateFile(loopId: string, content: string | undefined): voi
     return;
   }
   atomicWriteFile(target, content);
+}
+
+/** A reference is current only at the path the compiler rendered and with
+ *  the exact bytes it produced. The Markdown's own preamble proves neither. */
+export function stateFileDigest(path: string, content: string | Buffer): string {
+  return createHash("sha256").update(path).update("\0").update(content).digest("hex");
+}
+
+export function stateFileMatches(loopId: string, digest: string): boolean {
+  validateLoopId(loopId);
+  const config = getPolicy().state_file;
+  if (!config.enabled) return false;
+  try {
+    const directory = resolveStateDirectory(process.cwd(), config.directory);
+    const name = loopId + "-state.md";
+    const target = resolve(directory, name);
+    if (!lstatSync(target).isFile()) return false;
+    return stateFileDigest(config.directory + "/" + name, readFileSync(target)) === digest;
+  } catch {
+    return false;
+  }
 }

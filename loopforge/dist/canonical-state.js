@@ -91,6 +91,15 @@ export function stableStringify(value) {
 export function hashCanonicalState(state) {
     return createHash("sha256").update(stableStringify(state)).digest("hex");
 }
+const DECLARED_STATE_HASH = /State hash: `([0-9a-f]{64})`/;
+/** v4.1.7: the full state hash a rendered state file declares about itself.
+ *  `null` means the file is not one this runtime rendered (or was truncated
+ *  before its preamble). This is display metadata, never proof that the
+ *  body is current. */
+export function declaredStateHash(markdown) {
+    const match = DECLARED_STATE_HASH.exec(markdown);
+    return match ? match[1] : null;
+}
 /** v4.1.1: constraint rows for the state file's reference sections. */
 function constraintStateRows(values, metadata) {
     const metaByText = new Map(metadata.map((meta) => [meta.text, meta]));
@@ -147,7 +156,7 @@ export function renderCanonicalStateMarkdown(state, options) {
         "",
         `> Derived reference, not authority and not memory. This round's facts and ` +
             `Loop Memory are in the prompt. Operator Assistance for this round, when ` +
-            `present, is rendered below. State hash: \`${stateHash.slice(0, 12)}\`.`,
+            `present, is rendered below. State hash: \`${stateHash}\`.`,
         `**Round**: ${state.round}/${state.maxRounds} · **Goal ID**: ${state.goalId}`,
         `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
         "",

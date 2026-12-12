@@ -10,6 +10,6 @@
  *  one test fixture uses a very tight L2 budget.
  */
 export const LOST_HANDLE_ROUTING =
-  "Lost handle only: loopforge_status(sessionId or loopId) returns it, not " +
-  "the prompt. Paused/stalled: call loopforge_resume before submitting. " +
-  "Lost prompt, no live session, or no handle: loopforge_resume(loopId).";
+  "Lost handle only: loopforge_status view=\"handle\" returns it, not the " +
+  "prompt. Paused/stalled: call loopforge_resume before submitting. Lost " +
+  "prompt, no live session, or no handle: loopforge_resume(loopId).";

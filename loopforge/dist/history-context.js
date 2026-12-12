@@ -35,17 +35,19 @@ function makeContext(phase, loopId, history) {
     };
 }
 /** The request-phase load: exactly one `listEntries` + one decode. */
-export function loadHistoryContext(store, loopId) {
-    return makeContext("request", loopId, loadCommittedHistory(store, loopId));
+export function loadHistoryContext(store, loopId, opts = {}) {
+    return makeContext("request", loopId, loadCommittedHistory(store, loopId, opts));
 }
 /** The ONE post-write load. Callers must use the returned context for every
  *  projection built from the write (receipt, guidance, retry/next compile). */
-export function refreshHistoryContext(store, previous) {
-    return makeContext("post_write", previous.loopId, loadCommittedHistory(store, previous.loopId));
+export function refreshHistoryContext(store, previous, opts = {}) {
+    return makeContext("post_write", previous.loopId, loadCommittedHistory(store, previous.loopId, opts));
 }
-/** Project a context onto the same committed history without a phase claim.
- *  Read-only consumers that do not build post-write facts can accept this. */
-export function contextHistory(context) {
-    return context?.history;
+/** Mark an already-loaded context whose committed facts include the write a
+ *  consumer reports. The one use is a directive that committed in an EARLIER
+ *  request and is being completed now: no write in this call can change the
+ *  receipt facts. Never use this to bypass a same-call refresh. */
+export function committedHistoryContext(context) {
+    return context;
 }
 //# sourceMappingURL=history-context.js.map

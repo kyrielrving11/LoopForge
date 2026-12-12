@@ -8,8 +8,7 @@ import {
   makeLoopCompileRequest,
 } from "../protocol.js";
 import type { LoopCompileRequest } from "../protocol.js";
-import { MemoryLoopStore, installTestCommandProvider, evaluationFor } from "./_helpers.js";
-import { queryLoopEntries } from "../loop-store.js";
+import { MemoryLoopStore, installTestCommandProvider, evaluationFor, queryLoopEntries } from "./_helpers.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import { loadCommittedHistory } from "../history.js";
 import { getPolicy } from "../policy.js";
@@ -145,13 +144,11 @@ describe("RoundDriver", () => {
     assert.deepEqual(view.evaluation?.discovered_constraints, ["Never log secrets"]);
   });
 
-  it("rebuilds an equivalent state file from the vault after deletion", async () => {
-    // v3.7.1: the state file is a derived view — deleting it must never lose
-    // state. A recompile of the same round (same attempt) writes back
-    // byte-identical content rebuilt from committed facts. The state
-    // directory is workspace-contained (policy enforcement), so the default
-    // `.loopforge/state` under the workspace is used and cleaned up.
-    const loopId = "driver-state-rebuild";
+  it("compiling is pure: prepare returns the state-file content and writes no file", async () => {
+    // v4.1.7: the derived state file is published only after an authoritative
+    // save. A direct RoundDriver.prepare is a pure compile: it hands the
+    // caller the content but never touches the workspace.
+    const loopId = "driver-state-pure";
     const store = new MemoryLoopStore();
     const engine = new LoopForgeEngine(store);
     const driver = new RoundDriver(engine, store);
@@ -160,42 +157,11 @@ describe("RoundDriver", () => {
     try {
       const p1 = await driver.prepare(request(loopId), loopId, 1);
       assert.ok(p1, "round 1 must prepare");
-      const c1 = await driver.complete({
-        snapshot: p1!.snapshot,
-        loopId,
-        maxRounds: 4,
-        selfEval: evaluationFor({
-          outcome: "failed",
-          outputSummary: "Implemented the durable boundary.",
-          remaining: ["Finish the task"],
-        }),
-        lease: { ownerId: "driver-test", leaseEpoch: 0 },
-        });
-      assert.equal(c1.outcome.result.action, "continue");
-      assert.ok(existsSync(statePath), "round-1 commit writes the state file");
-      const first = readFileSync(statePath, "utf8");
-      assert.ok(first.includes("Derived reference"), "derived-reference marker present");
-
-      // Round 2 compiles twice; deleting the file between compiles must not
-      // change the rebuilt content.
-      const p2 = await driver.prepare(
-        { ...request(loopId), round: 2 },
-        loopId,
-        2,
-      );
-      assert.ok(p2, "first round-2 prepare must succeed");
-      const second = readFileSync(statePath, "utf8");
-      assert.match(second, /\*\*Round\*\*: 2\//, "round metadata advances");
-
-      rmSync(statePath, { force: true });
-      const p2b = await driver.prepare(
-        { ...request(loopId), round: 2 },
-        loopId,
-        2,
-      );
-      assert.ok(p2b, "re-prepare after deletion must succeed");
-      const rebuilt = readFileSync(statePath, "utf8");
-      assert.equal(rebuilt, second, "deleted state file rebuilds byte-identically");
+      assert.equal(typeof p1!.stateFileContent, "string");
+      assert.ok(p1!.stateFileContent!.includes("Derived reference"),
+        "the compile produces the derived content");
+      assert.equal(existsSync(statePath), false,
+        "compiling never writes the derived state file");
     } finally {
       rmSync(statePath, { force: true });
     }

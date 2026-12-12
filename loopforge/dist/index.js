@@ -22,7 +22,7 @@ export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, 
 // Policy
 export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } from "./policy.js";
 // Durable store
-export { FileLoopStore, queryLoopEntries, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
+export { FileLoopStore, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
 // Loop Compiler
 export { compileLoop, computeGoalTextHash, deriveGoalId, getPreviousRound, } from "./loop-compiler.js";
 // Submission channel (v3.9.1)

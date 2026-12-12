@@ -12,6 +12,13 @@
  *  nothing durable changed. Zero-operation patches normalize to
  *  `{ upsert: [], remove: [] }`.
  *
+ *  v4.1.7: ONE ordered replay kernel (`replayLoopMemory`) folds every source
+ *  (rollback directives, dreams, evaluations, a held round's uncommitted
+ *  dreams) with a local entry state. A full `LoopMemoryView` and its SHA-256
+ *  are built only for a delivered projection or a validated final identity;
+ *  intermediate validation never hashes. Public functions are thin wrappers
+ *  with unchanged signatures and results.
+ *
  *  The ONE numeric limit source is `LOOP_MEMORY_LIMITS` below. Guidance text,
  *  schema hints and validation all read it; no comment or copy restates the
  *  values. Over-limit patches are REJECTED, never truncated.
@@ -50,6 +57,16 @@ export interface LoopMemoryValidationOptions {
      *  ceiling; dreams pass `dreamPatchMaxOperations`. */
     maxOperations?: number;
 }
+/** The only part of a memory projection validation needs. A full
+ *  `LoopMemoryView` is assignable; the replay kernel passes its local state
+ *  without building a view or a hash. */
+export interface LoopMemoryBase {
+    readonly entries: ReadonlyArray<LoopMemoryViewEntry>;
+}
+interface MemoryHistory {
+    rounds: ReadonlyArray<CommittedRoundView>;
+    directives: ReadonlyArray<CommittedRoundView>;
+}
 /** The deterministic view of an ordered entry list. The hash covers the
  *  exact id/text/round order, so any reorder, edit or source-round change
  *  changes the state hash. */
@@ -72,7 +89,7 @@ export declare function normalizeLoopMemoryPatch(raw: unknown, maxOperations?: n
  *  issues; the caller rejects the submission with `evaluation_invalid`
  *  (rounds) or `recovery_invalid` (recovery requests). Patches are never
  *  truncated. */
-export declare function validateLoopMemoryPatch(raw: unknown, base: LoopMemoryView, options: LoopMemoryValidationOptions): LoopMemoryValidation;
+export declare function validateLoopMemoryPatch(raw: unknown, base: LoopMemoryBase, options: LoopMemoryValidationOptions): LoopMemoryValidation;
 /** The exact ids a valid patch changes, in patch order. Counts are derived
  *  from these buckets, never from a second text comparison. */
 export interface LoopMemoryPatchClassification {
@@ -84,17 +101,51 @@ export interface LoopMemoryPatchClassification {
     noOpUpsertIds: string[];
     removedIds: string[];
 }
-/** Classify a patch against the base it applies to. The caller owns the
- *  provenance label (evaluation vs recovery); the facts are source-independent.
- *  A recovery caller passes `allowRemove: false`. */
-export declare function classifyLoopMemoryPatch(before: LoopMemoryView, patch: LoopMemoryPatch, options: LoopMemoryValidationOptions): LoopMemoryPatchClassification;
+/** Validate a raw patch against the projected entry set it applies to. Public
+ *  API: the caller keeps the full-`LoopMemoryView` form documented above. */
+export declare function classifyLoopMemoryPatch(before: LoopMemoryBase, patch: LoopMemoryPatch, options: LoopMemoryValidationOptions): LoopMemoryPatchClassification;
+export type LoopMemoryOperationKind = "directive" | "dream" | "evaluation";
+/** One applied (or failing) operation, delivered to `observe` in fold order. */
+export interface LoopMemoryOperationFact {
+    kind: LoopMemoryOperationKind;
+    /** The logical round the operation folds at (directive: its redo round). */
+    round: number;
+    loopId: string;
+    /** The committed view that produced this operation (absent for a held
+     *  dream). */
+    view?: CommittedRoundView;
+    classification?: LoopMemoryPatchClassification;
+    /** State after a SUCCESSFUL application. */
+    entriesAfter?: number;
+    charsAfter?: number;
+    error?: Error;
+}
+export interface ReplayLoopMemoryOptions {
+    /** Rounds fold only while `round < until`; directive patches fold while
+     *  `target.redo_round <= until`. Defaults to Infinity. */
+    until?: number;
+    /** For a receipt/explain window that stops at round K: directive patches
+     *  fold only while `redo_round <= directiveThrough`. Defaults to `until`. */
+    directiveThrough?: number;
+    /** The held round's uncommitted dreams, applied at `until` before its
+     *  evaluation would fold. `evaluationMemoryBase` is the one caller. */
+    heldDreams?: ReadonlyArray<LoopMemoryPatch>;
+    /** Metrics/effects observer. A failing operation is observed once with
+     *  `error`, then the replay throws. */
+    observe?: (fact: LoopMemoryOperationFact) => void;
+}
 /** Committed rollback directives whose memory patch is still on the current
  *  branch, in chain order. A fenced directive is excluded: its patch belongs
  *  to an abandoned branch, even though the directive remains in the chain. */
 export declare function survivingMemoryDirectives(history: {
     directives: ReadonlyArray<CommittedRoundView>;
 }): CommittedRoundView[];
-/** Fold every committed memory operation at a position BEFORE `(round, 1)`.
+/** Replay every committed memory operation in its deterministic order:
+ *  (directive redo round, 0, chain order), (round, 1, dream order),
+ *  (round, 2, round order). The local state is the only thing carried; the
+ *  full view and its hash are built once at the end. */
+export declare function replayLoopMemory(history: MemoryHistory, options?: ReplayLoopMemoryOptions): LoopMemoryView;
+/** The committed fold below `round`.
  *
  *  - a directive's patch lives at `(target.redo_round, 0)`, so a redo's own
  *    compile and submission both see it;
@@ -102,28 +153,17 @@ export declare function survivingMemoryDirectives(history: {
  *  - its evaluation's patch lives at `(round, 2)`;
  *  - equal `(redo_round, 0)` positions fold in directive-chain order; dream
  *    positions fold in submission order;
- *  - a directive patch survives only through `directivePatchSurvives`.
+ *  - a directive patch survives only through the chain suffix rule.
  *
  *  Only rounds BELOW `round` are folded: the held round's own dreams and
  *  evaluation are not committed yet. `evaluationMemoryBase` is the one
  *  function that adds the held dreams on top. */
-export declare function deriveLoopMemory(history: {
-    /** Current-branch evaluation rounds, ascending. */
-    rounds: ReadonlyArray<CommittedRoundView>;
-    /** Current-branch rollback directives, chain order. */
-    directives: ReadonlyArray<CommittedRoundView>;
-}, round: number): LoopMemoryView;
+export declare function deriveLoopMemory(history: MemoryHistory, round: number): LoopMemoryView;
 /** The baseline a round's evaluation patch is validated against: the
  *  committed fold below `round`, then the HELD round's dreams in the order
- *  the Agent applied them. This is the ONE function every place that measures
- *  an evaluation patch uses (submission boundary, coordinator, live and
- *  rebuilt receipts, metrics, compiler), so the same id added by a dream and
- *  removed by the evaluation composes identically everywhere. A dream that
- *  does not compose fails closed with `loop_memory_invalid`. */
-export declare function evaluationMemoryBase(history: {
-    rounds: ReadonlyArray<CommittedRoundView>;
-    directives: ReadonlyArray<CommittedRoundView>;
-}, round: number, dreams?: ReadonlyArray<LoopMemoryPatch>): LoopMemoryView;
+ *  the Agent applied them. A dream that does not compose fails closed with
+ *  `loop_memory_invalid`. */
+export declare function evaluationMemoryBase(history: MemoryHistory, round: number, dreams?: ReadonlyArray<LoopMemoryPatch>): LoopMemoryView;
 /** The prompt's Loop Memory body. Rendered in EVERY prompt, in full: this is
  *  the Agent's own cognition, not a budgeted narrative. */
 export declare function formatLoopMemoryPrompt(view: LoopMemoryView): string;
@@ -146,18 +186,20 @@ export interface LoopMemoryEffect {
  *  directive never applies a removal. */
 export declare function loopMemoryEffect(before: LoopMemoryView, patch: LoopMemoryPatch | undefined, options?: LoopMemoryValidationOptions): LoopMemoryEffect | null;
 /** The baseline a rollback directive's patch was validated with: the fold at
- *  its `redo_round` over the rounds and ONLY the directives that precede it on
- *  the chain. The directive itself (and anything after it) is excluded, or its
- *  own upserts would read as no-ops. Before the directive is committed it is
- *  simply absent from the chain, so the live recover path, receipts and
+ *  its `redo_round` over the rounds and ONLY the directives that precede it
+ *  on the chain. The directive itself (and anything after it) is excluded, or
+ *  its own upserts would read as no-ops. Before the directive is committed it
+ *  is simply absent from the chain, so the live recover path, receipts and
  *  metrics share this one baseline. */
-export declare function recoveryLoopMemoryBase(history: {
-    rounds: ReadonlyArray<CommittedRoundView>;
-    directives: ReadonlyArray<CommittedRoundView>;
-}, directive: RecoveryDirective): LoopMemoryView;
+export declare function recoveryLoopMemoryBase(history: MemoryHistory, directive: RecoveryDirective): LoopMemoryView;
 /** The memory effect of a rollback directive's patch. */
-export declare function recoveryMemoryEffect(history: {
-    rounds: ReadonlyArray<CommittedRoundView>;
-    directives: ReadonlyArray<CommittedRoundView>;
-}, directive: RecoveryDirective): LoopMemoryEffect | null;
+export declare function recoveryMemoryEffect(history: MemoryHistory, directive: RecoveryDirective): LoopMemoryEffect | null;
+/** One-pass receipt effects for every committed view, keyed by the view
+ *  object. Audit and explain use the same map for every round instead of
+ *  re-folding a prefix per view. `throughRound` stops at that round's
+ *  evaluation; damage after it cannot break the earlier explanation. */
+export declare function committedMemoryEffects(history: MemoryHistory, options?: {
+    throughRound?: number;
+}): Map<CommittedRoundView, LoopMemoryEffect | null>;
+export {};
 //# sourceMappingURL=loop-memory.d.ts.map

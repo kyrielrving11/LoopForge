@@ -31,21 +31,21 @@ import { buildCancelledEvent } from "../governance-events.js";
 import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { findCheckpointRef } from "../recovery.js";
 import { buildCheckpointRef, CheckpointError, FileWorkspaceCheckpointStore, } from "../workspace-checkpoint.js";
-import { resolveStateDirectory } from "../policy.js";
-import { resolve, sep } from "node:path";
+import { resolveStateDirectory, runtimeWorkspacePaths } from "../policy.js";
+import { sep } from "node:path";
 import { RoundDriver } from "../round-driver.js";
 import { logEvent } from "../observability.js";
-import { CompileFailureError, LegacyHistoryError, LoopExistsError, StartFailureError, } from "../errors.js";
+import { CompileFailureError, LegacyHistoryError, LoopExistsError, OperatorAcceptanceConflictError, StartFailureError, } from "../errors.js";
 import { policyMetrics, derivePolicyMetrics, mergePolicyMetrics, } from "../policy-metrics.js";
 import { SessionLeaseConflictError, VaultSessionStateStore, } from "../storage.js";
 import { leaseTokenOf } from "../lease.js";
-import { StorageCorruptionError } from "../loop-store.js";
+import { LegacyStoreError, StorageCorruptionError } from "../loop-store.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { MANUAL_STOP_REASON, RoundLifecycle, StartCriteriaError, buildLoopRequest, normalizeInvocationInputs, normalizeStartCriteria, } from "./round-lifecycle.js";
 import { loadHistoryContext, } from "../history-context.js";
 import { OperationInterruptedError, WorkspaceMutex, } from "../operation.js";
 import { validateSubmission } from "./submission-boundary.js";
-import { heldPromptSnapshot, makeSubmissionHandle, parseSubmissionHandle, staleHandleWarning, validateSubmissionHandle, } from "./submission-handle.js";
+import { heldHandleState, heldPromptSnapshot, makeSubmissionHandle, parseSubmissionHandle, staleHandleWarning, validateSubmissionHandle, } from "./submission-handle.js";
 import { buildOperatorAssistanceRequestEntry, buildOperatorAssistanceResponseEntry, deriveOperatorAssistanceRequestId, findOpenOperatorRequest, findOperatorRequestById, loadOperatorAssistance, OPERATOR_ASSISTANCE_LIMITS, } from "../operator-assistance.js";
 /** Thrown when the server is shutting down and a request tries to register
  *  new work. The connection is closing, so this is never persisted. */
@@ -576,8 +576,6 @@ export class SessionManager {
             }
             throw error;
         }
-        const initialPrompt = prepared.prompt;
-        const initialLevel = prepared.level;
         const session = {
             sessionId, loopId, task: input.task, engine,
             currentRound: 1, maxRounds,
@@ -599,7 +597,6 @@ export class SessionManager {
             this.lifecycle.seedEntrypointTrust(session);
         }
         this.sessions.set(sessionId, session);
-        policyMetrics.recordStrategy(loopId, initialLevel);
         // Persist to vault for cross-process recovery. The save is the atomic
         // lease/existence gate — a TOCTOU window between the pre-flight checks
         // above and this write can still lose the race to another process.
@@ -613,6 +610,28 @@ export class SessionManager {
             this.sessions.delete(sessionId);
             throw error;
         }
+        // v4.1.7: publish the derived state file only after the authoritative
+        // save. A publication failure replaces the prompt inline and saves that
+        // replacement; the committed session is never rolled back.
+        const publication = await this.lifecycle.publishPreparedStateFile(session, {
+            prompt: prepared.prompt,
+            level: prepared.level,
+            snapshot: prepared.snapshot,
+            warnings: [...(prepared.warnings ?? [])],
+            ...(prepared.stateFileContent !== undefined
+                ? { stateFileContent: prepared.stateFileContent }
+                : {}),
+            ...(prepared.entrypointTrust
+                ? { entrypointTrust: prepared.entrypointTrust }
+                : {}),
+            ...(prepared.compileResponse
+                ? { compileResponse: prepared.compileResponse }
+                : {}),
+            ...(prepared.artifact ? { artifact: prepared.artifact } : {}),
+        }, operation, context.history);
+        const effectivePrompt = publication.prepared.prompt;
+        const effectiveLevel = publication.prepared.level;
+        policyMetrics.recordStrategy(loopId, effectiveLevel);
         logEvent("session_start", {
             sessionId,
             loopId,
@@ -646,14 +665,54 @@ export class SessionManager {
                     },
                 }
                 : {}),
-            prompt: initialPrompt,
-            level: initialLevel,
+            prompt: effectivePrompt,
+            level: effectiveLevel,
             agentOutcome: null,
             warnings: [
                 ...startCriteria.warnings,
-                ...(prepared.warnings ?? []),
+                ...(publication.prepared.warnings ?? []),
+                ...(publication.warning ? [publication.warning] : []),
             ],
         };
+    }
+    /** v4.1.7: the ONE deliverability projection for a held prompt. Status'
+     *  session and handle views both read it, so the same held transaction can
+     *  never be described as usable by one and stale by the other. */
+    getHeldHandleState(session, context) {
+        const history = context?.history ??
+            loadCommittedHistory(this.loopStore, session.loopId);
+        const held = heldPromptSnapshot(session);
+        const handle = makeSubmissionHandle(session);
+        let attemptDecided = false;
+        let roundCommitted = false;
+        if (held) {
+            const decided = governanceRejectionAtOrAfterAttempt(history, held.branchId, held.round, held.attempt);
+            attemptDecided = Boolean(decided && held.retryContext?.rejectedAttempt !== decided.attempt);
+            // A rollback also closes the held transaction. Its redo is on a
+            // different branch, even when it reuses the same logical round.
+            roundCommitted = history.views.some((view) => view.round === held.round &&
+                (view.branchId ?? rootBranchId(held.loopId)) === held.branchId);
+        }
+        let leaseLost = false;
+        if (session.status === "running") {
+            const token = session.leaseToken;
+            const persisted = this.getLeaseStatus(session.loopId);
+            leaseLost = !token || !persisted ||
+                persisted.ownedByThisProcess !== true ||
+                persisted.epoch !== token.leaseEpoch ||
+                typeof persisted.expiresAt !== "string" ||
+                !(Date.parse(persisted.expiresAt) > Date.now());
+        }
+        return heldHandleState({
+            status: session.status,
+            ...(session.pauseReason ? { pauseReason: session.pauseReason } : {}),
+            handle,
+            governanceValid: history.governance.valid,
+            governanceTerminal: history.governance.terminal !== null,
+            attemptDecided,
+            roundCommitted,
+            leaseLost,
+        });
     }
     /** v4.0.0: the current held handle, derived on demand. A read-only
      *  projection; never persisted. */
@@ -1416,9 +1475,7 @@ export class SessionManager {
                 : written.event;
             if (written.status !== "appended" && terminal) {
                 // Another terminal decision won the race; report its cause.
-                stopReason = terminal.kind === "enforcement_terminated"
-                    ? terminal.stopReason
-                    : MANUAL_STOP_REASON;
+                stopReason = MANUAL_STOP_REASON;
             }
         }
         else {
@@ -1518,8 +1575,9 @@ export class SessionManager {
         return this.runLoopMutation(loopId, "resume", async (operation) => {
             operation.guard();
             // ONE request-phase snapshot for the terminal check, reconstruction and
-            // the whole resume pipeline.
-            const context = loadHistoryContext(this.loopStore, loopId);
+            // the whole resume pipeline. Resume is a full-verification read: this is
+            // crash recovery or a lease takeover, never a hot path.
+            const context = loadHistoryContext(this.loopStore, loopId, { verify: true });
             // A committed terminal event is a fact even when the session save that
             // followed it failed. Report it before touching the lease.
             const terminalHistory = context.history;
@@ -1657,7 +1715,8 @@ export class SessionManager {
         const normalizedInputs = normalizeInvocationInputs(inputs);
         return this.runLoopMutation(loopId, "resume", async (operation) => {
             operation.guard();
-            const context = loadHistoryContext(this.loopStore, loopId);
+            // Re-claiming a paused loop is a lease takeover: full verification.
+            const context = loadHistoryContext(this.loopStore, loopId, { verify: true });
             const terminalHistory = context.history;
             if (terminalHistory.governance.terminal) {
                 return this.lifecycle.stoppedLoopResult(loopId, terminalHistory.governance.terminal.round, context);
@@ -1789,6 +1848,17 @@ export class SessionManager {
     autoResumeAll() {
         if (!this.sessionStore)
             return 0;
+        // v4.1.7: startup isolation. A legacy or corrupt loop directory is
+        // reported and skipped; it never throws away the readable siblings.
+        for (const loop of this.loopStore.listLoops().unreadable) {
+            logEvent("session_skip_unreadable", {
+                directory: loop.directory,
+                loopId: loop.loopId,
+                reason: loop.reason,
+                storeVersion: loop.storeVersion,
+                detail: loop.detail,
+            });
+        }
         const entries = this.sessionStore.list();
         // Build set of already-active loopIds
         const activeLoopIds = new Set();
@@ -1819,25 +1889,30 @@ export class SessionManager {
                     session.leaseToken = claimedEntry.token;
                 // v4.1.5: an operator-assistance pause holds no write authority while
                 // it waits. Reconstruct + register it, then drop the claimed lease.
-                if (session?.pauseReason === "operator_assistance" && claimedEntry.token) {
+                if (session && claimedEntry.token &&
+                    (session.pauseReason === "operator_assistance" || session.status === "stalled")) {
                     this.sessionStore?.releaseLease?.(lid, claimedEntry.token);
                     session.leaseToken = undefined;
                 }
             }
             catch (error) {
+                // A bulk startup scan must not die on one unreadable loop, and must
+                // never rewrite history it cannot decode. Every storage-integrity
+                // condition is per-loop: record the skip and continue.
                 if (error instanceof LegacyHistoryError) {
-                    // A bulk startup scan must not rewrite history it cannot decode.
                     if (claimedEntry.token) {
                         this.sessionStore.releaseLease?.(lid, claimedEntry.token);
                     }
                     logEvent("session_skip_legacy", { loopId: lid, error: error.message });
                     continue;
                 }
-                if (error instanceof StorageCorruptionError && error.recoverable) {
+                if (error instanceof LegacyStoreError ||
+                    error instanceof OperatorAcceptanceConflictError ||
+                    error instanceof StorageCorruptionError) {
                     if (claimedEntry.token) {
                         this.sessionStore.releaseLease?.(lid, claimedEntry.token);
                     }
-                    logEvent("session_skip_gap", { loopId: lid, error: error.message });
+                    logEvent("session_skip_unreadable", { loopId: lid, error: error.message });
                     continue;
                 }
                 throw error;
@@ -1890,6 +1965,10 @@ export class SessionManager {
         }
         return result;
     }
+    /** Loop directories this runtime reports but never reads or migrates. */
+    listUnreadableLoops() {
+        return this.loopStore.listLoops().unreadable;
+    }
     // ── v2.12: Typed projection + audit ────────────────────────────────────
     /** The compile context for this round.
      *
@@ -1935,9 +2014,10 @@ export class SessionManager {
     /** Read-only end-of-loop audit (verification view). Never writes. */
     getAudit(loopId) {
         validateLoopId(loopId);
-        // Audit judges COMMITTED decisions. The shared history loader returns the
-        // flat entry view and the decoded branch; there is no second query pair.
-        const history = loadCommittedHistory(this.loopStore, loopId);
+        // Audit judges COMMITTED decisions. It is a full-verification read: every
+        // referenced segment is re-read and validated, bypassing the process
+        // cache.
+        const history = loadCommittedHistory(this.loopStore, loopId, { verify: true });
         // No committed decision and no legacy envelope → nothing to audit.
         // Returning null lets the tools layer report "no audit data" instead of
         // the external auditor solemnly passing a loop that never ran (or a
@@ -1948,7 +2028,7 @@ export class SessionManager {
             history.governanceUnavailable.length === 0) {
             return null;
         }
-        const audit = buildAudit(loopId, history, this.loopStore);
+        const audit = buildAudit(loopId, history);
         return { ...audit };
     }
     /** v2.12: Policy metrics that survive restarts — vault-derived round
@@ -2389,7 +2469,7 @@ export class SessionManager {
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or
      *  round/attempt change. */
-    async dream(handle, memoryPatch) {
+    async dream(handle, memoryPatch, delivery = "full") {
         const parsed = parseSubmissionHandle(handle);
         if (!parsed) {
             return this.dreamRefusal(this.handleRequiredResult(), undefined, "submission_handle_required");
@@ -2460,7 +2540,7 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
-                return await this.lifecycle.applyDream(current, held, plan, operation, context);
+                return await this.lifecycle.applyDream(current, held, plan, operation, context, delivery);
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -2631,6 +2711,9 @@ export class SessionManager {
                     return stale;
                 const resolved = findCheckpointRef({
                     entries: context.history.entries,
+                    // v4.1.7: reuse the request's decoded branch instead of decoding
+                    // every entry again just to read checkpoint references.
+                    views: context.history.rounds,
                     held: inside.snapshot,
                     checkpointId: targetCheckpointId,
                 });
@@ -2903,9 +2986,9 @@ export class SessionManager {
                     details: { reason_code: "store_unavailable" },
                 };
             }
-            let stateDir;
+            let exclude;
             try {
-                stateDir = resolveStateDirectory(process.cwd(), getPolicy().backend.root_dir);
+                exclude = runtimeWorkspacePaths(process.cwd()).exclude;
             }
             catch (error) {
                 return {
@@ -2916,11 +2999,6 @@ export class SessionManager {
                     details: { reason_code: "state_directory_invalid" },
                 };
             }
-            const exclude = (path) => {
-                const abs = resolve(path);
-                const prefixAbs = stateDir.endsWith(sep) ? stateDir : `${stateDir}${sep}`;
-                return abs === stateDir || abs.startsWith(prefixAbs);
-            };
             let manifest;
             try {
                 // Workspace-wide serialization: two loops share one cwd, so a

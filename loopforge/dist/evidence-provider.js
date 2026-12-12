@@ -298,7 +298,7 @@ export class EvidenceCollector {
         const providers = EvidenceCollector.fromProviderNames(providerNames).providers;
         const commands = Array.isArray(policy.commands) ? policy.commands : [];
         for (const command of commands) {
-            if (command?.enabled)
+            if (command?.enabled === true)
                 providers.push(new CommandEvidenceProvider(command));
         }
         return new EvidenceCollector(providers);
@@ -317,13 +317,7 @@ export class EvidenceCollector {
         const indices = this.providers.map((_, index) => index);
         const git = indices.filter((index) => this.providers[index].kind === "git");
         const other = indices.filter((index) => this.providers[index].kind !== "git");
-        const groups = options.gitOrder === "first"
-            ? [git, other]
-            : options.gitOrder === "last"
-                ? [other, git]
-                : phase === "before"
-                    ? [git, other]
-                    : [other, git];
+        const groups = phase === "before" ? [git, other] : [other, git];
         const results = new Array(this.providers.length);
         for (const group of groups) {
             await Promise.all(group.map(async (index) => {
@@ -702,7 +696,7 @@ export class CommandEvidenceProvider {
     configHash;
     constructor(config) {
         // v4.1.1: the ONE normalization. The policy's hashed capability, command
-        // lookup and binding freeze read the same shape, so a policy entry that
+        // lookup and execution read the same shape, so a policy entry that
         // omits an optional key cannot hash differently from the config this
         // provider actually runs.
         this.config = normalizeCommandConfig(config);

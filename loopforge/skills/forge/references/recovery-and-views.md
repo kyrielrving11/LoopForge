@@ -7,6 +7,8 @@ is not a second rule set.
 
 ## Agent recovery
 
+The original operator task remains available at `#original-operator-task` in the state file. A recovery directive identifies a pre-restore backup. See the package manual under “Recovery backup and limits” for local export and drift handling.
+
 The Agent may deliberately abandon the current branch by submitting a
 top-level `recovery` instead of an `evaluation`, using the current
 `submissionHandle`. The live tool schema states the required fields. LoopForge
@@ -16,7 +18,7 @@ request starts a restore.
 Recovery is an action, not an evaluation. It is not a success claim, and the
 target is recovery material rather than proof of progress. LoopForge commits
 the rollback directive, executes the restore itself, verifies the complete Git
-boundary and recorded HEAD, then compiles the redo prompt. A failed restore
+boundary, branch, index and recorded HEAD, then compiles the redo prompt. A failed restore
 leaves the directive pending and the session stalled; `resume` retries the same
 directive. A restore is not round progress and never counts as command
 evidence.

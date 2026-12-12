@@ -20,7 +20,7 @@ import { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "../subm
 import { rollbackEvidencePosture } from "../evidence-posture.js";
 import { RoundDriver } from "../round-driver.js";
 import { deriveRecoveryDirective, findCheckpointRef, validateCheckpointManifest, } from "../recovery.js";
-import { executeRestore, preflightRestore, RestoreFailure, } from "../workspace-restore.js";
+import { executeRestore, verifyBlobs, verifyBackupIndex, preflightRestore, RestoreFailure, } from "../workspace-restore.js";
 import { resolveStateDirectory } from "../policy.js";
 import { getPolicy } from "../policy.js";
 import { boundaryResolverFor, boundaryStoreFor, checkRoundSequence, StorageCorruptionError, } from "../loop-store.js";
@@ -134,6 +134,7 @@ export function normalizeInvocationInputs(inputs) {
 /** v3.9.4: a structural defect in the start criteria argument. The MCP
  *  handler maps this to `invalid_argument`; it is never a policy defect. */
 export class StartCriteriaError extends Error {
+    details;
     code = "invalid_argument";
 }
 /** v3.9.4: normalize initial criteria at the start boundary.
@@ -143,8 +144,7 @@ export class StartCriteriaError extends Error {
  *  - duplicate normalized-exact text keeps the first spelling, with a
  *    warning (the stable id derivation would otherwise produce two entries
  *    with one `cr-*` id);
- *  - over `policy.evolution.max_start_criteria` is dropped from the tail with
- *    a warning;
+ *  - over `policy.evolution.max_start_criteria` is rejected before start;
  *  - an empty result is the caller's signal to keep the default criterion. */
 export function normalizeStartCriteria(raw) {
     if (raw === undefined)
@@ -185,12 +185,13 @@ export function normalizeStartCriteria(raw) {
         warnings.push(`start_criteria_duplicate: dropped ${duplicates} duplicate criteria`);
     }
     const cap = Math.max(0, getPolicy().evolution.max_start_criteria);
-    const criteria = unique.slice(0, cap);
-    if (unique.length > criteria.length) {
-        warnings.push(`start_criteria_capped: kept ${criteria.length} of ${unique.length} ` +
-            `(max_start_criteria=${cap})`);
+    if (unique.length > cap) {
+        const error = new StartCriteriaError("Received " + unique.length + " distinct criteria. Increase max_start_criteria (currently " +
+            cap + ") to at least " + unique.length + " or revise the list.");
+        error.details = { field: "criteria", reason: "max_start_criteria_exceeded", actual: unique.length, limit: cap };
+        throw error;
     }
-    return { criteria, warnings };
+    return { criteria: unique, warnings };
 }
 /** v4.0.4: the terminal reason a manual `loopforge_stop` reports to the
  *  terminal sink and in its response. It is never persisted as a committed
@@ -1945,7 +1946,7 @@ export class RoundLifecycle {
             restore = await this.runWorkspace(operation, async () => {
                 // Preflight is read-only and abortable: a pause/stop before the
                 // destructive region can cancel the restore without touching files.
-                await preflightRestore({
+                const preflight = await preflightRestore({
                     manifest: validated.manifest,
                     boundary,
                     workspace: context.workspace,
@@ -1962,6 +1963,7 @@ export class RoundLifecycle {
                 operation?.beginCriticalSection();
                 try {
                     const result = await executeRestore({
+                        preflight, backup: directive.backup,
                         manifest: validated.manifest,
                         boundary,
                         workspace: context.workspace,
@@ -2088,7 +2090,7 @@ export class RoundLifecycle {
             stopDetail: `Workspace restore failed (${reasonCode}). The rollback directive remains pending; ` +
                 "call loopforge_resume to retry the same restore.",
             submissionError: {
-                code: "restore_failed",
+                code: reasonCode === "restore_workspace_drift" ? "recovery_unavailable" : "restore_failed",
                 details: {
                     loopId: session.loopId,
                     directive_transaction_id: directive.transaction_id,
@@ -2163,6 +2165,7 @@ export class RoundLifecycle {
             enforcementReason: pr.reason ?? pr.enforcementReason,
             discardedDreams: receiptBase.discardedDreams ?? 0,
             recovery: {
+                backup: directive.backup, transaction_id: directive.transaction_id,
                 reason: directive.reason,
                 target_checkpoint_id: directive.target.checkpoint_id,
                 redo_round: newRound,
@@ -2846,109 +2849,120 @@ export class RoundLifecycle {
                 },
             };
         }
-        // Deep preflight BEFORE the directive: an invalid target must leave no
-        // directive and no session cursor change.
-        try {
-            const context = this.restoreContext();
-            await this.runWorkspace(operation, () => preflightRestore({
-                manifest: validated.manifest,
-                boundary: targetBoundary,
-                workspace: context.workspace,
-                store,
-                ...(context.stateDir ? { stateDir: context.stateDir } : {}),
-                exclude: context.exclude,
+        return this.runWorkspace(operation, async () => {
+            // Keep the original lease and guard while reusing the already held workspace lock.
+            const heldOperation = operation ? { ...operation, withWorkspace: async (fn) => fn() } : undefined;
+            let backup;
+            // Deep preflight BEFORE the directive: an invalid target must leave no
+            // directive and no session cursor change.
+            try {
+                const context = this.restoreContext();
+                await preflightRestore({
+                    manifest: validated.manifest,
+                    boundary: targetBoundary,
+                    workspace: context.workspace,
+                    store,
+                    ...(context.stateDir ? { stateDir: context.stateDir } : {}),
+                    exclude: context.exclude,
+                    ...(operation
+                        ? {
+                            signal: operation.signal,
+                            timeoutMs: Math.max(60_000, getPolicy().evidence.timeout_ms),
+                        }
+                        : {}),
+                });
+                backup = await store.capture({ round: held.round, role: "mid", cwd: context.workspace,
+                    fullBackup: true, exclude: context.exclude, signal: operation?.signal });
+                verifyBackupIndex(backup, store);
+                await verifyBlobs(backup, store.readBoundary(backup.boundaryHash), store);
+                operation?.guardSession(session);
+            }
+            catch (error) {
+                if (error instanceof OperationInterruptedError)
+                    throw error;
+                return {
+                    sessionId,
+                    round: session.currentRound,
+                    ...this.heldHandle(session),
+                    ...this.transactionFacts(session),
+                    prompt: null,
+                    submissionError: {
+                        code: "recovery_unavailable",
+                        details: {
+                            target_checkpoint_id: recovery.target_checkpoint_id,
+                            reason_code: error instanceof RestoreFailure
+                                ? error.reasonCode
+                                : "preflight_failed",
+                            detail: String(error instanceof Error ? error.message : error),
+                        },
+                    },
+                };
+            }
+            const target = {
+                checkpoint_id: ref.checkpointId,
+                content_hash: ref.contentHash,
+                role: ref.role,
+                round: ref.round,
+                round_id: ref.roundId,
+                transaction_id: ref.transactionId,
+                redo_round: ref.redoRound,
+            };
+            const abandoned = requestHistory.rounds.filter((view) => view.round >= ref.redoRound);
+            const directiveTransactionId = deriveTransactionId({
+                kind: "rollback",
+                branchId: held.branchId ?? rootBranchId(session.loopId),
+                roundId: held.roundId,
+                attempt: 1,
+                promptHash: held.promptArtifact?.promptHash,
+                recovery: {
+                    target,
+                    reason: recovery.reason,
+                    abandonedRounds: abandoned.map((view) => view.round),
+                    memoryPatch: recovery.memory_patch,
+                },
+            });
+            const completed = await new RoundDriver(session.engine, this.store, store).completeRecovery({
+                snapshot: held,
+                loopId: session.loopId,
+                lease: this.requireLease(session),
+                history: requestHistory,
+                recovery: deriveRecoveryDirective({
+                    backup: { checkpointId: backup.checkpointId, contentHash: backup.contentHash },
+                    backupBoundary: store.readBoundary(backup.boundaryHash),
+                    reason: recovery.reason,
+                    transactionId: directiveTransactionId,
+                    targetRef: ref,
+                    targetBoundary,
+                    abandonedRounds: abandoned,
+                    memoryPatch: recovery.memory_patch,
+                }),
                 ...(operation
                     ? {
-                        signal: operation.signal,
-                        timeoutMs: Math.max(60_000, getPolicy().evidence.timeout_ms),
+                        operation,
+                        preCommitGuard: () => {
+                            operation.guardSession(session);
+                            this.requireLease(session);
+                        },
                     }
                     : {}),
-            }));
-            operation?.guardSession(session);
-        }
-        catch (error) {
-            if (error instanceof OperationInterruptedError)
-                throw error;
-            return {
-                sessionId,
-                round: session.currentRound,
-                ...this.heldHandle(session),
-                ...this.transactionFacts(session),
-                prompt: null,
-                submissionError: {
-                    code: "recovery_unavailable",
-                    details: {
-                        target_checkpoint_id: recovery.target_checkpoint_id,
-                        reason_code: error instanceof RestoreFailure
-                            ? error.reasonCode
-                            : "preflight_failed",
-                        detail: String(error instanceof Error ? error.message : error),
-                    },
-                },
-            };
-        }
-        const target = {
-            checkpoint_id: ref.checkpointId,
-            content_hash: ref.contentHash,
-            role: ref.role,
-            round: ref.round,
-            round_id: ref.roundId,
-            transaction_id: ref.transactionId,
-            redo_round: ref.redoRound,
-        };
-        const abandoned = requestHistory.rounds.filter((view) => view.round >= ref.redoRound);
-        const directiveTransactionId = deriveTransactionId({
-            kind: "rollback",
-            branchId: held.branchId ?? rootBranchId(session.loopId),
-            roundId: held.roundId,
-            attempt: 1,
-            promptHash: held.promptArtifact?.promptHash,
-            recovery: {
-                target,
-                reason: recovery.reason,
-                abandonedRounds: abandoned.map((view) => view.round),
-                memoryPatch: recovery.memory_patch,
-            },
+            });
+            const directive = completed.outcome.snapshot.recovery;
+            if (!directive) {
+                return this.restoreFailedResult(session, {
+                    reason: recovery.reason,
+                    target,
+                    backup: { checkpointId: backup.checkpointId, contentHash: backup.contentHash },
+                    skipped_files: [],
+                    abandoned_rounds: abandoned.map((view) => view.round),
+                    memory_patch: recovery.memory_patch,
+                    transaction_id: directiveTransactionId,
+                }, "directive_unavailable", "the committed rollback directive could not be read back", operation);
+            }
+            // The directive is committed: exactly ONE post-write refresh feeds the
+            // redo compile and the recovery receipt.
+            const postContext = refreshHistoryContext(this.store, context ?? loadHistoryContext(this.store, session.loopId));
+            return this.restoreAndPrepareRedo(session, directive, inputs, heldOperation, postContext);
         });
-        const completed = await new RoundDriver(session.engine, this.store, store).completeRecovery({
-            snapshot: held,
-            loopId: session.loopId,
-            lease: this.requireLease(session),
-            history: requestHistory,
-            buildRecovery: (actualEvidence) => deriveRecoveryDirective({
-                reason: recovery.reason,
-                transactionId: directiveTransactionId,
-                targetRef: ref,
-                targetBoundary,
-                abandonedRounds: abandoned,
-                currentAfterEvidence: actualEvidence,
-                memoryPatch: recovery.memory_patch,
-            }),
-            ...(operation
-                ? {
-                    operation,
-                    preCommitGuard: () => {
-                        operation.guardSession(session);
-                        this.requireLease(session);
-                    },
-                }
-                : {}),
-        });
-        const directive = completed.outcome.snapshot.recovery;
-        if (!directive) {
-            return this.restoreFailedResult(session, {
-                reason: recovery.reason,
-                target,
-                skipped_files: [],
-                abandoned_rounds: abandoned.map((view) => view.round),
-                memory_patch: recovery.memory_patch,
-                transaction_id: directiveTransactionId,
-            }, "directive_unavailable", "the committed rollback directive could not be read back", operation);
-        }
-        // The directive is committed: exactly ONE post-write refresh feeds the
-        // redo compile and the recovery receipt.
-        const postContext = refreshHistoryContext(this.store, context ?? loadHistoryContext(this.store, session.loopId));
-        return this.restoreAndPrepareRedo(session, directive, inputs, operation, postContext);
     }
     /** Execute the committed directive's restore and return the redo prompt. */
     async restoreAndPrepareRedo(session, directive, inputs, operation, context) {
@@ -2979,6 +2993,8 @@ export class RoundLifecycle {
             ...result,
             discardedDreams,
             recovery: {
+                backup: directive.backup,
+                transaction_id: directive.transaction_id,
                 reason: directive.reason,
                 target_checkpoint_id: directive.target.checkpoint_id,
                 redo_round: directive.target.redo_round,

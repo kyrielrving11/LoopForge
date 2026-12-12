@@ -1,4 +1,3 @@
-/** Externalized LoopForge runtime policy. */
 import type { ConfiguredCapability } from "./protocol.js";
 export interface EnginePolicy {
     /** The Operator's hard round budget. */
@@ -19,9 +18,7 @@ export interface BackendPolicy {
 }
 export interface EvolutionPolicy {
     max_discovered_constraints_per_round: number;
-    /** v3.9.4: initial criteria accepted by `loopforge_start`. Extras are
-     *  dropped with a warning; there is no silent truncation anywhere in the
-     *  active constraint set. */
+    /** v3.9.4: initial criteria accepted by `loopforge_start`. Excess distinct entries reject startup. */
     max_start_criteria: number;
 }
 /** Human-readable derived state view. JSON LoopStore documents remain truth. */
@@ -55,7 +52,7 @@ export interface McpPolicy {
  *  stall lookback and the enforcement escalation switch. v4.1.5 removed the
  *  opt-in gate layer; operator assistance is an always-available collaboration
  *  action, not a policy switch. */
-export declare const POLICY_SCHEMA_VERSION = "14";
+export declare const POLICY_SCHEMA_VERSION = "15";
 export interface LoopPolicy {
     version: string;
     engine: EnginePolicy;
@@ -109,19 +106,9 @@ export declare function resetPolicy(): void;
 /** v3.2: Test-only injection — mirrors resetPolicy so tests can exercise a
  *  specific policy configuration (e.g. state_file.enabled=false). */
 export declare function setPolicyForTest(next: LoopPolicy): void;
-/** v3.8/v4.1.1: The ONE normalization of a configured command. A policy file
- *  is JSON, so an entry may omit optional keys (or carry a value the type says
- *  cannot occur). Registration, the hashed capability, command lookup and
- *  binding freeze all read this shape, so the hash can never disagree with the
- *  configuration the provider actually runs. Pure — no I/O, no probing. */
+/** Shared command defaults for capability rendering, configuration hashing and execution. */
 export declare function normalizeCommandConfig(config: CommandEvidencePolicy): CommandEvidencePolicy;
-/** v3.8: Deterministic hash of a command's verification configuration. Used
- *  to prove that a criterion's bound command did not change under the agent
- *  between loop start and evaluation. The input is normalized first
- *  (`normalizeCommandConfig`), so a policy entry that omits an optional key
- *  hashes exactly like the provider that fills the default in. `args` order is
- *  preserved (semantically meaningful); `success_exit_codes` is sorted (an
- *  equivalent set must hash equal). Pure — no I/O, no probing. */
+/** Observation identity. Preserve argument order and normalize the set of successful exit codes. */
 export declare function commandConfigHash(config: CommandEvidencePolicy): string;
 /** v3.8: Static verification capability — a pure function of policy, so it is
  *  byte-identical across retries of the same round and reproducible by

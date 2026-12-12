@@ -58,7 +58,7 @@ import {
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 13 as const;
+export const CANONICAL_STATE_SCHEMA_VERSION = 14 as const;
 
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
@@ -151,6 +151,7 @@ export interface CanonicalLoopState {
   maxRounds: number;
   goalId: string;
   objective: string;
+  operatorTask: string;
   currentTask: string;
   /** v4.0.5: the trimmed host-provided user instruction for this invocation.
    *  Conditional presence keeps state hashes unchanged when none was given.
@@ -318,6 +319,7 @@ export function renderCanonicalStateMarkdown(
   const context = state.context ?? options?.context;
   const partition = partitionActiveConstraints(state);
   const stateHash = hashCanonicalState(state);
+  const hardCriteria = state.hardConstraints.filter(text => state.successCriteria.some(c => normalizeText(c) === normalizeText(text)));
   const operatorAssistance = renderOperatorAssistanceState(
     state.operatorAssistance,
     stateHash,
@@ -334,15 +336,19 @@ export function renderCanonicalStateMarkdown(
     ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
     "## Governance",
     "",
+    "### Original Operator Task",
+    "",
+    state.operatorTask,
+    "",
     "### Working Objective",
     "",
     state.objective,
     "",
     "### Hard Constraints",
     "",
-    ...(partition.hard.length > 0
-      ? constraintStateRows(partition.hard, state.constraintMetadata)
-      : ["- none"]),
+    ...constraintStateRows(partition.hard, state.constraintMetadata),
+    ...hardCriteria.map(text => "- [" + deriveCriterionId(text) + "] " + text),
+    ...(!partition.hard.length && !hardCriteria.length ? ["- none"] : []),
     "",
     "### Active Constraints",
     "",
@@ -557,8 +563,7 @@ export function createCanonicalLoopState(
   const hardConstraints = uniqueNormalized(objective?.hard_constraints ?? [])
     .filter((text) => {
       const key = normalizeText(text);
-      return !criteriaKeys.has(key) &&
-        (!observedCompile || activeConstraintKeys.has(key));
+      return criteriaKeys.has(key) || !observedCompile || activeConstraintKeys.has(key);
     });
 
   return {
@@ -570,6 +575,7 @@ export function createCanonicalLoopState(
     objective: objective?.objective || request.task,
     // v4.1.1: an explicit invocation instruction wins; otherwise the working
     // objective is the task. Machine acceptance never renames the task.
+    operatorTask: response.operatorAcceptance?.task ?? request.task,
     currentTask: currentUserInstruction ?? objective?.objective ?? request.task,
     ...(currentUserInstruction ? { currentUserInstruction } : {}),
     successCriteria,

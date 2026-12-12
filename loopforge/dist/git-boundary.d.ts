@@ -90,6 +90,7 @@ export interface BoundaryMaterializationError {
     detail: string;
 }
 export interface BoundaryCapture {
+    index?: import("./protocol.js").GitIndexObject;
     head?: string;
     dirty: string[];
     fingerprints: Record<string, string>;
@@ -106,6 +107,7 @@ export type BoundaryCaptureResult = {
     detail: string;
 };
 export interface BoundaryCaptureOptions {
+    fullBackup?: boolean;
     cwd: string;
     signal?: AbortSignal;
     timeoutMs?: number;

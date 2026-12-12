@@ -2224,6 +2224,7 @@ describe("MCP — Operator criterion bindings", async () => {
     assert.equal(unknownCommand.error, "invalid_argument");
     assert.match(String(unknownCommand.errorMessage), /not-configured/);
 
+    getPolicy().evolution.max_start_criteria = 25;
     const criteria = Array.from({ length: 25 }, (_, index) => `criterion ${index}`);
     const tooMany = await TOOL_HANDLERS.loopforge_start(mgr, {
       task: "Build the auth module",

@@ -23,7 +23,7 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 13;
+export const CANONICAL_STATE_SCHEMA_VERSION = 14;
 /** The state file lists at most this many recent rejections; explain carries
  *  every governance event. */
 const FINDING_HISTORY_CAP = 10;
@@ -140,6 +140,7 @@ export function renderCanonicalStateMarkdown(state, options) {
     const context = state.context ?? options?.context;
     const partition = partitionActiveConstraints(state);
     const stateHash = hashCanonicalState(state);
+    const hardCriteria = state.hardConstraints.filter(text => state.successCriteria.some(c => normalizeText(c) === normalizeText(text)));
     const operatorAssistance = renderOperatorAssistanceState(state.operatorAssistance, stateHash);
     const lines = [
         `# LoopForge State — ${state.loopId}`,
@@ -153,15 +154,19 @@ export function renderCanonicalStateMarkdown(state, options) {
         ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
         "## Governance",
         "",
+        "### Original Operator Task",
+        "",
+        state.operatorTask,
+        "",
         "### Working Objective",
         "",
         state.objective,
         "",
         "### Hard Constraints",
         "",
-        ...(partition.hard.length > 0
-            ? constraintStateRows(partition.hard, state.constraintMetadata)
-            : ["- none"]),
+        ...constraintStateRows(partition.hard, state.constraintMetadata),
+        ...hardCriteria.map(text => "- [" + deriveCriterionId(text) + "] " + text),
+        ...(!partition.hard.length && !hardCriteria.length ? ["- none"] : []),
         "",
         "### Active Constraints",
         "",
@@ -315,8 +320,7 @@ derived) {
     const hardConstraints = uniqueNormalized(objective?.hard_constraints ?? [])
         .filter((text) => {
         const key = normalizeText(text);
-        return !criteriaKeys.has(key) &&
-            (!observedCompile || activeConstraintKeys.has(key));
+        return criteriaKeys.has(key) || !observedCompile || activeConstraintKeys.has(key);
     });
     return {
         schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
@@ -327,6 +331,7 @@ derived) {
         objective: objective?.objective || request.task,
         // v4.1.1: an explicit invocation instruction wins; otherwise the working
         // objective is the task. Machine acceptance never renames the task.
+        operatorTask: response.operatorAcceptance?.task ?? request.task,
         currentTask: currentUserInstruction ?? objective?.objective ?? request.task,
         ...(currentUserInstruction ? { currentUserInstruction } : {}),
         successCriteria,

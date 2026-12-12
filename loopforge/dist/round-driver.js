@@ -327,14 +327,12 @@ export class RoundDriver {
         });
         return { outcome, actualEvidence };
     }
-    /** v3.9.6: collect the abandoned round's after evidence, then commit the
-     *  rollback directive. The Agent has already decided to abandon; this path
-     *  never runs verification/enforcement on the abandoned work. */
+    /** Recovery consumes the verified backup and never runs ordinary after commands. */
     async completeRecovery(input) {
-        const actualEvidence = await this.withWorkspace(input.operation, () => this.collectEvidence(input.loopId, "after", input.operation));
+        const actualEvidence = [];
         input.preCommitGuard?.();
         input.operation?.guard();
-        const recovery = input.buildRecovery(actualEvidence);
+        const recovery = input.recovery;
         const outcome = this.coordinator().commitRecovery({
             snapshot: input.snapshot,
             loopId: input.loopId,

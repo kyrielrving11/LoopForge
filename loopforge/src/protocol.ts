@@ -186,9 +186,22 @@ export interface SelfEvaluation {
   memory_patch: LoopMemoryPatch;
 }
 
-/** v3.9.7: the kind of recovery material a checkpoint represents. `before` is
- *  the automatic transaction before-image; `mid` is an Agent-created savepoint
- *  during a round. Both are evidence/recovery material, never progress. */
+/** Content-addressed recovery material, visible only via its committed directive. */
+export interface RecoveryBackupRef {
+  checkpointId: string;
+  contentHash: string;
+}
+
+export const GIT_INDEX_SCHEMA_VERSION = 1 as const;
+
+/** Git stage-zero entries in Git path order. Blob bytes live in the checkpoint store. */
+export interface GitIndexObject {
+  schemaVersion: typeof GIT_INDEX_SCHEMA_VERSION;
+  branch: string | null;
+  entries: Array<{ path: string; mode: string; oid: string; blob?: string }>;
+}
+
+/** Automatic before-image or explicit mid-round savepoint. */
 export type CheckpointRole = "before" | "mid";
 
 /** v3.9.7: a checkpoint reference held by a typed transaction snapshot. This
@@ -283,8 +296,9 @@ export interface RuntimeGitObservationDataV3 {
 
 /** v4.1.0: the checkpoint manifest version. The wire type, the store and the
  *  restore preflight all read this ONE constant. Version 2 replaced the inline
- *  boundary fingerprint map with a content-addressed `boundaryHash` reference. */
-export const CHECKPOINT_SCHEMA_VERSION = 2 as const;
+ *  boundary fingerprint map with a content-addressed `boundaryHash` reference.
+ *  Version 3 also binds the symbolic branch and staged entries via indexHash. */
+export const CHECKPOINT_SCHEMA_VERSION = 3 as const;
 
 /** v3.9.7 / v4.1.0: the restore-relevant content manifest. The complete Git
  *  boundary is the immutable object named by `boundaryHash`; `contents` names
@@ -293,9 +307,11 @@ export const CHECKPOINT_SCHEMA_VERSION = 2 as const;
  *  map, so a 10k-path workspace is stored once per distinct boundary.
  *
  *  `contentHash` binds the manifest to the object:
- *  sha256(JSON({schemaVersion, boundaryHash, contents: sorted})). `createdAt`
+ *  sha256(JSON({schemaVersion, indexHash, boundaryHash, contents: sorted})). `createdAt`
  *  and `dirty` stay metadata and are never authoritative. */
 export interface WorkspaceCheckpointManifest {
+  /** SHA-256 of the canonical Git index and symbolic branch identity. */
+  indexHash: string;
   schemaVersion: typeof CHECKPOINT_SCHEMA_VERSION;
   checkpointId: string;
   loopId: string;
@@ -392,6 +408,8 @@ export interface CompiledRoundFacts {
  *  `target.content_hash`. `skipped_files` is a report fact derived from the
  *  target manifest vs. the abandoned boundaries; it is never a restore gate. */
 export interface RecoveryDirective {
+  /** Only committed directives authorize export of this recovery material. */
+  backup: RecoveryBackupRef;
   /** The Agent's reason, recorded verbatim and never judged. */
   reason: string;
   target: RecoveryTarget;
@@ -506,6 +524,9 @@ export interface SubmissionReceipt {
     rollback: {
       redo_round: number;
       target_checkpoint_id: string;
+      /** Pre-restore copy and the committed directive that authorizes its export. */
+      backup?: RecoveryBackupRef;
+      directive_transaction_id?: string;
       /** Machine-observed files that differ from the restored checkpoint. */
       skipped_files: string[];
       abandoned_rounds: number[];
@@ -986,7 +1007,7 @@ export function isPromptContextReason(
  *  `loop_memory` section (the committed Loop Memory every prompt renders), the
  *  per-round `submission_guidance` projection is gone, and the REQUIRED
  *  `invocationStartRound` fact is added. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 14 as const;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 15 as const;
 
 export interface PromptArtifact {
   schemaVersion: typeof PROMPT_ARTIFACT_SCHEMA_VERSION;

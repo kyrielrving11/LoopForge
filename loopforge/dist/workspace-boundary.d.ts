@@ -1,19 +1,3 @@
-/** v4.1.0: immutable, content-addressed workspace boundary objects.
- *
- * A boundary object is the physical encoding of ONE complete Git workspace
- * boundary (HEAD + every tracked path + every non-ignored untracked path with
- * its content/type fingerprint). It is a derived, immutable artifact — never a
- * second history: committed round and governance documents remain the only
- * factual source, and they reference an object by content hash.
- *
- * Object identity excludes `dirty` display lists, checkpoint `contents` and the
- * loop identity, so the same boundary observed by a round's before evidence,
- * a checkpoint manifest and a later round's after evidence is stored ONCE.
- *
- * Reads are strict: a missing, malformed or hash-mismatched object fails
- * closed with a typed error. A boundary is never degraded to an empty map or
- * an unverified pass.
- */
 import type { WorkspaceBoundaryHash, WorkspaceBoundaryObject } from "./protocol.js";
 /** Module constant: one boundary object cannot exceed this serialized size.
  *  A larger boundary is an explicit failure, never a truncated map. */

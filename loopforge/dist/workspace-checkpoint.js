@@ -1,3 +1,5 @@
+import { saveIndex } from "./git-index.js";
+import { atomicWriteFile, publishFile } from "./durable-file.js";
 /** Workspace checkpoints: content-addressed recovery material.
  *
  * A checkpoint is NOT history and NOT progress. It is the before-image of a
@@ -8,8 +10,8 @@
  * ownership and the redo round.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, statSync, } from "node:fs";
+import { join } from "node:path";
 import { CHECKPOINT_SCHEMA_VERSION } from "./protocol.js";
 import { captureBoundary } from "./git-boundary.js";
 import { boundaryObjectFromCapture, FileWorkspaceBoundaryStore, } from "./workspace-boundary.js";
@@ -44,6 +46,7 @@ function sha256(text) {
 export function checkpointContentHash(input) {
     return sha256(JSON.stringify({
         schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+        indexHash: input.indexHash,
         boundaryHash: input.boundaryHash,
         contents: [...input.contents].sort(),
     }));
@@ -89,8 +92,11 @@ export function parseCheckpointManifest(value) {
     if (typeof value.contentHash !== "string" ||
         !CONTENT_HASH_RE.test(value.contentHash))
         return null;
+    if (typeof value.indexHash !== "string" || !CONTENT_HASH_RE.test(value.indexHash))
+        return null;
     const manifest = value;
     const recomputedHash = checkpointContentHash({
+        indexHash: manifest.indexHash,
         boundaryHash: manifest.boundaryHash,
         contents: manifest.contents,
     });
@@ -105,28 +111,6 @@ export function parseCheckpointManifest(value) {
     if (recomputedId !== manifest.checkpointId)
         return null;
     return manifest;
-}
-function atomicWriteFile(path, content) {
-    mkdirSync(dirname(path), { recursive: true });
-    const temp = `${path}.tmp.${randomUUID().slice(0, 12)}`;
-    const fd = openSync(temp, "w", 0o600);
-    try {
-        writeFileSync(fd, content, "utf8");
-        fsyncSync(fd);
-    }
-    finally {
-        closeSync(fd);
-    }
-    try {
-        renameSync(temp, path);
-    }
-    catch (error) {
-        try {
-            rmSync(temp, { force: true });
-        }
-        catch { /* best effort */ }
-        throw error;
-    }
 }
 /** Per-loop content-addressed checkpoint store.
  *
@@ -188,11 +172,11 @@ export class FileWorkspaceCheckpointStore {
             throw new CheckpointError("checkpoint_limit", "content_too_large", `checkpoint content exceeds ${CHECKPOINT_MAX_NEW_BYTES} bytes`);
         }
         try {
-            renameSync(tempPath, target);
+            publishFile(tempPath, target, true);
         }
         catch (error) {
             // A concurrent capture may have published the same content first.
-            if (existsSync(target)) {
+            if (error.code === "EEXIST" && existsSync(target)) {
                 this.discardTemp(tempPath);
                 return;
             }
@@ -243,13 +227,14 @@ export class FileWorkspaceCheckpointStore {
             }
             return;
         }
-        atomicWriteFile(path, JSON.stringify(manifest, null, 2));
+        atomicWriteFile(path, JSON.stringify(manifest, null, 2), true);
     }
     /** Capture a checkpoint using the shared Git boundary. The boundary's
      *  fingerprints are exactly the manifest's fingerprints. */
     async capture(input) {
         this.newBytes = 0;
         const result = await captureBoundary({
+            fullBackup: input.fullBackup,
             cwd: input.cwd,
             ...(input.signal ? { signal: input.signal } : {}),
             timeoutMs: Math.min(input.timeoutMs ?? CHECKPOINT_MAX_CAPTURE_MS, CHECKPOINT_MAX_CAPTURE_MS),
@@ -288,7 +273,10 @@ export class FileWorkspaceCheckpointStore {
             throw new CheckpointError("checkpoint_unavailable", error.code ?? "boundary_store_failed", `workspace boundary object could not be stored: ${error instanceof Error ? error.message : String(error)}`);
         }
         const contents = [...boundary.contents].sort();
-        const contentHash = checkpointContentHash({ boundaryHash, contents });
+        if (!boundary.index)
+            throw new Error("Checkpoint requires a captured Git index");
+        const indexHash = saveIndex(this.loopDir, boundary.index);
+        const contentHash = checkpointContentHash({ boundaryHash, indexHash, contents });
         const checkpointId = deriveCheckpointId({
             loopId: this.loopId,
             round,
@@ -297,7 +285,7 @@ export class FileWorkspaceCheckpointStore {
         });
         const manifest = {
             schemaVersion: CHECKPOINT_SCHEMA_VERSION,
-            checkpointId,
+            checkpointId, indexHash,
             loopId: this.loopId,
             round,
             role,

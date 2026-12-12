@@ -7,7 +7,7 @@
  * and never mutates the workspace. Restore execution lives in
  * `workspace-restore.ts`.
  */
-import type { CheckpointRef, MachineObservation, RecoveryDirective, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
+import type { CheckpointRef, RecoveryDirective, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 export interface CheckpointTargetResult {
@@ -52,7 +52,8 @@ export declare function deriveRecoveryDirective(input: {
     /** The immutable boundary object the target manifest references. */
     targetBoundary: WorkspaceBoundaryObject;
     abandonedRounds: ReadonlyArray<CommittedRoundView>;
-    currentAfterEvidence: ReadonlyArray<MachineObservation>;
+    backupBoundary: WorkspaceBoundaryObject;
+    backup: import("./protocol.js").RecoveryBackupRef;
     /** v4.1.2: the validated, normalized upsert-only memory patch. `{}` is a
      *  legal no-op ("no new recovery cognition"). */
     memoryPatch: import("./protocol.js").LoopMemoryPatch;

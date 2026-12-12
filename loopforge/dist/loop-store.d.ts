@@ -1,12 +1,3 @@
-/** Typed per-loop persistence.
- *
- * Layout:
- *   .loopforge/loops/<sha256(loopId)>/session.json
- *   .loopforge/loops/<sha256(loopId)>/rounds/<round>.json
- *
- * Markdown state files are derived views. These JSON documents are the only
- * durable transaction truth.
- */
 import type { PromptArtifact, WorkspaceBoundaryHash, WorkspaceBoundaryObject } from "./protocol.js";
 import type { BoundaryObjectStore } from "./workspace-boundary.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";

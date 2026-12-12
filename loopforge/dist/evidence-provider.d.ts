@@ -81,10 +81,6 @@ export interface EvidenceCollectOptions {
     boundaryStore?: BoundaryObjectStore;
     /** v4.1.4: see EvidenceCaptureContext.entrypointTrust. */
     entrypointTrust?: Readonly<Record<string, string>>;
-    /** Internal restore verification override. The public before/after contract
-     *  keeps its normal ordering; a restore baseline may need commands/custom
-     *  providers to settle before the final Git boundary. */
-    gitOrder?: "first" | "last";
 }
 export type EvidenceProviderFactory = () => EvidenceProvider;
 /** Register a provider factory used by policy-driven collectors. */

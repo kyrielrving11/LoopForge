@@ -81,15 +81,15 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  fingerprint map. Older transaction/observation versions are reported as
  *  legacy and never decoded.
  *  v4.1.1: schema 12 removes the contract binding snapshot; the immutable
- *  Operator acceptance carries `criterion_bindings` and the frozen command
- *  hashes instead.
+ *  Operator acceptance carries binding metadata.
  *  v4.1.2: schema 13 makes `memory_patch` required on every committed
  *  evaluation and on every rollback directive, and replaces the optional
  *  `context_request` with the conditional `next_context`.
  *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
- *  observations and adds the held round's `dreams`. Every earlier version is
+ *  observations and adds the held round's `dreams`.
+ *  Schema 16 binds a rollback to its pre-restore backup. Earlier versions are
  *  reported as legacy; there is no migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 15 as const;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 16 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -802,6 +802,9 @@ export function isRecoveryDirective(value: unknown): value is RecoveryDirective 
     return false;
   }
   if (!isRecoveryTarget(value.target)) return false;
+  if (!isRecord(value.backup) ||
+      typeof value.backup.checkpointId !== "string" || !CHECKPOINT_ID_RE.test(value.backup.checkpointId) ||
+      typeof value.backup.contentHash !== "string" || !/^[a-f0-9]{64}$/.test(value.backup.contentHash)) return false;
   if (!stringArray(value.skipped_files)) return false;
   if (!Array.isArray(value.abandoned_rounds) ||
       !value.abandoned_rounds.every((item) => Number.isInteger(item))) {

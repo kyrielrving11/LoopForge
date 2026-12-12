@@ -178,7 +178,10 @@ export function buildExplain(loopId, history, round) {
             },
         };
     });
+    const original = history.views[0]?.operatorAcceptance?.task ?? "";
+    const refined = [...all].reverse().find(view => view.objectiveRefinement);
     return {
+        objective: { original, working: refined?.objectiveRefinement ?? original, refinedAt: refined?.round ?? null },
         loopId,
         rounds,
         legacyRounds: history.legacyRounds.length,
@@ -189,6 +192,7 @@ export function buildExplain(loopId, history, round) {
         },
         operatorAssistance: deriveOperatorAssistanceAudit(history.entries, all, history.governance.terminal !== null),
         rollbacks: rollbacks.map((view) => ({
+            backup: view.recovery?.backup,
             round: view.round,
             transactionId: view.transactionId ?? view.roundId,
             redoRound: view.recovery?.target.redo_round ?? 0,
@@ -217,6 +221,7 @@ export function renderExplain(result) {
     const lines = [`Loop ${result.loopId}`];
     // v4.0.4: a legacy round is reported, never silently omitted and never
     // decoded into a fake row.
+    lines.push("Original Operator Task: " + result.objective.original, "Working Objective: " + result.objective.working + (result.objective.refinedAt ? " (R" + result.objective.refinedAt + ")" : ""));
     if (result.legacyRounds > 0) {
         lines.push(`${result.legacyRounds} 4.0.3 legacy round(s) not decoded; ` +
             "use inspect/raw vault.");
@@ -343,6 +348,8 @@ export function renderExplain(result) {
         }
     }
     for (const rollback of result.rollbacks) {
+        if (rollback.backup)
+            lines.push("Export backup: loopforge recovery export --loop " + result.loopId + " --transaction " + rollback.transactionId + " --output DIR");
         lines.push("", `Rollback R${rollback.round} → redo R${rollback.redoRound}` +
             `, checkpoint ${rollback.targetCheckpointId}`);
         if (rollback.reason) {

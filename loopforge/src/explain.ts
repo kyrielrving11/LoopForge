@@ -198,6 +198,7 @@ function observationView(observation: MachineObservation): ExplainObservation {
 }
 
 export interface ExplainRollback {
+  backup?: import("./protocol.js").RecoveryBackupRef;
   round: number;
   transactionId: string;
   redoRound: number;
@@ -214,6 +215,7 @@ export interface ExplainRollback {
 }
 
 export interface ExplainResult {
+  objective: { original: string; working: string; refinedAt: number | null };
   loopId: string;
   /** Only the requested round when `round` was given. */
   rounds: ExplainRound[];
@@ -381,7 +383,10 @@ export function buildExplain(
     };
   });
 
+  const original = history.views[0]?.operatorAcceptance?.task ?? "";
+  const refined = [...all].reverse().find(view => view.objectiveRefinement);
   return {
+    objective: { original, working: refined?.objectiveRefinement ?? original, refinedAt: refined?.round ?? null },
     loopId,
     rounds,
     legacyRounds: history.legacyRounds.length,
@@ -396,6 +401,7 @@ export function buildExplain(
       history.governance.terminal !== null,
     ),
     rollbacks: rollbacks.map((view) => ({
+      backup: view.recovery?.backup,
       round: view.round,
       transactionId: view.transactionId ?? view.roundId,
       redoRound: view.recovery?.target.redo_round ?? 0,
@@ -425,6 +431,7 @@ export function renderExplain(result: ExplainResult): string {
   const lines: string[] = [`Loop ${result.loopId}`];
   // v4.0.4: a legacy round is reported, never silently omitted and never
   // decoded into a fake row.
+  lines.push("Original Operator Task: " + result.objective.original, "Working Objective: " + result.objective.working + (result.objective.refinedAt ? " (R" + result.objective.refinedAt + ")" : ""));
   if (result.legacyRounds > 0) {
     lines.push(
       `${result.legacyRounds} 4.0.3 legacy round(s) not decoded; ` +
@@ -588,6 +595,7 @@ export function renderExplain(result: ExplainResult): string {
     }
   }
   for (const rollback of result.rollbacks) {
+    if (rollback.backup) lines.push("Export backup: loopforge recovery export --loop " + result.loopId + " --transaction " + rollback.transactionId + " --output DIR");
     lines.push(
       "",
       `Rollback R${rollback.round} → redo R${rollback.redoRound}` +

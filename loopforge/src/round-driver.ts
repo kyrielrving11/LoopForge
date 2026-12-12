@@ -109,11 +109,7 @@ export interface CompleteRecoveryInput {
   /** v4.1.2: the request-phase snapshot, so the directive's memory patch is
    *  validated against its real base without a second history read. */
   history?: CommittedHistory;
-  /** Built after the after-phase evidence has been collected, because the
-   *  directive's skipped-file facts depend on it. */
-  buildRecovery: (
-    actualEvidence: MachineObservation[],
-  ) => import("./protocol.js").RecoveryDirective;
+  recovery: import("./protocol.js").RecoveryDirective;
   /** v4.1.0: same contract as CompleteRoundInput. */
   operation?: OperationHooks;
   preCommitGuard?: () => void;
@@ -550,15 +546,12 @@ export class RoundDriver {
     return { outcome, actualEvidence };
   }
 
-  /** v3.9.6: collect the abandoned round's after evidence, then commit the
-   *  rollback directive. The Agent has already decided to abandon; this path
-   *  never runs verification/enforcement on the abandoned work. */
+  /** Recovery consumes the verified backup and never runs ordinary after commands. */
   async completeRecovery(input: CompleteRecoveryInput): Promise<CompletedRound> {
-    const actualEvidence = await this.withWorkspace(input.operation, () =>
-      this.collectEvidence(input.loopId, "after", input.operation));
+    const actualEvidence: MachineObservation[] = [];
     input.preCommitGuard?.();
     input.operation?.guard();
-    const recovery = input.buildRecovery(actualEvidence);
+    const recovery = input.recovery;
     const outcome = this.coordinator().commitRecovery({
       snapshot: input.snapshot,
       loopId: input.loopId,

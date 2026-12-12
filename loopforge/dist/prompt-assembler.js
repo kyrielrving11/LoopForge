@@ -165,10 +165,19 @@ function commonMandatorySections(state, level, recoveryBrief,
 /** The attempt this prompt is rendered for (the artifact's own attempt). */
 promptAttempt) {
     const partition = partitionActiveConstraints(state);
+    const overlap = state.hardConstraints.filter(text => partition.criteria.some(c => normalizeText(c) === normalizeText(text)));
     const hard = partition.hard;
     const other = partition.other;
     const inlineGovernance = level === "l2" || !state.stateFilePath;
     const sections = [];
+    if (state.operatorTask && state.operatorTask.trim() !== state.objective.trim()) {
+        sections.push({
+            id: "operator_task",
+            text: section("Original Operator Task", inlineGovernance
+                ? state.operatorTask : statePointer(state, "original-operator-task")),
+            mandatory: true, coverageIds: [],
+        });
+    }
     const mergeObjectiveAndTask = state.currentTask.trim() === state.objective.trim();
     if (mergeObjectiveAndTask) {
         sections.push({
@@ -221,6 +230,14 @@ promptAttempt) {
         });
     }
     const criteria = formatCriterionRows(state.criterionStatuses, state.successCriteria);
+    if (overlap.length) {
+        const ids = overlap.map(text => identityForText(state, text));
+        sections.push({
+            id: "criterion_red_lines", mandatory: true, coverageIds: [],
+            text: section("Hard Constraints (also criteria)", inlineGovernance
+                ? idsInline(ids) : constraintLines(state, overlap)),
+        });
+    }
     const constraintIds = [...hard, ...other].map((text) => identityForText(state, text));
     if (inlineGovernance) {
         if (criteria.lines.length > 0) {
@@ -412,6 +429,7 @@ function selectSections(input) {
  */
 const SECTION_PRIORITY = {
     // ── protected (every active normative id lives here) ────────────────────
+    operator_task: -1,
     objective: 0,
     current_task: 1,
     // v4.0.5: the host instruction sits immediately after Current Task; a
@@ -421,6 +439,7 @@ const SECTION_PRIORITY = {
     // governance rows. It declares no normative ids.
     operator_assistance: 2,
     criteria: 2,
+    criterion_red_lines: 3,
     hard_constraints: 3,
     active_constraints: 4,
     governance_ids: 5,

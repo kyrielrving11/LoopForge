@@ -653,6 +653,7 @@ export function committedBacktrackRound(
       transaction_id: `tx-${loopId}-${redoRound}-1`,
       redo_round: redoRound,
     },
+    backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
     skipped_files: [],
     abandoned_rounds: [round],
     memory_patch: opts.memoryPatch ?? { upsert: [], remove: [] },

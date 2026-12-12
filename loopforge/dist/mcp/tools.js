@@ -1165,18 +1165,7 @@ export const TOOL_HANDLERS = {
             };
         }
         const startInput = {
-            task: String(input.task ?? ""),
-            loopId: input.loopId,
-            maxRounds: typeof input.maxRounds === "number" ? input.maxRounds : undefined,
-            constraints: Array.isArray(input.constraints)
-                ? input.constraints
-                : undefined,
-            criteria: Array.isArray(input.criteria)
-                ? input.criteria
-                : undefined,
-            criterionBindings: Array.isArray(input.criterionBindings)
-                ? input.criterionBindings
-                : undefined,
+            ...input,
         };
         if (input.criteria !== undefined && !Array.isArray(input.criteria)) {
             return {
@@ -1184,7 +1173,7 @@ export const TOOL_HANDLERS = {
                 errorMessage: "criteria must be an array of non-empty strings",
             };
         }
-        if (!startInput.task.trim()) {
+        if (typeof startInput.task !== "string" || !startInput.task.trim()) {
             return {
                 error: "invalid_argument",
                 errorMessage: "task is required and must be non-empty",
@@ -1221,6 +1210,7 @@ export const TOOL_HANDLERS = {
         catch (error) {
             if (error instanceof StartCriteriaError) {
                 return {
+                    ...(error.details ? { details: error.details } : {}),
                     error: "invalid_argument",
                     errorMessage: error.message,
                 };
@@ -1525,6 +1515,7 @@ export const TOOL_HANDLERS = {
             loopId: session.loopId,
             round: session.currentRound,
             submissionHandle: mgr.getSubmissionHandle(liveSessionId, context),
+            recoveryBackups: context.history.views.flatMap(({ recovery }) => recovery?.backup ? [{ transactionId: recovery.transaction_id, ...recovery.backup }] : []),
             checkpoints: session.roundSnapshot
                 ? [
                     ...(session.roundSnapshot.beforeCheckpoint

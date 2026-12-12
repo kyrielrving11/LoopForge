@@ -1,3 +1,4 @@
+import { atomicWriteFile } from "./durable-file.js";
 /** Typed per-loop persistence.
  *
  * Layout:
@@ -16,10 +17,9 @@ import {
   readdirSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type {
   GovernanceEvent,
   PromptArtifact,
@@ -52,30 +52,6 @@ const GOVERNANCE_ATOMIC_TEMP = /^evt-[0-9a-f]{24}\.json\.tmp\.[0-9a-f]{8}$/;
 
 // ── Store lock timing ──────────────────────────────────────────────────────
 //
-// Three DIFFERENT staleness rules, not one constant repeated. They are named
-// separately because collapsing them would either stretch the ownerless grace
-// to the Windows case or drop a promise the smaller one makes.
-//
-// The wait budget and the dead-owner grace are a pair: a reclaim that needs
-// more age than the budget allows can never run, which is what left a crashed
-// process's lock unreclaimable and made a quick restart fail outright.
-
-/** A lock directory with no owner.json — a crash inside mkdir→write. The
- *  window is microseconds, so a short grace proves the lock stale. */
-const LOCK_OWNERLESS_STALE_MS = 500;
-/** The owner pid is gone. `process.kill(pid, 0)` is the real signal; this
- *  grace only guards against pid reuse catching an unrelated new process, so
- *  it stays small enough to be reachable within LOCK_WAIT_MS. */
-const LOCK_DEAD_OWNER_STALE_MS = 750;
-/** kill() answered EPERM: on Windows that can mean a dead process owned by
- *  another user. Death cannot be proven, so the age bar is higher. */
-const LOCK_WINDOWS_EPERM_STALE_MS = 10_000;
-/** How long to wait for the lock before failing. Must exceed
- *  LOCK_DEAD_OWNER_STALE_MS or the reclaim branch is unreachable — and is
- *  deliberately far below LOCK_WINDOWS_EPERM_STALE_MS: this wait blocks the
- *  whole (single-threaded) server, so a lock held by a LIVE process must fail
- *  fast rather than hang, and a long stall would also widen the window in
- *  which another process may steal the session lease. */
 const LOCK_WAIT_MS = 1_500;
 /** Sleep between attempts (see the file's `sleepSync`). Without it the loop
  *  is a CPU spin. */
@@ -395,40 +371,32 @@ export class FileLoopStore implements LoopStore {
     const deadline = Date.now() + LOCK_WAIT_MS;
     for (;;) {
       try {
-        mkdirSync(lockPath);
-        writeFileSync(ownerPath, JSON.stringify({ token, pid: process.pid, createdAt: Date.now() }));
-        break;
-      } catch {
-        let stale = false;
-        let age = 0;
-        try { age = Date.now() - statSync(lockPath).mtimeMs; } catch { age = 0; }
-        let owner: { pid?: unknown } | null = null;
+        const stage = lockPath + ".new-" + token;
+        mkdirSync(stage);
         try {
-          owner = JSON.parse(readFileSync(ownerPath, "utf8")) as { pid?: unknown };
-        } catch {
-          // v2.14: a crash between mkdir(lock) and write(owner.json) leaves
-          // a lock directory without an owner. That window is microseconds,
-          // so after a short grace the lock is provably stale — previously
-          // this state caused a permanent lock until manual deletion.
-          stale = age > LOCK_OWNERLESS_STALE_MS;
+          writeFileSync(join(stage, "owner.json"), JSON.stringify({ token, pid: process.pid, createdAt: Date.now() }));
+          if (existsSync(lockPath)) throw Object.assign(new Error("Store busy"), { code: "EEXIST" });
+          renameSync(stage, lockPath);
+        } finally {
+          rmSync(stage, { recursive: true, force: true });
         }
-        if (!stale && owner && age > LOCK_DEAD_OWNER_STALE_MS &&
-            typeof owner.pid === "number") {
-          try { process.kill(owner.pid, 0); }
-          catch (error) {
-            // On Windows, EPERM may be returned for dead cross-user
-            // processes. We cannot prove death there, so the age bar is
-            // higher than for ESRCH — but it still has to be reachable inside
-            // LOCK_WAIT_MS, or the crash-recovery promise is empty.
-            const code = (error as NodeJS.ErrnoException).code;
-            stale = code === "ESRCH"
-              || (code === "EPERM" && age > LOCK_WINDOWS_EPERM_STALE_MS);
+        break;
+      } catch (error) {
+        if (!existsSync(lockPath) && !["EEXIST","ENOTEMPTY","EPERM","EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+        try {
+          const owner = JSON.parse(readFileSync(ownerPath, "utf8"));
+          if (typeof owner.token === "string" && /^[a-zA-Z0-9-]+$/.test(owner.token) &&
+              Number.isSafeInteger(owner.pid) && owner.pid > 0) {
+            try { process.kill(owner.pid, 0); }
+            catch (failure) {
+              if ((failure as NodeJS.ErrnoException).code === "ESRCH") {
+                // Keep the nonempty tombstone so another observer of this generation cannot reap its successor.
+                renameSync(lockPath, lockPath + ".reaped-" + owner.token);
+                continue;
+              }
+            }
           }
-        }
-        if (stale) {
-          try { rmSync(lockPath, { recursive: true }); } catch { /* race */ }
-          continue;
-        }
+        } catch { /* Missing or malformed ownership never authorizes removal. */ }
         if (Date.now() >= deadline) {
           throw new Error(`LoopStore lock timeout (${LOCK_WAIT_MS}ms)`);
         }
@@ -445,7 +413,19 @@ export class FileLoopStore implements LoopStore {
       this.lockDepth = 0;
       try {
         const owner = JSON.parse(readFileSync(ownerPath, "utf8")) as { token?: unknown };
-        if (owner.token === token) rmSync(lockPath, { recursive: true });
+        if (owner.token === token) {
+          const released = lockPath + ".released-" + token;
+          // On Windows a contender reading owner.json can temporarily prevent
+          // renaming the directory. Never strand a live owner's generation.
+          for (let attempt = 0; ; attempt++) {
+            try { renameSync(lockPath, released); break; }
+            catch (error) {
+              if (attempt >= 20 || !["EACCES","EBUSY","EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+              sleepSync(5);
+            }
+          }
+          rmSync(released, { recursive: true });
+        }
       } catch { /* never delete an unowned lock */ }
     }
   }
@@ -1117,23 +1097,6 @@ export class FileLoopStore implements LoopStore {
   }
 
   private atomicWrite(path: string, value: unknown): void {
-    mkdirSync(dirname(path), { recursive: true });
-    const writeOnce = (): void => {
-      const temporary = `${path}.tmp.${randomUUID().slice(0, 8)}`;
-      writeFileSync(temporary, JSON.stringify(value, null, 2), "utf8");
-      renameSync(temporary, path);
-    };
-    // v2.12: transient I/O failures (Windows rename EPERM/EACCES) are
-    // retried once after a short backoff; a second failure bubbles.
-    try {
-      writeOnce();
-    } catch (first) {
-      sleepSync(500);
-      try {
-        writeOnce();
-      } catch (second) {
-        throw second;
-      }
-    }
+    atomicWriteFile(path, JSON.stringify(value, null, 2));
   }
 }

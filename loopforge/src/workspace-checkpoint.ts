@@ -1,3 +1,5 @@
+import { saveIndex } from "./git-index.js";
+import { atomicWriteFile, publishFile } from "./durable-file.js";
 /** Workspace checkpoints: content-addressed recovery material.
  *
  * A checkpoint is NOT history and NOT progress. It is the before-image of a
@@ -16,12 +18,10 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { CHECKPOINT_SCHEMA_VERSION } from "./protocol.js";
 import type {
   CheckpointRef,
@@ -77,11 +77,13 @@ function sha256(text: string): string {
  *  authoritative. `contents` stays here because it is checkpoint-specific
  *  materialization, not part of the boundary object. */
 export function checkpointContentHash(input: {
+  indexHash: string;
   boundaryHash: WorkspaceBoundaryHash;
   contents: string[];
 }): string {
   return sha256(JSON.stringify({
     schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+    indexHash: input.indexHash,
     boundaryHash: input.boundaryHash,
     contents: [...input.contents].sort(),
   }));
@@ -123,8 +125,10 @@ export function parseCheckpointManifest(value: unknown): WorkspaceCheckpointMani
   if (value.coverage !== "tracked_and_non_ignored_untracked") return null;
   if (typeof value.contentHash !== "string" ||
       !CONTENT_HASH_RE.test(value.contentHash)) return null;
+  if (typeof value.indexHash !== "string" || !CONTENT_HASH_RE.test(value.indexHash)) return null;
   const manifest = value as unknown as WorkspaceCheckpointManifest;
   const recomputedHash = checkpointContentHash({
+    indexHash: manifest.indexHash,
     boundaryHash: manifest.boundaryHash,
     contents: manifest.contents,
   });
@@ -139,23 +143,6 @@ export function parseCheckpointManifest(value: unknown): WorkspaceCheckpointMani
   return manifest;
 }
 
-function atomicWriteFile(path: string, content: string): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temp = `${path}.tmp.${randomUUID().slice(0, 12)}`;
-  const fd = openSync(temp, "w", 0o600);
-  try {
-    writeFileSync(fd, content, "utf8");
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    renameSync(temp, path);
-  } catch (error) {
-    try { rmSync(temp, { force: true }); } catch { /* best effort */ }
-    throw error;
-  }
-}
 
 /** Per-loop content-addressed checkpoint store.
  *
@@ -224,10 +211,10 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
       );
     }
     try {
-      renameSync(tempPath, target);
+      publishFile(tempPath, target, true);
     } catch (error) {
       // A concurrent capture may have published the same content first.
-      if (existsSync(target)) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST" && existsSync(target)) {
         this.discardTemp(tempPath);
         return;
       }
@@ -280,7 +267,7 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
       }
       return;
     }
-    atomicWriteFile(path, JSON.stringify(manifest, null, 2));
+    atomicWriteFile(path, JSON.stringify(manifest, null, 2), true);
   }
 
   /** Capture a checkpoint using the shared Git boundary. The boundary's
@@ -288,6 +275,7 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
   async capture(input: {
     round: number;
     role: CheckpointRole;
+    fullBackup?: boolean;
     cwd: string;
     signal?: AbortSignal;
     timeoutMs?: number;
@@ -296,6 +284,7 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
   }): Promise<WorkspaceCheckpointManifest> {
     this.newBytes = 0;
     const result = await captureBoundary({
+      fullBackup: input.fullBackup,
       cwd: input.cwd,
       ...(input.signal ? { signal: input.signal } : {}),
       timeoutMs: Math.min(
@@ -359,7 +348,9 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
       );
     }
     const contents = [...boundary.contents].sort();
-    const contentHash = checkpointContentHash({ boundaryHash, contents });
+    if (!boundary.index) throw new Error("Checkpoint requires a captured Git index");
+    const indexHash = saveIndex(this.loopDir, boundary.index);
+    const contentHash = checkpointContentHash({ boundaryHash, indexHash, contents });
     const checkpointId = deriveCheckpointId({
       loopId: this.loopId,
       round,
@@ -368,7 +359,7 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
     });
     const manifest: WorkspaceCheckpointManifest = {
       schemaVersion: CHECKPOINT_SCHEMA_VERSION,
-      checkpointId,
+      checkpointId, indexHash,
       loopId: this.loopId,
       round,
       role,

@@ -43,6 +43,7 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     goalId: "goal",
     objective: "Ship auth",
     rejectionNotice: null,
+    operatorTask: "Ship auth",
     currentTask: "Ship auth",
     successCriteria: [AUTH, API],
     hardConstraints: ["no runtime deps"],

@@ -83,8 +83,7 @@ export function latestObjective(loopId, context, decodedHistory) {
     return objectiveFromAcceptance(acceptance, objective, loopId);
 }
 /** The ONE projection of the immutable Operator acceptance onto a working
- *  objective. Criteria, hard constraints, criterion bindings and the frozen
- *  command hashes always come from the acceptance; only the objective TEXT
+ *  objective. Criteria, hard constraints, and criterion bindings always come from the acceptance; only the objective TEXT
  *  may be a refinement. */
 function objectiveFromAcceptance(acceptance, objective, loopId) {
     return makeLoopObjective({
@@ -471,6 +470,17 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     // The Vault records are the authority; a missing/unreadable record makes the
     // compile fail closed before any prompt or artifact escapes.
     const operatorAssistance = resolveOperatorAssistance(history.entries, request.operator_assistance_request_ids ?? [], request.pending_operator_assistance_request_id, { loopId: request.loop_id, round: request.round });
+    // v4.0.6: the fallback acceptance uses the immutable facts, never the
+    // working objective text: `objective.objective` may be an Agent refinement
+    // and must not be written back as Operator Acceptance.
+    response.operatorAcceptance = operatorAcceptance ?? committedAcceptance ?? {
+        task: request.task,
+        success_criteria: [...objective.success_criteria],
+        hard_constraints: [...objective.hard_constraints],
+        ...(objective.criterion_bindings
+            ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
+            : {}),
+    };
     const state = createCanonicalLoopState(request, response, statePath, {
         lastWorkspaceChangeRound: lastObservedWorkspaceChange(windowRounds),
         // 3.9.3: the same previous-round bundle the level decision used. This is
@@ -578,17 +588,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     response.prompt = artifact.renderedPrompt;
     response.prompt_artifact = artifact;
     response.state_file_content = policy.state_file.enabled ? markdown : undefined;
-    // v4.0.6: the fallback acceptance uses the immutable facts, never the
-    // working objective text: `objective.objective` may be an Agent refinement
-    // and must not be written back as Operator Acceptance.
-    response.operatorAcceptance = operatorAcceptance ?? committedAcceptance ?? {
-        task: request.task,
-        success_criteria: [...objective.success_criteria],
-        hard_constraints: [...objective.hard_constraints],
-        ...(objective.criterion_bindings
-            ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
-            : {}),
-    };
     response.compiled = {
         task: objective.objective,
         goalId: response.goal_id,

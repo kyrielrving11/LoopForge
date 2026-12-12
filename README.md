@@ -121,6 +121,24 @@ Responses that hold a round return a durable `loopId` and an exact
 stale handle has zero side effects; it cannot submit, save, capture a
 checkpoint, or advance the round.
 
+## Keeping the original task and recovering work
+
+After a refinement, a fresh conversation sees the original operator task
+alongside the working objective. Continuing rounds can retrieve it from
+the state file. With that file disabled, both texts stay inline.
+
+Start a new loop with policy schema 15. Invalid policy values and excess
+distinct criteria (default limit 12) fail before the loop starts. Earlier
+transaction schemas are legacy and are never migrated.
+
+Checkpoints bind the current Git branch and staged changes. Agent-requested
+recovery saves a local pre-restore backup before committing the directive.
+Use the directive transaction ID from Explain to retrieve it outside the repository.
+
+```bash
+loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output ../recovered
+```
+
 ## A typical loop
 
 1. Call `loopforge_status(view=all)` and resume an existing objective when one

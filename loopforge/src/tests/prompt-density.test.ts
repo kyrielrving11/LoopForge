@@ -62,6 +62,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     maxRounds: 20,
     goalId: "goal-density",
     objective: "Density objective",
+    operatorTask: "Density task",
     currentTask: "Density task",
     rejectionNotice: null,
     successCriteria: ["all tests pass"],

@@ -1,15 +1,4 @@
-/** v3.9.8: deterministic workspace restore.
- *
- * This module is the ONLY place LoopForge mutates the working tree. It runs
- * only after a typed rollback directive has been committed, restores the
- * declared Git boundary (content + HEAD), and verifies the result exactly.
- * It never chooses a target and never interprets the Agent's reason.
- *
- * Preconditions are checked before the destructive part: manifest/content
- * hashes, path containment, index state, target HEAD reachability, and
- * directory/type conflicts. File-by-file restore is not atomic; every retry
- * re-plans from the directive + manifest and is idempotent.
- */
+import { indexEntries } from "./git-index.js";
 import type { MachineObservation, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import type { BoundaryCapture } from "./git-boundary.js";
 import type { FileWorkspaceCheckpointStore } from "./workspace-checkpoint.js";
@@ -24,6 +13,7 @@ export interface RestorePreflight {
     /** The immutable boundary object the manifest references. */
     boundary: WorkspaceBoundaryObject;
     currentBoundary: BoundaryCapture;
+    originalIndex: ReturnType<typeof indexEntries>;
     targetHead?: string;
     currentHead?: string;
     /** Target HEAD is an ancestor of current HEAD (moving backwards). */
@@ -49,6 +39,8 @@ export interface RestoreResult {
      *  mutex is still held. */
     entrypointTrust?: Record<string, string>;
 }
+export declare function verifyBackupIndex(manifest: WorkspaceCheckpointManifest, store: FileWorkspaceCheckpointStore): import("./protocol.js").GitIndexObject;
+export declare function verifyBlobs(manifest: WorkspaceCheckpointManifest, boundary: WorkspaceBoundaryObject, store: FileWorkspaceCheckpointStore): Promise<void>;
 /** Read-only restore preflight. Throws RestoreFailure with a stable reason. */
 export declare function preflightRestore(input: {
     manifest: WorkspaceCheckpointManifest;
@@ -76,5 +68,6 @@ export declare function executeRestore(input: {
     loopId?: string;
     boundaryStore?: BoundaryObjectStore;
     preflight?: RestorePreflight;
+    backup?: import("./protocol.js").RecoveryBackupRef;
 }): Promise<RestoreResult>;
 //# sourceMappingURL=workspace-restore.d.ts.map

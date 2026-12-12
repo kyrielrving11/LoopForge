@@ -644,7 +644,16 @@ export class SessionManager implements SessionRegistry {
   // ── Lifecycle entry points ───────────────────────────────────────────────
 
   async create(input: StartInput): Promise<AdvanceResult> {
+    if (typeof input.task !== "string" || !input.task.trim() ||
+        (input.loopId !== undefined && typeof input.loopId !== "string") ||
+        (input.maxRounds !== undefined && (!Number.isSafeInteger(input.maxRounds) || input.maxRounds < 1)) ||
+        (input.constraints !== undefined && (!Array.isArray(input.constraints) ||
+          input.constraints.some(text => typeof text !== "string" || !text.trim()))) ||
+        (input.criterionBindings !== undefined && !Array.isArray(input.criterionBindings))) {
+      throw new StartCriteriaError("Invalid task, loopId, maxRounds, constraints or criterionBindings");
+    }
     const loopId = input.loopId ?? randomUUID();
+    try { validateLoopId(loopId); } catch (error) { throw new StartCriteriaError(String(error)); }
     return this.runLoopMutation(loopId, "start", (operation) =>
       this.createLocked(input, loopId, operation));
   }
@@ -713,7 +722,7 @@ export class SessionManager implements SessionRegistry {
 
     // v3.9.4: normalize initial criteria before any runtime object is created.
     // A structural defect throws StartCriteriaError (mapped to
-    // invalid_argument); empty/duplicate/over-cap entries produce warnings.
+    // invalid_argument); empty/duplicate entries produce warnings.
     const startCriteria = normalizeStartCriteria(input.criteria);
     const successCriteria = startCriteria.criteria.length > 0
       ? [...startCriteria.criteria]

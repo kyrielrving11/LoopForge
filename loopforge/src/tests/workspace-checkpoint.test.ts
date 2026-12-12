@@ -384,9 +384,9 @@ describe("workspace restore", () => {
         fingerprints: { "../outside.ts": "missing" },
       });
       const boundaryHash = workspaceBoundaryHash(boundary);
-      const contentHash = checkpointContentHash({ boundaryHash, contents: [] });
+      const contentHash = checkpointContentHash({ boundaryHash, indexHash: "a".repeat(64), contents: [] });
       const manifest: WorkspaceCheckpointManifest = {
-        schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+        schemaVersion: CHECKPOINT_SCHEMA_VERSION, indexHash: "a".repeat(64),
         checkpointId: deriveCheckpointId({ loopId: LOOP_ID, round: 1, role: "before", contentHash }),
         loopId: LOOP_ID,
         round: 1,
@@ -419,9 +419,9 @@ describe("workspace restore", () => {
         fingerprints: {},
       });
       const boundaryHash = workspaceBoundaryHash(boundary);
-      const contentHash = checkpointContentHash({ boundaryHash, contents: [] });
+      const contentHash = checkpointContentHash({ boundaryHash, indexHash: "a".repeat(64), contents: [] });
       const manifest: WorkspaceCheckpointManifest = {
-        schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+        schemaVersion: CHECKPOINT_SCHEMA_VERSION, indexHash: "a".repeat(64),
         checkpointId: deriveCheckpointId({
           loopId: LOOP_ID,
           round: 1,
@@ -545,4 +545,90 @@ describe("workspace restore symlinks", () => {
       try { rmSync(outsidePath, { force: true }); } catch { /* best effort */ }
     }
   });
+});
+
+it("restores staged and worktree bytes independently and fences branch switches", async () => {
+  const dir = tempDir("lf-index-");
+  const store = storeFor();
+  try {
+    initRepo(dir);
+    writeFileSync(join(dir,"a.ts"), "staged");
+    git(dir,"add","a.ts");
+    writeFileSync(join(dir,"a.ts"), "working");
+    const manifest = await store.capture({round: 1, role: "before", cwd: dir});
+    const boundary = restoreBoundary(store, manifest);
+    git(dir,"add","a.ts");
+    const second = await store.capture({round: 1, role: "before", cwd: dir});
+    assert.notEqual(second.checkpointId, manifest.checkpointId);
+    git(dir,"checkout","-qb","other");
+    await assert.rejects(preflightRestore({workspace: dir, store, manifest, boundary}), {reasonCode: "branch_mismatch"});
+    git(dir,"checkout","-q","main");
+    writeFileSync(join(dir,"a.ts"), "later");
+    await executeRestore({workspace: dir, store, manifest, boundary, directiveTransactionId:"test-index"});
+    assert.equal(git(dir,"show",":a.ts"), "staged");
+    assert.equal(readFileSync(join(dir,"a.ts"),"utf8"), "working");
+  } finally { cleanup(dir); cleanup(store.loopDir); }
+});
+
+it("a pending restore cannot overwrite a third workspace state", async () => {
+  const dir = tempDir("lf-drift-");
+  const store = storeFor();
+  try {
+    initRepo(dir);
+    const manifest = await store.capture({round:1, role:"before", cwd:dir});
+    writeFileSync(join(dir,"a.ts"), "original");
+    const backup = await store.capture({round:1, role:"mid", cwd:dir, fullBackup:true});
+    writeFileSync(join(dir,"a.ts"), "external");
+    await assert.rejects(executeRestore({workspace:dir, store, manifest, backup,
+      boundary: restoreBoundary(store, manifest), directiveTransactionId:"test-drift"}),
+      {reasonCode:"restore_workspace_drift"});
+    assert.equal(readFileSync(join(dir,"a.ts"),"utf8"), "external");
+  } finally { cleanup(dir); cleanup(store.loopDir); }
+});
+
+it("preserves staged deletion, rename, binary addition and independent worktree edits", async () => {
+  const dir = tempDir("lf-index-composite-");
+  const store = storeFor();
+  try {
+    initRepo(dir, {"retired.ts":"obsolete", "old.ts":"renamed"});
+    git(dir, "mv", "old.ts", "new.ts");
+    unlinkSync(join(dir, "retired.ts"));
+    const binary = Buffer.from([0, 255, 1, 13, 10]);
+    writeFileSync(join(dir, "asset.bin"), binary);
+    git(dir, "add", "-A");
+    writeFileSync(join(dir, "asset.bin"), "unstaged");
+    const staged = git(dir, "ls-files", "--stage");
+    const manifest = await store.capture({round: 1, role: "before", cwd: dir});
+    git(dir, "read-tree", "HEAD");
+    writeFileSync(join(dir, "retired.ts"), "back");
+    writeFileSync(join(dir, "old.ts"), "back");
+    writeFileSync(join(dir, "asset.bin"), "other");
+    await executeRestore({workspace:dir, store, manifest, boundary: restoreBoundary(store, manifest),
+      directiveTransactionId:"composite"});
+    assert.equal(git(dir, "ls-files", "--stage"), staged);
+    assert.equal(existsSync(join(dir, "retired.ts")), false);
+    assert.equal(existsSync(join(dir, "old.ts")), false);
+    assert.deepEqual(execFileSync("git", ["show", ":asset.bin"], {cwd:dir}), binary);
+    assert.equal(readFileSync(join(dir, "asset.bin"), "utf8"), "unstaged");
+  } finally { cleanup(dir); cleanup(store.loopDir); }
+});
+
+it("respects a linked worktree's own Git index lock before restore", async () => {
+  const repo = tempDir("lf-main-");
+  const workspace = tempDir("lf-linked-");
+  const store = storeFor();
+  try {
+    initRepo(repo);
+    git(repo, "worktree", "add", "-q", "--detach", workspace, "HEAD");
+    const manifest = await store.capture({ round: 1, role: "before", cwd: workspace });
+    const boundary = restoreBoundary(store, manifest);
+    const lock = git(workspace, "rev-parse", "--git-path", "index").trim() + ".lock";
+    writeFileSync(lock, "other writer", { flag: "wx" });
+    await assert.rejects(preflightRestore({ workspace, store, manifest, boundary }), { reasonCode: "index_locked" });
+    assert.equal(readFileSync(lock, "utf8"), "other writer");
+  } finally {
+    cleanup(workspace);
+    cleanup(repo);
+    cleanup(store.loopDir);
+  }
 });

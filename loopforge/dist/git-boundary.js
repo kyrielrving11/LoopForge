@@ -11,6 +11,8 @@
  * evidence provider so both callers can share one implementation without a
  * cycle.
  */
+import { captureIndex } from "./git-index.js";
+import { setMaxListeners } from "node:events";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, lstatSync, readlinkSync, writeFileSync, } from "node:fs";
 import { execFile } from "node:child_process";
@@ -373,7 +375,7 @@ async function fingerprintBoundary(workspace, entries, dirty, materializer, sign
     const contents = [];
     let materializationError;
     let next = 0;
-    const worker = async () => {
+    const worker = async (signal) => {
         for (;;) {
             if (signal?.aborted) {
                 throw new GitCaptureFailure("aborted", "boundary hashing aborted");
@@ -524,7 +526,22 @@ async function fingerprintBoundary(workspace, entries, dirty, materializer, sign
         }
     };
     const workers = Math.min(BOUNDARY_HASH_CONCURRENCY, Math.max(1, paths.length));
-    await Promise.all(Array.from({ length: workers }, () => worker()));
+    // Each worker has at most one active stream. Keep its listener off the
+    // caller's shared signal and detach the single relay when this scan ends.
+    const scan = new AbortController();
+    setMaxListeners(workers, scan.signal);
+    const abort = () => scan.abort();
+    if (signal?.aborted)
+        abort();
+    else
+        signal?.addEventListener("abort", abort, { once: true });
+    try {
+        await Promise.all(Array.from({ length: workers }, () => worker(scan.signal)));
+    }
+    finally {
+        signal?.removeEventListener("abort", abort);
+        abort();
+    }
     return { fingerprints, contents: contents.sort(), materializationError };
 }
 // ── The shared capture ─────────────────────────────────────────────────────
@@ -609,13 +626,25 @@ export async function captureBoundary(options) {
         };
         materializer = undefined;
     }
-    const fingerprints = await fingerprintBoundary(cwd, boundary, new Set(dirty), materializer, signal);
+    const fingerprints = await fingerprintBoundary(cwd, boundary, new Set(options.fullBackup ? boundary.keys() : dirty), materializer, signal);
     materializationError ??= fingerprints.materializationError;
+    let index;
+    if (materializer && !materializationError) {
+        try {
+            index = captureIndex(cwd, materializer, !!options.fullBackup);
+            const expected = new Map(tracked.map(entry => [entry.path, entry]));
+            if (expected.size !== index.entries.length || index.entries.some(e => expected.get(e.path)?.object !== e.oid || expected.get(e.path)?.mode !== e.mode))
+                throw new Error("Index changed or tracks runtime paths");
+        }
+        catch (error) {
+            materializationError = { code: "unsupported_index", detail: String(error) };
+        }
+    }
     return {
         ok: true,
         boundary: {
             ...(state.head ? { head: state.head } : {}),
-            dirty,
+            index, dirty,
             fingerprints: fingerprints.fingerprints,
             contents: fingerprints.contents,
             ...(materializationError ? { materializationError } : {}),

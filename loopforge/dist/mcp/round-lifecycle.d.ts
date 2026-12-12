@@ -138,6 +138,7 @@ export declare function normalizeInvocationInputs<T extends InvocationInputs>(in
 /** v3.9.4: a structural defect in the start criteria argument. The MCP
  *  handler maps this to `invalid_argument`; it is never a policy defect. */
 export declare class StartCriteriaError extends Error {
+    details?: Record<string, unknown>;
     readonly code = "invalid_argument";
 }
 /** v3.9.4: normalize initial criteria at the start boundary.
@@ -147,8 +148,7 @@ export declare class StartCriteriaError extends Error {
  *  - duplicate normalized-exact text keeps the first spelling, with a
  *    warning (the stable id derivation would otherwise produce two entries
  *    with one `cr-*` id);
- *  - over `policy.evolution.max_start_criteria` is dropped from the tail with
- *    a warning;
+ *  - over `policy.evolution.max_start_criteria` is rejected before start;
  *  - an empty result is the caller's signal to keep the default criterion. */
 export declare function normalizeStartCriteria(raw: unknown): {
     criteria: string[];
@@ -242,6 +242,8 @@ export interface AdvanceResult {
      *  that produced the redo prompt. The Agent does not restore the workspace;
      *  LoopForge already did. */
     recovery?: {
+        backup?: import("../protocol.js").RecoveryBackupRef;
+        transaction_id?: string;
         reason: string;
         target_checkpoint_id: string;
         redo_round: number;

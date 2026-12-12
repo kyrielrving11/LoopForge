@@ -53,6 +53,7 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     goalId: "goal-1",
     objective: "Test the assembler",
     rejectionNotice: null,
+    operatorTask: "Write tests for the assembler",
     currentTask: "Write tests for the assembler",
     successCriteria: ["all tests pass"],
     hardConstraints: ["no runtime deps"],

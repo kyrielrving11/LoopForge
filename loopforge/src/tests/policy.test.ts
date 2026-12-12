@@ -286,3 +286,16 @@ describe("Policy — a file that exists is a declaration", () => {
     });
   });
 });
+
+it("rejects invalid policy values before normalization or command registration", () => {
+  const cmd = {name: "verify", executable: "node"};
+  for (const override of [
+    {evidence: {commands: [{...cmd, required: "true"}]}},
+    {evidence: {commands: [{...cmd, enabled: "false"}]}},
+    {evidence: {commands: [cmd, {...cmd, name: " verify " }]}},
+    {evidence: {commands: [{...cmd, args: [42]}]}},
+    {evidence: {providers: ["git", "git"]}},
+    {engine: {max_rounds: 0}}, {mcp: {session_lease_ms: 10000}}, {prompt: null},
+  ]) withPolicyFile({version: POLICY_SCHEMA_VERSION, ...override}, path =>
+    assert.throws(() => loadPolicy(path), {code: POLICY_INVALID_CODE}));
+});

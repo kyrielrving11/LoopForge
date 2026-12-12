@@ -11,6 +11,7 @@ import {
   inspectInstalledSkill,
   type InitClient,
 } from "./init.js";
+import { exportRecovery } from "./recovery-export.js";
 import { FileLoopStore } from "./loop-store.js";
 import {
   deriveConfiguredCapability,
@@ -35,6 +36,7 @@ Usage:
   loopforge mcp [--workspace DIR]
   loopforge init --client claude|codex|generic [--target DIR] [--workspace DIR] [--force]
   loopforge doctor [--json]
+  loopforge recovery export --loop ID --transaction ID --output DIR [--json]
   loopforge inspect LOOP_ID [--round N] [--prompt] [--json]
   loopforge explain LOOP_ID [--round N] [--json]
 
@@ -472,6 +474,14 @@ export function main(argv = process.argv.slice(2)): void {
       }
       throw error;
     }
+    return;
+  }
+  if (command === "recovery" && args[0] === "export") {
+    const id = option(args, "--loop");
+    const transaction = option(args, "--transaction");
+    const output = option(args, "--output");
+    if (!id || !transaction || !output) throw new Error("Expected --loop, --transaction and --output");
+    print(exportRecovery(new FileLoopStore(getPolicy().backend.root_dir), id, transaction, output), has(args, "--json"));
     return;
   }
   if (command === "init") return init(args);

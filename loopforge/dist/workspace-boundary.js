@@ -1,3 +1,4 @@
+import { atomicWriteFile } from "./durable-file.js";
 /** v4.1.0: immutable, content-addressed workspace boundary objects.
  *
  * A boundary object is the physical encoding of ONE complete Git workspace
@@ -14,8 +15,8 @@
  * closed with a typed error. A boundary is never degraded to an empty map or
  * an unverified pass.
  */
-import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, } from "node:fs";
 import { join } from "node:path";
 import { WORKSPACE_BOUNDARY_SCHEMA_VERSION, } from "./protocol.js";
 import { isRecord } from "./token-utils.js";
@@ -242,23 +243,12 @@ export class FileWorkspaceBoundaryStore {
             return hash;
         }
         mkdirSync(this.boundariesDir, { recursive: true });
-        const temp = `${path}.tmp-${randomUUID().slice(0, 12)}`;
-        const fd = openSync(temp, "w", 0o600);
         try {
-            writeFileSync(fd, text, "utf8");
-            fsyncSync(fd);
-        }
-        finally {
-            closeSync(fd);
-        }
-        try {
-            renameSync(temp, path);
+            atomicWriteFile(path, text, true);
         }
         catch (error) {
-            try {
-                rmSync(temp, { force: true });
-            }
-            catch { /* best effort */ }
+            if (error.code !== "EEXIST")
+                throw error;
             // A concurrent capture may have published the same object first; only
             // an unverifiable target is an error.
             if (!existsSync(path))

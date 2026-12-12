@@ -223,6 +223,7 @@ describe("v3.9.1 — submission receipt", () => {
           transaction_id: "tx-target",
           redo_round: 2,
         },
+        backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
         skipped_files: ["src/abandoned.ts"],
         abandoned_rounds: [2],
         memory_patch: {
@@ -363,6 +364,7 @@ describe("v3.9.1 — submission receipt", () => {
         transaction_id: "tx-target",
         redo_round: 2,
       },
+      backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
       skipped_files: [],
       abandoned_rounds: [2],
       memory_patch: { upsert: [], remove: [] },

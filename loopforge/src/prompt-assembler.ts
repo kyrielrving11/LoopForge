@@ -276,10 +276,20 @@ function commonMandatorySections(
   promptAttempt: number,
 ): Section[] {
   const partition = partitionActiveConstraints(state);
+  const overlap = state.hardConstraints.filter(text =>
+    partition.criteria.some(c => normalizeText(c) === normalizeText(text)));
   const hard = partition.hard;
   const other = partition.other;
   const inlineGovernance = level === "l2" || !state.stateFilePath;
   const sections: Section[] = [];
+  if (state.operatorTask && state.operatorTask.trim() !== state.objective.trim()) {
+    sections.push({
+      id: "operator_task",
+      text: section("Original Operator Task", inlineGovernance
+        ? state.operatorTask : statePointer(state, "original-operator-task")!),
+      mandatory: true, coverageIds: [],
+    });
+  }
   const mergeObjectiveAndTask =
     state.currentTask.trim() === state.objective.trim();
   if (mergeObjectiveAndTask) {
@@ -341,6 +351,14 @@ function commonMandatorySections(
   }
 
   const criteria = formatCriterionRows(state.criterionStatuses, state.successCriteria);
+  if (overlap.length) {
+    const ids = overlap.map(text => identityForText(state, text));
+    sections.push({
+      id: "criterion_red_lines", mandatory: true, coverageIds: [],
+      text: section("Hard Constraints (also criteria)", inlineGovernance
+        ? idsInline(ids) : constraintLines(state, overlap)),
+    });
+  }
   const constraintIds = [...hard, ...other].map((text) => identityForText(state, text));
   if (inlineGovernance) {
     if (criteria.lines.length > 0) {
@@ -549,6 +567,7 @@ function selectSections(input: PromptAssemblyInput): Section[] {
  */
 const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   // ── protected (every active normative id lives here) ────────────────────
+  operator_task: -1,
   objective: 0,
   current_task: 1,
   // v4.0.5: the host instruction sits immediately after Current Task; a
@@ -558,6 +577,7 @@ const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   // governance rows. It declares no normative ids.
   operator_assistance: 2,
   criteria: 2,
+  criterion_red_lines: 3,
   hard_constraints: 3,
   active_constraints: 4,
   governance_ids: 5,

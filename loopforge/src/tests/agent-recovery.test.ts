@@ -18,7 +18,7 @@ import {
   recoveryBriefLines,
   validateCheckpointManifest,
 } from "../recovery.js";
-import type { CheckpointRef, MachineObservation } from "../protocol.js";
+import type { CheckpointRef } from "../protocol.js";
 import { CHECKPOINT_SCHEMA_VERSION } from "../protocol.js";
 import { boundaryObjectFromCapture } from "../workspace-boundary.js";
 import { prepareRoundTransaction, rootBranchId } from "../round-transaction.js";
@@ -65,25 +65,6 @@ function initRepo(dir: string): void {
   writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
   runGit(dir, "add", ".");
   runGit(dir, "commit", "-q", "-m", "baseline");
-}
-
-function gitObservation(fingerprints: Record<string, string>): MachineObservation {
-  return {
-    schemaVersion: 3,
-    providerId: "git",
-    kind: "git",
-    phase: "after",
-    startedAt: 0,
-    finishedAt: 0,
-    status: "observed",
-    files: [],
-    data: {
-      dirty: [],
-      fingerprints,
-      head: "head",
-      coverage: "tracked_and_non_ignored_untracked",
-    },
-  };
 }
 
 function ref(input: {
@@ -146,7 +127,7 @@ describe("v3.9.7 — checkpoint selection predicates", () => {
   it("rejects a manifest that does not match its transaction ref", () => {
     const checkpointRef = ref();
     const manifest = {
-      schemaVersion: CHECKPOINT_SCHEMA_VERSION,
+      schemaVersion: CHECKPOINT_SCHEMA_VERSION, indexHash: "a".repeat(64),
       checkpointId: checkpointRef.checkpointId,
       loopId: "test",
       round: checkpointRef.round,
@@ -178,6 +159,7 @@ describe("v3.9.7 — checkpoint selection predicates", () => {
   it("derives skipped files from the target manifest vs. the current boundary", () => {
     const targetRef = ref({ round: 2 });
     const directive = deriveRecoveryDirective({
+      backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
       reason: "try another approach",
       transactionId: "tx-rollback",
       targetRef,
@@ -186,11 +168,11 @@ describe("v3.9.7 — checkpoint selection predicates", () => {
         fingerprints: { "a.ts": "mode:1", "keep.ts": "mode:2" },
       }),
       abandonedRounds: [],
-      currentAfterEvidence: [gitObservation({
+      backupBoundary: boundaryObjectFromCapture({ fingerprints: {
         "a.ts": "mode:changed",
         "keep.ts": "mode:2",
         "new.ts": "mode:new",
-      })],
+      } }),
       memoryPatch: { upsert: [], remove: [] },
     });
     assert.deepEqual(directive.skipped_files, ["a.ts", "new.ts"]);

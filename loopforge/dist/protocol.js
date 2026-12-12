@@ -22,6 +22,7 @@ export const NEXT_CONTEXTS = [
 export function isNextContext(value) {
     return value === "same_invocation" || value === "fresh_invocation";
 }
+export const GIT_INDEX_SCHEMA_VERSION = 1;
 /** v4.1.0: the immutable workspace-boundary object version.
  *
  *  A boundary object is the physical encoding of one complete Git workspace
@@ -34,8 +35,9 @@ export function isNextContext(value) {
 export const WORKSPACE_BOUNDARY_SCHEMA_VERSION = 1;
 /** v4.1.0: the checkpoint manifest version. The wire type, the store and the
  *  restore preflight all read this ONE constant. Version 2 replaced the inline
- *  boundary fingerprint map with a content-addressed `boundaryHash` reference. */
-export const CHECKPOINT_SCHEMA_VERSION = 2;
+ *  boundary fingerprint map with a content-addressed `boundaryHash` reference.
+ *  Version 3 also binds the symbolic branch and staged entries via indexHash. */
+export const CHECKPOINT_SCHEMA_VERSION = 3;
 export function makeSelfEvaluation(overrides = {}) {
     return {
         outcome: "failed",
@@ -162,7 +164,7 @@ export function isPromptContextReason(value) {
  *  `loop_memory` section (the committed Loop Memory every prompt renders), the
  *  per-round `submission_guidance` projection is gone, and the REQUIRED
  *  `invocationStartRound` fact is added. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 14;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 15;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

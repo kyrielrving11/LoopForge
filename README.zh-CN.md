@@ -66,6 +66,20 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 持有轮次的响应会返回持久的 `loopId` 和精确的 `submissionHandle`。调用 `loopforge_next`、`loopforge_dream`、`loopforge_checkpoint` 和 `loopforge_operator_assist` 时，必须原样传回该 handle。过期 handle 不会产生副作用，不能提交结果、保存状态、创建检查点或推进轮次。
 
+## 原始任务与恢复保护
+
+工作目标细化后，新会话同时展示操作者的原始任务和当前工作目标。继续轮次可以通过状态文件的原始任务锚点取得全文。禁用状态文件时，两个不同的目标都在提示中展示。
+
+使用版本 15 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。旧版事务按 legacy 报告，不执行迁移。
+
+检查点区分 Git 分支、暂存内容和工作区内容。Agent 请求恢复时，LoopForge 先保存当前状态的本地副本，再提交恢复指令。可从 Explain 找到指令事务 ID，导出到仓库外的独立空目录。
+
+```bash
+loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output ../recovered
+```
+
+导出目录中的 `index/` 和 `worktree/` 分别保存暂存区和工作区文件。符号链接以目标文本保存。副本可能包含敏感的未提交文件，请妥善保管。恢复中断后若检测到无法解释的新改动，Loop 会停在 stalled 状态。检查差异并妥善保存新内容后再调用 resume。
+
 ## 一次典型的工作循环
 
 1. 调用 `loopforge_status(view=all)`。如果已有对应目标，就恢复现有 loop；只有新目标才启动新 loop。

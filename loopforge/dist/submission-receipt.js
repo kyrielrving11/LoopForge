@@ -153,6 +153,7 @@ export function deriveSubmissionReceipt(input) {
             redo_round: pr.recovery?.target.redo_round ??
                 Math.max(1, input.snapshot.round),
             target_checkpoint_id: pr.recovery?.target.checkpoint_id ?? "",
+            ...(pr.recovery ? { backup: pr.recovery.backup, directive_transaction_id: pr.recovery.transaction_id } : {}),
             skipped_files: [...(pr.recovery?.skipped_files ?? [])],
             abandoned_rounds: [...(pr.recovery?.abandoned_rounds ?? [])],
             ...(pr.recovery?.reason ? { reason: pr.recovery.reason } : {}),

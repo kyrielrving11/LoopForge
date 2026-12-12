@@ -1,6 +1,7 @@
+import { atomicWriteFile } from "./durable-file.js";
 /** Externalized LoopForge runtime policy. */
-import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, } from "node:fs";
 import { resolve } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 /** v3.8.1: the policy schema version. A policy file that does not declare
@@ -8,7 +9,7 @@ import { containInWorkspace } from "./workspace.js";
  *  stall lookback and the enforcement escalation switch. v4.1.5 removed the
  *  opt-in gate layer; operator assistance is an always-available collaboration
  *  action, not a policy switch. */
-export const POLICY_SCHEMA_VERSION = "14";
+export const POLICY_SCHEMA_VERSION = "15";
 export const DEFAULT_POLICY = {
     version: POLICY_SCHEMA_VERSION,
     engine: { max_rounds: 200, agent_recovery_enabled: true },
@@ -62,52 +63,98 @@ const ARRAY_ELEMENT_KEYS = {
         "timeout_ms", "max_output_chars", "success_exit_codes",
     ]),
 };
-/** Merge a declared policy file over the defaults.
- *
- *  v3.8.1: an unknown key is an ERROR, not a warning. A typo used to be
- *  announced and then ignored, so the loop ran on a value the operator never
- *  set — the one outcome a configuration defect must never produce. */
-function deepMerge(defaults, overrides) {
-    const result = { ...defaults };
-    for (const key of Object.keys(overrides)) {
-        const current = result[key];
-        const incoming = overrides[key];
-        // `Object.hasOwn`, not `in`: the `in` operator also reports keys inherited
-        // from Object.prototype, so "constructor" / "__proto__" / "toString" were
-        // treated as known keys and merged (or, for "__proto__", replaced this
-        // object's prototype) instead of being rejected.
-        const known = Object.hasOwn(result, key);
-        if (known && current !== null && incoming !== null &&
-            typeof current === "object" && !Array.isArray(current) &&
-            typeof incoming === "object" && !Array.isArray(incoming)) {
-            result[key] = deepMerge(current, incoming);
-        }
-        else if (known) {
-            const elementKeys = Array.isArray(incoming) ? ARRAY_ELEMENT_KEYS[key] : undefined;
-            if (elementKeys) {
-                for (const item of incoming) {
-                    if (typeof item !== "object" || item === null || Array.isArray(item)) {
-                        throw new Error(`policy "${key}" entries must be objects — one entry is ` +
-                            `${Array.isArray(item) ? "an array" : typeof item}.`);
-                    }
-                    for (const itemKey of Object.keys(item)) {
-                        if (!elementKeys.has(itemKey)) {
-                            throw new Error(`unknown policy key "${key}[].${itemKey}" — remove it, or fix ` +
-                                "the typo. This release carries no compatibility layer: a " +
-                                "config written for an older schema is not a valid config for " +
-                                "this one.");
-                        }
-                    }
-                }
-            }
-            result[key] = incoming;
-        }
-        else {
-            throw new Error(`unknown policy key "${key}" — remove it, or fix the typo. ` +
-                "This release carries no compatibility layer: a config written for an " +
-                "older schema is not a valid config for this one.");
+function parsePolicy(raw) {
+    const result = structuredClone(DEFAULT_POLICY);
+    const fail = (key, reason) => {
+        throw new Error(key + ": expected " + reason);
+    };
+    function validate(key, value, sample) {
+        if (typeof sample === "boolean" && typeof value !== "boolean")
+            fail(key, "boolean");
+        if (typeof sample === "string" && (typeof value !== "string" || !value.trim() || value.includes("\0")))
+            fail(key, "nonempty string");
+        if (typeof sample === "number") {
+            const min = /max_output_chars|max_discovered_constraints_per_round/.test(key) ? 0 : 1;
+            if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min ||
+                (key.endsWith("_ms") && value > 2147483647))
+                fail(key, "integer in range");
         }
     }
+    const names = new Set();
+    function command(item, index) {
+        const at = "evidence.commands[" + index + "]";
+        if (!item || typeof item !== "object" || Array.isArray(item))
+            return fail(at, "object");
+        const row = item;
+        const shape = { ...normalizeCommandConfig({}), cwd: "." };
+        for (const key of Object.keys(row)) {
+            if (!ARRAY_ELEMENT_KEYS.commands.has(key))
+                throw new Error('unknown policy key "commands[].' + key + '" at ' + at);
+            validate(at + "." + key, row[key], shape[key]);
+        }
+        validate(at + ".name", row.name, "");
+        validate(at + ".executable", row.executable, "");
+        if (row.phase !== undefined && row.phase !== "after" && row.phase !== "both")
+            fail(at + ".phase", "after or both");
+        if (row.args !== undefined && (!Array.isArray(row.args) || row.args.some(v => typeof v !== "string" || v.includes("\0"))))
+            fail(at + ".args", "string array");
+        const codes = row.success_exit_codes;
+        if (codes !== undefined && (!Array.isArray(codes) || !codes.length ||
+            !codes.every(Number.isSafeInteger) || new Set(codes).size !== codes.length))
+            fail(at + ".success_exit_codes", "distinct integers");
+        const cmd = normalizeCommandConfig(row);
+        if (names.has(cmd.name))
+            fail(at + ".name", "unique command id");
+        names.add(cmd.name);
+        return cmd;
+    }
+    function apply(target, input, prefix = "") {
+        for (const [key, value] of Object.entries(input)) {
+            const path = prefix + key;
+            if (!Object.hasOwn(target, key))
+                throw new Error('unknown policy key "' + key + '" at ' + path);
+            const sample = target[key];
+            if (Array.isArray(sample)) {
+                if (!Array.isArray(value))
+                    return fail(path, "array");
+                if (key === "commands")
+                    target[key] = value.map(command);
+                else {
+                    const ids = value.map((v, i) => {
+                        validate(path + "[" + i + "]", v, "");
+                        return v.trim();
+                    });
+                    if (new Set(ids).size !== ids.length)
+                        fail(path, "distinct provider names");
+                    target[key] = ids;
+                }
+            }
+            else if (sample && typeof sample === "object") {
+                if (!value || typeof value !== "object" || Array.isArray(value))
+                    return fail(path, "object");
+                apply(sample, value, path + ".");
+            }
+            else {
+                validate(path, value, sample);
+                target[key] = value;
+            }
+        }
+    }
+    apply(result, raw);
+    for (const [field, path] of [
+        ["backend.root_dir", result.backend.root_dir],
+        ["state_file.directory", result.state_file.directory],
+        ...result.evidence.commands.map((cmd, i) => ["evidence.commands[" + i + "].cwd", cmd.cwd ?? "."]),
+    ]) {
+        try {
+            containInWorkspace(process.cwd(), path);
+        }
+        catch {
+            fail(field, "a path inside the workspace");
+        }
+    }
+    if (result.mcp.session_lease_renew_interval_ms >= result.mcp.session_lease_ms)
+        fail("mcp.session_lease_renew_interval_ms", "interval below lease duration");
     return result;
 }
 /** v3.8.3: the stable code a broken policy file surfaces as. Every throw
@@ -175,7 +222,7 @@ export function loadPolicy(path) {
                 "no migration path.");
         }
         try {
-            return deepMerge(DEFAULT_POLICY, raw);
+            return parsePolicy(raw);
         }
         catch (error) {
             // An unknown key is the same class of defect as a bad version: the file
@@ -202,11 +249,7 @@ export function resetPolicy() {
 export function setPolicyForTest(next) {
     policy = next;
 }
-/** v3.8/v4.1.1: The ONE normalization of a configured command. A policy file
- *  is JSON, so an entry may omit optional keys (or carry a value the type says
- *  cannot occur). Registration, the hashed capability, command lookup and
- *  binding freeze all read this shape, so the hash can never disagree with the
- *  configuration the provider actually runs. Pure — no I/O, no probing. */
+/** Shared command defaults for capability rendering, configuration hashing and execution. */
 export function normalizeCommandConfig(config) {
     const name = typeof config.name === "string" && config.name.trim()
         ? config.name.trim()
@@ -235,13 +278,7 @@ export function normalizeCommandConfig(config) {
         success_exit_codes: successExitCodes,
     };
 }
-/** v3.8: Deterministic hash of a command's verification configuration. Used
- *  to prove that a criterion's bound command did not change under the agent
- *  between loop start and evaluation. The input is normalized first
- *  (`normalizeCommandConfig`), so a policy entry that omits an optional key
- *  hashes exactly like the provider that fills the default in. `args` order is
- *  preserved (semantically meaningful); `success_exit_codes` is sorted (an
- *  equivalent set must hash equal). Pure — no I/O, no probing. */
+/** Observation identity. Preserve argument order and normalize the set of successful exit codes. */
 export function commandConfigHash(config) {
     const normalized = normalizeCommandConfig(config);
     return createHash("sha256").update(stableStringifyPolicy({
@@ -354,16 +391,6 @@ export function writeStateFile(loopId, content) {
     if (existsSync(target) && readFileSync(target, "utf8") === content) {
         return;
     }
-    const temporary = resolve(directory, `.${loopId}-state.${process.pid}.${randomUUID()}.tmp`);
-    try {
-        writeFileSync(temporary, content, "utf8");
-        renameSync(temporary, target);
-    }
-    finally {
-        try {
-            rmSync(temporary, { force: true });
-        }
-        catch { /* best effort */ }
-    }
+    atomicWriteFile(target, content);
 }
 //# sourceMappingURL=policy.js.map

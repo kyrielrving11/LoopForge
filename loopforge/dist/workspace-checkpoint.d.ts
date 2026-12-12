@@ -1,12 +1,3 @@
-/** Workspace checkpoints: content-addressed recovery material.
- *
- * A checkpoint is NOT history and NOT progress. It is the before-image of a
- * transaction (role `before`) or an Agent-created savepoint (role `mid`).
- * The manifest records the exact Git boundary; blobs hold only the content
- * HEAD cannot reproduce (dirty/untracked regular files and symlinks). The
- * transaction snapshot's `CheckpointRef` is the authority for visibility,
- * ownership and the redo round.
- */
 import { CHECKPOINT_SCHEMA_VERSION } from "./protocol.js";
 import type { CheckpointRef, CheckpointRole, WorkspaceBoundaryHash, WorkspaceBoundaryObject, WorkspaceCheckpointManifest } from "./protocol.js";
 import type { BoundaryCapture, BoundaryMaterializer } from "./git-boundary.js";
@@ -31,6 +22,7 @@ export declare class CheckpointError extends Error {
  *  authoritative. `contents` stays here because it is checkpoint-specific
  *  materialization, not part of the boundary object. */
 export declare function checkpointContentHash(input: {
+    indexHash: string;
     boundaryHash: WorkspaceBoundaryHash;
     contents: string[];
 }): string;
@@ -79,6 +71,7 @@ export declare class FileWorkspaceCheckpointStore implements BoundaryMaterialize
     capture(input: {
         round: number;
         role: CheckpointRole;
+        fullBackup?: boolean;
         cwd: string;
         signal?: AbortSignal;
         timeoutMs?: number;

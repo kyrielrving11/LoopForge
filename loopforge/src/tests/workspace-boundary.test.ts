@@ -252,6 +252,7 @@ describe("v4.1.0 — immutable boundary objects", () => {
       const checkpointStore = new FileWorkspaceCheckpointStore(storeDir, "shared");
       const fingerprints = { "a.ts": `33188:${"a".repeat(64)}` };
       const manifest = checkpointStore.persistManifest(1, "before", {
+        index: { schemaVersion: 1, branch: null, entries: [] },
         head: "h1",
         dirty: ["a.ts"],
         fingerprints,
@@ -720,6 +721,7 @@ describe("v4.1.0 — persisted session and round documents", () => {
       const checkpointStore = checkpointStores.get("missing-object")!;
       const fingerprints = { "a.ts": `33188:${"a".repeat(64)}` };
       const manifest = checkpointStore.persistManifest(1, "before", {
+        index: { schemaVersion: 1, branch: null, entries: [] },
         head: "h1",
         dirty: ["a.ts"],
         fingerprints,

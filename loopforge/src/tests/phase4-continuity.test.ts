@@ -332,12 +332,13 @@ describe("v4.0.3 — recovery digest provenance", () => {
     }),
   ], 3);
   const directive = () => deriveRecoveryDirective({
+    backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
     reason: "stall",
     transactionId: "tx-rollback",
     targetRef,
     targetBoundary,
     abandonedRounds: abandoned(),
-    currentAfterEvidence: [],
+    backupBoundary: targetBoundary,
     memoryPatch: { upsert: [], remove: [] },
   });
 

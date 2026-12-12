@@ -153,6 +153,67 @@
         "memory_patch"
       ]
     },
+    "RecoveryBackupRef": {
+      "type": "object",
+      "properties": {
+        "checkpointId": {
+          "type": "string"
+        },
+        "contentHash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkpointId",
+        "contentHash"
+      ],
+      "description": "Content-addressed recovery material, visible only via its committed directive."
+    },
+    "GitIndexObject": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "oid": {
+                "type": "string"
+              },
+              "blob": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "mode",
+              "oid"
+            ]
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "entries"
+      ],
+      "description": "Git stage-zero entries in Git path order. Blob bytes live in the checkpoint store."
+    },
     "CheckpointRole": {
       "type": "string",
       "enum": [
@@ -333,9 +394,12 @@
     "WorkspaceCheckpointManifest": {
       "type": "object",
       "properties": {
+        "indexHash": {
+          "type": "string"
+        },
         "schemaVersion": {
           "type": "number",
-          "const": 2
+          "const": 3
         },
         "checkpointId": {
           "type": "string"
@@ -378,6 +442,7 @@
         }
       },
       "required": [
+        "indexHash",
         "schemaVersion",
         "checkpointId",
         "loopId",
@@ -390,7 +455,7 @@
         "coverage",
         "contentHash"
       ],
-      "description": "v3.9.7 / v4.1.0: the restore-relevant content manifest. The complete Git\nboundary is the immutable object named by `boundaryHash`; `contents` names\nthe dirty regular files and symlinks whose bytes are stored as\ncontent-addressed blobs. Nothing in this manifest duplicates the boundary\nmap, so a 10k-path workspace is stored once per distinct boundary.\n\n`contentHash` binds the manifest to the object:\nsha256(JSON({schemaVersion, boundaryHash, contents: sorted})). `createdAt`\nand `dirty` stay metadata and are never authoritative."
+      "description": "v3.9.7 / v4.1.0: the restore-relevant content manifest. The complete Git\nboundary is the immutable object named by `boundaryHash`; `contents` names\nthe dirty regular files and symlinks whose bytes are stored as\ncontent-addressed blobs. Nothing in this manifest duplicates the boundary\nmap, so a 10k-path workspace is stored once per distinct boundary.\n\n`contentHash` binds the manifest to the object:\nsha256(JSON({schemaVersion, indexHash, boundaryHash, contents: sorted})). `createdAt`\nand `dirty` stay metadata and are never authoritative."
     },
     "RecoveryRequest": {
       "type": "object",
@@ -532,6 +597,9 @@
     "RecoveryDirective": {
       "type": "object",
       "properties": {
+        "backup": {
+          "$ref": "#/$defs/RecoveryBackupRef"
+        },
         "reason": {
           "type": "string"
         },
@@ -558,6 +626,7 @@
         }
       },
       "required": [
+        "backup",
         "reason",
         "target",
         "skipped_files",
@@ -874,6 +943,12 @@
                       "type": "number"
                     },
                     "target_checkpoint_id": {
+                      "type": "string"
+                    },
+                    "backup": {
+                      "$ref": "#/$defs/RecoveryBackupRef"
+                    },
+                    "directive_transaction_id": {
                       "type": "string"
                     },
                     "skipped_files": {
@@ -1527,7 +1602,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 14
+          "const": 15
         },
         "roundId": {
           "type": "string"

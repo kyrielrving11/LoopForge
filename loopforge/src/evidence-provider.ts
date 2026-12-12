@@ -132,10 +132,6 @@ export interface EvidenceCollectOptions {
   boundaryStore?: BoundaryObjectStore;
   /** v4.1.4: see EvidenceCaptureContext.entrypointTrust. */
   entrypointTrust?: Readonly<Record<string, string>>;
-  /** Internal restore verification override. The public before/after contract
-   *  keeps its normal ordering; a restore baseline may need commands/custom
-   *  providers to settle before the final Git boundary. */
-  gitOrder?: "first" | "last";
 }
 
 export type EvidenceProviderFactory = () => EvidenceProvider;
@@ -488,7 +484,7 @@ export class EvidenceCollector {
     const providers = EvidenceCollector.fromProviderNames(providerNames).providers;
     const commands = Array.isArray(policy.commands) ? policy.commands : [];
     for (const command of commands) {
-      if (command?.enabled) providers.push(new CommandEvidenceProvider(command));
+      if (command?.enabled === true) providers.push(new CommandEvidenceProvider(command));
     }
     return new EvidenceCollector(providers);
   }
@@ -510,13 +506,7 @@ export class EvidenceCollector {
     const indices = this.providers.map((_, index) => index);
     const git = indices.filter((index) => this.providers[index]!.kind === "git");
     const other = indices.filter((index) => this.providers[index]!.kind !== "git");
-    const groups = options.gitOrder === "first"
-      ? [git, other]
-      : options.gitOrder === "last"
-        ? [other, git]
-        : phase === "before"
-          ? [git, other]
-          : [other, git];
+    const groups = phase === "before" ? [git, other] : [other, git];
     const results: Array<MachineObservation | undefined> = new Array(this.providers.length);
     for (const group of groups) {
       await Promise.all(group.map(async (index) => {
@@ -955,7 +945,7 @@ export class CommandEvidenceProvider implements EvidenceProvider {
 
   constructor(config: CommandEvidencePolicy) {
     // v4.1.1: the ONE normalization. The policy's hashed capability, command
-    // lookup and binding freeze read the same shape, so a policy entry that
+    // lookup and execution read the same shape, so a policy entry that
     // omits an optional key cannot hash differently from the config this
     // provider actually runs.
     this.config = normalizeCommandConfig(config);

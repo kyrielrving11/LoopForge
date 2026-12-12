@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -90,7 +91,7 @@ describe("FileLoopStore lock ownership", () => {
     assert.equal(store.readRound("lock-test", 1)?.round, 1);
   });
 
-  it("self-heals a lock dir orphaned by a crash between mkdir and owner write", () => {
+  it("fails closed on a lock without an owner", () => {
     const root = makeRoot();
     const lockPath = join(root, ".store.lock");
     // Crash window: the lock directory exists but owner.json was never
@@ -99,9 +100,28 @@ describe("FileLoopStore lock ownership", () => {
     const old = new Date(Date.now() - 60_000);
     utimesSync(lockPath, old, old);
 
-    const store = new FileLoopStore(root);
-    append(store);
-    assert.equal(existsSync(lockPath), false);
-    assert.equal(store.readRound("lock-test", 1)?.round, 1);
+    assert.throws(() => append(new FileLoopStore(root)), /lock timeout/i);
+    assert.ok(existsSync(lockPath));
   });
+});
+
+it("competing processes reclaim a dead generation without overlapping owners", async () => {
+  const root = makeRoot();
+  const lock = join(root, ".store.lock");
+  mkdirSync(lock);
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({token:"dead", pid:2147483647}));
+  const moduleUrl = new URL("../loop-store.js", import.meta.url).href;
+  const program = [
+    "import {FileLoopStore} from " + JSON.stringify(moduleUrl),
+    "import {mkdirSync, rmdirSync} from 'node:fs'",
+    "const store = new FileLoopStore(process.argv[1])",
+    "for(let i=0;i<4;i++) store.withLock(() => {mkdirSync(process.argv[2]); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,12); rmdirSync(process.argv[2])})",
+  ].join("; ");
+  await Promise.all(Array.from({length:4}, () => new Promise<void>((ok, fail) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", program, root, join(root, "exclusive")],
+      {stdio:"inherit", windowsHide:true});
+    child.once("error", fail);
+    child.once("exit", code => code === 0 ? ok() : fail(new Error("Concurrent store writer failed: " + code)));
+  })));
+  assert.equal(existsSync(lock), false);
 });

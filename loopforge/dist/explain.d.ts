@@ -152,6 +152,7 @@ export interface ExplainRound {
     truncated: Record<string, boolean>;
 }
 export interface ExplainRollback {
+    backup?: import("./protocol.js").RecoveryBackupRef;
     round: number;
     transactionId: string;
     redoRound: number;
@@ -170,6 +171,11 @@ export interface ExplainRollback {
     } | null;
 }
 export interface ExplainResult {
+    objective: {
+        original: string;
+        working: string;
+        refinedAt: number | null;
+    };
     loopId: string;
     /** Only the requested round when `round` was given. */
     rounds: ExplainRound[];

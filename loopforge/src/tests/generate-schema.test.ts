@@ -90,7 +90,7 @@ describe("v3.8.1 — schema fidelity", () => {
     // must read it rather than guess.
     const version = props("PromptArtifact").schemaVersion;
     assert.equal(version.type, "number", "the artifact schema version is a number");
-    assert.equal(version.const, 14);
+    assert.equal(version.const, 15);
   });
 });
 
@@ -110,60 +110,9 @@ describe("Generated JSON Schema — top-level", () => {
 
   it("includes the PromptArtifact wire contract", () => {
     const names = Object.keys(defs);
-    // v3.3: RoundContract joined the $defs (37 → 38).
-    // v3.7.1: SubGoalUpdate joined the $defs (38 → 39).
-    // L5: PresentedStateSnapshot joined the $defs (39 → 40) — a cross-file
-    // type that used to be referenced but never defined.
-    // v3.8: the agent-report / contract-item / machine-observation /
-    // capability surface replaced the legacy contract and evidence
-    // definitions (40 → 59).
-    // v3.8.0 fix batch: EvidenceCapability (the prepared round's capability
-    // fact) and the ToolError/ToolErrorCode pair joined (59 → 62).
-    // v3.8.1: LoopHealth and TaskAlignment were deleted — both were
-    // text-similarity verdicts exposed as protocol types (62 → 60).
-    // Then ActiveRoundContract/ActiveContractItem, duplicate declarations of
-    // the runtime’s ActiveContractView that only the schema ever saw, were
-    // deleted too (60 → 58... 57 with the second boundary deletion).
-    // v3.9.1: SubmissionGuidance, the submission diagnostic/receipt types
-    // and PromptRequestEffect joined (57 → 63).
-    // v3.9.2: FilesReconciliation joined (63 → 64).
-    // v3.9.4: PromptCoverage joined (64 → 65).
-    // v3.9.6: LoopProjection, CriterionRevision, the external-context types,
-    // RollingSummary and MilestoneSummary were deleted; RecoveryRequest,
-    // OperatorAcceptance and RecoveryDirective joined (65 → 63).
-    // v3.9.7: ProgressState, PromptFreshnessReason, PromptFreshness and
-    // ProgressSnapshot joined (63 → 67).
-    // v3.9.8: CheckpointRole, WorkspaceCheckpointManifest, CheckpointRef and
-    // RecoveryTarget joined (67 → 71).
-    // v3.9.9: ContractTransition and ProgressCoverage joined (71 → 73).
-    // v4.0.0: SubmissionHandle joined (73 → 74).
-    // v4.0.1: PromptRequests, PromptRequestEffect, ProgressSnapshot,
-    // VerifiedSubGoalFact, LoopForgeRequest, LoopForgeResponse, SessionState,
-    // AgentLoopResult and ExecutionFeedback were removed; CompiledRoundFacts
-    // joined (65). v4.0.2: PromptContextMode, PromptContextReason and
-    // PromptWorkingMemoryProjection joined (65 → 68).
-    // v4.0.3: RoundVerificationStatus and EvidenceSnapshot were deleted;
-    // EvidencePostureStatus/EvidencePosture/WorkingMemorySourceCounts joined
-    // (68 → 69).
-    // v4.0.6: CriterionClaim, ContractItemClaim and ContractTransition were
-    // removed; ExecutionClaim and ContractSupersede joined (69 → 68).
-    // v4.0.9: the governance event union, its two derived views and the
-    // inter-round drift fact joined (68 → 77).
-    // v4.1.0: the content-addressed workspace boundary types joined
-    // (77 → 81).
-    // v4.1.1: the per-round SubmissionGuidance projection was deleted
-    // (81 → 80); LoopMemoryEntry/Patch/View joined and the two Working
-    // Memory projection types were deleted in the same release (80 → 81);
-    // the two PromptFreshness types were deleted with the density triggers
-    // (81 → 79). v4.1.1 WP4: the Round Contract types were deleted and the
-    // Operator binding types joined (79 → 76). v4.1.1 WP5: SubGoal and
-    // SubGoalUpdate were deleted with the sub-goal channel (76 → 74).
-    // v4.1.1: the model-facing SubmissionReceiptSummary joined (74 → 75).
-    // v4.1.4: the aggregated verification/report types were deleted and
-    // CriterionClaim joined (76 → 70). The dream-source view entry joined in
-    // WP5 (70 → 71). v4.1.5: GateActionDescriptor, DerivedGate,
-    // GateDecision and RejectionGovernanceView were deleted (71 → 67).
-    assert.equal(names.length, 67, `expected 67, got ${names.length}: ${names.join(", ")}`);
+    assert.ok(names.includes("RecoveryBackupRef"));
+    assert.ok(names.includes("GitIndexObject"));
+    assert.equal(names.length, 69);
     assert.ok(names.includes("NextContext"));
     assert.ok(names.includes("SubmissionReceiptSummary"));
     assert.ok(names.includes("WorkspaceBoundaryObject"));

@@ -71,7 +71,8 @@ interface CriticalObserver {
 async function waitForCritical(
   mgr: SessionManager,
   loopId: string,
-  timeoutMs = 5_000,
+  // Full backup and verification precede the critical section, even on slow disks.
+  timeoutMs = 30_000,
 ): Promise<boolean> {
   const observer = mgr as unknown as CriticalObserver;
   const deadline = Date.now() + timeoutMs;

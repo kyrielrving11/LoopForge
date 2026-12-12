@@ -184,7 +184,8 @@ export function deriveRecoveryDirective(input: {
   /** The immutable boundary object the target manifest references. */
   targetBoundary: WorkspaceBoundaryObject;
   abandonedRounds: ReadonlyArray<CommittedRoundView>;
-  currentAfterEvidence: ReadonlyArray<MachineObservation>;
+  backupBoundary: WorkspaceBoundaryObject;
+  backup: import("./protocol.js").RecoveryBackupRef;
   /** v4.1.2: the validated, normalized upsert-only memory patch. `{}` is a
    *  legal no-op ("no new recovery cognition"). */
   memoryPatch: import("./protocol.js").LoopMemoryPatch;
@@ -203,13 +204,10 @@ export function deriveRecoveryDirective(input: {
     );
   }
 
-  // The current in-flight transaction contributes only its machine net-diff;
-  // its Agent reports are not history.
-  addBoundaryDiff(
-    targetFingerprints,
-    firstObservedGit(input.currentAfterEvidence),
-    observedSkippedFiles,
-  );
+  const current = new Map(input.backupBoundary.fingerprints);
+  for (const path of new Set([...current.keys(), ...Object.keys(targetFingerprints)])) {
+    if (current.get(path) !== targetFingerprints[path]) observedSkippedFiles.add(path);
+  }
 
   const target: RecoveryTarget = {
     checkpoint_id: input.targetRef.checkpointId,
@@ -223,6 +221,7 @@ export function deriveRecoveryDirective(input: {
   return {
     reason: input.reason.slice(0, 500),
     target,
+    backup: input.backup,
     skipped_files: [...observedSkippedFiles].sort(),
     abandoned_rounds: input.abandonedRounds.map((view) => view.round),
     memory_patch: input.memoryPatch,

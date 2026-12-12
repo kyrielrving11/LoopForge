@@ -1,3 +1,5 @@
+import { exportRecovery } from "../recovery-export.js";
+import { getPolicy } from "../policy.js";
 /** v3.9.7 — a restore that fails after the directive is committed must stay
  *  pending, persist `stalled`, and be retried idempotently after a restart.
  */
@@ -76,6 +78,35 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       }
     }
     resetPolicy();
+  });
+
+  it("exports a committed recovery backup without running abandoned after commands", async () => {
+    const fileStore = new FileLoopStore(join(storeDir, ".loopforge"));
+    const mgr = new SessionManager(fileStore);
+    try {
+      const loopId = "export-recovery";
+      const cmd = getPolicy().evidence.commands[0]!;
+      cmd.args = ["-e", "require('fs').writeFileSync('ran.txt','bad')"];
+      cmd.executable = process.execPath;
+      cmd.phase = "after";
+      const start = await mgr.create({ loopId, task: "preserve the workspace" });
+      const target = start.checkpoints![0]!;
+      writeFileSync("baseline.txt", "staged");
+      git(workspace, "add", "baseline.txt");
+      writeFileSync("baseline.txt", "working");
+      const redo = await mgr.recover(start.submissionHandle, {
+        target_checkpoint_id: target.checkpointId, reason: "redo", memory_patch: {},
+      });
+      assert.ok(redo.prompt, JSON.stringify(redo.submissionError));
+      const id = redo.recovery!.transaction_id!;
+      const dest = join(storeDir, "export");
+      exportRecovery(fileStore, loopId, id, dest);
+      assert.equal(readFileSync(join(dest, "worktree", "baseline.txt"), "utf8"), "working");
+      assert.equal(readFileSync(join(dest, "index", "baseline.txt"), "utf8"), "staged");
+      assert.throws(() => exportRecovery(fileStore, loopId, id, dest));
+      assert.equal(readFileSync("baseline.txt","utf8").trim(), "baseline");
+      assert.throws(() => readFileSync("ran.txt"), {code: "ENOENT"});
+    } finally { mgr.close(); }
   });
 
   it("keeps the directive pending, stalls, then completes after the blob is restored", async () => {

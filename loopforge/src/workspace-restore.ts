@@ -1,3 +1,4 @@
+import { gitIndexPath, gitBranch, indexEntries, sameIndex, readIndex, prepareIndex, installIndex, digest, cleanBytes, stageBlob } from "./git-index.js";
 /** v3.9.8: deterministic workspace restore.
  *
  * This module is the ONLY place LoopForge mutates the working tree. It runs
@@ -69,6 +70,7 @@ export interface RestorePreflight {
   /** The immutable boundary object the manifest references. */
   boundary: WorkspaceBoundaryObject;
   currentBoundary: BoundaryCapture;
+  originalIndex: ReturnType<typeof indexEntries>;
   targetHead?: string;
   currentHead?: string;
   /** Target HEAD is an ancestor of current HEAD (moving backwards). */
@@ -188,7 +190,16 @@ function fingerprintKind(fingerprint: string):
   return { kind: "unsupported" };
 }
 
-async function verifyBlobs(
+export function verifyBackupIndex(manifest: WorkspaceCheckpointManifest, store: FileWorkspaceCheckpointStore) {
+  const index = readIndex(store.loopDir, manifest.indexHash);
+  for (const entry of index.entries) {
+    if (!entry.blob || digest(readFileSync(store.blobPath(entry.blob))) !== entry.blob)
+      throw new RestoreFailure("backup_invalid", entry.path);
+  }
+  return index;
+}
+
+export async function verifyBlobs(
   manifest: WorkspaceCheckpointManifest,
   boundary: WorkspaceBoundaryObject,
   store: FileWorkspaceCheckpointStore,
@@ -395,6 +406,7 @@ export async function preflightRestore(input: {
     );
   }
   const recomputedHash = checkpointContentHash({
+    indexHash: input.manifest.indexHash,
     boundaryHash: input.manifest.boundaryHash,
     contents: input.manifest.contents,
   });
@@ -531,10 +543,10 @@ export async function preflightRestore(input: {
     );
   }
   const currentHead = current.boundary.head;
-  if (input.boundary.head === undefined && currentHead !== undefined) {
+  if ((input.boundary.head === undefined) !== (currentHead === undefined)) {
     throw new RestoreFailure(
       "target_head_invalid",
-      "the checkpoint has no HEAD but the workspace has commits",
+      "cannot switch between unborn and committed HEAD",
     );
   }
   let backward = false;
@@ -548,12 +560,51 @@ export async function preflightRestore(input: {
     }
     backward = relation === "backward";
   }
+  const targetIndex = readIndex(input.store.loopDir, input.manifest.indexHash);
+  if (existsSync(gitIndexPath(input.workspace) + ".lock"))
+    throw new RestoreFailure("index_locked", "Git index is locked");
+  if (gitBranch(input.workspace) !== targetIndex.branch)
+    throw new RestoreFailure("branch_mismatch", "Git branch differs from checkpoint");
+  const originalIndex = indexEntries(input.workspace);
+  const byPath = new Map(targetIndex.entries.map(e => [e.path, e]));
+  for (const e of targetIndex.entries) {
+    safeTargetPath(e.path, context);
+    if (e.blob) {
+      const data = readFileSync(input.store.blobPath(e.blob));
+      const oid = createHash(e.oid.length === 40 ? "sha1" : "sha256")
+        .update("blob " + data.length + "\0").update(data).digest("hex");
+      if (digest(data) !== e.blob || oid !== e.oid) throw new RestoreFailure("blob_corrupt", e.path);
+    }
+  }
+  const materialized = new Set(input.manifest.contents);
+  for (const path of Object.keys(targetFingerprints)) {
+    if (!Object.hasOwn(current.boundary.fingerprints, path)) {
+      const abs = safeTargetPath(path, context);
+      try {
+        const stat = lstatSync(abs);
+        if (!stat.isDirectory()) throw new RestoreFailure("restore_workspace_drift", "Out-of-boundary file: " + path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  }
+  for (const [path, fp] of Object.entries(targetFingerprints)) {
+    const kind = fingerprintKind(fp);
+    if (kind.kind !== "file" && kind.kind !== "symlink") continue;
+    if (materialized.has(path) || current.boundary.fingerprints[path] === fp) continue;
+    const entry = byPath.get(path);
+    if (!entry) throw new RestoreFailure("manifest_invalid", path);
+    const bytes = cleanBytes(input.workspace, entry, kind.hash);
+    if (digest(bytes) !== kind.hash) throw new RestoreFailure("clean_content_mismatch", path);
+    stageBlob(input.store, bytes);
+    if (await sha256File(input.store.blobPath(kind.hash)) !== kind.hash) throw new RestoreFailure("blob_corrupt", path);
+  }
   // Type-conflict planning is part of the preflight: no mutation yet.
   planDeletions(input.boundary, current.boundary, context);
   return {
     manifest: input.manifest,
     boundary: input.boundary,
-    currentBoundary: current.boundary,
+    currentBoundary: current.boundary, originalIndex,
     ...(input.boundary.head ? { targetHead: input.boundary.head } : {}),
     ...(currentHead ? { currentHead } : {}),
     backward,
@@ -654,7 +705,6 @@ function writeTarget(
     return "written";
   }
   // Regular file: copy the verified blob to a temp sibling, then rename.
-  removePath(abs);
   const temp = `${abs}.lf-restore-${process.pid}-${Date.now()}`;
   try {
     copyFileSync(context.store.blobPath(parsed.hash), temp);
@@ -686,6 +736,7 @@ export async function executeRestore(input: {
   loopId?: string;
   boundaryStore?: BoundaryObjectStore;
   preflight?: RestorePreflight;
+  backup?: import("./protocol.js").RecoveryBackupRef;
 }): Promise<RestoreResult> {
   const context: RestoreContext = {
     workspace: input.workspace,
@@ -709,6 +760,24 @@ export async function executeRestore(input: {
   const targetFingerprints = boundaryFingerprintMap(boundary);
   const targetHead = boundary.head;
   const currentHead = currentBoundary.head;
+  const index = readIndex(input.store.loopDir, manifest.indexHash);
+  if (input.backup) {
+    const backup = input.store.readManifest(input.backup.checkpointId);
+    if (!backup || backup.contentHash !== input.backup.contentHash) throw new RestoreFailure("backup_invalid", "Missing or corrupt recovery backup");
+    const source = input.store.readBoundary(backup.boundaryHash);
+    await verifyBlobs(backup, source, input.store);
+    const before = boundaryFingerprintMap(source);
+    const startingIndex = verifyBackupIndex(backup, input.store);
+    const drift = (path: string): never => { throw new RestoreFailure("restore_workspace_drift", "Unexpected change: " + path); };
+    if (currentHead !== source.head && currentHead !== targetHead) drift("HEAD");
+    if (!sameIndex(preflight.originalIndex, startingIndex.entries) && !sameIndex(preflight.originalIndex, index.entries)) drift("Git index");
+    for (const path of new Set([...Object.keys(before), ...Object.keys(targetFingerprints), ...Object.keys(currentBoundary.fingerprints)])) {
+      const actual = currentBoundary.fingerprints[path] ?? "missing";
+      if (actual !== (before[path] ?? "missing") && actual !== (targetFingerprints[path] ?? "missing")) drift(path);
+    }
+  }
+  const prepared = sameIndex(index.entries, preflight.originalIndex) ? undefined
+    : prepareIndex(input.workspace, index, hash => readFileSync(input.store.blobPath(hash)));
   let safetyRef: string | undefined;
   if (preflight.backward && currentHead) {
     safetyRef = `refs/loopforge/restore-backup/${input.directiveTransactionId}`;
@@ -723,21 +792,12 @@ export async function executeRestore(input: {
       );
     }
   }
-  if (targetHead) {
-    const reset = await gitStatus(["reset", "--hard", targetHead], context);
-    if (reset.code !== 0) {
-      throw new RestoreFailure(
-        "reset_failed",
-        `git reset --hard ${shortHead(targetHead)} failed: ${reset.stderr || reset.error || "unknown error"}`,
-      );
-    }
-  } else {
-    const empty = await gitStatus(["read-tree", "--empty"], context);
-    if (empty.code !== 0) {
-      throw new RestoreFailure("reset_failed", "cannot normalize the index to an unborn HEAD");
-    }
-  }
-
+  const fresh = await captureBoundary({cwd: input.workspace, exclude: input.exclude, timeoutMs: input.timeoutMs});
+  if (!fresh.ok || fresh.boundary.head !== currentHead ||
+      JSON.stringify(Object.entries(fresh.boundary.fingerprints).sort()) !== JSON.stringify(Object.entries(currentBoundary.fingerprints).sort()))
+    throw new RestoreFailure("restore_workspace_drift", "Workspace changed after preflight");
+  if (gitBranch(input.workspace) !== index.branch || !sameIndex(indexEntries(input.workspace), preflight.originalIndex))
+    throw new RestoreFailure("restore_workspace_drift", "Branch or index changed before restore");
   const deletions = planDeletions(boundary, currentBoundary, context);
   let filesDeleted = 0;
   for (const path of deletions) {
@@ -753,26 +813,27 @@ export async function executeRestore(input: {
     }
   }
   let filesWritten = 0;
-  const materialized = new Set(manifest.contents);
   for (const path of Object.keys(targetFingerprints).sort()) {
-    const kind = fingerprintKind(targetFingerprints[path]);
-    // Clean tracked regular files/symlinks were restored by `reset --hard`;
-    // only dirty content (stored blobs), missing paths and directory/gitlink
-    // entries need explicit handling. Writing a clean file would need a blob
-    // we deliberately never stored.
-    if (kind.kind !== "missing" && kind.kind !== "dir" && kind.kind !== "gitlink" &&
-        !materialized.has(path)) {
-      continue;
-    }
+    if (targetFingerprints[path] === currentBoundary.fingerprints[path]) continue;
     const abs = safeTargetPath(path, context);
     if (writeTarget(path, targetFingerprints[path], abs, context) === "written") {
       filesWritten++;
     }
   }
 
-  // Post-restore evidence is the verification AND the redo's before baseline.
-  // One pass; the boundary sink receives the same boundary for the redo's own
-  // before checkpoint.
+  if (targetHead && targetHead !== currentHead) {
+    const moved = await gitStatus(["update-ref", index.branch ?? "HEAD", targetHead, currentHead ?? ""], context);
+    if (moved.code !== 0) throw new RestoreFailure("restore_workspace_drift", "HEAD changed");
+  }
+  if (prepared) installIndex(input.workspace, prepared, preflight.originalIndex);
+  if (gitBranch(input.workspace) !== index.branch || !sameIndex(indexEntries(input.workspace), index.entries))
+    throw new RestoreFailure("restore_verification_failed", "Git branch or index mismatch");
+  const verified = await captureBoundary({cwd: input.workspace, exclude: input.exclude, timeoutMs: input.timeoutMs});
+  if (!verified.ok || !sameBoundary(boundary, verified.boundary).ok)
+    throw new RestoreFailure("restore_verification_failed", "Restored worktree differs from target");
+  // Verification is complete. Redo uses ordinary before ordering so a command
+  // cannot change which workspace the restore was verified against.
+  const verifiedAt = Date.now();
   let baselineBoundary: BoundaryCapture | undefined;
   const baseline = await EvidenceCollector.fromPolicy().collectAsync({
     phase: "before",
@@ -783,23 +844,8 @@ export async function executeRestore(input: {
     materializer: input.store,
     boundarySink: (boundary) => { baselineBoundary = boundary; },
     ...(input.boundaryStore ? { boundaryStore: input.boundaryStore } : {}),
-    gitOrder: "last",
   });
-  const gitObservation = baseline.find(
-    (observation) => observation.kind === "git",
-  );
-  let verificationBoundary: BoundaryCapture;
-  if (gitObservation && gitObservation.kind === "git" && gitObservation.status === "observed") {
-    verificationBoundary = {
-      ...(gitObservation.data.head ? { head: gitObservation.data.head } : {}),
-      dirty: [...gitObservation.data.dirty],
-      fingerprints: gitObservation.data.fingerprints,
-      contents: baselineBoundary?.contents ?? [],
-      ...(baselineBoundary?.materializationError
-        ? { materializationError: baselineBoundary.materializationError }
-        : {}),
-    };
-  } else {
+  if (!baselineBoundary && !baseline.some(item => item.kind === "git")) {
     const direct = await captureBoundary({
       cwd: input.workspace,
       ...(input.signal ? { signal: input.signal } : {}),
@@ -813,15 +859,10 @@ export async function executeRestore(input: {
         `post-restore Git boundary is unavailable: ${direct.detail}`,
       );
     }
-    verificationBoundary = direct.boundary;
     // Even with the Git evidence provider disabled, the internal boundary is
     // the same pass that verified HEAD/content; let the redo carry its own
     // before-image from it.
     baselineBoundary = direct.boundary;
-  }
-  const same = sameBoundary(boundary, verificationBoundary);
-  if (!same.ok) {
-    throw new RestoreFailure("restore_verification_failed", same.detail);
   }
   return {
     status: "verified",
@@ -832,7 +873,7 @@ export async function executeRestore(input: {
     ...(safetyRef ? { safetyRef } : {}),
     filesWritten,
     filesDeleted,
-    verifiedAt: Date.now(),
+    verifiedAt,
     baseline,
     ...(baselineBoundary ? { baselineBoundary } : {}),
   };

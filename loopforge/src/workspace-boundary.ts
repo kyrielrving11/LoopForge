@@ -1,3 +1,4 @@
+import { atomicWriteFile } from "./durable-file.js";
 /** v4.1.0: immutable, content-addressed workspace boundary objects.
  *
  * A boundary object is the physical encoding of ONE complete Git workspace
@@ -15,17 +16,11 @@
  * an unverified pass.
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
-  closeSync,
   existsSync,
-  fsyncSync,
   mkdirSync,
-  openSync,
   readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import {
@@ -300,18 +295,10 @@ export class FileWorkspaceBoundaryStore implements BoundaryObjectStore {
       return hash;
     }
     mkdirSync(this.boundariesDir, { recursive: true });
-    const temp = `${path}.tmp-${randomUUID().slice(0, 12)}`;
-    const fd = openSync(temp, "w", 0o600);
     try {
-      writeFileSync(fd, text, "utf8");
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    try {
-      renameSync(temp, path);
+      atomicWriteFile(path, text, true);
     } catch (error) {
-      try { rmSync(temp, { force: true }); } catch { /* best effort */ }
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       // A concurrent capture may have published the same object first; only
       // an unverifiable target is an error.
       if (!existsSync(path)) throw error;

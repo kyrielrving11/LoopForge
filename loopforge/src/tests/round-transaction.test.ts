@@ -413,6 +413,7 @@ describe("backtrack commit replay", () => {
             transaction_id: "tx-bt-recover-3-1",
             redo_round: 3,
           },
+          backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
           skipped_files: [],
           abandoned_rounds: [3, 4, 5],
           memory_patch: { upsert: [], remove: [] },

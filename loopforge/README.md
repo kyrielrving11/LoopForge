@@ -245,6 +245,35 @@ that numeric round's feedback slot, so the abandoned evaluation is not retained
 as a second copy. Explain, replay, audit and the receipt expose the committed
 checkpoints/restore marker and the directive digest.
 
+### Recovery backup and limits
+
+Run from the repository root. A checkpoint identifies HEAD, the symbolic
+branch or detached state, stage-zero index entries and worktree fingerprints.
+Unmerged, intent-to-add, sparse, assume-unchanged and gitlink entries are
+unsupported. A checkpoint error leaves ordinary evaluation available. Use the
+original branch for recovery. Ignored untracked files and submodule contents
+are outside coverage.
+
+Before committing a rollback, LoopForge saves working and staged bytes
+locally. Copies can contain sensitive material. They stay in the local store
+and are never selected as redo targets. Retrieve a committed copy with
+the transaction ID in Explain or the recovery receipt.
+
+```bash
+loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output ../recovered --json
+```
+
+Choose a new or empty directory outside the workspace and store. Compare
+the staged tree in `index/` with `worktree/`. The metadata in `recovery.json`
+includes file modes and missing paths. Link targets are exported as inert
+text. Export never installs an index or updates a branch.
+
+Restore is file-by-file. Avoid concurrent editing. On unexpected drift,
+inspect the reported paths, preserve new work and reconcile with the
+backup or target before resuming the same directive. Files are synced
+before atomic publication. Parent directory sync is skipped on Windows.
+Actual power-loss persistence depends on platform and storage guarantees.
+
 Committed typed round documents and committed governance event documents in
 the Vault are the factual source. `CommittedRoundView` and the governance
 projection are the shared history read model, and `CanonicalLoopState` is
@@ -282,6 +311,14 @@ import { createEngine, FileLoopStore, compileLoop } from "loopforge";
 Use the generated declarations for exact signatures and input types.
 
 ## Policy and storage
+
+Policy schema 15 requires strict JSON types and distinct command names.
+Explicit booleans must be true or false. Invalid values fail with
+`policy_invalid`. More than `evolution.max_start_criteria` distinct criteria
+(default 12) fails with `invalid_argument`. Adjust the limit before starting.
+New conversations retain the original task after a working objective change.
+Continuing prompts link to `#original-operator-task` or inline the task if
+the state file is disabled. Earlier transactions are legacy. No migration.
 
 Runtime policy is read from `loop_policy.json` in the selected workspace. A
 missing file uses defaults; a present but invalid file is reported as

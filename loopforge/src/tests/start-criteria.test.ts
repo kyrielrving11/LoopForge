@@ -50,11 +50,9 @@ describe("v3.9.4 — start criteria normalization", () => {
     assert.throws(() => normalizeStartCriteria(["ok", 42]), StartCriteriaError);
   });
 
-  it("caps the tail at max_start_criteria with a warning", () => {
+  it("rejects excess distinct criteria before creating acceptance", () => {
     getPolicy().evolution.max_start_criteria = 1;
-    const result = normalizeStartCriteria([AUTH, API]);
-    assert.deepEqual(result.criteria, [AUTH]);
-    assert.ok(result.warnings.some((warning) => warning.includes("start_criteria_capped")));
+    assert.throws(() => normalizeStartCriteria([AUTH, API]), /max_start_criteria/);
   });
 
   it("omitting the field keeps the existing default criterion", async () => {
@@ -162,4 +160,20 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
       mgr.close();
     }
   });
+});
+
+it("excess acceptance and malformed start fields leave the loop id unused", async () => {
+  resetPolicy();
+  const store = new MemoryLoopStore();
+  const mgr = new SessionManager(store);
+  const loopId = "criteria-boundary";
+  const criteria = Array.from({length:13}, (_, i) => "criterion " + i);
+  try {
+    for (const invalid of [{criteria}, {task:42}, {constraints:"x"}, {maxRounds:"5"}, {criterionBindings:{}}]) {
+      const result = await TOOL_HANDLERS.loopforge_start(mgr, {loopId, task:AUTH, ...invalid});
+      assert.equal(result.error, "invalid_argument");
+      assert.deepEqual(store.listEntries(loopId), []);
+    }
+    assert.ok((await mgr.create({loopId,task:AUTH,criteria:criteria.slice(0,12)})).prompt);
+  } finally { mgr.close(); resetPolicy(); }
 });

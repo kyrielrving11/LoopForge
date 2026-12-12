@@ -1,6 +1,22 @@
 # Changelog
 
-## 4.1.5 (unreleased)
+## 4.1.6 (unreleased)
+
+Breaking release. Policy 15, canonical state 14, prompt artifact 15,
+round transaction 16, checkpoint manifest 3 and Git index object 1.
+Old transactions are legacy and old policy versions are rejected. No migration.
+
+- Fresh prompts retain the immutable operator task after objective refinements.
+  Continuing prompts reference the original text in the state file.
+- Reject malformed policy values, duplicate command names, invalid start
+  arguments and excess distinct criteria before starting work.
+- Checkpoints bind the symbolic branch and staged content. Recovery preserves
+  an exportable pre-restore copy and refuses unexpected changes on retry.
+  Abandoned work no longer triggers ordinary after commands.
+- Publish store locks with a complete owner record and isolate dead generations.
+  Sync files before publication and sync parent directories on supported systems.
+
+## 4.1.5
 
 **The operator-assistance release.**
 

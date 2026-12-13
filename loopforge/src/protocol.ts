@@ -1332,12 +1332,14 @@ export function makeVerificationFlag(
 // recorded, never silently filtered).
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** Optional read-only query shared by replay and explain. All supplied keys
- *  must match the same committed record exactly. Never persisted. */
+/** Read-only replay/explain query. Supply at least one known key with a
+ *  nonblank string. All fields match the same committed record exactly,
+ *  without trimming, before paging. Never persisted. */
 export interface HistoryFilter {
   /** Stable transaction ID of an evaluation or rollback directive. */
   transactionId?: string;
-  /** Checkpoint reference or a rollback's target. */
+  /** Before/mid checkpoint, rollback target or committed rollback backup.
+   *  Finding a backup grants no authority to restore it as a checkpoint. */
   checkpointId?: string;
   /** An explicit upsert or removal in a dream, evaluation or directive. */
   memoryId?: string;

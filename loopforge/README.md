@@ -175,6 +175,12 @@ positions, at most 50 in an explicit window). Both replay and
 `loopforge_status(view: "explain")` accept an exact `filter` on
 `transactionId`, `checkpointId`, `memoryId`, `criterionId`, `commandId`,
 or `filePath`. Supplied fields must all match the same committed record.
+An explicit filter requires at least one known key and nonblank strings.
+Whitespace is preserved during comparison. A `checkpointId` matches a before
+or mid checkpoint, a rollback target, or a committed recovery backup.
+Replay names the last two separately as `targetCheckpointId` and
+`backupCheckpointId`. A backup lookup identifies the owning directive
+for export and never makes the backup a restore point.
 Queries search the active committed branch before paging. Filtered replay
 defaults to the last 10 matching round positions, with matching directives
 in `rollbacks` and unsupported envelopes in `legacyRounds`. For example,
@@ -186,6 +192,11 @@ memory operation IDs. For the actual patch text, use `loopforge_status` with
 `loopId`, `view: "explain"` and an optional positive `round`. Omit the round
 and filter to inspect the whole timeline. Objective, integrity, and terminal
 state remain loop-wide.
+
+Explain returns all matches when `round` is omitted. For common command IDs,
+use a Replay page to locate a round, then request Explain with that round.
+In a source checkout, run `npm run build` and `npm run measure:history` to
+compare MCP response text sizes on 10, 100 and 1,000 synthetic rounds.
 
 The per-round prompt is deliberately compact: position and invocation duration,
 what changed, hard constraints, active id coverage, the full Loop Memory, and

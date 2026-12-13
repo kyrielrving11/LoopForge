@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.1.8
+
+- Replay, Explain and CLI Explain support exact queries on the current
+  committed branch. A filter must contain known fields with nonblank string
+  values. All conditions apply to the same record before paging.
+- Checkpoint queries include committed backup references. Replay distinguishes
+  `backupCheckpointId` from the restore target. Recovery eligibility, Loop
+  Store schema 2, policy 15 and persisted transaction formats are unchanged.
+- `doctor --repeat-command NAME` explicitly probes repeatability. Verification
+  commands receive a stable per-attempt key and output hashes cover raw bytes.
+- Resume and unpause share recovery routing. Lease reclamation checks the
+  observed held transaction. Concurrent checkpoint captures have separate
+  byte budgets. Constraint provenance follows the same retraction rules as
+  submission.
+- Breaking library changes. Read legacy entries from
+  `SessionManager.replayPageByLoop(loopId).legacyRounds` after removal of
+  `replayLegacyRounds`. Use `FileWorkspaceCheckpointStore.createMaterializer()`
+  per capture to access blob operations. `writeDefaultPolicy` no longer takes
+  a force argument. CLI `init --force` refreshes the skill only and preserves
+  the operator policy.
+
 ## 4.1.7 (unreleased)
 
 Breaking storage release. Loop Store schema 2 and history segment format 1.

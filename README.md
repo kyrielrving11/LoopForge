@@ -59,6 +59,11 @@ Replay and `view="explain"` accept an exact `filter` on `transactionId`,
 fields must match the same committed record on the active branch. Replay
 filters before paging and lists rollback directives separately. Path queries
 preserve unknown Git coverage. Legacy envelopes remain a separate report.
+Use a nonempty filter with nonblank values. A checkpoint ID can also find
+the directive that saved a recovery backup. Replay distinguishes
+`backupCheckpointId` from `targetCheckpointId`. Only the target denotes
+the selected restore point. For broad matches, page through Replay and
+request Explain with a specific `round` to limit the returned detail.
 
 ### Agent claims stay separate from machine observations
 
@@ -158,7 +163,7 @@ the state file. With that file disabled, both texts stay inline.
 
 Start a new loop with policy schema 15. Invalid policy values and excess
 distinct criteria (default limit 12) fail before the loop starts. Earlier
-transaction schemas are legacy and are never migrated. Version 4.1.7 uses
+transaction schemas are legacy and are never migrated. Version 4.1.8 uses
 Loop Store schema 2. Schema-1 directories report `legacy_store` and stay
 untouched. Use a new loop ID for new work.
 

@@ -18,7 +18,9 @@ import {
   START_INPUT_KEYS,
   TOOL_OUTPUT_SCHEMAS,
   TOOL_SCHEMAS,
+  validateToolDispatchInput,
 } from "../mcp/tools.js";
+import { parseHistoryFilter } from "../history-query.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
   PROMPT_CONTEXT_MODES,
@@ -41,6 +43,30 @@ const schema = JSON.parse(
 ) as Record<string, unknown>;
 
 type SchemaNode = Record<string, unknown>;
+
+it("HistoryFilter has the same closed nonblank contract in JSON Schema, both tools and dispatch", () => {
+  const { description, ...wire } = (schema.$defs as Record<string, SchemaNode>).HistoryFilter;
+  assert.equal(wire.minProperties, 1);
+  assert.equal(wire.additionalProperties, false);
+  for (const field of Object.values(wire.properties as Record<string, SchemaNode>)) {
+    assert.equal(field.type, "string");
+    assert.equal(field.pattern, "\\S");
+  }
+  for (const name of ["loopforge_replay", "loopforge_status"]) {
+    const input = TOOL_SCHEMAS.find(tool => tool.name === name)!.inputSchema as SchemaNode;
+    const { description: help, ...published } = (input.properties as Record<string, SchemaNode>).filter;
+    assert.deepEqual(published, wire);
+    const args = name === "loopforge_status" ? { loopId: "test", view: "explain" } : { loopId: "test" };
+    for (const filter of [{}, { filePath: "" }, { commandId: "\t \n" }, { memoryId: 7 },
+      { commandId: "ok", bad: "extra" }, { constructor: "inherited" }]) {
+      assert.throws(() => validateToolDispatchInput(name, { ...args, filter }));
+      assert.throws(() => parseHistoryFilter(filter));
+    }
+    const filter = { filePath: " a b ", commandId: "test" };
+    validateToolDispatchInput(name, { ...args, filter });
+    assert.deepEqual(parseHistoryFilter(filter), filter);
+  }
+});
 
 function evaluationSchema(): SchemaNode {
   const tool = TOOL_SCHEMAS.find((t) => t.name === "loopforge_next");

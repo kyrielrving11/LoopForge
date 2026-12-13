@@ -2,23 +2,32 @@ import { gitRoundFacts } from "./git-facts.js";
 import { isRecord } from "./token-utils.js";
 /** Shared by the MCP schema, CLI and runtime validator. */
 export const HISTORY_FIELDS = {
-    transactionId: "Committed evaluation or rollback transaction ID",
-    checkpointId: "Checkpoint reference or rollback target ID",
-    memoryId: "Loop Memory ID explicitly upserted or removed, including dreams",
-    criterionId: "Criterion ID in an Agent claim",
-    commandId: "Exact command ID in committed after-phase observations, including failures",
-    filePath: "Exact workspace-relative path in the observed Git delta",
+    transactionId: "Evaluation or rollback",
+    checkpointId: "Before/mid, rollback target or backup (lookup only)",
+    memoryId: "Upsert or removal, including Dream",
+    criterionId: "Agent claim",
+    commandId: "After-phase observation, including failures",
+    filePath: "Workspace-relative Git delta path",
+};
+// TypeScript optional properties alone cannot express a closed, nonempty
+// filter. Publish the same wire constraints to MCP and the protocol generator.
+const nonblank = /\S/;
+export const HISTORY_FILTER_SCHEMA = {
+    type: "object",
+    minProperties: 1,
+    additionalProperties: false,
+    properties: Object.fromEntries(Object.entries(HISTORY_FIELDS).map(([key, description]) => [key, { type: "string", pattern: nonblank.source, description }])),
 };
 export class HistoryFilterError extends Error {
 }
 export function parseHistoryFilter(value) {
     if (value === undefined)
         return undefined;
-    if (!isRecord(value) || !Object.keys(value).length) {
+    if (!isRecord(value) || Object.keys(value).length < HISTORY_FILTER_SCHEMA.minProperties) {
         throw new HistoryFilterError("filter must contain at least one exact field");
     }
     for (const [key, item] of Object.entries(value)) {
-        if (!Object.hasOwn(HISTORY_FIELDS, key) || typeof item !== "string" || !item.trim()) {
+        if (!Object.hasOwn(HISTORY_FIELDS, key) || typeof item !== "string" || !nonblank.test(item)) {
             throw new HistoryFilterError(`invalid filter field ${key}, expected a known field and nonempty string`);
         }
     }
@@ -30,6 +39,7 @@ function matchesIds(view, filter) {
         return false;
     if (checkpointId && view.beforeCheckpoint?.checkpointId !== checkpointId &&
         view.recovery?.target.checkpoint_id !== checkpointId &&
+        view.recovery?.backup.checkpointId !== checkpointId &&
         !view.checkpoints.some(ref => ref.checkpointId === checkpointId))
         return false;
     // The posture caps its display list. Match the full committed observations

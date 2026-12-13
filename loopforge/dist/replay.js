@@ -20,6 +20,7 @@ export function replayDirectives(views) {
         branchId: view.branchId ?? null,
         redoRound: view.recovery?.target.redo_round ?? 0,
         targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
+        backupCheckpointId: view.recovery?.backup.checkpointId ?? null,
         reason: view.recovery?.reason ?? "",
         skippedFiles: [...(view.recovery?.skipped_files ?? [])],
         abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],

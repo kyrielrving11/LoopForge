@@ -2151,25 +2151,39 @@
       "type": "object",
       "properties": {
         "transactionId": {
-          "type": "string"
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Evaluation or rollback"
         },
         "checkpointId": {
-          "type": "string"
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Before/mid, rollback target or backup (lookup only)"
         },
         "memoryId": {
-          "type": "string"
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Upsert or removal, including Dream"
         },
         "criterionId": {
-          "type": "string"
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Agent claim"
         },
         "commandId": {
-          "type": "string"
+          "type": "string",
+          "pattern": "\\S",
+          "description": "After-phase observation, including failures"
         },
         "filePath": {
-          "type": "string"
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Workspace-relative Git delta path"
         }
       },
-      "description": "Optional read-only query shared by replay and explain. All supplied keys\nmust match the same committed record exactly. Never persisted."
+      "description": "Read-only replay/explain query. Supply at least one known key with a\nnonblank string. All fields match the same committed record exactly,\nwithout trimming, before paging. Never persisted.",
+      "minProperties": 1,
+      "additionalProperties": false
     },
     "CriterionClaim": {
       "type": "object",

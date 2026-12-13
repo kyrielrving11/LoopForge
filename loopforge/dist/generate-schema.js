@@ -11,6 +11,7 @@
 import * as ts from "typescript";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { HISTORY_FILTER_SCHEMA } from "./history-query.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // JSDoc extraction
 // ═══════════════════════════════════════════════════════════════════════════
@@ -485,6 +486,7 @@ function generateSchema() {
     for (const stmt of sourceFile.statements) {
         addStatementDef(stmt, checker, defs);
     }
+    defs.HistoryFilter = { ...defs.HistoryFilter, ...HISTORY_FILTER_SCHEMA };
     // L5 (v3.7.x): cross-file references. convertTypeNode emits `$ref` for any
     // referenced interface/enum/alias, but the pass above only walks
     // protocol.ts — a type imported from a sibling module (historically

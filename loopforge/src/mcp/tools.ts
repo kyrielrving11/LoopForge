@@ -54,7 +54,7 @@ import {
 } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
-import { HISTORY_FIELDS, HistoryFilterError, parseHistoryFilter } from "../history-query.js";
+import { HISTORY_FILTER_SCHEMA, HistoryFilterError, parseHistoryFilter } from "../history-query.js";
 import { summarizeSubmissionReceipt } from "../submission-receipt.js";
 import type { ReplayPage } from "../replay.js";
 
@@ -131,12 +131,8 @@ export const START_INPUT_KEYS = [
 ] as const;
 
 const historyFilterSchema = {
-  type: "object" as const,
-  description: "Replay or view=explain only. All fields match one committed record exactly, before paging. Use at least one field.",
-  minProperties: 1,
-  additionalProperties: false,
-  properties: Object.fromEntries(Object.entries(HISTORY_FIELDS).map(([key, description]) =>
-    [key, { type: "string", minLength: 1, description }])),
+  ...HISTORY_FILTER_SCHEMA,
+  description: "Replay or explain. Match all keys exactly in one committed record before paging.",
 };
 
 const TOOL_BASE_SCHEMAS = [
@@ -438,7 +434,7 @@ const TOOL_BASE_SCHEMAS = [
         },
         round: {
           type: "number" as const,
-          description: "view=explain: positive round number for that round's details. Omit for the entire timeline. Objective and terminal state are loop-wide.",
+          description: "Explain one round. Omit for all matches, which can be large. Use replay for pages. Objective and terminal state stay loop-wide.",
         },
         filter: historyFilterSchema,
       },
@@ -1138,6 +1134,9 @@ function validateSchema(value: unknown, schema: JsonSchema, path: string): void 
   }
   if (types.some((type) => type === "object") && isRecord(value)) {
     const properties = isRecord(schema.properties) ? schema.properties : {};
+    if (typeof schema.minProperties === "number" && Object.keys(value).length < schema.minProperties) {
+      throw new ToolInputValidationError(path + " requires at least " + schema.minProperties + " field(s)");
+    }
     const required = Array.isArray(schema.required)
       ? schema.required.filter((item): item is string => typeof item === "string")
       : [];
@@ -1148,7 +1147,7 @@ function validateSchema(value: unknown, schema: JsonSchema, path: string): void 
     }
     if (schema.additionalProperties === false) {
       for (const key of Object.keys(value)) {
-        if (!(key in properties)) {
+        if (!Object.hasOwn(properties, key)) {
           throw new ToolInputValidationError(`${path}.${key} is not allowed`);
         }
       }
@@ -1168,6 +1167,9 @@ function validateSchema(value: unknown, schema: JsonSchema, path: string): void 
     return;
   }
   if (types.some((type) => type === "string") && typeof value === "string") {
+    if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value)) {
+      throw new ToolInputValidationError(path + " does not match the required pattern");
+    }
     // Enforce declared enums — the schemas advertise them, so validation
     // must too (v2.12: view/gateText enums were previously unchecked).
     if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {

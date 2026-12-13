@@ -10,6 +10,18 @@ export declare const HISTORY_FIELDS: {
     commandId: string;
     filePath: string;
 };
+export declare const HISTORY_FILTER_SCHEMA: {
+    type: "object";
+    minProperties: number;
+    additionalProperties: boolean;
+    properties: {
+        [k: string]: {
+            type: string;
+            pattern: string;
+            description: string;
+        };
+    };
+};
 export declare class HistoryFilterError extends Error {
 }
 export declare function parseHistoryFilter(value: unknown): HistoryFilter | undefined;

@@ -4,6 +4,7 @@ import { buildExplain } from "../explain.js";
 import { CommandEvidenceProvider } from "../evidence-provider.js";
 import { EVIDENCE_POSTURE_CAPS } from "../evidence-posture.js";
 import { ReplayBackend } from "../replay.js";
+import { findCheckpointRef } from "../recovery.js";
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 import { committedBacktrackRound, committedFeedbackRound, CountingLoopStore,
@@ -105,6 +106,38 @@ describe("exact committed history queries", () => {
     assert.equal(page.window.totalRounds, 0);
     assert.deepEqual(page.timeline, []);
     assert.equal(buildExplain(loopId, history, undefined, filter).legacyRounds, 1);
+  });
+
+  it("finds a committed backup by ID without exposing it as the rollback target or a round", async () => {
+    const store = new CountingLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const directive = committedBacktrackRound(3, loopId, 1);
+      const { backup, target } = historyOf([directive]).directives[0]!.recovery!;
+      for (const entry of [committedFeedbackRound(1, { loopId }),
+        committedFeedbackRound(2, { loopId }), directive]) store.appendEntry(entry);
+      const before = structuredClone(store.entries);
+      const filter = { checkpointId: backup.checkpointId };
+      const page = await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter });
+      const explain = await TOOL_HANDLERS.loopforge_status(mgr, { loopId, view: "explain", filter });
+      assert.deepEqual(page.query, { filter, matchedEvaluations: 0, matchedDirectives: 1 });
+      assert.deepEqual(explain.query, page.query);
+      assert.deepEqual(page.timeline, []);
+      assert.deepEqual(explain.rounds, []);
+      const [row] = page.rollbacks as Record<string, unknown>[];
+      assert.equal(row.backupCheckpointId, backup.checkpointId);
+      assert.equal(row.targetCheckpointId, target.checkpoint_id);
+      assert.deepEqual((explain.rollbacks as Record<string, unknown>[])[0].backup, backup);
+      const recovery = findCheckpointRef({ entries: store.entries, checkpointId: backup.checkpointId });
+      assert.equal(recovery.ok, false);
+      assert.equal(recovery.reason, "target_not_visible");
+      const miss = await TOOL_HANDLERS.loopforge_replay(mgr, {
+        loopId, filter: { ...filter, transactionId: "another-transaction" },
+      });
+      assert.deepEqual(miss.rollbacks, []);
+      assert.deepEqual(store.entries, before);
+      assert.equal(store.sessions.size, 0);
+    } finally { mgr.close(); }
   });
 
   it("rejects unknown, empty and mistyped filters before reading history", async () => {

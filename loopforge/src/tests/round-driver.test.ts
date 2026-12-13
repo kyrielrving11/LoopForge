@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopForgeEngine } from "../engine.js";
 import { RoundDriver } from "../round-driver.js";
@@ -41,7 +43,18 @@ describe("RoundDriver", () => {
     assert.equal(left.snapshot.phase, "prompted");
   });
 
-  it("v3.8.1: the capability of a prepared round is the ONE derivation, read where it is used", async () => {
+  it("derives the prepared round capability from an available Git baseline and configured command", async (t) => {
+    // The checkout running the suite may be an exported source tree.
+    const cwd = process.cwd();
+    const repo = mkdtempSync(join(tmpdir(), "lf-driver-capability-"));
+    t.after(() => {
+      process.chdir(cwd);
+      rmSync(repo, { recursive: true, force: true, maxRetries: 5 });
+    });
+    process.chdir(repo);
+    execFileSync("git", ["init", "-q"]);
+    execFileSync("git", ["-c", "user.name=LoopForge", "-c", "user.email=test@example.invalid",
+      "commit", "--allow-empty", "--no-gpg-sign", "-qm", "fixture"]);
     // The prepared round used to CARRY this fact in a field no production
     // consumer read: the surfaces that speak about capability (MCP
     // start/next/status, the warning list) call the derivation themselves,

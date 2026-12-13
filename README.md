@@ -119,6 +119,12 @@ LoopForge returns the full prompt and explains why. Use
 `loopforge_status(view="handle")` for a lost handle. For a lost conversation,
 use `loopforge_resume` with `invocationLost: true`.
 
+Choose a stable ID for a new judgment and reuse it to revise that judgment.
+`loopforge_replay` lists operation IDs. To recover the text of a committed
+patch or Dream, use `loopforge_status(loopId, view="explain", round=N)` with
+a positive round number. Omitting the round returns the whole timeline.
+Check the current workspace before relying on an old conclusion.
+
 ### The handle protects the held round
 
 Responses that hold a round return a durable `loopId` and an exact

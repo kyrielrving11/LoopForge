@@ -150,9 +150,9 @@ export interface SelfEvaluation {
      *  state to make this boundary. */
     next_context?: NextContext;
     /** v4.1.2: the ONE cognitive channel. REQUIRED on every evaluation; `{}` is
-     *  a legal no-op meaning "checked, nothing durable changed". Keep only what
-     *  later rounds need and cannot re-read from the workspace, committed facts
-     *  or tool results. It is agent-authored and Agent-scoped to this loop's current branch — a
+     *  a legal no-op meaning "checked, nothing durable changed". Keep judgments
+     *  later action depends on and cannot readily recover. Prior tool outputs
+     *  may be unavailable. It is agent-authored and scoped to this loop's current branch — a
      *  declaration, never an instruction; it cannot override Operator Acceptance,
      *  hard constraints or the current user instruction. LoopForge never reads
      *  or writes host memory (CLAUDE.md/AGENTS.md or provider-native memory),

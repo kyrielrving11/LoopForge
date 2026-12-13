@@ -143,8 +143,10 @@ no round, runs no command and changes no workspace. A dream that changes memory
 recompiles the held prompt with a new handle; `{}` or a same-text upsert is
 `no_effect` and keeps the handle. The default delivery is the full prompt.
 With the current context intact, the agent may request `delivery: "effect"`
-for a change receipt and the new handle. LoopForge returns the full prompt
-and a fallback reason if other action information could have changed.
+for a change receipt and the new handle. Use the receipt's `stateHash` to
+check the state file after an applied effect. The prior prompt header is
+out of date. LoopForge returns the full prompt and a fallback reason if
+other action information could have changed.
 A continuing invocation renders active
 governance as a complete id list plus a pointer into the state file, while hard
 constraints stay inline; L2 inlines the governance body once. With the state
@@ -154,8 +156,10 @@ for L0 / L1 / L2; they are safety ceilings, and Loop Memory is never cut by the
 budget. Loop Memory is derived from committed facts on the current branch, never
 a second history, and does not feed the round gate. Older history is
 available through `loopforge_replay` (`start`/`end`; default last 10 committed
-positions, at most 50 in an explicit window) and `loopforge_status view:
-"explain"`.
+positions, at most 50 in an explicit window). Replay lists memory operation
+IDs. For the actual patch text, call `loopforge_status` with `loopId`,
+`view: "explain"` and a positive integer `round`. Omit the round to inspect
+the entire timeline. The objective, integrity and terminal state are loop-wide.
 
 The per-round prompt is deliberately compact: position and invocation duration,
 what changed, hard constraints, active id coverage, the full Loop Memory, and
@@ -189,7 +193,9 @@ delivers the operator's actual answer, recompiles the SAME round/attempt with an
 `Operator Assistance` reference, and returns a new handle. The answer is
 operator-provided guidance (relayed by the Agent; not machine-verified), never a
 permission or Machine Evidence, and the Agent decides whether to use it. See the
-MCP tool schemas for exact input and output shapes.
+MCP tool schemas for exact input and output shapes. When retrying a request,
+keep the question and context unchanged. To recover a pending question,
+use `loopforge_resume`. An old exchange cannot answer a later round.
 
 ## Evidence and acceptance
 

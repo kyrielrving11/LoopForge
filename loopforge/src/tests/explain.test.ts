@@ -155,6 +155,8 @@ describe("v3.8 — explain view", () => {
       .recovery as Record<string, unknown>;
     recovery.skipped_files = ["src/parser.ts"];
     const result = buildExplain("explain-loop", historyOf([directive]));
+    assert.deepEqual(buildExplain("explain-loop", historyOf([directive]), 2).rollbacks, result.rollbacks);
+    assert.deepEqual(buildExplain("explain-loop", historyOf([directive]), 3).rollbacks, []);
     assert.deepEqual(result.rollbacks[0]?.skippedFiles, ["src/parser.ts"]);
     assert.deepEqual(result.rollbacks[0]?.abandonedRounds, [2]);
     assert.deepEqual(result.rollbacks[0]?.memoryPatch?.upserted, [

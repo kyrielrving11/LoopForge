@@ -157,5 +157,5 @@ const result = await isolated(async () => {
     assistance: [await experiment(lab => assistance(lab, false)), await experiment(lab => assistance(lab, true))] };
 });
 const json = JSON.stringify(result, null, 2) + '\n';
-if (process.argv.includes('--write')) writeFileSync(new URL('phase1-audit.json', import.meta.url), json);
+if (process.argv.includes('--write')) writeFileSync(new URL('candidate-audit.json', import.meta.url), json);
 else process.stdout.write(json);

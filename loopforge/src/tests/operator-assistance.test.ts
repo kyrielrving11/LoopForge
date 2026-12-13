@@ -370,6 +370,11 @@ describe("MCP — operator assistance request/respond", () => {
       assert.equal(audit.operatorAssistance.exchanges[0]!.state, "answered");
       const explain = mgr.getExplain(loopId) as unknown as ExplainResult;
       assert.equal(explain.operatorAssistance.exchanges[0]!.usedByRound, 1);
+      const selected = mgr.getExplain(loopId, 1) as unknown as ExplainResult;
+      assert.deepEqual(selected.operatorAssistance, explain.operatorAssistance);
+      const unrelated = mgr.getExplain(loopId, 2) as unknown as ExplainResult;
+      assert.deepEqual(unrelated.operatorAssistance.exchanges, []);
+      assert.ok(!JSON.stringify(unrelated).includes("release/2"));
       const replay = mgr.replayPage(paused.sessionId, {}, mgr.historyContext(loopId));
       assert.equal(replay?.operatorAssistance.exchanges[0]!.usedByRound, 1);
     } finally {
@@ -699,6 +704,38 @@ describe("MCP — the real file store keeps assistance events outside history", 
 });
 
 describe("MCP — stale handles and duplicate answers are zero-side-effect", () => {
+  it("a pending question cannot be replaced and a failed answer write releases the lease for retry", async (t) => {
+    const loopId = "assist-write-retry";
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      const { submissionHandle } = await mgr.create({ loopId, task: "Select release" });
+      const ask = (question: string) => TOOL_HANDLERS.loopforge_operator_assist(mgr,
+        { ...requestPayload({ question }), submissionHandle });
+      const { requestId } = await ask("Which branch?");
+      assert.ok(requestId);
+      assert.equal((await ask("Which branch?")).requestId, requestId);
+      assert.equal((await ask("Which tag?")).error, "assistance_pending");
+      const reply = () => TOOL_HANDLERS.loopforge_operator_assist(mgr,
+        { operation: "respond", requestId, response: "release/2", submissionHandle });
+      const before = structuredClone(mgr.getByLoopId(loopId)!.roundSnapshot);
+      const failure = t.mock.method(store, "appendEntry", () => { throw new Error("write failed"); });
+      assert.equal((await reply()).error, "assistance_unavailable");
+      failure.mock.restore();
+      const session = mgr.getByLoopId(loopId)!;
+      assert.equal(session.status, "paused");
+      assert.equal(session.leaseToken, undefined);
+      assert.ok(!store.readSession(loopId)?.entry.loop_lineage?.lease_owner);
+      assert.deepEqual(session.roundSnapshot, before);
+      assert.equal(requestEntries(store).length, 1);
+      assert.equal(responseEntries(store).length, 0);
+      assert.ok((await reply()).prompt);
+      assert.equal(responseEntries(store).length, 1);
+    } finally {
+      mgr.close();
+    }
+  });
+
   it("a stale handle cannot open a request", async () => {
     const loopId = "assist-stale";
     const store = new MemoryLoopStore();

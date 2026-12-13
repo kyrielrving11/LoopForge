@@ -76,7 +76,11 @@ export function deriveTransactionId(input) {
             ].join("\n")
             : "",
     ].join("\n");
-    return `tx-${createHash("sha256").update(payload).digest("hex").slice(0, 24)}`;
+    const hash = createHash("sha256").update(payload);
+    if (input.kind === "evaluation" && input.replaces) {
+        hash.update("\nreplaces:").update(input.replaces);
+    }
+    return `tx-${hash.digest("hex").slice(0, 24)}`;
 }
 /** v3.8: the closed set of machine-observation statuses. */
 const OBSERVATION_STATUSES = [
@@ -273,12 +277,22 @@ export function rebindHeldPrompt(held, artifact, compiled, operatorAcceptance) {
             `${previous.contextMode}/${previous.contextReason} !== ` +
             `${artifact.contextMode}/${artifact.contextReason}`);
     }
-    const transactionId = deriveTransactionId({
+    // The same held prompt can recur after a dream or instruction A → B → A.
+    // Bind an actual revision to the identity it replaces, not just the final
+    // bytes. Exact reproduction keeps the ID; a fresh invocation recovery has
+    // its own boundary. No revision log, counter or prior prompt is retained.
+    const sameBoundary = artifact.contextMode === previous.contextMode &&
+        artifact.contextReason === previous.contextReason;
+    const unchanged = sameBoundary && artifact.promptHash === previous.promptHash &&
+        artifact.stateHash === previous.stateHash &&
+        artifact.currentUserInstruction === previous.currentUserInstruction;
+    const transactionId = unchanged ? held.transactionId : deriveTransactionId({
         kind: held.kind,
         branchId: held.branchId,
         roundId: held.roundId,
         attempt: artifact.attempt,
         promptHash: artifact.promptHash,
+        replaces: sameBoundary ? held.transactionId : undefined,
     });
     const beforeCheckpoint = held.beforeCheckpoint
         ? { ...held.beforeCheckpoint, transactionId }

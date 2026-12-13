@@ -136,6 +136,123 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.deepEqual(mgr.get(first.sessionId)?.roundSnapshot, before);
   });
 
+  it("returning to identical prompt bytes after dreams never revives a stale handle", async (t) => {
+    const loopId = "dream-revision";
+    const start = await mgr.create({ task: "Revisit an assumption", loopId });
+    const { sessionId } = start;
+    const write = (text: string) => ({ upsert: [{ id: "x", text }] });
+    const change = (memory_patch: object) => TOOL_HANDLERS.loopforge_dream(mgr, {
+      submissionHandle: mgr.getSubmissionHandle(sessionId), memory_patch,
+    });
+    const first = await change(write("one"));
+    await change(write("two"));
+    const third = await change(write("one"));
+    assert.equal(third.prompt, first.prompt);
+    assert.notDeepEqual(third.submissionHandle, first.submissionHandle);
+    const last = await change({ remove: ["x"] });
+    assert.equal(last.prompt, start.prompt);
+    assert.notDeepEqual(last.submissionHandle, start.submissionHandle);
+    const held = structuredClone(mgr.get(sessionId)!.roundSnapshot);
+    assert.equal(held?.dreams.length, 4);
+    const metrics = policyMetrics.snapshot(loopId);
+    const vault = structuredClone(store);
+    sessionStore.saves = sessionStore.renews = 0;
+    const queued = t.mock.method(mgr["loopQueues"], "set");
+    const stale = start.submissionHandle!;
+    const next = await mgr.advance(stale, "", partialEval());
+    assert.deepEqual(next.submissionHandle, last.submissionHandle);
+    assert.match(String(next.warnings), /submissionHandle/);
+    assert.equal((await mgr.checkpoint(stale)).error, "submission_handle_mismatch");
+    assert.equal((await TOOL_HANDLERS.loopforge_dream(mgr, {
+      submissionHandle: stale, memory_patch: write("late"),
+    })).error, "submission_handle_mismatch");
+    assert.equal(queued.mock.callCount(), 0);
+    assert.equal(sessionStore.saves, 0);
+    assert.equal(sessionStore.renews, 0);
+    assert.deepEqual(structuredClone(store), vault);
+    assert.deepEqual(policyMetrics.snapshot(loopId), metrics);
+    assert.equal(mgr.get(sessionId)?.currentRound, 1);
+    assert.deepEqual(mgr.get(sessionId)?.roundSnapshot, held);
+  });
+
+  it("returning to an earlier instruction never revives its handle, even after redelivery", async (t) => {
+    const loopId = "instruction-revision";
+    const { sessionId } = await mgr.create({ task: "Inspect samples", loopId });
+    const instruct = (text: string) => TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: mgr.getSubmissionHandle(sessionId), currentUserInstruction: text,
+    });
+    const first = await instruct("Inspect A");
+    await instruct("Inspect B");
+    const current = await instruct("Inspect A");
+    assert.equal(first.prompt, current.prompt);
+    assert.notDeepEqual(first.submissionHandle, current.submissionHandle);
+    assert.deepEqual((await instruct("Inspect A")).submissionHandle, current.submissionHandle);
+    const before = structuredClone(mgr.get(sessionId)!.roundSnapshot);
+    const metrics = policyMetrics.snapshot(loopId);
+    const vault = structuredClone(store);
+    sessionStore.saves = sessionStore.renews = 0;
+    const queued = t.mock.method(mgr["loopQueues"], "set");
+    const stale = await TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: first.submissionHandle, evaluation: partialEval(),
+    });
+    assert.deepEqual(stale.submissionHandle, current.submissionHandle);
+    assert.match(String(stale.warnings), /submissionHandle/);
+    assert.equal(queued.mock.callCount(), 0);
+    assert.equal(sessionStore.saves, 0);
+    assert.equal(sessionStore.renews, 0);
+    assert.deepEqual(structuredClone(store), vault);
+    assert.deepEqual(policyMetrics.snapshot(loopId), metrics);
+    assert.equal(mgr.get(sessionId)?.currentRound, 1);
+    assert.deepEqual(mgr.get(sessionId)?.roundSnapshot, before);
+  });
+
+  it("assistance rejects stale, unknown and past requests without publishing an answer or stalling", async (t) => {
+    const loopId = "assist-identity";
+    const first = await mgr.create({ task: "Choose a format", loopId });
+    const assist = (args: Record<string, unknown>) => TOOL_HANDLERS.loopforge_operator_assist(mgr, args);
+    const open = { operation: "request", submissionHandle: first.submissionHandle,
+      question: "Which format?", blocker: "Two valid formats" };
+    const { requestId } = await assist(open);
+    assert.ok(requestId);
+    const answer = { operation: "respond", requestId, response: "CSV" };
+    const answered = await assist({ ...answer, submissionHandle: first.submissionHandle });
+    assert.ok(answered.prompt);
+    const repeat = await assist({ ...answer, submissionHandle: answered.submissionHandle });
+    assert.equal(repeat.prompt, answered.prompt);
+    const next = await mgr.advance(answered.submissionHandle, "", partialEval());
+    assert.equal(next.round, 2);
+    const session = mgr.get(first.sessionId)!;
+    const before = structuredClone(session.roundSnapshot);
+    const metrics = policyMetrics.snapshot(loopId);
+    const entries = structuredClone(store.entries);
+    sessionStore.saves = sessionStore.renews = 0;
+    const queued = t.mock.method(mgr["loopQueues"], "set");
+    for (const args of [
+      { ...open, question: " " },
+      { ...answer, submissionHandle: first.submissionHandle, response: " " },
+      { ...answer, submissionHandle: first.submissionHandle, response: "TSV" },
+    ]) {
+      const result = await assist(args);
+      assert.equal(result.error, "submission_handle_mismatch");
+      assert.ok(!result.prompt);
+      assert.deepEqual(result.submissionHandle, next.submissionHandle);
+    }
+    for (const [id, code] of [[requestId, "assistance_request_mismatch"],
+      ["oa-0000000000000000", "assistance_not_pending"]]) {
+      const result = await assist({ ...answer, requestId: id, submissionHandle: next.submissionHandle });
+      assert.equal(result.error, code);
+      assert.ok(!result.prompt);
+    }
+    assert.equal(queued.mock.callCount(), 0);
+    assert.equal(sessionStore.saves, 0);
+    assert.equal(sessionStore.renews, 0);
+    assert.deepEqual(store.entries, entries);
+    assert.deepEqual(policyMetrics.snapshot(loopId), metrics);
+    assert.equal(session.status, "running");
+    assert.equal(session.currentRound, 2);
+    assert.deepEqual(session.roundSnapshot, before);
+  });
+
   it("a stale checkpoint returns the mismatch without capturing or saving", async () => {
     const started = await mgr.create({ task: "Stale checkpoint", loopId: "stale-checkpoint" });
     const sessionId = started.sessionId;

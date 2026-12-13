@@ -52,6 +52,8 @@ export declare function deriveTransactionId(input: {
     roundId: string;
     attempt: number;
     promptHash?: string;
+    /** Only a revision within the same held context replaces a prior identity. */
+    replaces?: string;
     recovery?: {
         target: RecoveryTarget;
         reason: string;

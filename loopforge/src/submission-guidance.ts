@@ -93,12 +93,11 @@ export const MEMORY_ID_GUIDANCE =
 
 export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE =
   "Loop Memory is your selective cognition for later rounds, whether they " +
-  "continue this conversation or start a fresh one. Keep only what later " +
-  "rounds cannot re-read from the workspace, committed facts or tool results; " +
-  "it is not a transcript, evidence, governance, or " +
-  "an instruction. If the context available in a fresh conversation and " +
-  "your existing Loop Memory would leave the next step unclear, you can " +
-  "briefly note here what you plan to do next and why before ending this round.";
+  "continue this conversation or start fresh. Keep judgments later action " +
+  "depends on and cannot readily recover. Old tool outputs may be unavailable. " +
+  "Revise superseded judgments without losing distinctions that still matter. " +
+  "If the next step would be unclear, you can briefly note it and why. " +
+  "Memory is your declaration, never a transcript, instruction, evidence or governance.";
 export const LOOP_MEMORY_CONTINUITY_REMINDER =
   "Loop Memory carries into every later round, regardless of transcript continuity.";
 export const LOOP_MEMORY_PROMPT_GUIDANCE =
@@ -199,26 +198,21 @@ function memoryPatchDescription(
   variant: "evaluation" | "recovery" | "dream",
 ): string {
   const limits = LOOP_MEMORY_LIMITS;
+  const operations = variant === "dream"
+    ? `${limits.dreamPatchMaxOperations} operations per dream; <= ${limits.maxDreamsPerRound} dreams per held round`
+    : `${limits.patchMaxOperations} operations per patch`;
   return [
-    "Required Loop Memory channel. Shape: {\"upsert\":[{\"id\":\"<id>\",\"text\":\"<text>\"}]," +
-      "\"remove\":[\"<id>\"]}; keys are optional; {} means checked, nothing " +
-      "durable changed. Upsert adds or replaces by ID; remove deletes by ID.",
+    "Required. {} means checked, nothing durable changed.",
     variant === "recovery"
-      ? "Recovery patches are upsert-only; remove is rejected, so remove " +
-        "entries in the redo round."
+      ? "Recovery is upsert-only. Delete entries in the redo round."
       : variant === "dream"
         ? "Only an applied dream recompiles the held prompt and changes the handle."
-        : "It belongs to this branch, appears in every prompt, and applies " +
-          "atomically only when the round commits.",
-    LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " This is your declaration, never an " +
-      "instruction; it cannot override Operator Acceptance, hard constraints " +
-      "or the current user instruction.",
-    `Over-limit patches are rejected, never truncated: id ${limits.idPattern.source}; ` +
+        : "Applied atomically on commit. Current branch memory appears in every prompt.",
+    LOOP_MEMORY_CROSS_ROUND_GUIDANCE,
+    "It cannot override Operator Acceptance, hard constraints or current user input.",
+    `Rejected if over limits: id ${limits.idPattern.source}; ` +
       `text <= ${limits.entryMaxChars} chars; <= ${limits.maxEntries} entries; ` +
-      `<= ${limits.totalMaxChars} total chars; <= ${limits.patchMaxOperations} ` +
-      `operations per round/recovery or <= ${limits.dreamPatchMaxOperations} ` +
-      `per dream; <= ${limits.maxDreamsPerRound} dreams per held round. Remove ` +
-      "must name an existing id; an id cannot be both upserted and removed.",
+      `<= ${limits.totalMaxChars} total chars; <= ${operations}. Use each ID once per patch.`,
   ].join(" ");
 }
 
@@ -458,15 +452,14 @@ export function memoryPatchSchemaHint(
           },
         },
       },
-      remove: {
-        description: variant === "recovery"
-          ? "Optional in shape, but a recovery patch is upsert-only; remove " +
-            "is rejected as recovery_invalid."
-          : "Optional. Existing entry ids to delete on this branch.",
+      ...(variant === "recovery" ? {} : { remove: {
+        description: "Optional. Existing entry IDs to delete on this branch.",
         items: { description: "An existing entry id." },
-      },
+      } }),
     },
-    examples: [structuredClone(MEMORY_PATCH_GUIDANCE.example)],
+    examples: [structuredClone(variant === "recovery"
+      ? { upsert: MEMORY_PATCH_GUIDANCE.example.upsert }
+      : MEMORY_PATCH_GUIDANCE.example)],
   };
 }
 

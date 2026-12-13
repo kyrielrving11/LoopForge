@@ -372,7 +372,7 @@ const TOOL_BASE_SCHEMAS = [
                 },
                 round: {
                     type: "number",
-                    description: "view=explain only: return that single round's \"why\" view. Omit for the whole timeline.",
+                    description: "view=explain: positive round number for that round's details. Omit for the entire timeline. Objective and terminal state are loop-wide.",
                 },
             },
             required: [],
@@ -1461,6 +1461,13 @@ export const TOOL_HANDLERS = {
             : "session";
         const sessionId = String(input.sessionId ?? "");
         const loopId = String(input.loopId ?? "");
+        // An expired process ID can fall back to the durable ID. Two live
+        // references that disagree must never issue a handle for either loop.
+        const live = sessionId && (view === "session" || view === "handle")
+            ? mgr.get(sessionId) : undefined;
+        if (live && loopId && live.loopId !== loopId) {
+            return { error: "invalid_argument", errorMessage: "sessionId and loopId refer to different loops" };
+        }
         // v4.1.7: view=handle — the minimal re-anchor. It reads ONE history
         // window plus session.json, computes no metrics/receipt/workspace
         // observation, and never claims or renews a lease.
@@ -1471,8 +1478,7 @@ export const TOOL_HANDLERS = {
                     errorMessage: "sessionId or loopId is required for view=handle",
                 };
             }
-            const session = (sessionId ? mgr.get(sessionId) : undefined) ??
-                (loopId ? mgr.getByLoopId(loopId) : undefined);
+            const session = live ?? (loopId ? mgr.getByLoopId(loopId) : undefined);
             if (!session) {
                 return {
                     error: "session_not_found",
@@ -1544,10 +1550,11 @@ export const TOOL_HANDLERS = {
             if (!loopId) {
                 return { error: "invalid_argument", errorMessage: "loopId is required for view=explain" };
             }
-            const roundValue = input.round;
-            const round = typeof roundValue === "number" && Number.isInteger(roundValue) && roundValue >= 1
-                ? roundValue
-                : undefined;
+            const round = input.round;
+            if (round !== undefined &&
+                (typeof round !== "number" || !Number.isSafeInteger(round) || round < 1)) {
+                return { error: "invalid_argument", errorMessage: "round must be a positive safe integer" };
+            }
             try {
                 return mgr.getExplain(loopId, round);
             }
@@ -1587,8 +1594,7 @@ export const TOOL_HANDLERS = {
         // a live sessionId, then fall back to loopId so a model that kept only the
         // durable key can still read session state in the same process. A stale
         // sessionId after a restart resolves through loopId when both are present.
-        const session = (sessionId ? mgr.get(sessionId) : undefined) ??
-            (loopId ? mgr.getByLoopId(loopId) : undefined);
+        const session = live ?? (loopId ? mgr.getByLoopId(loopId) : undefined);
         if (!session) {
             // v4.0.4: a persisted STOPPED loop has no live session, but its
             // committed terminal facts are still readable. This is a projection of
@@ -1838,6 +1844,9 @@ export const TOOL_HANDLERS = {
         if (sessionId) {
             const session = mgr.get(sessionId);
             if (session) {
+                if (loopId && session.loopId !== loopId) {
+                    return { error: "invalid_argument", errorMessage: "sessionId and loopId refer to different loops" };
+                }
                 const context = mgr.historyContext(session.loopId);
                 const page = pageFor(() => mgr.replayPage(sessionId, windowOptions, context));
                 if ("error" in page)
@@ -1947,6 +1956,9 @@ export const TOOL_HANDLERS = {
         return advanceOutput({ ...result, loopId });
     },
     async loopforge_operator_assist(mgr, input) {
+        const preflight = mgr.preflightAssistance(input.submissionHandle);
+        if ("refusal" in preflight)
+            return mgr.assistanceFailureRecord(preflight.refusal);
         const invalid = (message) => ({
             error: "assistance_invalid",
             errorMessage: message,
@@ -2038,25 +2050,9 @@ export const TOOL_HANDLERS = {
             return invalid("response must be at most 8000 characters");
         }
         const result = await mgr.respondToOperatorAssistance(input.submissionHandle, requestId, response);
-        const loopId = result.sessionId
-            ? mgr.get(result.sessionId)?.loopId
-            : undefined;
-        if (result.submissionError) {
-            return {
-                error: result.submissionError.code,
-                errorMessage: result.stopDetail ?? "the operator answer was refused",
-                details: result.submissionError.details,
-                ...(result.sessionId ? { sessionId: result.sessionId } : {}),
-                ...(loopId ? { loopId } : {}),
-                ...(result.submissionHandle
-                    ? { submissionHandle: result.submissionHandle }
-                    : {}),
-                ...(result.pendingOperatorRequest
-                    ? { pendingOperatorRequest: result.pendingOperatorRequest }
-                    : {}),
-            };
-        }
-        return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
+        if (result.submissionError)
+            return mgr.assistanceFailureRecord(result);
+        return advanceOutput({ ...result, loopId: preflight.session.loopId });
     },
 };
 //# sourceMappingURL=tools.js.map

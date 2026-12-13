@@ -179,17 +179,19 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     }
   });
 
-  it("publishes the same nested memory shape for evaluation and recovery", () => {
+  it("offers deletion only in evaluation and dream hints, keeping recovery upsert-only", () => {
     const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next")!;
+    const dream = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_dream")!;
     const evaluation = nextEvaluation();
     const recovery = (next.inputSchema.properties as SchemaNode).recovery as SchemaNode;
-    for (const node of [memoryNode(evaluation), memoryNode(recovery)]) {
+    for (const parent of [evaluation, recovery, dream.inputSchema]) {
+      const node = memoryNode(parent);
       assert.equal(node.type, "object");
       assert.equal(node.additionalProperties, true);
       assert.equal(node.required, undefined);
       assert.deepEqual(
         Object.keys(node.properties as SchemaNode).sort(),
-        ["remove", "upsert"],
+        parent === recovery ? ["upsert"] : ["remove", "upsert"],
       );
       const upsert = (node.properties as SchemaNode).upsert as SchemaNode;
       assert.equal(upsert.type, undefined);
@@ -200,9 +202,14 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
         Object.keys(entry.properties as SchemaNode).sort(),
         ["id", "text"],
       );
-      const remove = (node.properties as SchemaNode).remove as SchemaNode;
-      assert.equal((remove.items as SchemaNode).type, undefined);
       assert.equal(Array.isArray(node.examples), true);
+      if (parent === recovery) {
+        assert.match(String(node.description), /upsert-only/);
+        assert.doesNotMatch(JSON.stringify(node.examples), /"remove"/);
+      } else {
+        const remove = (node.properties as SchemaNode).remove as SchemaNode;
+        assert.equal((remove.items as SchemaNode).type, undefined);
+      }
     }
   });
 

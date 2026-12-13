@@ -1217,18 +1217,18 @@ export class SessionManager implements SessionRegistry {
     };
   }
 
-  private assistanceFailureRecord(
+  assistanceFailureRecord(
     result: AdvanceResult,
-    session: McpSession,
-    fallbackCode: import("../protocol.js").ToolErrorCode,
+    session = this.sessions.get(result.sessionId),
   ): Record<string, unknown> {
     return {
-      error: result.submissionError?.code ?? fallbackCode,
+      error: result.submissionError?.code ?? "assistance_invalid",
       errorMessage: result.stopDetail ??
         result.enforcementReason ??
         "the operator assistance call was refused",
-      sessionId: session.sessionId,
-      loopId: session.loopId,
+      ...(result.sessionId ? { sessionId: result.sessionId } : {}),
+      ...(session ? { loopId: session.loopId } : {}),
+      ...(result.pendingOperatorRequest ? { pendingOperatorRequest: result.pendingOperatorRequest } : {}),
       ...(result.submissionHandle
         ? { submissionHandle: result.submissionHandle }
         : {}),
@@ -1236,6 +1236,28 @@ export class SessionManager implements SessionRegistry {
         ? { details: result.submissionError.details }
         : {}),
     };
+  }
+
+  /** Like next, check identity before interpreting the payload. Assistance
+   *  also accepts a waiting session, and never treats a mismatch as a reply. */
+  preflightAssistance(handle: unknown):
+    | { session: McpSession; handle: SubmissionHandle }
+    | { refusal: AdvanceResult } {
+    const parsed = parseSubmissionHandle(handle);
+    if (!parsed) return { refusal: this.handleRequiredResult() };
+    const session = this.sessions.get(parsed.sessionId);
+    if (!session) return { refusal: this.sessionNotFoundResult(parsed.sessionId) };
+    const check = validateSubmissionHandle(parsed, session);
+    if (!check.ok) return { refusal: this.handleMismatchFailure(check, session) };
+    return { session, handle: check.handle };
+  }
+
+  /** A failed save or answer write must not leave a waiting loop leased. */
+  private releaseWaitingLease(session: McpSession): void {
+    const token = session.leaseToken;
+    if (!token || session.status !== "paused" || session.pauseReason !== "operator_assistance") return;
+    session.leaseToken = undefined;
+    this.sessionStore?.releaseLease?.(session.loopId, token);
   }
 
   /** v4.1.5: open a durable operator question for the current held round.
@@ -1253,26 +1275,9 @@ export class SessionManager implements SessionRegistry {
       attempted?: string[];
     },
   ): Promise<Record<string, unknown>> {
-    const parsed = parseSubmissionHandle(handle);
-    if (!parsed) {
-      return this.assistanceRefusal(
-        "submission_handle_required",
-        "submissionHandle must be an object with exactly sessionId, roundId, " +
-          `and transactionId as non-empty strings. ${LOST_HANDLE_ROUTING}`,
-        undefined,
-        { reason_code: "shape" },
-      );
-    }
-    const session = this.sessions.get(parsed.sessionId);
-    if (!session) {
-      return this.assistanceRefusal(
-        "session_not_found",
-        `session not found: ${parsed.sessionId}. Call loopforge_status with ` +
-          "view=\"all\" to find the loopId, then loopforge_resume.",
-        undefined,
-        { sessionId: parsed.sessionId },
-      );
-    }
+    const preflight = this.preflightAssistance(handle);
+    if ("refusal" in preflight) return this.assistanceFailureRecord(preflight.refusal);
+    const { session, handle: parsed } = preflight;
     const assistancePaused =
       session.status === "paused" && session.pauseReason === "operator_assistance";
     if (session.status !== "running" && !assistancePaused) {
@@ -1284,9 +1289,6 @@ export class SessionManager implements SessionRegistry {
         { reason_code: "session_not_running" },
       );
     }
-    const check = validateSubmissionHandle(parsed, session);
-    if (!check.ok) return this.checkpointMismatchResult(check, session);
-
     return this.runLoopMutation(session.loopId, "assist", async (operation) => {
       const current = this.sessions.get(session.sessionId);
       if (!current) {
@@ -1302,19 +1304,16 @@ export class SessionManager implements SessionRegistry {
 
       const governance = this.governanceMutationGuard(current, context);
       if (governance) {
-        return this.assistanceFailureRecord(
-          governance, current, "assistance_invalid");
+        return this.assistanceFailureRecord(governance, current);
       }
       const restorePending = this.restorePendingResult(current, context.history);
       if (restorePending) {
-        return this.assistanceFailureRecord(
-          restorePending, current, "assistance_invalid");
+        return this.assistanceFailureRecord(restorePending, current);
       }
       const heldGuard = this.lifecycle.heldRecompileGuard(
         current, held, context.history);
       if (heldGuard) {
-        return this.assistanceFailureRecord(
-          heldGuard, current, "assistance_invalid");
+        return this.assistanceFailureRecord(heldGuard, current);
       }
 
       const requestId = deriveOperatorAssistanceRequestId({
@@ -1356,6 +1355,19 @@ export class SessionManager implements SessionRegistry {
           current,
           { requestId, next: "loopforge_resume" },
         );
+      }
+
+      // Request identity is derived from the held transaction. A different
+      // question on the same handle is not an idempotent retry.
+      if (existingRequest && (existingRequest.question !== payload.question ||
+          existingRequest.blocker !== payload.blocker ||
+          existingRequest.context !== (payload.context ?? null) ||
+          existingRequest.attempted.length !== (payload.attempted?.length ?? 0) ||
+          existingRequest.attempted.some((item, i) => item !== payload.attempted?.[i]))) {
+        return this.assistanceRefusal(
+          "assistance_pending",
+          "A different question is already pending. Call loopforge_resume to retrieve it.",
+          current, { requestId, next: "loopforge_resume" });
       }
 
       if (current.status === "paused") {
@@ -1493,6 +1505,7 @@ export class SessionManager implements SessionRegistry {
         // The request entry is the durable fact. Keep the in-memory pause so
         // this process refuses to advance; a later resume repairs the
         // persisted status. Never silently continue running.
+        this.releaseWaitingLease(current);
         logEvent("session_pause_failed", {
           sessionId: current.sessionId,
           loopId: current.loopId,
@@ -1528,10 +1541,9 @@ export class SessionManager implements SessionRegistry {
     requestId: string,
     response: string,
   ): Promise<AdvanceResult> {
-    const parsed = parseSubmissionHandle(handle);
-    if (!parsed) return this.handleRequiredResult();
-    const session = this.sessions.get(parsed.sessionId);
-    if (!session) return this.sessionNotFoundResult(parsed.sessionId);
+    const preflight = this.preflightAssistance(handle);
+    if ("refusal" in preflight) return preflight.refusal;
+    const { session, handle: parsed } = preflight;
     if (session.status === "stopped") return this.sessionStateResult(session);
     if (session.status === "stalled") {
       return this.assistanceAdvanceFailure(
@@ -1562,9 +1574,6 @@ export class SessionManager implements SessionRegistry {
         { requestId, pendingRequestId: session.pendingOperatorRequestId ?? null },
       );
     }
-    const check = validateSubmissionHandle(parsed, session);
-    if (!check.ok) return this.handleMismatchResult(check, session);
-
     if (session.status === "running") {
       // Normal completed state: the prompt already carries this exchange and
       // the same answer is an idempotent redelivery. A RUNNING session with an
@@ -1574,7 +1583,22 @@ export class SessionManager implements SessionRegistry {
       const context = loadHistoryContext(this.loopStore, session.loopId);
       const found = findOperatorRequestById(
         context.history.entries, session.loopId, requestId);
+      if (!found.request) {
+        return this.assistanceAdvanceFailure(
+          "assistance_not_pending", "No matching operator request is pending.",
+          session, { requestId });
+      }
       if (found.response) {
+        // A published answer belongs to the held prompt by reference. An
+        // earlier round's answer must never acknowledge the current call.
+        if (!session.roundSnapshot?.operatorAssistanceRequestIds?.includes(requestId)) {
+          return this.assistanceAdvanceFailure(
+            "assistance_request_mismatch",
+            "This answer is not in the held prompt. Call loopforge_resume to reconcile pending input.",
+            session, { requestId, next: "loopforge_resume" });
+        }
+        const stale = this.lifecycle.committedHeldGuard(session, session.roundSnapshot, context.history);
+        if (stale) return stale;
         if (found.response.response !== response) {
           return this.assistanceAdvanceFailure(
             "assistance_response_conflict",
@@ -1592,7 +1616,7 @@ export class SessionManager implements SessionRegistry {
       const current = this.sessions.get(session.sessionId);
       if (!current) return this.sessionNotFoundResult(session.sessionId);
       const inside = validateSubmissionHandle(parsed, current);
-      if (!inside.ok) return this.handleMismatchResult(inside, current);
+      if (!inside.ok) return this.handleMismatchFailure(inside, current);
       const held = inside.snapshot;
       const context = loadHistoryContext(this.loopStore, current.loopId);
 
@@ -1607,6 +1631,12 @@ export class SessionManager implements SessionRegistry {
       const found = findOperatorRequestById(
         context.history.entries, current.loopId, requestId);
       if (!found.request) {
+        if (current.status !== "paused" || current.pauseReason !== "operator_assistance" ||
+            current.pendingOperatorRequestId !== requestId) {
+          return this.assistanceAdvanceFailure(
+            "assistance_not_pending", "No matching operator request is pending.",
+            current, { requestId });
+        }
         // A paused assistance session whose request cannot be read must not
         // continue. Save the honest stalled state; the loop stays resumable.
         const expected = this.persistedStatus(current.loopId) ?? "paused";
@@ -1654,8 +1684,10 @@ export class SessionManager implements SessionRegistry {
           );
         }
         if (current.status === "running") {
-          return this.lifecycle.heldPromptResult(current, undefined, context) ??
-            this.sessionStateResult(current);
+          return this.assistanceAdvanceFailure(
+            "assistance_already_answered",
+            "The answer is recorded. Call loopforge_resume to publish it.",
+            current, { requestId, next: "loopforge_resume" });
         }
         if (current.status !== "paused" ||
             current.pauseReason !== "operator_assistance") {
@@ -1723,6 +1755,7 @@ export class SessionManager implements SessionRegistry {
         try {
           operation.guard();
         } catch (error) {
+          this.releaseWaitingLease(current);
           if (error instanceof OperationInterruptedError) {
             return this.assistanceAdvanceFailure(
               "assistance_unavailable",
@@ -1734,14 +1767,15 @@ export class SessionManager implements SessionRegistry {
           }
           throw error;
         }
-        const entry = buildOperatorAssistanceResponseEntry({
-          request: found.request,
-          sessionId: current.sessionId,
-          response,
-        });
         try {
+          const entry = buildOperatorAssistanceResponseEntry({
+            request: found.request,
+            sessionId: current.sessionId,
+            response,
+          });
           this.loopStore.appendEntry(entry, { fence: current.leaseToken });
         } catch (error) {
+          this.releaseWaitingLease(current);
           if (this.isLeaseConflict(error)) {
             return this.leaseConflictResult(
               current.loopId, this.findSessionEntry(current.loopId));
@@ -1763,10 +1797,10 @@ export class SessionManager implements SessionRegistry {
       current.status = "running";
       current.pauseReason = undefined;
       current.pendingOperatorRequestId = undefined;
-      const compileContext = loadHistoryContext(this.loopStore, current.loopId);
       let result: AdvanceResult;
       try {
         operation.guardSession(current);
+        const compileContext = loadHistoryContext(this.loopStore, current.loopId);
         result = await this.lifecycle.recompileHeldForOperatorResponse(
           current, held, requestId, operation, compileContext);
       } catch (error) {
@@ -1793,6 +1827,7 @@ export class SessionManager implements SessionRegistry {
           });
         } catch {
           // The in-memory guard remains; resume repairs the persisted state.
+          this.releaseWaitingLease(current);
         }
         return result;
       }
@@ -2737,6 +2772,13 @@ export class SessionManager implements SessionRegistry {
         session, staleHandleWarning(), context);
       if (held) return held;
     }
+    return this.handleMismatchFailure(check, session);
+  }
+
+  private handleMismatchFailure(
+    check: SubmissionHandleFailure,
+    session: McpSession,
+  ): AdvanceResult {
     return {
       sessionId: session.sessionId,
       round: session.currentRound,
@@ -3181,22 +3223,8 @@ export class SessionManager implements SessionRegistry {
     check: SubmissionHandleFailure,
     session: McpSession,
   ): AdvanceResult {
-    return this.dreamRefusal({
-      sessionId: session.sessionId,
-      round: session.currentRound,
-      ...(check.current ? { submissionHandle: check.current } : {}),
-      prompt: null,
-      stopDetail: check.detail,
-      submissionError: {
-        code: "submission_handle_mismatch",
-        details: {
-          reason_code: check.reason,
-          ...(check.mismatched.length > 0
-            ? { mismatched: [...check.mismatched] }
-            : {}),
-        },
-      },
-    }, session.roundSnapshot ?? undefined, "submission_handle_mismatch");
+    return this.dreamRefusal(this.handleMismatchFailure(check, session),
+      session.roundSnapshot ?? undefined, "submission_handle_mismatch");
   }
 
   /** v4.1.4: stamp the dream block on a refusal so applied / no_effect /

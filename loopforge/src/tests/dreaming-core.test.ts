@@ -285,6 +285,20 @@ describe("Dreaming — transaction persistence", () => {
       "a held-prompt recompile keeps the round's dreams");
   });
 
+  it("held revisions are deterministic and exact reproduction keeps the current identity", () => {
+    const first = heldRound(2);
+    const a = first.promptArtifact!;
+    const b = { ...a, renderedPrompt: "changed", promptHash: "changed-hash" };
+    const revise = () => rebindHeldPrompt(rebindHeldPrompt(first, b), a);
+    const back = revise();
+    assert.notEqual(back.transactionId, first.transactionId);
+    assert.equal(back.transactionId, revise().transactionId);
+    assert.equal(rebindHeldPrompt(back, a).transactionId, back.transactionId);
+    const again = rebindHeldPrompt(rebindHeldPrompt(back, b), a);
+    assert.notEqual(again.transactionId, back.transactionId);
+    assert.notEqual(again.transactionId, first.transactionId);
+  });
+
   it("the committed snapshot carries the dreams and the committed view exposes them", () => {
     const store = new MemoryLoopStore();
     const dreams: LoopMemoryPatch[] = [

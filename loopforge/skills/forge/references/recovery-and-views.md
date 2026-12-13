@@ -68,7 +68,7 @@ Read the live values; do not infer them from prompt size or an older transcript.
 - Every continuing round states `next_context`; a stopping round omits it.
 - `fresh_invocation` (L2) starts a new model conversation. The Agent chooses it
   with `next_context: "fresh_invocation"`; the first round, a committed recovery
-  redo, a repeated same-check rejection escalation, and a host-declared lost
+  redo, an attempt-based rejection escalation, and a host-declared lost
   invocation are fresh regardless. It receives the current L2 action prompt;
   prior transcript and uncommitted reasoning do not carry.
 - `same_invocation` (L1) continues the current conversation for the next
@@ -94,18 +94,10 @@ constraints, may be gone from it, and a plain `loopforge_resume(loopId)`
 re-delivers that prompt and its handle unchanged, with no new round, attempt or
 boundary.
 
-Loop Memory is rendered in full in every prompt, last and protected, and is
-never shortened by the prompt budget. It carries Agent reasoning that later
-rounds cannot recover from the workspace, committed facts,
-or tool results; `{}` means this round added no durable cognition. The state
-file is a derived pull
-reference: its fixed sections cover governance, criterion claims and binding
-metadata, evidence, recovery, invocation, capability, and findings. It carries
-only a
-summary line for Loop Memory and never repeats field semantics, rule prose, or
-this round's instructions. A state hash that differs from the prompt header
-means the file is stale: call `loopforge_resume`, which republishes the derived
-file for the held prompt. Status is read-only and cannot repair it.
+Every prompt contains the full Loop Memory. The prompt budget never shortens
+it. The derived state file carries only its summary, alongside governance,
+claim and binding metadata, evidence, recovery, invocation, capabilities,
+findings and current operator assistance.
 
 The optional `currentUserInstruction` on `loopforge_next` / `loopforge_resume`
 is invocation input: it is rendered in the prompt and recorded in that prompt's
@@ -134,22 +126,22 @@ Use these to inspect, never to advance:
   narrative and never writes.
 - `loopforge_status` `view: "audit"`: end-of-loop record integrity, per-round
   facts, operator-assistance exchanges, command failures and entrypoint changes.
-- `loopforge_status` `view: "explain"` (with `round`): the per-round "why" view
-  over committed facts, including the committed report, context boundary,
-  persisted observation posture, command observations, criterion claims, dream
-  operations, checkpoints and restore marker, and rollback digest facts.
+- `loopforge_status` `view: "explain"` with `loopId` and a positive `round`
+  retrieves committed patch text, including dreams, and that round's reports,
+  observations, exchanges and recovery details. The objective and terminal
+  state remain loop-wide. Omit `round` for the whole timeline.
 - `loopforge_replay`: committed round timeline and diffs. The live tool schema
   states the accepted window. Each round carries its attempt, context mode and
-  reason, outcome, report, retracted constraints, blocker, memory effect and
-  committed dream operations. Legacy envelope rows stay visible instead of
-  disappearing.
+  reason, outcome, report, retracted constraints, blocker and memory operation
+  IDs including dreams. An upsert can repeat unchanged text. Legacy envelope
+  rows stay visible.
 
 The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
 Read it when the prompt points to it, but never treat it as a second source of
-truth: committed typed rounds are authoritative, the file's Agent-reported
-summaries are claims, and a state hash that differs from the prompt header
-means the file is stale. Call `loopforge_resume` to have it republished for the
-held prompt; status cannot repair it.
+truth. Agent reports remain claims. The prompt header shows a prefix of the
+file's state hash. After an applied Dream delivered as `effect`, use the
+returned `stateHash` instead of the old header. On a mismatch, use
+`loopforge_resume` to republish the held state. Status is read-only.
 
 ## Operator assistance and delegation
 

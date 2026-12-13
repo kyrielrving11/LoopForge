@@ -424,6 +424,8 @@ describe("assemblePromptArtifact — metadata", () => {
     assert.ok(artifact.renderedPrompt.includes("current `submissionHandle`"));
     assert.ok(artifact.renderedPrompt.includes(LOST_HANDLE_ROUTING),
       "the footer carries the shared lost-handle routing rule");
+    assert.match(LOST_HANDLE_ROUTING, /loopId from Loop Memory's heading/);
+    assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours · loop `" + input().state.loopId + "`"));
     assert.ok(!artifact.renderedPrompt.includes("progress_estimate`"));
     assert.ok(!artifact.renderedPrompt.includes("Evaluation Rules"));
   });

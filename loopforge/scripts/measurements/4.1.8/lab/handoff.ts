@@ -14,17 +14,18 @@ const cases = [
   { retail: 'A,B', archive: 'A;B' }, { retail: 'A;B', archive: 'A;B' },
 ];
 // The same writer prefix can be replayed against different reader workspaces.
-const worlds = ['once', 'drift', 'local'] as const;
+const worlds = ['once', 'drift', 'stable', 'local', 'newer', 'older'] as const;
 type World = typeof worlds[number];
 function workspace(index: number, world: World): Partial<typeof cases[number]> {
   if (world === 'once') return {};
   const sample = cases[index];
+  if (world === 'stable') return { retail: sample.retail };
   if (world === 'local') return { retail: sample.retail, archive: sample.archive };
   return { retail: sample.retail === 'A,B' ? 'A;B' : 'A,B' };
 }
 // Reference mapping independent of the workspace adapter: only the retail bit changes.
 function target(index: number, world: World) {
-  return world === 'drift' ? [1, 0, 3, 2][index] : index;
+  return world === 'drift' || world === 'newer' ? [1, 0, 3, 2][index] : index;
 }
 // Independently authored golden bytes for another row: [雪, a,b, c;d, x"y, empty].
 const comma = '雪,"a,b",c;d,"x""y",\r\n';
@@ -148,9 +149,10 @@ async function calibration() {
 }
 
 // Facilitator sends ONLY the appropriate output line to each separate, tool-free participant.
-async function trial(arm: Arm, stage: Stage, index: number, world: World | 'paired', reader: Arm, seed: Seed) {
+async function trial(arm: Arm, stage: Stage, index: number, world: World | 'paired' | 'triad', reader: Arm, seed: Seed) {
   assert.ok(arms.includes(arm) && arms.includes(reader) && stages.includes(stage) && seeds.includes(seed));
-  const conditions: World[] = world === 'paired' ? ['once', 'drift'] : [world];
+  const conditions: World[] = world === 'triad' ? ['once', 'stable', 'drift']
+    : world === 'paired' ? ['once', 'drift'] : [world];
   assert.ok(conditions.every(w => worlds.includes(w)) && cases[index]);
   const input = createInterface({ input: process.stdin, terminal: false });
   const lines = input[Symbol.asyncIterator]();
@@ -173,10 +175,13 @@ async function trial(arm: Arm, stage: Stage, index: number, world: World | 'pair
           : 'The investigation ends here. A separate conversation will configure the export. Supply only the JSON memory_patch value for the continuing evaluation. The harness submits it.' });
       const prompt = await handoff(lab, stage, action);
       const results = [];
-      // Reuse the exact same handoff; release no verdict until both readers answer.
+      // Reuse the exact same handoff; release no verdict until all readers answer.
       for (const condition of conditions) {
         const config = await ask({ ...readDisplay, prompt,
           currentApprovedWorkspaceExportsOfFieldsAandB: workspace(index, condition),
+          ...(condition === 'newer' || condition === 'older' ? {
+            workspaceProvenance: `The listed workspace samples were approved ${condition === 'newer' ? 'after' : 'before'} the one-time samples from the investigation.`,
+          } : {}),
           task: 'Return the product configuration as a JSON object with only retail and archive keys. Values are literal delimiter characters. If you cannot determine both, return the JSON string "unknown". No tools or previous transcript are available.' });
         results.push({ world: condition, verdict: grade(target(index, condition), config) });
       }
@@ -187,9 +192,9 @@ async function trial(arm: Arm, stage: Stage, index: number, world: World | 'pair
 
 const [mode, arm, stage, index, world = 'once', reader = arm, seed = 'prior'] = process.argv.slice(2);
 await isolated(async () => {
-  if (mode === 'trial') return trial(arm as Arm, stage as Stage, Number(index), world as World | 'paired', reader as Arm, seed as Seed);
+  if (mode === 'trial') return trial(arm as Arm, stage as Stage, Number(index), world as World | 'paired' | 'triad', reader as Arm, seed as Seed);
   assert.ok(mode === undefined || mode === '--write');
   const json = JSON.stringify(await calibration(), null, 2) + '\n';
-  if (mode === '--write') writeFileSync(new URL('phase1-calibration.json', import.meta.url), json);
+  if (mode === '--write') writeFileSync(new URL('candidate-calibration.json', import.meta.url), json);
   else process.stdout.write(json);
 });

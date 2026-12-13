@@ -385,6 +385,8 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
   it("the references do not define a second context/L0 rule set", () => {
     const reference = skillFile("references/recovery-and-views.md");
     assert.ok(reference.includes("contextMode"));
+    assert.doesNotMatch(reference, /same-check rejection/);
+    assert.match(reference, /`stateHash` instead of the old header/);
     assert.ok(!reference.includes("fresh_round"));
     assert.ok(!reference.includes("L0 is a same-round retry"));
     for (const number of [

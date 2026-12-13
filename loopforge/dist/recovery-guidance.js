@@ -9,7 +9,7 @@
  *  Kept intentionally short: prompt-assembler embeds it in a fixed footer and
  *  one test fixture uses a very tight L2 budget.
  */
-export const LOST_HANDLE_ROUTING = "Lost handle only: loopforge_status view=\"handle\" returns it, not the " +
-    "prompt. Paused/stalled: call loopforge_resume before submitting. Lost " +
-    "prompt, no live session, or no handle: loopforge_resume(loopId).";
+export const LOST_HANDLE_ROUTING = "Prompt only: get the handle from loopforge_status view=\"handle\" with " +
+    "loopId from Loop Memory's heading. Paused/stalled, missing prompt or " +
+    "no live session: loopforge_resume(loopId).";
 //# sourceMappingURL=recovery-guidance.js.map

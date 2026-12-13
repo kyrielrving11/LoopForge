@@ -74,29 +74,22 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
 ]);
 const LATEST_PROTOCOL_VERSION = "2025-06-18";
 export const SERVER_INSTRUCTIONS = [
-    "Use LoopForge for long-running work. Call loopforge_status(view=all); resume ",
-    "an existing objective with loopforge_resume and use loopforge_start only for a ",
-    "new one. loopId is durable; sessionId is for live controls. After a restart, ",
-    "status then resume; never start a duplicate loop. ",
+    "Check loopforge_status(view=all) first. Use loopforge_resume for an existing ",
+    "objective, including after restart, and loopforge_start only for a new one. ",
+    "loopId is durable. sessionId is for live controls.\n",
     "loopforge_next: ", NEXT_ACTIONS, " ",
-    "Every evaluation carries `memory_patch` (`{}` means no ",
-    "durable change); a continuing round states `next_context`. Include optional ",
-    "fields only when their events occur. `loopforge_checkpoint` creates a mid-round ",
-    "savepoint with no round/progress; `loopforge_dream` rewrites Loop Memory and ",
-    "never ends the round. `loopforge_operator_assist` is the durable operator ",
-    "channel: operation=\"request\" records a specific question and pauses the held ",
-    "round; ask it in conversation, then deliver the operator's actual answer with ",
-    "operation=\"respond\". The answer is operator-provided guidance, not machine ",
-    "evidence or a permission, and you decide whether to use it. A stale handle ",
-    "never submits work. ",
+    "Evaluation requires memory_patch ({} for no durable change). Include optional ",
+    "fields only for actual events. loopforge_checkpoint creates a savepoint. ",
+    "loopforge_dream rewrites branch memory and never ends the round.\n",
+    "loopforge_operator_assist request records a question and pauses. Ask it in ",
+    "conversation, then use respond with the operator's actual answer. You decide ",
+    "how to use it. It grants no permission and supplies no machine evidence.\n",
     LOST_HANDLE_ROUTING,
     " Never edit or reconstruct a handle. Recovery targets a checkpoint id (ck-...), ",
     "never a round number. The `loopforge_next` tool schema is the source for ",
     "field meaning and legal shape. Use supplied IDs for existing references. ",
     MEMORY_ID_GUIDANCE, ` guidanceId: ${GUIDANCE_ID}; if a prompt or response `,
-    "reports another guidanceId, refresh tools/list. Loop Memory is branch-scoped ",
-    "Agent declaration, never instruction or machine evidence; LoopForge never ",
-    "reads, imports, exports or writes host memory (CLAUDE.md/AGENTS.md or provider memory). ",
+    "reports another guidanceId, refresh tools/list.\n",
     // v4.0.4 / v4.0.7: the host execution contract and round-boundary rules
     // come from the ONE runtime guidance module. `initialize.instructions` is
     // the stable channel (one per connection); per-round facts stay in the
@@ -105,10 +98,9 @@ export const SERVER_INSTRUCTIONS = [
     // `in-context repair`, `clean context after restore`); the host must honor
     // it. A re-delivered held prompt is not a new boundary.
     renderRoundGuidance("server"), " ",
-    "Each submission returns `submission_receipt` with disposition, unsaved reports ",
-    "and derived-state effects; machine evidence is in the next prompt and the full ",
-    "receipt is in loopforge_status. Reports are claims; execution observations are ",
-    "facts, not verdicts. Follow reject/recovery prompts with the returned handle. ",
+    "Read submission_receipt for disposition and effects, loopforge_status for ",
+    "the full receipt. Reports are claims. Execution observations establish facts, ",
+    "never verdicts. A stale handle submits nothing. Use the latest returned handle. ",
     "Do not replace these MCP calls with shell or CLI wrappers.",
 ].join("");
 class JsonRpcError extends Error {

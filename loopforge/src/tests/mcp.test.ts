@@ -1162,6 +1162,32 @@ describe("MCP — status / list / stop / replay", async () => {
       "the success trajectory is gone");
   });
 
+  it("conflicting live and durable IDs cannot return another loop's handle or history", async () => {
+    const a = await mgr.create({ task: "First", loopId: "lookup-a" });
+    await mgr.create({ task: "Second", loopId: "lookup-b" });
+    const args = { sessionId: a.sessionId, loopId: "lookup-b" };
+    for (const view of ["session", "handle"]) {
+      const result = await TOOL_HANDLERS.loopforge_status(mgr, { ...args, view });
+      assert.equal(result.error, "invalid_argument");
+      assert.equal(result.submissionHandle, undefined);
+    }
+    const result = await TOOL_HANDLERS.loopforge_replay(mgr, args);
+    assert.equal(result.error, "invalid_argument");
+    assert.equal(result.timeline, undefined);
+  });
+
+  it("an invalid explicit explain round never expands to the full timeline", async (t) => {
+    const explain = t.mock.method(mgr, "getExplain");
+    for (const round of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const result = await TOOL_HANDLERS.loopforge_status(mgr, {
+        view: "explain", loopId: "invalid-explain", round,
+      });
+      assert.equal(result.error, "invalid_argument");
+      assert.equal(result.rounds, undefined);
+    }
+    assert.equal(explain.mock.callCount(), 0);
+  });
+
   it("status view=session resolves the durable loopId to the live session", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, {
       task: "Status by durable ID",

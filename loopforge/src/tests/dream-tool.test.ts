@@ -146,8 +146,8 @@ describe("loopforge_dream — tool surface", () => {
       assert.doesNotMatch(text, /\b(plans|lessons|reminders|decision context)\b/i,
         `${variant}: no fixed save categories`);
     }
-    assert.match(MEMORY_PATCH_GUIDANCE.dreamDescription,
-      /cannot re-read from the workspace, committed facts or tool results/);
+    assert.match(MEMORY_PATCH_GUIDANCE.dreamDescription, /tool outputs may be unavailable/);
+    assert.match(MEMORY_PATCH_GUIDANCE.dreamDescription, /Revise superseded judgments/);
   });
 
   it("states that a dream is durable before the round commits", () => {

@@ -76,8 +76,55 @@ async function crash(mode: 'none' | 'effect' | 'full') {
       revised: prompt.includes(update), committed };
   } finally { await reader.stop(false); }
 }
+// Start in L2 so that recovery itself cannot mask a revived handle by changing
+// prompt density. Check both the refused submission and the eventual commit.
+async function crashAfterRevision(mode: 'dream' | 'instruction') {
+  const policy = getPolicy();
+  policy.state_file.enabled = true;
+  writeFileSync('loop_policy.json', JSON.stringify(policy));
+  const writer = launch();
+  let stale: object, latest: object, original: string;
+  try {
+    const first = await writer.call('start', { loopId, task: 'Configure export.' });
+    const instruct = (submissionHandle: object, currentUserInstruction: string) =>
+      writer.call('next', { submissionHandle, currentUserInstruction });
+    const start = mode === 'dream' ? first : await instruct(first.meta.submissionHandle, 'Inspect A');
+    original = start.prompt;
+    stale = start.meta.submissionHandle;
+    const changed = mode === 'dream'
+      ? await writer.call('dream', { submissionHandle: stale, memory_patch: patch('temporary') })
+      : await instruct(stale, 'Inspect B');
+    const back = mode === 'dream'
+      ? await writer.call('dream', { submissionHandle: changed.meta.submissionHandle, memory_patch: { remove: ['dialect'] } })
+      : await instruct(changed.meta.submissionHandle, 'Inspect A');
+    assert.equal(back.prompt, original);
+    latest = back.meta.submissionHandle;
+    assert.notDeepEqual(latest, stale);
+  } finally { await writer.stop(true); }
+  const reader = launch();
+  try {
+    const held = await reader.call('resume', { loopId, invocationLost: true });
+    assert.equal(held.prompt, original);
+    assert.deepEqual(held.meta.submissionHandle, latest);
+    const store = new FileLoopStore();
+    const replay = await reader.call('next', { submissionHandle: stale, evaluation: evaluation({}) });
+    assert.deepEqual(replay.meta.submissionHandle, latest);
+    assert.match(String(replay.meta.warnings), /submissionHandle/);
+    assert.deepEqual(store.listRoundDocuments(loopId), []);
+    const advanced = await reader.call('next', { submissionHandle: latest, evaluation: evaluation({}) });
+    assert.equal(advanced.meta.round, 2);
+    assert.deepEqual(store.listRoundDocuments(loopId), [1]);
+    return { mode, samePrompt: true, latestRestored: true, staleCommitted: false, advanced: advanced.meta.round };
+  } finally { await reader.stop(false); }
+}
+
+const aba = process.argv.includes('--aba');
 const rows = [];
-for (const mode of ['none', 'effect', 'full'] as const) rows.push(await isolated(() => crash(mode)));
+if (aba) {
+  for (const mode of ['dream', 'instruction'] as const) rows.push(await isolated(() => crashAfterRevision(mode)));
+} else {
+  for (const mode of ['none', 'effect', 'full'] as const) rows.push(await isolated(() => crash(mode)));
+}
 const output = JSON.stringify(rows, null, 2) + '\n';
-if (process.argv.includes('--write')) writeFileSync(new URL('crash.json', import.meta.url), output);
+if (process.argv.includes('--write')) writeFileSync(new URL(aba ? 'crash-aba.json' : 'crash.json', import.meta.url), output);
 else process.stdout.write(output);

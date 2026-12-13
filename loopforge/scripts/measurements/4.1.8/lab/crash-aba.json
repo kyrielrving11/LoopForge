@@ -1,0 +1,16 @@
+[
+  {
+    "mode": "dream",
+    "samePrompt": true,
+    "latestRestored": true,
+    "staleCommitted": false,
+    "advanced": 2
+  },
+  {
+    "mode": "instruction",
+    "samePrompt": true,
+    "latestRestored": true,
+    "staleCommitted": false,
+    "advanced": 2
+  }
+]

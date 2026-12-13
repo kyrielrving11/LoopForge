@@ -1,0 +1,61 @@
+{
+  "store": "memory",
+  "rounds": 100,
+  "dreams": 400,
+  "stale": 400,
+  "heldReconnects": 60,
+  "l1ToL2": 20,
+  "finalResumeRound": 101,
+  "sizes": [
+    {
+      "round": 11,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 21,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 31,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 41,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 51,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 61,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 71,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 81,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 91,
+      "level": "l2",
+      "promptBytes": 3350
+    },
+    {
+      "round": 101,
+      "level": "l2",
+      "promptBytes": 3355
+    }
+  ]
+}

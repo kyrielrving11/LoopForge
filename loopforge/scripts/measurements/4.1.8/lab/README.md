@@ -1,6 +1,13 @@
 # 4.1.8 实验记录：接手后，能否做对下一步？
 
-> **后续更新**：[第一阶段实施和复测](PHASE1.md)。以下第 1–4 节记录的是修复前的行为和旧变体，不代表当前实现。
+## 复核说明
+
+- 从包根目录运行 `node scripts/measurements/4.1.8/probe.ts`。默认同时列出历史数据和当前构建的测量值。`--baseline` 只用于核对 `000f25e` 的原始字节数。
+- `replay-pilot.ts` 使用 Git 中的 `c99f0dd` 运行时、同版测试存储及第二阶段实验入口，在临时目录中核对原始输入哈希和已有回答。需要本地 Git 历史、系统 tar 和项目开发依赖。当前构建的交接实验仍使用 `handoff.ts`。历史回答不能用来评价新提示词。
+- `audit.ts` 和 `handoff.ts` 默认只输出结果，`--write` 写入 `candidate-audit.json` 和 `candidate-calibration.json`，保留第一阶段原始记录。
+- 报价实验今后额外记录 status 的视图、explain 查询轮号及返回文本的 UTF-8 字节数。使用 `summarize-freight.ts <observations.json>` 复核同条件完整轨迹。省略路径会检查第五阶段历史样本。旧样本未记录查询明细，首次编辑前的 17 次调用全部标为 `unmeasured`。响应字节不能换算为模型实际输入费用。
+
+> **后续更新**：[第五阶段：三十轮报价、中断隔离与接手成本](PHASE5.md) · [第四阶段：十轮任务、受控中断与逐轮文件核验](PHASE4.md) · [第三阶段：真实 Claude Code、DeepSeek 与调用成本](PHASE3.md) · [第二阶段：同轮修订、DeepSeek 独立会话与 Adapter 对照](PHASE2.md) · [第一阶段实施和复测](PHASE1.md)。以下第 1–4 节记录的是修复前的行为和旧变体，不代表当前实现。
 
 2026-12-12 · 基线 `000f25ef`（4.1.7），Windows / Node 24.16.0。补充[已有研究](../RESEARCH.md)，不修改运行时、协议、发布包或既有研究文件。
 
@@ -54,7 +61,7 @@ D 在全输入口径少 2,177 字节（6.2%），只加载 next 时少 2,008（1
 
 ## 5. 复跑和下一步
 
-从 `loopforge/`、已构建 dist 运行。研究脚本使用 Node 24 直接运行 TS；不改变 npm 包的 Node 要求。默认打印结果。当前 `audit.ts`、`handoff.ts` 的 `--write` 写入 `phase1-*.json`，不覆盖原结果。`crash.ts` 请直接运行，不加 `--write`。磁盘实验需要支持硬链接；本机 Windows 沙箱拒绝 link，换到可创建硬链接的环境后通过。8 个相关测试文件共 128 项通过，不是全量发布验证。
+从 `loopforge/`、已构建 dist 运行。研究脚本使用 Node 24 直接运行 TS，包的 Node 要求不变。默认打印结果。`crash.ts` 请直接运行，不加 `--write`。磁盘实验需要支持硬链接。本机 Windows 沙箱拒绝 link，换到可创建硬链接的环境后通过。8 个相关测试文件共 128 项通过，未做全量发布验证。
 
 ```powershell
 $lab = 'scripts/measurements/4.1.8/lab'

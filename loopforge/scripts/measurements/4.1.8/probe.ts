@@ -1,4 +1,5 @@
-// Offline measurement for 000f25e. Run from loopforge/ after building.
+// Offline measurement. Run from loopforge/ after building. --baseline
+// additionally requires the historical 000f25e tool and instruction sizes.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { McpServer, SERVER_INSTRUCTIONS } from "../../../dist/mcp/server.js";
@@ -18,9 +19,17 @@ const profiles = ["", "4.1.7/"].map(path => {
     s.outputSchema + bytes(',"outputSchema":'));
   return { file, instructions, tools, withoutOutputs: tools - omitted.reduce((a: number, b: number) => a + b) };
 });
-assert.equal(bytes({ tools: subset }), profiles[1].withoutOutputs);
-assert.equal(bytes({ tools: TOOL_SCHEMAS }), profiles[1].tools);
-assert.equal(bytes(SERVER_INSTRUCTIONS), profiles[1].instructions);
+const current = {
+  instructions: bytes(SERVER_INSTRUCTIONS),
+  tools: bytes({ tools: TOOL_SCHEMAS }),
+  withoutOutputs: bytes({ tools: subset }),
+};
+assert.ok(process.argv.length === 2 ||
+  (process.argv.length === 3 && process.argv[2] === "--baseline"), "usage: probe.ts [--baseline]");
+if (process.argv[2] === "--baseline") {
+  const { file: _, ...baseline } = profiles[1];
+  assert.deepEqual(current, baseline);
+}
 const repeated = [LOOP_MEMORY_CROSS_ROUND_GUIDANCE, ...Object.values(NEXT_CONTEXT_DECISION_GUIDANCE)]
   .map(text => ({
     prefix: text.slice(0, 20), bytes: bytes(text),
@@ -121,4 +130,4 @@ async function measure(mode: typeof modes[number]) {
 
 const results = [];
 for (const mode of modes) results.push(await measure(mode));
-console.log(JSON.stringify({ profiles, repeated, results }, null, 2));
+console.log(JSON.stringify({ profiles, current, repeated, results }, null, 2));

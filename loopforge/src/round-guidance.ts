@@ -38,7 +38,8 @@ export const ROUND_WORK_LOGIC =
   "merging tightly coupled work. Submit when the current result is stable enough to support " +
   "follow-on work, even if the overall task or some tests remain incomplete. Tests validate " +
   "changes; they do not alone set the round boundary. The first submission need not wait for " +
-  "every requirement.";
+  "every requirement. Check the current workspace when earlier conclusions matter. " +
+  "If one part is blocked, continue independent work within your authority where useful.";
 
 export const ROUND_BOUNDARY_SUBMISSION =
   "should_continue=false for success or blocked; partial/failed continue. " +
@@ -101,22 +102,16 @@ export function renderInvocationSpan(
  *  manage. It is rendered at server density only; the per-round prompt footer
  *  does not repeat it. */
 export const HOST_INVOCATION_CONTRACT =
-  "Clean context starts a new model conversation, not a new host or tool " +
-  "runtime: do not carry the previous model transcript, tool outputs or " +
-  "uncommitted reasoning into it. Keep the same loopId, logical session and " +
-  "modified workspace; a host process that stays alive may keep the MCP " +
-  "connection and tool processes warm and the installed skill files " +
-  "available, while the host holds the submissionHandle for tool calls. " +
-  "A warm runtime is not model memory: the new conversation knows only what " +
-  "this prompt and the host's stable environment provide. LoopForge does not " +
-  "manage provider prompt/KV caches or implicit model habits and neither " +
-  "clears nor relies on them. Host-native memory (CLAUDE.md/AGENTS.md or " +
-  "provider memory) is the host's environment: LoopForge never reads, " +
-  "imports, exports or writes it, never mirrors Loop Memory into it, and does " +
-  "not depend on it for loop continuity. Only committed facts, Loop Memory " +
-  "and the projections LoopForge returns for this invocation are guaranteed; " +
-  "anything else that must survive belongs to explicit host configuration, " +
-  "not a LoopForge fact.";
+  "Clean context starts a new model conversation, not a new host or tool runtime. " +
+  "Keep loopId, logical session and modified workspace. Leave behind the previous " +
+  "model transcript, tool outputs and uncommitted reasoning. The host may keep " +
+  "the MCP connection, tool processes and installed skill files available. " +
+  "A warm runtime is not model memory. LoopForge neither manages nor relies on " +
+  "provider prompt/KV caches or implicit model habits. It never reads, imports, " +
+  "exports or writes host memory (CLAUDE.md/AGENTS.md or provider memory). " +
+  "Continuity comes from committed facts, Loop Memory and this invocation's " +
+  "projections. Any other persistent context requires explicit host configuration " +
+  "and is not a LoopForge fact.";
 
 /** v4.1.1: the ONE tools/list description of PromptContextMode. tools.ts
  *  imports it so the wire description and the runtime prose cannot drift. */
@@ -138,14 +133,9 @@ export const CONTEXT_MODE_DESCRIPTION =
 /** The host execution contract. It names the three context strategies:
  *  clean context, in-context continuation and in-context repair. */
 export const CONTEXT_CONTINUITY_RULES =
-  "A fresh invocation is a context boundary, not a new loop or round: the " +
-  "current modified workspace continues. It may be an escalated retry, a " +
-  "recovered invocation or the next round. " +
+  "A fresh invocation can be an escalated retry, a recovered invocation or the next round. " +
   HOST_INVOCATION_CONTRACT + " " +
-  "A continuing round states next_context: \"same_invocation\" continues the " +
-  "conversation; \"fresh_invocation\" starts the next round clean. A stopping " +
-  "round omits it. Loop Memory and governance carry over; the transcript does " +
-  "not. " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " " +
+  "Include next_context only when continuing. " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " " +
   NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
   NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
   NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +

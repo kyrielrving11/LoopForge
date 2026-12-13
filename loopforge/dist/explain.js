@@ -186,6 +186,11 @@ export function buildExplain(loopId, history, round) {
     });
     const original = history.views[0]?.operatorAcceptance?.task ?? "";
     const refined = [...all].reverse().find(view => view.objectiveRefinement);
+    // Keep loop-wide identity, integrity and terminal facts. Scope detailed
+    // rows only after deriving the projection against the full history.
+    const assistance = deriveOperatorAssistanceAudit(history.entries, all, history.governance.terminal !== null);
+    const inScope = (item) => round === undefined || item.round === round;
+    const restoredBy = selected[0]?.restore?.directiveTransactionId;
     return {
         objective: { original, working: refined?.objectiveRefinement ?? original, refinedAt: refined?.round ?? null },
         loopId,
@@ -193,11 +198,15 @@ export function buildExplain(loopId, history, round) {
         legacyRounds: history.legacyRounds.length,
         governance: {
             ...history.governance,
-            events: history.governanceEvents,
+            events: history.governanceEvents.filter(inScope),
             unavailable: history.governanceUnavailable,
         },
-        operatorAssistance: deriveOperatorAssistanceAudit(history.entries, all, history.governance.terminal !== null),
-        rollbacks: rollbacks.map((view) => ({
+        operatorAssistance: {
+            ...assistance,
+            exchanges: assistance.exchanges.filter(inScope),
+        },
+        rollbacks: rollbacks.filter(view => inScope(view) ||
+            (restoredBy !== undefined && view.transactionId === restoredBy)).map((view) => ({
             backup: view.recovery?.backup,
             round: view.round,
             transactionId: view.transactionId ?? view.roundId,

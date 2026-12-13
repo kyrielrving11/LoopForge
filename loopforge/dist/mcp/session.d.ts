@@ -145,7 +145,17 @@ export declare class SessionManager implements SessionRegistry {
     private operatorPendingAdvanceResult;
     private operatorPendingResult;
     private assistanceRefusal;
-    private assistanceFailureRecord;
+    assistanceFailureRecord(result: AdvanceResult, session?: McpSession | undefined): Record<string, unknown>;
+    /** Like next, check identity before interpreting the payload. Assistance
+     *  also accepts a waiting session, and never treats a mismatch as a reply. */
+    preflightAssistance(handle: unknown): {
+        session: McpSession;
+        handle: SubmissionHandle;
+    } | {
+        refusal: AdvanceResult;
+    };
+    /** A failed save or answer write must not leave a waiting loop leased. */
+    private releaseWaitingLease;
     /** v4.1.5: open a durable operator question for the current held round.
      *
      *  The request entry and the paused session are two documents. The entry is
@@ -271,6 +281,7 @@ export declare class SessionManager implements SessionRegistry {
      *  returned with the current handle and a warning; without one, the stable
      *  mismatch error carries the current handle when it exists. */
     private handleMismatchResult;
+    private handleMismatchFailure;
     /** v4.0.0: the checkpoint variant: never re-deliver a prompt, never create a
      *  checkpoint. The current handle rides the error for re-anchoring. */
     private checkpointMismatchResult;

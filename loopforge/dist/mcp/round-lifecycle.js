@@ -39,7 +39,7 @@ import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { findOperatorRequestById } from "../operator-assistance.js";
 import { isRecord, normalizeText } from "../token-utils.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
-import { RETRY_CLEAN_CONTEXT_ATTEMPT } from "../context-boundary.js";
+import { decideResume, invocationRecoveryIssue, needsRestore } from "./recovery-decision.js";
 import { CompileFailureError, GovernanceWriteError, LegacyHistoryError } from "../errors.js";
 import { renderResultFacts } from "../result-facts.js";
 import { OperationInterruptedError, } from "../operation.js";
@@ -1018,10 +1018,7 @@ export class RoundLifecycle {
         if (!pending?.recovery)
             return null;
         const directive = pending.recovery;
-        const verified = session.roundSnapshot?.restore?.directiveTransactionId ===
-            directive.transaction_id &&
-            session.roundSnapshot.round === directive.target.redo_round;
-        if (verified) {
+        if (!needsRestore(directive, session.roundSnapshot)) {
             // v4.0.5: the verified redo prompt goes through the SAME held-prompt
             // entry as every other resume/unpause path, so a new instruction is
             // never silently dropped on this branch.
@@ -1262,9 +1259,9 @@ export class RoundLifecycle {
         if (guard)
             return guard;
         if (inputs.invocationRecovery) {
-            const unavailable = this.invocationRecoveryGuard(session, held);
-            if (unavailable)
-                return unavailable;
+            const issue = invocationRecoveryIssue(held.promptArtifact?.contextMode, held.attempt, held.retryContext);
+            if (issue)
+                return this.invocationRecoveryUnavailable(session, issue);
         }
         const request = buildLoopRequest(session, inputs);
         if (inputs.invocationRecovery)
@@ -1696,98 +1693,10 @@ export class RoundLifecycle {
             warnings: prepared.warnings ?? [],
         }, this.resumeWarnings(session, prepared.warnings), false, opts.operation, opts.context?.history);
     }
-    /** v4.1.1: recompile the held prompt in cold context when the host declared
-     *  the original invocation lost. A held fresh prompt is already clean
-     *  context (idempotent no-op). A held `same_invocation` prompt is attempt 1
-     *  of a continuing conversation, so there is no retry context to validate:
-     *  it is recompiled directly as `fresh_invocation / invocation_recovery`.
-     *  A held `same_round_retry` keeps its retry-context checks. A rejected
-     *  attempt whose retry prompt never compiled is compiled for real.
-     *  Instruction-only recompiles are handled by the unified held-prompt entry.
-     *  One history read: the caller's request snapshot is reused. */
-    async recompileForLostInvocation(session, inputs, operation, context) {
-        const invocationLost = inputs.invocationLost === true;
-        if (!invocationLost && inputs.currentUserInstruction === undefined) {
-            return null;
-        }
-        const held = session.roundSnapshot?.round === session.currentRound
-            ? session.roundSnapshot
-            : undefined;
-        // A rejected attempt whose retry prompt never compiled: there is nothing
-        // to re-deliver, so the retry prompt is compiled for real. Instruction
-        // inheritance is scoped to this same logical round.
-        if (held?.phase === "rejected" && held.retryContext) {
-            const instruction = inputs.currentUserInstruction ??
-                held.promptArtifact?.currentUserInstruction;
-            return this.prepareRetryWithInputs(session, held, {
-                ...(instruction !== undefined
-                    ? { currentUserInstruction: instruction }
-                    : {}),
-                invocationRecovery: invocationLost &&
-                    held.attempt + 1 < RETRY_CLEAN_CONTEXT_ATTEMPT,
-                operation,
-                context,
-            });
-        }
-        if (held?.phase !== "prompted" || !held.promptArtifact)
-            return null;
-        // A held clean-context prompt is already the cold-context prompt.
-        if (held.promptArtifact.contextMode === "fresh_invocation")
-            return null;
-        // A plain instruction recompile is handled by the unified held-prompt
-        // entry; only the lost invocation rebuilds the context boundary.
-        if (!invocationLost)
-            return null;
-        const instruction = inputs.currentUserInstruction ??
-            held.promptArtifact.currentUserInstruction;
-        return this.recompileHeldPrompt(session, held, {
-            ...(instruction !== undefined
-                ? { currentUserInstruction: instruction }
-                : {}),
-            invocationRecovery: true,
-        }, operation, context);
-    }
-    invocationRecoveryGuard(session, held) {
-        // v4.1.1: `same_invocation` is attempt 1 of a continuing conversation.
-        // There is no retry context by construction; nothing to validate.
-        if (held.promptArtifact?.contextMode === "same_invocation")
-            return null;
-        if (!held.retryContext) {
-            return this.invocationRecoveryUnavailable(session, "The held in-context retry has no retry context, so the same attempt " +
-                "cannot be recompiled in cold context.");
-        }
-        if (held.retryContext.attempt !== held.attempt ||
-            held.retryContext.rejectedAttempt + 1 !== held.attempt) {
-            return this.invocationRecoveryUnavailable(session, "The held retry context does not match the held attempt, so the same " +
-                "attempt cannot be recompiled in cold context.");
-        }
-        if (held.attempt >= RETRY_CLEAN_CONTEXT_ATTEMPT) {
-            return this.invocationRecoveryUnavailable(session, "The retry has reached the clean-context attempt; it is already clean " +
-                "context and is not rewritten as an invocation recovery.");
-        }
-        return null;
-    }
-    /** A rejected round still owns its original before-image. Recover its next
-     *  attempt through the same retry preparation used by a live rejection;
-     *  ordinary prepare would recapture evidence and reset snapshot.attempt.
-     *  v4.0.5: the instruction travels with the compile and is inherited from
-     *  the rejected prompt within the same logical round. */
+    /** A genuinely missing prompt needs a fresh before image. Rejected
+     *  attempts use prepareRetryWithInputs with the original baseline. */
     prepareMissingPrompt(session, inputs, operation, context) {
         const driver = this.driver(session.engine, session.loopId);
-        const rejected = session.roundSnapshot;
-        if (rejected?.phase === "rejected" && rejected.retryContext) {
-            const instruction = inputs?.currentUserInstruction ??
-                rejected.promptArtifact?.currentUserInstruction;
-            const request = buildLoopRequest(session, instruction !== undefined ? { currentUserInstruction: instruction } : undefined);
-            return driver.prepareRetry(request, rejected, rejected.retryContext.rejectionNotice, {
-                // v4.1.1: this retry prompt never reached an invocation. It is
-                // compiled for a new invocation; the escalation threshold still
-                // owns its own (already fresh) boundary.
-                invocationRecovery: true,
-                ...(operation ? { operation } : {}),
-                ...(context ? { history: context.history } : {}),
-            });
-        }
         const request = buildLoopRequest(session, inputs);
         request.invocation_recovery = true;
         return driver.prepare(request, session.loopId, session.currentRound, {
@@ -1850,87 +1759,65 @@ export class RoundLifecycle {
         }
         return result;
     }
-    /** Reconcile committed work before redelivering or rebuilding a held prompt. */
-    async resume(session, inputs, operation, context) {
+    /** Resume and unpause consume the same verified history and decision. */
+    async resume(session, inputs, operation, context = loadHistoryContext(this.store, session.loopId, { verify: true }), origin = "resume") {
         operation?.guardSession(session);
         const governance = this.governanceGuard(session, context);
         if (governance)
             return governance;
-        const decided = this.decidedRejection(session, context?.history ?? loadCommittedHistory(this.store, session.loopId));
-        if (decided) {
-            return this.governanceRecoveryIncompleteResult(session, decided, operation);
+        const { history } = context;
+        const decided = this.decidedRejection(session, history);
+        const snapshot = session.roundSnapshot;
+        const held = heldPromptSnapshot(session);
+        const rejected = snapshot?.round === session.currentRound &&
+            snapshot.phase === "rejected" && snapshot.retryContext ? snapshot : undefined;
+        const action = decideResume({
+            decidedAttempt: !!decided,
+            restoreRequired: needsRestore(history.pendingDirective?.recovery, snapshot),
+            committed: !!snapshot && history.rounds.some(view => view.round === snapshot.round && view.transactionId === snapshot.transactionId),
+            operatorRequest: session.pauseReason === "operator_assistance" && !!session.pendingOperatorRequestId,
+            rejectedAttempt: rejected?.attempt,
+            heldContext: held?.promptArtifact?.contextMode,
+            invocationLost: inputs?.invocationLost === true,
+            hasInstruction: inputs?.currentUserInstruction !== undefined,
+        });
+        const instruction = inputs?.currentUserInstruction ?? snapshot?.promptArtifact?.currentUserInstruction;
+        let result;
+        switch (action.kind) {
+            case "stalled":
+                return this.governanceRecoveryIncompleteResult(session, decided, operation);
+            case "restore":
+                result = await this.completePendingRecovery(session, inputs, operation, context);
+                break;
+            case "reconcile":
+                result = await this.reconcileCommittedRound(session, inputs, operation, context);
+                break;
+            case "operator":
+                result = await this.completeOperatorResponseRecovery(session, inputs, operation, context);
+                break;
+            case "retry":
+                return this.prepareRetryWithInputs(session, rejected, {
+                    currentUserInstruction: instruction, invocationRecovery: action.invocationRecovery,
+                    operation, context,
+                });
+            case "recover_invocation":
+                return this.recompileHeldPrompt(session, held, {
+                    currentUserInstruction: instruction, invocationRecovery: true,
+                }, operation, context);
+            case "redeliver":
+                result = await this.heldPromptWithInputs(session, inputs, operation, context);
+                if (result && origin === "unpause" && session.status === "running") {
+                    this.saveWithOperation(session, operation);
+                }
+                break;
+            case "prepare":
+                return this.compileMissingPrompt(session, origin, inputs, operation, context);
         }
-        const pendingRecovery = await this.completePendingRecovery(session, inputs, operation, context);
-        if (pendingRecovery)
-            return pendingRecovery;
-        const reconciled = await this.reconcileCommittedRound(session, inputs, operation, context);
-        if (reconciled)
-            return reconciled;
-        const operatorRecovery = await this.completeOperatorResponseRecovery(session, inputs, operation, context);
-        if (operatorRecovery)
-            return operatorRecovery;
-        const retryRecovery = await this.recompileForLostInvocation(session, inputs ?? {}, operation, context);
-        if (retryRecovery)
-            return retryRecovery;
-        const restored = await this.heldPromptWithInputs(session, inputs, operation, context);
-        if (restored)
-            return restored;
-        // Missing held prompt: compile (async) once, then persist it.
-        let prepared;
-        try {
-            prepared = await this.prepareMissingPrompt(session, inputs, operation, context);
-        }
-        catch (error) {
-            if (error instanceof OperationInterruptedError)
-                throw error;
-            if (error instanceof ProjectionCoverageError) {
-                return this.stalledAfterCommit(session.sessionId, session, error.message, { code: "projection_incomplete", details: { coverage: error.coverage } }, operation);
-            }
-            if (error instanceof CompileFailureError) {
-                return this.stalledAfterCommit(session.sessionId, session, `The compiler could not produce a prompt during resume: ${error.message}. Call loopforge_resume to retry.`, undefined, operation);
-            }
-            throw error;
-        }
-        return this.persistPrepared(session, {
-            prompt: prepared.prompt,
-            level: prepared.level,
-            baseline: prepared.evidenceBaseline,
-            snapshot: prepared.snapshot,
-            stateFileContent: prepared.stateFileContent,
-            warnings: prepared.warnings ?? [],
-        }, this.resumeWarnings(session, prepared.warnings), false, operation, context?.history);
+        if (result)
+            return result;
+        throw new Error(`Recovery action ${action.kind} could not resolve its committed or held transaction`);
     }
-    /** Unpause tail: the session has been reconstructed and registered with
-     *  status "running". Reconcile a committed round, restore the held prompt,
-     *  or compile the next prompt from the committed window. v4.0.5: the same
-     *  invocation inputs and cold-handoff recompile apply here. */
-    async unpause(session, inputs, operation, context) {
-        operation?.guardSession(session);
-        const governance = this.governanceGuard(session, context);
-        if (governance)
-            return governance;
-        const decided = this.decidedRejection(session, context?.history ?? loadCommittedHistory(this.store, session.loopId));
-        if (decided) {
-            return this.governanceRecoveryIncompleteResult(session, decided, operation);
-        }
-        const pendingRecovery = await this.completePendingRecovery(session, inputs, operation, context);
-        if (pendingRecovery)
-            return pendingRecovery;
-        const reconciled = await this.reconcileCommittedRound(session, inputs, operation, context);
-        if (reconciled)
-            return reconciled;
-        const operatorRecovery = await this.completeOperatorResponseRecovery(session, inputs, operation, context);
-        if (operatorRecovery)
-            return operatorRecovery;
-        const retryRecovery = await this.recompileForLostInvocation(session, inputs ?? {}, operation, context);
-        if (retryRecovery)
-            return retryRecovery;
-        const restored = await this.heldPromptWithInputs(session, inputs, operation, context);
-        if (restored) {
-            if (session.status === "running")
-                this.saveWithOperation(session, operation);
-            return restored;
-        }
+    async compileMissingPrompt(session, origin, inputs, operation, context) {
         let prepared;
         try {
             prepared = await this.prepareMissingPrompt(session, inputs, operation, context);
@@ -1942,7 +1829,7 @@ export class RoundLifecycle {
                 return this.stalledAfterCommit(session.sessionId, session, error.message, { code: "projection_incomplete", details: { coverage: error.coverage } }, operation);
             }
             if (error instanceof CompileFailureError) {
-                return this.stalledAfterCommit(session.sessionId, session, `The compiler could not produce a prompt during unpause: ${error.message}. Call loopforge_resume to retry.`, undefined, operation);
+                return this.stalledAfterCommit(session.sessionId, session, `The compiler could not produce a prompt during ${origin}: ${error.message}. Call loopforge_resume to retry.`, undefined, operation);
             }
             throw error;
         }
@@ -2804,10 +2691,7 @@ export class RoundLifecycle {
             };
         }
         const pending = history.pendingDirective;
-        if (pending?.recovery &&
-            (session.roundSnapshot?.restore?.directiveTransactionId !==
-                pending.recovery.transaction_id ||
-                session.roundSnapshot.round !== pending.recovery.target.redo_round)) {
+        if (pending?.recovery && needsRestore(pending.recovery, session.roundSnapshot)) {
             return {
                 sessionId,
                 round: session.currentRound,

@@ -27,15 +27,29 @@ entry points are:
 ```text
 loopforge mcp [--workspace DIR]
 loopforge init --client claude|codex|generic [--target DIR] [--workspace DIR] [--force]
-loopforge doctor [--json]
+loopforge doctor [--json] [--repeat-command NAME]
 loopforge inspect LOOP_ID [--round N] [--prompt] [--json]
-loopforge explain LOOP_ID [--round N] [--json]
+loopforge explain LOOP_ID [--round N] [--memory-id ID] [--command-id ID]
+    [--criterion-id ID] [--checkpoint-id ID] [--transaction-id ID] [--file-path PATH] [--json]
 ```
 
-`mcp` starts the synchronous JSON-RPC server over stdio. `doctor` checks local
-readiness and configured evidence capabilities without running evidence
-commands. `inspect` reads stored state, and `explain` shows why a committed
-round received its disposition.
+`mcp` starts the synchronous JSON-RPC server over stdio. By default, `doctor`
+checks local readiness and configured evidence capabilities without running
+evidence commands. `inspect` reads stored state, and `explain` shows why a
+committed round received its disposition.
+
+For a command named `verify`, run `loopforge doctor --repeat-command verify --json`
+only if it is safe to execute twice in the current workspace. This diagnostic
+compares exit status, full stdout and stderr hashes, and Git workspace
+boundaries before, between and after the two runs. It skips the second run
+if the first returned no exit code. Failures, differences or unknown coverage
+give a nonzero diagnostic exit. The results cannot rule out external side
+effects and never enter loop history or the round gate.
+
+An interrupted verification may run again. `LOOPFORGE_VERIFICATION_KEY`
+stays stable for the same loop, branch, round, attempt, phase and command
+configuration. Use it to isolate temporary files. A diagnostic pair shares
+its own key. LoopForge always collects a new observation.
 
 `--target` selects where the Forge skill directory is installed. `--workspace`
 selects the runtime boundary for policy, storage, evidence commands, and
@@ -157,10 +171,21 @@ for L0 / L1 / L2; they are safety ceilings, and Loop Memory is never cut by the
 budget. Loop Memory is derived from committed facts on the current branch, never
 a second history, and does not feed the round gate. Older history is
 available through `loopforge_replay` (`start`/`end`; default last 10 committed
-positions, at most 50 in an explicit window). Replay lists memory operation
-IDs. For the actual patch text, call `loopforge_status` with `loopId`,
-`view: "explain"` and a positive integer `round`. Omit the round to inspect
-the entire timeline. The objective, integrity and terminal state are loop-wide.
+positions, at most 50 in an explicit window). Both replay and
+`loopforge_status(view: "explain")` accept an exact `filter` on
+`transactionId`, `checkpointId`, `memoryId`, `criterionId`, `commandId`,
+or `filePath`. Supplied fields must all match the same committed record.
+Queries search the active committed branch before paging. Filtered replay
+defaults to the last 10 matching round positions, with matching directives
+in `rollbacks` and unsupported envelopes in `legacyRounds`. For example,
+`loopforge explain LOOP_ID --memory-id release --command-id verify --json`
+finds evaluations that both touched `release` and observed `verify` in the
+after phase, including failures. A path query uses only the round's
+persisted Git observation, so unknown coverage stays unknown. Replay lists
+memory operation IDs. For the actual patch text, use `loopforge_status` with
+`loopId`, `view: "explain"` and an optional positive `round`. Omit the round
+and filter to inspect the whole timeline. Objective, integrity, and terminal
+state remain loop-wide.
 
 The per-round prompt is deliberately compact: position and invocation duration,
 what changed, hard constraints, active id coverage, the full Loop Memory, and
@@ -347,7 +372,8 @@ project files outside the vault remain visible to Git and checkpoints.
 Evidence commands are explicitly configured and disabled by default. Operator
 assistance is a collaboration action, not a policy switch. `loopforge doctor`
 reports policy validity, storage readiness, provider registration, command
-configuration, and evidence posture; it does not execute commands.
+configuration, and evidence posture. It executes a command only when
+`--repeat-command NAME` is explicitly supplied.
 
 ## Development
 

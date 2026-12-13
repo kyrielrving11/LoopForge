@@ -54,6 +54,12 @@ This gives a restart a precise starting point: the next prompt is compiled
 from what LoopForge committed, not from an informal summary of the previous
 conversation.
 
+Replay and `view="explain"` accept an exact `filter` on `transactionId`,
+`checkpointId`, `memoryId`, `criterionId`, `commandId`, or `filePath`. All
+fields must match the same committed record on the active branch. Replay
+filters before paging and lists rollback directives separately. Path queries
+preserve unknown Git coverage. Legacy envelopes remain a separate report.
+
 ### Agent claims stay separate from machine observations
 
 The agent can report an outcome, a summary, criterion claims, or a blocker.
@@ -66,6 +72,17 @@ The round gate requests a retry in exactly two cases. A required after-phase
 command failed despite a success claim, or the agent paired `partial` or
 `failed` with `should_continue=false`. Both retry the same round. The agent
 judges completion. `completed` records its success stop after the gate.
+
+Verification commands should be safe to repeat. An interruption can cause
+the same attempt to run again. Use `LOOPFORGE_VERIFICATION_KEY` to isolate
+scratch files by attempt, phase and command. Regular evidence collection
+runs each configured command once per applicable phase.
+
+By default, `loopforge doctor` runs no verification commands. Explicitly
+running `loopforge doctor --repeat-command NAME` runs one enabled command
+twice in the current workspace. It skips the second run if the first returned
+no exit code. Matching output and an unchanged Git workspace cannot rule out
+external side effects.
 
 When the agent is blocked by information, a decision, or an external fact it
 cannot resolve from the workspace and committed history, it can ask the operator

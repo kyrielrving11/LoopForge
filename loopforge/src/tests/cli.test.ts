@@ -10,7 +10,7 @@ import { POLICY_SCHEMA_VERSION } from "../policy.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
 import {
   committedFeedbackRound, failingRequiredCommand, fixtureEvidencePosture,
-  writeCommandEvidencePolicy,
+  testCommandProvider, writeCommandEvidencePolicy,
 } from "./_helpers.js";
 
 const cli = resolve("dist/cli.js");
@@ -56,6 +56,108 @@ describe("loopforge CLI", () => {
     const report = JSON.parse(result.stdout) as { ok: boolean; checks: unknown[] };
     assert.equal(report.ok, true);
     assert.ok(report.checks.length >= 2);
+  });
+
+  it("executes only the explicitly requested command twice and exposes output and workspace drift", () => {
+    const root = temporaryDirectory();
+    try {
+      assert.equal(spawnSync("git", ["init", "-q"], { cwd: root, windowsHide: true }).status, 0);
+      const marker = join(root, "runs");
+      const command = {
+        ...testCommandProvider(), max_output_chars: 1,
+        args: ["-e", [
+          'const fs = require("node:fs")',
+          'fs.appendFileSync("runs",process.env.LOOPFORGE_VERIFICATION_KEY + "\\n")',
+          'console.log("fixed prefix",fs.statSync("runs").size)',
+        ].join(";")],
+      };
+      writeCommandEvidencePolicy(root, { commands: [command, { ...command, name: "disabled", enabled: false }] });
+      assert.equal(run(["doctor", "--json"], root).status, 0);
+      for (const name of ["disabled", "other"]) {
+        assert.equal(run(["doctor", "--repeat-command", name, "--json"], root).status, 1);
+      }
+      for (const extra of [["other"], ["--repeat-command", "other"], ["--typo"]]) {
+        assert.equal(run(["doctor", "--repeat-command", "verify", ...extra], root).status, 1);
+      }
+      assert.equal(existsSync(marker), false);
+      const probe = run(["doctor", "--repeat-command", "verify", "--json"], root);
+      assert.equal(probe.status, 1, probe.stderr);
+      const executions = readFileSync(marker, "utf8").trim().split("\n");
+      assert.equal(executions.length, 2);
+      assert.match(executions[0], /^[0-9a-f]{64}$/);
+      assert.equal(executions[0], executions[1]);
+      const result = JSON.parse(probe.stdout).checks.at(-1).observations;
+      assert.equal(result.sameExit, true);
+      assert.equal(result.sameOutput, false);
+      assert.deepEqual(result.workspaceChanged, [true, true]);
+      writeCommandEvidencePolicy(root);
+      const stable = run(["doctor", "--repeat-command", "verify", "--json"], root);
+      assert.equal(stable.status, 0, stable.stdout);
+      assert.deepEqual(JSON.parse(stable.stdout).checks.at(-1).observations.workspaceChanged, [false, false]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("keeps identical failures, unknown Git coverage and interrupted probes distinct", () => {
+    const root = temporaryDirectory();
+    try {
+      const check = (command: ReturnType<typeof testCommandProvider>) => {
+        writeCommandEvidencePolicy(root, { commands: [command] });
+        const probe = run(["doctor", "--repeat-command", command.name, "--json"], root);
+        assert.equal(probe.status, 1, probe.stderr);
+        return JSON.parse(probe.stdout).checks.at(-1).observations;
+      };
+      const unknown = check(testCommandProvider());
+      assert.equal(unknown.sameExit, true);
+      assert.deepEqual(unknown.workspaceChanged, [null, null]);
+      assert.equal(spawnSync("git", ["init", "-q"], { cwd: root, windowsHide: true }).status, 0);
+      const failed = check(failingRequiredCommand());
+      assert.equal(failed.sameExit, true);
+      assert.equal(failed.sameOutput, true);
+      assert.deepEqual(failed.runs.map((run: { exitCode: number }) => run.exitCode), [1, 1]);
+      const interrupted = check({ ...testCommandProvider(), timeout_ms: 200,
+        args: ["-e", "setTimeout(() => {}, 5000)"] });
+      assert.equal(interrupted.runs.length, 1);
+      assert.equal(interrupted.runs[0].status, "timeout");
+      assert.equal(interrupted.sameExit, null);
+      assert.equal(interrupted.sameOutput, null);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("holds the runtime workspace lock across both runs and releases it without writing history", () => {
+    const root = temporaryDirectory();
+    try {
+      assert.equal(spawnSync("git", ["init", "-q"], { cwd: root, windowsHide: true }).status, 0);
+      const command = { ...testCommandProvider(), args: ["-e", [
+        'const fs = require("node:fs")',
+        'const owner = JSON.parse(fs.readFileSync(".loopforge/workspace.lock/owner.json","utf8"))',
+        'if (owner.pid !== process.ppid || !owner.token) process.exit(1)',
+        'console.log(owner.token)',
+      ].join(";")] };
+      writeCommandEvidencePolicy(root, { commands: [command] });
+      const probe = run(["doctor", "--repeat-command", command.name, "--json"], root);
+      assert.equal(probe.status, 0, probe.stdout + probe.stderr);
+      const observations = JSON.parse(probe.stdout).checks.at(-1).observations;
+      assert.equal(observations.runs.length, 2);
+      assert.equal(observations.sameOutput, true);
+      assert.deepEqual(observations.workspaceChanged, [false, false]);
+      assert.equal(existsSync(join(root, ".loopforge", "workspace.lock")), false);
+      assert.equal(existsSync(join(root, ".loopforge", "loops")), false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("applies combined explain filters in either argument order and rejects misspellings", () => {
+    const root = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(join(root, ".loopforge"));
+      store.appendEntry(committedFeedbackRound(1, { loopId: "filtered",
+        memoryPatch: { upsert: [{ id: "api", text: "Use v2" }] } }));
+      const result = run(["explain", "--memory-id", "api", "filtered", "--round", "1",
+        "--transaction-id", "tx-filtered-1-1", "--json"], root);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).rounds.length, 1);
+      assert.equal(run(["explain", "filtered", "--memory-ids", "api"], root).status, 1);
+      assert.equal(run(["explain", "filtered", "--memory-id"], root).status, 1);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   it("inspects typed round state and hides prompts unless requested", () => {

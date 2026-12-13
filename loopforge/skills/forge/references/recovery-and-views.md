@@ -129,12 +129,15 @@ Use these to inspect, never to advance:
 - `loopforge_status` `view: "explain"` with `loopId` and a positive `round`
   retrieves committed patch text, including dreams, and that round's reports,
   observations, exchanges and recovery details. The objective and terminal
-  state remain loop-wide. Omit `round` for the whole timeline.
+  state remain loop-wide. Omit `round` and `filter` for the whole timeline.
 - `loopforge_replay`: committed round timeline and diffs. The live tool schema
   states the accepted window. Each round carries its attempt, context mode and
   reason, outcome, report, retracted constraints, blocker and memory operation
   IDs including dreams. An upsert can repeat unchanged text. Legacy envelope
   rows stay visible.
+
+For a targeted read, see the `filter` fields in the live schemas for replay
+and explain. Both query the same committed branch before paging.
 
 The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
 Read it when the prompt points to it, but never treat it as a second source of

@@ -11,7 +11,7 @@ import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
 import { RETRY_CLEAN_CONTEXT_ATTEMPT } from "./context-boundary.js";
 import { loadCommittedHistory } from "./history.js";
-import { prepareRejectedAttempt, prepareRoundTransaction, rebindHeldPrompt, RoundTransactionCoordinator, } from "./round-transaction.js";
+import { prepareRejectedAttempt, prepareRoundTransaction, rootBranchId, rebindHeldPrompt, RoundTransactionCoordinator, } from "./round-transaction.js";
 import { buildCheckpointRef, CHECKPOINT_MAX_PATHS, } from "./workspace-checkpoint.js";
 export class RoundDriver {
     engine;
@@ -61,7 +61,7 @@ export class RoundDriver {
             const [compiled, workspaceFacts] = await Promise.all([
                 Promise.resolve().then(() => this.compile(freshRequest, loopId, opts.operatorAcceptance, opts.history)),
                 this.withWorkspace(opts.operation, async () => {
-                    const evidence = await this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
+                    const evidence = await this.collectEvidence(loopId, "before", { branchId: opts.branchId ?? rootBranchId(loopId), round, attempt: 1 }, opts.operation, this.checkpointStore
                         ? {
                             materializer: this.checkpointStore.createMaterializer(),
                             boundarySink: (captured) => { boundary = captured; },
@@ -306,7 +306,8 @@ export class RoundDriver {
     async complete(input) {
         // v4.1.4: the round-start entrypoint baseline lets a command observation
         // keep an entrypoint deleted during the round (a recorded change).
-        const actualEvidence = await this.withWorkspace(input.operation, () => this.collectEvidence(input.loopId, "after", input.operation, input.entrypointTrust ? { entrypointTrust: input.entrypointTrust } : undefined));
+        const { branchId, round, attempt } = input.snapshot;
+        const actualEvidence = await this.withWorkspace(input.operation, () => this.collectEvidence(input.loopId, "after", { branchId, round, attempt }, input.operation, input.entrypointTrust ? { entrypointTrust: input.entrypointTrust } : undefined));
         // The commit point is synchronous. Revalidate control + lease HERE, after
         // the evidence await and immediately before the transaction runs.
         input.preCommitGuard?.();
@@ -353,10 +354,11 @@ export class RoundDriver {
     withWorkspace(operation, fn) {
         return operation ? operation.withWorkspace(fn) : fn();
     }
-    collectEvidence(loopId, phase, operation, opts) {
+    collectEvidence(loopId, phase, verificationScope, operation, opts) {
         return EvidenceCollector.fromPolicy().collectAsync({
             loopId,
             phase,
+            verificationScope,
             boundaryStore: boundaryStoreFor(this.store, loopId),
             ...(operation ? { signal: operation.signal } : {}),
             ...(opts?.materializer ? { materializer: opts.materializer } : {}),

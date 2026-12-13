@@ -54,6 +54,7 @@ import {
 } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
+import { HISTORY_FIELDS, HistoryFilterError, parseHistoryFilter } from "../history-query.js";
 import { summarizeSubmissionReceipt } from "../submission-receipt.js";
 import type { ReplayPage } from "../replay.js";
 
@@ -128,6 +129,15 @@ export const START_INPUT_KEYS = [
   "criteria",
   "criterionBindings",
 ] as const;
+
+const historyFilterSchema = {
+  type: "object" as const,
+  description: "Replay or view=explain only. All fields match one committed record exactly, before paging. Use at least one field.",
+  minProperties: 1,
+  additionalProperties: false,
+  properties: Object.fromEntries(Object.entries(HISTORY_FIELDS).map(([key, description]) =>
+    [key, { type: "string", minLength: 1, description }])),
+};
 
 const TOOL_BASE_SCHEMAS = [
   {
@@ -430,6 +440,7 @@ const TOOL_BASE_SCHEMAS = [
           type: "number" as const,
           description: "view=explain: positive round number for that round's details. Omit for the entire timeline. Objective and terminal state are loop-wide.",
         },
+        filter: historyFilterSchema,
       },
       required: [],
     },
@@ -471,7 +482,7 @@ const TOOL_BASE_SCHEMAS = [
       "Replay committed rounds as an auditable timeline. Pass sessionId for a " +
       "live session, or loopId to replay straight from the vault (works after " +
       "a process restart). Returns the last 10 committed rounds by default; " +
-      "pass start/end for an explicit window (at most 50 rounds). Read-only: " +
+      "pass start/end for an explicit window (at most 50 rounds). An exact filter searches the whole branch before paging. Read-only: " +
       "context boundary, next_context, report, retractions, blocker, machine " +
       "observations and memory operation IDs (including dreams). An upsert " +
       "need not change text. For patch text use loopforge_status(loopId, " +
@@ -488,6 +499,7 @@ const TOOL_BASE_SCHEMAS = [
           description: "Loop ID to replay from the vault — works without a " +
             "live session, e.g. after a restart.",
         },
+        filter: historyFilterSchema,
         start: {
           type: "integer" as const,
           minimum: 1,
@@ -971,12 +983,15 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       sessionId: { type: "string" },
       loopId: { type: "string" },
       timeline: { type: "array", items: { type: "object", additionalProperties: true } },
+      query: { type: "object", additionalProperties: true,
+        description: "Exact filter and matching record counts before paging." },
+      rollbacks: { type: "array", items: { type: "object", additionalProperties: true } },
       window: {
         type: "object",
         additionalProperties: true,
         description:
-          "The returned round window: { start, end, totalRounds, " +
-          "hasBefore, hasAfter }.",
+          "With a filter, totalRounds counts distinct matching round positions " +
+          "across evaluations and rollback directives before paging.",
       },
       legacyRounds: {
         type: "array",
@@ -1598,6 +1613,9 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
 
     // An expired process ID can fall back to the durable ID. Two live
     // references that disagree must never issue a handle for either loop.
+    if (input.filter !== undefined && view !== "explain") {
+      return { error: "invalid_argument", errorMessage: "filter requires view=explain" };
+    }
     const live = sessionId && (view === "session" || view === "handle")
       ? mgr.get(sessionId) : undefined;
     if (live && loopId && live.loopId !== loopId) {
@@ -1694,8 +1712,11 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
         return { error: "invalid_argument", errorMessage: "round must be a positive safe integer" };
       }
       try {
-        return mgr.getExplain(loopId, round);
+        return mgr.getExplain(loopId, round, parseHistoryFilter(input.filter));
       } catch (error) {
+        if (error instanceof HistoryFilterError) {
+          return { error: "invalid_argument", errorMessage: error.message };
+        }
         const stateFailure = stateErrorResult(error);
         if (stateFailure) return stateFailure;
         throw error;
@@ -1964,11 +1985,19 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
 
     // v4.0.2: an explicit window is validated at the tool boundary. The
     // backend owns the rule; the boundary only converts the type.
-    const windowOptions: { start?: number; end?: number } = {};
+    const windowOptions: import("../replay.js").ReplayWindowOptions = {};
+    try {
+      windowOptions.filter = parseHistoryFilter(input.filter);
+    } catch (error) {
+      if (error instanceof HistoryFilterError) {
+        return { error: "invalid_argument", errorMessage: error.message };
+      }
+      throw error;
+    }
     for (const name of ["start", "end"] as const) {
       const value = input[name];
       if (value === undefined) continue;
-      if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
         return {
           error: "invalid_argument",
           errorMessage: `${name} must be a positive integer`,
@@ -2007,8 +2036,9 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
           loopId: session.loopId,
           timeline: page.timeline,
           window: page.window,
-          rollbacks: mgr.replayRollbacks(session.loopId, context),
-          legacyRounds: mgr.replayLegacyRounds(session.loopId, context),
+          ...(page.query ? { query: page.query } : {}),
+          rollbacks: page.rollbacks,
+          legacyRounds: page.legacyRounds,
         };
       }
       // v3.3.1: session not in memory (restart). Fall through to the vault
@@ -2030,7 +2060,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     const page = pageFor(() => mgr.replayPageByLoop(
       loopId, windowOptions, context));
     if ("error" in page) return page;
-    if (page.window.totalRounds === 0 && page.timeline.length === 0) {
+    if (page.window.totalRounds === 0 && !context.history.views.length && !context.history.legacyRounds.length) {
       return {
         error: "state_unavailable",
         errorMessage: `no committed rounds found for loop "${loopId}"`,
@@ -2042,8 +2072,9 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       loopId,
       timeline: page.timeline,
       window: page.window,
-      rollbacks: mgr.replayRollbacks(loopId, context),
-      legacyRounds: mgr.replayLegacyRounds(loopId, context),
+      ...(page.query ? { query: page.query } : {}),
+      rollbacks: page.rollbacks,
+      legacyRounds: page.legacyRounds,
     };
   },
 

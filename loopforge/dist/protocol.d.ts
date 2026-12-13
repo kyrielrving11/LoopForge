@@ -1064,6 +1064,22 @@ export interface VerificationFlag {
     ref?: string;
 }
 export declare function makeVerificationFlag(overrides?: Partial<VerificationFlag>): VerificationFlag;
+/** Optional read-only query shared by replay and explain. All supplied keys
+ *  must match the same committed record exactly. Never persisted. */
+export interface HistoryFilter {
+    /** Stable transaction ID of an evaluation or rollback directive. */
+    transactionId?: string;
+    /** Checkpoint reference or a rollback's target. */
+    checkpointId?: string;
+    /** An explicit upsert or removal in a dream, evaluation or directive. */
+    memoryId?: string;
+    /** A submitted criterion claim, regardless of its declared outcome. */
+    criterionId?: string;
+    /** Command in the full committed after-phase observations, including failures. */
+    commandId?: string;
+    /** Exact workspace-relative path in the observed Git delta. */
+    filePath?: string;
+}
 /** v4.1.4: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER
  *  verifies anything; only machine observation can. It is a declaration and
  *  is stored in the committed evaluation, never re-derived. */

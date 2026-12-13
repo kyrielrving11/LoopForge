@@ -11,8 +11,10 @@ import { FileLoopStore } from "./loop-store.js";
 import { getPolicy, validateLoopId, writeDefaultPolicy, DEFAULT_POLICY, POLICY_INVALID_CODE, } from "./policy.js";
 import { deriveEvidenceCapability, isProviderRegistered } from "./evidence-provider.js";
 import { buildExplain, renderExplain } from "./explain.js";
+import { HISTORY_FIELDS, parseHistoryFilter } from "./history-query.js";
 import { loadCommittedHistory } from "./history.js";
 import { resolveCommandLaunch } from "./command-launch.js";
+import { probeRepeatability } from "./command-repeatability.js";
 import { McpServer } from "./mcp/server.js";
 import { VERSION } from "./version.js";
 const HELP = `LoopForge ${VERSION}
@@ -20,10 +22,12 @@ const HELP = `LoopForge ${VERSION}
 Usage:
   loopforge mcp [--workspace DIR]
   loopforge init --client claude|codex|generic [--target DIR] [--workspace DIR] [--force]
-  loopforge doctor [--json]
+  loopforge doctor [--json] [--repeat-command NAME]
+      --repeat-command executes one enabled verification command twice in this workspace
   loopforge recovery export --loop ID --transaction ID --output DIR [--json]
   loopforge inspect LOOP_ID [--round N] [--prompt] [--json]
-  loopforge explain LOOP_ID [--round N] [--json]
+  loopforge explain LOOP_ID [--round N] [--memory-id ID] [--command-id ID]
+      [--criterion-id ID] [--checkpoint-id ID] [--transaction-id ID] [--file-path PATH] [--json]
 
   --target    where the Forge skill directory is installed
   --force     refresh the skill tree only, preserving any existing loop_policy.json
@@ -113,7 +117,28 @@ function ensureInsideWorkspace(configured) {
     // v3.3.1: delegated to the single shared containment check (workspace.ts).
     return containInWorkspace(process.cwd(), configured);
 }
-function doctor(json) {
+async function repeatCommandCheck(id, policy) {
+    const check = { name: `repeat-command:${id}`, required: true };
+    const matches = policy?.evidence.commands.filter(command => command.name === id);
+    if (!policy || matches?.length !== 1 || !matches[0]?.enabled) {
+        return { ...check, ok: false, detail: "Select one enabled command by its exact name in a valid policy." };
+    }
+    try {
+        const observations = await probeRepeatability(matches[0], policy.evidence.timeout_ms);
+        const { runs, sameExit, sameOutput, workspaceChanged } = observations;
+        const detail = `exits=${runs.map(run => run.exitCode ?? run.status).join(",")} ` +
+            `sameExit=${sameExit ?? "unknown"} sameOutput=${sameOutput ?? "unknown"} ` +
+            `workspaceChanged=${workspaceChanged.map(value => value ?? "unknown").join(",")}`;
+        // Two identical failures still fail this local diagnostic.
+        const ok = runs.every(run => run.status === "passed") && sameExit === true &&
+            sameOutput === true && workspaceChanged.every(value => value === false);
+        return { ...check, ok, detail, observations };
+    }
+    catch (error) {
+        return { ...check, ok: false, detail: String(error) };
+    }
+}
+async function doctor(json, repeat) {
     const checks = [];
     // v3.8.1: loading the policy is itself a CHECK. It used to run first and
     // throw, so `doctor --json` died on exactly the defect it exists to
@@ -314,6 +339,9 @@ function doctor(json) {
             detail: `the loop store could not be scanned: ${String(error)}`,
         });
     }
+    if (repeat !== undefined) {
+        checks.push(await repeatCommandCheck(repeat, policyLoaded ? policy : undefined));
+    }
     const report = {
         version: VERSION,
         ok: checks.every((check) => check.ok || !check.required),
@@ -332,7 +360,34 @@ function doctor(json) {
 }
 /** v3.8: `loopforge explain` — the read-only "why" view over committed rounds. */
 function explain(args) {
-    const loopId = args.find((arg) => !arg.startsWith("-"));
+    const flags = new Map(Object.keys(HISTORY_FIELDS).map(key => ["--" + key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase()), key]));
+    const fields = {};
+    let loopId;
+    let round;
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (arg === "--json")
+            continue;
+        if (arg === "--round") {
+            if (round !== undefined)
+                throw new Error("duplicate --round");
+            round = Number(option(args, arg));
+            i++;
+        }
+        else if (flags.has(arg)) {
+            const key = flags.get(arg);
+            if (key in fields)
+                throw new Error(`duplicate ${arg}`);
+            fields[key] = option(args, arg);
+            i++;
+        }
+        else if (arg.startsWith("-") || loopId !== undefined) {
+            throw new Error(`unexpected explain argument ${arg}`);
+        }
+        else
+            loopId = arg;
+    }
+    const filter = Object.keys(fields).length ? parseHistoryFilter(fields) : undefined;
     if (!loopId) {
         process.stderr.write("loopforge explain: LOOP_ID is required\n");
         return 1;
@@ -344,9 +399,7 @@ function explain(args) {
         process.stderr.write(`loopforge explain: ${String(error)}\n`);
         return 1;
     }
-    const roundValue = option(args, "--round");
-    const round = roundValue === undefined ? undefined : Number(roundValue);
-    if (round !== undefined && (!Number.isInteger(round) || round < 1)) {
+    if (round !== undefined && (!Number.isSafeInteger(round) || round < 1)) {
         process.stderr.write("loopforge explain: --round must be a positive integer\n");
         return 1;
     }
@@ -354,7 +407,7 @@ function explain(args) {
     // v4.0.9: the CLI reads the SAME committed-history window as every other
     // surface; legacy rounds and governance facts arrive with it.
     const history = loadCommittedHistory(store, loopId);
-    const result = buildExplain(loopId, history, round);
+    const result = buildExplain(loopId, history, round, filter);
     print(has(args, "--json") ? result : renderExplain(result), has(args, "--json"));
     return 0;
 }
@@ -434,7 +487,7 @@ function init(args) {
     process.stdout.write("Start the server with:\n" +
         `  loopforge mcp${workspace === process.cwd() ? "" : ` --workspace ${resolve(workspace)}`}\n`);
 }
-export function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2)) {
     const [command, ...args] = argv;
     if (!command || command === "help" || command === "--help" || command === "-h") {
         process.stdout.write(HELP);
@@ -485,7 +538,18 @@ export function main(argv = process.argv.slice(2)) {
         return;
     }
     if (command === "doctor") {
-        process.exitCode = doctor(has(args, "--json"));
+        let repeat;
+        for (let i = 0; i < args.length; i++) {
+            if (args[i] === "--json")
+                continue;
+            if (args[i] !== "--repeat-command")
+                throw new Error(`unexpected doctor argument ${args[i]}`);
+            if (repeat !== undefined)
+                throw new Error("duplicate --repeat-command");
+            repeat = option(args, "--repeat-command");
+            i++;
+        }
+        process.exitCode = await doctor(has(args, "--json"), repeat);
         return;
     }
     if (command === "inspect")
@@ -496,7 +560,7 @@ const invokedPath = process.argv[1] ? resolve(process.argv[1]) : "";
 const modulePath = fileURLToPath(import.meta.url);
 if (invokedPath === modulePath) {
     try {
-        main();
+        await main();
     }
     catch (error) {
         process.stderr.write(`loopforge: ${error instanceof Error ? error.message : String(error)}\n`);

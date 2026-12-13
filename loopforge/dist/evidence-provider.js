@@ -355,6 +355,7 @@ export class EvidenceCollector {
             const capture = Promise.resolve(provider.capture({
                 signal: controller.signal,
                 timeoutMs,
+                ...(options.verificationScope ? { verificationScope: options.verificationScope } : {}),
                 ...(options.loopId !== undefined ? { loopId: options.loopId } : {}),
                 phase,
                 ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
@@ -765,7 +766,22 @@ export class CommandEvidenceProvider {
                 retained += accepted.length;
                 return current + accepted;
             };
+            // Repeating an interrupted attempt can execute the same command
+            // again. Give it a stable namespace for scratch work, never a cached
+            // observation. Do not inherit a parent verification's identity.
+            const env = { ...process.env };
+            for (const name of Object.keys(env)) {
+                if (name.toUpperCase() === "LOOPFORGE_VERIFICATION_KEY")
+                    delete env[name];
+            }
+            const scope = context?.verificationScope;
+            if (scope && context?.loopId) {
+                env.LOOPFORGE_VERIFICATION_KEY = createHash("sha256").update(JSON.stringify([
+                    context.loopId, scope.branchId, scope.round, scope.attempt, phase, this.configHash,
+                ])).digest("hex");
+            }
             const child = spawn(executable, args, {
+                env,
                 cwd,
                 shell: false,
                 windowsHide: true,
@@ -786,14 +802,20 @@ export class CommandEvidenceProvider {
                 finish("aborted", null, null, "aborted by the collector deadline");
             };
             child.stdout.on("data", (chunk) => {
-                stdoutHash.update(String(chunk));
+                if (settled)
+                    return;
+                stdoutHash.update(chunk);
                 stdout = append(stdout, chunk);
             });
             child.stderr.on("data", (chunk) => {
-                stderrHash.update(String(chunk));
+                if (settled)
+                    return;
+                stderrHash.update(chunk);
                 stderr = append(stderr, chunk);
             });
             child.once("error", (error) => {
+                if (settled)
+                    return;
                 stderrHash.update(error.message);
                 stderr = append(stderr, error.message);
                 finish(error.code === "ENOENT" ? "unavailable" : "error", null, null, error.code ?? error.message);

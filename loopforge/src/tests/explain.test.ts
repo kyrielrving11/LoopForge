@@ -81,6 +81,21 @@ describe("v3.8 — explain view", () => {
     assert.deepEqual(round.files_changed, ["src/a.ts"]);
   });
 
+  it("filters exact observed paths and counts unknown and absent Git separately", () => {
+    const history = historyOf([
+      entry(1, { beforeEvidence: [gitObservation([])], roundEvidence: [gitObservation(["src/a.ts"])] }),
+      entry(2, { beforeEvidence: [gitObservation([])], roundEvidence: [gitObservation([])] }),
+      entry(3, { beforeEvidence: [gitObservation([])] }),
+      entry(4),
+    ]);
+    const result = buildExplain("explain-loop", history, undefined, { filePath: "src/a.ts" });
+    assert.deepEqual(result.rounds.map(row => row.round), [1]);
+    assert.deepEqual(result.query?.gitCoverage, { unknown: 1, notApplicable: 1 });
+    for (const filePath of ["a.ts", "src/A.ts", "src/*.ts"]) {
+      assert.deepEqual(buildExplain("explain-loop", history, undefined, { filePath }).rounds, []);
+    }
+  });
+
   it("v4.0.6: exposes the committed objective refinement as an Agent report", () => {
     const result = buildExplain("explain-loop", historyOf([
       entry(1, {

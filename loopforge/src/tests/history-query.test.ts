@@ -1,0 +1,123 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { buildExplain } from "../explain.js";
+import { CommandEvidenceProvider } from "../evidence-provider.js";
+import { EVIDENCE_POSTURE_CAPS } from "../evidence-posture.js";
+import { ReplayBackend } from "../replay.js";
+import { SessionManager } from "../mcp/session.js";
+import { TOOL_HANDLERS } from "../mcp/tools.js";
+import { committedBacktrackRound, committedFeedbackRound, CountingLoopStore,
+  fixtureEvidencePosture, historyOf, testCommandProvider } from "./_helpers.js";
+
+const loopId = "exact";
+const patch = { upsert: [{ id: "release", text: "target branch" }] };
+const timeout = (name: string) =>
+  new CommandEvidenceProvider({ ...testCommandProvider(), name, required: true })
+    .failedObservation("after", Date.now(), "timeout", "deadline");
+
+describe("exact committed history queries", () => {
+  it("filters before paging, uses one history read and never records a matching result", async () => {
+    const store = new CountingLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      for (let round = 1; round <= 20; round++) {
+        store.appendEntry(committedFeedbackRound(round, { loopId,
+          ...(round === 1 ? { dreams: [patch] } : {}),
+          ...(round === 2 ? { memoryPatch: { remove: ["release"] } } : {}),
+        }));
+      }
+      const before = structuredClone(store.entries);
+      store.resetListEntries();
+      const filter = { memoryId: "release" };
+      const replay = await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter });
+      assert.deepEqual((replay.timeline as {round: number}[]).map(row => row.round), [1, 2]);
+      assert.equal(store.countListEntries(loopId), 1);
+      const explain = await TOOL_HANDLERS.loopforge_status(mgr, { loopId, filter, view: "explain", round: 2 });
+      assert.deepEqual((explain.rounds as {round: number}[]).map(row => row.round), [2]);
+      assert.equal(store.countListEntries(loopId), 2);
+      const miss = await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter: { memoryId: "Release" } });
+      assert.deepEqual(miss.timeline, []);
+      assert.equal(miss.error, undefined);
+      assert.deepEqual(store.entries, before);
+      assert.equal(store.sessions.size, 0);
+    } finally { mgr.close(); }
+  });
+
+  it("matches only the exact command observation and Agent claim in the same evaluation", () => {
+    const history = historyOf([committedFeedbackRound(1, {
+      loopId, met: ["cr-12345678"], roundEvidence: [timeout("test")], evidencePosture: fixtureEvidencePosture(1, {
+        commands: [{ commandId: "test", status: "timeout", exitCode: null, required: true, entrypointChanged: null }],
+      }),
+    }), committedFeedbackRound(2, { loopId })]);
+    const filter = { commandId: "test", criterionId: "cr-12345678" };
+    const result = buildExplain(loopId, history, undefined, filter);
+    assert.equal(result.rounds.length, 1);
+    assert.equal(result.rounds[0].evidencePosture?.commands[0]?.status, "timeout");
+    const replay = new ReplayBackend(new CountingLoopStore());
+    assert.equal(replay.page(loopId, { filter }, history).timeline.length, 1);
+    assert.equal(replay.page(loopId, { filter, start: 2 }, history).timeline.length, 0);
+    assert.equal(buildExplain(loopId, history, 1, { ...filter, commandId: "tes" }).rounds.length, 0);
+  });
+
+  it("matches a timeout beyond the posture display cap without rebuilding the posture", () => {
+    const ids = Array.from({ length: EVIDENCE_POSTURE_CAPS.commands }, (_, i) => `check-${i}`);
+    const evidencePosture = fixtureEvidencePosture(1, {
+      commands: ids.map(commandId => ({
+        commandId, status: "timeout", exitCode: null, required: true, entrypointChanged: null,
+      })),
+      omitted: { providers: 0, commands: 1 },
+    });
+    const history = historyOf([committedFeedbackRound(1, {
+      loopId, evidencePosture, roundEvidence: [...ids, "verify"].map(timeout),
+    })]);
+    const filter = { commandId: "verify" };
+    const page = new ReplayBackend(new CountingLoopStore()).page(loopId, { filter }, history);
+    assert.deepEqual(page.timeline.map(row => row.round), [1]);
+    const result = buildExplain(loopId, history, undefined, filter);
+    assert.deepEqual(result.rounds[0].evidencePosture, evidencePosture);
+    assert.equal(result.rounds[0].observations.after.at(-1)?.status, "timeout");
+  });
+
+  it("keeps rollbacks separate, includes directive memory and excludes abandoned evaluations", () => {
+    const history = historyOf([
+      committedFeedbackRound(1, { loopId }),
+      committedFeedbackRound(2, { loopId, memoryPatch: { upsert: [{ id: "gone", text: "old" }] } }),
+      committedBacktrackRound(3, loopId, 1, { memoryPatch: patch }),
+    ]);
+    const directive = history.directives[0]!;
+    const filter = { transactionId: directive.transactionId, memoryId: "release",
+      checkpointId: directive.recovery!.target.checkpoint_id };
+    const page = new ReplayBackend(new CountingLoopStore()).page(loopId, { filter }, history);
+    assert.deepEqual(page.timeline, []);
+    assert.equal(page.rollbacks.length, 1);
+    assert.equal(buildExplain(loopId, history, undefined, filter).rollbacks.length, 1);
+    assert.deepEqual(buildExplain(loopId, history, undefined, { memoryId: "gone" }).rounds, []);
+  });
+
+  it("reports unreadable envelopes separately even when an exact query returns no matches", () => {
+    const old = committedFeedbackRound(4, { loopId, memoryPatch: patch });
+    const transaction = (old.loop_lineage as Record<string, unknown>).round_transaction as Record<string, unknown>;
+    (transaction.snapshot as Record<string, unknown>).schemaVersion = 4;
+    const history = historyOf([old]);
+    const filter = { memoryId: "release" };
+    const page = new ReplayBackend(new CountingLoopStore()).page(loopId, { filter }, history);
+    assert.deepEqual(page.legacyRounds, [{ round: 4, schemaVersion: 4, envelope: "transaction" }]);
+    assert.equal(page.window.totalRounds, 0);
+    assert.deepEqual(page.timeline, []);
+    assert.equal(buildExplain(loopId, history, undefined, filter).legacyRounds, 1);
+  });
+
+  it("rejects unknown, empty and mistyped filters before reading history", async () => {
+    const store = new CountingLoopStore();
+    const mgr = new SessionManager(store);
+    try {
+      for (const filter of [{}, { commandId: " " }, { incorrect: "test" }, { filePath: 1 }, null]) {
+        assert.equal((await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter })).error, "invalid_argument");
+        assert.equal((await TOOL_HANDLERS.loopforge_status(mgr, {
+          loopId, filter, view: "explain",
+        })).error, "invalid_argument");
+      }
+      assert.equal(store.countListEntries(loopId), 0);
+    } finally { mgr.close(); }
+  });
+});

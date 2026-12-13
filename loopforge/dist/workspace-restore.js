@@ -652,6 +652,7 @@ export async function executeRestore(input) {
     const materializer = input.store.createMaterializer();
     const baseline = await EvidenceCollector.fromPolicy().collectAsync({
         phase: "before",
+        verificationScope: { branchId: input.directiveTransactionId, round: manifest.round, attempt: 1 },
         cwd: input.workspace,
         ...(input.loopId !== undefined ? { loopId: input.loopId } : {}),
         ...(input.signal ? { signal: input.signal } : {}),

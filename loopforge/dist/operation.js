@@ -165,6 +165,9 @@ export class WorkspaceMutex {
     constructor(lockPath) {
         this.lockPath = lockPath;
     }
+    static forStateDirectory(stateDir) {
+        return new WorkspaceMutex(join(stateDir, "workspace.lock"));
+    }
     async run(fn, signal) {
         return this.local.run(async () => {
             const lease = this.lockPath

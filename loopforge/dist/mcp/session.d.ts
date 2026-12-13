@@ -258,7 +258,7 @@ export declare class SessionManager implements SessionRegistry {
     getStoppedLoopSummary(loopId: string, context?: HistoryContext): AdvanceResult | null;
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */
-    getExplain(loopId: string, round?: number): Record<string, unknown>;
+    getExplain(loopId: string, round?: number, filter?: import("../protocol.js").HistoryFilter): Record<string, unknown>;
     /** Read-only end-of-loop audit (verification view). Never writes. */
     getAudit(loopId: string): Record<string, unknown> | null;
     /** v2.12: Policy metrics that survive restarts — vault-derived round
@@ -362,12 +362,5 @@ export declare class SessionManager implements SessionRegistry {
     /** v3.9.6: committed rollback directives for the replay view. They are
      *  events, not normal rounds; the timeline stays a normal-round projection. */
     replayRollbacks(loopId: string, context?: HistoryContext): Record<string, unknown>[];
-    /** v3.9.1: unsupported envelope versions for a loop, reported explicitly
-     *  rather than silently dropped from replay/audit. */
-    replayLegacyRounds(loopId: string, context?: HistoryContext): Array<{
-        round: number;
-        schemaVersion: number;
-        envelope: string;
-    }>;
 }
 //# sourceMappingURL=session.d.ts.map

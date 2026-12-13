@@ -33,6 +33,7 @@ export declare class WorkspaceMutex {
     private readonly lockPath?;
     private readonly local;
     constructor(lockPath?: string | undefined);
+    static forStateDirectory(stateDir: string): WorkspaceMutex;
     run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 /** A tiny FIFO async mutex retained for non-filesystem test/runtime stores. */

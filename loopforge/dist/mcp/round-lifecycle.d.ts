@@ -555,35 +555,17 @@ export declare class RoundLifecycle {
      *  prompt (its retry compile failed before). This is the one path that
      *  creates the next attempt for such a session. */
     private prepareRetryWithInputs;
-    /** v4.1.1: recompile the held prompt in cold context when the host declared
-     *  the original invocation lost. A held fresh prompt is already clean
-     *  context (idempotent no-op). A held `same_invocation` prompt is attempt 1
-     *  of a continuing conversation, so there is no retry context to validate:
-     *  it is recompiled directly as `fresh_invocation / invocation_recovery`.
-     *  A held `same_round_retry` keeps its retry-context checks. A rejected
-     *  attempt whose retry prompt never compiled is compiled for real.
-     *  Instruction-only recompiles are handled by the unified held-prompt entry.
-     *  One history read: the caller's request snapshot is reused. */
-    private recompileForLostInvocation;
-    private invocationRecoveryGuard;
-    /** A rejected round still owns its original before-image. Recover its next
-     *  attempt through the same retry preparation used by a live rejection;
-     *  ordinary prepare would recapture evidence and reset snapshot.attempt.
-     *  v4.0.5: the instruction travels with the compile and is inherited from
-     *  the rejected prompt within the same logical round. */
+    /** A genuinely missing prompt needs a fresh before image. Rejected
+     *  attempts use prepareRetryWithInputs with the original baseline. */
     private prepareMissingPrompt;
     /** v4.1.5: publish a recorded operator answer after a restart or a failed
      *  compile. It only runs for a session that names a pending request; a
      *  paused session with no answer is returned as pending by the manager
      *  BEFORE this path. A missing/unreadable request fails closed. */
     private completeOperatorResponseRecovery;
-    /** Reconcile committed work before redelivering or rebuilding a held prompt. */
-    resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
-    /** Unpause tail: the session has been reconstructed and registered with
-     *  status "running". Reconcile a committed round, restore the held prompt,
-     *  or compile the next prompt from the committed window. v4.0.5: the same
-     *  invocation inputs and cold-handoff recompile apply here. */
-    unpause(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    /** Resume and unpause consume the same verified history and decision. */
+    resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext, origin?: "resume" | "unpause"): Promise<AdvanceResult>;
+    private compileMissingPrompt;
     /** The boundary supplies the typed evaluation. Free-text parsing is
      *  deliberately not part of the round state machine. */
     private extractEvaluation;

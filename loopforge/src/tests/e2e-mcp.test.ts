@@ -595,6 +595,20 @@ describe("E2E MCP lifecycle", () => {
     }
   });
 
+  it("replay and explain select the same committed transaction over stdio", async () => {
+    const page = await client.tool("loopforge_replay", { sessionId });
+    const [first] = page.timeline as Array<{ transaction_id: string }>;
+    assert.equal(typeof first.transaction_id, "string");
+    const filter = { transactionId: first.transaction_id };
+    const replay = await client.tool("loopforge_replay", { loopId, filter });
+    const explain = await client.tool("loopforge_status", { loopId, view: "explain", filter });
+    assert.deepEqual(replay.timeline, [first]);
+    assert.deepEqual(replay.query, { filter, matchedEvaluations: 1, matchedDirectives: 0 });
+    assert.deepEqual(explain.query, replay.query);
+    const rounds = explain.rounds as Array<{ transactionId: string }>;
+    assert.deepEqual(rounds.map(row => row.transactionId), [first.transaction_id]);
+  });
+
   it("health returns machine counts for the loop", async () => {
     const result = await client.tool("loopforge_status", { loopId, view: "loop" });
 

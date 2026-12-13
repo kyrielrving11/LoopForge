@@ -10,6 +10,7 @@
  * read surfaces the prompt intentionally points at.
  */
 import { gitRoundFacts } from "./git-facts.js";
+import { selectHistory, selectedRequestIds } from "./history-query.js";
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import { committedMemoryEffects } from "./loop-memory.js";
 import { renderResultFacts } from "./result-facts.js";
@@ -45,15 +46,15 @@ function observationView(observation) {
 /** Build the explain view from the ONE committed-history window. Pure and
  *  read-only. Legacy rounds and governance facts come from the same loader, so
  *  Explain never re-scans or migrates them. */
-export function buildExplain(loopId, history, round) {
+export function buildExplain(loopId, history, round, filter) {
     const all = history.rounds;
     const rollbacks = history.directives;
-    const selected = round === undefined
-        ? all
-        : all.filter((view) => view.round === round);
+    const { rounds: selected, directives, query } = selectHistory(history, filter, round);
     // ONE replay for every selected receipt. A round bound stops the fold at
     // that round's evaluation, so later damage cannot break the explanation.
-    const memoryEffects = committedMemoryEffects(history, round === undefined ? {} : { throughRound: round });
+    const throughRound = selected.at(-1)?.round;
+    const memoryEffects = throughRound === undefined ? new Map() :
+        committedMemoryEffects(history, { throughRound });
     const rounds = selected.map((view) => {
         const git = gitRoundFacts(view.observationDelta);
         const coverage = view.afterEvidence.find((item) => item.kind === "git");
@@ -189,24 +190,29 @@ export function buildExplain(loopId, history, round) {
     // Keep loop-wide identity, integrity and terminal facts. Scope detailed
     // rows only after deriving the projection against the full history.
     const assistance = deriveOperatorAssistanceAudit(history.entries, all, history.governance.terminal !== null);
+    const matches = query ? [...selected, ...directives] : [];
+    const requests = selectedRequestIds(matches);
+    const branches = new Set(matches.map(view => JSON.stringify([view.branchId, view.round])));
     const inScope = (item) => round === undefined || item.round === round;
-    const restoredBy = selected[0]?.restore?.directiveTransactionId;
+    const restoredBy = round !== undefined && !query ? selected[0]?.restore?.directiveTransactionId : undefined;
     return {
+        ...(query ? { query } : {}),
         objective: { original, working: refined?.objectiveRefinement ?? original, refinedAt: refined?.round ?? null },
         loopId,
         rounds,
         legacyRounds: history.legacyRounds.length,
         governance: {
             ...history.governance,
-            events: history.governanceEvents.filter(inScope),
+            events: history.governanceEvents.filter(event => query ?
+                branches.has(JSON.stringify([event.branchId, event.round])) : inScope(event)),
             unavailable: history.governanceUnavailable,
         },
         operatorAssistance: {
             ...assistance,
-            exchanges: assistance.exchanges.filter(inScope),
+            exchanges: assistance.exchanges.filter(item => query ? requests.has(item.requestId) : inScope(item)),
         },
-        rollbacks: rollbacks.filter(view => inScope(view) ||
-            (restoredBy !== undefined && view.transactionId === restoredBy)).map((view) => ({
+        rollbacks: (restoredBy ? rollbacks.filter(view => inScope(view) ||
+            view.transactionId === restoredBy) : directives).map((view) => ({
             backup: view.recovery?.backup,
             round: view.round,
             transactionId: view.transactionId ?? view.roundId,
@@ -234,6 +240,12 @@ export function buildExplain(loopId, history, round) {
  *  "changed"/"conflict" boolean is derived here. */
 export function renderExplain(result) {
     const lines = [`Loop ${result.loopId}`];
+    if (result.query) {
+        const { matchedEvaluations, matchedDirectives, gitCoverage } = result.query;
+        lines.push(`Matched ${matchedEvaluations} evaluations and ${matchedDirectives} rollback directives.`);
+        if (gitCoverage)
+            lines.push(`Git coverage unknown for ${gitCoverage.unknown}, not applicable for ${gitCoverage.notApplicable}.`);
+    }
     // v4.0.4: a legacy round is reported, never silently omitted and never
     // decoded into a fake row.
     lines.push("Original Operator Task: " + result.objective.original, "Working Objective: " + result.objective.working + (result.objective.refinedAt ? " (R" + result.objective.refinedAt + ")" : ""));

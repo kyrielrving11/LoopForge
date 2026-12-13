@@ -43,7 +43,7 @@ import {
   validateLoopMemoryPatch,
 } from "../loop-memory.js";
 import { isRecord, unique } from "../token-utils.js";
-import { ReplayBackend } from "../replay.js";
+import { ReplayBackend, replayDirectives } from "../replay.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
 import { FileLoopStore } from "../loop-store.js";
 import type { LoopStore, VaultEntry } from "../loop-store.js";
@@ -60,7 +60,7 @@ import {
   FileWorkspaceCheckpointStore,
 } from "../workspace-checkpoint.js";
 import { resolveStateDirectory, runtimeWorkspacePaths } from "../policy.js";
-import { sep } from "node:path";
+import { needsRestore } from "./recovery-decision.js";
 import { RoundDriver } from "../round-driver.js";
 import { logEvent } from "../observability.js";
 import {
@@ -237,19 +237,19 @@ export class SessionManager implements SessionRegistry {
   ) {
     this.loopStore = store ?? new FileLoopStore(getPolicy().backend.root_dir);
     const fileStore = this.loopStore instanceof FileLoopStore ? this.loopStore : undefined;
-    let workspaceLockPath: string | undefined;
+    let stateDir: string | undefined;
     if (fileStore) {
       try {
-        workspaceLockPath = resolveStateDirectory(
+        stateDir = resolveStateDirectory(
           process.cwd(),
           getPolicy().backend.root_dir,
-        ) + `${sep}workspace.lock`;
+        );
       } catch {
         // The normal lifecycle will report an invalid state directory. Keep
         // construction usable for read-only diagnostics and unit fixtures.
       }
     }
-    this.workspaceMutex = new WorkspaceMutex(workspaceLockPath);
+    this.workspaceMutex = stateDir ? WorkspaceMutex.forStateDirectory(stateDir) : new WorkspaceMutex();
     this.sessionStore = sessionStore ?? new VaultSessionStateStore(this.loopStore);
     const stores = new Map<string, FileWorkspaceCheckpointStore>();
     this.checkpointStoreFor = checkpointStoreFor ?? (
@@ -2404,8 +2404,8 @@ export class SessionManager implements SessionRegistry {
       this.controlIntents.delete(loopId);
 
       try {
-        return await this.lifecycle.unpause(
-          target, normalizedInputs, operation, context);
+        return await this.lifecycle.resume(
+          target, normalizedInputs, operation, context, "unpause");
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           return this.sessionStateResult(target);
@@ -2582,12 +2582,12 @@ export class SessionManager implements SessionRegistry {
 
   /** v3.8: Read-only per-round "why" view over committed facts. Never
    *  rebuilds history and never writes. */
-  getExplain(loopId: string, round?: number): Record<string, unknown> {
+  getExplain(loopId: string, round?: number, filter?: import("../protocol.js").HistoryFilter): Record<string, unknown> {
     validateLoopId(loopId);
     // v4.0.4: the SAME loader reports the legacy count Explain prints; Explain
     // never re-scans for it and never decodes a legacy round into a fake row.
     const history = loadCommittedHistory(this.loopStore, loopId);
-    return buildExplain(loopId, history, round) as unknown as Record<string, unknown>;
+    return buildExplain(loopId, history, round, filter) as unknown as Record<string, unknown>;
   }
 
   /** Read-only end-of-loop audit (verification view). Never writes. */
@@ -2857,12 +2857,7 @@ export class SessionManager implements SessionRegistry {
   ): AdvanceResult | null {
     const pending = (history ?? loadCommittedHistory(this.loopStore, session.loopId))
       .pendingDirective;
-    if (!pending?.recovery) return null;
-    if (session.roundSnapshot?.restore?.directiveTransactionId ===
-          pending.recovery.transaction_id &&
-        session.roundSnapshot?.round === pending.recovery.target.redo_round) {
-      return null;
-    }
+    if (!pending?.recovery || !needsRestore(pending.recovery, session.roundSnapshot)) return null;
     const handle = makeSubmissionHandle(session);
     return {
       sessionId: session.sessionId,
@@ -3912,34 +3907,7 @@ export class SessionManager implements SessionRegistry {
     context?: HistoryContext,
   ): Record<string, unknown>[] {
     validateLoopId(loopId);
-    return (context?.history ??
-      loadCommittedHistory(this.loopStore, loopId)).directives.map((view) => ({
-      round: view.round,
-      roundId: view.roundId,
-      transactionId: view.transactionId ?? view.roundId,
-      branchId: view.branchId ?? null,
-      redoRound: view.recovery?.target.redo_round ?? 0,
-      targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
-      reason: view.recovery?.reason ?? "",
-      skippedFiles: [...(view.recovery?.skipped_files ?? [])],
-      abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
-      memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
-        .map((entry) => entry.id),
-    }));
-  }
-
-  /** v3.9.1: unsupported envelope versions for a loop, reported explicitly
-   *  rather than silently dropped from replay/audit. */
-  replayLegacyRounds(
-    loopId: string,
-    context?: HistoryContext,
-  ): Array<{
-    round: number;
-    schemaVersion: number;
-    envelope: string;
-  }> {
-    validateLoopId(loopId);
-    return new ReplayBackend(this.loopStore).legacyRounds(
-      loopId, context?.history);
+    return replayDirectives((context?.history ??
+      loadCommittedHistory(this.loopStore, loopId)).directives);
   }
 }

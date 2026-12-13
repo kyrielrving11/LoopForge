@@ -7,9 +7,12 @@
  */
 import type { LoopStore } from "./loop-store.js";
 import type { CommittedRoundView, LegacyRound } from "./committed-round.js";
+import type { HistoryFilter } from "./protocol.js";
+import { type HistoryQuerySummary } from "./history-query.js";
 import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 export declare const REPLAY_DEFAULT_ROUNDS = 10;
 export declare const REPLAY_MAX_WINDOW_ROUNDS = 50;
+export declare function replayDirectives(views: readonly CommittedRoundView[]): Record<string, unknown>[];
 /** Invalid explicit replay window. The MCP boundary maps this to
  *  `invalid_argument`. */
 export declare class ReplayWindowError extends Error {
@@ -17,6 +20,7 @@ export declare class ReplayWindowError extends Error {
     constructor(message: string);
 }
 export interface ReplayWindowOptions {
+    filter?: HistoryFilter;
     start?: number;
     end?: number;
 }
@@ -25,8 +29,9 @@ export interface ReplayWindow {
     start: number;
     /** Last round POSITION returned (legacy rows included); 0 when empty. */
     end: number;
-    /** Distinct committed round positions on the branch, INCLUDING legacy
-     *  envelopes that are not parseable history. The loss stays counted. */
+    /** Distinct round positions before paging. An unfiltered timeline counts
+     *  evaluations and legacy envelopes. A query counts matching evaluations
+     *  and directives, with unsupported envelopes reported separately. */
     totalRounds: number;
     /** Round positions exist before this window. */
     hasBefore: boolean;
@@ -34,6 +39,9 @@ export interface ReplayWindow {
     hasAfter: boolean;
 }
 export interface ReplayPage {
+    query?: HistoryQuerySummary;
+    legacyRounds: LegacyRound[];
+    rollbacks: Record<string, unknown>[];
     timeline: Record<string, unknown>[];
     window: ReplayWindow;
     /** v4.0.9: loop-level decisions that have no round row. */
@@ -53,10 +61,7 @@ export declare class ReplayBackend {
     private readonly store;
     constructor(store: LoopStore);
     getRound(loopId: string, roundNum: number): CommittedRoundView | null;
-    replay(loopId: string, opts?: {
-        start?: number;
-        end?: number;
-    }): CommittedRoundView[];
+    replay(loopId: string, opts?: ReplayWindowOptions): CommittedRoundView[];
     /** v4.0.2: the paged timeline. The returned `window` tells the Agent
      *  whether more committed rounds exist before/after this page. */
     page(loopId: string, opts?: ReplayWindowOptions,

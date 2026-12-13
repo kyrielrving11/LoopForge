@@ -9,6 +9,8 @@
  * with truncation metadata, so replay/explain are the complete-observation
  * read surfaces the prompt intentionally points at.
  */
+import { type HistoryQuerySummary } from "./history-query.js";
+import type { HistoryFilter } from "./protocol.js";
 import type { EvidencePosture, NextContext, PromptContextMode, PromptContextReason, RoundOutcome, StopReason, SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
 import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
@@ -171,6 +173,7 @@ export interface ExplainRollback {
     } | null;
 }
 export interface ExplainResult {
+    query?: HistoryQuerySummary;
     objective: {
         original: string;
         working: string;
@@ -197,7 +200,7 @@ export interface ExplainResult {
 /** Build the explain view from the ONE committed-history window. Pure and
  *  read-only. Legacy rounds and governance facts come from the same loader, so
  *  Explain never re-scans or migrates them. */
-export declare function buildExplain(loopId: string, history: CommittedHistory, round?: number): ExplainResult;
+export declare function buildExplain(loopId: string, history: CommittedHistory, round?: number, filter?: HistoryFilter): ExplainResult;
 /** Human-readable rendering of the explain view (CLI default).
  *
  *  v4.0.4: every round renders the three fact blocks (Agent report,

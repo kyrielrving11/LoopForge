@@ -11,11 +11,29 @@ import type { CommittedRoundView, LegacyRound } from "./committed-round.js";
 import { loadCommittedHistory } from "./history.js";
 import { deriveRoundProgress } from "./progress.js";
 import { gitRoundFacts } from "./git-facts.js";
+import type { HistoryFilter } from "./protocol.js";
+import { selectHistory, selectedRequestIds, type HistoryQuerySummary } from "./history-query.js";
 import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 
 
 export const REPLAY_DEFAULT_ROUNDS = 10;
 export const REPLAY_MAX_WINDOW_ROUNDS = 50;
+
+export function replayDirectives(views: readonly CommittedRoundView[]): Record<string, unknown>[] {
+  return views.map((view) => ({
+    round: view.round,
+    roundId: view.roundId,
+    transactionId: view.transactionId ?? view.roundId,
+    branchId: view.branchId ?? null,
+    redoRound: view.recovery?.target.redo_round ?? 0,
+    targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
+    reason: view.recovery?.reason ?? "",
+    skippedFiles: [...(view.recovery?.skipped_files ?? [])],
+    abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
+    memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
+      .map((entry) => entry.id),
+  }));
+}
 
 const REPORT_DISPLAY_CHARS = 4000;
 const ASSUMPTION_DISPLAY_CHARS = 500;
@@ -35,6 +53,7 @@ export class ReplayWindowError extends Error {
 }
 
 export interface ReplayWindowOptions {
+  filter?: HistoryFilter;
   start?: number;
   end?: number;
 }
@@ -44,8 +63,9 @@ export interface ReplayWindow {
   start: number;
   /** Last round POSITION returned (legacy rows included); 0 when empty. */
   end: number;
-  /** Distinct committed round positions on the branch, INCLUDING legacy
-   *  envelopes that are not parseable history. The loss stays counted. */
+  /** Distinct round positions before paging. An unfiltered timeline counts
+   *  evaluations and legacy envelopes. A query counts matching evaluations
+   *  and directives, with unsupported envelopes reported separately. */
   totalRounds: number;
   /** Round positions exist before this window. */
   hasBefore: boolean;
@@ -54,6 +74,9 @@ export interface ReplayWindow {
 }
 
 export interface ReplayPage {
+  query?: HistoryQuerySummary;
+  legacyRounds: LegacyRound[];
+  rollbacks: Record<string, unknown>[];
   timeline: Record<string, unknown>[];
   window: ReplayWindow;
   /** v4.0.9: loop-level decisions that have no round row. */
@@ -89,7 +112,7 @@ function displayedList(
   return { values: out, truncated };
 }
 
-/** Resolve an explicit/default window over the committed evaluation rounds.
+/** Resolve an explicit/default window over the selected round positions.
  *
  *  - no start/end: the last 10 committed rounds;
  *  - both: the inclusive range, at most 50 rounds wide;
@@ -109,7 +132,7 @@ function resolveWindow(
   const latest = positions.length > 0 ? positions[positions.length - 1]! : 0;
   const validatePositive = (value: number | undefined, name: string): void => {
     if (value === undefined) return;
-    if (!Number.isInteger(value) || value < 1) {
+    if (!Number.isSafeInteger(value) || value < 1) {
       throw new ReplayWindowError(`${name} must be a positive integer`);
     }
   };
@@ -187,11 +210,12 @@ export class ReplayBackend {
 
   replay(
     loopId: string,
-    opts?: { start?: number; end?: number },
+    opts?: ReplayWindowOptions,
   ): CommittedRoundView[] {
     const start = opts?.start ?? 1;
     const end = opts?.end ?? Number.POSITIVE_INFINITY;
-    return loadCommittedHistory(this.store, loopId).rounds.filter((view) =>
+    const history = loadCommittedHistory(this.store, loopId);
+    return selectHistory(history, opts?.filter).rounds.filter((view) =>
       view.kind === "evaluation" && view.round >= start && view.round <= end
     );
   }
@@ -207,11 +231,16 @@ export class ReplayBackend {
     loaded?: import("./history.js").CommittedHistory,
   ): ReplayPage {
     const history = loaded ?? loadCommittedHistory(this.store, loopId);
-    const rounds = history.rounds.filter((view) => view.kind === "evaluation");
-    const { from, to, window } = resolveWindow(rounds, history.legacyRounds, opts);
+    const { rounds, directives, query } = selectHistory(history, opts?.filter);
+    // A legacy envelope cannot satisfy an exact filter. Keep it visible in
+    // the separate legacy report. Directive-only matches still get a page.
+    const legacy = query ? [] : history.legacyRounds;
+    const { from, to, window } = resolveWindow(
+      query ? [...rounds, ...directives] : rounds, legacy, opts);
+    const inWindow = (view: { round: number }) => view.round >= from && view.round <= to;
+    const pageRounds = rounds.filter(inWindow);
     const timeline: Record<string, unknown>[] = [];
-    for (const view of rounds) {
-      if (view.round < from || view.round > to) continue;
+    for (const view of pageRounds) {
       // v4.0.3: ONE Git fact set per row, from the union selector.
       const git = gitRoundFacts(view.observationDelta);
       // v3.9.9: replay is a display surface, so it selects every fact. The
@@ -252,6 +281,8 @@ export class ReplayBackend {
       timeline.push({
         round: view.round,
         attempt: view.attempt,
+        transaction_id: view.transactionId ?? null,
+        claimed_criterion_ids: (view.claims ?? []).map(claim => claim.id),
         // v4.0.4: LoopForge's terminal reason, from the ONE committed
         // `result.stopReason`. It is not the Agent's stop reason.
         loop_stop_reason: view.result?.stopReason ?? null,
@@ -336,17 +367,27 @@ export class ReplayBackend {
     }
     // Unsupported envelope versions are NOT history. Keep them visible in the
     // timeline instead of letting the loop look shorter than it was.
-    for (const legacy of history.legacyRounds) {
-      if (legacy.round < from || legacy.round > to) continue;
+    for (const envelope of legacy) {
+      if (!inWindow(envelope)) continue;
       timeline.push({
-        round: legacy.round,
+        round: envelope.round,
         legacy: true,
-        envelope: legacy.envelope,
-        schema_version: legacy.schemaVersion,
+        envelope: envelope.envelope,
+        schema_version: envelope.schemaVersion,
       });
     }
     timeline.sort((a, b) => (a.round as number) - (b.round as number));
+    const pageDirectives = query ? directives.filter(inWindow) : directives;
+    const assistance = deriveOperatorAssistanceAudit(
+      history.entries, history.rounds, history.governance.terminal !== null);
+    if (query) {
+      const requests = selectedRequestIds([...pageRounds, ...pageDirectives]);
+      assistance.exchanges = assistance.exchanges.filter(item => requests.has(item.requestId));
+    }
     return {
+      ...(query ? { query } : {}),
+      legacyRounds: history.legacyRounds,
+      rollbacks: replayDirectives(pageDirectives),
       timeline,
       window,
       governance: {
@@ -355,11 +396,7 @@ export class ReplayBackend {
         terminal: history.governance.terminal,
         unavailable: history.governanceUnavailable,
       },
-      operatorAssistance: deriveOperatorAssistanceAudit(
-        history.entries,
-        history.rounds,
-        history.governance.terminal !== null,
-      ),
+      operatorAssistance: assistance,
     };
   }
 

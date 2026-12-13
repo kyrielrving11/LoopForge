@@ -38,11 +38,17 @@ Vault 中的类型化轮次文档和治理事件是事实来源。prompt、recei
 
 因此，重启后可以从 LoopForge 已提交的内容继续准备下一轮，而不必依赖上一段对话中的非正式摘要。
 
+Replay 和 `view="explain"` 支持按 `transactionId`、`checkpointId`、`memoryId`、`criterionId`、`commandId` 或 `filePath` 精确查询。所有条件必须同时匹配当前分支上的同一条已提交记录。Replay 先筛选再分页，回滚指令单独列出。路径查询保留 Git 观察中覆盖范围未知的情况。旧格式记录仍会单独报告。
+
 ### Agent 声明与机器观察分开
 
 Agent 可以报告结果、工作摘要、对成功标准的判断或阻塞原因，这些内容都属于声明。Git 观察和明确配置的命令则提供机器观察。持久化的 `EvidencePosture` 会记录命令状态、退出码、是否为必需命令、入口文件变化、工作区差异和轮次间漂移等事实。
 
 轮次门禁只在两种情况下要求重试。一种是 Agent 声明成功，但必需的 after 阶段命令失败。另一种是 Agent 声明 `partial` 或 `failed`，同时提交 `should_continue=false`。两者都在同一轮次重试。是否完成任务由 Agent 判断，`completed` 表示其成功停止声明通过了门禁。
+
+验证命令应能安全地重复执行。正常采集在每个适用阶段执行一次命令，中断恢复后同一次尝试可能再次运行。命令可使用 `LOOPFORGE_VERIFICATION_KEY` 按尝试、阶段和命令配置隔离临时文件。
+
+普通 `loopforge doctor` 不运行验证命令。显式执行 `loopforge doctor --repeat-command NAME` 会在当前工作区顺序运行指定的已启用命令两次。首次执行没有退出码时会跳过第二次。两次输出相同且 Git 未观察到变化，仍无法排除外部副作用。
 
 当 Agent 被缺失的信息、需要人做的决定或外部环境事实阻塞时，可以通过 `loopforge_operator_assist` 向操作者提问。问题与操作者的回复都是 Vault 中的持久事实；LoopForge 会暂停当前持有轮次，然后用同一个 round/attempt 重新编译 prompt，并加入 `Operator Assistance` 区块。回复是经 Agent 转交的操作者指导，不是机器证据、不是权限，也不会自动进入后续轮次或 Loop Memory。
 

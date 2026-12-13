@@ -11,6 +11,7 @@ import { LoopForgeEngine } from "./engine.js";
 import {
   captureEntrypointTrust,
   EvidenceCollector,
+  type VerificationScope,
 } from "./evidence-provider.js";
 import type { MachineObservation } from "./protocol.js";
 import type {
@@ -34,6 +35,7 @@ import type { OperationHooks } from "./operation.js";
 import {
   prepareRejectedAttempt,
   prepareRoundTransaction,
+  rootBranchId,
   rebindHeldPrompt,
   RoundTransactionCoordinator,
 } from "./round-transaction.js";
@@ -191,6 +193,7 @@ export class RoundDriver {
           const evidence = await this.collectEvidence(
             loopId,
             "before",
+            { branchId: opts.branchId ?? rootBranchId(loopId), round, attempt: 1 },
             opts.operation,
             this.checkpointStore
               ? {
@@ -522,8 +525,9 @@ export class RoundDriver {
   async complete(input: CompleteRoundInput): Promise<CompletedRound> {
     // v4.1.4: the round-start entrypoint baseline lets a command observation
     // keep an entrypoint deleted during the round (a recorded change).
+    const { branchId, round, attempt } = input.snapshot;
     const actualEvidence = await this.withWorkspace(input.operation, () =>
-      this.collectEvidence(input.loopId, "after", input.operation,
+      this.collectEvidence(input.loopId, "after", { branchId, round, attempt }, input.operation,
         input.entrypointTrust ? { entrypointTrust: input.entrypointTrust } : undefined));
     // The commit point is synchronous. Revalidate control + lease HERE, after
     // the evidence await and immediately before the transaction runs.
@@ -581,6 +585,7 @@ export class RoundDriver {
   private collectEvidence(
     loopId: string,
     phase: "before" | "after",
+    verificationScope: VerificationScope,
     operation?: OperationHooks,
     opts?: {
       materializer?: import("./git-boundary.js").BoundaryMaterializer;
@@ -592,6 +597,7 @@ export class RoundDriver {
     return EvidenceCollector.fromPolicy().collectAsync({
       loopId,
       phase,
+      verificationScope,
       boundaryStore: boundaryStoreFor(this.store, loopId),
       ...(operation ? { signal: operation.signal } : {}),
       ...(opts?.materializer ? { materializer: opts.materializer } : {}),

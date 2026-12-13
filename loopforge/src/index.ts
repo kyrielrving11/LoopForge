@@ -30,6 +30,7 @@ export {
 } from "./protocol.js";
 
 export type {
+  HistoryFilter,
   SelfEvaluation,
   LoopObjective,
   LoopRoundResult,

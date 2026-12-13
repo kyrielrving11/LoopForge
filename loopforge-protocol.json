@@ -2147,6 +2147,30 @@
       ],
       "description": "A single finding raised by the round gate on a rejected/terminated\nattempt. Accepted rounds carry none."
     },
+    "HistoryFilter": {
+      "type": "object",
+      "properties": {
+        "transactionId": {
+          "type": "string"
+        },
+        "checkpointId": {
+          "type": "string"
+        },
+        "memoryId": {
+          "type": "string"
+        },
+        "criterionId": {
+          "type": "string"
+        },
+        "commandId": {
+          "type": "string"
+        },
+        "filePath": {
+          "type": "string"
+        }
+      },
+      "description": "Optional read-only query shared by replay and explain. All supplied keys\nmust match the same committed record exactly. Never persisted."
+    },
     "CriterionClaim": {
       "type": "object",
       "properties": {

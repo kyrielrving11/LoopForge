@@ -112,7 +112,10 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 69);
+    assert.equal(names.length, 70);
+    assert.deepEqual(Object.keys(props("HistoryFilter")).sort(), [
+      "checkpointId", "commandId", "criterionId", "filePath", "memoryId", "transactionId",
+    ]);
     assert.ok(names.includes("NextContext"));
     assert.ok(names.includes("SubmissionReceiptSummary"));
     assert.ok(names.includes("WorkspaceBoundaryObject"));

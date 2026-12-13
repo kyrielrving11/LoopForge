@@ -15,11 +15,15 @@ import type { BoundaryObjectStore } from "./workspace-boundary.js";
 export { captureGitFileStateAsync } from "./git-boundary.js";
 export type { GitCaptureResult, GitCaptureStatus, GitFileState, GitTrackedEntry, } from "./git-boundary.js";
 import type { CommandEvidencePolicy, LoopPolicy } from "./policy.js";
-/** Interface for evidence capture providers.
- *
- * Implementations may be synchronous or asynchronous. Async implementations
- * should observe context.signal so timed-out work can release resources. */
+/** Stable across process restarts of one logical attempt. Omitted for
+ *  unscoped library captures. Never a cache key for a command result. */
+export interface VerificationScope {
+    branchId: string;
+    round: number;
+    attempt: number;
+}
 export interface EvidenceCaptureContext {
+    verificationScope?: VerificationScope;
     /** Aborted when the provider exceeds its configured deadline. */
     signal: AbortSignal;
     timeoutMs: number;
@@ -60,6 +64,7 @@ export interface EvidenceProvider {
     capture(context?: EvidenceCaptureContext): EvidenceCaptureResult;
 }
 export interface EvidenceCollectOptions {
+    verificationScope?: VerificationScope;
     timeoutMs?: number;
     loopId?: string;
     phase?: "before" | "after";

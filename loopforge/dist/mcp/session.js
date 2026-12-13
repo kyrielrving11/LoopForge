@@ -27,7 +27,7 @@ import { getPolicy, validateLoopId } from "../policy.js";
 import { validateCriterionBindings } from "../acceptance.js";
 import { deriveLoopMemory, loopMemoryStructureIssues, normalizeLoopMemoryPatch, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { isRecord, unique } from "../token-utils.js";
-import { ReplayBackend } from "../replay.js";
+import { ReplayBackend, replayDirectives } from "../replay.js";
 import { FileLoopStore } from "../loop-store.js";
 import { MAX_MID_CHECKPOINTS_PER_TRANSACTION, rootBranchId, } from "../round-transaction.js";
 import { buildCancelledEvent } from "../governance-events.js";
@@ -35,7 +35,7 @@ import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { findCheckpointRef } from "../recovery.js";
 import { buildCheckpointRef, CheckpointError, FileWorkspaceCheckpointStore, } from "../workspace-checkpoint.js";
 import { resolveStateDirectory, runtimeWorkspacePaths } from "../policy.js";
-import { sep } from "node:path";
+import { needsRestore } from "./recovery-decision.js";
 import { RoundDriver } from "../round-driver.js";
 import { logEvent } from "../observability.js";
 import { CompileFailureError, LegacyHistoryError, LoopExistsError, OperatorAcceptanceConflictError, StartFailureError, } from "../errors.js";
@@ -102,17 +102,17 @@ export class SessionManager {
     constructor(store, sessionStore, checkpointStoreFor) {
         this.loopStore = store ?? new FileLoopStore(getPolicy().backend.root_dir);
         const fileStore = this.loopStore instanceof FileLoopStore ? this.loopStore : undefined;
-        let workspaceLockPath;
+        let stateDir;
         if (fileStore) {
             try {
-                workspaceLockPath = resolveStateDirectory(process.cwd(), getPolicy().backend.root_dir) + `${sep}workspace.lock`;
+                stateDir = resolveStateDirectory(process.cwd(), getPolicy().backend.root_dir);
             }
             catch {
                 // The normal lifecycle will report an invalid state directory. Keep
                 // construction usable for read-only diagnostics and unit fixtures.
             }
         }
-        this.workspaceMutex = new WorkspaceMutex(workspaceLockPath);
+        this.workspaceMutex = stateDir ? WorkspaceMutex.forStateDirectory(stateDir) : new WorkspaceMutex();
         this.sessionStore = sessionStore ?? new VaultSessionStateStore(this.loopStore);
         const stores = new Map();
         this.checkpointStoreFor = checkpointStoreFor ?? (fileStore
@@ -1891,7 +1891,7 @@ export class SessionManager {
             target.pendingControl = undefined;
             this.controlIntents.delete(loopId);
             try {
-                return await this.lifecycle.unpause(target, normalizedInputs, operation, context);
+                return await this.lifecycle.resume(target, normalizedInputs, operation, context, "unpause");
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -2064,12 +2064,12 @@ export class SessionManager {
     }
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */
-    getExplain(loopId, round) {
+    getExplain(loopId, round, filter) {
         validateLoopId(loopId);
         // v4.0.4: the SAME loader reports the legacy count Explain prints; Explain
         // never re-scans for it and never decodes a legacy round into a fake row.
         const history = loadCommittedHistory(this.loopStore, loopId);
-        return buildExplain(loopId, history, round);
+        return buildExplain(loopId, history, round, filter);
     }
     /** Read-only end-of-loop audit (verification view). Never writes. */
     getAudit(loopId) {
@@ -2296,13 +2296,8 @@ export class SessionManager {
     restorePendingResult(session, history) {
         const pending = (history ?? loadCommittedHistory(this.loopStore, session.loopId))
             .pendingDirective;
-        if (!pending?.recovery)
+        if (!pending?.recovery || !needsRestore(pending.recovery, session.roundSnapshot))
             return null;
-        if (session.roundSnapshot?.restore?.directiveTransactionId ===
-            pending.recovery.transaction_id &&
-            session.roundSnapshot?.round === pending.recovery.target.redo_round) {
-            return null;
-        }
         const handle = makeSubmissionHandle(session);
         return {
             sessionId: session.sessionId,
@@ -3218,26 +3213,8 @@ export class SessionManager {
      *  events, not normal rounds; the timeline stays a normal-round projection. */
     replayRollbacks(loopId, context) {
         validateLoopId(loopId);
-        return (context?.history ??
-            loadCommittedHistory(this.loopStore, loopId)).directives.map((view) => ({
-            round: view.round,
-            roundId: view.roundId,
-            transactionId: view.transactionId ?? view.roundId,
-            branchId: view.branchId ?? null,
-            redoRound: view.recovery?.target.redo_round ?? 0,
-            targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
-            reason: view.recovery?.reason ?? "",
-            skippedFiles: [...(view.recovery?.skipped_files ?? [])],
-            abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
-            memoryUpsertedIds: (view.recovery?.memory_patch?.upsert ?? [])
-                .map((entry) => entry.id),
-        }));
-    }
-    /** v3.9.1: unsupported envelope versions for a loop, reported explicitly
-     *  rather than silently dropped from replay/audit. */
-    replayLegacyRounds(loopId, context) {
-        validateLoopId(loopId);
-        return new ReplayBackend(this.loopStore).legacyRounds(loopId, context?.history);
+        return replayDirectives((context?.history ??
+            loadCommittedHistory(this.loopStore, loopId)).directives);
     }
 }
 //# sourceMappingURL=session.js.map

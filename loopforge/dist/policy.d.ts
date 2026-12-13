@@ -64,15 +64,8 @@ export interface LoopPolicy {
     mcp: McpPolicy;
 }
 export declare const DEFAULT_POLICY: LoopPolicy;
-/** Write a full default `loop_policy.json` to the target directory.
- *
- *  The written file contains every configurable key and its default value
- *  so users can discover and tune the system without reading source code.
- *  Skip creation when the file already exists unless `force` is true.
- *
- * @returns The resolved file path and whether it was freshly created.
- */
-export declare function writeDefaultPolicy(targetDir: string, force?: boolean): {
+/** Publish defaults only if no operator policy exists, even on concurrent init. */
+export declare function writeDefaultPolicy(targetDir: string): {
     path: string;
     created: boolean;
 };

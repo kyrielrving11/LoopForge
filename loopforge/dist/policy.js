@@ -1,7 +1,7 @@
 import { atomicWriteFile } from "./durable-file.js";
 /** Externalized LoopForge runtime policy. */
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, } from "node:fs";
 import { dirname, basename, relative, resolve, sep } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 /** v3.8.1: the policy schema version. A policy file that does not declare
@@ -35,20 +35,19 @@ export const DEFAULT_POLICY = {
         session_lease_renew_interval_ms: 10_000,
     },
 };
-/** Write a full default `loop_policy.json` to the target directory.
- *
- *  The written file contains every configurable key and its default value
- *  so users can discover and tune the system without reading source code.
- *  Skip creation when the file already exists unless `force` is true.
- *
- * @returns The resolved file path and whether it was freshly created.
- */
-export function writeDefaultPolicy(targetDir, force = false) {
+/** Publish defaults only if no operator policy exists, even on concurrent init. */
+export function writeDefaultPolicy(targetDir) {
     const target = resolve(targetDir, "loop_policy.json");
-    if (existsSync(target) && !force) {
+    if (existsSync(target))
+        return { path: target, created: false };
+    try {
+        atomicWriteFile(target, JSON.stringify(DEFAULT_POLICY, null, 2) + "\n", true);
+    }
+    catch (error) {
+        if (error.code !== "EEXIST")
+            throw error;
         return { path: target, created: false };
     }
-    writeFileSync(target, JSON.stringify(DEFAULT_POLICY, null, 2) + "\n", "utf8");
     return { path: target, created: true };
 }
 /** Element keys of the policy's array-of-object fields. An incoming array

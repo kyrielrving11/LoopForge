@@ -16,21 +16,16 @@ export interface ConstraintProvenance {
     source_round?: number;
 }
 export interface ConstraintProvenanceInput {
-    text: string;
     objective: LoopObjective | null;
     /** Current branch committed rounds below the compile round. */
     windowRounds: ReadonlyArray<CommittedRoundView>;
     /** Plan constraints accepted at round 1 only. */
     roundOnePlan: ReadonlyArray<string>;
 }
-/** Derive the provenance of one active constraint from committed facts.
- *
- *  Precedence is fixed: operator criterion > operator hard constraint >
- *  round-1 plan > current-streak Agent discovery > carried active-since >
- *  unrecorded. `source` and `source_round` always come from this one
- *  classifier.
- */
-export declare function deriveConstraintProvenance(input: ConstraintProvenanceInput): ConstraintProvenance;
+/** Resolve all constraints in one pass over the committed window. A round
+ *  stamps its active set before its retractions and discoveries take effect.
+ *  The lookup lives only for this projection, never across branch changes. */
+export declare function deriveConstraintProvenance(input: ConstraintProvenanceInput): (text: string) => ConstraintProvenance;
 export type ConstraintRetractionReason = "unknown_target" | "not_active" | "already_retired" | "operator_immutable" | "plan_not_retractable" | "unrecorded_target" | "same_round_discovery" | "duplicate_request";
 export interface ConstraintRetractionTarget {
     text: string;

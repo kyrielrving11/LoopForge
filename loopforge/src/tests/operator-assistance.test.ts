@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { FileLoopStore } from "../loop-store.js";
+import { SessionLeaseConflictError } from "../storage.js";
 
 import {
   DEFAULT_POLICY,
@@ -570,6 +571,130 @@ describe("MCP — crash windows fail closed and recover", () => {
       assert.equal(mgr.getByLoopId(loopId)?.status, "paused");
     } finally {
       mgr.close();
+    }
+  });
+
+  for (const override of [false, true]) {
+    it(`recovers a durable answer and lost invocation together on the first resume (${override ? "new" : "held"} instruction)`, async (t) => {
+      const loopId = `assist-lost-${override}`;
+      const store = new MemoryLoopStore();
+      const first = new SessionManager(store);
+      const restarted = new SessionManager(store);
+      try {
+        const started = await first.create({ loopId, task: "Select a release" });
+        const r2 = await first.advance(started.submissionHandle, "",
+          evaluationFor({ outcome: "partial" }), { currentUserInstruction: "Keep the format" });
+        assert.equal(r2.contextMode, "same_invocation");
+        const requested = await TOOL_HANDLERS.loopforge_operator_assist(first, {
+          ...requestPayload(), submissionHandle: r2.submissionHandle,
+        });
+        const session = first.getByLoopId(loopId)!;
+        const held = session.roundSnapshot!;
+        t.mock.method(session.engine, "invokeLoopCompile", () => {
+          throw new Error("interrupted after persisting the answer");
+        });
+        const failed = await TOOL_HANDLERS.loopforge_operator_assist(first, {
+          operation: "respond", requestId: requested.requestId, response: "Use release/2.",
+          submissionHandle: r2.submissionHandle,
+        });
+        assert.equal(failed.error, "assistance_unavailable");
+        assert.equal(responseEntries(store).length, 1);
+        const entriesBefore = structuredClone(store.entries);
+        first.close();
+        assert.equal(restarted.autoResumeAll(), 1);
+        const resumed = await TOOL_HANDLERS.loopforge_resume(restarted, {
+          loopId, invocationLost: true,
+          ...(override ? { currentUserInstruction: "Check the format" } : {}),
+        });
+        assert.equal(resumed.contextMode, "fresh_invocation");
+        assert.equal(resumed.contextReason, "invocation_recovery");
+        assert.equal(resumed.level, "l2");
+        const now = restarted.getByLoopId(loopId)!.roundSnapshot!;
+        assert.equal(now.round, 2);
+        assert.equal(now.attempt, 1);
+        assert.deepEqual(now.beforeEvidence, held.beforeEvidence);
+        assert.deepEqual(now.operatorAssistanceRequestIds, [requested.requestId]);
+        assert.equal(now.promptArtifact?.currentUserInstruction,
+          override ? "Check the format" : "Keep the format");
+        assert.match(readFileSync(stateFile(loopId), "utf8"), /Use release\/2\./);
+        assert.deepEqual(store.entries, entriesBefore);
+      } finally {
+        first.close();
+        restarted.close();
+      }
+    });
+  }
+
+  it("a takeover racing a new assistance pause cannot stall it using older history", async (t) => {
+    const loopId = "assist-takeover";
+    const store = new MemoryLoopStore();
+    const a = new SessionManager(store);
+    const b = new SessionManager(store);
+    try {
+      const started = await a.create({ loopId, task: "Select release" });
+      a.pause(started.sessionId);
+      const previous = store.listEntries(loopId);
+      const resumed = await b.unpause(loopId);
+      const dream = await b.dream(resumed!.submissionHandle, {
+        upsert: [{ id: "format", text: "Keep newlines" }],
+      });
+      const request = await TOOL_HANDLERS.loopforge_operator_assist(b, {
+        ...requestPayload(), submissionHandle: dream.submissionHandle,
+      });
+      assert.ok(request.requestId);
+      const before = structuredClone(store.readSession(loopId));
+      const entries = structuredClone(store.entries);
+
+      // A read the old window just before B changed the held transaction.
+      t.mock.method(store, "listEntries", () => previous, { times: 1 });
+      const raced = await a.unpause(loopId);
+      assert.equal(raced?.submissionError?.code, "lease_conflict");
+      assert.deepEqual(store.readSession(loopId), before);
+      assert.deepEqual(store.entries, entries);
+
+      const pending = await a.unpause(loopId);
+      assert.equal(pending?.pendingOperatorRequest?.requestId, request.requestId);
+      assert.deepEqual(pending?.submissionHandle, dream.submissionHandle);
+      assert.deepEqual(store.readSession(loopId), before);
+      assert.deepEqual(store.entries, entries);
+      const answer = await TOOL_HANDLERS.loopforge_operator_assist(a, {
+        operation: "respond", submissionHandle: pending?.submissionHandle,
+        requestId: request.requestId, response: "Use release/2.",
+      });
+      assert.ok(answer.prompt);
+      assert.deepEqual(a.get(started.sessionId)?.roundSnapshot?.dreams,
+        b.get(started.sessionId)?.roundSnapshot?.dreams);
+    } finally {
+      a.close();
+      b.close();
+    }
+  });
+
+  it("an unleased stop cannot overwrite a later owner's answered request", async () => {
+    const loopId = "assist-stale-stop";
+    const store = new MemoryLoopStore();
+    const a = new SessionManager(store);
+    const b = new SessionManager(store);
+    try {
+      const { submissionHandle, sessionId } = await a.create({ loopId, task: "Select release" });
+      const request = await TOOL_HANDLERS.loopforge_operator_assist(a, {
+        ...requestPayload(), submissionHandle,
+      });
+      assert.equal(b.autoResumeAll(), 1);
+      const answer = await TOOL_HANDLERS.loopforge_operator_assist(b, {
+        operation: "respond", submissionHandle, requestId: request.requestId, response: "Use release/2.",
+      });
+      assert.ok(answer.prompt);
+      b.close();
+      const before = structuredClone(store.readSession(loopId));
+      const entries = structuredClone(store.entries);
+      assert.throws(() => a.delete(sessionId), SessionLeaseConflictError);
+      assert.deepEqual(store.readSession(loopId), before);
+      assert.deepEqual(store.entries, entries);
+      assert.deepEqual((await a.resume(loopId))?.submissionHandle, answer.submissionHandle);
+    } finally {
+      a.close();
+      b.close();
     }
   });
 

@@ -481,7 +481,7 @@ export declare class RoundLifecycle {
      *  response record is already written; this compiles the same prompt with
      *  the new exchange and returns the new handle. A compile failure keeps the
      *  session paused (the caller restores it) so the fact can be retried. */
-    recompileHeldForOperatorResponse(session: McpSession, held: RoundTransactionSnapshot, requestId: string, operation: OperationContext, context: HistoryContext): Promise<AdvanceResult>;
+    recompileHeldForOperatorResponse(session: McpSession, held: RoundTransactionSnapshot, requestId: string, operation?: OperationContext, context?: HistoryContext, inputs?: ResumeInputs): Promise<AdvanceResult>;
     /** The committed view of a held round on its own branch. A
      *  held prompt whose round already committed is a STALE view: a crash
      *  landed between the Vault commit and the session save, and
@@ -565,25 +565,19 @@ export declare class RoundLifecycle {
      *  Instruction-only recompiles are handled by the unified held-prompt entry.
      *  One history read: the caller's request snapshot is reused. */
     private recompileForLostInvocation;
+    private invocationRecoveryGuard;
     /** A rejected round still owns its original before-image. Recover its next
      *  attempt through the same retry preparation used by a live rejection;
      *  ordinary prepare would recapture evidence and reset snapshot.attempt.
      *  v4.0.5: the instruction travels with the compile and is inherited from
      *  the rejected prompt within the same logical round. */
     private prepareMissingPrompt;
-    /** Resume tail: the session has been reconstructed and registered. Reconcile
-     *  a committed-but-undelivered round, restore the held prompt, or recover a
-     *  missing prompt from current round state. v3.7: async — compilation runs
-     *  through RoundDriver.prepare like unpause (the prepareSync fallback was
-     *  removed); a failed compile now degrades to the same stalled terminal
-     *  result unpause returns instead of persisting a null prompt.
-     *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
-     *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
     /** v4.1.5: publish a recorded operator answer after a restart or a failed
      *  compile. It only runs for a session that names a pending request; a
      *  paused session with no answer is returned as pending by the manager
      *  BEFORE this path. A missing/unreadable request fails closed. */
     private completeOperatorResponseRecovery;
+    /** Reconcile committed work before redelivering or rebuilding a held prompt. */
     resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** Unpause tail: the session has been reconstructed and registered with
      *  status "running". Reconcile a committed round, restore the held prompt,

@@ -139,30 +139,24 @@ function evolveConstraints(objective, previous, windowRounds, roundOnePlan) {
     // targets against. Including the retraction round would let its own
     // retraction reset the target's provenance to "unrecorded" and turn every
     // Agent retraction into a no-op.
-    const retractionRound = previous.view?.round;
-    const windowAtRetraction = retractionRound === undefined
-        ? windowRounds
-        : windowRounds.filter((view) => view.round < retractionRound);
     const carried = uniqueNormalized(previous.view?.activeConstraints ?? []);
-    const activeTargets = carried.map((text) => ({
-        text,
-        provenance: deriveConstraintProvenance({
-            text,
-            objective,
-            windowRounds: windowAtRetraction,
-            roundOnePlan,
-        }),
-    }));
-    const previouslyRetired = unique(windowRounds.flatMap((round) => round.retractedConstraints ?? []));
-    const retraction = resolveConstraintRetractions({
-        targets: previous.result?.retracted_constraints ?? [],
-        active: activeTargets,
-        // The compiler does not see this submission's new discoveries; the
-        // boundary resolves the same target set and reports same-round cases.
-        newDiscoveries: [],
-        previouslyRetired,
-    });
-    const effectiveKeys = new Set(retraction.effective.map(normalizeText));
+    const targets = previous.result?.retracted_constraints ?? [];
+    let retired = [];
+    if (targets.length > 0 && previous.view) {
+        const retractionRound = previous.view.round;
+        const atRetraction = deriveConstraintProvenance({
+            objective, roundOnePlan,
+            windowRounds: windowRounds.filter((view) => view.round < retractionRound),
+        });
+        retired = resolveConstraintRetractions({
+            targets,
+            active: carried.map((text) => ({ text, provenance: atRetraction(text) })),
+            // Only the submission boundary needs to distinguish inert requests.
+            newDiscoveries: [],
+            previouslyRetired: [],
+        }).effective;
+    }
+    const effectiveKeys = new Set(retired.map(normalizeText));
     // Only round 1 accepts a plan input. After round 1 the active set is carried
     // from committed compile facts; a late request value is not a fact.
     const base = uniqueNormalized([
@@ -178,16 +172,9 @@ function evolveConstraints(objective, previous, windowRounds, roundOnePlan) {
         .slice(0, getPolicy().evolution.max_discovered_constraints_per_round);
     const discoveryDropped = allDiscovered.length - discovered.length;
     const active = uniqueNormalized([...base, ...discovered]);
-    const provenance = new Map();
-    for (const text of active) {
-        provenance.set(text, deriveConstraintProvenance({
-            text,
-            objective,
-            windowRounds,
-            roundOnePlan,
-        }));
-    }
-    return { active, retired: retraction.effective, provenance, discoveryDropped };
+    const current = deriveConstraintProvenance({ objective, windowRounds, roundOnePlan });
+    const provenance = new Map(active.map((text) => [text, current(text)]));
+    return { active, retired, provenance, discoveryDropped };
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // Hierarchical Summary (v2.1)

@@ -1197,10 +1197,14 @@ export class RoundLifecycle {
      *  response record is already written; this compiles the same prompt with
      *  the new exchange and returns the new handle. A compile failure keeps the
      *  session paused (the caller restores it) so the fact can be retried. */
-    async recompileHeldForOperatorResponse(session, held, requestId, operation, context) {
-        return this.recompileHeldPrompt(session, held, held.promptArtifact?.currentUserInstruction !== undefined
-            ? { currentUserInstruction: held.promptArtifact.currentUserInstruction }
-            : {}, operation, context, {
+    async recompileHeldForOperatorResponse(session, held, requestId, operation, context, inputs) {
+        const instruction = inputs?.currentUserInstruction ??
+            held.promptArtifact?.currentUserInstruction;
+        return this.recompileHeldPrompt(session, held, {
+            ...(instruction !== undefined ? { currentUserInstruction: instruction } : {}),
+            invocationRecovery: inputs?.invocationLost === true &&
+                held.promptArtifact?.contextMode !== "fresh_invocation",
+        }, operation, context, {
             requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
             pendingRequestId: requestId,
             keepPausedOnCompileFailure: true,
@@ -1257,6 +1261,11 @@ export class RoundLifecycle {
         const guard = this.heldRecompileGuard(session, held, history);
         if (guard)
             return guard;
+        if (inputs.invocationRecovery) {
+            const unavailable = this.invocationRecoveryGuard(session, held);
+            if (unavailable)
+                return unavailable;
+        }
         const request = buildLoopRequest(session, inputs);
         if (inputs.invocationRecovery)
             request.invocation_recovery = true;
@@ -1731,17 +1740,18 @@ export class RoundLifecycle {
             return null;
         const instruction = inputs.currentUserInstruction ??
             held.promptArtifact.currentUserInstruction;
-        const recover = () => this.recompileHeldPrompt(session, held, {
+        return this.recompileHeldPrompt(session, held, {
             ...(instruction !== undefined
                 ? { currentUserInstruction: instruction }
                 : {}),
             invocationRecovery: true,
         }, operation, context);
+    }
+    invocationRecoveryGuard(session, held) {
         // v4.1.1: `same_invocation` is attempt 1 of a continuing conversation.
         // There is no retry context by construction; nothing to validate.
-        if (held.promptArtifact.contextMode === "same_invocation") {
-            return recover();
-        }
+        if (held.promptArtifact?.contextMode === "same_invocation")
+            return null;
         if (!held.retryContext) {
             return this.invocationRecoveryUnavailable(session, "The held in-context retry has no retry context, so the same attempt " +
                 "cannot be recompiled in cold context.");
@@ -1755,7 +1765,7 @@ export class RoundLifecycle {
             return this.invocationRecoveryUnavailable(session, "The retry has reached the clean-context attempt; it is already clean " +
                 "context and is not rewritten as an invocation recovery.");
         }
-        return recover();
+        return null;
     }
     /** A rejected round still owns its original before-image. Recover its next
      *  attempt through the same retry preparation used by a live rejection;
@@ -1786,14 +1796,6 @@ export class RoundLifecycle {
             ...(context ? { history: context.history } : {}),
         });
     }
-    /** Resume tail: the session has been reconstructed and registered. Reconcile
-     *  a committed-but-undelivered round, restore the held prompt, or recover a
-     *  missing prompt from current round state. v3.7: async — compilation runs
-     *  through RoundDriver.prepare like unpause (the prepareSync fallback was
-     *  removed); a failed compile now degrades to the same stalled terminal
-     *  result unpause returns instead of persisting a null prompt.
-     *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
-     *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
     /** v4.1.5: publish a recorded operator answer after a restart or a failed
      *  compile. It only runs for a session that names a pending request; a
      *  paused session with no answer is returned as pending by the manager
@@ -1834,16 +1836,7 @@ export class RoundLifecycle {
         session.status = "running";
         session.pauseReason = undefined;
         session.pendingOperatorRequestId = undefined;
-        const respondInputs = inputs?.currentUserInstruction !== undefined
-            ? inputs
-            : held.promptArtifact?.currentUserInstruction !== undefined
-                ? { currentUserInstruction: held.promptArtifact.currentUserInstruction }
-                : (inputs ?? {});
-        const result = await this.recompileHeldPrompt(session, held, respondInputs, operation, context, {
-            requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
-            pendingRequestId: requestId,
-            keepPausedOnCompileFailure: true,
-        });
+        const result = await this.recompileHeldForOperatorResponse(session, held, requestId, operation, context, inputs);
         if (result.prompt === null) {
             session.status = "paused";
             session.pauseReason = "operator_assistance";
@@ -1857,6 +1850,7 @@ export class RoundLifecycle {
         }
         return result;
     }
+    /** Reconcile committed work before redelivering or rebuilding a held prompt. */
     async resume(session, inputs, operation, context) {
         operation?.guardSession(session);
         const governance = this.governanceGuard(session, context);

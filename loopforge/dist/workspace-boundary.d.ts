@@ -77,10 +77,6 @@ export declare function lazyGitObservationData(input: {
     boundaryHash: string;
     resolver?: BoundaryResolver;
 }): Record<string, unknown>;
-/** True when `data` carries a persisted boundary reference (lazy getter) rather
- *  than an inline runtime fingerprint map. Inspects the property descriptor so
- *  the getter is never invoked. */
-export declare function isPersistedBoundaryData(data: unknown): boolean;
 /** True when `data` carries an inline runtime fingerprint map. */
 export declare function runtimeFingerprintsOf(data: unknown): Record<string, string> | null;
 /** Serialized object size, for the store cap and tests. */

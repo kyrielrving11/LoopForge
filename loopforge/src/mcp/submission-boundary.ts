@@ -118,16 +118,12 @@ function referenceFactsFor(
     const roundOnePlan = session.currentRound === 1
       ? objective?.hard_constraints ?? []
       : [];
+    const provenance = deriveConstraintProvenance({ objective, windowRounds, roundOnePlan });
     const constraints = rawActive === null
       ? null
       : uniqueNormalized(rawActive).map((text) => ({
           text,
-          provenance: deriveConstraintProvenance({
-            text,
-            objective,
-            windowRounds,
-            roundOnePlan,
-          }),
+          provenance: provenance(text),
         }));
     const previouslyRetired = uniqueNormalized(
       windowRounds.flatMap((round) =>

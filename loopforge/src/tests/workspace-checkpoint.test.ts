@@ -32,6 +32,9 @@ import {
   parseCheckpointManifest,
 } from "../workspace-checkpoint.js";
 import { CHECKPOINT_SCHEMA_VERSION } from "../protocol.js";
+import { SessionManager } from "../mcp/session.js";
+import { stageBlob } from "../git-index.js";
+import { evaluationFor, MemoryLoopStore } from "./_helpers.js";
 import type {
   WorkspaceBoundaryObject,
   WorkspaceCheckpointManifest,
@@ -117,6 +120,58 @@ function restoreBoundary(
 }
 
 describe("workspace checkpoint capture", () => {
+  it("isolates overlapping materializers and charges each new blob only once", () => {
+    const store = storeFor();
+    try {
+      const first = store.createMaterializer(4);
+      const second = store.createMaterializer(4);
+      const hash = stageBlob(first, Buffer.from("data"));
+      assert.equal(stageBlob(second, Buffer.from("data")), hash);
+      stageBlob(second, Buffer.from("more"));
+      assert.throws(() => stageBlob(first, Buffer.from("x")), /exceeds 4 bytes/);
+      assert.throws(() => stageBlob(second, Buffer.from("y")), /exceeds 4 bytes/);
+    } finally {
+      cleanup(store.loopDir);
+    }
+  });
+
+  it("gives each automatic before checkpoint a fresh byte budget, including after an overrun", async () => {
+    const cwd = process.cwd();
+    const repo = tempDir("lf-checkpoint-budget-");
+    class SmallStore extends FileWorkspaceCheckpointStore {
+      override createMaterializer() { return super.createMaterializer(4); }
+    }
+    const checkpoints = new SmallStore(tempDir("lf-budget-store-"), LOOP_ID);
+    const manager = new SessionManager(new MemoryLoopStore(), undefined, () => checkpoints);
+    try {
+      initRepo(repo, { "a.txt": "base", ".gitignore": ".loopforge/\n" });
+      process.chdir(repo);
+      const file = join(repo, "a.txt");
+      writeFileSync(file, "1111");
+      const { sessionId } = await manager.create({
+        task: "Check the new content", loopId: LOOP_ID, maxRounds: 5,
+      });
+      const next = async (text: string) => {
+        writeFileSync(file, text);
+        const result = await manager.advance(manager.getSubmissionHandle(sessionId), "",
+          evaluationFor({ outcome: "partial" }));
+        assert.ok(result.prompt, result.stopDetail);
+        return manager.get(sessionId)!.roundSnapshot!;
+      };
+      assert.ok(manager.get(sessionId)!.roundSnapshot!.beforeCheckpoint);
+      assert.ok((await next("2222")).beforeCheckpoint);
+      const over = await next("33333");
+      assert.equal(over.beforeCheckpoint, undefined);
+      assert.match(over.beforeCheckpointError!.detail, /exceeds 4 bytes/);
+      assert.ok((await next("4444")).beforeCheckpoint);
+    } finally {
+      manager.close();
+      process.chdir(cwd);
+      cleanup(repo);
+      cleanup(checkpoints.loopDir);
+    }
+  });
+
   it("materializes only content HEAD cannot reproduce", async () => {
     const dir = tempDir("lf-checkpoint-repo-");
     const store = storeFor();

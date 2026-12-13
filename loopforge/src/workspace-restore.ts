@@ -588,6 +588,7 @@ export async function preflightRestore(input: {
       }
     }
   }
+  const staging = input.store.createMaterializer();
   for (const [path, fp] of Object.entries(targetFingerprints)) {
     const kind = fingerprintKind(fp);
     if (kind.kind !== "file" && kind.kind !== "symlink") continue;
@@ -596,7 +597,7 @@ export async function preflightRestore(input: {
     if (!entry) throw new RestoreFailure("manifest_invalid", path);
     const bytes = cleanBytes(input.workspace, entry, kind.hash);
     if (digest(bytes) !== kind.hash) throw new RestoreFailure("clean_content_mismatch", path);
-    stageBlob(input.store, bytes);
+    stageBlob(staging, bytes);
     if (await sha256File(input.store.blobPath(kind.hash)) !== kind.hash) throw new RestoreFailure("blob_corrupt", path);
   }
   // Type-conflict planning is part of the preflight: no mutation yet.
@@ -835,13 +836,14 @@ export async function executeRestore(input: {
   // cannot change which workspace the restore was verified against.
   const verifiedAt = Date.now();
   let baselineBoundary: BoundaryCapture | undefined;
+  const materializer = input.store.createMaterializer();
   const baseline = await EvidenceCollector.fromPolicy().collectAsync({
     phase: "before",
     cwd: input.workspace,
     ...(input.loopId !== undefined ? { loopId: input.loopId } : {}),
     ...(input.signal ? { signal: input.signal } : {}),
     ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-    materializer: input.store,
+    materializer,
     boundarySink: (boundary) => { baselineBoundary = boundary; },
     ...(input.boundaryStore ? { boundaryStore: input.boundaryStore } : {}),
   });
@@ -851,7 +853,7 @@ export async function executeRestore(input: {
       ...(input.signal ? { signal: input.signal } : {}),
       ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
       ...(input.exclude ? { exclude: input.exclude } : {}),
-      materializer: input.store,
+      materializer,
     });
     if (!direct.ok) {
       throw new RestoreFailure(

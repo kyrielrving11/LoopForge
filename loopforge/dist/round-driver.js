@@ -63,7 +63,7 @@ export class RoundDriver {
                 this.withWorkspace(opts.operation, async () => {
                     const evidence = await this.collectEvidence(loopId, "before", opts.operation, this.checkpointStore
                         ? {
-                            materializer: this.checkpointStore,
+                            materializer: this.checkpointStore.createMaterializer(),
                             boundarySink: (captured) => { boundary = captured; },
                             maxPaths: CHECKPOINT_MAX_PATHS,
                         }

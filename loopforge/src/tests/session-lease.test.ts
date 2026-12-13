@@ -12,6 +12,7 @@ import { SessionLeaseConflictError, VaultSessionStateStore } from "../storage.js
 import { LoopExistsError } from "../errors.js";
 import type { SessionStateStore } from "../storage.js";
 import { SessionManager } from "../mcp/session.js";
+import { MemoryLoopStore } from "./_helpers.js";
 
 const cleanup: string[] = [];
 
@@ -22,6 +23,34 @@ afterEach(() => {
 });
 
 describe("cross-process session lease", () => {
+  it("reclaims a running session from the latest held transaction after an intervening owner", async () => {
+    const store = new MemoryLoopStore();
+    const loopId = "running-takeover";
+    const a = new SessionManager(store);
+    const b = new SessionManager(store);
+    try {
+      const started = await a.create({ loopId, task: "Review notes" });
+      const stale = a.get(started.sessionId)!;
+      const lease = new VaultSessionStateStore(store);
+      assert.ok(lease.releaseLease(loopId, stale.leaseToken!));
+      const resumed = await b.resume(loopId);
+      const dream = await b.dream(resumed!.submissionHandle, {
+        upsert: [{ id: "format", text: "Keep newlines" }],
+      });
+      assert.ok(dream.prompt);
+      b.close();
+      const back = await a.resume(loopId);
+      assert.deepEqual(back?.submissionHandle, dream.submissionHandle);
+      assert.equal(a.get(started.sessionId)?.roundSnapshot?.dreams.length, 1);
+      const before = store.readSession(loopId);
+      assert.throws(() => a.save(stale), SessionLeaseConflictError);
+      assert.deepEqual(store.readSession(loopId), before);
+    } finally {
+      a.close();
+      b.close();
+    }
+  });
+
   it("blocks a live process and immediately recovers a dead owner", () => {
     const dir = join(tmpdir(), `loopforge-lease-${randomUUID()}`);
     mkdirSync(dir, { recursive: true });

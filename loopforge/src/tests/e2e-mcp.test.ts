@@ -12,8 +12,11 @@
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { ChildProcess, execFileSync, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { FileLoopStore } from "../loop-store.js";
+import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -176,6 +179,13 @@ class McpClient {
 
   getStderr(): string { return this.stderr; }
 
+  async shutdown(): Promise<void> {
+    if (this.proc.exitCode !== null || this.proc.signalCode !== null) return;
+    const closed = once(this.proc, "close");
+    this.proc.stdin!.end();
+    await closed;
+  }
+
   close(): void {
     this.rl.close();
     this.proc.stdin?.end();
@@ -184,6 +194,70 @@ class McpClient {
 }
 
 // ── Test ─────────────────────────────────────────────────────────────────────
+
+describe("MCP session takeover", () => {
+  for (const withDream of [false, true]) {
+    it(`A → B → A preserves the latest ${withDream ? "dream and checkpoint" : "checkpoint even with an unchanged handle"}`, async () => {
+      const cwd = mkdtempSync(join(tmpdir(), "loopforge-takeover-"));
+      const loopId = "takeover";
+      const store = new FileLoopStore(join(cwd, ".loopforge"));
+      const snapshot = () => store.readSession(loopId)!.entry.loop_lineage!
+        .round_snapshot as RoundTransactionSnapshot;
+      const clients: McpClient[] = [];
+      const start = async () => {
+        const client = new McpClient(cwd);
+        clients.push(client);
+        await client.call("initialize", { protocolVersion: "2024-11-05" });
+        return client;
+      };
+      try {
+        writeFileSync(join(cwd, ".gitignore"), ".loopforge/\n");
+        writeFileSync(join(cwd, "notes.txt"), "one\n");
+        for (const args of [
+          ["init", "-q"], ["add", "."],
+          ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "-c", "commit.gpgSign=false", "commit", "-qm", "baseline"],
+        ]) execFileSync("git", args, { cwd, stdio: "pipe" });
+
+        const a = await start();
+        const original = await a.tool("loopforge_start", { task: "Review notes", loopId });
+        await a.tool("loopforge_pause", { sessionId: original.sessionId });
+        const b = await start();
+        const resumed = await b.tool("loopforge_resume", { loopId });
+        const latest = withDream ? await b.tool("loopforge_dream", {
+          submissionHandle: resumed.submissionHandle,
+          memory_patch: { upsert: [{ id: "format", text: "Keep newlines" }] },
+        }) : resumed;
+        await b.tool("loopforge_checkpoint", { submissionHandle: latest.submissionHandle });
+        await b.tool("loopforge_pause", { sessionId: resumed.sessionId });
+        await b.shutdown();
+        const saved = snapshot();
+        assert.equal(saved.checkpoints?.length, 1);
+        assert.equal(saved.dreams.length, withDream ? 1 : 0);
+        const git = saved.beforeEvidence.find((obs) => obs.kind === "git")!;
+        assert.equal(typeof git.data.boundaryHash, "string");
+        assert.equal("fingerprints" in git.data, false);
+        const back = await a.tool("loopforge_resume", { loopId });
+        assert.deepEqual(back.submissionHandle, latest.submissionHandle);
+        assert.deepEqual(snapshot(), saved);
+        assert.equal(store.readSession(loopId)!.entry.loop_lineage!.pause_reason, null);
+        if (withDream) {
+          const before = store.listEntries(loopId);
+          const stale = await a.tool("loopforge_dream", {
+            submissionHandle: original.submissionHandle, memory_patch: {},
+          });
+          assert.equal((stale.error as { code: string }).code, "submission_handle_mismatch");
+          assert.deepEqual(store.listEntries(loopId), before);
+        } else {
+          assert.deepEqual(back.submissionHandle, original.submissionHandle);
+        }
+      } finally {
+        await Promise.all(clients.map((client) => client.shutdown()));
+        rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
+      }
+    });
+  }
+});
 
 describe("E2E MCP lifecycle", () => {
   let client: McpClient;

@@ -47,7 +47,7 @@ export declare function parseCheckpointManifest(value: unknown): WorkspaceCheckp
  *
  *  The store must live under the runtime state directory (or outside the
  *  workspace), so its writes never enter the Git boundary. */
-export declare class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
+export declare class FileWorkspaceCheckpointStore {
     readonly loopDir: string;
     readonly loopId: string;
     readonly checkpointsDir: string;
@@ -55,13 +55,12 @@ export declare class FileWorkspaceCheckpointStore implements BoundaryMaterialize
     /** The checkpoint store and the loop store may each instantiate a path-based
      *  store over the same directory; objects are immutable, so this is safe. */
     readonly boundaries: FileWorkspaceBoundaryStore;
-    private newBytes;
     constructor(loopDir: string, loopId: string);
     readBoundary(hash: WorkspaceBoundaryHash): WorkspaceBoundaryObject;
-    hasBlob(hash: string): boolean;
-    tempPath(): string;
-    commitBlob(hash: string, tempPath: string): void;
-    discardTemp(tempPath: string): void;
+    /** One budget per boundary capture, shared by the index and worktree. */
+    createMaterializer(maxNewBytes?: number): BoundaryMaterializer;
+    private publishBlob;
+    private discardTemp;
     blobPath(hash: string): string;
     manifestPath(checkpointId: string): string;
     readManifest(checkpointId: string): WorkspaceCheckpointManifest | null;

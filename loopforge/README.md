@@ -43,7 +43,8 @@ workspace checks. If omitted, the current directory is used. A normal `init`
 leaves an existing Forge skill untouched; if the installed files differ from
 the packaged skill (for example after an upgrade), `init` reports `Stale:` and
 `loopforge doctor` warns, but neither overwrites your tree. `--force` replaces
-the package-owned skill tree (including its `references/` files).
+the package-owned skill tree (including its `references/` files). All forms
+of `init` preserve an existing `loop_policy.json` byte for byte.
 
 ## MCP workflow
 

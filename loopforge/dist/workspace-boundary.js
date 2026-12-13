@@ -333,17 +333,6 @@ export function lazyGitObservationData(input) {
     });
     return data;
 }
-/** True when `data` carries a persisted boundary reference (lazy getter) rather
- *  than an inline runtime fingerprint map. Inspects the property descriptor so
- *  the getter is never invoked. */
-export function isPersistedBoundaryData(data) {
-    if (!isRecord(data))
-        return false;
-    if (typeof data.boundaryHash !== "string")
-        return false;
-    const descriptor = Object.getOwnPropertyDescriptor(data, "fingerprints");
-    return descriptor !== undefined && typeof descriptor.get === "function";
-}
 /** True when `data` carries an inline runtime fingerprint map. */
 export function runtimeFingerprintsOf(data) {
     if (!isRecord(data))

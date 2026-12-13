@@ -14,6 +14,9 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
+import { workspaceBoundaryHash } from "../workspace-boundary.js";
 import { LoopForgeEngine } from "../engine.js";
 import { makeLoopObjective } from "../protocol.js";
 import type {
@@ -182,6 +185,12 @@ export class SessionClosedError extends Error {
 }
 
 const SESSION_STATUSES = new Set(["running", "stopped", "stalled", "paused"]);
+
+/** Compare the JSON representation of an encoded snapshot. In memory an
+ *  optional property can still be present with value undefined. */
+function snapshotDocument(encoded: unknown): unknown {
+  return encoded == null ? null : JSON.parse(JSON.stringify(encoded));
+}
 
 /** v4.1.4: the stable reason a dream guard refused a call. */
 function dreamRefusalReason(result: AdvanceResult): string {
@@ -381,6 +390,21 @@ export class SessionManager implements SessionRegistry {
     return this.sessionStore?.load(loopId);
   }
 
+  /** Pair a history read (or startup scan) with the exact session it observed.
+   *  Keep history verification outside the write lock. A heartbeat alone
+   *  changes neither the owner nor the transaction. */
+  private claimObservedSession(loopId: string, observed: VaultEntry) {
+    return this.loopStore.withLock(() => {
+      const current = this.findSessionEntry(loopId)?.loop_lineage;
+      const expected = observed.loop_lineage;
+      if (!current || !expected || !isDeepStrictEqual(
+        { ...current, lease_expires_at: undefined },
+        { ...expected, lease_expires_at: undefined },
+      )) return undefined;
+      return this.claimSessionEntry(loopId);
+    });
+  }
+
   private claimSessionEntry(
     loopId: string,
   ): { entry: VaultEntry; token: LeaseToken | null } | undefined {
@@ -405,6 +429,41 @@ export class SessionManager implements SessionRegistry {
       );
     }
     return session.leaseToken;
+  }
+
+  /** Only the same uninterrupted lease can reuse a live object. A checkpoint
+   *  can change the durable snapshot without rotating the submission handle. */
+  private adoptSession(restored: McpSession): McpSession {
+    const live = this.sessions.get(restored.sessionId);
+    const token = restored.leaseToken;
+    if (live && live.loopId === restored.loopId && live.status === restored.status &&
+        token && live.leaseToken?.ownerId === token.ownerId &&
+        live.leaseToken.leaseEpoch === token.leaseEpoch) {
+      return live;
+    }
+    this.sessions.set(restored.sessionId, restored);
+    return restored;
+  }
+
+  /** A stop, answer or recovery was prepared against an unleased session.
+   *  Compare its full held transaction under the claim lock. If it changed,
+   *  only resume may adopt the newer document and deliver its prompt. */
+  private reclaimSession(session: McpSession): LeaseToken | undefined {
+    const snapshot = session.roundSnapshot
+      ? snapshotDocument(encodeRoundTransactionSnapshot(session.roundSnapshot, workspaceBoundaryHash))
+      : null;
+    return this.loopStore.withLock(() => {
+      const lineage = this.findSessionEntry(session.loopId)?.loop_lineage;
+      if (!lineage || lineage.session_id !== session.sessionId ||
+          lineage.current_round !== session.currentRound ||
+          lineage.status !== session.status ||
+          lineage.pause_reason !== (session.pauseReason ?? null) ||
+          lineage.pending_operator_request !== (session.pendingOperatorRequestId ?? null) ||
+          !isDeepStrictEqual(snapshot, snapshotDocument(lineage.round_snapshot))) {
+        return undefined;
+      }
+      return this.claimSessionEntry(session.loopId)?.token ?? undefined;
+    });
   }
 
   private renewSessionLease(loopId: string, token: LeaseToken): boolean {
@@ -1736,12 +1795,12 @@ export class SessionManager implements SessionRegistry {
 
       // Claim (or re-claim) the lease for the response write and the compile.
       if (!current.leaseToken) {
-        const claimed = this.claimSessionEntry(current.loopId);
-        if (!claimed?.token) {
+        const token = this.reclaimSession(current);
+        if (!token) {
           return this.leaseConflictResult(
             current.loopId, this.findSessionEntry(current.loopId));
         }
-        current.leaseToken = claimed.token;
+        current.leaseToken = token;
       } else if (!this.renewSessionLease(current.loopId, current.leaseToken)) {
         this.invalidateLoop(current.loopId, "lease_lost");
         return this.leaseConflictResult(
@@ -1965,11 +2024,11 @@ export class SessionManager implements SessionRegistry {
     // A paused/stalled session released its lease. Claim it again before the
     // terminal write; a takeover must fail the stop instead of overwriting it.
     if (!session.leaseToken) {
-      const claimed = this.claimSessionEntry(session.loopId);
-      if (!claimed?.token) {
+      const token = this.reclaimSession(session);
+      if (!token) {
         throw new SessionLeaseConflictError(session.loopId);
       }
-      session.leaseToken = claimed.token;
+      session.leaseToken = token;
     }
     const committed = history ??
       loadCommittedHistory(this.loopStore, session.loopId);
@@ -2117,16 +2176,17 @@ export class SessionManager implements SessionRegistry {
       if (!terminalHistory.governance.valid) {
         return this.governanceInvalidResult(terminalHistory);
       }
-      const persistedEntry = this.findSessionEntry(loopId);
+      const persistedEntry = terminalHistory.entries.find((entry) =>
+        entry.task_type === "session_state" && entry.loop_id === loopId);
       if (!persistedEntry) return null;
       const persistedLineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
       const persistedStatus = (persistedLineage.status as string) ?? "running";
       // v3.9.7: stalled is a RESUMABLE recovery state. It is how a committed
       // directive with an unfinished restore survives a restart.
       const canClaim = persistedStatus === "running" || persistedStatus === "stalled";
-      const claimed = canClaim ? this.claimSessionEntry(loopId) : undefined;
+      const claimed = canClaim ? this.claimObservedSession(loopId, persistedEntry) : undefined;
       if (canClaim && !claimed) {
-        return this.leaseConflictResult(loopId, persistedEntry);
+        return this.leaseConflictResult(loopId, this.findSessionEntry(loopId));
       }
       const sessionEntry = claimed?.entry ?? persistedEntry;
 
@@ -2155,19 +2215,7 @@ export class SessionManager implements SessionRegistry {
       }
       operation.guard();
 
-      // v4.0.5: the queue only serializes work if it runs against the ONE live
-      // object. If this process still holds a running/stalled session for the
-      // same identity, prefer it over a document reconstructed from a possibly
-      // pre-commit save; replacing it here would let an in-flight advance and
-      // this resume operate on two different snapshots.
-      const live = this.sessions.get(session.sessionId);
-      const target = live && live.loopId === loopId &&
-          (live.status === "running" || live.status === "stalled")
-        ? live
-        : session;
-      // The claim may have incremented the epoch; the live object must carry
-      // the token that the persisted session now accepts.
-      if (claimed?.token) target.leaseToken = claimed.token;
+      const target = this.adoptSession(session);
 
       // v4.1.5: the request-first crash window. The request entry committed
       // but the session document still says running. Repair it to the real
@@ -2223,7 +2271,6 @@ export class SessionManager implements SessionRegistry {
         }
       }
       target.pendingControl = undefined;
-      if (target !== live) this.sessions.set(target.sessionId, target);
       this.controlIntents.delete(loopId);
 
       try {
@@ -2261,7 +2308,8 @@ export class SessionManager implements SessionRegistry {
       if (!terminalHistory.governance.valid) {
         return this.governanceInvalidResult(terminalHistory);
       }
-      const persistedEntry = this.findSessionEntry(loopId);
+      const persistedEntry = terminalHistory.entries.find((entry) =>
+        entry.task_type === "session_state" && entry.loop_id === loopId);
       if (!persistedEntry) return null;
 
       const lineage = (persistedEntry.loop_lineage ?? {}) as Record<string, unknown>;
@@ -2289,8 +2337,8 @@ export class SessionManager implements SessionRegistry {
           // Fail closed: an assistance pause without a readable request can
           // never compile. Claim the lease only to persist the honest stalled
           // state; the request reference is preserved in the detail.
-          const claimed = this.claimSessionEntry(loopId);
-          if (!claimed) return this.leaseConflictResult(loopId, persistedEntry);
+          const claimed = this.claimObservedSession(loopId, persistedEntry);
+          if (!claimed) return this.leaseConflictResult(loopId, this.findSessionEntry(loopId));
           const stalled = this.lifecycle.reconstructSession(
             claimed.entry, true, context);
           if (!stalled) return null;
@@ -2328,26 +2376,19 @@ export class SessionManager implements SessionRegistry {
         if (!found.response) {
           // Still waiting: return the pending question without claiming a
           // lease, compiling, or writing anything.
-          const live = this.getByLoopId(loopId);
-          let pendingSession = live && live.status !== "stopped" ? live : null;
-          if (!pendingSession) {
-            pendingSession = this.lifecycle.reconstructSession(
-              persistedEntry, true, context);
-            if (!pendingSession) return null;
-            pendingSession.leaseToken = undefined;
-            this.sessions.set(pendingSession.sessionId, pendingSession);
-          }
-          pendingSession.status = "paused";
-          pendingSession.pauseReason = "operator_assistance";
-          pendingSession.pendingOperatorRequestId = requestId;
+          const pendingSession = this.lifecycle.reconstructSession(
+            persistedEntry, true, context);
+          if (!pendingSession) return null;
+          pendingSession.leaseToken = undefined;
+          this.adoptSession(pendingSession);
           return this.operatorPendingAdvanceResult(
             pendingSession, found.request, null);
         }
         // A recorded answer: fall through, claim, and let lifecycle.unpause
         // publish it into the SAME held round.
       }
-      const claimed = this.claimSessionEntry(loopId);
-      if (!claimed) return this.leaseConflictResult(loopId, persistedEntry);
+      const claimed = this.claimObservedSession(loopId, persistedEntry);
+      if (!claimed) return this.leaseConflictResult(loopId, this.findSessionEntry(loopId));
 
       const session = this.lifecycle.reconstructSession(
         claimed.entry, true, context);
@@ -2355,17 +2396,11 @@ export class SessionManager implements SessionRegistry {
       if (claimed.token) session.leaseToken = claimed.token;
       operation.guard();
 
-      // v4.0.5: keep the ONE live object when this process already holds it,
-      // for the same queue-visibility reason as resume().
-      const live = this.sessions.get(session.sessionId);
-      const target = live && live.loopId === loopId && live.status !== "stopped"
-        ? live
-        : session;
-      if (claimed.token) target.leaseToken = claimed.token;
+      const target = this.adoptSession(session);
       // Set to running so advance() works.
       target.status = "running";
+      if (target.pauseReason === "manual") target.pauseReason = undefined;
       target.pendingControl = undefined;
-      if (target !== live) this.sessions.set(target.sessionId, target);
       this.controlIntents.delete(loopId);
 
       try {
@@ -2413,7 +2448,7 @@ export class SessionManager implements SessionRegistry {
       const lineage = (entry.loop_lineage ?? {}) as Record<string, unknown>;
       const status = (lineage.status as string) ?? "running";
       if (status !== "running" && status !== "paused" && status !== "stalled") continue;
-      const claimedEntry = this.claimSessionEntry(lid);
+      const claimedEntry = this.claimObservedSession(lid, entry);
       if (!claimedEntry) continue;
 
       // v2.14: a bulk startup scan must not die on one corrupt loop —
@@ -3449,9 +3484,9 @@ export class SessionManager implements SessionRegistry {
       // document, so the attempt is durable as running before it starts. This
       // is the exit a governance_recovery_incomplete stall names.
       if (current.status === "stalled" && !current.leaseToken) {
-        const claimed = this.claimSessionEntry(current.loopId);
-        if (claimed?.token) {
-          current.leaseToken = claimed.token;
+        const token = this.reclaimSession(current);
+        if (token) {
+          current.leaseToken = token;
           current.status = "running";
           try {
             this.lifecycle.save(current, { expectedStatus: "stalled" });
@@ -3459,7 +3494,7 @@ export class SessionManager implements SessionRegistry {
             if (!this.isLeaseConflict(error)) throw error;
             // The document moved on (another owner resumed it): give back
             // the lease just claimed and report the conflict below.
-            this.sessionStore?.releaseLease?.(current.loopId, claimed.token);
+            this.sessionStore?.releaseLease?.(current.loopId, token);
             current.leaseToken = undefined;
             current.status = "stalled";
           }

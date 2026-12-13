@@ -194,7 +194,7 @@ export class RoundDriver {
             opts.operation,
             this.checkpointStore
               ? {
-                  materializer: this.checkpointStore,
+                  materializer: this.checkpointStore.createMaterializer(),
                   boundarySink: (captured) => { boundary = captured; },
                   maxPaths: CHECKPOINT_MAX_PATHS,
                 }

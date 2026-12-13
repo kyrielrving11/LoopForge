@@ -41,6 +41,7 @@ Usage:
   loopforge explain LOOP_ID [--round N] [--json]
 
   --target    where the Forge skill directory is installed
+  --force     refresh the skill tree only, preserving any existing loop_policy.json
   --workspace the runtime workspace: loop_policy.json, .loopforge/, and every
               evidence command resolve against it (default: the current directory)
 `;
@@ -290,7 +291,7 @@ function doctor(json: boolean): number {
       name: `command:${command.name || "unnamed"}`,
       ok,
       required: command.required,
-      detail,
+      detail: `phase=${command.phase} required=${command.required} ${detail}`,
     });
   }
   // The defaults would report every binding as removed, so drift is only
@@ -450,7 +451,7 @@ function init(args: string[]): void {
   process.stdout.write("Register MCP with:\n");
   print(result.registration, typeof result.registration !== "string");
 
-  const policyResult = writeDefaultPolicy(workspace, force);
+  const policyResult = writeDefaultPolicy(workspace);
   process.stdout.write(
     `${policyResult.created ? "Created" : "Already present"}: ${policyResult.path}\n`,
   );

@@ -1850,15 +1850,20 @@ export class RoundLifecycle {
     session: McpSession,
     held: RoundTransactionSnapshot,
     requestId: string,
-    operation: OperationContext,
-    context: HistoryContext,
+    operation?: OperationContext,
+    context?: HistoryContext,
+    inputs?: ResumeInputs,
   ): Promise<AdvanceResult> {
+    const instruction = inputs?.currentUserInstruction ??
+      held.promptArtifact?.currentUserInstruction;
     return this.recompileHeldPrompt(
       session,
       held,
-      held.promptArtifact?.currentUserInstruction !== undefined
-        ? { currentUserInstruction: held.promptArtifact.currentUserInstruction }
-        : {},
+      {
+        ...(instruction !== undefined ? { currentUserInstruction: instruction } : {}),
+        invocationRecovery: inputs?.invocationLost === true &&
+          held.promptArtifact?.contextMode !== "fresh_invocation",
+      },
       operation,
       context,
       {
@@ -1948,6 +1953,10 @@ export class RoundLifecycle {
       loadCommittedHistory(this.store, session.loopId);
     const guard = this.heldRecompileGuard(session, held, history);
     if (guard) return guard;
+    if (inputs.invocationRecovery) {
+      const unavailable = this.invocationRecoveryGuard(session, held);
+      if (unavailable) return unavailable;
+    }
     const request = buildLoopRequest(session, inputs);
     if (inputs.invocationRecovery) request.invocation_recovery = true;
     if (assistance) {
@@ -2540,18 +2549,21 @@ export class RoundLifecycle {
 
     const instruction = inputs.currentUserInstruction ??
       held.promptArtifact.currentUserInstruction;
-    const recover = () => this.recompileHeldPrompt(session, held, {
+    return this.recompileHeldPrompt(session, held, {
       ...(instruction !== undefined
         ? { currentUserInstruction: instruction }
         : {}),
       invocationRecovery: true,
     }, operation, context);
+  }
 
+  private invocationRecoveryGuard(
+    session: McpSession,
+    held: RoundTransactionSnapshot,
+  ): AdvanceResult | null {
     // v4.1.1: `same_invocation` is attempt 1 of a continuing conversation.
     // There is no retry context by construction; nothing to validate.
-    if (held.promptArtifact.contextMode === "same_invocation") {
-      return recover();
-    }
+    if (held.promptArtifact?.contextMode === "same_invocation") return null;
 
     if (!held.retryContext) {
       return this.invocationRecoveryUnavailable(
@@ -2575,7 +2587,7 @@ export class RoundLifecycle {
         "context and is not rewritten as an invocation recovery.",
       );
     }
-    return recover();
+    return null;
   }
 
   /** A rejected round still owns its original before-image. Recover its next
@@ -2624,21 +2636,13 @@ export class RoundLifecycle {
     );
   }
 
-  /** Resume tail: the session has been reconstructed and registered. Reconcile
-   *  a committed-but-undelivered round, restore the held prompt, or recover a
-   *  missing prompt from current round state. v3.7: async — compilation runs
-   *  through RoundDriver.prepare like unpause (the prepareSync fallback was
-   *  removed); a failed compile now degrades to the same stalled terminal
-   *  result unpause returns instead of persisting a null prompt.
-   *  v4.0.5: an `invocationLost` retry is recompiled as a cold-context prompt
-   *  for the SAME logical round/attempt, before the ordinary held-prompt path. */
   /** v4.1.5: publish a recorded operator answer after a restart or a failed
    *  compile. It only runs for a session that names a pending request; a
    *  paused session with no answer is returned as pending by the manager
    *  BEFORE this path. A missing/unreadable request fails closed. */
   private async completeOperatorResponseRecovery(
     session: McpSession,
-    inputs?: InvocationInputs,
+    inputs?: ResumeInputs,
     operation?: OperationContext,
     context?: HistoryContext,
   ): Promise<AdvanceResult | null> {
@@ -2683,17 +2687,8 @@ export class RoundLifecycle {
     session.status = "running";
     session.pauseReason = undefined;
     session.pendingOperatorRequestId = undefined;
-    const respondInputs = inputs?.currentUserInstruction !== undefined
-      ? inputs
-      : held.promptArtifact?.currentUserInstruction !== undefined
-        ? { currentUserInstruction: held.promptArtifact.currentUserInstruction }
-        : (inputs ?? {});
-    const result = await this.recompileHeldPrompt(
-      session, held, respondInputs, operation, context, {
-        requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
-        pendingRequestId: requestId,
-        keepPausedOnCompileFailure: true,
-      });
+    const result = await this.recompileHeldForOperatorResponse(
+      session, held, requestId, operation, context, inputs);
     if (result.prompt === null) {
       session.status = "paused";
       session.pauseReason = "operator_assistance";
@@ -2707,6 +2702,7 @@ export class RoundLifecycle {
     return result;
   }
 
+  /** Reconcile committed work before redelivering or rebuilding a held prompt. */
   async resume(
     session: McpSession,
     inputs?: ResumeInputs,

@@ -25,7 +25,6 @@ export interface ConstraintProvenance {
 }
 
 export interface ConstraintProvenanceInput {
-  text: string;
   objective: LoopObjective | null;
   /** Current branch committed rounds below the compile round. */
   windowRounds: ReadonlyArray<CommittedRoundView>;
@@ -33,74 +32,55 @@ export interface ConstraintProvenanceInput {
   roundOnePlan: ReadonlyArray<string>;
 }
 
-function hasNormalized(values: ReadonlyArray<string> | undefined, key: string): boolean {
-  return (values ?? []).some((value) => normalizeText(value) === key);
-}
-
-/** Derive the provenance of one active constraint from committed facts.
- *
- *  Precedence is fixed: operator criterion > operator hard constraint >
- *  round-1 plan > current-streak Agent discovery > carried active-since >
- *  unrecorded. `source` and `source_round` always come from this one
- *  classifier.
- */
+/** Resolve all constraints in one pass over the committed window. A round
+ *  stamps its active set before its retractions and discoveries take effect.
+ *  The lookup lives only for this projection, never across branch changes. */
 export function deriveConstraintProvenance(
   input: ConstraintProvenanceInput,
-): ConstraintProvenance {
-  const key = normalizeText(input.text);
+): (text: string) => ConstraintProvenance {
+  const origins = new Map<string, ConstraintProvenance>();
+  const lookup = (text: string): ConstraintProvenance =>
+    origins.get(normalizeText(text)) ?? { source: "unrecorded" };
   const created = input.objective?.created_at_round;
-
-  if (hasNormalized(input.objective?.success_criteria, key)) {
-    return {
-      source: "criteria",
-      ...(created !== undefined && created >= 1 ? { source_round: created } : {}),
-    };
+  const operatorRound = created !== undefined && created >= 1
+    ? { source_round: created } : {};
+  for (const text of input.roundOnePlan) {
+    origins.set(normalizeText(text), { source: "plan", source_round: 1 });
   }
-  if (hasNormalized(input.objective?.hard_constraints, key)) {
-    return {
-      source: "hard",
-      ...(created !== undefined && created >= 1 ? { source_round: created } : {}),
-    };
+  for (const text of input.objective?.hard_constraints ?? []) {
+    origins.set(normalizeText(text), { source: "hard", ...operatorRound });
   }
-  if (hasNormalized(input.roundOnePlan, key)) {
-    return { source: "plan", source_round: 1 };
+  for (const text of input.objective?.success_criteria ?? []) {
+    origins.set(normalizeText(text), { source: "criteria", ...operatorRound });
   }
 
-  // Walk the current branch in order. A round's active set was compiled
-  // BEFORE that round's evaluation, so its retraction/discovery applies to
-  // the next compile. Processing active -> retraction -> discovery matches
-  // that lifecycle.
-  let activeSince: number | undefined;
-  let discoveredSince: number | undefined;
   for (const view of input.windowRounds) {
-    if (hasNormalized(view.activeConstraints, key) && activeSince === undefined) {
-      activeSince = view.round;
+    const active = view.activeConstraints ?? [];
+    const discoveries = new Set(view.discoveredConstraints?.map(normalizeText));
+    for (const text of active) {
+      const key = normalizeText(text);
+      if (!origins.has(key) && !discoveries.has(key)) {
+        origins.set(key, { source: "plan", source_round: view.round });
+      }
     }
-    if (hasNormalized(view.retractedConstraints, key) && activeSince !== undefined) {
-      activeSince = undefined;
-      discoveredSince = undefined;
+    if (view.retractedConstraints?.length) {
+      // Use exactly the submission resolver for both c- ids and text. An
+      // inactive target or an immutable operator constraint cannot retire.
+      const { effective } = resolveConstraintRetractions({
+        targets: view.retractedConstraints,
+        active: active.map((text) => ({ text, provenance: lookup(text) })),
+        previouslyRetired: [],
+        newDiscoveries: [],
+      });
+      for (const text of effective) origins.delete(normalizeText(text));
     }
-    if (hasNormalized(view.discoveredConstraints, key)) {
-      // A duplicate discovery while the constraint is already active must not
-      // reset its origin. A discovery after a retirement starts a new streak.
-      // A same-round active snapshot plus discovery is treated as a
-      // discovery: fixtures/hand-built lineage may stamp both together.
-      if (activeSince === undefined || activeSince === view.round) {
-        discoveredSince = view.round;
+    for (const key of discoveries) {
+      if (!origins.has(key)) {
+        origins.set(key, { source: "discovered", source_round: view.round });
       }
     }
   }
-
-  // This function is called for a text in the CURRENT active set, so a
-  // discovery with no earlier active appearance is the origin of the current
-  // streak even though the current round is not in `windowRounds` yet.
-  if (discoveredSince !== undefined) {
-    return { source: "discovered", source_round: discoveredSince };
-  }
-  if (activeSince !== undefined) {
-    return { source: "plan", source_round: activeSince };
-  }
-  return { source: "unrecorded" };
+  return lookup;
 }
 
 export type ConstraintRetractionReason =
@@ -164,8 +144,19 @@ export function resolveConstraintRetractions(
     const id = deriveConstraintId(target.text);
     if (!byId.has(id)) byId.set(id, target);
   }
-  const newKeys = new Set(input.newDiscoveries.map(normalizeText));
-  const retiredKeys = new Set(input.previouslyRetired.map(normalizeText));
+  // Inactive targets may use the same IDs as active ones. Avoid hashing
+  // the entire history for a text-only request.
+  const byIdRequested = input.targets.some((target) =>
+    typeof target === "string" && isConstraintId(target.trim()));
+  function referenceKeys(values: ReadonlyArray<string>): Set<string> {
+    const keys = new Set(values.map(normalizeText));
+    if (byIdRequested) {
+      for (const text of values) keys.add(deriveConstraintId(text));
+    }
+    return keys;
+  }
+  const newKeys = referenceKeys(input.newDiscoveries);
+  const retiredKeys = referenceKeys(input.previouslyRetired);
   const effective: string[] = [];
   const effectiveKeys = new Set<string>();
   const noops: ConstraintRetractionResult["noops"] = [];

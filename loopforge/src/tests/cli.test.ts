@@ -8,7 +8,10 @@ import { FileLoopStore } from "../loop-store.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import { POLICY_SCHEMA_VERSION } from "../policy.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
-import { committedFeedbackRound, fixtureEvidencePosture } from "./_helpers.js";
+import {
+  committedFeedbackRound, failingRequiredCommand, fixtureEvidencePosture,
+  writeCommandEvidencePolicy,
+} from "./_helpers.js";
 
 const cli = resolve("dist/cli.js");
 
@@ -510,15 +513,20 @@ describe("loopforge CLI", () => {
     }
   });
 
-  it("does not overwrite loop_policy.json without --force", () => {
+  it("init preserves the operator policy and required commands even during a forced skill refresh", () => {
     const root = temporaryDirectory();
     try {
-      // First init creates the policy
-      run(["init", "--client", "generic", "--workspace", root]);
-      // Second init without force should skip
-      const result = run(["init", "--client", "generic", "--workspace", root]);
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /Already present:.*loop_policy\.json/);
+      writeCommandEvidencePolicy(root, { commands: [failingRequiredCommand()] });
+      const path = join(root, "loop_policy.json");
+      const before = readFileSync(path);
+      for (const flags of [[], ["--force"], ["-f"]]) {
+        const result = run(["init", "--client", "generic", ...flags], root);
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.stdout, /Already present:.*loop_policy\.json/);
+        assert.deepEqual(readFileSync(path), before);
+      }
+      const report = run(["doctor"], root);
+      assert.match(report.stdout, /command:fail-verify: phase=after required=true/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

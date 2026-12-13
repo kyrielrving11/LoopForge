@@ -77,8 +77,19 @@ export declare class SessionManager implements SessionRegistry {
     /** Register (or replace) a session in the in-memory registry. */
     upsert(session: McpSession): void;
     private findSessionEntry;
+    /** Pair a history read (or startup scan) with the exact session it observed.
+     *  Keep history verification outside the write lock. A heartbeat alone
+     *  changes neither the owner nor the transaction. */
+    private claimObservedSession;
     private claimSessionEntry;
     private requireSessionLease;
+    /** Only the same uninterrupted lease can reuse a live object. A checkpoint
+     *  can change the durable snapshot without rotating the submission handle. */
+    private adoptSession;
+    /** A stop, answer or recovery was prepared against an unleased session.
+     *  Compare its full held transaction under the claim lock. If it changed,
+     *  only resume may adopt the newer document and deliver its prompt. */
+    private reclaimSession;
     private renewSessionLease;
     private renewOwnedLeases;
     private governanceInvalidResult;

@@ -128,7 +128,6 @@ export class FileWorkspaceCheckpointStore {
     /** The checkpoint store and the loop store may each instantiate a path-based
      *  store over the same directory; objects are immutable, so this is safe. */
     boundaries;
-    newBytes = 0;
     constructor(loopDir, loopId) {
         this.loopDir = loopDir;
         this.loopId = loopId;
@@ -139,14 +138,26 @@ export class FileWorkspaceCheckpointStore {
     readBoundary(hash) {
         return this.boundaries.read(hash);
     }
-    hasBlob(hash) {
-        return existsSync(this.blobPath(hash));
+    /** One budget per boundary capture, shared by the index and worktree. */
+    createMaterializer(maxNewBytes = CHECKPOINT_MAX_NEW_BYTES) {
+        if (!Number.isSafeInteger(maxNewBytes) || maxNewBytes < 0 ||
+            maxNewBytes > CHECKPOINT_MAX_NEW_BYTES) {
+            throw new RangeError("invalid checkpoint byte limit");
+        }
+        let remaining = maxNewBytes;
+        return {
+            hasBlob: (hash) => existsSync(this.blobPath(hash)),
+            tempPath: () => {
+                mkdirSync(this.objectsDir, { recursive: true });
+                return join(this.objectsDir, `.tmp-${randomUUID().replace(/-/g, "")}`);
+            },
+            commitBlob: (hash, tempPath) => {
+                remaining -= this.publishBlob(hash, tempPath, remaining, maxNewBytes);
+            },
+            discardTemp: (tempPath) => this.discardTemp(tempPath),
+        };
     }
-    tempPath() {
-        mkdirSync(this.objectsDir, { recursive: true });
-        return join(this.objectsDir, `.tmp-${randomUUID().replace(/-/g, "")}`);
-    }
-    commitBlob(hash, tempPath) {
+    publishBlob(hash, tempPath, remaining, limit) {
         if (!CONTENT_HASH_RE.test(hash)) {
             this.discardTemp(tempPath);
             throw new CheckpointError("checkpoint_failed", "invalid_blob_hash", `invalid blob hash ${hash}`);
@@ -154,7 +165,7 @@ export class FileWorkspaceCheckpointStore {
         const target = this.blobPath(hash);
         if (existsSync(target)) {
             this.discardTemp(tempPath);
-            return;
+            return 0;
         }
         // Durability: the content was streamed by the boundary capture; fsync the
         // temporary file before publishing the content-addressed name.
@@ -166,19 +177,19 @@ export class FileWorkspaceCheckpointStore {
             closeSync(fd);
         }
         const size = statSync(tempPath).size;
-        this.newBytes += size;
-        if (this.newBytes > CHECKPOINT_MAX_NEW_BYTES) {
+        if (size > remaining) {
             this.discardTemp(tempPath);
-            throw new CheckpointError("checkpoint_limit", "content_too_large", `checkpoint content exceeds ${CHECKPOINT_MAX_NEW_BYTES} bytes`);
+            throw new CheckpointError("checkpoint_limit", "content_too_large", `checkpoint content exceeds ${limit} bytes`);
         }
         try {
             publishFile(tempPath, target, true);
+            return size;
         }
         catch (error) {
             // A concurrent capture may have published the same content first.
             if (error.code === "EEXIST" && existsSync(target)) {
                 this.discardTemp(tempPath);
-                return;
+                return 0;
             }
             this.discardTemp(tempPath);
             throw error;
@@ -232,14 +243,13 @@ export class FileWorkspaceCheckpointStore {
     /** Capture a checkpoint using the shared Git boundary. The boundary's
      *  fingerprints are exactly the manifest's fingerprints. */
     async capture(input) {
-        this.newBytes = 0;
         const result = await captureBoundary({
             fullBackup: input.fullBackup,
             cwd: input.cwd,
             ...(input.signal ? { signal: input.signal } : {}),
             timeoutMs: Math.min(input.timeoutMs ?? CHECKPOINT_MAX_CAPTURE_MS, CHECKPOINT_MAX_CAPTURE_MS),
             ...(input.exclude ? { exclude: input.exclude } : {}),
-            materializer: this,
+            materializer: this.createMaterializer(),
             refreshIndex: true,
             maxPaths: input.maxPaths ?? CHECKPOINT_MAX_PATHS,
         });

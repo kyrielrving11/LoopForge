@@ -36,11 +36,10 @@ function round(input: {
 
 function provenance(text: string, rounds: CommittedRoundView[]) {
   return deriveConstraintProvenance({
-    text,
     objective: objective(),
     windowRounds: rounds,
     roundOnePlan: [],
-  });
+  })(text);
 }
 
 describe("v3.9.7 — constraint provenance", () => {
@@ -71,6 +70,28 @@ describe("v3.9.7 — constraint provenance", () => {
       round({ round: 10, discovered: ["Rate limit"] }),
       round({ round: 11, active: ["Rate limit"] }),
     ]), { source: "discovered", source_round: 10 });
+  });
+
+  it("restarts provenance after an ID retraction and preserves it across duplicate discoveries", () => {
+    const text = "Rate limit";
+    const history = [
+      round({ round: 1, discovered: [text] }),
+      round({ round: 2, active: [text], retracted: [deriveConstraintId(text)] }),
+      round({ round: 3, discovered: [" RATE   limit "] }),
+      round({ round: 4, active: [text], discovered: [text] }),
+    ];
+    assert.deepEqual(provenance(text, history.slice(0, 2)), { source: "unrecorded" });
+    for (const rounds of [history.slice(0, 3), history]) {
+      assert.deepEqual(provenance(text, rounds), { source: "discovered", source_round: 3 });
+    }
+  });
+
+  it("applies an ID retraction before a same-round rediscovery", () => {
+    const text = "Rate limit";
+    assert.deepEqual(provenance(text, [
+      round({ round: 1, discovered: [text] }),
+      round({ round: 2, active: [text], retracted: [deriveConstraintId(text)], discovered: [text] }),
+    ]), { source: "discovered", source_round: 2 });
   });
 
   it("does not relabel a plan constraint that the Agent later re-declares", () => {
@@ -119,9 +140,10 @@ describe("v3.9.7 — constraint retractions", () => {
     ]);
   });
 
-  it("treats same-round discoveries, retired targets and unknown text as no-ops", () => {
+  it("reports the same inactive reasons for stable IDs and normalized text", () => {
     const result = resolveConstraintRetractions({
-      targets: ["New thing", "Old rule", "nope"],
+      targets: ["New thing", "Old rule", "nope",
+        deriveConstraintId("New thing"), deriveConstraintId("Old rule")],
       active,
       newDiscoveries: ["New thing"],
       previouslyRetired: ["Old rule"],
@@ -131,6 +153,8 @@ describe("v3.9.7 — constraint retractions", () => {
       "same_round_discovery",
       "already_retired",
       "unknown_target",
+      "same_round_discovery",
+      "already_retired",
     ]);
   });
 });

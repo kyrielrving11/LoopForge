@@ -152,13 +152,12 @@ export function parseCheckpointManifest(value: unknown): WorkspaceCheckpointMani
  *
  *  The store must live under the runtime state directory (or outside the
  *  workspace), so its writes never enter the Git boundary. */
-export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
+export class FileWorkspaceCheckpointStore {
   readonly checkpointsDir: string;
   readonly objectsDir: string;
   /** The checkpoint store and the loop store may each instantiate a path-based
    *  store over the same directory; objects are immutable, so this is safe. */
   readonly boundaries: FileWorkspaceBoundaryStore;
-  private newBytes = 0;
 
   constructor(
     readonly loopDir: string,
@@ -173,16 +172,27 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
     return this.boundaries.read(hash);
   }
 
-  hasBlob(hash: string): boolean {
-    return existsSync(this.blobPath(hash));
+  /** One budget per boundary capture, shared by the index and worktree. */
+  createMaterializer(maxNewBytes = CHECKPOINT_MAX_NEW_BYTES): BoundaryMaterializer {
+    if (!Number.isSafeInteger(maxNewBytes) || maxNewBytes < 0 ||
+        maxNewBytes > CHECKPOINT_MAX_NEW_BYTES) {
+      throw new RangeError("invalid checkpoint byte limit");
+    }
+    let remaining = maxNewBytes;
+    return {
+      hasBlob: (hash) => existsSync(this.blobPath(hash)),
+      tempPath: () => {
+        mkdirSync(this.objectsDir, { recursive: true });
+        return join(this.objectsDir, `.tmp-${randomUUID().replace(/-/g, "")}`);
+      },
+      commitBlob: (hash, tempPath) => {
+        remaining -= this.publishBlob(hash, tempPath, remaining, maxNewBytes);
+      },
+      discardTemp: (tempPath) => this.discardTemp(tempPath),
+    };
   }
 
-  tempPath(): string {
-    mkdirSync(this.objectsDir, { recursive: true });
-    return join(this.objectsDir, `.tmp-${randomUUID().replace(/-/g, "")}`);
-  }
-
-  commitBlob(hash: string, tempPath: string): void {
+  private publishBlob(hash: string, tempPath: string, remaining: number, limit: number): number {
     if (!CONTENT_HASH_RE.test(hash)) {
       this.discardTemp(tempPath);
       throw new CheckpointError("checkpoint_failed", "invalid_blob_hash", `invalid blob hash ${hash}`);
@@ -190,7 +200,7 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
     const target = this.blobPath(hash);
     if (existsSync(target)) {
       this.discardTemp(tempPath);
-      return;
+      return 0;
     }
     // Durability: the content was streamed by the boundary capture; fsync the
     // temporary file before publishing the content-addressed name.
@@ -201,29 +211,29 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
       closeSync(fd);
     }
     const size = statSync(tempPath).size;
-    this.newBytes += size;
-    if (this.newBytes > CHECKPOINT_MAX_NEW_BYTES) {
+    if (size > remaining) {
       this.discardTemp(tempPath);
       throw new CheckpointError(
         "checkpoint_limit",
         "content_too_large",
-        `checkpoint content exceeds ${CHECKPOINT_MAX_NEW_BYTES} bytes`,
+        `checkpoint content exceeds ${limit} bytes`,
       );
     }
     try {
       publishFile(tempPath, target, true);
+      return size;
     } catch (error) {
       // A concurrent capture may have published the same content first.
       if ((error as NodeJS.ErrnoException).code === "EEXIST" && existsSync(target)) {
         this.discardTemp(tempPath);
-        return;
+        return 0;
       }
       this.discardTemp(tempPath);
       throw error;
     }
   }
 
-  discardTemp(tempPath: string): void {
+  private discardTemp(tempPath: string): void {
     try { rmSync(tempPath, { force: true }); } catch { /* best effort */ }
   }
 
@@ -282,7 +292,6 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
     exclude?: (path: string) => boolean;
     maxPaths?: number;
   }): Promise<WorkspaceCheckpointManifest> {
-    this.newBytes = 0;
     const result = await captureBoundary({
       fullBackup: input.fullBackup,
       cwd: input.cwd,
@@ -292,7 +301,7 @@ export class FileWorkspaceCheckpointStore implements BoundaryMaterializer {
         CHECKPOINT_MAX_CAPTURE_MS,
       ),
       ...(input.exclude ? { exclude: input.exclude } : {}),
-      materializer: this,
+      materializer: this.createMaterializer(),
       refreshIndex: true,
       maxPaths: input.maxPaths ?? CHECKPOINT_MAX_PATHS,
     });

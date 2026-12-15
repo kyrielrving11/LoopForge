@@ -74,22 +74,19 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
 ]);
 const LATEST_PROTOCOL_VERSION = "2025-06-18";
 export const SERVER_INSTRUCTIONS = [
-    "Check loopforge_status(view=all) first. Use loopforge_resume for an existing ",
-    "objective, including after restart, and loopforge_start only for a new one. ",
-    "loopId is durable. sessionId is for live controls.\n",
+    "If you manage startup, check loopforge_status(view=all) then use ",
+    "loopforge_resume for an existing objective or loopforge_start for a new one. ",
+    "Keep loopId. Use sessionId for live controls.\n",
     "loopforge_next: ", NEXT_ACTIONS, " ",
-    "Evaluation requires memory_patch ({} for no durable change). Include optional ",
-    "fields only for actual events. loopforge_checkpoint creates a savepoint. ",
-    "loopforge_dream rewrites branch memory and never ends the round.\n",
-    "loopforge_operator_assist request records a question and pauses. Ask it in ",
-    "conversation, then use respond with the operator's actual answer. You decide ",
-    "how to use it. It grants no permission and supplies no machine evidence.\n",
+    "Evaluation requires memory_patch ({} if unchanged). Include optional fields only for actual events. ",
+    "loopforge_dream revises held memory and never ends the round. ",
+    "loopforge_checkpoint saves a restore point.\n",
     LOST_HANDLE_ROUTING,
-    " Never edit or reconstruct a handle. Recovery targets a checkpoint id (ck-...), ",
-    "never a round number. The `loopforge_next` tool schema is the source for ",
-    "field meaning and legal shape. Use supplied IDs for existing references. ",
-    MEMORY_ID_GUIDANCE, ` guidanceId: ${GUIDANCE_ID}; if a prompt or response `,
-    "reports another guidanceId, refresh tools/list.\n",
+    " Use the latest returned handle unchanged. A stale handle submits nothing. ",
+    "Recovery needs a checkpoint ID (ck-...), never a round number. ",
+    "Follow the `loopforge_next` tool schema for field meanings and legal shape. ",
+    "Use supplied IDs for existing references. ", MEMORY_ID_GUIDANCE,
+    ` guidanceId: ${GUIDANCE_ID}. Refresh tools/list on mismatch.\n`,
     // v4.0.4 / v4.0.7: the host execution contract and round-boundary rules
     // come from the ONE runtime guidance module. `initialize.instructions` is
     // the stable channel (one per connection); per-round facts stay in the
@@ -98,10 +95,8 @@ export const SERVER_INSTRUCTIONS = [
     // `in-context repair`, `clean context after restore`); the host must honor
     // it. A re-delivered held prompt is not a new boundary.
     renderRoundGuidance("server"), " ",
-    "Read submission_receipt for disposition and effects, loopforge_status for ",
-    "the full receipt. Reports are claims. Execution observations establish facts, ",
-    "never verdicts. A stale handle submits nothing. Use the latest returned handle. ",
-    "Do not replace these MCP calls with shell or CLI wrappers.",
+    "Read submission_receipt for effects and loopforge_status for details. Reports are claims. ",
+    "Observations are facts, never verdicts. Use MCP directly.",
 ].join("");
 class JsonRpcError extends Error {
     code;

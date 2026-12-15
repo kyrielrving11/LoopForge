@@ -261,6 +261,21 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     }
   });
 
+  it("keeps recovery instructions within 3900 bytes and delivers detailed decisions through next's input schema", () => {
+    // Reserve space for a host prefix on clients that clip MCP instructions at 4096 characters.
+    assert.ok(Buffer.byteLength(SERVER_INSTRUCTIONS) <= 3900);
+    assert.ok(SERVER_INSTRUCTIONS.includes(LOOP_MEMORY_CONTINUITY_REMINDER));
+    const evaluation = nextEvaluation();
+    const context = (evaluation.properties as SchemaNode).next_context as SchemaNode;
+    const memory = String(memoryNode(evaluation).description);
+    assert.ok(memory.includes(LOOP_MEMORY_CROSS_ROUND_GUIDANCE));
+    assert.ok(!SERVER_INSTRUCTIONS.includes(LOOP_MEMORY_CROSS_ROUND_GUIDANCE));
+    for (const text of Object.values(NEXT_CONTEXT_DECISION_GUIDANCE)) {
+      assert.ok(String(context.description).includes(text));
+      assert.ok(!SERVER_INSTRUCTIONS.includes(text));
+    }
+  });
+
   it("teaches that Loop Memory spans rounds independently of conversation choice", () => {
     const memory = fieldGuideDescription("memory_patch");
     const nextContext = fieldGuideDescription("next_context");

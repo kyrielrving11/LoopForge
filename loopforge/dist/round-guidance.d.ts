@@ -55,8 +55,9 @@ export declare const HOST_INVOCATION_CONTRACT: string;
 /** v4.1.1: the ONE tools/list description of PromptContextMode. tools.ts
  *  imports it so the wire description and the runtime prose cannot drift. */
 export declare const CONTEXT_MODE_DESCRIPTION: string;
-/** The host execution contract. It names the three context strategies:
- *  clean context, in-context continuation and in-context repair. */
+/** Host continuity and recovery routing. The next tool's input schema already
+ *  delivers the full memory_patch and next_context decision guidance. Repeating
+ *  it here can push recovery instructions beyond the client's display limit. */
 export declare const CONTEXT_CONTINUITY_RULES: string;
 export type GuidanceDensity = "prompt" | "server";
 /** Render the runtime guidance.

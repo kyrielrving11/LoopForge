@@ -2055,6 +2055,13 @@ describe("MCP — v3.2 unverified success trajectory", () => {
 // loopforge_next requires a structured evaluation at the MCP boundary.
 // ═══════════════════════════════════════════════════════════════════════════
 describe("MCP — tool contract (v3.2.1)", async () => {
+  it("only the lifecycle owner is directed to list loops and start or resume", () => {
+    const opening = SERVER_INSTRUCTIONS.split("\n")[0];
+    assert.match(opening, /^If you manage startup, check loopforge_status\(view=all\) then use loopforge_resume .* or loopforge_start /);
+    assert.equal(SERVER_INSTRUCTIONS.split("loopforge_status(view=all)").length, 2);
+    assert.ok(SERVER_INSTRUCTIONS.includes(LOST_HANDLE_ROUTING));
+  });
+
   it("server instructions do not reference the nonexistent loopforge_list tool", () => {
     assert.ok(!SERVER_INSTRUCTIONS.includes("loopforge_list"),
       "instructions must not name a tool that does not exist");

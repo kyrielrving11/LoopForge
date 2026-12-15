@@ -113,10 +113,8 @@ history) {
         };
     }
     const contractIssues = evaluationContractIssues(submission);
-    const isMemoryIssue = (issue) => issue.path === "memory_patch" || issue.path.startsWith("memory_patch.");
-    const otherIssues = contractIssues.filter((issue) => !isMemoryIssue(issue));
-    const memoryContractIssues = contractIssues.filter(isMemoryIssue);
-    if (otherIssues.length > 0 || memoryContractIssues.length > 0) {
+    if (contractIssues.length > 0) {
+        const memoryContractIssues = contractIssues.filter((issue) => issue.path === "memory_patch" || issue.path.startsWith("memory_patch."));
         const missing = contractIssues
             .filter((issue) => issue.code === "required")
             .map((issue) => issue.path);
@@ -125,10 +123,8 @@ history) {
             .map((issue) => ({ field: issue.path, expected: issue.detail }));
         return {
             ok: false,
-            stopDetail: memoryContractIssues.length > 0 && otherIssues.length === 0
-                ? "memory_patch is malformed or over its limits. Fix the entries and " +
-                    "resubmit the same submissionHandle."
-                : EVALUATION_REQUIRED,
+            stopDetail: "Correct the evaluation fields in details.diagnostics and " +
+                "resubmit the same submissionHandle.",
             submissionError: {
                 code: "evaluation_invalid",
                 details: {
@@ -139,10 +135,7 @@ history) {
                     ...(memoryContractIssues.length > 0
                         ? { memory_errors: memoryContractIssues }
                         : {}),
-                    diagnostics: [
-                        ...missing.map((field) => rejectedDiagnostic(field, "required", "core field is required")),
-                        ...invalid.map((item) => rejectedDiagnostic(item.field, "invalid_value", `expected ${item.expected}`)),
-                    ],
+                    diagnostics: contractIssues.map(({ path, code, detail }) => rejectedDiagnostic(path, code, detail)),
                 },
             },
         };

@@ -6,6 +6,8 @@ import { VaultSessionStateStore } from "../storage.js";
 import type { SessionSaveOptions } from "../storage.js";
 import type { VaultEntry } from "../loop-store.js";
 import { makeSelfEvaluation } from "../protocol.js";
+import { RoundTransactionCoordinator } from "../round-transaction.js";
+import { evaluationContractIssues } from "../self-eval.js";
 import { policyMetrics } from "../policy-metrics.js";
 import { resetPolicy } from "../policy.js";
 import {
@@ -60,6 +62,34 @@ describe("v4.0.0 submission-handle boundary", () => {
   afterEach(() => {
     mgr.close();
     resetPolicy();
+  });
+
+  it("invalid evaluations retain the exact field corrections without saving or entering the gate", async (t) => {
+    const loopId = "eval-corrections";
+    const { sessionId, submissionHandle } = await mgr.create({ task: "Corrections", loopId });
+    const held = structuredClone(mgr.get(sessionId)!.roundSnapshot);
+    const entries = structuredClone(store.listEntries(loopId));
+    const metrics = policyMetrics.snapshot(loopId);
+    const process = t.mock.method(RoundTransactionCoordinator.prototype, "process");
+    sessionStore.saves = 0;
+    for (const evaluation of [
+      { outcome: "partial", should_continue: true },
+      { outcome: "success", should_continue: false, next_context: "same_invocation", memory_patch: {} },
+      { outcome: "partial", should_continue: true, memory_patch: { upsert: [{ id: "x", text: "" }] } },
+    ]) {
+      const result = await TOOL_HANDLERS.loopforge_next(mgr, { submissionHandle, evaluation });
+      assert.equal(result.error, "evaluation_invalid");
+      assert.deepEqual(result.submissionHandle, submissionHandle);
+      assert.deepEqual((result.details as { diagnostics: unknown }).diagnostics,
+        evaluationContractIssues(evaluation).map((issue) => ({ ...issue, handling: "rejected" })));
+    }
+    assert.equal(process.mock.callCount(), 0);
+    assert.equal(sessionStore.saves, 0);
+    assert.deepEqual(store.listEntries(loopId), entries);
+    assert.equal(store.rounds.size, 0);
+    assert.deepEqual(policyMetrics.snapshot(loopId), metrics);
+    assert.equal(mgr.get(sessionId)?.currentRound, 1);
+    assert.deepEqual(mgr.get(sessionId)?.roundSnapshot, held);
   });
 
   it("a stale next returns the held prompt with zero durable effects", async () => {

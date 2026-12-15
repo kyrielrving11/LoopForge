@@ -12,20 +12,18 @@
  *
  *  This module is pure: no I/O, no policy, no time, no randomness.
  */
-import { LOOP_MEMORY_CROSS_ROUND_GUIDANCE, NEXT_CONTEXT_DECISION_GUIDANCE, } from "./submission-guidance.js";
+import { LOOP_MEMORY_CONTINUITY_REMINDER } from "./submission-guidance.js";
 export const ROUND_BOUNDARY_PRINCIPLE = "A round is a reviewable work slice; leave a coherent result, checkable.";
 export const ROUND_BOUNDARY_SIZING = "Keep coupled changes/checks together. Submit at a stable boundary when remaining work is separable.";
 /** Work-logic guidance delivered with the MCP server instructions. It expands
  *  the compact prompt boundary rules without increasing the protected L2/L1/L0
  *  prompt surface or introducing a progress ledger. */
-export const ROUND_WORK_LOGIC = "At the start, you may sketch a simple, adjustable plan from the requirements and known " +
-    "dependencies. Do not try to enumerate every stage in advance; revise the plan as new " +
-    "information appears. Advance one semantically coherent stage or natural sub-slice per round, " +
-    "merging tightly coupled work. Submit when the current result is stable enough to support " +
-    "follow-on work, even if the overall task or some tests remain incomplete. Tests validate " +
-    "changes; they do not alone set the round boundary. The first submission need not wait for " +
-    "every requirement. Check the current workspace when earlier conclusions matter. " +
-    "If one part is blocked, continue independent work within your authority where useful.";
+export const ROUND_WORK_LOGIC = "You may sketch a simple, adjustable plan from requirements and known dependencies. " +
+    "Do not try to enumerate every stage in advance. Instead, revise the plan as new information appears. " +
+    "Choose a semantically coherent stage or natural sub-slice, merging tightly coupled work. " +
+    "Submit once stable enough to support follow-on work, even if the overall task or some tests remain incomplete. " +
+    "Tests validate changes but do not define rounds. The first submission need not wait for every requirement. " +
+    "Recheck prior conclusions against the workspace. If blocked, pursue independent authorized work.";
 export const ROUND_BOUNDARY_SUBMISSION = "should_continue=false for success or blocked; partial/failed continue. " +
     "next_context picks context; the gate retries illegal stops; maxRounds stops.";
 export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
@@ -72,14 +70,11 @@ export function renderInvocationSpan(round, invocationStartRound) {
  *  manage. It is rendered at server density only; the per-round prompt footer
  *  does not repeat it. */
 export const HOST_INVOCATION_CONTRACT = "Clean context starts a new model conversation, not a new host or tool runtime. " +
-    "Keep loopId, logical session and modified workspace. Leave behind the previous " +
-    "model transcript, tool outputs and uncommitted reasoning. The host may keep " +
-    "the MCP connection, tool processes and installed skill files available. " +
-    "A warm runtime is not model memory. LoopForge neither manages nor relies on " +
-    "provider prompt/KV caches or implicit model habits. It never reads, imports, " +
-    "exports or writes host memory (CLAUDE.md/AGENTS.md or provider memory). " +
-    "Continuity comes from committed facts, Loop Memory and this invocation's " +
-    "projections. Any other persistent context requires explicit host configuration " +
+    "Keep loopId, logical session and workspace. Drop the previous model transcript, " +
+    "tool outputs and uncommitted reasoning. The MCP connection, tool processes and " +
+    "installed skill files may stay. A warm runtime is not model memory. LoopForge " +
+    "never accesses host memory. It neither manages nor relies on provider prompt/KV caches " +
+    "or implicit model habits. Extra context requires explicit host configuration " +
     "and is not a LoopForge fact.";
 /** v4.1.1: the ONE tools/list description of PromptContextMode. tools.ts
  *  imports it so the wire description and the runtime prose cannot drift. */
@@ -96,25 +91,18 @@ export const CONTEXT_MODE_DESCRIPTION = "Derived from the returned PromptArtifac
     "The boundary selects prompt density (L2/L1/L0), never vice versa. LoopForge " +
     "reads no token counts, compression events, provider summaries or cache " +
     "state, and manages no provider prompt/KV caches or implicit model habits.";
-/** The host execution contract. It names the three context strategies:
- *  clean context, in-context continuation and in-context repair. */
-export const CONTEXT_CONTINUITY_RULES = "A fresh invocation can be an escalated retry, a recovered invocation or the next round. " +
-    HOST_INVOCATION_CONTRACT + " " +
-    "Include next_context only when continuing. " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE + " " +
-    NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
-    NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
-    NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
-    NEXT_CONTEXT_DECISION_GUIDANCE.compression + " " +
-    COMPRESSED_PROMPT_ROUTING + " Before the attempt-based " +
-    "clean-context escalation, continue a live " +
-    "invocation with the rejection notice and findings. If it is gone, " +
-    ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical " +
-    "round and attempt as clean-context invocation_recovery; never carry an " +
-    "in-context prompt into a new model conversation. At rejection escalation, " +
-    "start clean with retry notice, findings, rejected-attempt posture and Loop " +
-    "Memory; inspect the current workspace because that posture describes the " +
-    "attempt, not the workspace. A retry inside a recovered redo keeps its " +
-    "Recovery Brief. A stopped loop is terminal; resume does not reopen it.";
+/** Host continuity and recovery routing. The next tool's input schema already
+ *  delivers the full memory_patch and next_context decision guidance. Repeating
+ *  it here can push recovery instructions beyond the client's display limit. */
+export const CONTEXT_CONTINUITY_RULES = LOOP_MEMORY_CONTINUITY_REMINDER + " Only when continuing, choose next_context. " +
+    "See memory_patch and next_context in the schema for what to retain and when to start fresh.\n" +
+    HOST_INVOCATION_CONTRACT + "\n" +
+    COMPRESSED_PROMPT_ROUTING + " If the invocation is lost, " +
+    ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical round and attempt " +
+    "as clean-context invocation_recovery. Never reuse an in-context prompt in a new conversation.\n" +
+    "Retry with the notice and findings in the live invocation until escalation. Then start clean " +
+    "with those findings and Loop Memory. Inspect the workspace independently of rejected-attempt " +
+    "posture. Redo retries keep the Recovery Brief. Resume cannot reopen a stopped loop.";
 /** Render the runtime guidance.
  *
  *  - `prompt` renders the boundary principle, sizing, submission and

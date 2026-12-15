@@ -12,6 +12,8 @@ import { SessionLeaseConflictError, VaultSessionStateStore } from "../storage.js
 import { LoopExistsError } from "../errors.js";
 import type { SessionStateStore } from "../storage.js";
 import { SessionManager } from "../mcp/session.js";
+import { TOOL_HANDLERS } from "../mcp/tools.js";
+import { applyToolEnvelope } from "../mcp/server.js";
 import { MemoryLoopStore } from "./_helpers.js";
 
 const cleanup: string[] = [];
@@ -23,6 +25,25 @@ afterEach(() => {
 });
 
 describe("cross-process session lease", () => {
+  it("reports a competing resume as an MCP error without changing the owner's transaction", async () => {
+    const store = new MemoryLoopStore();
+    const loopId = "resume-in-use";
+    const owner = new SessionManager(store);
+    const other = new SessionManager(store);
+    try {
+      const started = await owner.create({ loopId, task: "Keep the current owner" });
+      const before = JSON.stringify(store.listEntries(loopId));
+      const reply = applyToolEnvelope(await TOOL_HANDLERS.loopforge_resume(other, { loopId, invocationLost: true }));
+      assert.equal(reply.ok, false);
+      assert.equal((reply.error as { code: string }).code, "lease_conflict");
+      assert.equal(reply.stopReason, undefined);
+      assert.equal(reply.loopId, loopId);
+      assert.equal(JSON.stringify(store.listEntries(loopId)), before);
+      assert.deepEqual(owner.getSubmissionHandle(started.sessionId), started.submissionHandle);
+      assert.equal(other.getByLoopId(loopId), undefined);
+    } finally { other.close(); owner.close(); }
+  });
+
   it("reclaims a running session from the latest held transaction after an intervening owner", async () => {
     const store = new MemoryLoopStore();
     const loopId = "running-takeover";

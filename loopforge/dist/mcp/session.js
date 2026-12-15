@@ -1601,6 +1601,18 @@ export class SessionManager {
         });
         return true;
     }
+    /** Withdraw a failed delivery only while this process still owns exactly
+     *  that idle prompt. No await between validation and the fenced save.
+     *  In particular a delayed host error must not cancel a concurrent advance. */
+    pauseIfHeld(sessionId, handle) {
+        const session = this.sessions.get(sessionId);
+        if (this.closing || !session || session.status !== "running" ||
+            !validateSubmissionHandle(handle, session).ok ||
+            this.loopQueues.has(session.loopId) ||
+            !this.getHeldHandleState(session).handle)
+            return null;
+        return this.pause(sessionId);
+    }
     /** v1.18: Pause a running session. The session state is persisted to
      *  vault so it survives process restarts. Returns the session status.
      *  Paused sessions cannot be advanced — they must be resumed first.

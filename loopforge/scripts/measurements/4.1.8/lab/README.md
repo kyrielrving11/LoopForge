@@ -2,6 +2,7 @@
 
 ## 复核说明
 
+- [同一段历史，不同的未来](delayed-use/README.md)把项目交付与分轮解耦，提供独立评分、双历史回放和项目 MCP 入口。当前只完成离线校准。
 - 从包根目录运行 `node scripts/measurements/4.1.8/probe.ts`。默认同时列出历史数据和当前构建的测量值。`--baseline` 只用于核对 `000f25e` 的原始字节数。
 - `replay-pilot.ts` 使用 Git 中的 `c99f0dd` 运行时、同版测试存储及第二阶段实验入口，在临时目录中核对原始输入哈希和已有回答。需要本地 Git 历史、系统 tar 和项目开发依赖。当前构建的交接实验仍使用 `handoff.ts`。历史回答不能用来评价新提示词。
 - `audit.ts` 和 `handoff.ts` 默认只输出结果，`--write` 写入 `candidate-audit.json` 和 `candidate-calibration.json`，保留第一阶段原始记录。

@@ -409,6 +409,10 @@ const TOOL_BASE_SCHEMAS = [
                     type: "string",
                     description: "Session ID to pause.",
                 },
+                submissionHandle: {
+                    ...SUBMISSION_HANDLE_SCHEMA_COMPACT,
+                    description: "Optional failed-delivery guard. Pause only this live, idle held transaction. Omit for an explicit interrupt.",
+                },
             },
             required: ["sessionId"],
         },
@@ -1822,7 +1826,14 @@ export const TOOL_HANDLERS = {
         if (!sessionId) {
             return { error: "invalid_argument", errorMessage: "sessionId is required" };
         }
-        const result = mgr.pause(sessionId);
+        const result = Object.hasOwn(input, "submissionHandle")
+            ? mgr.pauseIfHeld(sessionId, input.submissionHandle)
+            : mgr.pause(sessionId);
+        if (!result)
+            return {
+                error: "submission_handle_mismatch",
+                errorMessage: "Conditional pause refused. The session must still own the same idle, live prompt. Check loopforge_status.",
+            };
         return { ...result };
     },
     async loopforge_replay(mgr, input) {
@@ -1986,7 +1997,18 @@ export const TOOL_HANDLERS = {
                 loopId,
             };
         }
-        return advanceOutput({ ...result, loopId });
+        // A resume can return a refusal instead of throwing (e.g. the lease
+        // owner is still active). A prompt-less refusal is not a terminal loop.
+        const output = advanceOutput({ ...result, loopId });
+        if (result.submissionError) {
+            return {
+                ...output,
+                error: result.submissionError.code,
+                errorMessage: result.stopDetail ?? "The resume request was rejected",
+                details: result.submissionError.details,
+            };
+        }
+        return output;
     },
     async loopforge_operator_assist(mgr, input) {
         const preflight = mgr.preflightAssistance(input.submissionHandle);

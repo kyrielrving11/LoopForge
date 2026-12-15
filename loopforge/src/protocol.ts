@@ -237,7 +237,10 @@ export interface CheckpointRef {
  *  an exact comparison against the held snapshot remain the only authority. A
  *  stale handle never submits work; a live session re-anchors through
  *  `loopforge_status`, and a lost prompt or missing live session is recovered
- *  through `loopforge_resume`. */
+ *  through `loopforge_resume`. When supplied to `loopforge_pause` alongside
+ *  sessionId, it limits the pause to this idle, live, leased attempt. This
+ *  allows a host to withdraw a failed delivery without cancelling later work.
+ *  An explicit operator pause without a handle can still interrupt work. */
 export interface SubmissionHandle {
   sessionId: string;
   roundId: string;

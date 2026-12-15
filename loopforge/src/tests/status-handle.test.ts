@@ -50,6 +50,47 @@ function treeSnapshot(root: string): string[] {
   return out;
 }
 
+describe("conditional pause after failed host delivery", () => {
+  it("only pauses the named, live transaction and leaves stale attempts untouched", async () => {
+    const store = new MemoryLoopStore();
+    const mgr = new SessionManager(store);
+    const loopId = "withdraw-prompt";
+    try {
+      const { sessionId } = await mgr.create({ task: "Deliver once", loopId });
+      const handle = mgr.getSubmissionHandle(sessionId)!;
+      const before = JSON.stringify(store.listEntries(loopId));
+      for (const submissionHandle of [null, { ...handle, extra: true }, { ...handle, sessionId: "other" },
+        { ...handle, roundId: "other" }, { ...handle, transactionId: "other" }]) {
+        const reply = await TOOL_HANDLERS.loopforge_pause(mgr, { sessionId, submissionHandle });
+        assert.equal(reply.error, "submission_handle_mismatch");
+        assert.equal(mgr.get(sessionId)!.status, "running");
+        assert.equal(JSON.stringify(store.listEntries(loopId)), before);
+      }
+      const paused = await TOOL_HANDLERS.loopforge_pause(mgr, { sessionId, submissionHandle: handle });
+      assert.equal(paused.status, "paused");
+      assert.equal(paused.round, 1);
+      assert.equal(store.rounds.size, 0);
+      const resumed = await mgr.unpause(loopId);
+      assert.equal(resumed?.round, 1);
+      assert.equal(mgr.get(sessionId)!.status, "running");
+    } finally { mgr.close(); }
+  });
+
+  it("does not interrupt a queued revision, or pause the prompt it replaces", async () => {
+    const mgr = new SessionManager(new MemoryLoopStore());
+    try {
+      const { sessionId } = await mgr.create({ task: "Revision", loopId: "withdraw-busy" });
+      const handle = mgr.getSubmissionHandle(sessionId)!;
+      const revision = mgr.dream(handle, { upsert: [{ id: "note", text: "A revised observation" }] });
+      assert.equal(mgr.pauseIfHeld(sessionId, handle), null);
+      await revision;
+      assert.notDeepEqual(mgr.getSubmissionHandle(sessionId), handle);
+      assert.equal(mgr.pauseIfHeld(sessionId, handle), null);
+      assert.equal(mgr.get(sessionId)!.status, "running");
+    } finally { mgr.close(); }
+  });
+});
+
 describe("v4.1.7 — status view=handle", () => {
   it("returns the same handle as the full session view, plus the held guidanceId", async () => {
     resetPolicy();
@@ -128,6 +169,10 @@ describe("v4.1.7 — status view=handle", () => {
       assert.equal(result.submissionHandle, null);
       assert.equal(result.reason, "round_already_committed");
       assert.equal(result.next, "loopforge_resume");
+      const before = JSON.stringify(store.listEntries("handle-committed"));
+      assert.equal(mgr.pauseIfHeld(started.sessionId, started.submissionHandle), null);
+      assert.equal(session.status, "running");
+      assert.equal(JSON.stringify(store.listEntries("handle-committed")), before);
     } finally {
       mgr.close();
     }
@@ -159,13 +204,15 @@ describe("v4.1.7 — status view=handle", () => {
     const mgr = new SessionManager(store);
     const loopId = "handle-expired";
     try {
-      await mgr.create({ task: "Expired lease", loopId });
+      const started = await mgr.create({ task: "Expired lease", loopId });
       const session = store.readSession(loopId)!;
       session.entry.loop_lineage!.lease_expires_at = Date.now() - 1000;
       const before = JSON.stringify(session);
       const result = await toolStatus(mgr, { loopId, view: "handle" });
       assert.equal(result.submissionHandle, null);
       assert.equal(result.reason, "lease_lost");
+      assert.equal(mgr.pauseIfHeld(started.sessionId, started.submissionHandle), null);
+      assert.equal(mgr.get(started.sessionId)!.status, "running");
       assert.equal(JSON.stringify(store.readSession(loopId)), before);
     } finally {
       mgr.close();

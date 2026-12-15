@@ -209,6 +209,10 @@ export declare class SessionManager implements SessionRegistry {
     /** The ONE manual-cancel terminal writer. Everything after the synchronous
      *  intent bump is the durable stop decision. */
     private applyStop;
+    /** Withdraw a failed delivery only while this process still owns exactly
+     *  that idle prompt. No await between validation and the fenced save.
+     *  In particular a delayed host error must not cancel a concurrent advance. */
+    pauseIfHeld(sessionId: string, handle: unknown): ReturnType<SessionManager["pause"]> | null;
     /** v1.18: Pause a running session. The session state is persisted to
      *  vault so it survives process restarts. Returns the session status.
      *  Paused sessions cannot be advanced — they must be resumed first.

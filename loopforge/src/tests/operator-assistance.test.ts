@@ -747,6 +747,7 @@ describe("MCP — crash windows fail closed and recover", () => {
 
       const resumed = await TOOL_HANDLERS.loopforge_resume(mgr, { loopId });
       const failure = resumed.submissionError as Record<string, unknown>;
+      assert.equal(resumed.error, "assistance_unavailable");
       assert.equal(failure.code, "assistance_unavailable");
       assert.match(String(resumed.stopDetail), /missing or unreadable/);
       assert.equal(mgr.getByLoopId(loopId)?.status, "stalled");

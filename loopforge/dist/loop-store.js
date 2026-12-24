@@ -122,6 +122,10 @@ function cloneRoundDocument(document) {
 export class FileLoopStore {
     root;
     lockDepth = 0;
+    // One validated read window per store. A repeated poll can stat the same
+    // root without reopening it while another process is trying to replace it.
+    // Writes, reconciliation and explicit verification always read the bytes.
+    lastStableDirectory;
     /** Path-based stores share the immutable object directory; caching the
      *  instance is a convenience, never a correctness requirement. */
     boundaryStores = new Map();
@@ -489,7 +493,7 @@ export class FileLoopStore {
         const session = this.readSession(loopId);
         const result = session ? [session.entry] : [];
         const verify = opts.verify === true || this.needsVerification.has(loopId);
-        const window = this.withStableDirectory(loopId, directory => this.readHistory(loopId, directory, verify));
+        const window = this.withStableDirectory(loopId, directory => this.readHistory(loopId, directory, verify), false, verify);
         if (!window) {
             if (session) {
                 throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: a session exists without its store directory document`, loopId);
@@ -880,7 +884,7 @@ export class FileLoopStore {
     }
     /** Read the directory, publishing nothing. `null` means the loop has no
      *  store directory yet; a v1 directory is a hard legacy error. */
-    readDirectory(loopId) {
+    readDirectory(loopId, prior) {
         const path = this.directoryPath(loopId);
         let fingerprint = statFingerprint(path);
         if (!fingerprint) {
@@ -894,6 +898,9 @@ export class FileLoopStore {
             fingerprint = statFingerprint(path);
             if (!fingerprint)
                 throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: history exists without metadata.json`, loopId);
+        }
+        if (prior?.document.loopId === loopId && sameFingerprint(prior.fingerprint, fingerprint)) {
+            return prior;
         }
         let raw;
         try {
@@ -912,8 +919,8 @@ export class FileLoopStore {
     }
     /** A read that must not silently treat a v2 session-without-directory as an
      *  empty loop. */
-    readDirectoryOrCorrupt(loopId) {
-        const directory = this.readDirectory(loopId);
+    readDirectoryOrCorrupt(loopId, prior) {
+        const directory = this.readDirectory(loopId, prior);
         if (directory)
             return directory;
         if (this.readSession(loopId)) {
@@ -924,11 +931,13 @@ export class FileLoopStore {
     /** One consistent read window over the directory and every segment it
      *  references. A directory change mid-read restarts the read (at most three
      *  attempts); a segment reclaimed by a concurrent GC also restarts it. */
-    withStableDirectory(loopId, read, checkSession = false) {
+    withStableDirectory(loopId, read, checkSession = false, verify = this.needsVerification.has(loopId)) {
         for (let attempt = 0; attempt < 3; attempt++) {
+            const prior = !verify && !this.lockDepth ? this.lastStableDirectory : undefined;
+            this.lastStableDirectory = undefined;
             const directory = checkSession
-                ? this.readDirectoryOrCorrupt(loopId)
-                : this.readDirectory(loopId);
+                ? this.readDirectoryOrCorrupt(loopId, prior)
+                : this.readDirectory(loopId, prior);
             if (!directory)
                 return null;
             try {
@@ -936,6 +945,7 @@ export class FileLoopStore {
                 const after = statFingerprint(this.directoryPath(loopId));
                 if (!after || !sameFingerprint(directory.fingerprint, after))
                     continue;
+                this.lastStableDirectory = directory;
                 return window;
             }
             catch (error) {

@@ -131,6 +131,7 @@ export declare function boundaryResolverFor(store: Pick<LoopStore, "readBoundary
 export declare class FileLoopStore implements LoopStore {
     readonly root: string;
     private lockDepth;
+    private lastStableDirectory?;
     /** Path-based stores share the immutable object directory; caching the
      *  instance is a convenience, never a correctness requirement. */
     private readonly boundaryStores;

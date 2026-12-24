@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { FileLoopStore, StorageCorruptionError, type VaultEntry } from "../loop-store.js";
+import { committedFeedbackRound } from "./_helpers.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const STORE_URL = pathToFileURL(resolve(HERE, "..", "loop-store.js")).href;
@@ -83,9 +84,7 @@ describe("concurrent segment reads and writes", () => {
           );
         }
         if (writerDone) break;
-        // A realistic poll cadence: holding the directory open in a tight loop
-        // would starve the writer's rename on Windows (EPERM), which is a
-        // platform I/O limit, not a torn history.
+        // Keep the original poll interval, including on coarse Windows timers.
         await new Promise((resolveTick) => setTimeout(resolveTick, 5));
       }
       assert.equal(await exited, 0,
@@ -100,6 +99,62 @@ describe("concurrent segment reads and writes", () => {
         Array.from({ length: ROUNDS }, (_, index) => index + 1),
       );
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("publishes while two independent readers poll and both converge on the cold history", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loopforge-readers-"));
+    const loopId = "multiple-readers";
+    const code = `
+      import assert from "node:assert/strict";
+      import { setTimeout as sleep } from "node:timers/promises";
+      const { FileLoopStore, StorageCorruptionError } = await import(${JSON.stringify(STORE_URL)});
+      const root = ${JSON.stringify(root)};
+      const loopId = ${JSON.stringify(loopId)};
+      const store = new FileLoopStore(root);
+      const deadline = Date.now() + 30000;
+      let previous = 0;
+      console.log("ready");
+      for (;;) {
+        assert.ok(Date.now() < deadline, "reader timed out");
+        try {
+          const rounds = store.listRoundDocuments(loopId);
+          assert.ok(rounds.length >= previous);
+          assert.deepEqual(rounds, Array.from({length: rounds.length}, (_, i) => i + 1));
+          previous = rounds.length;
+          if (previous === ${ROUNDS}) break;
+        } catch (e) {
+          if (!(e instanceof StorageCorruptionError && e.kind === "read_unstable")) throw e;
+        }
+        await sleep(5);
+      }
+      assert.deepEqual(store.listEntries(loopId), new FileLoopStore(root).listEntries(loopId, {verify:true}));
+    `;
+    const readers = [0, 1].map(() => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", code],
+        { stdio: ["ignore", "pipe", "pipe"] });
+      let err = "";
+      child.stderr.on("data", chunk => { err += String(chunk); });
+      const done = new Promise<number | null>(resolve => child.once("close", resolve));
+      const ready = new Promise<void>((resolve, reject) => {
+        child.stdout.once("data", () => resolve());
+        child.once("error", reject);
+        child.once("close", () => reject(new Error("Reader exited before startup: " + err)));
+      });
+      return { child, ready, done, error: () => err };
+    });
+    try {
+      await Promise.all(readers.map(r => r.ready));
+      const store = new FileLoopStore(root);
+      for (let round = 1; round <= ROUNDS; round++) {
+        store.appendEntry(committedFeedbackRound(round, { loopId }));
+      }
+      for (const reader of readers) assert.equal(await reader.done, 0, reader.error());
+      assert.deepEqual(store.listRoundDocuments(loopId), Array.from({ length: ROUNDS }, (_, i) => i + 1));
+    } finally {
+      for (const { child } of readers) if (child.exitCode === null) child.kill();
+      await Promise.all(readers.map(r => r.done));
       rmSync(root, { recursive: true, force: true });
     }
   });

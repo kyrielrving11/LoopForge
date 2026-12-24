@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>一次交接，三个选择 · LoopForge 第二版</title>
+<style>
+:root{--paper:#f5f4ee;--panel:#fffefb;--ink:#192e33;--dim:#51666b;--line:#d8ded8;--accent:#006957;--soft:#e2f3ec;--warm:#ffc56c;--warn:#8d410c;--mono:Consolas,"SFMono-Regular",monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.63 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+main,header,footer{width:min(1120px,92%);margin:auto}
+header,footer,.row,.brand,.head,.trace,.note{display:flex;align-items:center}
+header,footer,.row{justify-content:space-between;gap:12px}
+header{height:72px;border-bottom:1px solid #cad3cd}
+.brand{font-size:20px;font-weight:700;letter-spacing:-.5px;gap:10px}
+svg{display:block}
+.code,small,.tag{font:600 12px/1.5 var(--mono);letter-spacing:1px}
+.tag{padding:5px 9px;border:1px solid #c0ccc6;border-radius:7px;color:var(--dim);white-space:nowrap}
+.intro{margin:28px 0 22px;display:grid;grid-template-columns:4fr 5fr;align-items:center;gap:32px}
+h1,h2,h3,p,dl,dd,fieldset,legend{padding:0;margin:0}
+h1{font-size:clamp(27px,3.2vw,39px);line-height:1.32;letter-spacing:-1.4px}
+.eyebrow{font-size:13px;font-weight:700;color:var(--accent);letter-spacing:2px;margin-bottom:7px}
+.intro p{max-width:41em;color:#40565a;line-height:1.82}
+.grid{display:grid;grid-template-columns: minmax(320px, .9fr) minmax(0, 1.62fr);gap:18px;align-items:stretch}
+.box,aside{border:1px solid var(--line);background:var(--panel);border-radius:18px}
+aside{padding:23px 24px}
+h2{font-size:19px;letter-spacing:-.4px}
+button{font:inherit;font-size:13px;color:var(--accent);background:transparent;border:0;cursor:pointer;padding:3px 6px;text-decoration:underline;text-underline-offset:4px}
+fieldset{border:0;min-width:0;margin-top:20px}
+legend{width:100%;font-weight:700;margin-bottom:9px}
+legend small{color:var(--accent);margin-right:9px}
+.opts{display:grid;gap:7px}
+.double{grid-template-columns:1fr 1fr}
+label{display:flex;align-items:center;gap:10px;cursor:pointer;position:relative;min-height:43px;padding:9px 12px;font-size:14px;line-height:1.45;border:1px solid var(--line);border-radius:9px}
+label:hover{border-color:#82aaa1}
+label:has(input:checked){background:var(--soft);border-color:var(--accent);color:#005849;font-weight:600}
+input{accent-color:var(--accent);width:16px;height:16px;margin:0;flex:none}
+label:has(input:focus-visible),summary:focus-visible,button:focus-visible{outline:3px solid #0c70a7;outline-offset:2px}
+aside p{font-size:13px;color:var(--dim);margin-top:15px}
+.box{overflow:hidden}
+.head{border-bottom:1px solid var(--line);background:#173738;color:white;display:block;padding:20px 26px 22px}
+.head .row{color:#cbe5dc;font-size:13px}
+.head .code{font-weight:400;letter-spacing:1.6px;color:#94d6c7}
+.trace{gap:16px;margin:15px 0 11px}
+.trace b{font:600 clamp(17px,2.4vw,29px)/1.3 var(--mono);letter-spacing:-.7px}
+.trace .now{color:var(--warm)}
+.arrow{height:1px;width:clamp(29px,6vw,72px);background:#8bacaa;position:relative}
+.arrow::after{position:absolute;right:0;top:-4px;width:8px;height:8px;content:"";border-right:1px solid #8bacaa;border-top:1px solid #8bacaa;transform:rotate(45deg)}
+.head p{font-size:14px;color:#e4efea}
+.facts{padding:7px 26px 1px}
+.facts>div{display:grid;grid-template-columns:91px 1fr;padding:14px 0;border-bottom:1px solid #e4e7e1;gap:8px}
+dt{font-size:13px;color:var(--dim);padding-top:2px}
+dd{font-size:14px;line-height:1.63}
+dd b{display:block;font-size:15px;margin-bottom:3px}
+em{color:var(--accent);font-style:normal;font-weight:600}
+.note{background:#edf5ef;align-items:flex-start;padding:13px 16px;gap:10px;border-radius:10px;margin:16px 26px 20px;color:#195d50;font-size:14px}
+.note strong{flex:none}
+form:has(#ref:checked) .note{background:#fff0dd;color:var(--warn)}
+form:has(#ref:checked) .missing b{color:var(--warn)}
+form:has(#save:checked) .missing,form:has(#ref:checked) .saved,
+form:has(#hold:checked) .committed,form:has(#commit:checked) .held,
+form:not(:has(#same:checked)) .same,form:not(:has(#now:checked)) .immediate,
+form:not(:has(#later:checked)) .deferred,form:has(#now:checked) .original{display:none}
+details{margin-top:16px;padding:15px 22px;border:1px solid var(--line);background:#fbfaf6;border-radius:12px}
+summary{font-weight:600;cursor:pointer}
+details p{padding:9px 0 0 18px;max-width:68em;color:var(--dim)}
+footer{margin:21px auto 28px;font-size:13px;color:var(--dim)}
+@media(max-width:840px){
+  header{height:62px}.intro,.grid{grid-template-columns:1fr}.intro{gap:12px;margin:20px 0}
+  .trace b{font-size:clamp(18px,5vw,27px)}.head{padding:19px}
+  aside{padding:18px}fieldset{margin-top:16px}.facts{padding:4px 19px}
+  .note{margin:12px 17px 16px}.facts>div{grid-template-columns:74px 1fr}
+}
+@media(max-width:480px){
+  .facts>div{grid-template-columns:1fr;gap:3px;padding:10px 0}.note,footer{display:block}
+  .note strong{display:block;margin-bottom:4px}.brand{font-size:18px}.tag{font-size:11px}
+  .double label{padding:8px;gap:5px}.trace{gap:12px}.intro p{font-size:14px}
+}
+@media print{body{background:white;font-size:12px}.intro{margin:14px 0}.grid{display:block}
+label:not(:has(:checked)),button,.eyebrow,aside p{display:none}.opts{display:block}
+aside{display:flex;gap:16px;align-items:center;padding:8px;margin-bottom:12px}fieldset{margin:0}
+.head{background:white;color:var(--ink)}.head :is(p,.code,.row,.now){color:var(--ink)}
+details{break-inside:avoid}footer{margin:10px 0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#006957"/><path d="M9 17v-5a4 4 0 0 1 4-4h10m-4-3 4 3-4 3M23 15v5a4 4 0 0 1-4 4H9m4 3-4-3 4-3" fill="none" stroke="#faf9ef" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="16" cy="16" r="2" fill="#ffc56c"/></svg>LoopForge</div>
+  <span class="tag">第二版　/　架构推演</span>
+</header>
+<main>
+  <section class="intro">
+    <div><div class="eyebrow">隔离库导入故障调查</div><h1>一次交接，三个选择</h1></div>
+    <p>第 7 轮，作者已把排查疑点 M4 收起。插单 U18 刚替换了原输入 U17，还没有向用户答复。切换下列条件，观察轮次、对话和旧原件各自发生什么变化。</p>
+  </section>
+  <form class="grid" autocomplete="off">
+    <aside>
+      <div class="row"><h2>模型与来源条件</h2><button type="reset">重置</button></div>
+      <fieldset><legend><small>01</small>模型要结束这次尝试吗？</legend>
+        <div class="opts double">
+          <label><input type="radio" name="round" value="hold" id="hold" checked>留在 R7</label>
+          <label><input type="radio" name="round" value="commit" id="commit">提交 R7</label>
+        </div>
+      </fieldset>
+      <fieldset><legend><small>02</small>什么时候换对话？</legend>
+        <div class="opts">
+          <label><input type="radio" name="context" value="same" id="same">沿用原对话</label>
+          <label><input type="radio" name="context" value="now" id="now" checked>立即另开，继续当前请求</label>
+          <label><input type="radio" name="context" value="later" id="later">答复后，下一份请求再开</label>
+        </div>
+      </fieldset>
+      <fieldset><legend><small>03</small>U17 被替换前保住了什么？</legend>
+        <div class="opts">
+          <label><input type="radio" name="source" value="save" id="save" checked>获准留存，已保存原件</label>
+          <label><input type="radio" name="source" value="ref" id="ref">仅留引用，来源现已失效</label>
+        </div>
+      </fieldset>
+      <p>假设所选操作均成功，且可继续工作。A 和 B 代表不同的对话实例。</p>
+    </aside>
+    <section class="box" aria-live="polite" aria-atomic="true" aria-label="选择后的状态">
+      <div class="head">
+        <div class="row"><span class="code">LOOP / SESSION</span><span>仍在处理 U18　·　待答复</span></div>
+        <div class="trace"><b>R7 · A</b><span class="arrow" aria-hidden="true"></span><b class="now"><span class="held">R7</span><span class="committed">R8</span> · <span class="original">A</span><span class="immediate">B</span></b></div>
+        <p><span class="held">保持同一轮和同一次尝试。</span><span class="committed">R7 已提交一次，准备 R8。</span><span class="same">没有请求切换。</span><span class="immediate">新实例接管，旧实例停止写入。</span><span class="deferred">切换偏好待用，现在继续答复。</span></p>
+      </div>
+      <dl class="facts">
+        <div><dt>当前要求</dt><dd><b>处理 U18，线上原记录仍然只读</b>交轮或换对话都没有新增一次委托，也没有给用户发送答复。</dd></div>
+        <div><dt>作者记忆</dt><dd><b>M4 仍可点读　<em class="held">轮内暂存</em><em class="committed">随 R7 提交</em></b>“重复投递和回包晚到仍无法区分，缺第二次回包的服务端时序。”</dd></div>
+        <div><dt>原始材料</dt><dd><span class="saved"><b>U17 旧版和样本 S1 可查</b>作者没有抄下所有原始读数，也能回查当时收到的样本。可查不等于重新生效。</span><span class="missing"><b>U17 正文不可得，只有引用</b>还能找到当时的怀疑，无法凭它还原服务端读数。替换后再交轮也补不回已丢失的原件。</span></dd></div>
+        <div><dt>下一次接续</dt><dd><span class="same">沿用 A。需要时可以重新读取当前要求和记忆。</span><span class="immediate">B 接手仍待答复的 U18。若还有待核实的交付，先向来源核对。</span><span class="deferred">A 先完成当前答复。宿主确认送达，且下一份不同请求到来时，才另开 B。没有下一份请求就不启动。</span></dd></div>
+      </dl>
+      <div class="note"><strong>回到调查</strong><span class="saved">可将 S1 与后续时序比对。若只排除一种原因，保留剩下的疑点。</span><span class="missing">缺少可核对的样本。可请求补充或独立复现，避免猜出一个原因。</span></div>
+    </section>
+  </form>
+  <details><summary>为什么这三个选择要分开？</summary>
+    <p>只改变第一个选项，观察记忆从暂存变为正式记录。只改变第二个选项，观察现在谁能继续工作。只改变第三个选项，观察原始依据能否找回。把三个变化混在一起，就很难判断究竟是什么帮助了后来的模型。</p>
+    <p>这是第二版协议的示意。4.1.8 还没有同轮主动切换、延后切换和收起记忆的这套能力。实际接管失败、回执未知或权限不足时，必须按运行协议处理。</p>
+  </details>
+</main>
+<footer><span>仅推演设计，不执行操作。此页无网络请求。</span><span class="code" style="display:block">LOOPFORGE　/　2026.12.22</span></footer>
+</body>
+</html>

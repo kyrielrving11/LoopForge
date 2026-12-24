@@ -306,6 +306,10 @@ interface HistoryWindow {
 export class FileLoopStore implements LoopStore {
   readonly root: string;
   private lockDepth = 0;
+  // One validated read window per store. A repeated poll can stat the same
+  // root without reopening it while another process is trying to replace it.
+  // Writes, reconciliation and explicit verification always read the bytes.
+  private lastStableDirectory?: LoadedDirectory;
   /** Path-based stores share the immutable object directory; caching the
    *  instance is a convenience, never a correctness requirement. */
   private readonly boundaryStores = new Map<string, FileWorkspaceBoundaryStore>();
@@ -695,7 +699,7 @@ export class FileLoopStore implements LoopStore {
     const result: VaultEntry[] = session ? [session.entry] : [];
     const verify = opts.verify === true || this.needsVerification.has(loopId);
     const window = this.withStableDirectory(loopId, directory =>
-      this.readHistory(loopId, directory, verify));
+      this.readHistory(loopId, directory, verify), false, verify);
     if (!window) {
       if (session) {
         throw new StorageCorruptionError(
@@ -1185,7 +1189,7 @@ export class FileLoopStore implements LoopStore {
 
   /** Read the directory, publishing nothing. `null` means the loop has no
    *  store directory yet; a v1 directory is a hard legacy error. */
-  private readDirectory(loopId: string): LoadedDirectory | null {
+  private readDirectory(loopId: string, prior?: LoadedDirectory): LoadedDirectory | null {
     const path = this.directoryPath(loopId);
     let fingerprint = statFingerprint(path);
     if (!fingerprint) {
@@ -1198,6 +1202,9 @@ export class FileLoopStore implements LoopStore {
       fingerprint = statFingerprint(path);
       if (!fingerprint) throw new StorageCorruptionError(
         "invalid_format", `Loop ${loopId}: history exists without metadata.json`, loopId);
+    }
+    if (prior?.document.loopId === loopId && sameFingerprint(prior.fingerprint, fingerprint)) {
+      return prior;
     }
     let raw: unknown;
     try {
@@ -1220,8 +1227,8 @@ export class FileLoopStore implements LoopStore {
 
   /** A read that must not silently treat a v2 session-without-directory as an
    *  empty loop. */
-  private readDirectoryOrCorrupt(loopId: string): LoadedDirectory | null {
-    const directory = this.readDirectory(loopId);
+  private readDirectoryOrCorrupt(loopId: string, prior?: LoadedDirectory): LoadedDirectory | null {
+    const directory = this.readDirectory(loopId, prior);
     if (directory) return directory;
     if (this.readSession(loopId)) {
       throw new StorageCorruptionError(
@@ -1240,16 +1247,20 @@ export class FileLoopStore implements LoopStore {
     loopId: string,
     read: (directory: LoopDirectoryDocument) => T,
     checkSession = false,
+    verify = this.needsVerification.has(loopId),
   ): T | null {
     for (let attempt = 0; attempt < 3; attempt++) {
+      const prior = !verify && !this.lockDepth ? this.lastStableDirectory : undefined;
+      this.lastStableDirectory = undefined;
       const directory = checkSession
-        ? this.readDirectoryOrCorrupt(loopId)
-        : this.readDirectory(loopId);
+        ? this.readDirectoryOrCorrupt(loopId, prior)
+        : this.readDirectory(loopId, prior);
       if (!directory) return null;
       try {
         const window = read(directory.document);
         const after = statFingerprint(this.directoryPath(loopId));
         if (!after || !sameFingerprint(directory.fingerprint, after)) continue;
+        this.lastStableDirectory = directory;
         return window;
       } catch (error) {
         if (error instanceof StorageCorruptionError && error.kind === "segment_missing") {

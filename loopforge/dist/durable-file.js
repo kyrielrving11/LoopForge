@@ -12,12 +12,16 @@ export function syncDirectory(path) {
         closeSync(fd);
     }
 }
+const BACKOFF_MS = process.platform === "win32" ? [9, 19, 37, 71, 137, 251] : [50, 50];
+// Windows can round both the reader's poll and every backoff to the same
+// timer tick. Pair each replacement attempt with one immediate retry so a
+// short read can finish without waiting for the next shared wakeup.
+const REPLACE_DELAYS_MS = process.platform === "win32"
+    ? [0, ...BACKOFF_MS.flatMap(ms => [ms, 0])]
+    : BACKOFF_MS;
 /** Retry only publication, never replay the transaction after a directory sync failure. */
 export function publishFile(temp, path, immutable = false) {
-    // On Windows an overlapping reader can temporarily deny replacement.
-    // Fixed 50 ms retries can repeatedly meet the same polling interval.
-    // Bound the additional wait to 524 ms, retrying only the link or rename.
-    const delays = process.platform === "win32" ? [9, 19, 37, 71, 137, 251] : [50, 50];
+    const delays = immutable ? BACKOFF_MS : REPLACE_DELAYS_MS;
     for (let attempt = 0;; attempt++) {
         try {
             if (immutable)
@@ -31,7 +35,8 @@ export function publishFile(temp, path, immutable = false) {
             const code = error.code;
             if (delay === undefined || !["EBUSY", "EPERM", "EACCES"].includes(code ?? ""))
                 throw error;
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+            if (delay > 0)
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
         }
     }
     if (immutable)

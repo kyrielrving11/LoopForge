@@ -10,8 +10,10 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   unlinkSync,
   writeFileSync,
@@ -390,6 +392,71 @@ describe("v4.1.7 — the cache is a discardable derivation", () => {
       }), StorageCorruptionError);
       assert.deepEqual(readDirectory(root, loopId), before);
       assert.deepEqual(store.listRoundDocuments(loopId), [1]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reuses only a stable directory and re-reads it for verification, replacement or corruption", () => {
+    const root = temporaryDirectory();
+    try {
+      const loopId = "poll-same-root";
+      const writer = new FileLoopStore(root);
+      const reader = new FileLoopStore(root);
+      const cache = reader as unknown as { lastStableDirectory?: object };
+      writer.appendEntry(committedFeedbackRound(1, { loopId }));
+      const initial = reader.listEntries(loopId);
+      const first = cache.lastStableDirectory;
+      assert.ok(first);
+      assert.deepEqual(reader.listEntries(loopId), initial);
+      assert.equal(cache.lastStableDirectory, first);
+      assert.deepEqual(reader.listEntries(loopId, { verify: true }), initial);
+      assert.notEqual(cache.lastStableDirectory, first);
+      const verified = cache.lastStableDirectory;
+      writer.appendEntry(committedFeedbackRound(2, { loopId }));
+      assert.deepEqual(reader.listRoundDocuments(loopId), [1, 2]);
+      assert.notEqual(cache.lastStableDirectory, verified);
+      writeFileSync(join(loopDir(root, loopId), "metadata.json"), "{");
+      assert.throws(() => reader.listEntries(loopId), StorageCorruptionError);
+      assert.equal(cache.lastStableDirectory, undefined);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the old prefix after a failed directory replacement and reclaims the unpublished tail", () => {
+    const root = temporaryDirectory();
+    try {
+      const loopId = "replace-failed";
+      const store = new FileLoopStore(root);
+      store.appendEntry(committedFeedbackRound(1, { loopId }));
+      const before = readDirectory(root, loopId);
+      const writer = store as unknown as { atomicWrite(path: string, value: unknown): void };
+      const write = writer.atomicWrite.bind(store);
+      let orphan = "";
+      writer.atomicWrite = (path, value) => {
+        assert.equal(path, join(loopDir(root, loopId), "metadata.json"));
+        const directory = value as ReturnType<typeof readDirectory>;
+        orphan = segmentPath(root, loopId, "rounds", directory.rounds[0]!);
+        assert.ok(existsSync(orphan));
+        throw Object.assign(new Error("locked destination"), { code: "EPERM" });
+      };
+      assert.throws(() => store.appendEntry(committedFeedbackRound(2, {
+        loopId, outputSummary: "unpublished",
+      })), { code: "EPERM" });
+      assert.deepEqual(readDirectory(root, loopId), before);
+      const cold = new FileLoopStore(root);
+      for (const reader of [store, cold]) {
+        assert.deepEqual(reader.listRoundDocuments(loopId), [1]);
+        assert.equal(reader.readRound(loopId, 2), null);
+      }
+      writer.atomicWrite = write;
+      store.appendEntry(committedFeedbackRound(2, { loopId, outputSummary: "published" }));
+      assert.equal(readDirectory(root, loopId).revision, before.revision + 1);
+      assert.equal(existsSync(orphan), false);
+      assert.equal(readdirSync(join(loopDir(root, loopId), "history", "rounds")).length, 1);
+      assert.deepEqual(cold.listRoundDocuments(loopId), [1, 2]);
+      assert.deepEqual(store.listEntries(loopId), cold.listEntries(loopId, { verify: true }));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

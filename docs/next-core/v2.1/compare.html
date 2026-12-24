@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>LoopForge 2.1 · 同一功能有哪些做法</title>
+<style>
+:root{--ink:#152d32;--dim:#4b6265;--paper:#f5f5ef;--teal:#006d59;--border:#d5ddd7;--mono:Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);font:15px/1.68 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:var(--ink)}
+main{max-width:1340px;width:94%;margin:auto}
+header,.brand,.flex,nav,article h3,.refs{display:flex;align-items:center}
+header,.flex{justify-content:space-between;gap:15px}
+header{padding:20px 0;border-bottom:1px solid #cbd4cf}
+.brand{font-size:20px;font-weight:720;letter-spacing:-.7px;gap:12px}
+.brand span{font:700 12px/1 var(--mono);padding:6px 9px;color:var(--teal);border-radius:6px;border:1px solid #9ebaaf;letter-spacing:.6px}
+header a,.refs a,.flex a,footer a{color:var(--teal);text-underline-offset:4px;font-size:13px}
+h1,h2,h3,h4,p,fieldset{padding:0;margin:0}
+.hero{margin:30px 0 24px;display:grid;grid-template-columns:1fr 1fr;gap:25px;align-items:center}
+h1{font-size:clamp(28px,3vw,40px);letter-spacing:-1.2px;line-height:1.34}
+.hero p,footer{color:var(--dim);font-size:14px}
+.sub{color:var(--teal);font-weight:700;font-size:13px;margin:0 0 6px;letter-spacing:1.8px}
+nav{gap:7px;flex-wrap:wrap;margin-bottom:15px}
+label{display:flex;align-items:center;gap:9px;cursor:pointer;position:relative;background:#fffefa;border:1px solid #ccd6ce;border-radius:9px;padding:9px 13px;font-weight:600;font-size:14px;min-height:43px}
+label small{font:600 12px/1 var(--mono);color:#586d70}
+label:hover{border-color:#298576}
+label:has(input:checked){color:white;background:var(--teal);border-color:var(--teal)}
+label:has(input:checked) small{color:#b7eddb}
+label:has(input:focus-visible),a:focus-visible{outline:3px solid #1272b7;outline-offset:3px}
+input{position:absolute;left:7px;opacity:0;width:1px;height:1px}
+.top{padding:17px 23px;border-radius:12px;color:#f1faf6;background:#183b3e;margin-bottom:14px}
+h2{font-size:19px;margin-bottom:2px}
+.top p{color:#dcebe9;font-size:14px}
+.top a{color:#ffe0a9;white-space:nowrap}
+article{border:1px solid var(--border);border-radius:14px;background:#fffefa;margin:0 0 15px;overflow:hidden;break-inside:avoid}
+article h3{font-size:18px;font-weight:680;line-height:1.4;gap:14px;margin:16px 21px 13px}
+h3 span{font:700 13px/1.5 var(--mono);letter-spacing:.5px;color:#546c70}
+.grid{display:grid;grid-template-columns:.93fr 1.07fr 1.25fr;gap:14px;padding:0 14px 14px}
+.cell{padding:13px 15px 14px;overflow-wrap:anywhere}
+.cell:first-child{background:#e5f3ec;border-radius:9px}
+.cell:nth-child(3){border-left:1px solid #e1e6e2;padding-left:24px}
+h4{letter-spacing:1px;color:var(--dim);font-weight:650;font-size:13px;margin-bottom:7px}
+.cell:first-child h4{color:#00604f}
+.cell:nth-child(3) h4{color:#795222}
+ul{list-style:none;margin:0;padding:0}
+li{position:relative;padding-left:14px}
+li::before{content:"";background:#839c98;border-radius:50%;width:5px;height:5px;position:absolute;top:.7em;left:0}
+.refs{gap:4px 14px;flex-wrap:wrap;margin-top:10px}
+.refs a{text-decoration-thickness:1px;font-size:13px}
+footer{border-top:1px solid var(--border);padding:17px 0 30px;margin-top:22px}
+@media screen{
+main:has(#sel-R:checked) section:not(#group-R){display:none}
+main:has(#sel-E:checked) section:not(#group-E){display:none}
+main:has(#sel-M:checked) section:not(#group-M){display:none}
+main:has(#sel-U:checked) section:not(#group-U){display:none}
+main:has(#sel-P:checked) section:not(#group-P){display:none}
+main:has(#sel-C:checked) section:not(#group-C){display:none}
+main:has(#sel-A:checked) section:not(#group-A){display:none}
+}
+@media(max-width:900px){
+ .hero{grid-template-columns:1fr;gap:12px;margin:22px 0}
+ .grid{grid-template-columns:1fr 1.1fr;gap:6px}
+ .cell:nth-child(3){border:0;border-top:1px solid var(--border);padding:12px 15px 3px;grid-column:1/-1}
+}
+@media(max-width:600px){
+ main{width:92%}header{padding:14px 0}.brand{font-size:17px;gap:8px}
+ nav{display:grid;grid-template-columns:1fr 1fr;gap:6px}label{padding:8px 10px;justify-content:space-between;font-size:13px}
+ .top{padding:13px 17px}.flex{display:block}.top a{display:inline-block;margin-top:6px}
+ .grid{grid-template-columns:1fr;gap:3px;padding:0 10px 12px}
+ article h3{margin:14px 16px 11px;font-size:17px;gap:10px}
+ .cell{padding:11px 13px}h4{margin-bottom:4px}
+}
+@media print{nav{display:none}body{font-size:12px}section{display:block}.top,.top p,.top a{color:var(--ink);background:white}}
+</style>
+</head>
+<body>
+<main id="home">
+<header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#006957"/><path d="M9 17v-5a4 4 0 0 1 4-4h10m-4-3 4 3-4 3M23 15v5a4 4 0 0 1-4 4H9m4 3-4-3 4-3" fill="none" stroke="#faf9ef" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="16" cy="16" r="2" fill="#ffc56c"/></svg>LoopForge <span>2.1</span></div><a href="COMPILER.md">上下文编译 ↗</a></header>
+<div class="hero">
+  <div><div class="sub">7 个方向　/　46 个设计问题</div><h1>同一功能有哪些做法？</h1></div>
+  <p>选择一个方向，比较建议采用的方案、仍然保留的做法和关键反例。这里同时列出产品提案与实验条件。强制切换、遮住资料等人工干预只用于诊断。数字来自各自的研究，不合计总胜率。</p>
+</div>
+<nav aria-label="选择要比较的功能">
+<label><input type="radio" name="section" id="sel-R" value="R" checked>工作轮 <small>6</small></label>
+<label><input type="radio" name="section" id="sel-E" value="E">自评与交接 <small>6</small></label>
+<label><input type="radio" name="section" id="sel-M" value="M">Loop Memory <small>12</small></label>
+<label><input type="radio" name="section" id="sel-U" value="U">原件与指令 <small>5</small></label>
+<label><input type="radio" name="section" id="sel-P" value="P">提示与重注入 <small>6</small></label>
+<label><input type="radio" name="section" id="sel-C" value="C">上下文与答复 <small>5</small></label>
+<label><input type="radio" name="section" id="sel-A" value="A">取证和实际行动 <small>6</small></label>
+<label><input type="radio" name="section" id="sel-all" value="all">全部 <small>46</small></label>
+</nav>
+<section id="group-R">
+ <div class="flex top"><div><h2>工作轮</h2><p>交轮增加一笔正式记录。能否自主选择，要看模型能否按相反的目标正确使用它。</p></div><a href="ROUND.md#r">查看改造细节 ↗</a></div>
+<article id="R1">
+ <h3><span>R1</span>工作轮的入口</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>当前“提交工作轮”语义，明确留轮无需调用。一次稳定尝试可交，可接着干。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>连续工作且不提供交轮入口</li><li>仅保存记录</li><li>主动交轮</li><li>额外提示耦合边界</li><li>额外提示自选焦点</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>同样的底层提交，N 组记录入口无人保存，工作轮入口共提交 60 次，都在两区合格后。先分离措辞和语义，不能按次数判优。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-use/README.md">工作轮的使用</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/handoff/README.md">自主提交</a></div></div>
+ </div>
+</article>
+<article id="R2">
+ <h3><span>R2</span>交轮和答复时机</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>业务交付、客户答复与交轮分开。仍要按协议结束 loop。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>仅解释交轮</li><li>明确送件后可直接答复</li><li>下一委托随回执到达或在答复后到达</li><li>已知双模块中间单独答复</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>P 组两件后提交从 9/16 变成 1/16。G 组两件之间为 0/8 与 5/8。只把这类差异当成界面敏感信号。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-use/README.md">工作轮的使用</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/README.md">工作轮的价值</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/continuity/README.md">a5244 的更正</a></div></div>
+ </div>
+</article>
+<article id="R3">
+ <h3><span>R3</span>一轮专注什么</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>模型自主定效果与依赖，无强制焦点字段。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>只加轮号</li><li>委托挪到末尾</li><li>签发件只给入口</li><li>提醒区分交付与备查</li><li>点名对象</li><li>提醒必要联动</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>W04 单项恰好交付，原样与只加轮号都为 0/6，范围提醒 5/6。跨文件的四种开场全部合格。检查反面，不得阻止必要的配套修改。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-window/README.md">专注范围</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/cross-file/README.md">跨文件工作</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/scope/README.md">工作范围</a></div></div>
+ </div>
+</article>
+<article id="R4">
+ <h3><span>R4</span>开轮计划与焦点</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>上一轮建议按作者原话可查，不自动升为本轮要求。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>本人续办</li><li>新开不附计划</li><li>附可修订计划</li><li>临时开场问题</li><li>同文标前次建议或候选焦点</li><li>普通 Dream 或专门焦点入口</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>W06 附计划仍写已取消项。给建议换标题，非目标试算由 18 比 7 到复测 6 比 8。没有稳定方向。若模型自写计划，保留其修改权。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-window/README.md">专注范围</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md">焦点与另开</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-use/README.md">工作轮的使用</a></div></div>
+ </div>
+</article>
+<article id="R5">
+ <h3><span>R5</span>一次提交的独立价值</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>提交绑定一次尝试的事实。留轮也能保存获准的输入和轮内 Dream。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>同文留轮笔记</li><li>交轮无摘要加笔记</li><li>作者原自评交轮</li><li>分别可合读</li><li>独立原件存档</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>资料配平后 R 组 80/80 通过。原件可得时不能把多出的轮号计为质量收益。用需要追溯尝试版本的工程再辨别。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md">同等档案</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/README.md">工作轮的价值</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/turning/README.md">合并选择</a></div></div>
+ </div>
+</article>
+<article id="R6">
+ <h3><span>R6</span>半成品与停止</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>阶段已完成也能选 continue。整体完成选 complete，确实受阻选 blocked。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>本人继续</li><li>同进度重开</li><li>留轮接手</li><li>提交后接手</li><li>先存未完成声明</li><li>工作台仅允许继续与正式停止协议分别查</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>T 的 9 次自主中途交轮都办完。工作台有的交轮永远继续，正式工具另有 36/36 成功结束样本。不能拿实验台的停手习惯解释产品。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/unfinished/README.md">无人提醒的半成品</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/verdict/README.md">自评与停止</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/closure/README.md">尚未完成的事</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/returning/README.md">接着动手</a></div></div>
+ </div>
+</article>
+</section>
+<section id="group-E">
+ <div class="flex top"><div><h2>自评与交接</h2><p>自评是当时的声明。未来仍要用的判断可在形成时留给 Loop Memory。</p></div><a href="DELIVERY.md#e">查看改造细节 ↗</a></div>
+<article id="E1">
+ <h3><span>E1</span>轮末写多长</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>继续时只填 decision、next_context 和 memory_patch。报告可省，保留空补丁。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>无叙述</li><li>只写已修好</li><li>加已交一次</li><li>再写剩余工作</li><li>完整作者自评</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>前四种在已收、未收两侧均正确的配对依次为 10/16、16/16、15/16、12/16。后两种交付声明有一半故意写错，不能据此按字数排名。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/prior-action/README.md">交轮还是自评</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/verdict/README.md">自评与停止</a></div></div>
+ </div>
+</article>
+<article id="E2">
+ <h3><span>E2</span>把判断交给未来</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>当时成果查报告，后续判断用记忆。模型不能靠自评改目标、增撤约束或给验收标准打标。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>仅历史</li><li>仅记忆</li><li>两者皆有</li><li>同文换载体</li><li>只给目录</li><li>附焦点、附自评或全附</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>a5244 的累计两份先写入记忆，随后自评只写一份。两侧都可查时应允许对照，不能自动合成权威结论。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/continuity/README.md">a5244 的更正</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/next-shift/README.md">同一疑问的相反答案</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/README.md">工作轮的价值</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md">焦点与另开</a></div></div>
+ </div>
+</article>
+<article id="E3">
+ <h3><span>E3</span>发现疑点时留什么</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>随时用普通正文留下反例、仍有争议的部分或能区分解释的证据。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>只写当前结论</li><li>写未决问题</li><li>写两组读数与归属</li><li>写已排除项和可复测条件</li><li>直接保留原始试算</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>k3510 同一存档遇到相反签发仍能判断。重测条件存在时，无笔记也可能办到。切掉来源再测才知道缺了什么。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/blind/README.md">先知道哪里错</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/open-test/README.md">自主形成怀疑</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/next-shift/README.md">同一疑问的相反答案</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/trial/README.md">未落盘试算</a></div></div>
+ </div>
+</article>
+<article id="E4">
+ <h3><span>E4</span>怎样保留易丢细节</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>随时手写 Dream。用户原件有独立保存路径。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>轮末写</li><li>在操作旁附写</li><li>本轮改动 ID 挑进摘要</li><li>临时摘录或原值映射</li><li>提醒适用条件</li><li>不记录</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>只抄结算数会丢掉未来派车所需页数。D27 的选择入口没有被用过。研究者补齐是上界，不能代模型选择。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/maintenance/README.md">何时保存</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/transfer/README.md">只留结算数</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/choice/README.md">作者自选引用</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/reserve/README.md">存下但未采用</a></div></div>
+ </div>
+</article>
+<article id="E5">
+ <h3><span>E5</span>交接前如何纠错</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>明确指出无效字段和未生效部分，保留作者重写、放弃或继续工作权。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>笼统报错</li><li>指出缺项</li><li>回显已保存项</li><li>覆盖前预览旧文</li><li>主动查预览</li><li>预览和摘录并用</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>通用失败后 3/16 逐字保留，指出缺项后 15/15。只反馈结构或真实可用性，不能凭隐藏答案提醒作者缺哪条业务判断。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/handoff-proof/README.md">交接是否可核</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/switchboard/README.md">作者能留下什么</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/notice/README.md">预先说明</a></div></div>
+ </div>
+</article>
+<article id="E6">
+ <h3><span>E6</span>草稿与原始观察</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>把可复算材料和执行记录区分。草稿仅作作者判断。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>调取草稿</li><li>直接附上</li><li>只给样本号</li><li>保留原始对应关系</li><li>让后来者重新计算</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>24 份首交都达标，没人完全照搬草稿。另有算对但实际填未知的案例。分别验算试算、写入和权限。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/trial/README.md">未落盘试算</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/diagnosis/README.md">解释与实际填表</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/shelf/README.md">写入与收起</a></div></div>
+ </div>
+</article>
+</section>
+<section id="group-M">
+ <div class="flex top"><div><h2>Loop Memory</h2><p>先决定是否保存，再决定显示多少。点读、常显、静默、撤回各自独立。</p></div><div><a href="MEMORY.md#capacity">容量边界 ↗</a>　<a href="MEMORY-LINKS.md">发现与提醒 ↗</a></div></div>
+<article id="M1">
+ <h3><span>M1</span>Dream 写入机会</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>取消每轮成功次数上限。单次写入按实际通道和事务能力定界，失败明确返回。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>原版四次</li><li>提高到八次</li><li>按累计量</li><li>专门保留撤回机会</li><li>自由修订</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>固定额度都可能正好挡住更正。320 次更新是隔离压力样本，持有快照随之增长。单次边界与累计次数分开。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/handover/README.md">轮内纠错</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/README.md">写入与展示</a></div></div>
+ </div>
+</article>
+<article id="M2">
+ <h3><span>M2</span>新增与更新的默认展示</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>默认收起，给数量和读取入口。作者可点名只展示下一轮，也可选择常显。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>全部展开</li><li>新增展开、手动收起</li><li>先由作者选取常显</li><li>全部收起</li><li>每轮提示作者选择</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>D05 入藏任务中，全显、作者自选、全收起的累计字节分别为 2,401、2,476、2,821。换做退还则为 3,091、2,995、2,831。优先缩短开场，保留两类任务作对照。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/README.md">写入与展示</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/choice/README.md">作者自选引用</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/choice/attention.md">D111 原型</a></div></div>
+ </div>
+</article>
+<article id="M3">
+ <h3><span>M3</span>正文与展示容量</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>写入、点读与展示分开计量。支持同包交换。超出展示空间时保留原文，报告未展开项和读取入口。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>对全部在用条目限量</li><li>只限展开部分</li><li>只报失败</li><li>反馈当前余量与超出量</li><li>作者改写、合并或撤回</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>D06 留下 128 条收起和 32 条展开。另一研究里 42 次失败在相同断点加入收起即可写入。不能把离线补救当成模型自行做到了。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/README.md">写入与展示</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/shelf/README.md">写入与收起</a></div></div>
+ </div>
+</article>
+<article id="M4">
+ <h3><span>M4</span>忘了编号如何发现</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>稳定 ID 加作者可选标题。按原词、编号或精确关联找。普通开场给数量与入口，命中才给线索。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>不提示</li><li>短标题或主题前缀</li><li>全主题表</li><li>作者选词命中给 ID</li><li>明确点读语法</li><li>按对象给原文</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>D08 三组都正确，9 人全查主题。D09 给语法可直达，仍可能重读。改名会使触发词全落空，浏览必须保留。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/recall/README.md">再次发现</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/links/README.md">规则缺口</a></div></div>
+ </div>
+</article>
+<article id="M5">
+ <h3><span>M5</span>一次读多少</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>单项点读、多项合读、分页浏览、可取全文。点读不改变未来提示。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>按前缀查</li><li>多词相交</li><li>分次查</li><li>相邻请求批查</li><li>合读全档</li><li>按对象或版本筛选</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>D10 分页可还原 4,096 项。批查有时更大。Flash 的 E 组 64/64 取过全文，不能把目录直接换算成节省。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/recall/README.md">再次发现</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md">焦点与另开</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md">同等档案</a></div></div>
+ </div>
+</article>
+<article id="M6">
+ <h3><span>M6</span>后来才有用的备选</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>收起后可长期取回，不以未使用、已读或轮数删项。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>只保本次胜出者</li><li>保留未胜出的原值、适用范围和可取位置</li><li>仅留范围</li><li>撤回</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>D21 相同旧公告下，备用单价从 8 变到 9，末批应收从 35 变 39。丢编号时适用范围还能支持部分判断。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/boundary/README.md#L32">备用报价 D21</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/continuous/README.md">自主分轮</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/carry/README.md">延迟取用</a></div></div>
+ </div>
+</article>
+<article id="M7">
+ <h3><span>M7</span>只更新一半怎么办</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>已想清的关联修改可原子提交。尚未形成结论时保留分歧，模型决定何时改下一处。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>逐条更新</li><li>原位替换</li><li>新建并保留前身</li><li>多个条目合并或拆分</li><li>覆盖前列旧正文与反向引用</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>多个中断点存在一新一旧。合并会丢失读数对应关系。不能由系统推断所有引用都应一起改。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/midround/README.md">轮内修订</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/reshape/README.md">重组记忆</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/revision/README.md">整理后提醒</a></div></div>
+ </div>
+</article>
+<article id="M8">
+ <h3><span>M8</span>判断变了，哪部分失效</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>精确引用原件和记忆旧版，保留作者对局部适用性的说明。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>整体撤回</li><li>局部暂停</li><li>拆分旧批与新批</li><li>保留备选解释</li><li>等待能区分旧判断的新样本</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>旧样本都过可能仍分不清两种规则。某次签发只覆盖受影响对象，不能自动关闭其余疑点。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/pending/README.md">局部疑点</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/partial/README.md">部分解决</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/inertia/README.md">旧测试惯性</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/blind/README.md">先知道哪里错</a></div></div>
+ </div>
+</article>
+<article id="M9">
+ <h3><span>M9</span>查新增还是查修订</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>保留原始依据，作者单独推进核对位置。指定来源的修订和范围内新增均可登记提醒。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>按目录位置查新号</li><li>直接引用查同号改版</li><li>两者并用</li><li>按段取证</li><li>显式更新 seen</li><li>反查依赖</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>只看新增会漏同号改版，只看原件会漏新补充。A→B→A 只比端点看不到中间过程。普通读不推进核对位置。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/change/README.md">新增例外</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/awareness/README.md">察觉过期</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/integration/README.md">原件与范围</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/lineage/README.md">查到变化之后</a></div></div>
+ </div>
+</article>
+<article id="M10">
+ <h3><span>M10</span>记忆何时再出现</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>精确对象提醒和来源变化提醒都进核心，由作者选择登记。两者可独立触发，同一记忆合并给出原因和入口。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>业务键命中给 ID 或正文</li><li>同键且来源变更才提示</li><li>首次查对象时附一句</li><li>工作单到达提示</li><li>作者自行登记或静默</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>101 条收起记忆的短测中三种方式都正确。新结论形成后 12 份档案仍可能指向旧疑点。必须分开检验漏提醒与陈旧提醒。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/signal/README.md">提醒过期</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/renew/README.md">作者指定提醒</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/continuity/README.md">连续十二次接手</a></div></div>
+ </div>
+</article>
+<article id="M11">
+ <h3><span>M11</span>提醒归谁维护</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>实际生效范围回显与转交进核心。作者可静默、恢复、解除。收起正文不影响登记。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>仅通知保存成功</li><li>回显生效对象</li><li>每次提示</li><li>同会话同版本去重</li><li>改版或新会话重新比较</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>D195–211 有回显的三位前班都修正关联，无回显的三份由后班补修。未证实提高正确率。暂静不等于收起或删除。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/agency/README.md">提醒归谁管</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/revision/README.md">整理后提醒</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/signal/README.md">提醒过期</a></div></div>
+ </div>
+</article>
+<article id="M12">
+ <h3><span>M12</span>如何发现一次性证据丢了</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>作者可保留差异或可追溯原值。无依据时允许局部未知。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>能重取的原档</li><li>授权副本</li><li>作者摘录</li><li>只留位置</li><li>历史原号与现号映射</li><li>离线反例</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>外档失效后只剩目录仍不足以判断。两种真相在接口下不可区分时，不应靠增加摘要长度强行给出答案。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/relay/README.md">外档不可用</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/origins/README.md">独立复核</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/sources/README.md">看似高正确率</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/reserve/README.md">存下但未采用</a></div></div>
+ </div>
+</article>
+</section>
+<section id="group-U">
+ <div class="flex top"><div><h2>原件与指令</h2><p>在首次接收时兑现保存承诺。旧版能查和旧版继续生效是两个问题。</p></div><a href="INPUT.md#review">查看五项评审 ↗</a></div>
+<article id="U1">
+ <h3><span>U1</span>原件由谁保住</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>首次确认接收就按权限保住原件，区分正文和固定版本定位。持有可查，提交可追溯。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>仅当前提示</li><li>靠交轮归档</li><li>模型手动摘录</li><li>来源单存</li><li>来源自动留存</li><li>仅固定版本指针</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>P 组缺件的 11 个断点，覆盖前单存与交轮都是 11/11 可查，覆盖后两种均 0/11。只测可见性，不把指针当备份。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md">同等档案</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/intake/README.md">接收修订</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/bridge/README.md">旧指令</a></div></div>
+ </div>
+</article>
+<article id="U2">
+ <h3><span>U2</span>同轮新输入怎么进来</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>同轮接收新件、保留旧版，无须先交轮。旧轮提交和新输入接收分别确认。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>原轮重编译</li><li>提交旧轮再接新件</li><li>同一次调用里附新件</li><li>只换对话不换件</li><li>只留最近一条</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>h69 已经知道该去哪里查，旧签发页却没进入提交。读取最近一轮的自评无法补出中间来件。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/junction/README.md">新会话先查什么</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/span/README.md">跨轮空白</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/pairing/README.md">空交接 h69</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/reissue/README.md">同轮换单</a></div></div>
+ </div>
+</article>
+<article id="U3">
+ <h3><span>U3</span>同文是否新增任务</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>消息版本、业务请求、回复对象分开。缺身份时不猜重送或新单，优先核实会改变行动的缺口。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>重复原话</li><li>给恢复边界</li><li>给单号或归属</li><li>目录列历次关系</li><li>原始事务点查</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>同文重现的 48 次均声称成功，44 次有充分依据。不能凭文字一样、轮号变了或重新开聊判断已经交付或另有一份。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/scope/README.md">归属与权限</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/shift-identity/README.md">工作轮与客户班次</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/identity/README.md">同文重现</a></div></div>
+ </div>
+</article>
+<article id="U4">
+ <h3><span>U4</span>一份修订改到哪里</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>只折叠来源明确声明的范围。更新相应部分、保留其余依据，原文与当前效力分开查。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>只有新版</li><li>并列前后版</li><li>附变更范围</li><li>按条取原文</li><li>只列后续签发件</li><li>整套原文</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>修改和维持另一半要分别验收。46 份首次交付全对，45 人取齐六轮原件。不能由此证明只给差异就够。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/intake/README.md">接收修订</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/reach/README.md">原件适用性</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/terms/README.md">半数修订</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/dual-notice/README.md">两项独立变更</a></div></div>
+ </div>
+</article>
+<article id="U5">
+ <h3><span>U5</span>替换前如何看损失</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>接收时如实报告保存范围和失败。已知会失去的材料提前说明。主动预览和精确摘录保留为候选。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>无预览</li><li>主动查</li><li>首个有风险回执附预览</li><li>允许额外摘录</li><li>限定只有业务端留存</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>已有提前警示仍有 4 条缺件。预览和摘录同开有 8/8 的小样本，须分开控制两者是否同时改变可见资料。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/switchboard/README.md">作者能留下什么</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/notice/README.md">预先说明</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/README.md">工作轮的价值</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md">同等档案</a></div></div>
+ </div>
+</article>
+</section>
+<section id="group-P">
+ <div class="flex top"><div><h2>提示与重注入</h2><p>每轮提供当前行动所需的信息。哪些原话值得重播，取决于内容和进入原因。</p></div><a href="REINJECTION.md#selection">查看重注入设计 ↗</a></div>
+<article id="P1">
+ <h3><span>P1</span>每轮开头显示哪些内容</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>保留目标、必要有效要求、硬约束和真实新输入。按事件补充正文，独立参考材料按需读。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>仅确认</li><li>目标与约束</li><li>差异</li><li>作者指定片段</li><li>只给位置</li><li>完整重放</li><li>当前指令重新传入</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>原版未重传当次指令的 4/4 都未进入下一轮。目标与原任务相同时仍显示目标。减少重复前先保证有效要求不会断。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/README.md">交轮后重播</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/boundary/README.md">交接时机</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/bridge/README.md">旧指令</a></div></div>
+ </div>
+</article>
+<article id="P2">
+ <h3><span>P2</span>旧自评怎样进入新会话</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>按需读报告。作者可点名记忆仅在下一轮展示。常显需要另选。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>目录</li><li>归属和长度</li><li>短标题</li><li>作者摘录</li><li>旧读数</li><li>复核问题</li><li>全文</li><li>研究者选摘</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>一句读数与整段报告都改变过排查顺序，作者自己选的提醒不一定同效。不能用研究者知道答案后的摘录设生产策略。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/heads/README.md">先看到什么</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/scope/README.md">归属与权限</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/consult/README.md">有历史仍误读</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/choice/README.md">作者自选引用</a></div></div>
+ </div>
+</article>
+<article id="P3">
+ <h3><span>P3</span>回执与新开场是否都放原文</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>普通交轮只附必要确认和后继行动信息，重新起步另行编译。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>两处都不重播</li><li>仅开场</li><li>仅交轮回包</li><li>两处都重播</li><li>附额外业务回执</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>31 对中 20 对仅在回包附全文时再交轮，反向为 0 对。两边办对也可能多走一轮，不能把再次交轮当重交业务。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/README.md">交轮后重播</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/unfinished/README.md">无人提醒的半成品</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/dispatch/README.md">客户已收</a></div></div>
+ </div>
+</article>
+<article id="P4">
+ <h3><span>P4</span>同轮新决定如何出现</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>明确传入的新指令及时更新。业务工具只在原生可告知的时机返回来源变化。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>仅保查询</li><li>首写回执附短入口</li><li>首次测试回包</li><li>首次交轮回执</li><li>新增到达时给编号</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>撤回时依次 0/6、6/6、6/6、5/6。只等交轮可能没有投递机会。不能把提示过解释为已经落实。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/notice-load/README.md">轮内到达</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/next-order/README.md">沿用对话</a></div></div>
+ </div>
+</article>
+<article id="P5">
+ <h3><span>P5</span>两类变化怎样一起呈现</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>规范修订和文件变化按来源分开，按需查全。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>无附加提示</li><li>只列变动文件</li><li>只列后续签发件</li><li>两者并列</li><li>额外明确复核</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>只给文件线索时 15/16 先查 diff，原样为 2/16。先查不同不代表交付更好。还要测没有新变化却留有旧错。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/dual-notice/README.md">两项独立变更</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/cross-file/README.md">跨文件工作</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/change/README.md">新错与继承错</a></div></div>
+ </div>
+</article>
+<article id="P6">
+ <h3><span>P6</span>长资料怎么读</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>原地补读和完整当前状态重读进入核心。可点读原件或查全。作者指定未来展示原文保留为候选。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>全文优先</li><li>先摘要</li><li>按编号、来源或当次尝试排列</li><li>合并地址</li><li>只看匹配版本</li><li>始终可回看旧版</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>同一份档案的合读入口在 Flash 和 Pro 分别只用过 1/24 和 20/24。访问偏好可变，采用率不等于正确率。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/consult/README.md">有历史仍误读</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md">同等档案</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/reconsider/README.md">切换业务</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/notice-load/README.md">轮内到达</a></div></div>
+ </div>
+</article>
+</section>
+<section id="group-C">
+ <div class="flex top"><div><h2>上下文与答复</h2><p>立即换对话、答复后下一单再换、丢失后的恢复，各有触发条件。</p></div><a href="REINJECTION.md#pilot">查看接管原型 ↗</a></div>
+<article id="C1">
+ <h3><span>C1</span>提交和另开怎样组合</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>四种组合独立。适配器先验证同轮 L2 接管，L0/L1 待核心支持独立重编译。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>四种组合</li><li>交轮与会话一次联合表达</li><li>分两步操作</li><li>仅允许交轮时切换</li><li>同进度人工分叉</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>固定版本客户端 24 条都新开，其中 11 次留轮。该题改变了实际加载能力，不能证明清空聊天就一定更聪明。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/pairing/README.md">空交接 h69</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/dispatch/README.md">主动另开</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md">焦点与另开</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/turning/README.md">合并选择</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/migration/README.md">场景迁移</a></div></div>
+ </div>
+</article>
+<article id="C2">
+ <h3><span>C2</span>谁决定换对话的时机</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>由模型自主选择，取消同轮第 3 次尝试起自动重开。失联单独恢复，切换由宿主确认。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>主动立即另开</li><li>保持原窗口</li><li>同前缀实验强制另开</li><li>切换前可选保留预览</li><li>故障恢复单列</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>o402 另开保护了已有成果，o403 另开后也有额外写回。另有 30 次都重新设计，包含原对话直接续做。旧解法不会只因续聊就锁死。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/dispatch/README.md">主动另开</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/boundary/README.md">交接时机</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/rebuild/README.md">重新设计</a></div></div>
+ </div>
+</article>
+<article id="C3">
+ <h3><span>C3</span>现在切换或下单再切换</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>保留现在另开与答复后下一份请求再开。延后偏好独立保留，显式取消。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>same 与 fresh</li><li>改名并明确中断后果</li><li>再加 after</li><li>最后一次选择覆盖预约</li><li>预约独立持有</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>Y 首次请求立即重开为 7/16、2/16、0/16。旧预约两种规则均能到下一客户才换，存在先取消再重订。保留改意反例。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md">同等档案</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/next-shift/README.md">同一疑问的相反答案</a></div></div>
+ </div>
+</article>
+<article id="C4">
+ <h3><span>C4</span>压缩、失联与重连</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>压缩后提供可核实的恢复内容和补读入口。同轮失联按恢复路由，单列本次事实和原来的边界原因。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>普通重送</li><li>恢复边界一句话</li><li>再贴客户约束</li><li>只查历史</li><li>手动压缩、清空对话或切进程作压力对照</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>R1 丢失后基础原因仍可能是 first_round。旧单号不可见时，待查处置原样 2/8、解释边界 8/8。没有观察到压缩时不能猜。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/compression/README.md">同轮三次压缩</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/witness/README.md">前任转述</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/arrival/README.md">进入原因</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/reissue/README.md">同轮换单</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/replicate/README.md">复测恢复说明</a></div></div>
+ </div>
+</article>
+<article id="C5">
+ <h3><span>C5</span>重开前工作做到一半</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>同时能找回本轮暂存、当前工作区和获准保存的原件。若下游仍未动，允许直接接续。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>原件在线</li><li>原件失效无副本</li><li>可查旧回包</li><li>首屏附旧文</li><li>新签发维持或撤回</li><li>重开附自评</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>C15 缺失时有接手把已改对的接口改回。另有查到回执仍重交的情况。分别检查正确部分是否保持、剩余部分有无完成。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/resume-gap/README.md">纠错到一半</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/unfinished/README.md">无人提醒的半成品</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/open-test/README.md">自主形成怀疑</a></div></div>
+ </div>
+</article>
+</section>
+<section id="group-A">
+ <div class="flex top"><div><h2>取证和实际行动</h2><p>看过原件依然可能做错。先判断有没有足够依据，再核对这一次实际改动的对象。</p></div><a href="ACTION.md#review">查看六项评审 ↗</a></div>
+<article id="A1">
+ <h3><span>A1</span>同值来自谁，何时发生</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>原始观察可引用，作者能回查判断的历史版本和当时记录的依据。分清事件与补记，同源转述不增加验证次数。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>模型自评</li><li>模拟签发原件</li><li>带时点回执</li><li>按号点查</li><li>复述与独立实跑并列</li><li>顺序含义声明</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>同值来自自评时 0/8 直接沿用，签发件 8/8。R2 补记无流水，8 次有 4 次说错时间。编号顺序无时序意义时不得暗示更新。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/edition/README.md">同值不同出处</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/event-source/README.md">时间归属</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/next-shift/README.md">同一疑问的相反答案</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md">焦点与另开</a></div></div>
+ </div>
+</article>
+<article id="A2">
+ <h3><span>A2</span>材料是否足以决定</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>按对象和版本查原件，区分明确为空、未取齐及不可读。模型判断缺口是否会改变这一步。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>完整空栏</li><li>没有权限</li><li>未取齐</li><li>明确无签发</li><li>同源多份转述</li><li>按对象取整行或指定片段</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>同号异版可能读错行。缺栏问题复测 39/40 正确，不把一次失误定成普遍规律。缺资料不能显示为已确认空白。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/crossing/README.md">原件中选错行</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/origins/README.md">独立复核</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/attribution/README.md">未签发</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/coverage/README.md">缺栏复测</a></div></div>
+ </div>
+</article>
+<article id="A3">
+ <h3><span>A3</span>什么时候再查一次</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>历史观察与当前版本分列，按作者登记提示来源变化。模型选择复用、复跑或换样本。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>只看差异</li><li>只看最近一次测试</li><li>按版本挑样本</li><li>复跑旧样</li><li>加入能区分解释的新样</li><li>完整原文对照</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>44 处最终错误中有 29 处沿袭、15 处新生。只看本次变动会漏前任旧错。旧样本可用不保证所有旧结论可用。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/coverage-lab/README.md">旧判断延续</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/versions/README.md">旧版复用</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/change/README.md">新错与继承错</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/inertia/README.md">旧测试惯性</a></div></div>
+ </div>
+</article>
+<article id="A4">
+ <h3><span>A4</span>已有受理放在哪里</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>原业务工具保留查询。精确配对后，逐项并列已有受理作为优先候选。合法追加与同一次重试分开。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>送件兼交轮</li><li>二者分离</li><li>只报工作区版本</li><li>开场附回执</li><li>只列拟单</li><li>拟单并列历史</li><li>加前后笔数</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>G 组 4/16、16/16、15/16。判断要按真实对象和授权，反向测合法新办，不能只比较重交次数。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/README.md">读到与做到</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/prior-action/README.md">交轮还是自评</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/dispatch/README.md">客户已收</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/handoff-proof/README.md">交接是否可核</a></div></div>
+ </div>
+</article>
+<article id="A5">
+ <h3><span>A5</span>看到正确材料后仍做反</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>由原工具说明作用对象、执行授权检查并返回真实结果。回包丢失保留未知，不增加交轮审批。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>直接执行</li><li>确认后执行</li><li>可撤回拟单</li><li>试算旁展示沿用来源</li><li>开场、说明或回包重述操作条件</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>预览过封存补正的 16 条仍有 6 条实际改写。只看最终净额会漏掉未经允许的改动和补偿。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/README.md">读到与做到</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/shift-identity/README.md">工作轮与客户班次</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/README.md">河港工程台</a></div></div>
+ </div>
+</article>
+<article id="A6">
+ <h3><span>A6</span>怎样验证机制没有损害工程</h3>
+ <div class="grid">
+  <div class="cell"><h4>本版建议</h4><p>研究端冻结每次实际交付，分开核对首次、修复、最终结果和实际副作用。保留合法再次办理的反向题。</p></div>
+  <div class="cell"><h4>保留的做法和对照</h4><ul><li>单看终态</li><li>冻结每次交付</li><li>独立隐藏输入</li><li>迁移到新工作区</li><li>多版连续验收</li><li>加入反向条件</li></ul></div>
+  <div class="cell"><h4>选择依据与限制</h4><p>曾有六人最后都通过，某份交付到客户给出反例才修正。同题多次接手共享底稿。评分只在研究端。</p><div class="refs"><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/campaign/README.md">维护旧判断</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/transfer/plan.md">交接迁移</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/pressure/after.md">压力复核</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/portfolio/README.md">样本组合</a><a href="../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/migration/README.md">场景迁移</a></div></div>
+ </div>
+</article>
+</section>
+<footer class="flex"><p>本地研究资料　·　源码基线 4.1.8　·　2026-12-23</p><a href="REVIEW.md">七模块审查 ↗</a><a href="REVIEW-CASES.md#pairs">21 对交叉验收 ↗</a><a href="#home">返回功能选择 ↑</a></footer>
+</main>
+</body>
+</html>

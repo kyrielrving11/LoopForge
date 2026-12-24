@@ -1,0 +1,171 @@
+/** Characterization of 7079fd5 for the next-core B0 cut.
+ * These assertions document the legacy product, including its limitations.
+ * Do not use them as expectations for the new protocol. */
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { SessionManager } from "../mcp/session.js";
+import { TOOL_HANDLERS, validateToolDispatchInput } from "../mcp/tools.js";
+import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
+import { MemoryLoopStore, evaluationFor, installFailingRequiredCommand } from "./_helpers.js";
+
+beforeEach(() => {
+  resetPolicy();
+  setPolicyForTest({
+    ...DEFAULT_POLICY,
+    state_file: { ...DEFAULT_POLICY.state_file, enabled: false },
+    evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [] },
+  });
+});
+afterEach(() => resetPolicy());
+
+const first = "original-b0-U17";
+const next = "replacement-b0-U18";
+const note = "tentative-b0-M3";
+const success = () => evaluationFor({ outcome: "success", shouldContinue: false });
+
+describe("B0 / 4.1.8 held work and delivery", () => {
+  for (const route of ["continue", "complete", "limit", "reject"] as const) {
+    it(`submits the old work with another input: ${route}`, async () => {
+      if (route === "reject") installFailingRequiredCommand();
+      const store = new MemoryLoopStore();
+      const manager = new SessionManager(store);
+      const loopId = "baseline-" + route;
+      try {
+        const start = await manager.create({
+          task: "Repair the importer", loopId, maxRounds: route === "limit" ? 1 : 4,
+        });
+        const held = await manager.recompileHeld(start.submissionHandle, first);
+        const saved = await manager.dream(held.submissionHandle, {
+          upsert: [{ id: "m3", text: note }],
+        });
+        assert.match(saved.prompt!, new RegExp(note));
+        const result = await manager.advance(saved.submissionHandle, "",
+          route === "continue" || route === "limit" ? evaluationFor() : success(),
+          { currentUserInstruction: next });
+        assert.equal(result.submissionError, undefined);
+        assert.equal("incoming" in result, false);
+        const committed = store.readRound(loopId, 1);
+        if (route === "reject") {
+          assert.equal(committed, null);
+          assert.equal(result.round, 1);
+          assert.equal(result.contextReason, "enforcement_retry");
+          assert.ok(result.prompt?.includes(next));
+          assert.ok(result.prompt?.includes(note));
+          assert.ok(!result.prompt?.includes(first));
+          const again = await manager.advance(result.submissionHandle, "", success());
+          assert.equal(again.contextReason, "rejection_escalation");
+          assert.equal(again.contextMode, "fresh_invocation");
+          assert.equal(manager.get(start.sessionId)?.roundSnapshot?.attempt, 3);
+          return;
+        }
+        assert.ok(committed);
+        assert.ok(JSON.stringify(committed).includes(first));
+        assert.ok(!JSON.stringify(committed).includes(next));
+        if (route === "continue") {
+          assert.equal(result.round, 2);
+          assert.equal(result.contextMode, "same_invocation");
+          assert.ok(result.prompt?.includes(next));
+          assert.ok(result.prompt?.includes(note));
+        } else {
+          assert.equal(result.stopReason, route === "limit" ? "max_rounds" : "completed");
+          assert.equal(result.prompt, null);
+          assert.ok(!JSON.stringify(store.listEntries(loopId)).includes(next));
+        }
+      } finally { manager.close(); }
+    });
+  }
+
+  it("reopens with held memory while both history views clip the committed report", async () => {
+    installFailingRequiredCommand();
+    const store = new MemoryLoopStore();
+    const manager = new SessionManager(store);
+    const loopId = "baseline-history";
+    const pending = "uncommitted-b0-M4";
+    const report = "report-start".padEnd(4556, "x") + "TAIL-MARKER";
+    try {
+      const start = await manager.create({ task: "Repair the importer", loopId });
+      const saved = await manager.dream(start.submissionHandle, {
+        upsert: [{ id: "m3", text: note }],
+      });
+      const nextRound = await manager.advance(saved.submissionHandle, "",
+        evaluationFor({ outputSummary: report }));
+      const held = await manager.dream(nextRound.submissionHandle, {
+        upsert: [{ id: "m4", text: pending }],
+      });
+      const retry = await manager.advance(held.submissionHandle, "", success());
+      assert.equal(retry.contextReason, "enforcement_retry");
+      const resumed = await manager.resume(loopId, { invocationLost: true });
+      assert.ok(resumed);
+      assert.equal(resumed.contextReason, "invocation_recovery");
+      assert.equal(resumed.round, 2);
+      for (const [result, level] of [
+        [saved, "L2"], [nextRound, "L1"], [retry, "L0"], [resumed, "L2"],
+      ] as const) {
+        assert.ok(result.prompt?.includes("Level: " + level));
+        assert.ok(result.prompt?.includes(note));
+      }
+      assert.ok(resumed.prompt?.includes(pending));
+      assert.ok(JSON.stringify(store.readRound(loopId, 1)).includes(report));
+      assert.equal(store.readRound(loopId, 2), null);
+      const explain = JSON.stringify(await TOOL_HANDLERS.loopforge_status(manager, {
+        loopId, view: "explain", round: 1,
+      }));
+      const replay = JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId }));
+      for (const history of [explain, replay]) {
+        assert.ok(history.includes(report.slice(0, 4000)));
+        assert.ok(!history.includes(report.slice(0, 4001)));
+        assert.ok(!history.includes("TAIL-MARKER"));
+        assert.ok(history.includes('"output_summary":true'));
+        assert.ok(!history.includes(pending));
+      }
+      assert.ok(explain.includes(note));
+      assert.ok(!replay.includes(note));
+      assert.deepEqual(manager.getSubmissionHandle(start.sessionId), resumed.submissionHandle);
+    } finally { manager.close(); }
+  });
+
+  it("normalizes identical input, rekeys A-B-A and ignores ordinary updates during pause", async () => {
+    const store = new MemoryLoopStore();
+    const manager = new SessionManager(store);
+    const loopId = "baseline-pause";
+    try {
+      const start = await manager.create({ task: "Pause input", loopId });
+      const a = await manager.recompileHeld(start.submissionHandle, first);
+      const same = await manager.recompileHeld(a.submissionHandle, "  " + first + "\n");
+      assert.deepEqual(same.submissionHandle, a.submissionHandle);
+      const b = await manager.recompileHeld(a.submissionHandle, next);
+      const again = await manager.recompileHeld(b.submissionHandle, first);
+      assert.notDeepEqual(again.submissionHandle, a.submissionHandle);
+      assert.equal(manager.pause(start.sessionId).status, "paused");
+      const paused = await manager.recompileHeld(again.submissionHandle, "pause-marker");
+      assert.equal(paused.sessionStatus, "paused");
+      assert.ok(!JSON.stringify(store.listEntries(loopId)).includes("pause-marker"));
+    } finally { manager.close(); }
+  });
+
+  it("rejects unadvertised status views at dispatch and refuses the fifth Dream", async () => {
+    const manager = new SessionManager(new MemoryLoopStore());
+    const loopId = "baseline-dream";
+    try {
+      for (const view of ["current", "inputs", "memory", "history"]) {
+        assert.throws(() => validateToolDispatchInput("loopforge_status", { loopId, view }));
+      }
+      validateToolDispatchInput("loopforge_status", { loopId, view: "handle" });
+      const start = await manager.create({ task: "Write notes", loopId });
+      for (let n = 1; n <= 5; n++) {
+        const submissionHandle = manager.getSubmissionHandle(start.sessionId);
+        const res = await TOOL_HANDLERS.loopforge_dream(manager, {
+          submissionHandle, memory_patch: { upsert: [{ id: "m3", text: note + n }] },
+        });
+        if (n < 5) {
+          assert.equal(res.error, undefined);
+          assert.ok(String(res.prompt).includes(note + n));
+        } else {
+          assert.equal(res.error, "dream_invalid");
+          assert.equal((res.details as { reason_code: string }).reason_code, "dream_limit");
+          assert.deepEqual(manager.getSubmissionHandle(start.sessionId), submissionHandle);
+        }
+      }
+    } finally { manager.close(); }
+  });
+});

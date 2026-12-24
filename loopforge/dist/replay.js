@@ -23,8 +23,6 @@ function memoryControls(patch) {
             })) } : {}),
     };
 }
-export const REPLAY_DEFAULT_ROUNDS = 10;
-export const REPLAY_MAX_WINDOW_ROUNDS = 50;
 export function replayDirectives(views) {
     return views.map((view) => ({
         round: view.round,
@@ -41,10 +39,6 @@ export function replayDirectives(views) {
             .map((entry) => entry.id),
     }));
 }
-const REPORT_DISPLAY_CHARS = 4000;
-const BLOCKER_DISPLAY_CHARS = 500;
-const WORKER_DISPLAY_CHARS = 500;
-const AGENT_ID_DISPLAY_CHARS = 200;
 /** Invalid explicit replay window. The MCP boundary maps this to
  *  `invalid_argument`. */
 export class ReplayWindowError extends Error {
@@ -54,19 +48,8 @@ export class ReplayWindowError extends Error {
         this.name = "ReplayWindowError";
     }
 }
-function displayed(value, maxChars) {
-    const text = value ?? "";
-    if (text.length <= maxChars)
-        return { text, truncated: false };
-    return { text: text.slice(0, maxChars), truncated: true };
-}
-/** Resolve an explicit/default window over the selected round positions.
- *
- *  - no start/end: the last 10 committed rounds;
- *  - both: the inclusive range, at most 50 rounds wide;
- *  - start only: start..latest, at most 50 rounds wide;
- *  - end only: the 50-round window ending at `end`.
- */
+/** The window selects round positions. The transport pages the resulting
+ * rows separately, without a second round cap or a clipped report. */
 function resolveWindow(rounds, legacyRounds, opts) {
     const positions = [...new Set([
             ...rounds.map((view) => view.round),
@@ -87,35 +70,8 @@ function resolveWindow(rounds, legacyRounds, opts) {
         opts.start > opts.end) {
         throw new ReplayWindowError("start must be <= end");
     }
-    if (opts?.start !== undefined && opts?.end !== undefined &&
-        opts.end - opts.start + 1 > REPLAY_MAX_WINDOW_ROUNDS) {
-        throw new ReplayWindowError(`an explicit replay window may span at most ${REPLAY_MAX_WINDOW_ROUNDS} rounds`);
-    }
-    let from;
-    let to;
-    if (opts?.start === undefined && opts?.end === undefined) {
-        // Count-based default over the round POSITIONS that exist, including
-        // legacy envelopes: an unsupported schema must stay visible rather than
-        // fall outside a window derived only from parseable rounds.
-        const windowPositions = positions.slice(-REPLAY_DEFAULT_ROUNDS);
-        from = windowPositions[0] ?? 0;
-        to = windowPositions.at(-1) ?? 0;
-    }
-    else if (opts?.start !== undefined && opts?.end !== undefined) {
-        from = opts.start;
-        to = opts.end;
-    }
-    else if (opts?.start !== undefined) {
-        from = opts.start;
-        to = latest;
-        if (latest >= from && to - from + 1 > REPLAY_MAX_WINDOW_ROUNDS) {
-            throw new ReplayWindowError(`an explicit replay window may span at most ${REPLAY_MAX_WINDOW_ROUNDS} rounds`);
-        }
-    }
-    else {
-        to = opts.end;
-        from = Math.max(1, to - REPLAY_MAX_WINDOW_ROUNDS + 1);
-    }
+    const from = opts?.start ?? positions[0] ?? 0;
+    const to = opts?.end ?? latest;
     const inWindowPositions = positions.filter((position) => position >= from && position <= to);
     const window = {
         start: inWindowPositions[0] ?? 0,
@@ -157,11 +113,25 @@ export class ReplayBackend {
         // A legacy envelope cannot satisfy an exact filter. Keep it visible in
         // the separate legacy report. Directive-only matches still get a page.
         const legacy = query ? [] : history.legacyRounds;
-        const { from, to, window } = resolveWindow(query ? [...rounds, ...directives] : rounds, legacy, opts);
+        const { from, to, window } = resolveWindow([...rounds, ...directives], legacy, opts);
         const inWindow = (view) => view.round >= from && view.round <= to;
         const pageRounds = rounds.filter(inWindow);
         const timeline = [];
         for (const view of pageRounds) {
+            const position = {
+                round: view.round,
+                attempt: view.attempt,
+                transaction_id: view.transactionId ?? null,
+                loop_stop_reason: view.result?.stopReason ?? null,
+                context_mode: view.promptArtifact?.contextMode ?? null,
+                context_reason: view.promptArtifact?.contextReason ?? null,
+                next_context: view.evaluation?.next_context ?? null,
+                decision: view.agentDecision,
+            };
+            if (opts?.compact) {
+                timeline.push(position);
+                continue;
+            }
             // v4.0.3: ONE Git fact set per row, from the union selector.
             const git = gitRoundFacts(view.observationDelta);
             // v3.9.9: replay is a display surface, so it selects every fact. The
@@ -176,12 +146,10 @@ export class ReplayBackend {
                 state: delta.progress.state,
                 complete: delta.progress.complete,
             }));
-            const report = displayed(view.evaluation?.output_summary, REPORT_DISPLAY_CHARS);
-            const blocker = displayed(view.evaluation?.blocker, BLOCKER_DISPLAY_CHARS);
-            const workerResults = (view.evaluation?.worker_results ?? []).map((worker) => ({
-                agent_id: worker.agentId.slice(0, AGENT_ID_DISPLAY_CHARS),
-                sub_task: displayed(worker.subTask, WORKER_DISPLAY_CHARS).text,
-                result_summary: displayed(worker.resultSummary, WORKER_DISPLAY_CHARS).text,
+            const workerResults = (view.evaluation?.worker_results ?? []).map(worker => ({
+                agent_id: worker.agentId,
+                sub_task: worker.subTask,
+                result_summary: worker.resultSummary,
                 outcome: worker.outcome,
             }));
             const checkpoints = [
@@ -195,36 +163,21 @@ export class ReplayBackend {
             }));
             const controls = memoryControls(view.evaluation?.memory_patch);
             timeline.push({
-                round: view.round,
-                attempt: view.attempt,
-                transaction_id: view.transactionId ?? null,
-                // v4.0.4: LoopForge's terminal reason, from the ONE committed
-                // `result.stopReason`. It is not the Agent's stop reason.
-                loop_stop_reason: view.result?.stopReason ?? null,
+                ...position,
                 delivery_ref: view.promptArtifact?.delivery?.deliveryRef ?? null,
                 recompile_level: view.promptArtifact?.level ?? "l2",
-                // v4.0.2: the context boundary is a committed artifact fact.
-                context_mode: view.promptArtifact?.contextMode ?? null,
-                context_reason: view.promptArtifact?.contextReason ?? null,
                 // v4.0.5: the host invocation instruction this round's prompt carried,
                 // projected from the artifact (never a second store).
                 current_user_instruction: view.promptArtifact?.currentUserInstruction ?? null,
-                // v4.1.2: the Agent's committed choice for the NEXT round's context.
-                next_context: view.evaluation?.next_context ?? null,
-                // v4.1.4: the Agent's declared outcome; machine observations live in
-                // the persisted posture. There is no duplicate success boolean.
-                decision: view.agentDecision,
                 evidence_posture: view.evidencePosture,
                 // v4.0.1: task and goal identity are compile facts stamped at commit.
                 task: view.compiled?.task ?? "",
                 goal_id: view.compiled?.goalId ?? "",
-                // v4.0.2/v4.0.3: the committed Agent report, bounded for display.
                 report: view.evaluation
                     ? {
-                        output_summary: report.text,
-                        blocker: view.evaluation.blocker ? blocker.text : null,
+                        output_summary: view.evaluation.output_summary ?? "",
+                        blocker: view.evaluation.blocker ?? null,
                         worker_results: workerResults,
-                        truncated: report.truncated || blocker.truncated,
                     }
                     : null,
                 // v4.1.1: the Loop Memory operations this round committed. Replay
@@ -239,7 +192,7 @@ export class ReplayBackend {
                     removed_ids: [...(patch.remove ?? [])],
                     ...memoryControls(patch),
                 })),
-                blocker: view.evaluation?.blocker ? blocker.text : null,
+                blocker: view.evaluation?.blocker ?? null,
                 // v3.9.1/v4.0.3: the shared round delta and Git boundary facts, from
                 // the union selector (never the first Git delta).
                 files_changed: git.changedFiles,
@@ -262,12 +215,6 @@ export class ReplayBackend {
                 progress_providers: progress?.providers ?? [],
                 progress_coverages: progress?.coverages ?? [],
                 progress_facts: progressFacts,
-                // Display-only truncation facts for the bounded report lists.
-                report_truncated: report.truncated || blocker.truncated,
-                truncation: {
-                    output_summary: report.truncated,
-                    blocker: blocker.truncated,
-                },
             });
         }
         // Unsupported envelope versions are NOT history. Keep them visible in the
@@ -283,7 +230,7 @@ export class ReplayBackend {
             });
         }
         timeline.sort((a, b) => a.round - b.round);
-        const pageDirectives = query ? directives.filter(inWindow) : directives;
+        const pageDirectives = directives.filter(inWindow);
         const assistance = deriveOperatorAssistanceAudit(history.entries, history.rounds, history.governance.terminal !== null);
         if (query) {
             const requests = selectedRequestIds([...pageRounds, ...pageDirectives]);

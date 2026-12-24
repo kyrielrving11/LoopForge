@@ -4,7 +4,7 @@
  * L0/L1/L2 control state density only; the external Agent owns reasoning.
  */
 import { createHash } from "node:crypto";
-import { deriveConfiguredCapability, getPolicy, stateFileDigest } from "./policy.js";
+import { getPolicy, stateFileDigest } from "./policy.js";
 import { AgentStatus, makeLoopCompileResponse, makeLoopObjective, } from "./protocol.js";
 import { createCanonicalLoopState, renderCanonicalStateMarkdown, } from "./canonical-state.js";
 import { lastObservedWorkspaceChange } from "./evidence-posture-view.js";
@@ -257,9 +257,6 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     const constraints = requirements(objective, planConstraints);
     const criterionStatuses = deriveCriterionStatuses(objective);
     const policy = getPolicy();
-    // ONE capability derivation for this compile: the binding-drift warnings
-    // and the evaluation block's command list read the same value.
-    const configuredCapability = deriveConfiguredCapability(policy);
     const warnings = unique([
         request.round > 1 && previous.view !== null && request.loop_objective !== null
             ? "uncommitted_objective_ignored: a committed objective exists; the request objective is ignored"

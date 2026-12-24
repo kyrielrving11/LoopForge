@@ -19,7 +19,6 @@ import type {
   CustomObservation,
   GitObservation,
   MachineObservation,
-  ProgressCoverage,
 } from "../protocol.js";
 import type { VaultEntry } from "../loop-store.js";
 import {
@@ -49,13 +48,6 @@ function gitObservation(
     },
   };
 }
-
-const COVERAGE: ProgressCoverage = {
-  domain: "repository",
-  object: "tracker-state",
-  scope: "whole",
-  version: 1,
-};
 
 function customObservation(
   data: Record<string, unknown>,

@@ -81,7 +81,7 @@ describe("B1 / intake, submission and delivery", () => {
     });
   }
 
-  it("reopens with held memory while both history views clip the committed report", async () => {
+  it("reopens with held memory and reads retained reports only on demand", async () => {
     installFailingRequiredCommand();
     const store = new MemoryLoopStore();
     const manager = new SessionManager(store);
@@ -116,12 +116,11 @@ describe("B1 / intake, submission and delivery", () => {
       const explain = JSON.stringify(await TOOL_HANDLERS.loopforge_status(manager, {
         loopId, view: "explain", round: 1,
       }));
-      const replay = JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId }));
+      const index = JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId }));
+      assert.ok(!index.includes("report-start"));
+      const replay = JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId, detail: true }));
       for (const history of [explain, replay]) {
-        assert.ok(history.includes(report.slice(0, 4000)));
-        assert.ok(!history.includes(report.slice(0, 4001)));
-        assert.ok(!history.includes("TAIL-MARKER"));
-        assert.ok(history.includes('"output_summary":true'));
+        assert.ok(history.includes(report));
         assert.ok(!history.includes(pending));
       }
       assert.ok(!explain.includes(note));

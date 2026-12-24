@@ -40,7 +40,7 @@ Vault 中的类型化轮次文档和治理事件是事实来源。prompt、recei
 
 Replay 和 `view="explain"` 支持按 `transactionId`、`checkpointId`、`memoryId`、`commandId` 或 `filePath` 精确查询。所有条件必须同时匹配当前分支上的同一条已提交记录。Replay 先筛选再分页，回滚指令单独列出。路径查询保留 Git 观察中覆盖范围未知的情况。旧格式记录仍会单独报告。
 
-提供 `filter` 时至少指定一个已知字段，值必须是非空白字符串。匹配保留原始空格。`checkpointId` 也可以反查保存恢复备份的已提交指令。Replay 用 `backupCheckpointId` 标明备份，用 `targetCheckpointId` 标明实际恢复目标。查询不会赋予备份恢复权限。命中较多时，可先分页读取 Replay，再用 `round` 获取单轮 Explain。省略轮次会返回全部匹配详情。
+提供 `filter` 时至少指定一个已知字段，值必须是非空白字符串。匹配保留原始空格。`checkpointId` 也可以反查保存恢复备份的已提交指令。Replay 详情用 `backupCheckpointId` 标明备份，用 `targetCheckpointId` 标明实际恢复目标。查询不会赋予备份恢复权限。命中较多时，可先分页读取 Replay，再用 `round` 获取单轮 Explain。Replay 默认返回紧凑索引，用 `detail=true` 获取完整留存报告。两者都返回 `items` 和 `snapshotRef`。有 `nextCursor` 时保留原查询参数，用它作为 `cursor` 续读。遇到超长记录，按顺序拼接 `fragment.json` 至 `final=true` 后解析。
 
 ### Agent 声明与机器观察分开
 
@@ -66,7 +66,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 ### Loop Memory 属于当前 loop
 
-Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay` 和普通 Explain 按 ID 列出记忆操作。用 `loopforge_status(loopId, view="memory", memoryId, section="revisions")` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
+Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay(detail=true)` 和普通 Explain 按 ID 列出记忆操作。用 `loopforge_status(loopId, view="memory", memoryId, section="revisions")` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
 
 Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录，加 `memoryId` 读取正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
 

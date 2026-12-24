@@ -19,11 +19,19 @@ export class MemorySources {
     request;
     epoch;
     requestKey;
+    prior;
     observations = new Set();
     /** A same-number redo has no current request until a new trusted
      * input is anchored. Old identities remain available for exact edits. */
     resetRequest() {
         this.latest = this.request = this.requestKey = this.epoch = undefined;
+        this.prior = new Set(this.trusted.keys());
+    }
+    /** A reservation and a request-scoped opening require the same identity. */
+    currentRequest() {
+        const input = this.request && this.latest ? this.trusted.get(this.latest) : undefined;
+        return input?.sourceKey && input.requestId
+            ? { source: input.sourceKey.source, requestId: input.requestId } : null;
     }
     expose(scope, count) {
         const s = scope.sources;
@@ -46,7 +54,8 @@ export class MemorySources {
             // establish continuity merely by repeating an earlier request ID.
             const resolved = this.resolution.add(input);
             const active = resolved && (input.relation.kind !== "withdraw" ||
-                this.resolution.active.some(p => inRequest(input, this.trusted.get(p.localRef))));
+                this.resolution.active.some(p => !this.prior?.has(p.localRef) &&
+                    inRequest(input, this.trusted.get(p.localRef))));
             const current = active && input.sourceKey
                 ? JSON.stringify([input.sourceKey.source, input.requestId]) : undefined;
             if (!current || this.requestKey !== current)

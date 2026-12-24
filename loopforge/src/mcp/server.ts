@@ -324,6 +324,12 @@ export class McpServer {
       throw new JsonRpcError(-32601, "Host control unavailable");
     const state = this.mgr.hostState(p.loopId);
     if (p.action === "inspect") return { control: state };
+    if (p.action === "request_scope") {
+      if (!state || state.phase !== "active" || state.generation !== p.generation ||
+          state.instance?.instanceId !== p.instanceId)
+        throw new JsonRpcError(-32602, "Inactive request scope");
+      return { request: this.mgr.hostRequestScope(p.loopId, p.submissionHandle) };
+    }
     if (p.action === "input") {
       const session = this.mgr.getByLoopId(p.loopId);
       if (!session || !isRecord(p.submissionHandle) || p.submissionHandle.sessionId !== session.sessionId ||

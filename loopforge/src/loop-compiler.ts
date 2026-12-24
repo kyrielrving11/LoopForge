@@ -5,7 +5,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { deriveConfiguredCapability, getPolicy, stateFileDigest } from "./policy.js";
+import { getPolicy, stateFileDigest } from "./policy.js";
 import {
   AgentStatus,
   makeLoopCompileResponse,
@@ -400,9 +400,6 @@ export function compileLoop(
   const constraints = requirements(objective, planConstraints);
   const criterionStatuses = deriveCriterionStatuses(objective);
   const policy = getPolicy();
-  // ONE capability derivation for this compile: the binding-drift warnings
-  // and the evaluation block's command list read the same value.
-  const configuredCapability = deriveConfiguredCapability(policy);
   const warnings = unique([
     request.round > 1 && previous.view !== null && request.loop_objective !== null
       ? "uncommitted_objective_ignored: a committed objective exists; the request objective is ignored"

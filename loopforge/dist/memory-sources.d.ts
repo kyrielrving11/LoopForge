@@ -16,10 +16,16 @@ export declare class MemorySources {
     request?: string;
     epoch?: string;
     private requestKey?;
+    private prior?;
     private readonly observations;
     /** A same-number redo has no current request until a new trusted
      * input is anchored. Old identities remain available for exact edits. */
     resetRequest(): void;
+    /** A reservation and a request-scoped opening require the same identity. */
+    currentRequest(): {
+        source: string;
+        requestId: string;
+    } | null;
     expose(scope: MemoryScope, count: number): void;
     /** Order is local receipt order only. An explicit replacement may itself
      * be replaced under a new message ID. No interpretation of revision names. */

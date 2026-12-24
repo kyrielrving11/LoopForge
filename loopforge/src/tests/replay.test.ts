@@ -229,18 +229,18 @@ describe("v4.0.2 — bounded replay window", () => {
     replay = new ReplayBackend(store);
   });
 
-  it("defaults to the last 10 committed rounds and reports the window", () => {
+  it("selects every position before transport pagination", () => {
     for (let round = 1; round <= 12; round++) {
       store.appendEntry(committedFeedbackRound(round, { loopId: "test" }));
     }
     const page = replay.page("test");
-    assert.deepEqual(page.timeline.map((row) => row.round),
-      [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    assert.deepEqual(page.timeline.map(row => row.round),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     assert.deepEqual(page.window, {
-      start: 3,
+      start: 1,
       end: 12,
       totalRounds: 12,
-      hasBefore: true,
+      hasBefore: false,
       hasAfter: false,
     });
   });
@@ -260,10 +260,10 @@ describe("v4.0.2 — bounded replay window", () => {
     });
   });
 
-  it("rejects invalid or oversized explicit windows", () => {
+  it("rejects invalid ranges and allows long read-only queries", () => {
     assert.throws(() => replay.page("test", { start: 0 }), ReplayWindowError);
     assert.throws(() => replay.page("test", { start: 5, end: 4 }), ReplayWindowError);
-    assert.throws(() => replay.page("test", { start: 1, end: 51 }), ReplayWindowError);
+    assert.deepEqual(replay.page("test", { start: 1, end: 51 }).timeline, []);
   });
 
   it("carries context, report and blocker", () => {
@@ -299,10 +299,7 @@ describe("v4.0.2 — bounded replay window", () => {
       (row?.report as Record<string, unknown>)?.blocker,
       "needs input",
     );
-    assert.equal(
-      (row?.report as Record<string, unknown>)?.truncated,
-      false,
-    );
+    assert.ok(!("truncated" in (row?.report as Record<string, unknown>)));
     assert.equal(
       "success" in (row?.report as Record<string, unknown>),
       false,

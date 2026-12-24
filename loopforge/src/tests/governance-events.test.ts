@@ -5,7 +5,6 @@ import {
   buildEnforcementRejectedEvent,
   decodeGovernanceEntry,
   deriveGovernanceEventId,
-  deriveGovernanceProjection,
   governancePayloadHash,
 } from "../governance-events.js";
 import { buildCommittedHistory } from "../history.js";

@@ -29,35 +29,6 @@ describe("v3.8 — explain view", () => {
   const entry = (round: number, opts: Parameters<typeof committedFeedbackRound>[1] = {}) =>
     committedFeedbackRound(round, { loopId: "explain-loop", ...opts });
 
-  /** "verify" is the command installTestCommandProvider configures. */
-
-  const commandObservation = () => ({
-    schemaVersion: 1,
-    providerId: "command:verify",
-    kind: "command" as const,
-    phase: "after" as const,
-    startedAt: 0,
-    finishedAt: 0,
-    status: "passed" as const,
-    files: [],
-    data: {
-      commandId: "verify",
-      argv: ["node", "-e", "verify"],
-      cwd: ".",
-      configHash: "0".repeat(64),
-      required: false,
-      exitCode: 0,
-      signal: null,
-      durationMs: 1,
-      stdoutSha256: "0".repeat(64),
-      stderrSha256: "0".repeat(64),
-      stdoutExcerpt: "",
-      stderrExcerpt: "",
-      truncated: false,
-      entrypointFiles: [],
-    },
-  });
-
   it("reports each committed round with its report, observations, and flags", () => {
     const result = buildExplain("explain-loop", historyOf([
       entry(1, {

@@ -24,6 +24,10 @@ export declare function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlyS
     priorBranch?: {
         requiresRevalidation: true;
         localRef: string;
+        span?: {
+            start: number;
+            end: number;
+        };
         partId?: string;
         text: string;
         changedBy?: string;

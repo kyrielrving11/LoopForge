@@ -28,10 +28,6 @@ import { GUIDANCE_ID } from "../submission-guidance.js";
 
 
 
-/** v3.8.1: the emerged intake cap (`EMERGED_LIMITS.items`). Spelled out here so
- *  this regression test also compiles against the pre-fix source. */
-const EMERGED_CAP = 50;
-
 // ═══════════════════════════════════════════════════════════════════════════
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1126,7 +1122,7 @@ describe("MCP — status / list / stop / replay", async () => {
     }
     const result = await TOOL_HANDLERS.loopforge_replay(mgr, args);
     assert.equal(result.error, "invalid_argument");
-    assert.equal(result.timeline, undefined);
+    assert.equal(result.items, undefined);
   });
 
   it("an invalid explicit explain round never expands to the full timeline", async (t) => {
@@ -1307,7 +1303,7 @@ describe("MCP — status / list / stop / replay", async () => {
     });
 
     const result = await TOOL_HANDLERS.loopforge_replay(mgr, { sessionId });
-    const timeline = result.timeline as Array<Record<string, unknown>>;
+    const timeline = result.items as Array<Record<string, unknown>>;
     assert.ok(timeline.length >= 1, "timeline should have entries");
     assert.equal(typeof timeline[0].round, "number");
     assert.equal(timeline[0].context_mode, "fresh_invocation");
@@ -1322,7 +1318,7 @@ describe("MCP — status / list / stop / replay", async () => {
     const badWindow = await TOOL_HANDLERS.loopforge_replay(mgr, {
       sessionId,
       start: 1,
-      end: 51,
+      end: 0,
     });
     assert.equal(badWindow.error, "invalid_argument");
   });
@@ -1559,8 +1555,8 @@ describe("MCP P0 lifecycle regressions", () => {
     assert.equal(completed.stopReason, "completed");
 
     const replay = await TOOL_HANDLERS.loopforge_replay(mgr, { sessionId });
-    assert.ok(Array.isArray(replay.timeline));
-    assert.ok((replay.timeline as unknown[]).length >= 1);
+    assert.ok(Array.isArray(replay.items));
+    assert.ok((replay.items as unknown[]).length >= 1);
 
     const sessionEntry = queryLoopEntries(store, "terminal-replay-regression", {
       prefix: "loop:terminal-replay-regression:session",
@@ -2369,7 +2365,6 @@ describe("MCP — audit & vault replay (v3.3.1)", async () => {
   async function commitTwoRounds(): Promise<string> {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit ERC20", });
     const sessionId = String(start.sessionId);
-    let submissionHandle = start.submissionHandle;
     for (let i = 1; i <= 2; i++) {
       const advanced = await toolNext(mgr, {
         sessionId,
@@ -2378,7 +2373,7 @@ describe("MCP — audit & vault replay (v3.3.1)", async () => {
           output_summary: `Round ${i} progress`,
         },
       });
-      submissionHandle = advanced.submissionHandle;
+      assert.ok(advanced.submissionHandle);
     }
     const started = mgr.get(sessionId);
     return started!.loopId;
@@ -2428,7 +2423,7 @@ describe("MCP — audit & vault replay (v3.3.1)", async () => {
     const replay = await TOOL_HANDLERS.loopforge_replay(restarted, { loopId });
     assert.equal(replay.error, undefined, JSON.stringify(replay));
     assert.equal(replay.loopId, loopId);
-    const timeline = replay.timeline as unknown as unknown[];
+    const timeline = replay.items as unknown as unknown[];
     assert.ok(Array.isArray(timeline) && timeline.length >= 2,
       `vault replay must return the committed timeline (got ${String(timeline?.length)})`);
     const missing = await TOOL_HANDLERS.loopforge_replay(restarted, { loopId: "no-such-loop" });

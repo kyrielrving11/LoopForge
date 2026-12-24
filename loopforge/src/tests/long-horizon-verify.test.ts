@@ -350,9 +350,9 @@ describe("Long-Horizon MCP protocol simulation", () => {
   });
 
   it("✓ replay + explain + status + storage", async () => {
-    const replay = await client.tool("loopforge_replay", { sessionId });
+    const replay = await client.tool("loopforge_replay", { sessionId, detail: true });
     assert.ok(!replay.error);
-    const tl = replay.timeline as Array<Record<string, unknown>>;
+    const tl = replay.items as Array<Record<string, unknown>>;
     assert.ok(Array.isArray(tl) && tl.length >= 8, `timeline: ${tl.length}`);
     for (const field of ["decision", "evidence_posture", "loop_stop_reason"]) {
       assert.ok(field in (tl[0] as Record<string, unknown>), `replay missing ${field}`);
@@ -360,7 +360,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
 
     const explain = await client.tool("loopforge_status", { loopId, view: "explain" });
     assert.ok(!explain.error, `explain failed: ${String(explain.errorMessage ?? "")}`);
-    const explainRounds = explain.rounds as Array<Record<string, unknown>>;
+    const explainRounds = (explain.items as Array<Record<string, unknown>>).filter(r => r.kind === 'evaluation');
     const lastExplain = explainRounds[explainRounds.length - 1]!;
     assert.equal(lastExplain.loopStopReason, "completed");
     assert.ok(lastExplain.evidencePosture !== undefined,

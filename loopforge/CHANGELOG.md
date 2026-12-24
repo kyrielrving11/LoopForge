@@ -2,6 +2,14 @@
 
 ## 4.2.0
 
+- Architecture review. Replay and Explain tool results use snapshot-bound
+  `items` pages. Replay defaults to a position index. Set `detail=true` for
+  full retained reports. The ten-position default, fifty-position range cap
+  and display clipping of structured reports have been removed.
+- Trusted input keeps unlabelled text outside named parts. Request-scoped
+  openings and adapter reservations derive their identity from the same
+  visible branch. The supervisor checks this through private host control.
+
 - B6 rebuilds a revised independent opening before admission. A verified
   rollback drops obsolete successor display and request continuity, retains
   surviving originals as prior-branch inputs for revalidation, and keeps

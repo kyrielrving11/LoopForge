@@ -461,7 +461,7 @@ describe("v4.0.3 — entrypoint trust window", () => {
     installTestCommandProvider();
     const store = new MemoryLoopStore();
     const mgr = new SessionManager(store);
-    const started = await mgr.create({
+    await mgr.create({
       task: "Trust resume",
       loopId: "trust-resume",
     });

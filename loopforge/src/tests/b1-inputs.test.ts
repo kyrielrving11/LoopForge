@@ -73,6 +73,28 @@ describe("B1 / typed originals and admission", () => {
     assert.notDeepEqual(sameText.submissionHandle, c.submissionHandle);
   });
 
+  it("keeps unlabelled limits between parts active across an exact withdrawal and a cold resume", async () => {
+    const original = "LOCAL. keep NEVER_UPLOAD send ONLY_TEST";
+    const part = (id: string, text: string) => {
+      const start = original.indexOf(text);
+      return { id, start, end: start + text.length };
+    };
+    const a = await start();
+    const b = await manager.receiveInput(a.submissionHandle, {
+      ...first, original, parts: [part("X", "keep"), part("Y", "send")],
+    });
+    assert.equal(b.incoming?.status, "stored");
+    const c = await manager.receiveInput(b.submissionHandle, withdrawal);
+    assert.equal(c.incoming?.status, "stored");
+    const active = (read().active as { text: string }[]).map(p => p.text.trim());
+    assert.deepEqual(active, ["LOCAL.", "keep", "NEVER_UPLOAD", "ONLY_TEST"]);
+    manager.close();
+    manager = new SessionManager(store);
+    const cold = await manager.resume(loopId, { invocationLost: true });
+    for (const text of active) assert.ok(cold?.prompt?.includes(text), text);
+    assert.doesNotMatch(cold!.prompt!, /"send"/);
+  });
+
   it("keeps an ambiguous withdrawal unresolved, rejects structurally invalid parts before any save", async () => {
     const a = await start();
     const b = await manager.receiveInput(a.submissionHandle, first);

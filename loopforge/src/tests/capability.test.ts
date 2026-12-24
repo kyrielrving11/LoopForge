@@ -18,7 +18,7 @@ import {
 } from "../policy.js";
 import type { CommandObservation, MachineObservation } from "../protocol.js";
 import type { LoopPolicy } from "../policy.js";
-import { gitState, MemoryLoopStore } from "./_helpers.js";
+import { MemoryLoopStore } from "./_helpers.js";
 import { SessionManager } from "../mcp/session.js";
 import { TOOL_HANDLERS } from "../mcp/tools.js";
 

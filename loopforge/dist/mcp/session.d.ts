@@ -16,6 +16,7 @@ import type { HostControl } from "../protocol.js";
 import { type HostTransition } from "./host-control.js";
 import { type SourceQuery, type SourceView } from "../source-views.js";
 import type { DreamDelivery, LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
+import { type HistoryPageQuery } from "../history-page.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
 import type { LoopStore } from "../loop-store.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
@@ -268,6 +269,12 @@ export declare class SessionManager implements SessionRegistry {
     /** The persisted generation is independent of the held prompt. A tool
      * handle can be recovered by reading status, but cannot mint an executor. */
     hostState(loopId: string): HostControl | undefined;
+    /** Private, read-only. Use the same visible inputs, recovery directives
+     * and held position as an opening. The host cannot supply an identity. */
+    hostRequestScope(loopId: string, handle: unknown): {
+        source: string;
+        requestId: string;
+    } | null;
     transitionHost(loopId: string, handle: unknown, command: HostTransition): Promise<{
         control: HostControl;
         replay: boolean;
@@ -289,6 +296,7 @@ export declare class SessionManager implements SessionRegistry {
         replay?: undefined;
         work?: undefined;
     }>;
+    getHistoryPage(loopId: string, query: HistoryPageQuery): Record<string, unknown>;
     getSourceView(loopId: string, view: SourceView, query?: SourceQuery): Record<string, unknown>;
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */

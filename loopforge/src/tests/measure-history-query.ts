@@ -36,19 +36,37 @@ async function measure(count: number) {
       const replay = name === "loopforge_replay";
       const args = { loopId, ...(!replay && { view: "explain" }), ...options };
       store.resetListEntries();
-      validateToolDispatchInput(name, args);
-      const response = applyToolEnvelope(await TOOL_HANDLERS[name](mgr, args));
-      validateToolOutput(name, response);
-      assert.equal(response.ok, true);
-      assert.equal(store.countListEntries(loopId), 1);
-      const rows = (replay ? response.timeline : response.rounds) as { round: number }[];
-      assert.deepEqual(rows.map(row => row.round), expected);
-      return Buffer.byteLength(JSON.stringify(response), "utf8");
+      const positions: number[] = [];
+      let cursor: unknown, bytes = 0, pages = 0, fragment = "";
+      do {
+        const input = { ...args, ...(cursor ? { cursor } : {}) };
+        validateToolDispatchInput(name, input);
+        const response = applyToolEnvelope(await TOOL_HANDLERS[name](mgr, input));
+        validateToolOutput(name, response);
+        assert.equal(response.ok, true);
+        assert.equal(store.countListEntries(loopId), ++pages);
+        bytes += Buffer.byteLength(JSON.stringify(response), "utf8");
+        for (const item of response.items as Record<string, unknown>[]) {
+          let row = item;
+          if (item.fragment) {
+            const part = item.fragment as { json: string; final: boolean };
+            fragment += part.json;
+            if (!part.final) continue;
+            row = JSON.parse(fragment);
+            fragment = "";
+          }
+          if (row.kind === "evaluation") positions.push(row.round as number);
+        }
+        cursor = response.nextCursor;
+      } while (cursor);
+      assert.equal(fragment, "");
+      assert.deepEqual(positions, expected);
+      return { bytes, pages };
     }
     const positions = Array.from({ length: count }, (_, i) => i + 1);
     const result = {
       rounds: count,
-      replayDense: await bytes("loopforge_replay", { filter: dense }, positions.slice(-10)),
+      replayDense: await bytes("loopforge_replay", { filter: dense }, positions),
       replaySparse: await bytes("loopforge_replay", { filter: sparse }, [1]),
       explainDense: await bytes("loopforge_status", { filter: dense }, positions),
       explainSparse: await bytes("loopforge_status", { filter: sparse }, [1]),

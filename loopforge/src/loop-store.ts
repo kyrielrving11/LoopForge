@@ -48,7 +48,6 @@ import { assertLeaseFence, type LeaseToken } from "./lease.js";
 import {
   LegacyStoreError,
   StorageCorruptionError,
-  type StorageCorruptionKind,
 } from "./errors.js";
 import {
   deriveGovernanceEventId,

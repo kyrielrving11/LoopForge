@@ -531,16 +531,6 @@ describe("v3.2 — verification flag actions", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v3.3 — Roadmap section", () => {
-  const roadmapState = (): CanonicalLoopState => minimalState({
-    round: 7,
-    criterionStatuses: [
-      { id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
-        },
-      { id: "cr-22222222", text: "no regressions", verify_with: [],
-        },
-    ],
-  });
-
   it("empty roadmap renders nothing (L2)", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2", state: minimalState(),

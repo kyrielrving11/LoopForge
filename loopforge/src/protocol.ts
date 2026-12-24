@@ -918,7 +918,8 @@ export type InputRelation =
       range: { whole: true } | { partIds: string[] } };
 
 /** B1 accepts text retained in this Vault. Part offsets are UTF-16 code
- * units in the unmodified original, end exclusive. */
+ * units in the unmodified original, end exclusive. Named parts define
+ * revision targets. Nonblank text outside them remains in force. */
 export interface TrustedInput {
   sourceKey: SourceKey;
   requestId: string;
@@ -942,6 +943,8 @@ export interface ReceivedInput {
  * previous branch cannot confer current execution authority. */
 export interface InputPart {
   localRef: string;
+  /** Unlabelled text between named parts. Only a whole edit can target it. */
+  span?: { start: number; end: number };
   partId?: string;
   text: string;
   changedBy?: string;

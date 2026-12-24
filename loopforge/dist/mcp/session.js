@@ -31,6 +31,7 @@ import { getPolicy, validateLoopId } from "../policy.js";
 import { validateCriterionBindings } from "../acceptance.js";
 import { memoryFrame, loopMemoryStructureIssues, normalizeLoopMemoryPatch, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { isRecord, unique } from "../token-utils.js";
+import { historyPage } from "../history-page.js";
 import { ReplayBackend, replayDirectives } from "../replay.js";
 import { FileLoopStore } from "../loop-store.js";
 import { MAX_MID_CHECKPOINTS_PER_TRANSACTION, rootBranchId, } from "../round-transaction.js";
@@ -2097,6 +2098,22 @@ export class SessionManager {
         const state = isRecord(lineage) ? lineage.host_control : undefined;
         return state === undefined ? undefined : parseHostControl(state);
     }
+    /** Private, read-only. Use the same visible inputs, recovery directives
+     * and held position as an opening. The host cannot supply an identity. */
+    hostRequestScope(loopId, handle) {
+        const session = this.getByLoopId(loopId);
+        const held = session?.roundSnapshot;
+        if (!session || session.status !== "running" || held?.kind !== "evaluation")
+            return null;
+        const context = loadHistoryContext(this.loopStore, loopId);
+        const live = this.getSubmissionHandle(session.sessionId, context);
+        if (!live || !isDeepStrictEqual(live, handle) ||
+            held.round <= (context.history.rounds.at(-1)?.round ?? 0))
+            return null;
+        return memoryFrame(context.history, {
+            until: held.round, held, heldDreams: held.dreams,
+        }).state.catalog.currentRequest();
+    }
     async transitionHost(loopId, handle, command) {
         validateLoopId(loopId);
         const parsed = parseSubmissionHandle(handle);
@@ -2221,6 +2238,10 @@ export class SessionManager {
             delete session.lostContextReason;
             return { control: active, submissionHandle: makeSubmissionHandle(session) };
         });
+    }
+    getHistoryPage(loopId, query) {
+        validateLoopId(loopId);
+        return historyPage(this.loopStore, loadCommittedHistory(this.loopStore, loopId), loopId, query, this.maxToolResultBytes);
     }
     getSourceView(loopId, view, query) {
         validateLoopId(loopId);

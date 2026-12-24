@@ -69,7 +69,6 @@ export interface ExplainRound {
             result_summary: string;
             outcome: string;
         }>;
-        truncated: Record<string, boolean>;
     } | null;
     /** Use the memory view to read a revision. History exposes IDs only. */
     deliveryRef?: string;
@@ -131,9 +130,6 @@ export interface ExplainRound {
     submission: SubmissionReceipt;
     /** True when the round committed without a complete observable boundary. */
     evidenceIncomplete: boolean;
-    /** Per-field clipping metadata. A true value means the displayed text is a
-     *  bounded excerpt, never the committed original. */
-    truncated: Record<string, boolean>;
 }
 export interface ExplainRollback {
     backup?: import("./protocol.js").RecoveryBackupRef;

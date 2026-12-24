@@ -160,6 +160,8 @@ recipient. Check the submission receipt separately.
 With a durable loop ID, use `loopforge_status` and these views.
 
 - `current` gives the held round, active parts and before-observation references.
+  Nonblank text outside named input parts remains active in its original
+  position. Only a whole edit can address those unnamed spans.
 - `inputs` returns original texts, changes and unresolved links. Use
   `select="active"` for the resolution or `select="read"` with `refs` for exact originals.
 - `memory` lists visible IDs and optional titles. Use `memoryId` for the
@@ -305,20 +307,27 @@ file disabled, the prompt falls back to inline text — including the operator
 answer. The default prompt ceilings are 20,000 / 50,000 / 100,000 characters
 for L0 / L1 / L2; the memory section has its own display budget. Loop Memory is derived from committed facts on the current branch, never
 a second history, and does not feed the round gate. Older history is
-available through `loopforge_replay` (`start`/`end`; default last 10 committed
-positions, at most 50 in an explicit window). Both replay and
+available through `loopforge_replay` with optional inclusive `start` and `end`.
+Both replay and
 `loopforge_status(view: "explain")` accept an exact `filter` on
 `transactionId`, `checkpointId`, `memoryId`, `commandId`,
 or `filePath`. Supplied fields must all match the same committed record.
 An explicit filter requires at least one known key and nonblank strings.
 Whitespace is preserved during comparison. A `checkpointId` matches a before
 or mid checkpoint, a rollback target, or a committed recovery backup.
-Replay names the last two separately as `targetCheckpointId` and
+Detailed Replay names the last two separately as `targetCheckpointId` and
 `backupCheckpointId`. A backup lookup identifies the owning directive
 for export and never makes the backup a restore point.
-Queries search the active committed branch before paging. Filtered replay
-defaults to the last 10 matching round positions, with matching directives
-in `rollbacks` and unsupported envelopes in `legacyRounds`. For example,
+Queries search the active committed branch before paging. Replay returns
+compact positions in `items` by default. Set `detail=true` for retained reports,
+observations and memory operation IDs. The row kind identifies an evaluation,
+a rollback or a legacy envelope. A legacy envelope cannot satisfy a filter.
+Explain includes an additional `loop` item with the loop-wide facts.
+Both tools return `snapshotRef` and allow `pageSize`. Keep the selectors and
+repeat with `cursor=nextCursor` until there is no next cursor. Join ordered
+`fragment.json` strings through `final=true` before parsing an oversized row.
+Restart an expired query and check `gaps` for missing evidence.
+For example,
 `loopforge explain LOOP_ID --memory-id release --command-id verify --json`
 finds evaluations that both touched `release` and observed `verify` in the
 after phase, including failures. A path query uses only the round's
@@ -327,7 +336,7 @@ Explain list memory operations by ID. Use `view="memory"` with `memoryId`
 and `section="revisions"` to read their text. Objective, integrity and
 terminal state remain loop-wide.
 
-Explain returns all matches when `round` is omitted. For common command IDs,
+Explain pages through all matches when `round` is omitted. For common command IDs,
 use a Replay page to locate a round, then request Explain with that round.
 In a source checkout, run `npm run build` and `npm run measure:history` to
 compare MCP response text sizes on 10, 100 and 1,000 synthetic rounds.

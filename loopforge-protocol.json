@@ -2445,7 +2445,7 @@
         "original",
         "relation"
       ],
-      "description": "B1 accepts text retained in this Vault. Part offsets are UTF-16 code\nunits in the unmodified original, end exclusive."
+      "description": "B1 accepts text retained in this Vault. Part offsets are UTF-16 code\nunits in the unmodified original, end exclusive. Named parts define\nrevision targets. Nonblank text outside them remains in force."
     },
     "ReceivedInput": {
       "type": "object",
@@ -2520,6 +2520,21 @@
       "properties": {
         "localRef": {
           "type": "string"
+        },
+        "span": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "number"
+            },
+            "end": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ]
         },
         "partId": {
           "type": "string"

@@ -164,8 +164,9 @@ describe("v4.0.3 — replay surfaces", () => {
     ]);
     assert.equal(row.restore_verified, true);
     assert.equal(row.loop_stop_reason, "completed");
-    assert.equal((row.truncation as Record<string, boolean>).output_summary, true);
     const report = row.report as Record<string, unknown>;
+    assert.equal(report.output_summary, "x".repeat(4200));
+    assert.ok(!("truncation" in row));
     assert.equal("no_change_reason" in report, false);
     assert.equal((report.worker_results as unknown[]).length, 1);
     assert.ok(!("discovered_constraints" in report));

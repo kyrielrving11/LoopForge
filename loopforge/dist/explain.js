@@ -16,8 +16,7 @@ import { committedMemoryEffects } from "./loop-memory.js";
 import { renderResultFacts } from "./result-facts.js";
 import { formatContextBoundaryLabel } from "./round-guidance.js";
 import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
-/** v4.0.2: display caps for report facts. Committed originals stay in the
- *  transaction; explain is a bounded read-only view. */
+/** CLI-only preview. JSON projections retain the complete text. */
 function clip(text, maxChars) {
     const value = text ?? "";
     return value.length > maxChars
@@ -52,19 +51,12 @@ export function buildExplain(loopId, history, round, filter) {
         const submission = deriveCommittedSubmissionView(view, all, rollbacks, {
             memoryEffect: memoryEffects.get(view) ?? null,
         });
-        const reportText = clip(view.evaluation?.output_summary, 4000);
-        const blocker = clip(view.evaluation?.blocker, 500);
-        let workerTruncated = false;
-        const workerResults = (view.evaluation?.worker_results ?? []).map((worker) => {
-            const summary = clip(worker.resultSummary, 1000);
-            workerTruncated ||= summary.truncated;
-            return {
-                agent_id: clip(worker.agentId, 200).text,
-                sub_task: clip(worker.subTask, 500).text,
-                result_summary: summary.text,
-                outcome: worker.outcome,
-            };
-        });
+        const workerResults = (view.evaluation?.worker_results ?? []).map(worker => ({
+            agent_id: worker.agentId,
+            sub_task: worker.subTask,
+            result_summary: worker.resultSummary,
+            outcome: worker.outcome,
+        }));
         const checkpoints = [
             ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),
             ...view.checkpoints,
@@ -98,12 +90,8 @@ export function buildExplain(loopId, history, round, filter) {
             nextContext: view.evaluation?.next_context ?? null,
             report: view.evaluation
                 ? {
-                    output_summary: reportText.text,
+                    output_summary: view.evaluation.output_summary ?? "",
                     worker_results: workerResults,
-                    truncated: {
-                        output_summary: reportText.truncated,
-                        worker_results: workerTruncated,
-                    },
                 }
                 : null,
             memoryPatch: view.evaluation?.memory_patch
@@ -118,7 +106,7 @@ export function buildExplain(loopId, history, round, filter) {
                     .map(({ id }) => ({ id })),
                 removed: [...(patch.remove ?? [])],
             })),
-            blocker: view.evaluation?.blocker ? blocker.text : null,
+            blocker: view.evaluation?.blocker ?? null,
             observations: {
                 before: view.beforeEvidence.map(observationView),
                 after: view.afterEvidence.map(observationView),
@@ -158,9 +146,6 @@ export function buildExplain(loopId, history, round, filter) {
             restore_verified: view.restore !== null,
             submission,
             evidenceIncomplete: view.evidenceIncomplete,
-            truncated: {
-                blocker: blocker.truncated,
-            },
         };
     });
     const original = history.views[0]?.operatorAcceptance?.task ?? "";
@@ -195,7 +180,7 @@ export function buildExplain(loopId, history, round, filter) {
             transactionId: view.transactionId ?? view.roundId,
             redoRound: view.recovery?.target.redo_round ?? 0,
             targetCheckpointId: view.recovery?.target.checkpoint_id ?? "",
-            reason: clip(view.recovery?.reason, 500).text,
+            reason: view.recovery?.reason ?? "",
             skippedFiles: [...(view.recovery?.skipped_files ?? [])],
             abandonedRounds: [...(view.recovery?.abandoned_rounds ?? [])],
             memoryPatch: view.recovery?.memory_patch
@@ -292,9 +277,9 @@ export function renderExplain(result) {
             },
         }, "explain"));
         if (round.report) {
-            const truncated = round.report.truncated.output_summary ? " [truncated]" : "";
+            const summary = clip(round.report.output_summary, 200);
             lines.push(`  output_summary (Agent report): ` +
-                `${round.report.output_summary.slice(0, 200)}${truncated}`);
+                `${summary.text}${summary.truncated ? " [truncated]" : ""}`);
             for (const worker of round.report.worker_results) {
                 lines.push(`    worker ${worker.agent_id} (${worker.outcome}): ${worker.result_summary.slice(0, 160)}`);
             }

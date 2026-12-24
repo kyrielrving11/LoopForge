@@ -715,16 +715,16 @@ describe("E2E MCP lifecycle", () => {
   });
 
   it("replay returns auditable round timeline", async () => {
-    const result = await client.tool("loopforge_replay", { sessionId });
+    const result = await client.tool("loopforge_replay", { sessionId, detail: true });
 
     assert.ok(!result.error, `unexpected error: ${String(result.error)}`);
     assert.equal(result.sessionId, sessionId);
     assert.ok(typeof result.loopId === "string");
-    const timeline = result.timeline as Array<Record<string, unknown>>;
+    const timeline = result.items as Array<Record<string, unknown>>;
     assert.ok(Array.isArray(timeline), "timeline must be an array");
     assert.ok(timeline.length >= 1, `expected >=1 entries in timeline, got ${timeline.length}`);
     // v3.9.1: the shared delta and explicit legacy reporting.
-    assert.ok(Array.isArray(result.legacyRounds), "legacyRounds is always present");
+    assert.ok(Array.isArray(result.gaps), "coverage gaps are explicit");
     for (const row of timeline) {
       if (row.legacy === true) continue;
       assert.ok(
@@ -736,15 +736,15 @@ describe("E2E MCP lifecycle", () => {
 
   it("replay and explain select the same committed transaction over stdio", async () => {
     const page = await client.tool("loopforge_replay", { sessionId });
-    const [first] = page.timeline as Array<{ transaction_id: string }>;
+    const [first] = page.items as Array<{ transaction_id: string }>;
     assert.equal(typeof first.transaction_id, "string");
     const filter = { transactionId: first.transaction_id };
     const replay = await client.tool("loopforge_replay", { loopId, filter });
     const explain = await client.tool("loopforge_status", { loopId, view: "explain", filter });
-    assert.deepEqual(replay.timeline, [first]);
+    assert.deepEqual(replay.items, [first]);
     assert.deepEqual(replay.query, { filter, matchedEvaluations: 1, matchedDirectives: 0 });
     assert.deepEqual(explain.query, replay.query);
-    const rounds = explain.rounds as Array<{ transactionId: string }>;
+    const rounds = (explain.items as Array<{ kind: string; transactionId: string }>).filter(r => r.kind === 'evaluation');
     assert.deepEqual(rounds.map(row => row.transactionId), [first.transaction_id]);
   });
 

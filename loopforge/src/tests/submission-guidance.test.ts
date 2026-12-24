@@ -24,28 +24,7 @@ import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
 import { TOOL_SCHEMAS } from "../mcp/tools.js";
 import { buildLoopRequest } from "../mcp/round-lifecycle.js";
 import type { McpSession } from "../mcp/round-lifecycle.js";
-import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
-
-
-function withVerifyCommand(): void {
-  setPolicyForTest({
-    ...DEFAULT_POLICY,
-    evidence: {
-      ...DEFAULT_POLICY.evidence,
-      commands: [{
-        name: "verify",
-        enabled: true,
-        executable: "node",
-        args: ["--version"],
-        phase: "after",
-        required: true,
-        timeout_ms: 1000,
-        max_output_chars: 2000,
-        success_exit_codes: [0],
-      }],
-    },
-  });
-}
+import { resetPolicy } from "../policy.js";
 
 function sessionView(overrides: Partial<McpSession> = {}): McpSession {
   return {

@@ -1,6 +1,5 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { LoopForgeEngine } from "../engine.js";
 import {
   makeRoundId,
   prepareRejectedAttempt,
@@ -29,7 +28,7 @@ const ACCEPTANCE = {
   hard_constraints: [],
 };
 
-function compiled(loopId: string, round: number) {
+function compiled(loopId: string) {
   return {
     task: "Transaction test",
     goalId: `${loopId}:test`,
@@ -46,7 +45,7 @@ function prepare(
 ): RoundTransactionSnapshot {
   return prepareRoundTransaction(loopId, round, before, artifact, {
     operatorAcceptance: ACCEPTANCE,
-    compiled: compiled(loopId, round),
+    compiled: compiled(loopId),
     ...opts,
   });
 }
@@ -202,7 +201,7 @@ describe("schema 6 structural invariants", () => {
       "a rollback directive must preserve the operator surface",
     );
     assert.equal(
-      parseRoundTransactionSnapshot({ ...value, compiled: compiled("schema-six-rollback", 2) }),
+      parseRoundTransactionSnapshot({ ...value, compiled: compiled("schema-six-rollback") }),
       null,
       "a rollback directive never carries compile facts",
     );
@@ -255,7 +254,6 @@ describe("RoundTransactionCoordinator", () => {
   it("rejects with zero commit, then commits and replays exactly once", () => {
     resetPolicyMetrics();
     const store = new MemoryLoopStore();
-    const engine = new LoopForgeEngine(store);
     const coordinator = new RoundTransactionCoordinator(store);
     const prepared = prepare("tx-retry", 1, []);
 
@@ -441,7 +439,6 @@ describe("backtrack commit replay", () => {
 
   it("does not replay an abandoned commit with the same roundId on another branch", () => {
     const store = new MemoryLoopStore();
-    const engine = new LoopForgeEngine(store);
     const coordinator = new RoundTransactionCoordinator(store);
     const root = prepare("tx-branch", 2, []);
     const committed = coordinator.process({

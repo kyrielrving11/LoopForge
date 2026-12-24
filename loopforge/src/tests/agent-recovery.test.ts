@@ -694,7 +694,6 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         task: "Reject unsafe checkpoint boundaries",
         loopId: "state-dir-fail-closed",
       });
-      const sessionId = String(started.sessionId);
       const before = started.checkpoints?.find((item) => item.role === "before");
       assert.ok(before, "the held transaction has a valid recovery target");
 

@@ -316,7 +316,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
   });
 
   it("a stopped loop returns its terminal result and ignores inputs", async () => {
-    const provider = countingProvider();
+    countingProvider();
     const store = new MemoryLoopStore();
     const loopId = "stopped-instruction";
     const mgr = new SessionManager(store);
@@ -1143,7 +1143,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
 
 describe("v4.0.5 — instruction travels through submissions and resume", () => {
   it("accept carries it into the next round; reject inherits it into the retry", async () => {
-    const provider = countingProvider();
+    countingProvider();
     const store = new MemoryLoopStore();
     const loopId = "instruction-submit";
     const mgr = new SessionManager(store);

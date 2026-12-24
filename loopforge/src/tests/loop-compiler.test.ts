@@ -27,35 +27,6 @@ import type {
 } from "../protocol.js";
 import { renderSelfEvalBlock } from "../submission-guidance.js";
 
-/** v3.8: a passed after-phase command observation for contract verification. */
-function commandObservation(status: "passed" | "failed"): MachineObservation {
-  return {
-    schemaVersion: 1,
-    providerId: "command:verify",
-    kind: "command",
-    phase: "after",
-    startedAt: 0,
-    finishedAt: 0,
-    status,
-    files: [],
-    data: {
-      commandId: "verify",
-      argv: ["node", "-e", "verify"],
-      cwd: ".",
-      configHash: "",
-      required: true,
-      exitCode: status === "passed" ? 0 : 1,
-      signal: null,
-      durationMs: 1,
-      stdoutSha256: "0".repeat(64),
-      stderrSha256: "0".repeat(64),
-      stdoutExcerpt: "",
-      stderrExcerpt: "",
-      truncated: false,
-      entrypointFiles: [],
-    },
-  };
-}
 describe("cognitive-state compiler", () => {
   beforeEach(() => resetPolicy());
 
@@ -303,8 +274,6 @@ describe("cognitive-state compiler", () => {
       }),
     }), null);
 
-    const prompt = response.prompt ?? "";
-    // L2 by default for round 2 with plan — check state file which always renders
     const stateFile = response.state_file_content ?? "";
     // State file should render IDs for hard constraints (c-) and criteria (cr-)
     assert.ok(stateFile.includes("`c-") || stateFile.includes("[`c-"),

@@ -10,8 +10,6 @@ import type { CommittedRoundView, LegacyRound } from "./committed-round.js";
 import type { HistoryFilter } from "./protocol.js";
 import { type HistoryQuerySummary } from "./history-query.js";
 import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
-export declare const REPLAY_DEFAULT_ROUNDS = 10;
-export declare const REPLAY_MAX_WINDOW_ROUNDS = 50;
 export declare function replayDirectives(views: readonly CommittedRoundView[]): Record<string, unknown>[];
 /** Invalid explicit replay window. The MCP boundary maps this to
  *  `invalid_argument`. */
@@ -20,6 +18,8 @@ export declare class ReplayWindowError extends Error {
     constructor(message: string);
 }
 export interface ReplayWindowOptions {
+    /** Position index only, excluding report, instruction and evidence bodies. */
+    compact?: boolean;
     filter?: HistoryFilter;
     start?: number;
     end?: number;

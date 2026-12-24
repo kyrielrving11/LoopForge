@@ -318,7 +318,7 @@ const TOOL_BASE_SCHEMAS = [
             "distribution and policy metrics. view=all: " +
             "summary of every persisted loop. view=audit: end-of-loop record " +
             "integrity audit with the observed facts listed. view=explain: " +
-            "per-round facts including evaluation and dream patch text (round=N). " +
+            "paged evaluation, rollback and loop items. Use memory with section=revisions for patch text. " +
             "view=handle: only the " +
             "identity, status and current submissionHandle (or the recovery route) " +
             "for an agent that lost the handle; it computes no metrics, receipts, " +
@@ -345,7 +345,7 @@ const TOOL_BASE_SCHEMAS = [
                 },
                 round: {
                     type: "number",
-                    description: "Explain one round. Omit for all matches, which can be large. Use replay for pages. Objective and terminal state stay loop-wide.",
+                    description: "Explain one round. Omit for all matches. Follow nextCursor for remaining items. Objective and terminal state stay loop-wide.",
                 },
                 select: { type: "string", enum: ["active", "read"] },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
@@ -400,14 +400,10 @@ const TOOL_BASE_SCHEMAS = [
     },
     {
         name: "loopforge_replay",
-        description: "Replay committed rounds as an auditable timeline. Pass sessionId for a " +
-            "live session, or loopId to replay straight from the vault (works after " +
-            "a process restart). Returns the last 10 committed rounds by default; " +
-            "pass start/end for an explicit window (at most 50 rounds). An exact filter searches the whole branch before paging. Read-only: " +
-            "context boundary, next_context, report, blocker, machine " +
-            "observations and explicit memory IDs (including dreams and display targets). An upsert " +
-            "need not change text. For patch text use loopforge_status(loopId, " +
-            "view=explain, round=N).",
+        description: "Find committed positions in order by sessionId or loopId. Optional inclusive start/end and exact filter " +
+            "apply before paging. Default items are compact. Use detail=true for retained reports, evidence and memory IDs, " +
+            "or loopforge_status(view=memory, section=revisions, memoryId=...) for memory text. " +
+            "Repeat selectors with nextCursor as cursor. Join fragment.json through final before parsing.",
         inputSchema: {
             type: "object",
             properties: {
@@ -421,6 +417,9 @@ const TOOL_BASE_SCHEMAS = [
                         "live session, e.g. after a restart.",
                 },
                 filter: historyFilterSchema,
+                detail: { type: "boolean", description: "Include full retained reports and observations." },
+                pageSize: { type: "integer", minimum: 1 },
+                cursor: { type: "string" },
                 start: {
                     type: "integer",
                     minimum: 1,
@@ -891,21 +890,17 @@ export const TOOL_OUTPUT_SCHEMAS = {
             error: { type: "object", additionalProperties: true },
             sessionId: { type: "string" },
             loopId: { type: "string" },
-            timeline: { type: "array", items: { type: "object", additionalProperties: true } },
+            view: { const: "replay" },
+            snapshotRef: { type: "string" },
+            nextCursor: { type: "string" },
+            items: { type: "array", items: { type: "object", additionalProperties: true } },
             query: { type: "object", additionalProperties: true,
                 description: "Exact filter and matching record counts before paging." },
-            rollbacks: { type: "array", items: { type: "object", additionalProperties: true } },
             window: {
                 type: "object",
                 additionalProperties: true,
                 description: "With a filter, totalRounds counts distinct matching round positions " +
                     "across evaluations and rollback directives before paging.",
-            },
-            legacyRounds: {
-                type: "array",
-                items: { type: "object", additionalProperties: true },
-                description: "Rounds whose persisted envelope version is unsupported. " +
-                    "They are NOT history; the list makes the loss visible.",
             },
         },
         additionalProperties: true,
@@ -1466,6 +1461,21 @@ export const TOOL_HANDLERS = {
                 return stateErrorResult(error) ?? { error: "source_unavailable" };
             }
         }
+        if (input.view === "explain") {
+            const { loopId, round, filter, cursor, pageSize, view, ...rest } = input;
+            if (Object.keys(rest).length || typeof loopId !== "string" || !loopId ||
+                (round !== undefined && (typeof round !== "number" || !Number.isSafeInteger(round) || round < 1)))
+                return { error: "invalid_argument", errorMessage: "Use loopId and an optional positive round with explain." };
+            try {
+                return mgr.getHistoryPage(loopId, { view, round, filter: parseHistoryFilter(filter),
+                    cursor: cursor, pageSize: pageSize });
+            }
+            catch (error) {
+                if (error instanceof HistoryFilterError)
+                    return { error: "invalid_argument", errorMessage: error.message };
+                return stateErrorResult(error) ?? { error: "source_unavailable" };
+            }
+        }
         if (input.view === "current" || input.view === "inputs" ||
             input.view === "memory" || input.view === "history") {
             if (typeof input.loopId !== "string" || !input.loopId || input.sessionId !== undefined)
@@ -1478,23 +1488,19 @@ export const TOOL_HANDLERS = {
                 return stateErrorResult(error) ?? { error: "source_unavailable" };
             }
         }
-        if (Object.keys(input).some(k => !["sessionId", "loopId", "view", "filter", "round"].includes(k))) {
-            return { error: "invalid_argument", errorMessage: "Use inputs or memory for this selector." };
+        if (Object.keys(input).some(k => !["sessionId", "loopId", "view"].includes(k))) {
+            return { error: "invalid_argument", errorMessage: "Selector is unavailable for this status view." };
         }
-        if (input.view !== undefined && !["session", "loop", "all", "audit", "explain", "handle"].includes(String(input.view)))
+        if (input.view !== undefined && !["session", "loop", "all", "audit", "handle"].includes(String(input.view)))
             return { error: "invalid_argument", errorMessage: "Unknown status view." };
         const view = input.view === "loop" || input.view === "all" ||
-            input.view === "audit" || input.view === "explain" ||
-            input.view === "handle"
+            input.view === "audit" || input.view === "handle"
             ? input.view
             : "session";
         const sessionId = String(input.sessionId ?? "");
         const loopId = String(input.loopId ?? "");
         // An expired process ID can fall back to the durable ID. Two live
         // references that disagree must never issue a handle for either loop.
-        if (input.filter !== undefined && view !== "explain") {
-            return { error: "invalid_argument", errorMessage: "filter requires view=explain" };
-        }
         const live = sessionId && (view === "session" || view === "handle")
             ? mgr.get(sessionId) : undefined;
         if (live && loopId && live.loopId !== loopId) {
@@ -1577,30 +1583,6 @@ export const TOOL_HANDLERS = {
                 throw error;
             }
         }
-        // v3.8: view=explain — the read-only per-round "why" view.
-        if (view === "explain") {
-            if (!loopId) {
-                return { error: "invalid_argument", errorMessage: "loopId is required for view=explain" };
-            }
-            const round = input.round;
-            if (round !== undefined &&
-                (typeof round !== "number" || !Number.isSafeInteger(round) || round < 1)) {
-                return { error: "invalid_argument", errorMessage: "round must be a positive safe integer" };
-            }
-            try {
-                return mgr.getExplain(loopId, round, parseHistoryFilter(input.filter));
-            }
-            catch (error) {
-                if (error instanceof HistoryFilterError) {
-                    return { error: "invalid_argument", errorMessage: error.message };
-                }
-                const stateFailure = stateErrorResult(error);
-                if (stateFailure)
-                    return stateFailure;
-                throw error;
-            }
-        }
-        // v2.12: view=loop — loop health (formerly loopforge_health).
         if (view === "loop") {
             if (!loopId) {
                 return { error: "invalid_argument", errorMessage: "loopId is required for view=loop" };
@@ -1853,97 +1835,26 @@ export const TOOL_HANDLERS = {
                     "after a restart (no live session)",
             };
         }
-        // v4.0.2: an explicit window is validated at the tool boundary. The
-        // backend owns the rule; the boundary only converts the type.
-        const windowOptions = {};
+        const live = sessionId ? mgr.get(sessionId) : undefined;
+        if (live && loopId && live.loopId !== loopId)
+            return { error: "invalid_argument", errorMessage: "sessionId and loopId refer to different loops" };
+        if (!live && !loopId)
+            return { error: "session_not_found", errorMessage: "Pass loopId to replay from the vault.", sessionId };
+        if (input.detail !== undefined && typeof input.detail !== "boolean")
+            return { error: "invalid_argument", errorMessage: "detail must be a boolean" };
         try {
-            windowOptions.filter = parseHistoryFilter(input.filter);
+            const options = { filter: parseHistoryFilter(input.filter), compact: input.detail !== true,
+                start: input.start, end: input.end };
+            return mgr.getHistoryPage(live?.loopId ?? loopId, {
+                view: "replay", ...(live ? { sessionId } : {}), options,
+                cursor: input.cursor, pageSize: input.pageSize,
+            });
         }
         catch (error) {
-            if (error instanceof HistoryFilterError) {
+            if (error instanceof HistoryFilterError || error instanceof ReplayWindowError)
                 return { error: "invalid_argument", errorMessage: error.message };
-            }
-            throw error;
+            return stateErrorResult(error) ?? { error: "source_unavailable" };
         }
-        for (const name of ["start", "end"]) {
-            const value = input[name];
-            if (value === undefined)
-                continue;
-            if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-                return {
-                    error: "invalid_argument",
-                    errorMessage: `${name} must be a positive integer`,
-                };
-            }
-            windowOptions[name] = value;
-        }
-        const pageFor = (resolvePage) => {
-            try {
-                return resolvePage();
-            }
-            catch (error) {
-                if (error instanceof ReplayWindowError) {
-                    return { error: "invalid_argument", errorMessage: error.message };
-                }
-                throw error;
-            }
-        };
-        // Live session first: it disambiguates re-used loopIds and the session
-        // registry is the cheapest lookup.
-        if (sessionId) {
-            const session = mgr.get(sessionId);
-            if (session) {
-                if (loopId && session.loopId !== loopId) {
-                    return { error: "invalid_argument", errorMessage: "sessionId and loopId refer to different loops" };
-                }
-                const context = mgr.historyContext(session.loopId);
-                const page = pageFor(() => mgr.replayPage(sessionId, windowOptions, context));
-                if ("error" in page)
-                    return page;
-                return {
-                    sessionId,
-                    loopId: session.loopId,
-                    timeline: page.timeline,
-                    window: page.window,
-                    ...(page.query ? { query: page.query } : {}),
-                    rollbacks: page.rollbacks,
-                    legacyRounds: page.legacyRounds,
-                };
-            }
-            // v3.3.1: session not in memory (restart). Fall through to the vault
-            // path when a loopId was also provided; otherwise say so plainly.
-            if (!loopId) {
-                return {
-                    error: "session_not_found",
-                    errorMessage: `session not found: ${sessionId} (process restarted?) — ` +
-                        "pass loopId to replay from the vault",
-                    sessionId,
-                };
-            }
-        }
-        // Vault-direct replay — the timeline lives in the committed round
-        // documents, not in the session registry. ONE snapshot feeds page,
-        // rollbacks and the legacy report.
-        const context = mgr.historyContext(loopId);
-        const page = pageFor(() => mgr.replayPageByLoop(loopId, windowOptions, context));
-        if ("error" in page)
-            return page;
-        if (page.window.totalRounds === 0 && !context.history.views.length && !context.history.legacyRounds.length) {
-            return {
-                error: "state_unavailable",
-                errorMessage: `no committed rounds found for loop "${loopId}"`,
-            };
-        }
-        // sessionId omitted on the vault path (its output schema is string-only).
-        return {
-            ...(sessionId ? { sessionId } : {}),
-            loopId,
-            timeline: page.timeline,
-            window: page.window,
-            ...(page.query ? { query: page.query } : {}),
-            rollbacks: page.rollbacks,
-            legacyRounds: page.legacyRounds,
-        };
     },
     async loopforge_resume(mgr, input) {
         const loopId = String(input.loopId ?? "");

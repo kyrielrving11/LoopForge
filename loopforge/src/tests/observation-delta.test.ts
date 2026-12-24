@@ -17,7 +17,6 @@ import type {
   GitObservation,
   MachineObservation,
 } from "../protocol.js";
-import { gitState } from "./_helpers.js";
 
 function git(
   phase: "before" | "after",

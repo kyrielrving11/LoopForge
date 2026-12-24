@@ -14,7 +14,6 @@ import {
 import { exportRecovery } from "./recovery-export.js";
 import { FileLoopStore } from "./loop-store.js";
 import {
-  deriveConfiguredCapability,
   getPolicy,
   validateLoopId,
   writeDefaultPolicy,
@@ -25,8 +24,7 @@ import type { LoopPolicy } from "./policy.js";
 import { deriveEvidenceCapability, isProviderRegistered } from "./evidence-provider.js";
 import { buildExplain, renderExplain } from "./explain.js";
 import { HISTORY_FIELDS, parseHistoryFilter } from "./history-query.js";
-import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
-import { parseOperatorAcceptance } from "./mcp/round-lifecycle.js";
+import { loadCommittedHistory } from "./history.js";
 import { resolveCommandLaunch } from "./command-launch.js";
 import { probeRepeatability } from "./command-repeatability.js";
 import { McpServer } from "./mcp/server.js";

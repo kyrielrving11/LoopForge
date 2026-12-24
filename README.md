@@ -57,8 +57,10 @@ conversation.
 Replay and `view="explain"` accept an exact `filter` on `transactionId`,
 `checkpointId`, `memoryId`, `commandId`, or `filePath`. All
 fields must match the same committed record on the active branch. Replay
-filters before paging and lists rollback directives separately. Path queries
-preserve unknown Git coverage. Legacy envelopes remain a separate report.
+filters before paging. Replay and Explain return `items` and a `snapshotRef`.
+Repeat the query with `cursor=nextCursor` while present. Path queries
+preserve unknown Git coverage. Replay defaults to compact positions.
+Set `detail=true` for full retained reports and rollback details.
 Use a nonempty filter with nonblank values. A checkpoint ID can also find
 the directive that saved a recovery backup. Replay distinguishes
 `backupCheckpointId` from `targetCheckpointId`. Only the target denotes
@@ -148,7 +150,7 @@ LoopForge returns the full prompt and explains why. Use
 use `loopforge_resume` with `invocationLost: true`.
 
 Choose a stable ID for a new judgment and reuse it to revise that judgment.
-Replay and Explain list memory operations by ID. To read an actual revision,
+Detailed Replay and Explain list memory operations by ID. To read an actual revision,
 use `loopforge_status(loopId, view="memory", memoryId, section="revisions")`.
 An [independent opening](loopforge/README.md#independent-openings-and-delivery)
 can select entries, observations or pending changes. Inspect the reasons with

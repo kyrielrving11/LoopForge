@@ -190,10 +190,20 @@ export function inputResolver() {
                 return true;
         }
         if (item.parts) {
-            for (const p of item.parts)
-                active.push({
-                    localRef, partId: p.id, text: original.slice(p.start, p.end),
-                });
+            // Part labels give edits an address. They do not limit the source
+            // text to be delivered. Keep the residual spans in original order.
+            let start = 0;
+            const gap = (end) => {
+                const text = original.slice(start, end);
+                if (text.trim())
+                    active.push({ localRef, text, span: { start, end } });
+            };
+            for (const p of item.parts) {
+                gap(p.start);
+                active.push({ localRef, partId: p.id, text: original.slice(p.start, p.end) });
+                start = p.end;
+            }
+            gap(original.length);
         }
         else
             active.push({ localRef, text: original });
@@ -231,8 +241,9 @@ export function inputProjection(inputs, prior) {
         inputItems.push({ role: "input", ref, version: ref, form,
             reasons: [reason, byRef.get(ref).relation.kind], range: [start, inputNotes.length] });
     }
-    const part = (p) => p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) : "") +
-        " " + JSON.stringify(p.text);
+    const address = (p) => p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) :
+        p.span ? "[" + p.span.start + "," + p.span.end + ")" : "");
+    const part = (p) => address(p) + " " + JSON.stringify(p.text);
     for (const p of resolved.active)
         append(p.localRef, "Active " + part(p), "active", "body");
     if (resolved.priorBranch) {
@@ -243,7 +254,7 @@ export function inputProjection(inputs, prior) {
     }
     for (const p of resolved.retired) {
         const ref = p.changedBy;
-        const target = p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) : "");
+        const target = address(p);
         append(ref, "Revision " + ref + " " + byRef.get(ref).relation.kind + " of " + target, "revision", "notice");
         inputItems.push({ role: "input", ref: p.localRef, version: p.localRef,
             form: "omit", reasons: ["retired", "by:" + ref] });

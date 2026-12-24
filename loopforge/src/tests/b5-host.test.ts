@@ -38,6 +38,22 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B5 host ownership is separate from a held prompt", () => {
+  it("derives reservation identity only from a live handle and a resolved request", async () => {
+    const scope = (version: unknown) => manager.hostRequestScope(loopId, version);
+    const before = handle();
+    assert.equal(scope(before), null);
+    const sourceKey = { source: "desk", messageId: "Q", revision: "1" };
+    const requestId = "job";
+    await manager.receiveInput(before, { sourceKey, original: "review", requestId, relation: { kind: "new" } });
+    assert.equal(scope(before), null);
+    const prior = structuredClone(store.listEntries(loopId));
+    assert.deepEqual(scope(handle()), { source: "desk", requestId });
+    assert.deepEqual(store.listEntries(loopId), prior);
+    await manager.receiveInput(handle(), { sourceKey: { ...sourceKey, revision: "2" }, original: "withdraw",
+      requestId, relation: { kind: "withdraw", target: sourceKey, range: { whole: true } } });
+    assert.equal(scope(handle()), null);
+  });
+
   it("retains attempt, before evidence, constraints and rejection during explicit L0 to L2 takeover", async () => {
     installFailingRequiredCommand();
     for (let attempt = 2; attempt <= 4; ++attempt) {

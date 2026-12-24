@@ -156,11 +156,16 @@ Use these to inspect, never to advance:
   lists committed patch IDs, including dreams, and that round's reports,
   observations, exchanges and recovery details. The objective and terminal
   state remain loop-wide. Omit `round` and `filter` for the whole timeline.
-- `loopforge_replay`: committed round timeline and diffs. The live tool schema
-  states the accepted window. Each round carries its attempt, context mode and
-  reason, decision, report, blocker and memory operation
-  IDs including dreams. An upsert can repeat unchanged text. Legacy envelope
-  rows stay visible.
+- `loopforge_replay` lists compact committed positions. Set `detail=true`
+  for the retained report, blocker, observations and memory operation IDs.
+  An upsert can repeat unchanged text. Use `view="memory"`, `memoryId` and
+  `section="revisions"` for memory text.
+
+Replay and Explain return `items`. Distinguish evaluations, rollbacks,
+legacy rows and loop-wide facts by `kind`. Keep the original query and
+pass `nextCursor` as `cursor` while present. For large items, join each
+`fragment.json` through `final=true` before parsing. If the cursor expires,
+start again on the new snapshot. Check `gaps` even on the final page.
 
 For a targeted read, see the `filter` fields in the live schemas for replay
 and explain. Both query the same committed branch before paging.

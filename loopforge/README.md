@@ -217,6 +217,56 @@ An oversized patch is refused atomically. Display omissions preserve stored
 text and preference. A storage uncertainty requires resume and inspection
 before retrying.
 
+### Independent openings and delivery
+
+A Dream may prepare an ordered selection for the next independent start in
+the held round. In a continuing evaluation, use `scope="successor"` for the
+direct next round. Both accept `scope="request"` with a trusted, still
+active request. Neither operation requests a new conversation. For example,
+this Dream patch creates a shelved entry and selects it at once.
+
+```json
+{
+  "upsert": [{"id": "order", "text": "The receipt may be older than the shipment. Check the original."}],
+  "opening": {"scope": "held", "items": [{"kind": "memory", "memoryId": "order"}]}
+}
+```
+
+Other item forms are `{"kind":"observation","ref":"<observation ref>"}` and
+`{"kind":"change","ref":"<pending through>"}`. Read the recorded observation
+using `view="history", refs` or get the checkpoint in `view="memory",
+section="changes"`. A new selection replaces the previous one, omission
+keeps it while valid, and `opening: null` cancels it. Stop and recovery
+patches omit this field. A changed or shelved entry drops out of the old
+selection. Ordinary continuation keeps a request selection across rounds.
+A request switch, unresolved relation or full withdrawal ends that scope.
+
+Use `show_next` for display throughout the direct successor, including an
+ordinary continuation. Work prompts rank it ahead of independent openings,
+then persistent expansions. A shared memory appears once with all matching
+reasons. The compiler protects requirements before optional bodies. Look up
+an omitted entry explicitly. Read `view="current"` after compression to recover
+the active task, requirements, recent observations, pending selections and
+lookup routes. This read neither delivers an opening nor changes the handle.
+
+Use `loopforge_status(loopId, view="explain", section="delivery", deliveryRef)`
+to inspect a work prompt. Filter by `memoryId` or `sourceRef`. A range
+indexes the raw prompt in UTF-16 code units with an exclusive end. Missing
+historical records report `not_reconstructable`. A compiled plan proves only
+what was rendered. A trusted application can call
+`SessionManager.confirmOpening(handle, deliveryRef, instanceId)` after
+verifying receipt in the intended instance. This saves the confirmed plan
+without duplicating the prompt and issues the updated handle. MCP clients
+cannot write acknowledgements. Host fencing and automated takeover remain
+outside this release.
+
+Check `capabilities.experimental["loopforge/context"]` at initialization.
+Embedded servers may set the second `McpServer` constructor argument to the
+UTF-8 byte limit of a serialized MCP tool result. If a response cannot fit,
+`delivery_unavailable` withholds the work prompt and handle. Inspect current
+status and the saved receipt before resuming. A write may already have
+succeeded. Paged reads account for the same limit.
+
 ### Round results
 
 Round results keep three kinds of facts separate: the **Agent report**
@@ -229,7 +279,7 @@ the author's completion request after the required command check.
 Prompts carry compact Machine Evidence (the previous committed round's evidence
 posture: workspace/change counts, provider and command facts, entrypoint-change
 facts) and selected Loop Memory and its lookup route. The state file is a derived pull reference:
-governance text and provenance, criterion claim rows, recent evidence, recovery
+governance text and provenance, criteria, recent evidence, recovery
 lineage, invocation facts, capability facts, finding history, and the current
 round's answered Operator Assistance with the full question/response bodies and
 their provenance; it carries only a Loop Memory summary line. Each Loop Memory
@@ -267,11 +317,10 @@ in `rollbacks` and unsupported envelopes in `legacyRounds`. For example,
 `loopforge explain LOOP_ID --memory-id release --command-id verify --json`
 finds evaluations that both touched `release` and observed `verify` in the
 after phase, including failures. A path query uses only the round's
-persisted Git observation, so unknown coverage stays unknown. Replay lists
-memory operation IDs. For the actual patch text, use `loopforge_status` with
-`loopId`, `view: "explain"` and an optional positive `round`. Omit the round
-and filter to inspect the whole timeline. Objective, integrity, and terminal
-state remain loop-wide.
+persisted Git observation, so unknown coverage stays unknown. Replay and
+Explain list memory operations by ID. Use `view="memory"` with `memoryId`
+and `section="revisions"` to read their text. Objective, integrity and
+terminal state remain loop-wide.
 
 Explain returns all matches when `round` is omitted. For common command IDs,
 use a Replay page to locate a round, then request Explain with that round.
@@ -301,7 +350,7 @@ An evaluation has one of three shapes.
 ```
 
 Only `continue` takes `next_context` (also `fresh_invocation`) and may set
-`memory_patch.show_next`. Only `blocked` takes `blocker` (1–500 UTF-16 code
+`memory_patch.show_next` or `memory_patch.opening`. Only `blocked` takes `blocker` (1–500 UTF-16 code
 units after trimming). Omit forbidden keys entirely. Optional `output_summary`
 and `worker_results` are author reports. Worker outcomes are local to workers.
 Consult `loopforge_next` for the full field descriptions.
@@ -319,7 +368,7 @@ The server also provides dream, status, stop, pause, resume, and replay tools.
 `loopforge_operator_assist` is always available: `operation="request"` records a
 durable question to the operator and pauses the held round; `operation="respond"`
 delivers the operator's actual answer, recompiles the SAME round/attempt with an
-`Operator Assistance` reference, and returns a new handle. The answer is
+`Operator Assistance` section containing the answer, and returns a new handle. The answer is
 operator-provided guidance (relayed by the Agent; not machine-verified), never a
 permission or Machine Evidence, and the Agent decides whether to use it. See the
 MCP tool schemas for exact input and output shapes. When retrying a request,
@@ -447,7 +496,7 @@ Use the generated declarations for exact signatures and input types.
 
 ## Policy and storage
 
-Policy schema 16 requires strict JSON types and distinct command names.
+Policy schema 17 requires strict JSON types and distinct command names.
 Explicit booleans must be true or false. Invalid values fail with
 `policy_invalid`. More than `evolution.max_start_criteria` distinct criteria
 (default 12) fails with `invalid_argument`. Adjust the limit before starting.

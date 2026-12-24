@@ -70,7 +70,26 @@ export interface MemoryChanges {
   watch?: MemoryWatchOp[];
 }
 
+export type OpeningItem =
+  | { kind: "memory"; memoryId: string }
+  | { kind: "observation" | "change"; ref: string };
+
+export interface OpeningSelection {
+  scope: "held" | "successor" | "request";
+  items: OpeningItem[];
+}
+
+/** Derived at the author's position. The patch remains the only source. */
+export interface PendingOpening {
+  source: string;
+  scope: "held" | "successor" | "request";
+  round: number;
+  request?: string;
+  items: { kind: "memory" | "observation" | "change"; ref: string; version: string }[];
+}
+
 export interface LoopMemoryPatch extends MemoryChanges {
+  opening?: OpeningSelection | null;
   show_next?: string[];
 }
 
@@ -119,6 +138,8 @@ export interface LoopMemoryView {
   showNext: string[];
   matches: { memoryId: string; watchIds: string[] }[];
   pendingChanges: number;
+  opening?: PendingOpening;
+  changes?: { memoryId: string; watchId: string; through: string; from: string; ref: string; change: string }[];
   /** UTF-16 length of current bodies, for metrics only. */
   chars: number;
   hash: string;
@@ -128,6 +149,7 @@ export interface LoopMemoryView {
 export interface LoopMemoryEffect {
   upserted: string[];
   removed: string[];
+  opening?: { scope: "held" | "successor" | "request"; count: number } | null;
   entries_after: number;
   chars_after: number;
   display?: { shown: string[]; omitted: string[] };
@@ -136,7 +158,7 @@ export interface LoopMemoryEffect {
 }
 
 /** A terminal submission has no successor to receive a display request. */
-export interface TerminalPatch extends MemoryChanges { show_next?: never }
+export interface TerminalPatch extends MemoryChanges { show_next?: never; opening?: never }
 
 /** The author's decision is independent of the loop disposition and observations.
  * An empty patch is valid. Dream entries already held need not be repeated. */
@@ -698,8 +720,10 @@ export interface LoopCompileRequest {
   state_file_unavailable?: boolean;
   /** Driver-only inputs for reconstructing the held fold. */
   held_dreams?: LoopMemoryPatch[];
+  delivery_event?: DeliveryEvent;
   held_sources?: RoundSources;
   held_before_count?: number;
+  held_observations?: MachineObservation[];
   /** v4.1.5: the answered Operator Assistance exchanges the held round
    *  carries, in reference order. Resolved from the committed Vault records by
    *  the compiler; a missing or unreadable record fails the compile closed.
@@ -877,8 +901,8 @@ export function isPromptContextReason(
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 18 carries the decision protocol. Previous artifacts are isolated. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 18 as const;
+ *  Schema 19 adds the delivery plan to the schema 18 decision protocol. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 19 as const;
 
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
@@ -920,6 +944,15 @@ export interface RoundSources {
   /** Number of already received inputs at each Dream, in patch order.
    * Replay must never allow a citation to a later arrival. */
   dreamInputCounts: number[];
+  /** Trusted acknowledgements at a precise position in this held round. */
+  openingAcks?: {
+    instanceId: string;
+    afterDreams: number;
+    attempt: number;
+    /** Keep the exact render decisions for the confirmed handoff, never a second prompt. */
+    plan: DeliveryPlan;
+    promptHash: string;
+  }[];
 }
 
 /** Independent of round acceptance, delivery to the model or business action. */
@@ -928,7 +961,40 @@ export interface IntakeReceipt {
   localRef?: string;
 }
 
+export type DeliveryEvent = "first" | "continue" | "retry" | "input" | "dream" |
+  "compact" | "takeover" | "lost" | "redo" | "assistance" | "terminal" | "read";
+
+export interface DeliveryItem {
+  ref: string;
+  version: string;
+  role: string;
+  reasons: string[];
+  form: "body" | "pointer" | "notice" | "omit";
+  /** Half-open UTF-16 range in the actual work prompt. */
+  range?: number[];
+  gap?: string;
+}
+
+/** Receipt for rendering only. No host delivery is implied by compilation. */
+export interface DeliveryPlan {
+  rules: string;
+  deliveryRef: string;
+  snapshotRef: string;
+  event: DeliveryEvent;
+  purpose: "work" | "restore" | "read" | "receipt";
+  scope: string;
+  capabilityRef: string;
+  openingSource?: string;
+  items: DeliveryItem[];
+  coverage: "complete" | "partial" | "unavailable";
+  requiredGaps: string[];
+  omitted: number;
+  promptBytes: number;
+  softOverflow: number;
+}
+
 export interface PromptArtifact {
+  delivery?: DeliveryPlan;
   schemaVersion: typeof PROMPT_ARTIFACT_SCHEMA_VERSION;
   /** Digest of this held round’s ordered originals, independent of display. */
   inputDigest?: string;
@@ -1578,6 +1644,7 @@ export interface EvidenceCapability {
  *    never retryable with the same payload; the detail routes the Agent to
  *    `loopforge_resume`, `loopforge_operator_assist`, or `loopforge_stop`. */
 export type ToolErrorCode =
+  | "delivery_unavailable"
   | "evaluation_invalid"
   | "policy_invalid"
   | "projection_incomplete"

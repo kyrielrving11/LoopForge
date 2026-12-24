@@ -146,9 +146,11 @@ LoopForge returns the full prompt and explains why. Use
 use `loopforge_resume` with `invocationLost: true`.
 
 Choose a stable ID for a new judgment and reuse it to revise that judgment.
-`loopforge_replay` lists operation IDs. To recover the text of a committed
-patch or Dream, use `loopforge_status(loopId, view="explain", round=N)` with
-a positive round number. Omitting the round returns the whole timeline.
+Replay and Explain list memory operations by ID. To read an actual revision,
+use `loopforge_status(loopId, view="memory", memoryId, section="revisions")`.
+An [independent opening](loopforge/README.md#independent-openings-and-delivery)
+can select entries, observations or pending changes. Inspect the reasons with
+`view="explain", section="delivery", deliveryRef`.
 Check the current workspace before relying on an old conclusion.
 
 ### The handle protects the held round
@@ -166,7 +168,7 @@ stable. Use Loop Memory to revise a working hypothesis. The agent can work
 within the current round, save a Dream or submit progress at a useful boundary.
 There is no round cap.
 
-Start a new loop with policy schema 16. Invalid policy values and excess
+Start a new loop with policy schema 17. Invalid policy values and excess
 distinct criteria (default limit 12) fail before the loop starts. Earlier
 transaction schemas are legacy and are never migrated. Version 4.2.0 uses
 Loop Store schema 3. Schema-1 and schema-2 directories report `legacy_store` and stay

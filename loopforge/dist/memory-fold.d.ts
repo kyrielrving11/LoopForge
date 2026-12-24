@@ -1,4 +1,4 @@
-import type { LoopMemoryEffect, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, MemoryVersion } from "./protocol.js";
+import type { LoopMemoryEffect, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, MemoryVersion, PendingOpening } from "./protocol.js";
 import { MemorySources } from "./memory-sources.js";
 import { type LoopMemoryIssue } from "./memory-patch.js";
 export interface LoopMemoryValidationOptions {
@@ -24,6 +24,7 @@ export interface FoldPosition {
     prefix: string;
     round: number;
     held: boolean;
+    dream?: boolean;
 }
 export interface MemoryFoldResult {
     patch?: LoopMemoryPatch;
@@ -40,7 +41,12 @@ export declare class MemoryState {
     private watches;
     private expanded;
     private next;
+    private opening?;
     chars: number;
+    /** Scope is evaluated at each operation and again at read time. */
+    pending(round: number, changes?: ReturnType<MemoryState["changes"]>): PendingOpening | undefined;
+    consume(source: string): void;
+    private changes;
     get size(): number;
     constructor(catalog?: MemorySources, base?: LoopMemoryView);
     apply(raw: unknown, options: LoopMemoryValidationOptions, at: FoldPosition, revisions?: MemoryRevision[]): MemoryFoldResult;

@@ -128,7 +128,7 @@ export const NEXT_CONTEXT_PROMPT_GUIDANCE =
  *  no other module restates the shape or the numeric limits. */
 export const MEMORY_PATCH_GUIDANCE = {
   shape: {
-    rootFields: ["upsert", "remove", "expand", "shelve", "watch", "show_next"] as const,
+    rootFields: ["upsert", "remove", "expand", "shelve", "watch", "show_next", "opening"] as const,
     entryFields: ["id", "text", "title", "sources"] as const,
   },
   limits: {
@@ -159,7 +159,7 @@ export const DREAM_TOOL_DESCRIPTION =
   "Pin sources per upsert using visible localRef, observation ref or memory versionRef. " +
   "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
   "a round or command. For committed memory operations use loopforge_replay " +
-  "for IDs, loopforge_status(loopId, view=explain, round=N) for text. " +
+  "for IDs, loopforge_status(loopId, view=memory, memoryId, section=revisions) for text. " +
   "Reports are claims, not observations. An applied dream returns a new handle " +
   "and is durable at once: it survives compression, a retry and a restart, " +
   "and commits with the round; a recovery discards it. On no_effect ({} or " +
@@ -206,7 +206,7 @@ const GUIDES: FieldGuide[] = [
     downstream: "Continue work or request a terminal disposition.",
     toolDescription:
       "Required. continue records progress with next_context. complete requests an overall stop. " +
-      "blocked requires blocker. Omit next_context and memory_patch.show_next on either stop. " +
+      "blocked requires blocker. Omit next_context, show_next and opening on either stop. " +
       "A non-passing required after-command rejects only complete.",
     core: true,
     required: true,
@@ -352,6 +352,21 @@ export function memoryPatchSchemaHint(
         expand: { description: "IDs to keep visible, in author order." },
         shelve: { description: "IDs to hide until requested." },
         watch: { description: "Ordered operations. {op:bind,id,memoryId,on:object|revision|addition,ref:trusted localRef}, {op:seen,id,through:checkpoint from changes}, {op:transfer,id,to:memoryId}, or {op:mute|resume|unbind,id}." },
+        opening: {
+          description: "Optional ordered refs for one independent opening. " +
+            (variant === "dream" ? "held: this round." : "Continue only. successor: direct next round.") +
+            " request: same trusted request until the first confirmed opening. Null cancels. Does not switch context. " +
+            "Use {kind:memory,memoryId}, {kind:observation,ref} or {kind:change,ref} with through from view=memory section=changes.",
+          type: ["object", "null"],
+          properties: {
+            scope: { enum: [variant === "dream" ? "held" : "successor", "request"] },
+            items: { type: "array", minItems: 1, items: { type: "object", properties: {
+              kind: { enum: ["memory", "observation", "change"] },
+              memoryId: { type: "string" }, ref: { type: "string" },
+            }, required: ["kind"], additionalProperties: false } },
+          },
+          required: ["scope", "items"], additionalProperties: false,
+        },
         ...(variant === "evaluation" ? { show_next: { description: "Continuing only. Show these shelved IDs for the next round." } } : {}),
       }),
     },

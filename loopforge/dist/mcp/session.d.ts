@@ -32,6 +32,7 @@ export declare class SessionClosedError extends Error {
     constructor();
 }
 export declare class SessionManager implements SessionRegistry {
+    private readonly maxToolResultBytes?;
     private sessions;
     /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
      *  sessionId, so sessionId is not a safe serialization key. */
@@ -57,7 +58,7 @@ export declare class SessionManager implements SessionRegistry {
     private readonly lifecycle;
     private readonly terminalSinks;
     private readonly checkpointStoreFor;
-    constructor(store?: LoopStore, sessionStore?: SessionStateStore, checkpointStoreFor?: (loopId: string) => FileWorkspaceCheckpointStore | undefined);
+    constructor(store?: LoopStore, sessionStore?: SessionStateStore, checkpointStoreFor?: (loopId: string) => FileWorkspaceCheckpointStore | undefined, maxToolResultBytes?: number | undefined);
     /** Stable process-local owner token used for cross-process session leases. */
     getOwnerId(): string;
     addTerminalSink(sink: LoopTerminalSink): () => void;
@@ -309,7 +310,7 @@ export declare class SessionManager implements SessionRegistry {
     private restorePendingResult;
     /** Identity only, including when next has conflicting actions. No history,
      *  queue or lease access. Mutations must recheck the handle inside the queue. */
-    preflightNext(handle: unknown): {
+    preflightNext(handle: unknown, redeliver?: boolean): {
         session: McpSession;
         handle: SubmissionHandle;
     } | {
@@ -330,6 +331,8 @@ export declare class SessionManager implements SessionRegistry {
     recompileHeld(handle: unknown, instruction: string): Promise<AdvanceResult>;
     /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
     receiveInput(handle: unknown, input: import("../protocol.js").TrustedInput): Promise<AdvanceResult>;
+    /** Trusted host boundary. Never expose acknowledgement as an Agent tool. */
+    confirmOpening(handle: unknown, deliveryRef: string, instanceId: string): Promise<AdvanceResult>;
     private receiveHeld;
     /** v4.1.4: rewrite the held round's Loop Memory without ending the round.
      *

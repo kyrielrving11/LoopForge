@@ -164,10 +164,10 @@ export interface DreamOutcome {
     memory: LoopMemoryEffect | null;
     dreams_this_round: number;
     /** v4.1.7: the response mode actually used. Only an explicit `effect`
-     *  request whose five safety conditions hold returns "effect". */
+     *  request with an unchanged action surface returns "effect". */
     delivery?: DreamDelivery;
     /** Why a requested `effect` was delivered as `full`. */
-    delivery_fallback?: "held_prompt_changed" | "action_surface_changed" | "state_file_unavailable" | "operator_assistance_reference";
+    delivery_fallback?: "held_prompt_changed" | "action_surface_changed" | "state_file_unavailable";
     /** The full state hash of the prompt this response describes. */
     stateHash?: string;
     /** The held attempt the dream belongs to. */
@@ -229,6 +229,7 @@ export interface AdvanceResult {
     contextReason?: PromptContextReason;
     /** The field-meaning table id this prompt was built against. */
     guidanceId?: string;
+    deliveryRef?: string;
     /** Author decision for this round, when present. */
     agentDecision?: RoundDecision | null;
     warnings?: string[];
@@ -493,6 +494,9 @@ export declare class RoundLifecycle {
      *  a lease renewal or a directive. */
     committedHeldGuard(session: McpSession, held: RoundTransactionSnapshot, history: CommittedHistory): AdvanceResult | null;
     private committedHeldResult;
+    /** Persist only the exact trusted acknowledgement, then recompile without
+     * the one-shot bodies. The normal held save replaces the handle atomically. */
+    acknowledgeOpening(session: McpSession, held: RoundTransactionSnapshot, instanceId: string, operation: OperationContext, context: HistoryContext): Promise<AdvanceResult>;
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     private recompileHeldPrompt;

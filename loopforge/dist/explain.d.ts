@@ -71,21 +71,18 @@ export interface ExplainRound {
         }>;
         truncated: Record<string, boolean>;
     } | null;
-    /** v4.1.1: the Loop Memory operations this round committed, full text
-     *  (Explain is the full-history read surface; replay shows ids only). */
+    /** Use the memory view to read a revision. History exposes IDs only. */
+    deliveryRef?: string;
     memoryPatch: {
         upserted: Array<{
             id: string;
-            text: string;
         }>;
         removed: string[];
     } | null;
-    /** v4.1.4: the dreams committed with this round, in submission order, full
-     *  text (Explain is the full-history read surface). */
+    /** Committed Dreams in submission order. */
     memoryDreams: Array<{
         upserted: Array<{
             id: string;
-            text: string;
         }>;
         removed: string[];
     }>;
@@ -152,7 +149,6 @@ export interface ExplainRollback {
     memoryPatch: {
         upserted: Array<{
             id: string;
-            text: string;
         }>;
         removed: string[];
     } | null;

@@ -94,8 +94,11 @@ patch with no effective changes keeps the handle and returns `no_effect`.
 New entries start shelved. Use `loopforge_status(loopId, view="memory")`
 for the directory, then add `memoryId` for an exact read. Use `expand`
 for persistent display or `show_next` in a continuing evaluation for one round.
-Applied dreams
-survive compression, retry and restart but recovery discards them.
+Use `memory_patch.opening` for an ordered selection at an independent opening.
+Dream can target this held round. A continuing evaluation can target its
+successor. Read `view="current"` after compression, and check display
+choices with `view="explain", section="delivery"`. Applied dreams survive
+compression, retry and restart but recovery discards them.
 `delivery: "effect"` asks for the new handle, the
 applied change and the current stateHash instead of the recompiled prompt;
 LoopForge falls back to the full prompt when the recompile changes anything

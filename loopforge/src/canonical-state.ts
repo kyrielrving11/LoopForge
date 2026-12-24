@@ -4,6 +4,7 @@
  * consume the same value so they cannot silently drift apart.
  */
 
+import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import type {
   ConstraintMeta,
@@ -58,7 +59,7 @@ import {
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 17 as const;
+export const CANONICAL_STATE_SCHEMA_VERSION = 18 as const;
 
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
@@ -226,20 +227,7 @@ export interface CanonicalLoopState {
 
 // unique() imported from token-utils.ts
 
-/** Deterministic JSON serialization used by state and prompt hashes. */
-export function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => stableStringify(item)).join(",")}]`;
-  }
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).sort();
-  return `{${keys.map((key) =>
-    `${JSON.stringify(key)}:${stableStringify(record[key])}`,
-  ).join(",")}}`;
-}
+export { stableStringify } from "./stable-json.js";
 
 export function hashCanonicalState(state: CanonicalLoopState): string {
   return createHash("sha256").update(stableStringify(state)).digest("hex");
@@ -319,6 +307,7 @@ export function renderCanonicalStateMarkdown(
       `present, is rendered below. State hash: \`${stateHash}\`.`,
     `**Round**: ${state.round} · **Goal ID**: ${state.goalId}`,
     `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
+    "Read current work with loopforge_status(view=current), original inputs with view=inputs, and shelved entries with view=memory. Use view=explain section=delivery for display decisions.",
     "",
     ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
     "## Governance",

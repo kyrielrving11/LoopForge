@@ -5,6 +5,7 @@
  * feedback storage. The committed feedback embeds the decision so replay after
  * a process crash is idempotent.
  */
+import { verifiedDelivery } from "./context-delivery.js";
 import { newSources, validSources } from "./round-sources.js";
 import { createHash } from "node:crypto";
 import { deriveObservationDeltas, observationVersionIssue } from "./evidence-provider.js";
@@ -23,10 +24,10 @@ import { policyMetrics } from "./policy-metrics.js";
 import { SessionLeaseConflictError, VaultRoundCommitStore } from "./storage.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 import { lazyGitObservationData, runtimeFingerprintsOf, } from "./workspace-boundary.js";
-/** Schema 19 records the author's decision and preserves initial plan constraints
+/** Schema 20 binds opening confirmations to held sources, records the author's decision and preserves initial plan constraints
  * separately from immutable acceptance and B2 memory revisions. Older documents
  * are reported as legacy. No decision is inferred from a retired field. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 19;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 20;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -912,6 +913,7 @@ export function parseRoundTransactionSnapshot(value, resolver) {
             typeof artifact.renderedPrompt !== "string" ||
             typeof artifact.promptHash !== "string" ||
             typeof artifact.stateHash !== "string" ||
+            (artifact.delivery !== undefined && !verifiedDelivery(artifact)) ||
             (artifact.stateFileDigest !== undefined &&
                 (typeof artifact.stateFileDigest !== "string" ||
                     !/^[0-9a-f]{64}$/.test(artifact.stateFileDigest))) ||
@@ -1107,7 +1109,7 @@ export class RoundTransactionCoordinator {
         const committedSnapshot = {
             ...snapshot,
             kind: "rollback",
-            sources: { ...snapshot.sources, dreamInputCounts: [] },
+            sources: { heldId: snapshot.sources.heldId, inputs: snapshot.sources.inputs, dreamInputCounts: [] },
             transactionId: recovery.transaction_id,
             phase: "committed",
             afterEvidence: input.actualEvidence,

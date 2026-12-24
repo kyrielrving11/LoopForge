@@ -110,6 +110,9 @@ export function evaluationContractIssues(raw) {
         }
     }
     if (decision === "continue") {
+        if (isRecord(raw.memory_patch) && isRecord(raw.memory_patch.opening) && raw.memory_patch.opening.scope === "held") {
+            push("memory_patch.opening", "invalid_relation", "held requires Dream");
+        }
         if (!Object.hasOwn(raw, "next_context")) {
             push("next_context", "required", "continue requires next_context");
         }
@@ -120,6 +123,9 @@ export function evaluationContractIssues(raw) {
     else {
         if ("next_context" in raw) {
             push("next_context", "invalid_value", "only continue accepts next_context");
+        }
+        if (isRecord(raw.memory_patch) && "opening" in raw.memory_patch) {
+            push("memory_patch.opening", "invalid_relation", "no opening on a terminal decision");
         }
         if (isRecord(raw.memory_patch) && "show_next" in raw.memory_patch) {
             push("memory_patch.show_next", "invalid_relation", "only continue can request a successor display");

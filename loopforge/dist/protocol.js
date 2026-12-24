@@ -134,8 +134,8 @@ export function isPromptContextReason(value) {
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 18 carries the decision protocol. Previous artifacts are isolated. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 18;
+ *  Schema 19 adds the delivery plan to the schema 18 decision protocol. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 19;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

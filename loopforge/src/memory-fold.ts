@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
-  LoopMemoryEffect, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, MemoryVersion, MemoryWatch,
+  LoopMemoryEffect, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, MemoryVersion, MemoryWatch, PendingOpening,
 } from "./protocol.js";
 import { MemorySources } from "./memory-sources.js";
 import { parseMemoryPatch, type LoopMemoryIssue } from "./memory-patch.js";
@@ -31,6 +31,7 @@ export interface FoldPosition {
   prefix: string;
   round: number;
   held: boolean;
+  dream?: boolean;
 }
 
 export interface MemoryFoldResult {
@@ -48,7 +49,29 @@ export class MemoryState {
   private watches = new Map<string, MemoryWatch>();
   private expanded = new Set<string>();
   private next = new Set<string>();
+  private opening?: PendingOpening;
   chars = 0;
+
+  /** Scope is evaluated at each operation and again at read time. */
+  pending(round: number, changes?: ReturnType<MemoryState["changes"]>): PendingOpening | undefined {
+    const opening = this.opening;
+    if (!opening || opening.request !== this.catalog.epoch ||
+        (opening.scope !== "request" && opening.round !== round)) return;
+    if (!opening.items.some(i => i.kind === "change")) return opening;
+    const refs = new Set((changes ?? this.changes()).map(c => c.through));
+    const items = opening.items.filter(item => item.kind !== "change" || refs.has(item.ref));
+    return items.length ? { ...opening, items } : undefined;
+  }
+
+  consume(source: string): void {
+    if (this.opening?.source !== source) throw new Error("loop_memory_invalid: opening source mismatch");
+    this.opening = undefined;
+  }
+
+  private changes() {
+    return [...this.watches.values()].flatMap(w => w.muted ? [] :
+      this.catalog.pending(w).map(row => ({ ...row, memoryId: w.memoryId, watchId: w.id, from: w.ref })));
+  }
   get size() { return this.entries.size; }
 
   constructor(readonly catalog = new MemorySources(), base?: LoopMemoryView) {
@@ -59,6 +82,7 @@ export class MemoryState {
     this.expanded = new Set(base.expanded);
     this.next = new Set(base.showNext);
     this.chars = base.chars;
+    this.opening = base.opening;
   }
 
   apply(raw: unknown, options: LoopMemoryValidationOptions, at: FoldPosition,
@@ -80,6 +104,9 @@ export class MemoryState {
       removedIds: patch.remove ?? [],
     };
     const { round, prefix } = at;
+    const oldOpening = this.pending(round);
+    this.opening = options.allowRemove ? oldOpening : undefined;
+    const invalidated = new Set([...(patch.shelve ?? []), ...(patch.remove ?? [])]);
     const removed = new Set(patch.remove);
     const changed = new Set<string>();
     const registrations = new Set<string>();
@@ -110,6 +137,7 @@ export class MemoryState {
       }) ?? previous;
       const relinked = JSON.stringify(sources) !== JSON.stringify(previous);
       if (!edited && prior && title === prior.title && !relinked) continue;
+      invalidated.add(id);
       const textRef = edited ? ref : prior!.textRef;
       this.chars += text.length - (old?.text.length ?? 0);
       this.entries.set(id, { id, text, round: edited ? round : old!.round });
@@ -209,6 +237,30 @@ export class MemoryState {
       this.next.add(id);
       save({ ...v, versionRef: position(id), showRound: round + 1, visibilityRef: position(id) });
     }
+    if (this.opening) {
+      const items = this.opening.items.filter(i => i.kind !== "memory" || !invalidated.has(i.ref));
+      this.opening = items.length ? { ...this.opening, items } : undefined;
+    }
+    if (patch.opening === null) this.opening = undefined;
+    if (patch.opening) {
+      const { scope } = patch.opening;
+      if ((scope === "held" && !at.dream) || (scope === "successor" && !options.continuing))
+        issue("opening.scope", "invalid_relation", "held requires Dream, successor requires continue");
+      if (scope === "request" && !this.catalog.request)
+        issue("opening.scope", "unavailable", "request requires a current trusted request identity");
+      const changes = new Set(this.changes().map(c => c.through));
+      const items = patch.opening.items.map((i, index) => {
+        const ref = i.kind === "memory" ? i.memoryId : i.ref;
+        const version = i.kind === "memory" ? this.versions.get(ref)?.versionRef
+          : i.kind === "change" ? changes.has(ref) && ref
+          : ["before", "after"].includes(this.catalog.refs.get(ref) ?? "") && ref;
+        if (!version) issue("opening.items[" + index + "]", "unavailable", "reference unavailable at this position");
+        return { kind: i.kind, ref, version: version || "" };
+      });
+      this.opening = { source: prefix + "/opening", scope, items,
+        round: scope === "successor" ? round + 1 : round,
+        ...(this.catalog.epoch ? { request: this.catalog.epoch } : {}) };
+    }
     if (issues.length) return { issues };
     for (const id of changed) {
       const version = this.versions.get(id)!;
@@ -216,7 +268,11 @@ export class MemoryState {
       revisions?.push({ position: version.versionRef, round, held: at.held,
         entry: this.entries.get(id)!, version, removed: false });
     }
-    const effect = !changed.size && !removed.size && !registrations.size ? null : {
+    const openingChanged = oldOpening?.source !== this.opening?.source ||
+      oldOpening?.items.length !== this.opening?.items.length;
+    const effect = !changed.size && !removed.size && !registrations.size && !openingChanged ? null : {
+      ...(openingChanged ? { opening: this.opening
+        ? { scope: this.opening.scope, count: this.opening.items.length } : null } : {}),
       upserted: classification.upsertedIds, removed: classification.removedIds,
       entries_after: this.size, chars_after: this.chars,
       ...(changed.size && (at.held || patch.expand || patch.shelve || patch.show_next ||
@@ -235,7 +291,8 @@ export class MemoryState {
   view(round: number, heldId?: string): LoopMemoryView {
     const showNext = [...this.next].filter(id => this.versions.get(id)?.showRound === round);
     const matches = new Map<string, string[]>();
-    let pendingChanges = 0;
+    const changes = this.changes();
+    const opening = this.pending(round, changes);
     for (const w of this.watches.values()) {
       if (w.muted) continue;
       if (this.catalog.encounters(w, heldId).length) {
@@ -243,12 +300,12 @@ export class MemoryState {
         group.push(w.id);
         matches.set(w.memoryId, group);
       }
-      pendingChanges += this.catalog.pending(w).length;
     }
     const data = { entries: [...this.entries.values()], versions: [...this.versions.values()],
       watches: [...this.watches.values()], expanded: [...this.expanded], showNext,
       matches: [...matches].map(([memoryId, watchIds]) => ({ memoryId, watchIds })),
-      pendingChanges, chars: this.chars };
+      ...(changes.length ? { changes } : {}), ...(opening ? { opening } : {}),
+      pendingChanges: changes.length, chars: this.chars };
     return { ...data, hash: createHash("sha256").update(JSON.stringify(data)).digest("hex") };
   }
 }

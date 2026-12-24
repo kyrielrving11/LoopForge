@@ -27,7 +27,7 @@ import { boundaryResolverFor, boundaryStoreFor, StorageCorruptionError, } from "
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { governanceRejectionAtOrAfterAttempt, loadCommittedHistory, resolveTerminalCause, } from "../history.js";
 import { committedHistoryContext, loadHistoryContext, refreshHistoryContext, } from "../history-context.js";
-import { memoryFrame, planMemoryPatch, memoryDisplay, loopMemoryEffect, loopMemoryStructureIssues, recoveryMemoryEffect, } from "../loop-memory.js";
+import { memoryFrame, planMemoryPatch, loopMemoryEffect, loopMemoryStructureIssues, recoveryMemoryEffect, } from "../loop-memory.js";
 import { heldPromptSnapshot, makeSubmissionHandle, } from "./submission-handle.js";
 import { logEvent } from "../observability.js";
 import { policyMetrics } from "../policy-metrics.js";
@@ -855,6 +855,7 @@ export class RoundLifecycle {
             contextMode: artifact.contextMode,
             contextReason: artifact.contextReason,
             guidanceId: artifact.guidanceId,
+            ...(artifact.delivery ? { deliveryRef: artifact.delivery.deliveryRef } : {}),
         };
     }
     /** v3.9.7: execution metadata attached to every held/prepared prompt. These
@@ -1166,6 +1167,14 @@ export class RoundLifecycle {
         if (!held?.promptArtifact)
             return null;
         const instruction = inputs?.currentUserInstruction;
+        if (inputs?.invocationLost && instruction === undefined &&
+            !held.promptArtifact.delivery?.openingSource && context &&
+            memoryFrame(context.history, { until: held.round, heldDreams: held.dreams, held })
+                .state.pending(held.round)) {
+            return this.recompileHeldPrompt(session, held, {
+                currentUserInstruction: held.promptArtifact.currentUserInstruction, event: "lost",
+            }, operation, context);
+        }
         if (instruction === undefined) {
             const repaired = await this.ensureHeldStateFile(session, held, operation, context);
             return repaired ?? this.heldPromptResult(session, undefined, context);
@@ -1255,6 +1264,14 @@ export class RoundLifecycle {
             stopDetail: detail,
         };
     }
+    /** Persist only the exact trusted acknowledgement, then recompile without
+     * the one-shot bodies. The normal held save replaces the handle atomically. */
+    async acknowledgeOpening(session, held, instanceId, operation, context) {
+        const sources = { ...held.sources, openingAcks: [...held.sources.openingAcks ?? [],
+                { instanceId, afterDreams: held.dreams.length, attempt: held.attempt,
+                    plan: held.promptArtifact.delivery, promptHash: held.promptArtifact.promptHash }] };
+        return this.recompileHeldPrompt(session, { ...held, sources }, { currentUserInstruction: held.promptArtifact?.currentUserInstruction, event: "takeover" }, operation, context);
+    }
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     async recompileHeldPrompt(session, held, inputs, operation, context, assistance) {
@@ -1271,6 +1288,7 @@ export class RoundLifecycle {
                 return this.invocationRecoveryUnavailable(session, issue);
         }
         const request = buildLoopRequest(session, inputs);
+        request.delivery_event = inputs.event ?? (inputs.invocationRecovery ? "lost" : assistance ? "assistance" : "input");
         if (inputs.invocationRecovery)
             request.invocation_recovery = true;
         if (assistance) {
@@ -1461,8 +1479,6 @@ export class RoundLifecycle {
                 },
             };
         }
-        const display = memoryDisplay(base.state.view(held.round, held.sources.heldId));
-        effect.display = { shown: display.shown, omitted: display.omitted };
         return { kind: "apply", patch: validation.patch, effect };
     }
     /** v4.1.4: apply ONE planned dream to the held round. It never advances the
@@ -1490,7 +1506,7 @@ export class RoundLifecycle {
         let prepared;
         try {
             prepared = await this.driver(session.engine, session.loopId)
-                .recompileHeld(request, candidate, operation, history);
+                .recompileHeld({ ...request, delivery_event: "dream" }, candidate, operation, history);
         }
         catch (error) {
             if (error instanceof OperationInterruptedError)
@@ -1550,6 +1566,9 @@ export class RoundLifecycle {
         const effective = publication.prepared;
         // The delivery decision is a RESPONSE choice only; the candidate above is
         // already saved and is the one held transaction either way.
+        const selections = effective.artifact?.delivery?.items.filter(i => i.role === "memory" && i.reasons.some(r => ["expanded", "show_next", "opening"].includes(r))) ?? [];
+        effect.display = { shown: selections.filter(i => i.form === "body").map(i => i.ref),
+            omitted: selections.filter(i => i.form !== "body").map(i => i.ref) };
         const deliveryFacts = delivery === "effect"
             ? await this.dreamDeliveryFacts(session, held, effective, publication.warning, operation, history)
             : { delivery: "full" };
@@ -1593,12 +1612,6 @@ export class RoundLifecycle {
         }
         if (publicationWarning?.startsWith("state_file_unavailable")) {
             return { delivery: "full", delivery_fallback: "state_file_unavailable" };
-        }
-        if (getPolicy().state_file.enabled &&
-            (heldArtifact.operatorAssistanceRequestIds ?? []).length > 0) {
-            // The prompt's operator-assistance reference is bound to the state hash;
-            // a reduced response would leave the Agent's in-context reference stale.
-            return { delivery: "full", delivery_fallback: "operator_assistance_reference" };
         }
         let reproduced;
         try {

@@ -6,6 +6,7 @@
  * a process crash is idempotent.
  */
 
+import { verifiedDelivery } from "./context-delivery.js";
 import { newSources, validSources } from "./round-sources.js";
 import { createHash } from "node:crypto";
 import type { LoopStore, VaultEntry } from "./loop-store.js";
@@ -63,10 +64,10 @@ import {
 } from "./workspace-boundary.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
 
-/** Schema 19 records the author's decision and preserves initial plan constraints
+/** Schema 20 binds opening confirmations to held sources, records the author's decision and preserves initial plan constraints
  * separately from immutable acceptance and B2 memory revisions. Older documents
  * are reported as legacy. No decision is inferred from a retired field. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 19 as const;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 20 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -1139,6 +1140,7 @@ export function parseRoundTransactionSnapshot(
       typeof artifact.renderedPrompt !== "string" ||
       typeof artifact.promptHash !== "string" ||
       typeof artifact.stateHash !== "string" ||
+      (artifact.delivery !== undefined && !verifiedDelivery(artifact as unknown as PromptArtifact)) ||
       (artifact.stateFileDigest !== undefined &&
         (typeof artifact.stateFileDigest !== "string" ||
          !/^[0-9a-f]{64}$/.test(artifact.stateFileDigest))) ||
@@ -1376,7 +1378,7 @@ export class RoundTransactionCoordinator {
     const committedSnapshot: RoundTransactionSnapshot = {
       ...snapshot,
       kind: "rollback",
-      sources: { ...snapshot.sources, dreamInputCounts: [] },
+      sources: { heldId: snapshot.sources.heldId, inputs: snapshot.sources.inputs, dreamInputCounts: [] },
       transactionId: recovery.transaction_id,
       phase: "committed",
       afterEvidence: input.actualEvidence,

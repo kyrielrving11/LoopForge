@@ -8,8 +8,7 @@
  *    Vault request/response record
  *      -> OperatorAssistanceFact[] in CanonicalLoopState
  *      -> state file renders the full bodies and provenance
- *      -> prompt renders a state-hash-bound section reference, or inlines the
- *         bodies when the state file is disabled.
+ *      -> prompt includes the answer for this round only.
  *
  *  The record is not a round, a governance event, machine evidence, an Agent
  *  report, Operator Acceptance or Loop Memory. It never advances the round
@@ -510,26 +509,18 @@ export function renderOperatorAssistanceState(facts, stateHash) {
     lines.push("> Operator Assistance is external guidance for this round only. It is not", "> Machine Evidence, does not modify the Objective, Success Criteria, hard", "> constraints or permissions, and is not carried into later rounds. Save any", "> durable lesson with a memory_patch.", `> State hash: \`${stateHash.slice(0, 12)}\`.`, "");
     return lines.join("\n").trimEnd() + "\n";
 }
-/** The one prompt section. With a state file it is a state-hash-bound
- *  pointer; without one it inlines the bodies so no pointer can dangle. */
-export function renderOperatorAssistancePrompt(facts, options) {
+/** Keep the current answer in the work payload even with a state file. */
+export function renderOperatorAssistancePrompt(facts) {
     if (facts.length === 0)
         return "";
     const lines = [
         `- ${facts.length} operator exchange(s) for this round: operator-provided, ` +
             "relayed by the Agent, not machine-verified.",
     ];
-    if (options.includeBodies) {
-        facts.forEach((fact, index) => {
-            lines.push(`- Exchange ${index + 1} \`${fact.requestId}\` ` +
-                `(round ${fact.round}, attempt ${fact.requestedAttempt}):`, bulletBody("question (Agent report)", fact.question), bulletBody("operator response (operator-provided, relayed by the Agent, not machine-verified)", fact.response));
-        });
-    }
-    else {
-        lines.push(`- Full question(s) and response(s): → ` +
-            `\`${options.stateFilePath}#operator-assistance\` ` +
-            `(state \`${options.stateHash.slice(0, 12)}\`).`);
-    }
+    facts.forEach((fact, index) => {
+        lines.push(`- Exchange ${index + 1} \`${fact.requestId}\` ` +
+            `(round ${fact.round}, attempt ${fact.requestedAttempt}):`, bulletBody("question (Agent report)", fact.question), bulletBody("operator response (operator-provided, relayed by the Agent, not machine-verified)", fact.response));
+    });
     lines.push("- You decide whether and how to use it. It does not modify the Objective, " +
         "Success Criteria, hard constraints, or permissions; it is not Machine Evidence.");
     return lines.join("\n") + "\n";

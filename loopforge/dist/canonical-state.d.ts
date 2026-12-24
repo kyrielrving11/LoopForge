@@ -20,7 +20,7 @@ import { type OperatorAssistanceFact } from "./operator-assistance.js";
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export declare const CANONICAL_STATE_SCHEMA_VERSION: 17;
+export declare const CANONICAL_STATE_SCHEMA_VERSION: 18;
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
 export interface RejectionFact {
@@ -142,8 +142,7 @@ export interface CanonicalLoopState {
      *  changes once, deliberately. */
     capability: ConfiguredCapability;
 }
-/** Deterministic JSON serialization used by state and prompt hashes. */
-export declare function stableStringify(value: unknown): string;
+export { stableStringify } from "./stable-json.js";
 export declare function hashCanonicalState(state: CanonicalLoopState): string;
 /** v4.1.7: the full state hash a rendered state file declares about itself.
  *  `null` means the file is not one this runtime rendered (or was truncated

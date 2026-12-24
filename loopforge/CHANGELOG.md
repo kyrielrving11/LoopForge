@@ -11,7 +11,12 @@
 - B3 replaces main evaluation outcomes and continuation flags with
   `decision`, removes the round cap and removes author edits to requirements
   and criterion claims. Only a required after-command can veto completion.
-- Policy 16, Loop Store 3, transaction 19, canonical state 17 and prompt artifact 18.
+- B4 adds ordered independent openings, versioned delivery explanations,
+  exact input ranges, current-work recovery and a trusted confirmation API.
+  Replay and Explain list memory IDs. Use the memory view for revision text.
+  Current assistance answers appear inline. Oversized tool results fail
+  closed when the host supplies a channel limit.
+- Policy 17, Loop Store 3, transaction 20, canonical state 18 and prompt artifact 19.
   Use the original runtime for older tasks. No automatic data migration.
 - Reduces Windows metadata contention while preserving atomic publication.
 

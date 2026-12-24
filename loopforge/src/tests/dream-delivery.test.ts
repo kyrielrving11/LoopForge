@@ -183,7 +183,7 @@ describe("v4.1.7 — dream delivery modes", () => {
     }
   });
 
-  it("falls back to full when the held prompt carries answered operator assistance", async () => {
+  it("allows effect after the current answer was delivered inline and remains unchanged", async () => {
     const run = await start("dream-assistance");
     try {
       const handle = run.mgr.getSubmissionHandle(run.sessionId);
@@ -210,9 +210,10 @@ describe("v4.1.7 — dream delivery modes", () => {
       const dreamBlock = result.dream as {
         delivery?: string; delivery_fallback?: string;
       };
-      assert.equal(dreamBlock.delivery, "full");
-      assert.equal(dreamBlock.delivery_fallback, "operator_assistance_reference");
-      assert.equal(typeof result.prompt, "string");
+      assert.match(String(answered.prompt), /Use release\/2/);
+      assert.equal(dreamBlock.delivery, "effect");
+      assert.equal(dreamBlock.delivery_fallback, undefined);
+      assert.ok(!result.prompt);
     } finally {
       run.mgr.close();
     }

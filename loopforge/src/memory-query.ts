@@ -1,7 +1,7 @@
 import type { CommittedHistory } from "./history.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { MemoryRevision } from "./memory-fold.js";
-import { memoryDisplay, memoryFrame } from "./loop-memory.js";
+import { memoryFrame } from "./loop-memory.js";
 import type { MemoryWatch } from "./protocol.js";
 
 export interface MemoryQuery {
@@ -50,7 +50,9 @@ export function queryMemory(history: CommittedHistory, held: RoundTransactionSna
     ? { until: held.round, heldDreams: held.dreams, held } : {}) });
   const { catalog } = frame.state;
   const view = frame.state.view(frame.round, held?.sources.heldId);
-  const display = memoryDisplay(view);
+  const planned = held?.promptArtifact?.delivery;
+  const shown = new Set(planned ? planned.items.filter(i => i.role === "memory" && i.form === "body")
+    .map(i => i.ref) : []);
   const current = new Map(view.versions.map(v => [v.id, v]));
   const positions = new Map(revisions.map(r => [r.position, r]));
   const watches = new Map(view.watches.map(w => [w.id, w]));
@@ -59,7 +61,7 @@ export function queryMemory(history: CommittedHistory, held: RoundTransactionSna
     const { version: v } = r;
     const isCurrent = current.get(v.id)?.versionRef === r.position;
     return { ...r, available: true, current: isCurrent,
-      ...(isCurrent ? { shown: display.shown.includes(v.id), showNext: view.showNext.includes(v.id) } : {}),
+      ...(isCurrent ? { shown: shown.has(v.id), showNext: view.showNext.includes(v.id) } : {}),
       basis: v.sources.map(link => {
         const kind = catalog.refs.get(link.ref);
         return kind === "memory" || kind === "input" ? { ref: link.ref, kind } : observation(link.ref);

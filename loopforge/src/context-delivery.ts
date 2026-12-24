@@ -1,0 +1,197 @@
+/** Selection is a pure projection of a visible branch. No acknowledgement
+ * or watch cursor is advanced while compiling, inspecting or redelivering. */
+import { stableStringify } from "./stable-json.js";
+import { createHash } from "node:crypto";
+import type {
+  DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation,
+  PromptArtifact, RoundSources,
+} from "./protocol.js";
+import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
+
+export const DELIVERY_RULES = "4.2/B4.1";
+export function digest(value: unknown): string {
+  return createHash("sha256").update(stableStringify(value)).digest("hex");
+}
+
+export function observation(ref: string, o: MachineObservation, detail = false) {
+  return { ref, providerId: o.providerId, kind: o.kind, phase: o.phase,
+    startedAt: o.startedAt, finishedAt: o.finishedAt, status: o.status,
+    ...(o.kind === "command" ? { commandId: o.data.commandId, exitCode: o.data.exitCode,
+      configHash: o.data.configHash, truncated: o.data.truncated,
+      ...(detail ? { stdoutExcerpt: o.data.stdoutExcerpt, stderrExcerpt: o.data.stderrExcerpt,
+        stdoutSha256: o.data.stdoutSha256, stderrSha256: o.data.stderrSha256 } : {}) } : {}),
+    ...(o.kind === "git" && detail ? { head: o.data.head, dirty: o.data.dirty, coverage: o.data.coverage } : {}) };
+}
+
+/** Two clocks. A received instruction cannot establish a filesystem delta,
+ * and an empty or unknown Git observation says nothing about new inputs. */
+export function boundaryChanges(held?: RoundSources, previous?: EvidencePosture | null) {
+  const workspace = previous?.workspace;
+  const files = workspace?.status !== "observed" ? "unknown"
+    : workspace.changedPathCount > 0 || workspace.headMoved === true ? "changed"
+    : workspace.headMoved === null ? "paths_unchanged_head_unknown" : "unchanged";
+  const arrivals = held?.inputs ?? [];
+  const operator = arrivals.filter(i => i.origin === "operator").length;
+  return { heldId: held?.heldId, operator, relayed: arrivals.length - operator,
+    workspace: { round: previous?.round ?? null, files } };
+}
+
+export interface DeliveryContext {
+  changes?: ReturnType<typeof boundaryChanges>;
+  event: DeliveryEvent;
+  scope: string;
+  head: string;
+  independent: boolean;
+  observations: Map<string, MachineObservation>;
+  inputItems?: DeliveryItem[];
+}
+
+type Candidate = { item: DeliveryItem; line?: string; priority: number };
+
+/** Rank complete bodies within each group, preserving author order. The
+ * mandatory count and read route survive even when the soft target is zero. */
+export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, chars = Infinity) {
+  const entries = new Map(view.entries.map(e => [e.id, e]));
+  const versions = new Map(view.versions.map(v => [v.id, v]));
+  const groups = new Map<string, Candidate>();
+  const opening = context?.independent ? view.opening : undefined;
+  const matched = new Set(view.matches.map(m => m.memoryId));
+  const changes = new Map(view.changes?.map(c => [c.through, c]));
+  const changed = new Set(view.changes?.map(c => c.memoryId));
+  function memory(id: string, priority: number, reason: string) {
+    const entry = entries.get(id), version = versions.get(id);
+    if (!entry || !version) throw new Error("Memory selection is not in the visible snapshot");
+    const key = "memory:" + id;
+    const prior = groups.get(key);
+    if (prior) { prior.item.reasons.push(reason); return; }
+    groups.set(key, { priority, line: priority === 0 ? "Watch [" + id + "]" :
+      "- [" + id + "] (r" + entry.round + ") " + entry.text,
+      item: { ref: id, role: "memory", version: version.versionRef,
+        form: priority === 0 ? "notice" : "body", reasons: [reason] } });
+  }
+  for (const id of view.showNext) memory(id, 1, "show_next");
+  for (const { kind, ref, version } of opening?.items ?? []) {
+    if (kind === "memory") { memory(ref, 2, "opening"); continue; }
+    let line: string | undefined;
+    if (kind === "observation") {
+      const o = context?.observations.get(ref);
+      if (o) line = "Recorded observation " + JSON.stringify(observation(ref, o, true));
+    } else {
+      const change = changes.get(ref);
+      if (change) line = "Pending change " + JSON.stringify(change);
+    }
+    groups.set(kind + ":" + ref, { priority: 2, line, item: {
+      ref, role: kind, version, form: "body", reasons: ["opening"],
+    } });
+  }
+  for (const id of view.expanded) memory(id, 3, "expanded");
+  for (const id of matched) memory(id, 0, "object_match");
+  for (const id of changed) {
+    const candidate = groups.get("memory:" + id);
+    if (candidate) candidate.item.reasons.push("source_change");
+  }
+  const candidates = [...groups.values()].sort((a, b) => a.priority - b.priority);
+  const bodies = candidates.filter(c => c.priority && c.item.role === "memory");
+  const header = (remaining: number) => [
+    view.entries.length + " entries · " + (view.entries.length - bodies.length) +
+      " shelved · " + remaining + " omitted · " + view.pendingChanges + " pending changes",
+    "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryId for text" : ""),
+    ...(view.pendingChanges || matched.size ? ["Watch details: section=changes or matches"] : []),
+    ...(matched.size ? [matched.size + " object matches"] : []),
+    ...(opening ? ["Independent opening · recorded facts and author selections. Read current or history for observation refs."] : []),
+  ].join("\n");
+  const base = header(candidates.length);
+  let bytes = Buffer.byteLength(base), length = base.length;
+  const blocked = new Set<number>();
+  const lines: string[] = [], items: DeliveryItem[] = [];
+  const shown: string[] = [], omitted: string[] = [];
+  for (const { priority, item, line } of candidates) {
+    const size = line ? Buffer.byteLength(line) + 1 : 0;
+    if (line && !blocked.has(priority) && bytes + size <= LOOP_MEMORY_LIMITS.displayBytes &&
+        length + line.length + 1 <= chars) {
+      item.range = [length + 1, length + 1 + line.length];
+      lines.push(line);
+      bytes += size;
+      length += line.length + 1;
+      if (item.role === "memory" && item.form === "body") shown.push(item.ref);
+    } else {
+      if (line) blocked.add(priority);
+      if (item.role === "memory" && item.form === "body") omitted.push(item.ref);
+      item.form = line ? "pointer" : "omit";
+      item.gap = line ? "display_budget" : "unavailable";
+    }
+    items.push(item);
+  }
+  const top = header(items.length - lines.length);
+  for (const item of items) if (item.range) item.range = item.range.map(n => n + top.length - base.length);
+  return { text: [top, ...lines].join("\n"), items, shown, omitted, openingSource: opening?.source };
+}
+
+export function planDelivery(artifact: PromptArtifact, context: DeliveryContext,
+  sections: { id: string; text: string; mandatory: boolean }[],
+  display: ReturnType<typeof memoryDisplay>, budget: number): DeliveryPlan {
+  const { renderedPrompt: prompt, promptHash, stateHash } = artifact;
+  const items: DeliveryItem[] = [];
+  const requiredGaps: string[] = [];
+  let cursor = 0;
+  for (const id of artifact.sections) {
+    const section = sections.find(s => s.id === id)!;
+    const start = prompt.indexOf(section.text, cursor);
+    if (start < 0) {
+      if (section.mandatory) requiredGaps.push(id);
+      else items.push({ ref: id, role: "section", version: stateHash, reasons: ["optional"],
+        form: "notice", gap: "truncated" });
+      continue;
+    }
+    cursor = start + section.text.length;
+    items.push({ role: "section", ref: id, version: stateHash, range: [start, cursor],
+      reasons: [section.mandatory ? "required" : "optional"], form: "body" });
+    if (id === "operator_inputs" && context.inputItems) {
+      const offset = start + section.text.indexOf("\n") + 1;
+      for (const item of context.inputItems) {
+        const range = item.range?.map(n => offset + n);
+        if (range && (range[0]! < offset || range[1]! > cursor)) requiredGaps.push(item.ref);
+        items.push({ ...item, ...(range ? { range } : {}) });
+      }
+    }
+    if (id === "loop_memory") {
+      const offset = section.text.indexOf(display.text);
+      if (offset < 0) { requiredGaps.push(id); continue; }
+      for (const item of display.items) {
+        const range = item.range?.map(n => start + offset + n);
+        if (range && prompt.slice(range[0], range[1]) !==
+          display.text.slice(item.range![0], item.range![1])) requiredGaps.push(item.ref);
+        items.push({ ...item, ...(range ? { range } : {}) });
+      }
+    }
+  }
+  for (const ref of artifact.droppedSections) items.push({ ref, role: "section", version: stateHash,
+    reasons: ["optional"], form: "omit", gap: "soft_budget" });
+  if (requiredGaps.length) throw new Error("Missing mandatory payload section: " + requiredGaps.join(", "));
+  const snapshotRef = digest([context.scope, context.head, stateHash, artifact.roundId, artifact.attempt]);
+  const omitted = items.filter(i => i.gap).length;
+  const description = { rules: DELIVERY_RULES, snapshotRef, event: context.event,
+    purpose: "work" as const, scope: context.scope, capabilityRef: "visible_branch/v3",
+    ...(display.openingSource ? { openingSource: display.openingSource } : {}),
+    items, coverage: omitted ? "partial" as const : "complete" as const, requiredGaps, omitted,
+    promptBytes: Buffer.byteLength(prompt), softOverflow: Math.max(0, prompt.length - budget) };
+  return { ...description, deliveryRef: digest([description, promptHash]) };
+}
+
+/** Confirmed handoffs retain the plan and hash, without storing another
+ * prompt. Digest comparisons cover the choices and their original offsets. */
+export function validPlan(plan: DeliveryPlan, promptHash: string): boolean {
+  if (!plan || plan.rules !== DELIVERY_RULES || !Array.isArray(plan.items) ||
+      !Array.isArray(plan.requiredGaps) || plan.requiredGaps.length ||
+      !/^[0-9a-f]{64}$/.test(promptHash)) return false;
+  const { deliveryRef, ...facts } = plan;
+  return digest([facts, promptHash]) === deliveryRef;
+}
+
+export function verifiedDelivery(artifact?: PromptArtifact): DeliveryPlan | undefined {
+  const plan = artifact?.delivery;
+  if (!artifact || !plan || !validPlan(plan, artifact.promptHash) ||
+      createHash("sha256").update(artifact.renderedPrompt).digest("hex") !== artifact.promptHash ||
+      plan.promptBytes !== Buffer.byteLength(artifact.renderedPrompt)) return;
+  return plan;
+}

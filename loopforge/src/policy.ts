@@ -70,7 +70,7 @@ export interface McpPolicy {
  *  stall lookback and the enforcement escalation switch. v4.1.5 removed the
  *  opt-in gate layer; operator assistance is an always-available collaboration
  *  action, not a policy switch. */
-export const POLICY_SCHEMA_VERSION = "16";
+export const POLICY_SCHEMA_VERSION = "17";
 
 export interface LoopPolicy {
   version: string;

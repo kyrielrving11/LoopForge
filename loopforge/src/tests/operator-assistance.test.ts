@@ -1,9 +1,7 @@
 /** v4.1.5 — Operator Assistance.
  *
  *  The Vault record is the authority; the state file renders the full bodies
- *  and provenance; the prompt carries a state-hash-bound reference (or the
- *  bodies when the state file is disabled). The Agent decides whether and how
- *  to use the answer. These tests drive the module and the MCP surface.
+ *  and provenance. The prompt includes the current answer. These tests drive the module and the MCP surface.
  */
 
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -126,22 +124,7 @@ describe("operator-assistance — the Vault record is the authority", () => {
     assert.match(state, /requested at/);
     assert.match(state, /responded at/);
 
-    const pointer = renderOperatorAssistancePrompt(facts, {
-      stateFilePath: ".loopforge/state/assist-facts-state.md",
-      stateHash: "a".repeat(64),
-      includeBodies: false,
-    });
-    assert.match(pointer, /#operator-assistance/);
-    assert.match(pointer, /aaaaaaaaaaaa/);
-    assert.ok(!pointer.includes("release/2"),
-      "with the state file enabled the prompt does not carry the body");
-    const inline = renderOperatorAssistancePrompt(facts, {
-      stateFilePath: "",
-      stateHash: "a".repeat(64),
-      includeBodies: true,
-    });
-    assert.match(inline, /release\/2/,
-      "with the state file disabled the prompt inlines the body");
+    assert.match(renderOperatorAssistancePrompt(facts), /release\/2/);
   });
 
   it("rejects a duplicate or mismatched reference instead of guessing", () => {
@@ -305,9 +288,7 @@ describe("MCP — operator assistance request/respond", () => {
       assert.equal(answered.error, undefined);
       assert.ok(answered.prompt, "respond returns the recompiled prompt");
       assert.match(String(answered.prompt), /### Operator Assistance \(current round\)/);
-      assert.match(String(answered.prompt), /#operator-assistance/);
-      assert.ok(!String(answered.prompt).includes("Use release/2"),
-        "with the state file enabled the prompt references the body");
+      assert.equal(String(answered.prompt).split("Use release/2").length, 2);
       const newHandle = answered.submissionHandle as Record<string, unknown>;
       assert.notDeepEqual(newHandle, handle);
       assert.equal(responseEntries(store).length, 1);

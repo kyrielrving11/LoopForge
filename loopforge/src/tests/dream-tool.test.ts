@@ -375,7 +375,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
 
       const explain = buildExplain(loopId, history);
       assert.deepEqual(explain.rounds[0]?.memoryDreams, [{
-        upserted: [{ id: "x", text: "remember x" }],
+        upserted: [{ id: "x" }],
         removed: [],
       }]);
 

@@ -351,8 +351,9 @@ const TOOL_BASE_SCHEMAS = [
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
                 memoryId: { type: "string", description: "One exact current ID. Add versionRef for a historical position." },
                 memoryIds: { type: "array", items: { type: "string" }, description: "Read in request order." },
-                section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches"],
+                section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches", "delivery"],
                     description: "Memory defaults to directory. all includes bodies. Use memoryId for revisions, watchId for pending changes, or sourceRef + on for local input changes." },
+                deliveryRef: { type: "string", description: "Use view=explain, section=delivery. Filter by round, memoryId or sourceRef." },
                 versionRef: { type: "string" }, textRef: { type: "string" },
                 literal: { type: "string" }, idPrefix: { type: "string" },
                 watchId: { type: "string" }, sourceRef: { type: "string" }, objectRef: { type: "string" },
@@ -603,6 +604,7 @@ function advanceOutputSchema(contextModeDescription) {
             },
             stopDetail: { type: ["string", "null"], description: "Facts grouped as Agent report, LoopForge decision and machine evidence; no prescribed action." },
             level: { type: ["string", "null"] },
+            deliveryRef: { type: "string" },
             contextMode: {
                 enum: [...PROMPT_CONTEXT_MODES],
                 ...(contextModeDescription ? { description: contextModeDescription } : {}),
@@ -755,7 +757,6 @@ const DREAM_OUTPUT_SCHEMA = {
                         "held_prompt_changed",
                         "action_surface_changed",
                         "state_file_unavailable",
-                        "operator_assistance_reference",
                     ],
                 },
                 stateHash: { type: "string" },
@@ -765,6 +766,7 @@ const DREAM_OUTPUT_SCHEMA = {
         },
         prompt: { type: ["string", "null"] },
         level: { type: ["string", "null"] },
+        deliveryRef: { type: "string" },
         contextMode: { enum: [...PROMPT_CONTEXT_MODES] },
         contextReason: { enum: [...PROMPT_CONTEXT_REASONS] },
         warnings: { type: "array", items: { type: "string" } },
@@ -1427,6 +1429,7 @@ export const TOOL_HANDLERS = {
                 ...(result.dream.attempt !== undefined ? { attempt: result.dream.attempt } : {}),
                 ...(result.submissionHandle ? { submissionHandle: result.submissionHandle } : {}),
                 ...(result.guidanceId ? { guidanceId: result.guidanceId } : {}),
+                ...(result.deliveryRef ? { deliveryRef: result.deliveryRef } : {}),
                 ...(result.dream.stateHash ? { stateHash: result.dream.stateHash } : {}),
                 ...(result.warnings && result.warnings.length > 0
                     ? { warnings: result.warnings }
@@ -1452,6 +1455,17 @@ export const TOOL_HANDLERS = {
         return { ok: true, ...result };
     },
     async loopforge_status(mgr, input) {
+        if (input.view === "explain" && input.section === "delivery") {
+            const { loopId, section, view, ...query } = input;
+            if (typeof loopId !== "string" || !loopId)
+                return { error: "invalid_argument" };
+            try {
+                return mgr.getSourceView(loopId, "delivery", query);
+            }
+            catch (error) {
+                return stateErrorResult(error) ?? { error: "source_unavailable" };
+            }
+        }
         if (input.view === "current" || input.view === "inputs" ||
             input.view === "memory" || input.view === "history") {
             if (typeof input.loopId !== "string" || !input.loopId || input.sessionId !== undefined)
@@ -1467,6 +1481,8 @@ export const TOOL_HANDLERS = {
         if (Object.keys(input).some(k => !["sessionId", "loopId", "view", "filter", "round"].includes(k))) {
             return { error: "invalid_argument", errorMessage: "Use inputs or memory for this selector." };
         }
+        if (input.view !== undefined && !["session", "loop", "all", "audit", "explain", "handle"].includes(String(input.view)))
+            return { error: "invalid_argument", errorMessage: "Unknown status view." };
         const view = input.view === "loop" || input.view === "all" ||
             input.view === "audit" || input.view === "explain" ||
             input.view === "handle"

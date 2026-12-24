@@ -55,6 +55,34 @@ export function parseMemoryPatch(raw) {
     const ids = new Set();
     for (const field of Object.keys(raw)) {
         const items = raw[field];
+        if (field === "opening") {
+            if (items === null) {
+                patch.opening = null;
+                continue;
+            }
+            if (!object(items) || Object.keys(items).length !== 2 ||
+                typeof items.scope !== "string" || !["held", "successor", "request"].includes(items.scope) ||
+                !Array.isArray(items.items) || !items.items.length) {
+                issue(".opening", "invalid_value", "expected a scope and a nonempty ordered list");
+                continue;
+            }
+            const seen = new Set();
+            for (const [i, item] of items.items.entries()) {
+                if (!object(item) || Object.keys(item).length !== 2 ||
+                    !(item.kind === "memory" ? id(item.memoryId)
+                        : (item.kind === "observation" || item.kind === "change") && nonempty(item.ref))) {
+                    issue(".opening.items[" + i + "]", "invalid_value", "expected one exact reference");
+                    continue;
+                }
+                const key = item.kind + ":" + (item.memoryId ?? item.ref);
+                if (seen.has(key))
+                    issue(".opening.items[" + i + "]", "duplicate_id", "duplicate opening item");
+                seen.add(key);
+            }
+            if (!issues.length)
+                patch.opening = structuredClone(items);
+            continue;
+        }
         if (!["upsert", "remove", "expand", "shelve", "watch", "show_next"].includes(field)) {
             issue("", "unknown_field", `unknown patch field "${field}"`);
             continue;
@@ -126,7 +154,7 @@ export function isLoopMemoryPatchStructure(raw) {
     return !!parseMemoryPatch(raw).patch;
 }
 export function isDreamPatch(raw) {
-    return isLoopMemoryPatchStructure(raw) && !("show_next" in raw);
+    return isLoopMemoryPatchStructure(raw) && !("show_next" in raw) && raw.opening?.scope !== "successor";
 }
 export function loopMemoryStructureIssues(raw) {
     return parseMemoryPatch(raw).issues;

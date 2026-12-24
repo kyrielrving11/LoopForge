@@ -14,9 +14,9 @@ const hash = (data) => createHash("sha256").update(JSON.stringify(data)).digest(
 /** Stateless, exact-query pagination. Authorization and branch selection must
  * run on every read before locating a cursor. Oversized rows are lossless
  * JSON fragments, split only between Unicode code points. */
-export function readPage(common, query, rows, gaps = []) {
+export function readPage(common, query, rows, gaps = [], maxToolResultBytes = Infinity) {
     const { cursor, ...selectors } = query;
-    const binding = hash([common.snapshotRef, common.view, Object.entries(selectors).sort()]);
+    const binding = hash([common, maxToolResultBytes, Object.entries(selectors).sort()]);
     const token = (index, offset) => [index, offset, hash([binding, index, offset])].join(".");
     let index = 0, offset = 0;
     if (cursor !== undefined) {
@@ -34,7 +34,7 @@ export function readPage(common, query, rows, gaps = []) {
         return { ...common, items, gaps, coverage: more || gaps.length ? "partial" : "complete",
             ...(more ? { nextCursor: token(i, off) } : {}) };
     }
-    const limit = LOOP_MEMORY_LIMITS.pageBytes;
+    const limit = Math.min(LOOP_MEMORY_LIMITS.pageBytes, maxToolResultBytes);
     const max = Math.min(rows.length, index + (query.pageSize ?? rows.length));
     if (max === index) {
         const empty = page([], index);

@@ -201,7 +201,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     assert.equal(memory.additionalProperties, true);
     assert.deepEqual(
       Object.keys(memory.properties as SchemaNode).sort(),
-      [...Object.keys(patch.properties as SchemaNode), "show_next"].sort(),
+      [...Object.keys(patch.properties as SchemaNode), "show_next", "opening"].sort(),
     );
     const upsert = (memory.properties as SchemaNode).upsert as SchemaNode;
     const remove = (memory.properties as SchemaNode).remove as SchemaNode;
@@ -304,9 +304,9 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (boundaryProps.schemaVersion as SchemaNode).const,
       WORKSPACE_BOUNDARY_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 19);
-    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 17);
-    assert.equal(POLICY_SCHEMA_VERSION, "16");
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 20);
+    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 18);
+    assert.equal(POLICY_SCHEMA_VERSION, "17");
     assert.equal(OPERATOR_ASSISTANCE_SCHEMA_VERSION, 1);
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 3);
     assert.equal(WORKSPACE_BOUNDARY_SCHEMA_VERSION, 1);

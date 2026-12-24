@@ -1,3 +1,4 @@
+import { validPlan } from "./context-delivery.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 function digest(value) {
@@ -88,11 +89,28 @@ export function beforeRef(s, index) {
 export function validSources(t) {
     const s = t.sources;
     if (!Array.isArray(t.beforeEvidence) || !Array.isArray(t.dreams) ||
-        !record(s, ["heldId", "inputs", "dreamInputCounts"]) ||
+        !record(s, ["heldId", "inputs", "dreamInputCounts", "openingAcks"]) ||
         s.heldId !== newSources(t.loopId, t.branchId, t.round).heldId ||
         !Array.isArray(s.inputs) || !Array.isArray(s.dreamInputCounts) ||
         s.dreamInputCounts.length !== t.dreams.length)
         return false;
+    if (s.openingAcks !== undefined) {
+        if (!Array.isArray(s.openingAcks))
+            return false;
+        let previous = -1;
+        const used = new Set();
+        for (const ack of s.openingAcks) {
+            if (!record(ack, ["plan", "instanceId", "attempt", "promptHash", "afterDreams"]) ||
+                !name(ack.instanceId) || ack.instanceId.length > 256 || !validPlan(ack.plan, ack.promptHash) ||
+                ack.plan.scope !== s.heldId || !name(ack.plan.openingSource) || used.has(ack.plan.openingSource) ||
+                !Number.isSafeInteger(ack.attempt) || ack.attempt < 1 || ack.attempt > t.attempt ||
+                !Number.isSafeInteger(ack.afterDreams) || ack.afterDreams <= previous ||
+                ack.afterDreams > t.dreams.length)
+                return false;
+            previous = ack.afterDreams;
+            used.add(ack.plan.openingSource);
+        }
+    }
     const seen = new Set();
     for (const [index, input] of s.inputs.entries()) {
         if (!record(input, [...trustedFields, "origin", "localRef", "receivedOrder"]))
@@ -122,13 +140,13 @@ export function validSources(t) {
 }
 /** Apply only a precise earlier target in the same source and request. A
  * missing or conflicting target cannot silently withdraw an active part. */
-export function resolveInputs(inputs) {
+export function inputResolver() {
     const known = new Map();
     const active = [], retired = [];
     const unresolved = [];
-    for (const item of inputs) {
+    function add(item) {
         if (item.origin !== "operator" || !item.sourceKey)
-            continue;
+            return false;
         const { localRef, original, relation: r } = item;
         if (known.has(key(item.sourceKey)))
             throw new Error("Duplicate visible source identity");
@@ -137,7 +155,7 @@ export function resolveInputs(inputs) {
         if (r.kind === "unspecified" || ("target" in r && (!target ||
             target.requestId !== item.requestId || target.sourceKey?.source !== item.sourceKey.source))) {
             unresolved.push(localRef);
-            continue;
+            return false;
         }
         if (r.kind === "replace" || r.kind === "withdraw") {
             const ids = "partIds" in r.range ? r.range.partIds : null;
@@ -146,14 +164,14 @@ export function resolveInputs(inputs) {
             if (!selected.length || (ids && selected.length !== ids.length) ||
                 (!ids && retired.some(p => p.localRef === target.localRef))) {
                 unresolved.push(localRef);
-                continue;
+                return false;
             }
             for (const p of selected) {
                 active.splice(active.indexOf(p), 1);
                 retired.push({ ...p, changedBy: localRef });
             }
             if (r.kind === "withdraw")
-                continue;
+                return true;
         }
         if (item.parts) {
             for (const p of item.parts)
@@ -163,25 +181,54 @@ export function resolveInputs(inputs) {
         }
         else
             active.push({ localRef, text: original });
+        return true;
     }
+    return { add, active, retired, unresolved };
+}
+export function resolveInputs(inputs) {
+    const { add, active, retired, unresolved } = inputResolver();
+    for (const input of inputs)
+        add(input);
     return { active, retired, unresolved };
 }
 export function inputDigest(inputs) {
     return digest(inputs);
 }
+/** Materialize each visible part once. Keep the source positions as offsets,
+ * so an explanation never needs to rediscover a source by matching prose. */
 export function inputProjection(inputs) {
-    if (!inputs.length)
-        return {};
-    const { active, retired, unresolved } = resolveInputs(inputs);
+    const resolved = resolveInputs(inputs);
     const byRef = new Map(inputs.map(i => [i.localRef, i]));
-    const lines = active.map(p => "Active " + p.localRef +
-        (p.partId ? "#" + p.partId : "") + " " + JSON.stringify(p.text));
-    const changes = [...new Set(retired.map(p => p.changedBy))];
-    const notes = [
-        ...lines,
-        ...changes.map(ref => "Revision " + ref + " " + JSON.stringify(byRef.get(ref).original)),
-        ...unresolved.map(ref => "Unresolved " + ref + " " + JSON.stringify(byRef.get(ref).original)),
-    ].join("\n");
-    return notes ? { inputNotes: notes } : {};
+    const inputItems = [];
+    const active = new Set(resolved.active.map(p => p.localRef));
+    let inputNotes = "";
+    function append(ref, line, reason, form) {
+        if (inputNotes)
+            inputNotes += "\n";
+        const start = inputNotes.length;
+        inputNotes += line;
+        inputItems.push({ role: "input", ref, version: ref, form,
+            reasons: [reason, byRef.get(ref).relation.kind], range: [start, inputNotes.length] });
+    }
+    for (const p of resolved.active) {
+        append(p.localRef, "Active " + p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) : "") +
+            " " + JSON.stringify(p.text), "active", "body");
+    }
+    for (const p of resolved.retired) {
+        const ref = p.changedBy;
+        const target = p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) : "");
+        append(ref, "Revision " + ref + " " + byRef.get(ref).relation.kind + " of " + target, "revision", "notice");
+        inputItems.push({ role: "input", ref: p.localRef, version: p.localRef,
+            form: "omit", reasons: ["retired", "by:" + ref] });
+    }
+    for (const ref of new Set(resolved.retired.map(p => p.changedBy))) {
+        const change = byRef.get(ref);
+        if (!active.has(ref) && change.relation.kind === "withdraw")
+            append(ref, "Withdrawal " + ref + " " + JSON.stringify(change.original), "withdrawal", "body");
+    }
+    for (const ref of resolved.unresolved) {
+        append(ref, "Unresolved " + ref + " " + JSON.stringify(byRef.get(ref).original), "unresolved", "body");
+    }
+    return { inputItems, inputNotes };
 }
 //# sourceMappingURL=round-sources.js.map

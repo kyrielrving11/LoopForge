@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { beforeRef } from "./round-sources.js";
+import { beforeRef, inputResolver } from "./round-sources.js";
 function key(k) {
     return JSON.stringify([k.source, k.messageId, k.revision]);
 }
@@ -12,9 +12,13 @@ function inRequest(a, b) {
 export class MemorySources {
     refs = new Map();
     trusted = new Map();
-    inputKeys = new Set();
+    resolution = inputResolver();
     offsets = new Map();
     latest;
+    /** A request epoch never revives after a switch, even when IDs recur. */
+    request;
+    epoch;
+    requestKey;
     observations = new Set();
     expose(scope, count) {
         const s = scope.sources;
@@ -32,12 +36,20 @@ export class MemorySources {
         for (let i = offset; i < count; i++) {
             const input = s.inputs[i];
             this.refs.set(input.localRef, "input");
+            // Use the very same part resolution as work prompts and original
+            // reads. A dangling replacement or a fully withdrawn request cannot
+            // establish continuity merely by repeating an earlier request ID.
+            const resolved = this.resolution.add(input);
+            const active = resolved && (input.relation.kind !== "withdraw" ||
+                this.resolution.active.some(p => inRequest(input, this.trusted.get(p.localRef))));
+            const current = active && input.sourceKey
+                ? JSON.stringify([input.sourceKey.source, input.requestId]) : undefined;
+            if (!current || this.requestKey !== current)
+                this.epoch = input.localRef;
+            this.requestKey = current;
+            this.request = current ? this.epoch : undefined;
             if (input.origin !== "operator" || !input.sourceKey)
                 continue;
-            const id = key(input.sourceKey);
-            if (this.inputKeys.has(id))
-                throw new Error("loop_memory_invalid: duplicate source key");
-            this.inputKeys.add(id);
             this.trusted.set(input.localRef, input);
             this.latest = input.localRef;
         }

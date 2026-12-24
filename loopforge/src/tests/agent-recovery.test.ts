@@ -557,10 +557,15 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         submissionHandle: mgr.getSubmissionHandle(sessionId),
         memory_patch: {
           upsert: [{ id: "dream-only", text: "DISCARDED_DREAM_MARKER" }],
+          opening: { scope: "held", items: [{ kind: "memory", memoryId: "dream-only" }] },
         },
       });
       assert.equal(dreamed.error, undefined);
       assert.ok(dreamed.prompt);
+      const opening = await mgr.resume(loopId, { invocationLost: true });
+      assert.match(opening!.prompt!, /DISCARDED_DREAM_MARKER/);
+      const ack = await mgr.confirmOpening(opening!.submissionHandle, opening!.deliveryRef!, "test-host");
+      assert.ok(ack.submissionHandle);
 
       const redo = await mgr.recover(mgr.getSubmissionHandle(sessionId), {
         target_checkpoint_id: round2Before.checkpointId,
@@ -587,6 +592,10 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         { id: "lesson", text: "the flaky test needs a clean HOME" },
       ]);
       assert.deepEqual(directive.recovery?.memory_patch?.remove ?? [], []);
+      assert.equal(directive.sources?.openingAcks, undefined);
+      const archived = mgr.getSourceView(loopId, "delivery", { deliveryRef: opening!.deliveryRef });
+      assert.deepEqual(archived.items, []);
+      assert.deepEqual(archived.gaps, [{ reason: "not_reconstructable" }]);
       assert.equal(redo.discardedDreams, 1,
         "the recovery reports the dream it abandoned");
       assert.deepEqual(directive.dreams, [],

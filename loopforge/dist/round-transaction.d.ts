@@ -12,10 +12,10 @@ import { type RoundProcessResult } from "./round-coordinator.js";
 import type { LeaseToken } from "./lease.js";
 import type { RoundCommitStore } from "./storage.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
-/** Schema 19 records the author's decision and preserves initial plan constraints
+/** Schema 20 binds opening confirmations to held sources, records the author's decision and preserves initial plan constraints
  * separately from immutable acceptance and B2 memory revisions. Older documents
  * are reported as legacy. No decision is inferred from a retired field. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 19;
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 20;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */

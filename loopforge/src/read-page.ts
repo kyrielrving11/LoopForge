@@ -19,9 +19,9 @@ const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)
  * JSON fragments, split only between Unicode code points. */
 export function readPage(common: { snapshotRef: string; view: string }, query: {
   cursor?: string; pageSize?: number;
-}, rows: unknown[], gaps: { reason: string }[] = []): Record<string, unknown> {
+}, rows: unknown[], gaps: { reason: string }[] = [], maxToolResultBytes = Infinity): Record<string, unknown> {
   const { cursor, ...selectors } = query;
-  const binding = hash([common.snapshotRef, common.view, Object.entries(selectors).sort()]);
+  const binding = hash([common, maxToolResultBytes, Object.entries(selectors).sort()]);
   const token = (index: number, offset: number) =>
     [index, offset, hash([binding, index, offset])].join(".");
   let index = 0, offset = 0;
@@ -38,7 +38,7 @@ export function readPage(common: { snapshotRef: string; view: string }, query: {
     return { ...common, items, gaps, coverage: more || gaps.length ? "partial" : "complete",
       ...(more ? { nextCursor: token(i, off) } : {}) };
   }
-  const limit = LOOP_MEMORY_LIMITS.pageBytes;
+  const limit = Math.min(LOOP_MEMORY_LIMITS.pageBytes, maxToolResultBytes);
   const max = Math.min(rows.length, index + (query.pageSize ?? rows.length));
   if (max === index) {
     const empty = page([], index);

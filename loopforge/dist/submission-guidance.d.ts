@@ -64,7 +64,7 @@ export declare const NEXT_CONTEXT_PROMPT_GUIDANCE: string;
  *  no other module restates the shape or the numeric limits. */
 export declare const MEMORY_PATCH_GUIDANCE: {
     readonly shape: {
-        readonly rootFields: readonly ["upsert", "remove", "expand", "shelve", "watch", "show_next"];
+        readonly rootFields: readonly ["upsert", "remove", "expand", "shelve", "watch", "show_next", "opening"];
         readonly entryFields: readonly ["id", "text", "title", "sources"];
     };
     readonly limits: {

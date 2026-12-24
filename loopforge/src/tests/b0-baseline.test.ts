@@ -124,7 +124,9 @@ describe("B1 / intake, submission and delivery", () => {
         assert.ok(history.includes('"output_summary":true'));
         assert.ok(!history.includes(pending));
       }
-      assert.ok(explain.includes(note));
+      assert.ok(!explain.includes(note));
+      const memory = await TOOL_HANDLERS.loopforge_status(manager, { loopId, view: "memory", memoryId: "m3" });
+      assert.ok(JSON.stringify(memory).includes(note));
       assert.ok(!replay.includes(note));
       assert.deepEqual(manager.getSubmissionHandle(start.sessionId), resumed.submissionHandle);
     } finally { manager.close(); }

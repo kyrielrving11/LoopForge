@@ -3,6 +3,7 @@
  * The canonical state is data, not Markdown. Prompt and state-file renderers
  * consume the same value so they cannot silently drift apart.
  */
+import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, uniqueNormalized, } from "./token-utils.js";
 import { getPolicy } from "./policy.js";
@@ -23,7 +24,7 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 17;
+export const CANONICAL_STATE_SCHEMA_VERSION = 18;
 /** The state file lists at most this many recent rejections; explain carries
  *  every governance event. */
 const FINDING_HISTORY_CAP = 10;
@@ -68,18 +69,7 @@ export function formatCriterionRows(statuses, successCriteria) {
     return { lines, ids };
 }
 // unique() imported from token-utils.ts
-/** Deterministic JSON serialization used by state and prompt hashes. */
-export function stableStringify(value) {
-    if (value === null || typeof value !== "object") {
-        return JSON.stringify(value);
-    }
-    if (Array.isArray(value)) {
-        return `[${value.map((item) => stableStringify(item)).join(",")}]`;
-    }
-    const record = value;
-    const keys = Object.keys(record).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`).join(",")}}`;
-}
+export { stableStringify } from "./stable-json.js";
 export function hashCanonicalState(state) {
     return createHash("sha256").update(stableStringify(state)).digest("hex");
 }
@@ -135,6 +125,7 @@ export function renderCanonicalStateMarkdown(state, options) {
             `present, is rendered below. State hash: \`${stateHash}\`.`,
         `**Round**: ${state.round} · **Goal ID**: ${state.goalId}`,
         `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
+        "Read current work with loopforge_status(view=current), original inputs with view=inputs, and shelved entries with view=memory. Use view=explain section=delivery for display decisions.",
         "",
         ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
         "## Governance",

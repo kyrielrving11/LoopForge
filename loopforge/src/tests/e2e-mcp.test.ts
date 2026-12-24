@@ -255,6 +255,7 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     client = new McpClient(cwd);
     await client.call("initialize", { protocolVersion: "2024-11-05" });
     const resumed = await client.tool("loopforge_resume", { loopId });
+    assert.equal(typeof resumed.deliveryRef, "string");
     assert.equal(resumed.round, expected.round);
     assert.ok(String(resumed.prompt).includes(first.parts.X));
     const session = store.readSession(loopId);
@@ -302,14 +303,30 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.equal((expired.error as { code: string }).code, "cursor_expired");
     assert.deepEqual((await read("memory", changeQuery)).items, []);
     const next = await client.tool("loopforge_next", { submissionHandle: revised.submissionHandle,
-      evaluation: { decision: "continue", memory_patch: { show_next: [fixture.dream.id] } } });
+      evaluation: { decision: "continue", next_context: "fresh_invocation", memory_patch: {
+        show_next: [fixture.dream.id], opening: { scope: "successor",
+          items: [{ kind: "memory", memoryId: fixture.dream.id }] },
+      } } });
     assert.equal(next.round, 2);
-    assert.ok(String(next.prompt).includes(fixture.dream.text));
+    assert.equal(String(next.prompt).split(fixture.dream.text).length, 2);
+    const why = await read("explain", { section: "delivery", memoryId: fixture.dream.id,
+      deliveryRef: next.deliveryRef });
+    assert.equal(why.view, "explain");
+    const [reason] = why.items as { item: { reasons: string[] }; stage: string }[];
+    assert.equal(reason!.stage, "compiled");
+    assert.deepEqual(reason!.item.reasons, ["show_next", "opening"]);
+    await assert.rejects(read("future_view"), /-32602/);
     const past = await read("memory", { section: "revisions", memoryId: "pending" });
     assert.equal((past.items as unknown[]).length, 13);
     assert.equal((past.items as { removed: boolean }[]).at(-1)?.removed, true);
     const exactOld = await read("history", { refs: [obs.ref] });
-    assert.deepEqual(exactOld.items, [obs]);
+    const [raw] = exactOld.items as Array<Record<string, unknown>>;
+    const { stdoutExcerpt, stderrExcerpt, stdoutSha256, stderrSha256, ...summary } = raw!;
+    assert.deepEqual(summary, obs);
+    assert.equal(typeof stdoutExcerpt, "string");
+    assert.equal(typeof stderrExcerpt, "string");
+    assert.match(String(stdoutSha256), /^[0-9a-f]{64}$/);
+    assert.match(String(stderrSha256), /^[0-9a-f]{64}$/);
   } finally {
     if (client) await client.shutdown();
     manager.close();

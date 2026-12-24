@@ -80,6 +80,7 @@ export function buildExplain(loopId, history, round, filter) {
             attempt: view.attempt,
             ...(view.branchId ? { branchId: view.branchId } : {}),
             ...(view.transactionId ? { transactionId: view.transactionId } : {}),
+            deliveryRef: view.promptArtifact?.delivery?.deliveryRef,
             action: view.action,
             // v4.0.4: ONE source — the committed result. Explain, Replay, the
             // receipt and resume all read this same field.
@@ -108,13 +109,13 @@ export function buildExplain(loopId, history, round, filter) {
             memoryPatch: view.evaluation?.memory_patch
                 ? {
                     upserted: (view.evaluation.memory_patch.upsert ?? [])
-                        .map((entry) => ({ id: entry.id, text: entry.text })),
+                        .map(({ id }) => ({ id })),
                     removed: [...(view.evaluation.memory_patch.remove ?? [])],
                 }
                 : null,
             memoryDreams: view.dreams.map((patch) => ({
                 upserted: (patch.upsert ?? [])
-                    .map((entry) => ({ id: entry.id, text: entry.text })),
+                    .map(({ id }) => ({ id })),
                 removed: [...(patch.remove ?? [])],
             })),
             blocker: view.evaluation?.blocker ? blocker.text : null,
@@ -200,7 +201,7 @@ export function buildExplain(loopId, history, round, filter) {
             memoryPatch: view.recovery?.memory_patch
                 ? {
                     upserted: (view.recovery.memory_patch.upsert ?? [])
-                        .map((entry) => ({ id: entry.id, text: entry.text })),
+                        .map(({ id }) => ({ id })),
                     removed: [...(view.recovery.memory_patch.remove ?? [])],
                 }
                 : null,
@@ -302,7 +303,7 @@ export function renderExplain(result) {
         // they folded. Each operation names the dream it belongs to.
         round.memoryDreams.forEach((dream, index) => {
             for (const entry of dream.upserted) {
-                lines.push(`  loop memory upsert [${entry.id}] (Agent memory, dream ${index + 1}): ${entry.text}`);
+                lines.push(`  loop memory upsert [${entry.id}] (Agent memory, dream ${index + 1}) → view=memory memoryId=${entry.id}`);
             }
             for (const id of dream.removed) {
                 lines.push(`  loop memory remove: ${id} (Agent memory, dream ${index + 1})`);
@@ -310,7 +311,7 @@ export function renderExplain(result) {
         });
         if (round.memoryPatch) {
             for (const entry of round.memoryPatch.upserted) {
-                lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);
+                lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryId=${entry.id}`);
             }
             for (const id of round.memoryPatch.removed) {
                 lines.push(`  loop memory remove: ${id} (Agent memory)`);
@@ -354,7 +355,7 @@ export function renderExplain(result) {
         }
         if (rollback.memoryPatch) {
             for (const entry of rollback.memoryPatch.upserted) {
-                lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);
+                lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryId=${entry.id}`);
             }
         }
     }

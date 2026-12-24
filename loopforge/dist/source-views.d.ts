@@ -1,8 +1,9 @@
 import { type LoopStore } from "./loop-store.js";
 import { type MemoryQuery } from "./memory-query.js";
 import type { HistoryFilter } from "./protocol.js";
-export type SourceView = "current" | "inputs" | "memory" | "history";
+export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery {
+    deliveryRef?: string;
     select?: "active" | "read";
     refs?: string[];
     round?: number;
@@ -10,5 +11,5 @@ export interface SourceQuery extends MemoryQuery {
     pageSize?: number;
     cursor?: string;
 }
-export declare function readSourceView(store: LoopStore, loopId: string, view: SourceView, query?: SourceQuery): Record<string, unknown>;
+export declare function readSourceView(store: LoopStore, loopId: string, view: SourceView, query?: SourceQuery, maxToolResultBytes?: number): Record<string, unknown>;
 //# sourceMappingURL=source-views.d.ts.map

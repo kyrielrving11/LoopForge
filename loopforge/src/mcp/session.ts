@@ -13,6 +13,7 @@
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
 
+import { verifiedDelivery } from "../context-delivery.js";
 import { readSourceView, type SourceQuery, type SourceView } from "../source-views.js";
 import { priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
@@ -238,6 +239,7 @@ export class SessionManager implements SessionRegistry {
     store?: LoopStore,
     sessionStore?: SessionStateStore,
     checkpointStoreFor?: (loopId: string) => FileWorkspaceCheckpointStore | undefined,
+    private readonly maxToolResultBytes?: number,
   ) {
     this.loopStore = store ?? new FileLoopStore(getPolicy().backend.root_dir);
     const fileStore = this.loopStore instanceof FileLoopStore ? this.loopStore : undefined;
@@ -953,6 +955,7 @@ export class SessionManager implements SessionRegistry {
             contextMode: snapshot.promptArtifact.contextMode,
             contextReason: snapshot.promptArtifact.contextReason,
             guidanceId: snapshot.promptArtifact.guidanceId,
+            deliveryRef: snapshot.promptArtifact.delivery?.deliveryRef,
           }
         : {}),
       ...(snapshot?.beforeCheckpoint
@@ -2605,7 +2608,7 @@ export class SessionManager implements SessionRegistry {
 
   getSourceView(loopId: string, view: SourceView, query?: SourceQuery): Record<string, unknown> {
     validateLoopId(loopId);
-    return readSourceView(this.loopStore, loopId, view, query);
+    return readSourceView(this.loopStore, loopId, view, query, this.maxToolResultBytes);
   }
 
   /** v3.8: Read-only per-round "why" view over committed facts. Never
@@ -2908,7 +2911,7 @@ export class SessionManager implements SessionRegistry {
 
   /** Identity only, including when next has conflicting actions. No history,
    *  queue or lease access. Mutations must recheck the handle inside the queue. */
-  preflightNext(handle: unknown):
+  preflightNext(handle: unknown, redeliver = true):
     | { session: McpSession; handle: SubmissionHandle }
     | { refusal: AdvanceResult } {
     const parsed = parseSubmissionHandle(handle);
@@ -2919,7 +2922,8 @@ export class SessionManager implements SessionRegistry {
       return { refusal: this.sessionStateResult(session) };
     }
     const check = validateSubmissionHandle(parsed, session);
-    if (!check.ok) return { refusal: this.handleMismatchResult(check, session) };
+    if (!check.ok) return { refusal: redeliver ? this.handleMismatchResult(check, session)
+      : this.handleMismatchFailure(check, session) };
     return { session, handle: check.handle };
   }
 
@@ -3063,14 +3067,20 @@ export class SessionManager implements SessionRegistry {
     return this.receiveHeld(handle, structuredClone(input));
   }
 
+  /** Trusted host boundary. Never expose acknowledgement as an Agent tool. */
+  async confirmOpening(handle: unknown, deliveryRef: string, instanceId: string): Promise<AdvanceResult> {
+    return this.receiveHeld(handle, undefined, { deliveryRef, instanceId });
+  }
+
   private async receiveHeld(handle: unknown,
-      instruction: string | import("../protocol.js").TrustedInput): Promise<AdvanceResult> {
-    const preflight = this.preflightNext(handle);
-    if ("refusal" in preflight) return { ...preflight.refusal,
+      instruction: string | import("../protocol.js").TrustedInput | undefined,
+      confirmation?: { deliveryRef: string; instanceId: string }): Promise<AdvanceResult> {
+    const preflight = this.preflightNext(handle, !confirmation);
+    if ("refusal" in preflight) return confirmation ? preflight.refusal : { ...preflight.refusal,
       incoming: { status: "not_received" }, inputDelivery: "none" };
     const { session, handle: parsed } = preflight;
     if (typeof instruction === "string") normalizeInvocationInputs({ currentUserInstruction: instruction });
-    else if (!validTrustedInput(instruction)) {
+    else if (!confirmation && !validTrustedInput(instruction)) {
       return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
         submissionError: { code: "invalid_argument", details: { reason_code: "invalid_source" } },
         incoming: { status: "not_received" }, inputDelivery: "none" };
@@ -3083,7 +3093,8 @@ export class SessionManager implements SessionRegistry {
         return this.sessionStateResult(current);
       }
       const inside = validateSubmissionHandle(parsed, current);
-      if (!inside.ok) return this.handleMismatchResult(inside, current);
+      if (!inside.ok) return confirmation ? this.handleMismatchFailure(inside, current)
+        : this.handleMismatchResult(inside, current);
       const context = loadHistoryContext(this.loopStore, current.loopId);
       const pendingInside = this.restorePendingResult(current, context.history);
       if (pendingInside) return pendingInside;
@@ -3105,7 +3116,16 @@ export class SessionManager implements SessionRegistry {
       const heldGuard = this.lifecycle.heldRecompileGuard(
         current, inside.snapshot, context.history);
       if (heldGuard) return heldGuard;
-      if (typeof instruction !== "string") {
+      const plan = confirmation ? verifiedDelivery(inside.snapshot.promptArtifact) : undefined;
+      if (confirmation && (!plan?.openingSource || plan.scope !== inside.snapshot.sources.heldId ||
+          plan.deliveryRef !== confirmation.deliveryRef ||
+          plan.requiredGaps.length || typeof confirmation.instanceId !== "string" ||
+          !/^[^\x00-\x1f]{1,256}$/.test(confirmation.instanceId) ||
+          confirmation.instanceId.trim() !== confirmation.instanceId)) {
+        return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+          submissionError: { code: "invalid_argument", details: { reason_code: "opening_unavailable" } } };
+      }
+      if (instruction && typeof instruction !== "string") {
         const prior = priorInput(visibleInputs(context.history, inside.snapshot.sources), instruction);
         if (prior === "conflict") {
           return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
@@ -3127,9 +3147,13 @@ export class SessionManager implements SessionRegistry {
       }
       try {
         operation.guardSession(current);
+        if (confirmation) {
+          return await this.lifecycle.acknowledgeOpening(current, inside.snapshot,
+            confirmation.instanceId, operation, context);
+        }
         return await this.lifecycle.recompileHeldWithInstruction(
           current,
-          instruction,
+          instruction!,
           operation,
           context,
         );

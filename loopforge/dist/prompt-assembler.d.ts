@@ -11,6 +11,7 @@
  */
 import type { CanonicalLoopState } from "./canonical-state.js";
 import type { PromptArtifact, PromptContextMode, PromptContextReason } from "./protocol.js";
+import { type DeliveryContext } from "./context-delivery.js";
 import type { PromptLevel } from "./prompt-policy.js";
 export interface PromptBudgets {
     l0: number;
@@ -19,6 +20,7 @@ export interface PromptBudgets {
 }
 export declare const DEFAULT_PROMPT_BUDGETS: PromptBudgets;
 export interface PromptAssemblyInput {
+    delivery?: DeliveryContext;
     state: CanonicalLoopState;
     level: PromptLevel;
     budgets?: Partial<PromptBudgets>;

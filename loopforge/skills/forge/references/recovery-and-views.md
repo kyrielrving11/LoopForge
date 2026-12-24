@@ -112,6 +112,13 @@ New memory starts shelved. Use `view="memory"` for the directory, then
 `memoryId` for a body or `section="revisions"` with that ID to inspect
 earlier versions. Use `expand` for persistent display or `shelve` to hide.
 A continuing evaluation can use `show_next` for the direct successor.
+For an independent opening only, choose `opening.scope` of `held` in a Dream
+or `successor` in a continuing evaluation. Both can use `request` when the
+current source provides trusted request identity. Select ordered `items`
+with a memory ID, an existing observation ref or a pending change checkpoint.
+Use `view="current"` to recover work without a write. Use `view="explain"`
+with `section="delivery"` and `deliveryRef` for the work prompt's actual
+choices. A compiled prompt carries no proof of host receipt.
 Check `section="links"` with a memory ID for exact watch registrations.
 Only a `through` value returned by `section="changes"` for a given watch
 can advance its `seen` position. Reading does not acknowledge changes.
@@ -147,7 +154,7 @@ Use these to inspect, never to advance:
 - `loopforge_status` `view: "audit"`: end-of-loop record integrity, per-round
   facts, operator-assistance exchanges, command failures and entrypoint changes.
 - `loopforge_status` `view: "explain"` with `loopId` and a positive `round`
-  retrieves committed patch text, including dreams, and that round's reports,
+  lists committed patch IDs, including dreams, and that round's reports,
   observations, exchanges and recovery details. The objective and terminal
   state remain loop-wide. Omit `round` and `filter` for the whole timeline.
 - `loopforge_replay`: committed round timeline and diffs. The live tool schema
@@ -176,8 +183,7 @@ held round. Ask that question in conversation, then call
 SAME round/attempt and returns a new handle. The answer is operator-provided
 guidance (relayed by you; not machine-verified), not a permission, not machine
 evidence and not Loop Memory; you decide whether to use it. The state file
-renders the full exchange with provenance, and the prompt points at its
-`#operator-assistance` section (or inlines it when the state file is disabled).
+renders the full exchange with provenance. The work prompt includes the answer.
 A later round does not carry the answer; save a durable lesson with
 `memory_patch` if needed.
 

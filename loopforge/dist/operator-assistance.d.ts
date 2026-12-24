@@ -8,8 +8,7 @@
  *    Vault request/response record
  *      -> OperatorAssistanceFact[] in CanonicalLoopState
  *      -> state file renders the full bodies and provenance
- *      -> prompt renders a state-hash-bound section reference, or inlines the
- *         bodies when the state file is disabled.
+ *      -> prompt includes the answer for this round only.
  *
  *  The record is not a round, a governance event, machine evidence, an Agent
  *  report, Operator Acceptance or Loop Memory. It never advances the round
@@ -204,15 +203,8 @@ export declare function findOperatorRequestById(entries: ReadonlyArray<VaultEntr
  *  Vault record remains the authority. The heading is fixed so the prompt's
  *  `#operator-assistance` pointer is stable. */
 export declare function renderOperatorAssistanceState(facts: ReadonlyArray<OperatorAssistanceFact>, stateHash: string): string;
-export interface RenderOperatorAssistancePromptOptions {
-    stateFilePath: string;
-    stateHash: string;
-    /** When false, the full bodies are inlined (state file disabled). */
-    includeBodies: boolean;
-}
-/** The one prompt section. With a state file it is a state-hash-bound
- *  pointer; without one it inlines the bodies so no pointer can dangle. */
-export declare function renderOperatorAssistancePrompt(facts: ReadonlyArray<OperatorAssistanceFact>, options: RenderOperatorAssistancePromptOptions): string;
+/** Keep the current answer in the work payload even with a state file. */
+export declare function renderOperatorAssistancePrompt(facts: ReadonlyArray<OperatorAssistanceFact>): string;
 export interface OperatorAssistanceAuditExchange {
     requestId: string;
     round: number;

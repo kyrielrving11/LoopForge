@@ -21,6 +21,7 @@ import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { renderRoundGuidance } from "../round-guidance.js";
 import { GUIDANCE_ID, MEMORY_ID_GUIDANCE, NEXT_ACTIONS } from "../submission-guidance.js";
 import { VERSION } from "../version.js";
+import { DELIVERY_RULES } from "../context-delivery.js";
 import type { ToolErrorCode } from "../protocol.js";
 
 const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
@@ -217,8 +218,13 @@ export class McpServer {
   private closing = false;
   private shutdownPromise: Promise<void> | undefined;
 
-  constructor(store?: LoopStore) {
-    this.mgr = new SessionManager(store);
+  /** Optional trusted channel limit on the serialized MCP CallToolResult.
+   * No limit is inferred from the prompt's soft character target. */
+  constructor(store?: LoopStore, private readonly maxToolResultBytes = Infinity) {
+    if (maxToolResultBytes !== Infinity &&
+        (!Number.isSafeInteger(maxToolResultBytes) || maxToolResultBytes < 1))
+      throw new RangeError("Expected a positive transport size in UTF-8 bytes");
+    this.mgr = new SessionManager(store, undefined, undefined, maxToolResultBytes);
   }
 
   start(): void {
@@ -312,6 +318,12 @@ export class McpServer {
         // advertise Tasks, so newer task-capable revisions remain unsupported.
         protocolVersion,
         capabilities: { tools: {}, experimental: {
+          "loopforge/context": {
+            rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
+            explainSection: "delivery", opening: ["held", "successor", "request"],
+            confirmation: "trusted_library_only",
+            ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),
+          },
           "loopforge/memory": {
             patchBytes: LOOP_MEMORY_LIMITS.patchBytes, pageBytes: LOOP_MEMORY_LIMITS.pageBytes,
             displayBytes: LOOP_MEMORY_LIMITS.displayBytes, unit: "UTF-8",
@@ -429,6 +441,24 @@ export class McpServer {
     // Protocol 2024-11-05 defines CallToolResult as content plus optional
     // isError. Newer structuredContent fields make strict older clients reject
     // otherwise valid success responses as an unknown result variant.
-    return isError ? { content, isError: true } : { content };
+    const result: McpToolResult = isError ? { content, isError: true } : { content };
+    if (this.maxToolResultBytes === Infinity) return result;
+    const bytes = Buffer.byteLength(JSON.stringify(result));
+    if (bytes <= this.maxToolResultBytes) return result;
+
+    // A commit may already be durable. Withhold the whole work surface, in
+    // particular the handle, rather than dispatching a partial instruction.
+    const receipt = isRecord(output.submission_receipt) ? output.submission_receipt : undefined;
+    const failure = applyToolEnvelope({ error: "delivery_unavailable",
+      errorMessage: "Result exceeds channel capacity. Inspect current status before resuming. Do not resubmit.",
+      details: { bytes, limit: this.maxToolResultBytes, stage: "not_delivered",
+        deliveryRef: output.deliveryRef, transactionId: receipt?.transaction_id,
+        enteredHistory: receipt?.entered_history,
+        dreamApplied: isRecord(output.dream) ? output.dream.applied : undefined,
+        incoming: isRecord(output.incoming) ? output.incoming.status : undefined } });
+    const blocked: McpToolResult = { content: [{ type: "text", text: JSON.stringify(failure) }], isError: true };
+    if (Buffer.byteLength(JSON.stringify(blocked)) > this.maxToolResultBytes)
+      throw new JsonRpcError(-32603, "delivery_unavailable");
+    return blocked;
   }
 }

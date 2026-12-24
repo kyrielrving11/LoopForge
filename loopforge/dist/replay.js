@@ -13,6 +13,7 @@ import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 /** Only explicit IDs here. Bodies and cited originals stay on demand. */
 function memoryControls(patch) {
     return {
+        ...(patch?.opening === undefined ? {} : { opening: patch.opening }),
         ...(patch?.expand?.length ? { expand: patch.expand } : {}),
         ...(patch?.shelve?.length ? { shelve: patch.shelve } : {}),
         ...(patch?.show_next?.length ? { show_next: patch.show_next } : {}),
@@ -200,6 +201,7 @@ export class ReplayBackend {
                 // v4.0.4: LoopForge's terminal reason, from the ONE committed
                 // `result.stopReason`. It is not the Agent's stop reason.
                 loop_stop_reason: view.result?.stopReason ?? null,
+                delivery_ref: view.promptArtifact?.delivery?.deliveryRef ?? null,
                 recompile_level: view.promptArtifact?.level ?? "l2",
                 // v4.0.2: the context boundary is a committed artifact fact.
                 context_mode: view.promptArtifact?.contextMode ?? null,
@@ -226,7 +228,7 @@ export class ReplayBackend {
                     }
                     : null,
                 // v4.1.1: the Loop Memory operations this round committed. Replay
-                // shows the id list; explain shows the full text.
+                // and explain show IDs. Read versioned text from the memory view.
                 memory_upserted_ids: (view.evaluation?.memory_patch?.upsert ?? [])
                     .map((entry) => entry.id),
                 memory_removed_ids: [...(view.evaluation?.memory_patch?.remove ?? [])],

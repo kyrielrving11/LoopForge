@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { CURRENT_USER_INSTRUCTION_AUTHORITY, formatCriterionRows, constraintProvenanceLabel, hashCanonicalState, partitionActiveConstraints, } from "./canonical-state.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
-import { formatLoopMemoryPrompt } from "./loop-memory.js";
+import { memoryDisplay, planDelivery } from "./context-delivery.js";
 import { MACHINE_EVIDENCE_AUTHORITY, formatEvidencePostureLines, formatEvidencePostureSummary, } from "./evidence-posture-view.js";
 import { GUIDANCE_ID, renderSelfEvalBlock, renderSubmitLine, } from "./submission-guidance.js";
 import { deriveCriterionId, deriveFindingId, deriveItemId, normalizeText, } from "./token-utils.js";
@@ -221,15 +221,7 @@ promptAttempt) {
             coverageIds: [],
         });
     }
-    // v4.1.5: the current round's answered Operator Assistance. The state file
-    // owns the full bodies; the prompt points at its section and state hash.
-    // With the state file disabled the bodies are inlined here, so no pointer
-    // can dangle. This section declares no normative ids.
-    const operatorAssistance = renderOperatorAssistancePrompt(state.operatorAssistance, {
-        stateFilePath: state.stateFilePath,
-        stateHash: hashCanonicalState(state),
-        includeBodies: !state.stateFilePath,
-    });
+    const operatorAssistance = renderOperatorAssistancePrompt(state.operatorAssistance);
     if (operatorAssistance) {
         sections.push({
             id: "operator_assistance",
@@ -397,12 +389,6 @@ promptAttempt) {
         });
     }
     // Preserve the lookup route and only the selected complete bodies.
-    sections.push({
-        id: "loop_memory",
-        text: section(`Loop Memory — yours · loop \`${state.loopId}\` · current branch`, formatLoopMemoryPrompt(state.loopMemory)),
-        mandatory: true,
-        coverageIds: [],
-    });
     return sections;
 }
 function optionalSections(state) {
@@ -460,6 +446,7 @@ const SECTION_PRIORITY = {
     rejected_attempt: 7,
     // v4.0.3: machine evidence sits with the verification authority, before the
     // retry notice; both evidence sections are protected.
+    boundary_changes: 8,
     machine_evidence_previous: 8,
     machine_evidence_retry: 9,
     // v4.1.1: Loop Memory is the LAST protected section: the Agent's own
@@ -661,6 +648,23 @@ export function assemblePromptArtifact(input) {
         footer = section("Submit", renderSubmitLine());
     }
     const sections = selectSections(input);
+    const context = input.delivery ?? {
+        event: input.level === "l0" ? "retry" : input.state.round === 1 ? "first" : "continue",
+        scope: input.state.loopId, head: stateHash, independent: false, observations: new Map(),
+    };
+    const changes = context.changes;
+    if (changes && (changes.operator || changes.relayed || changes.workspace.round)) {
+        const { operator, relayed, workspace } = changes;
+        const comparison = workspace.round ? " · workspace in R" + workspace.round + ": " + workspace.files : "";
+        sections.push({ id: "boundary_changes", mandatory: true, coverageIds: [],
+            text: operator + " operator inputs this round" + (relayed ? " · relay present" : "") + comparison + "\n\n" });
+    }
+    const heading = "### Loop Memory — yours · loop `" + input.state.loopId + "` · current branch\n";
+    const mandatory = sections.reduce((size, s) => size + (s.mandatory ? s.text.length : 0), 0);
+    const room = budget - header.length - footer.length - mandatory - heading.length - 2;
+    const display = memoryDisplay(input.state.loopMemory, context, room);
+    sections.push({ id: "loop_memory", mandatory: true, coverageIds: [],
+        text: heading + display.text + "\n\n" });
     const fixedText = header;
     const sectionBudget = budget - footer.length;
     const selected = renderWithinBudget(sections, fixedText, sectionBudget);
@@ -721,6 +725,7 @@ export function assemblePromptArtifact(input) {
     };
     // v4.1.7: a non-enumerable compile fact. It is never persisted, hashed or
     // rendered; the delivery decision (Dream reduced output) reads it.
+    artifact.delivery = planDelivery(artifact, context, sections, display, budget);
     Object.defineProperty(artifact, "truncatedSections", {
         enumerable: false,
         configurable: false,
@@ -731,7 +736,8 @@ export function assemblePromptArtifact(input) {
     // supplied by the caller. The new state hash travels on the receipt.
     const surface = [header.replace(`State: ${stateHash.slice(0, 12)}`, "State:"), footer,
         sections.filter(s => s.id !== "loop_memory" && selected.included.includes(s.id)),
-        input.state.loopMemory.matches, input.state.loopMemory.pendingChanges];
+        input.state.loopMemory.matches, input.state.loopMemory.changes, display.openingSource,
+        display.items.filter(i => i.gap).map(i => [i.role, i.ref, i.gap])];
     deliverySurfaces.set(artifact, createHash("sha256").update(JSON.stringify(surface)).digest("hex"));
     return artifact;
 }

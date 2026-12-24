@@ -11,12 +11,15 @@ import type { LoopStore } from "../loop-store.js";
 export declare function applyToolEnvelope(output: Record<string, unknown>): Record<string, unknown>;
 export declare const SERVER_INSTRUCTIONS: string;
 export declare class McpServer {
+    private readonly maxToolResultBytes;
     private readonly mgr;
     private readonly writer;
     private interface;
     private closing;
     private shutdownPromise;
-    constructor(store?: LoopStore);
+    /** Optional trusted channel limit on the serialized MCP CallToolResult.
+     * No limit is inferred from the prompt's soft character target. */
+    constructor(store?: LoopStore, maxToolResultBytes?: number);
     start(): void;
     /** v4.1.0: closing = stop intake → abort/drain loop queues → flush terminal
      *  notifications → drain the writer → release leases. Idempotent. */

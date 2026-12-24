@@ -1,5 +1,5 @@
 import { MemoryState } from "./memory-fold.js";
-import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
+import { memoryDisplay } from "./context-delivery.js";
 export * from "./memory-patch.js";
 export function emptyLoopMemoryView() {
     return new MemoryState().view(0);
@@ -23,7 +23,7 @@ export function planMemoryPatch(raw, base, options) {
     const frame = "state" in base ? base : { state: new MemoryState(undefined, base),
         round: 0, prefix: "candidate", dream: false };
     const result = frame.state.apply(raw, options, {
-        round: frame.round, prefix: frame.prefix, held: frame.dream,
+        round: frame.round, prefix: frame.prefix, held: frame.dream, dream: frame.dream,
     });
     return result;
 }
@@ -89,7 +89,7 @@ export function memoryFrame(history, options = {}, dream = false) {
     ops.sort((a, b) => a.round - b.round);
     function apply(patch, prefix, round, kind, view) {
         const result = state.apply(patch, { allowRemove: kind !== "directive",
-            continuing: kind === "evaluation" && view?.evaluation?.decision === "continue" }, { round, prefix, held: !view }, options.revisions);
+            continuing: kind === "evaluation" && view?.evaluation?.decision === "continue" }, { round, prefix, held: !view, dream: kind === "dream" }, options.revisions);
         const fact = { kind, round, loopId: view?.loopId ?? "", ...(view ? { view } : {}) };
         if (result.issues.length) {
             const error = invalidMemoryOperations(result.issues);
@@ -97,15 +97,22 @@ export function memoryFrame(history, options = {}, dream = false) {
             throw error;
         }
         options.observe?.({ ...fact, classification: result.classification, effect: result.effect,
-            hasOperations: Object.values(patch).some(items => items.length > 0),
+            hasOperations: Object.entries(patch).some(([key, items]) => key === "opening" || items.length > 0),
             entriesAfter: state.size, charsAfter: state.chars });
     }
     function foldDreams(scope, round, dreams, view) {
         const s = scope.sources;
         const id = s?.heldId ?? "r" + round;
+        let cursor = 0;
+        const consume = (count) => {
+            while (s?.openingAcks?.[cursor]?.afterDreams === count)
+                state.consume(s.openingAcks[cursor++].plan.openingSource);
+        };
+        consume(0);
         for (const [i, patch] of dreams.entries()) {
             state.catalog.expose(scope, s?.dreamInputCounts[i] ?? 0);
             apply(patch, id + "/d" + i, round, "dream", view);
+            consume(i + 1);
         }
         state.catalog.expose(scope, s?.inputs.length ?? 0);
         return id;
@@ -136,39 +143,7 @@ export function deriveLoopMemory(history, round) {
 export function evaluationMemoryBase(history, round, dreams = [], held) {
     return replayLoopMemory(history, { until: round, heldDreams: dreams, held });
 }
-/** Only whole items can enter the display. Charge headers, omissions and
- * the read route against the same rendered UTF-8 budget. */
-export function memoryDisplay(view) {
-    const ids = [...view.showNext, ...view.expanded];
-    const entries = new Map(view.entries.map(e => [e.id, e]));
-    const shown = [];
-    const lines = [];
-    const matches = view.matches.map(m => m.memoryId);
-    const header = (remaining) => [
-        `${view.entries.length} entries · ${view.entries.length - ids.length} shelved · ${remaining} omitted · ${view.pendingChanges} pending changes`,
-        "Agent declarations only. Read loopforge_status(loopId, view=memory) for the directory, memoryId for text, section=changes or matches for watches.",
-        ...(matches.length ? [`${matches.length} object matches`] : []),
-    ].join("\n");
-    let bytes = Buffer.byteLength(header(ids.length));
-    function append(line) {
-        bytes += Buffer.byteLength(line) + 1;
-        if (bytes > LOOP_MEMORY_LIMITS.displayBytes)
-            return false;
-        lines.push(line);
-        return true;
-    }
-    for (const id of matches)
-        if (!append("Watch [" + id + "]"))
-            break;
-    for (const id of ids) {
-        const e = entries.get(id);
-        if (!append(`- [${id}] (r${e.round}) ${e.text}`))
-            break;
-        shown.push(id);
-    }
-    return { text: [header(ids.length - shown.length), ...lines].join("\n"), shown,
-        omitted: ids.slice(shown.length) };
-}
+export { memoryDisplay };
 export function formatLoopMemoryPrompt(view) {
     return memoryDisplay(view).text;
 }

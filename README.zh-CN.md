@@ -66,7 +66,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 ### Loop Memory 属于当前 loop
 
-Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay` 列出记忆操作涉及的 ID。需要查阅已提交的补丁或 Dream 原文时，使用 `loopforge_status(loopId, view="explain", round=N)`，其中 N 为正整数。省略轮号会返回整个时间线。需要确认旧结论是否仍然成立时，应检查当前工作区。
+Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay` 和普通 Explain 按 ID 列出记忆操作。用 `loopforge_status(loopId, view="memory", memoryId, section="revisions")` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
 
 Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录，加 `memoryId` 读取正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
 
@@ -84,7 +84,9 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 作者报告不能改写原始任务、验收标准、命令绑定和硬约束。阶段性判断可写入 Loop Memory。模型可以留在原轮继续工作，也可随时 Dream 或提交阶段成果。运行时不再设置轮数上限。
 
-使用版本 16 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
+使用版本 17 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
+
+[独立开场与投递解释](docs/next-core/v3/B4.md)支持按顺序选取记忆、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
 
 4.2.0 通过 `loopforge_status` 的 current、inputs、memory、history 四个视图区分当前持有工作、原始输入、作者记忆与已提交历史。普通 MCP 指令按原样保存为转述。可信应用可调用 `SessionManager.receiveInput` 登记精确来源和局部撤回。详见[原件接收与回查](loopforge/README.md#received-inputs-and-current-work-in-420)。
 

@@ -90,16 +90,15 @@ export interface ExplainRound {
     }>;
     truncated: Record<string, boolean>;
   } | null;
-  /** v4.1.1: the Loop Memory operations this round committed, full text
-   *  (Explain is the full-history read surface; replay shows ids only). */
+  /** Use the memory view to read a revision. History exposes IDs only. */
+  deliveryRef?: string;
   memoryPatch: {
-    upserted: Array<{ id: string; text: string }>;
+    upserted: Array<{ id: string }>;
     removed: string[];
   } | null;
-  /** v4.1.4: the dreams committed with this round, in submission order, full
-   *  text (Explain is the full-history read surface). */
+  /** Committed Dreams in submission order. */
   memoryDreams: Array<{
-    upserted: Array<{ id: string; text: string }>;
+    upserted: Array<{ id: string }>;
     removed: string[];
   }>;
   blocker: string | null;
@@ -187,7 +186,7 @@ export interface ExplainRollback {
   abandonedRounds: number[];
   /** Loop Memory operations committed with this directive. */
   memoryPatch: {
-    upserted: Array<{ id: string; text: string }>;
+    upserted: Array<{ id: string }>;
     removed: string[];
   } | null;
 }
@@ -270,6 +269,7 @@ export function buildExplain(
       attempt: view.attempt,
       ...(view.branchId ? { branchId: view.branchId } : {}),
       ...(view.transactionId ? { transactionId: view.transactionId } : {}),
+      deliveryRef: view.promptArtifact?.delivery?.deliveryRef,
       action: view.action,
       // v4.0.4: ONE source — the committed result. Explain, Replay, the
       // receipt and resume all read this same field.
@@ -299,13 +299,13 @@ export function buildExplain(
       memoryPatch: view.evaluation?.memory_patch
         ? {
             upserted: (view.evaluation.memory_patch.upsert ?? [])
-              .map((entry) => ({ id: entry.id, text: entry.text })),
+              .map(({ id }) => ({ id })),
             removed: [...(view.evaluation.memory_patch.remove ?? [])],
           }
         : null,
       memoryDreams: view.dreams.map((patch) => ({
         upserted: (patch.upsert ?? [])
-          .map((entry) => ({ id: entry.id, text: entry.text })),
+          .map(({ id }) => ({ id })),
         removed: [...(patch.remove ?? [])],
       })),
       blocker: view.evaluation?.blocker ? blocker.text : null,
@@ -394,7 +394,7 @@ export function buildExplain(
       memoryPatch: view.recovery?.memory_patch
         ? {
             upserted: (view.recovery.memory_patch.upsert ?? [])
-              .map((entry) => ({ id: entry.id, text: entry.text })),
+              .map(({ id }) => ({ id })),
             removed: [...(view.recovery.memory_patch.remove ?? [])],
           }
         : null,
@@ -532,7 +532,7 @@ export function renderExplain(result: ExplainResult): string {
     round.memoryDreams.forEach((dream, index) => {
       for (const entry of dream.upserted) {
         lines.push(
-          `  loop memory upsert [${entry.id}] (Agent memory, dream ${index + 1}): ${entry.text}`);
+          `  loop memory upsert [${entry.id}] (Agent memory, dream ${index + 1}) → view=memory memoryId=${entry.id}`);
       }
       for (const id of dream.removed) {
         lines.push(`  loop memory remove: ${id} (Agent memory, dream ${index + 1})`);
@@ -540,7 +540,7 @@ export function renderExplain(result: ExplainResult): string {
     });
     if (round.memoryPatch) {
       for (const entry of round.memoryPatch.upserted) {
-        lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);
+        lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryId=${entry.id}`);
       }
       for (const id of round.memoryPatch.removed) {
         lines.push(`  loop memory remove: ${id} (Agent memory)`);
@@ -588,7 +588,7 @@ export function renderExplain(result: ExplainResult): string {
     }
     if (rollback.memoryPatch) {
       for (const entry of rollback.memoryPatch.upserted) {
-        lines.push(`  loop memory upsert [${entry.id}] (Agent memory): ${entry.text}`);
+        lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryId=${entry.id}`);
       }
     }
   }

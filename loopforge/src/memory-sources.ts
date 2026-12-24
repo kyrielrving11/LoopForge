@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MemoryWatch, ReceivedInput, RoundSources, SourceKey } from "./protocol.js";
-import { beforeRef } from "./round-sources.js";
+import { beforeRef, inputResolver } from "./round-sources.js";
 
 function key(k: SourceKey): string {
   return JSON.stringify([k.source, k.messageId, k.revision]);
@@ -22,9 +22,13 @@ function inRequest(a: ReceivedInput, b: ReceivedInput): boolean {
 export class MemorySources {
   readonly refs = new Map<string, "input" | "before" | "after" | "memory">();
   readonly trusted = new Map<string, ReceivedInput>();
-  private readonly inputKeys = new Set<string>();
+  private readonly resolution = inputResolver();
   private readonly offsets = new Map<string, number>();
   latest?: string;
+  /** A request epoch never revives after a switch, even when IDs recur. */
+  request?: string;
+  epoch?: string;
+  private requestKey?: string;
   private readonly observations = new Set<string>();
 
   expose(scope: MemoryScope, count: number): void {
@@ -41,10 +45,18 @@ export class MemorySources {
     for (let i = offset; i < count; i++) {
       const input = s.inputs[i]!;
       this.refs.set(input.localRef, "input");
+      // Use the very same part resolution as work prompts and original
+      // reads. A dangling replacement or a fully withdrawn request cannot
+      // establish continuity merely by repeating an earlier request ID.
+      const resolved = this.resolution.add(input);
+      const active = resolved && (input.relation.kind !== "withdraw" ||
+        this.resolution.active.some(p => inRequest(input, this.trusted.get(p.localRef)!)));
+      const current = active && input.sourceKey
+        ? JSON.stringify([input.sourceKey.source, input.requestId]) : undefined;
+      if (!current || this.requestKey !== current) this.epoch = input.localRef;
+      this.requestKey = current;
+      this.request = current ? this.epoch : undefined;
       if (input.origin !== "operator" || !input.sourceKey) continue;
-      const id = key(input.sourceKey);
-      if (this.inputKeys.has(id)) throw new Error("loop_memory_invalid: duplicate source key");
-      this.inputKeys.add(id);
       this.trusted.set(input.localRef, input);
       this.latest = input.localRef;
     }

@@ -179,7 +179,7 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       assert.equal(node.required, undefined);
       assert.deepEqual(
         Object.keys(node.properties as SchemaNode).sort(),
-        parent === recovery ? ["upsert"] : ["expand", "remove", "shelve",
+        parent === recovery ? ["upsert"] : ["expand", "opening", "remove", "shelve",
           ...(parent === evaluation ? ["show_next"] : []), "upsert", "watch"],
       );
       const upsert = (node.properties as SchemaNode).upsert as SchemaNode;

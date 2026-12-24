@@ -134,6 +134,8 @@ export class RoundDriver {
             constraints_from_plan: rejected.compiled?.planConstraints ?? [],
             held_sources: rejected.sources,
             held_before_count: rejected.beforeEvidence.length,
+            held_observations: rejected.beforeEvidence,
+            delivery_event: opts.invocationRecovery ? 'lost' : 'retry',
             // v4.1.5: the same round's answered operator exchanges ride the retry.
             operator_assistance_request_ids: [
                 ...(rejected.operatorAssistanceRequestIds ?? []),
@@ -203,6 +205,8 @@ export class RoundDriver {
             constraints_from_plan: held.compiled?.planConstraints ?? [],
             held_sources: held.sources,
             held_before_count: held.beforeEvidence.length,
+            held_observations: held.beforeEvidence,
+            delivery_event: request.delivery_event ?? held.promptArtifact.delivery?.event,
             // v4.1.5: the held snapshot is also the operator-exchange carrier. A
             // respond/recovery compile adds `pending_operator_assistance_request_id`
             // on the request; the compiler appends it to this array.

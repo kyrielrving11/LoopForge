@@ -12,6 +12,7 @@
  * advance pipeline. All round processing still goes through the
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
+import { verifiedDelivery } from "../context-delivery.js";
 import { readSourceView } from "../source-views.js";
 import { priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
@@ -76,6 +77,7 @@ function dreamRefusalReason(result) {
 }
 // ── SessionManager ─────────────────────────────────────────────────────────
 export class SessionManager {
+    maxToolResultBytes;
     sessions = new Map();
     /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
      *  sessionId, so sessionId is not a safe serialization key. */
@@ -101,7 +103,8 @@ export class SessionManager {
     lifecycle;
     terminalSinks = new Set();
     checkpointStoreFor;
-    constructor(store, sessionStore, checkpointStoreFor) {
+    constructor(store, sessionStore, checkpointStoreFor, maxToolResultBytes) {
+        this.maxToolResultBytes = maxToolResultBytes;
         this.loopStore = store ?? new FileLoopStore(getPolicy().backend.root_dir);
         const fileStore = this.loopStore instanceof FileLoopStore ? this.loopStore : undefined;
         let stateDir;
@@ -710,6 +713,7 @@ export class SessionManager {
                     contextMode: snapshot.promptArtifact.contextMode,
                     contextReason: snapshot.promptArtifact.contextReason,
                     guidanceId: snapshot.promptArtifact.guidanceId,
+                    deliveryRef: snapshot.promptArtifact.delivery?.deliveryRef,
                 }
                 : {}),
             ...(snapshot?.beforeCheckpoint
@@ -2084,7 +2088,7 @@ export class SessionManager {
     }
     getSourceView(loopId, view, query) {
         validateLoopId(loopId);
-        return readSourceView(this.loopStore, loopId, view, query);
+        return readSourceView(this.loopStore, loopId, view, query, this.maxToolResultBytes);
     }
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */
@@ -2342,7 +2346,7 @@ export class SessionManager {
     }
     /** Identity only, including when next has conflicting actions. No history,
      *  queue or lease access. Mutations must recheck the handle inside the queue. */
-    preflightNext(handle) {
+    preflightNext(handle, redeliver = true) {
         const parsed = parseSubmissionHandle(handle);
         if (!parsed)
             return { refusal: this.handleRequiredResult() };
@@ -2354,7 +2358,8 @@ export class SessionManager {
         }
         const check = validateSubmissionHandle(parsed, session);
         if (!check.ok)
-            return { refusal: this.handleMismatchResult(check, session) };
+            return { refusal: redeliver ? this.handleMismatchResult(check, session)
+                    : this.handleMismatchFailure(check, session) };
         return { session, handle: check.handle };
     }
     /** Core cycle: extract self-eval → record feedback → check stop → compile next.
@@ -2481,15 +2486,19 @@ export class SessionManager {
     async receiveInput(handle, input) {
         return this.receiveHeld(handle, structuredClone(input));
     }
-    async receiveHeld(handle, instruction) {
-        const preflight = this.preflightNext(handle);
+    /** Trusted host boundary. Never expose acknowledgement as an Agent tool. */
+    async confirmOpening(handle, deliveryRef, instanceId) {
+        return this.receiveHeld(handle, undefined, { deliveryRef, instanceId });
+    }
+    async receiveHeld(handle, instruction, confirmation) {
+        const preflight = this.preflightNext(handle, !confirmation);
         if ("refusal" in preflight)
-            return { ...preflight.refusal,
+            return confirmation ? preflight.refusal : { ...preflight.refusal,
                 incoming: { status: "not_received" }, inputDelivery: "none" };
         const { session, handle: parsed } = preflight;
         if (typeof instruction === "string")
             normalizeInvocationInputs({ currentUserInstruction: instruction });
-        else if (!validTrustedInput(instruction)) {
+        else if (!confirmation && !validTrustedInput(instruction)) {
             return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
                 submissionError: { code: "invalid_argument", details: { reason_code: "invalid_source" } },
                 incoming: { status: "not_received" }, inputDelivery: "none" };
@@ -2503,7 +2512,8 @@ export class SessionManager {
             }
             const inside = validateSubmissionHandle(parsed, current);
             if (!inside.ok)
-                return this.handleMismatchResult(inside, current);
+                return confirmation ? this.handleMismatchFailure(inside, current)
+                    : this.handleMismatchResult(inside, current);
             const context = loadHistoryContext(this.loopStore, current.loopId);
             const pendingInside = this.restorePendingResult(current, context.history);
             if (pendingInside)
@@ -2527,7 +2537,16 @@ export class SessionManager {
             const heldGuard = this.lifecycle.heldRecompileGuard(current, inside.snapshot, context.history);
             if (heldGuard)
                 return heldGuard;
-            if (typeof instruction !== "string") {
+            const plan = confirmation ? verifiedDelivery(inside.snapshot.promptArtifact) : undefined;
+            if (confirmation && (!plan?.openingSource || plan.scope !== inside.snapshot.sources.heldId ||
+                plan.deliveryRef !== confirmation.deliveryRef ||
+                plan.requiredGaps.length || typeof confirmation.instanceId !== "string" ||
+                !/^[^\x00-\x1f]{1,256}$/.test(confirmation.instanceId) ||
+                confirmation.instanceId.trim() !== confirmation.instanceId)) {
+                return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+                    submissionError: { code: "invalid_argument", details: { reason_code: "opening_unavailable" } } };
+            }
+            if (instruction && typeof instruction !== "string") {
                 const prior = priorInput(visibleInputs(context.history, inside.snapshot.sources), instruction);
                 if (prior === "conflict") {
                     return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
@@ -2548,6 +2567,9 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
+                if (confirmation) {
+                    return await this.lifecycle.acknowledgeOpening(current, inside.snapshot, confirmation.instanceId, operation, context);
+                }
                 return await this.lifecycle.recompileHeldWithInstruction(current, instruction, operation, context);
             }
             catch (error) {

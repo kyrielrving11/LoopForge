@@ -7,11 +7,15 @@ export interface MemoryScope {
 /** An ephemeral index of already encountered, branch-visible positions.
  * Never includes future inputs, future command results or external stores. */
 export declare class MemorySources {
-    readonly refs: Map<string, "before" | "after" | "input" | "memory">;
+    readonly refs: Map<string, "memory" | "before" | "input" | "after">;
     readonly trusted: Map<string, ReceivedInput>;
-    private readonly inputKeys;
+    private readonly resolution;
     private readonly offsets;
     latest?: string;
+    /** A request epoch never revives after a switch, even when IDs recur. */
+    request?: string;
+    epoch?: string;
+    private requestKey?;
     private readonly observations;
     expose(scope: MemoryScope, count: number): void;
     /** Order is local receipt order only. An explicit replacement may itself

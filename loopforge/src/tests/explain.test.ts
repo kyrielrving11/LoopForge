@@ -158,7 +158,7 @@ describe("v3.8 — explain view", () => {
     assert.deepEqual(result.rollbacks[0]?.skippedFiles, ["src/parser.ts"]);
     assert.deepEqual(result.rollbacks[0]?.abandonedRounds, [2]);
     assert.deepEqual(result.rollbacks[0]?.memoryPatch?.upserted, [
-      { id: "lesson", text: "the old parser was not reusable" },
+      { id: "lesson" },
     ]);
   });
 

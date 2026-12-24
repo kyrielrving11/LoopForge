@@ -13,7 +13,9 @@ in batches. B1 adds explicitly received text and revisions through a
 trusted local library boundary. No ambient discovery or acceptance edits.
 An MCP relay cannot issue its own trusted identity. B2 adds scoped watches
 and paged reads. B3 uses an explicit decision and removes the round cap.
-Keep older stores isolated and advertise only working capabilities.
+B4 compiles visible material and explains delivery choices. Only a trusted
+host library call can confirm an opening. Keep older stores isolated and
+advertise only working capabilities.
 
 ## Non-negotiable rules
 
@@ -174,14 +176,13 @@ contract and the round-boundary rules once per conversation; a continuing
 invocation (L1/L0) already holds them — and the MCP instructions carry the
 same rules — so it gets a one-line submit contract, a one-line lost-invocation
 check and the bare state-file path. The state file is a derived pull reference, never
-authority: governance text and provenance, criterion claim rows, recent
+authority. It contains governance text and provenance, criteria, recent
 evidence, recovery lineage, invocation facts, capability facts, finding
 history (the committed governance rejection events, never the held retry's
 in-flight findings) and the current round's answered Operator Assistance with
-the full question/response bodies and their provenance. The prompt carries a
-state-hash-bound `#operator-assistance` reference when the state file exists;
-with the file disabled it inlines the bodies. It never carries the Loop Memory
-body, field semantics, round instructions or rule prose. Loop Memory is the
+the full question/response bodies and their provenance. Current answers
+also appear directly in the prompt. The state file carries only memory
+counts and a hash with the lookup route. Loop Memory is the
 only cognition channel. The tool schema carries field meaning (see §8).
 
 Machine Evidence is the previous committed round's persisted `EvidencePosture`.
@@ -209,10 +210,8 @@ events, provider summaries or cache state.
 In L1/L0 the active governance ids render as a list plus
 `→ <statePath>#governance`; hard constraints stay inline every round because
 they are short, immutable and binding. With `state_file.enabled=false` the
-prompt falls back to inline bodies — never a dangling pointer. The safety
-premise of the id/pointer presentation is that inside one invocation governance
-changes only through the Agent's own committed declarations, and the receipt
-reports that effect.
+prompt falls back to inline bodies — never a dangling pointer. Active operator revisions stay visible. Only the original
+operator acceptance defines task criteria and hard constraints.
 
 Loop Memory is the Agent's declaration for this loop's current branch, rendered
 by explicit preference or direct handoff. Shelved entries remain available by

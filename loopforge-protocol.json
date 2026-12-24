@@ -216,6 +216,177 @@
       },
       "description": "One atomic patch. Recovery accepts only upsert. show_next requires a\ncontinuing evaluation and applies to the direct successor only."
     },
+    "OpeningItem": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "memory"
+              ]
+            },
+            "memoryId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "memoryId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "observation"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "change"
+                  ]
+                }
+              ]
+            },
+            "ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
+          ]
+        }
+      ]
+    },
+    "OpeningSelection": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "held"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "successor"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "request"
+              ]
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OpeningItem"
+          }
+        }
+      },
+      "required": [
+        "scope",
+        "items"
+      ]
+    },
+    "PendingOpening": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "held"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "successor"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "request"
+              ]
+            }
+          ]
+        },
+        "round": {
+          "type": "number"
+        },
+        "request": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "memory"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "observation"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "change"
+                    ]
+                  }
+                ]
+              },
+              "ref": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "ref",
+              "version"
+            ]
+          }
+        }
+      },
+      "required": [
+        "source",
+        "scope",
+        "round",
+        "items"
+      ],
+      "description": "Derived at the author's position. The patch remains the only source."
+    },
     "LoopMemoryPatch": {
       "allOf": [
         {
@@ -224,6 +395,16 @@
         {
           "type": "object",
           "properties": {
+            "opening": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OpeningSelection"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "show_next": {
               "type": "array",
               "items": {
@@ -448,6 +629,43 @@
         "pendingChanges": {
           "type": "number"
         },
+        "opening": {
+          "$ref": "#/$defs/PendingOpening"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "memoryId": {
+                "type": "string"
+              },
+              "watchId": {
+                "type": "string"
+              },
+              "through": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "change": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "memoryId",
+              "watchId",
+              "through",
+              "from",
+              "ref",
+              "change"
+            ]
+          }
+        },
         "chars": {
           "type": "number"
         },
@@ -482,6 +700,47 @@
           "items": {
             "type": "string"
           }
+        },
+        "opening": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "held"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "successor"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "request"
+                      ]
+                    }
+                  ]
+                },
+                "count": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "scope",
+                "count"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "entries_after": {
           "type": "number"
@@ -579,6 +838,9 @@
           "type": "object",
           "properties": {
             "show_next": {
+              "not": {}
+            },
+            "opening": {
               "not": {}
             }
           }
@@ -1870,11 +2132,20 @@
             "$ref": "#/$defs/LoopMemoryPatch"
           }
         },
+        "delivery_event": {
+          "$ref": "#/$defs/DeliveryEvent"
+        },
         "held_sources": {
           "$ref": "#/$defs/RoundSources"
         },
         "held_before_count": {
           "type": "number"
+        },
+        "held_observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MachineObservation"
+          }
         },
         "operator_assistance_request_ids": {
           "type": "array",
@@ -2257,6 +2528,36 @@
           "items": {
             "type": "number"
           }
+        },
+        "openingAcks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "instanceId": {
+                "type": "string"
+              },
+              "afterDreams": {
+                "type": "number"
+              },
+              "attempt": {
+                "type": "number"
+              },
+              "plan": {
+                "$ref": "#/$defs/DeliveryPlan"
+              },
+              "promptHash": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "instanceId",
+              "afterDreams",
+              "attempt",
+              "plan",
+              "promptHash"
+            ]
+          }
         }
       },
       "required": [
@@ -2305,12 +2606,209 @@
       ],
       "description": "Independent of round acceptance, delivery to the model or business action."
     },
+    "DeliveryEvent": {
+      "type": "string",
+      "enum": [
+        "first",
+        "continue",
+        "retry",
+        "input",
+        "dream",
+        "compact",
+        "takeover",
+        "lost",
+        "redo",
+        "assistance",
+        "terminal",
+        "read"
+      ]
+    },
+    "DeliveryItem": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "form": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "body"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "pointer"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "notice"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "omit"
+              ]
+            }
+          ]
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "gap": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "version",
+        "role",
+        "reasons",
+        "form"
+      ]
+    },
+    "DeliveryPlan": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "string"
+        },
+        "deliveryRef": {
+          "type": "string"
+        },
+        "snapshotRef": {
+          "type": "string"
+        },
+        "event": {
+          "$ref": "#/$defs/DeliveryEvent"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "work"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "restore"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "read"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "receipt"
+              ]
+            }
+          ]
+        },
+        "scope": {
+          "type": "string"
+        },
+        "capabilityRef": {
+          "type": "string"
+        },
+        "openingSource": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeliveryItem"
+          }
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "complete"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "partial"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "unavailable"
+              ]
+            }
+          ]
+        },
+        "requiredGaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "omitted": {
+          "type": "number"
+        },
+        "promptBytes": {
+          "type": "number"
+        },
+        "softOverflow": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "rules",
+        "deliveryRef",
+        "snapshotRef",
+        "event",
+        "purpose",
+        "scope",
+        "capabilityRef",
+        "items",
+        "coverage",
+        "requiredGaps",
+        "omitted",
+        "promptBytes",
+        "softOverflow"
+      ],
+      "description": "Receipt for rendering only. No host delivery is implied by compilation."
+    },
     "PromptArtifact": {
       "type": "object",
       "properties": {
+        "delivery": {
+          "$ref": "#/$defs/DeliveryPlan"
+        },
         "schemaVersion": {
           "type": "number",
-          "const": 18
+          "const": 19
         },
         "inputDigest": {
           "type": "string"
@@ -3738,6 +4236,7 @@
     "ToolErrorCode": {
       "type": "string",
       "enum": [
+        "delivery_unavailable",
         "evaluation_invalid",
         "policy_invalid",
         "projection_incomplete",

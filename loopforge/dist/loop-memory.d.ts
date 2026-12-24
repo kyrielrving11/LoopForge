@@ -3,7 +3,8 @@ import type { CommittedRoundView } from "./committed-round.js";
 import type { LoopMemoryEffect, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, RecoveryDirective } from "./protocol.js";
 import { MemoryState, type LoopMemoryPatchClassification, type LoopMemoryValidationOptions, type MemoryRevision } from "./memory-fold.js";
 import type { MemoryScope } from "./memory-sources.js";
-import { type LoopMemoryIssue } from "./memory-patch.js";
+import type { LoopMemoryIssue } from "./memory-patch.js";
+import { memoryDisplay } from "./context-delivery.js";
 export * from "./memory-patch.js";
 export type { LoopMemoryEffect, LoopMemoryPatchClassification, LoopMemoryValidationOptions };
 interface MemoryHistory {
@@ -61,13 +62,7 @@ export declare function memoryFrame(history: MemoryHistory, options?: ReplayLoop
 export declare function replayLoopMemory(history: MemoryHistory, options?: ReplayLoopMemoryOptions): LoopMemoryView;
 export declare function deriveLoopMemory(history: MemoryHistory, round: number): LoopMemoryView;
 export declare function evaluationMemoryBase(history: MemoryHistory, round: number, dreams?: ReadonlyArray<LoopMemoryPatch>, held?: MemoryScope): LoopMemoryView;
-/** Only whole items can enter the display. Charge headers, omissions and
- * the read route against the same rendered UTF-8 budget. */
-export declare function memoryDisplay(view: LoopMemoryView): {
-    text: string;
-    shown: string[];
-    omitted: string[];
-};
+export { memoryDisplay };
 export declare function formatLoopMemoryPrompt(view: LoopMemoryView): string;
 export declare function formatLoopMemorySummary(view: LoopMemoryView): string;
 export declare function recoveryLoopMemoryBase(history: MemoryHistory, directive: RecoveryDirective): LoopMemoryView;

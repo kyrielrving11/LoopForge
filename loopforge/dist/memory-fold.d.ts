@@ -49,7 +49,7 @@ export declare class MemoryState {
     private changes;
     get size(): number;
     constructor(catalog?: MemorySources, base?: LoopMemoryView);
-    apply(raw: unknown, options: LoopMemoryValidationOptions, at: FoldPosition, revisions?: MemoryRevision[]): MemoryFoldResult;
+    apply(raw: unknown, options: LoopMemoryValidationOptions, at: FoldPosition, onRevision?: (row: MemoryRevision) => void): MemoryFoldResult;
     view(round: number, heldId?: string): LoopMemoryView;
 }
 //# sourceMappingURL=memory-fold.d.ts.map

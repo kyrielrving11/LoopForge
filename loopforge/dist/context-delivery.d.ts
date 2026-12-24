@@ -1,5 +1,5 @@
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";
-export declare const DELIVERY_RULES = "4.2/B4.1";
+export declare const DELIVERY_RULES = "4.2/B4.2";
 export declare function digest(value: unknown): string;
 export declare function observation(ref: string, o: MachineObservation, detail?: boolean): {
     head?: string | undefined;
@@ -21,6 +21,14 @@ export declare function observation(ref: string, o: MachineObservation, detail?:
     finishedAt: number;
     status: import("./protocol.js").ObservationStatus;
 };
+interface EvidenceRound {
+    sources?: RoundSources;
+    beforeEvidence?: readonly MachineObservation[];
+    afterEvidence?: readonly MachineObservation[];
+}
+/** Index only rounds already selected by the caller, and only on first
+ * use. A held attempt may expose before evidence, never after evidence. */
+export declare function observationLookup(rounds: readonly EvidenceRound[], held?: EvidenceRound | null): (ref: string) => MachineObservation | undefined;
 /** Two clocks. A received instruction cannot establish a filesystem delta,
  * and an empty or unknown Git observation says nothing about new inputs. */
 export declare function boundaryChanges(held?: RoundSources, previous?: EvidencePosture | null): {
@@ -38,7 +46,7 @@ export interface DeliveryContext {
     scope: string;
     head: string;
     independent: boolean;
-    observations: Map<string, MachineObservation>;
+    observationAt?: (ref: string) => MachineObservation | undefined;
     inputItems?: DeliveryItem[];
 }
 /** Rank complete bodies within each group, preserving author order. The
@@ -59,4 +67,5 @@ export declare function planDelivery(artifact: PromptArtifact, context: Delivery
  * prompt. Digest comparisons cover the choices and their original offsets. */
 export declare function validPlan(plan: DeliveryPlan, promptHash: string): boolean;
 export declare function verifiedDelivery(artifact?: PromptArtifact): DeliveryPlan | undefined;
+export {};
 //# sourceMappingURL=context-delivery.d.ts.map

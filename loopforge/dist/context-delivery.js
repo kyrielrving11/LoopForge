@@ -3,7 +3,7 @@
 import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
-export const DELIVERY_RULES = "4.2/B4.1";
+export const DELIVERY_RULES = "4.2/B4.2";
 export function digest(value) {
     return createHash("sha256").update(stableStringify(value)).digest("hex");
 }
@@ -15,6 +15,30 @@ export function observation(ref, o, detail = false) {
             ...(detail ? { stdoutExcerpt: o.data.stdoutExcerpt, stderrExcerpt: o.data.stderrExcerpt,
                 stdoutSha256: o.data.stdoutSha256, stderrSha256: o.data.stderrSha256 } : {}) } : {}),
         ...(o.kind === "git" && detail ? { head: o.data.head, dirty: o.data.dirty, coverage: o.data.coverage } : {}) };
+}
+/** Index only rounds already selected by the caller, and only on first
+ * use. A held attempt may expose before evidence, never after evidence. */
+export function observationLookup(rounds, held) {
+    let committed;
+    return (ref) => {
+        const match = /^([^/]+)\/(before|after)\/(0|[1-9]\d*)$/.exec(ref);
+        if (!match)
+            return;
+        const [, id, phase, raw] = match;
+        const index = Number(raw);
+        if (!Number.isSafeInteger(index))
+            return;
+        if (held?.sources?.heldId === id)
+            return phase === "before" ? held?.beforeEvidence?.[index] : undefined;
+        if (!committed) {
+            committed = new Map();
+            for (const r of rounds)
+                if (r.sources)
+                    committed.set(r.sources.heldId, r);
+        }
+        const round = committed.get(id);
+        return phase === "before" ? round?.beforeEvidence?.[index] : round?.afterEvidence?.[index];
+    };
 }
 /** Two clocks. A received instruction cannot establish a filesystem delta,
  * and an empty or unknown Git observation says nothing about new inputs. */
@@ -48,8 +72,9 @@ export function memoryDisplay(view, context, chars = Infinity) {
             prior.item.reasons.push(reason);
             return;
         }
-        groups.set(key, { priority, line: priority === 0 ? "Watch [" + id + "]" :
-                "- [" + id + "] (r" + entry.round + ") " + entry.text,
+        const label = (matched.has(id) ? "Watch [" : "- [") + id + "]";
+        groups.set(key, { priority, line: priority === 0 ? label :
+                label + " (r" + entry.round + ") " + entry.text,
             item: { ref: id, role: "memory", version: version.versionRef,
                 form: priority === 0 ? "notice" : "body", reasons: [reason] } });
     }
@@ -62,7 +87,7 @@ export function memoryDisplay(view, context, chars = Infinity) {
         }
         let line;
         if (kind === "observation") {
-            const o = context?.observations.get(ref);
+            const o = context?.observationAt?.(ref);
             if (o)
                 line = "Recorded observation " + JSON.stringify(observation(ref, o, true));
         }
@@ -99,28 +124,41 @@ export function memoryDisplay(view, context, chars = Infinity) {
     const blocked = new Set();
     const lines = [], items = [];
     const shown = [], omitted = [];
+    function show(item, line) {
+        const size = Buffer.byteLength(line) + 1;
+        if (bytes + size > LOOP_MEMORY_LIMITS.displayBytes || length + line.length + 1 > chars)
+            return false;
+        item.range = [length + 1, length + 1 + line.length];
+        lines.push(line);
+        bytes += size;
+        length += line.length + 1;
+        return true;
+    }
     for (const { priority, item, line } of candidates) {
-        const size = line ? Buffer.byteLength(line) + 1 : 0;
-        if (line && !blocked.has(priority) && bytes + size <= LOOP_MEMORY_LIMITS.displayBytes &&
-            length + line.length + 1 <= chars) {
-            item.range = [length + 1, length + 1 + line.length];
-            lines.push(line);
-            bytes += size;
-            length += line.length + 1;
-            if (item.role === "memory" && item.form === "body")
+        const body = item.role === "memory" && item.form === "body";
+        if (line && !blocked.has(priority) && show(item, line)) {
+            if (body)
                 shown.push(item.ref);
         }
         else {
             if (line)
                 blocked.add(priority);
-            if (item.role === "memory" && item.form === "body")
+            if (body)
                 omitted.push(item.ref);
             item.form = line ? "pointer" : "omit";
             item.gap = line ? "display_budget" : "unavailable";
+            // Merging a watch with a chosen body must not hide the encounter
+            // when only the short notice fits. The body still counts as omitted.
+            if (body && item.reasons.includes("object_match") && !blocked.has(0)) {
+                if (show(item, "Watch [" + item.ref + "]"))
+                    item.form = "notice";
+                else
+                    blocked.add(0);
+            }
         }
         items.push(item);
     }
-    const top = header(items.length - lines.length);
+    const top = header(items.filter(i => i.gap).length);
     for (const item of items)
         if (item.range)
             item.range = item.range.map(n => n + top.length - base.length);

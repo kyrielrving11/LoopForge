@@ -4,11 +4,11 @@ import { createHash } from "node:crypto";
 import { boundaryResolverFor } from "./loop-store.js";
 import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
-import { beforeRef, priorBranchRefs, resolveInputs, visibleInputs } from "./round-sources.js";
+import { beforeRef, priorBranchRefs, resolveInputs, visibleInputs, workingInputs } from "./round-sources.js";
 import { parseHistoryFilter, selectHistory } from "./history-query.js";
 import { memorySelectors, queryMemory, validMemoryQuery } from "./memory-query.js";
 import { gitRoundFacts } from "./git-facts.js";
-import { DELIVERY_RULES, boundaryChanges, observation, verifiedDelivery, memoryDisplay } from "./context-delivery.js";
+import { DELIVERY_RULES, boundaryChanges, observation, observationLookup, verifiedDelivery, memoryDisplay } from "./context-delivery.js";
 import { replayLoopMemory } from "./loop-memory.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import { readPage } from "./read-page.js";
@@ -74,7 +74,6 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         !history.views.some(v => v.transactionId === cancelled.transactionId))
         return unavailable;
     const held = terminal ? null : pending;
-    const inputs = visibleInputs(history, (sealed ? pending : held)?.sources);
     const snapshotRef = createHash("sha256").update(JSON.stringify([loopId, branchId,
         last?.transactionId, pending?.transactionId, lineage?.status, history.governanceEvents.at(-1)?.eventId,
         pending?.promptArtifact?.stateHash, pending?.attempt, pending?.phase,
@@ -123,6 +122,44 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         const visible = query.sourceRef ? items.filter(i => i.ref === query.sourceRef) : items;
         return visible.length ? page(visible.map(item => ({ ...facts, item }))) : page([{ available: false }]);
     }
+    if (view === "history") {
+        const row = (r) => ({
+            round: r.round, heldId: r.sources?.heldId, attempt: r.attempt,
+            transactionId: r.transactionId, inputs: r.sources?.inputs.map(i => i.localRef) ?? [],
+            workspace: gitRoundFacts(r.observationDelta),
+            reportRef: r.sources.heldId + "/report", report: r.evaluation?.output_summary ?? null,
+            decision: r.agentDecision, deliveryRef: r.promptArtifact?.delivery?.deliveryRef,
+            observations: observations(r.sources, r.beforeEvidence, r.afterEvidence, !!refs),
+        });
+        if (refs) {
+            const wanted = new Set(refs);
+            const byRef = new Map();
+            for (const r of history.rounds) {
+                if (r.transactionId && wanted.has(r.transactionId))
+                    byRef.set(r.transactionId, row(r));
+                const ref = r.sources.heldId + "/report";
+                if (wanted.has(ref))
+                    byRef.set(ref, { ref, report: r.evaluation?.output_summary ?? null });
+            }
+            const lookup = observationLookup(history.rounds, held);
+            for (const ref of wanted) {
+                const o = lookup(ref);
+                if (o)
+                    byRef.set(ref, observation(ref, o, true));
+            }
+            return page(refs.map(ref => byRef.get(ref) ?? { available: false }));
+        }
+        const selected = selectHistory(history, filter, round);
+        return page(selected.rounds.map(row), selected.query?.gitCoverage?.unknown ? [{ reason: "unknown_git_coverage" }] : []);
+    }
+    if (view === "memory") {
+        const lookup = observationLookup(history.rounds, held);
+        return page(queryMemory(history, held, query, ref => {
+            const o = lookup(ref);
+            return o && observation(ref, o);
+        }));
+    }
+    const inputs = visibleInputs(history, (sealed ? pending : held)?.sources);
     const prior = priorBranchRefs(history);
     if (view === "inputs") {
         if (refs) {
@@ -132,48 +169,25 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             return page(refs.map(ref => prior.has(ref)
                 ? { ...byRef.get(ref), requiresRevalidation: true } : byRef.get(ref)));
         }
-        return page([{ ...resolveInputs(inputs, prior), sealed: !!sealed, ...(select === "active" ? {} : { inputs }) }]);
-    }
-    if (view === "history") {
-        const selected = selectHistory(history, filter, round);
-        const rows = selected.rounds.map(r => ({
-            round: r.round, heldId: r.sources?.heldId, attempt: r.attempt,
-            transactionId: r.transactionId, inputs: r.sources?.inputs.map(i => i.localRef) ?? [],
-            workspace: gitRoundFacts(r.observationDelta),
-            reportRef: r.sources.heldId + "/report", report: r.evaluation?.output_summary ?? null,
-            decision: r.agentDecision, deliveryRef: r.promptArtifact?.delivery?.deliveryRef,
-            observations: observations(r.sources, r.beforeEvidence, r.afterEvidence, !!refs),
-        }));
-        if (refs) {
-            const byRef = new Map();
-            if (held)
-                for (const o of observations(held.sources, held.beforeEvidence, [], true))
-                    byRef.set(o.ref, o);
-            for (const r of rows) {
-                if (r.transactionId)
-                    byRef.set(r.transactionId, r);
-                byRef.set(r.reportRef, { ref: r.reportRef, report: r.report });
-                for (const o of r.observations)
-                    byRef.set(o.ref, o);
-            }
-            return page(refs.map(ref => byRef.get(ref) ?? { available: false }));
-        }
-        return page(rows, selected.query?.gitCoverage?.unknown ? [{ reason: "unknown_git_coverage" }] : []);
+        if (select === "active")
+            return page([{ ...workingInputs(inputs, prior).current, sealed: !!sealed }]);
+        return page([{ ...resolveInputs(inputs, prior), sealed: !!sealed, inputs }]);
     }
     const before = held ? observations(held.sources, held.beforeEvidence) : [];
-    if (view === "memory") {
-        const byRef = new Map([...history.rounds.flatMap(r => observations(r.sources, r.beforeEvidence, r.afterEvidence)), ...before].map(o => [o.ref, o]));
-        return page(queryMemory(history, held, query, ref => byRef.get(ref)));
-    }
     const memory = held && replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
-    const resolved = resolveInputs(inputs, prior);
+    const { current: resolved } = workingInputs(inputs, prior);
     const unresolved = new Set(resolved.unresolved);
+    const instruction = held?.promptArtifact?.currentUserInstruction;
+    const constraints = new Set(held?.operatorAcceptance?.hard_constraints);
     const work = held && memory ? {
         context: { mode: held.promptArtifact?.contextMode, reason: held.promptArtifact?.contextReason,
             invocationStartRound: held.promptArtifact?.invocationStartRound },
         restore: held.restore, changes: boundaryChanges(held.sources, last?.evidencePosture),
-        acceptance: held.operatorAcceptance, planConstraints: held.compiled?.planConstraints ?? [],
-        instruction: held.promptArtifact?.currentUserInstruction, retry: held.retryContext,
+        acceptance: held.operatorAcceptance,
+        planConstraints: held.compiled?.planConstraints.filter(c => !constraints.has(c)) ?? [],
+        ...(instruction && instruction !== held.operatorAcceptance?.task.trim()
+            ? { instruction: { origin: "unverified_relay", text: instruction } } : {}),
+        retry: held.retryContext,
         assistance: resolveOperatorAssistance(history.entries, held.operatorAssistanceRequestIds ?? [], undefined, { loopId, round: held.round }),
         heldDreams: held.dreams.length, memory: memoryDisplay(memory).text,
         unresolvedInputs: inputs.filter(i => unresolved.has(i.localRef)),
@@ -189,7 +203,6 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
             attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0,
             inputCount: inputs.length, ...resolved,
-            retired: resolved.retired.map(({ text, ...position }) => position),
             observations: before }]);
 }
 //# sourceMappingURL=source-views.js.map

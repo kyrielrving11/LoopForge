@@ -41,26 +41,39 @@ export function readPage(common, query, rows, gaps = [], maxToolResultBytes = In
         return pageBytes(empty) <= limit ? empty : overflow;
     }
     if (!offset) {
-        // Exponential probing avoids repeated serialization of the full tail.
-        let end = index, step = 1;
-        while (end < max) {
-            const next = Math.min(max, end + step);
-            if (pageBytes(page(rows.slice(index, next), next)) > limit)
+        // The JSON array is inside an MCP text string. Count escaped row bytes
+        // once. A partial cursor varies only in its decimal index width.
+        const completeBytes = pageBytes(page([], rows.length));
+        const partialBase = pageBytes(page([], 0)) - 1;
+        let end = index, used = 0;
+        for (let next = index + 1; next <= max; next++) {
+            const json = JSON.stringify(rows[next - 1]) ?? "null";
+            used += Buffer.byteLength(JSON.stringify(json)) - 2 + (next > index + 1 ? 1 : 0);
+            const envelope = next === rows.length ? completeBytes : partialBase + String(next).length;
+            if (used + envelope <= limit)
+                end = next;
+            // Dropping the last cursor can make a complete page smaller than
+            // its prefix. Allow that case even if an intermediate page overflows.
+            else if (max < rows.length || used + completeBytes > limit)
                 break;
-            end = next;
-            step *= 2;
         }
         if (end > index)
             return page(rows.slice(index, end), end);
     }
-    const json = JSON.stringify(rows[index]);
-    if (offset >= json.length)
+    const json = JSON.stringify(rows[index]) ?? "null";
+    if (offset >= json.length || /[\uDC00-\uDFFF]/.test(json.charAt(offset)))
         return expired;
     function fragment(end) {
         const final = end === json.length;
         return page([{ fragment: { index, offset, json: json.slice(offset, end), final } }], final ? index + 1 : index, final ? 0 : end);
     }
-    let lo = offset, hi = Math.min(json.length, offset + limit);
+    // Completing a fragment also changes the cursor and coverage fields.
+    if (json.length - offset <= limit) {
+        const tail = fragment(json.length);
+        if (pageBytes(tail) <= limit)
+            return tail;
+    }
+    let lo = offset, hi = Math.min(json.length - 1, offset + limit);
     while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
         if (pageBytes(fragment(mid)) <= limit)

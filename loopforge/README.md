@@ -137,7 +137,9 @@ never change round governance.
 
 `loopforge_next` and `loopforge_resume` accept an optional
 `currentUserInstruction`. The runtime retains the exact text in the receiving
-round as an unverified relay. The display can trim whitespace. Each explicit
+round as an unverified relay. A distinct relay appears quoted in the prompt
+and as `work.instruction` with `origin` and `text` in the current view.
+A matching task is displayed once. Each explicit
 relay is an independent event. Omit the parameter for ordinary redelivery.
 The initial task and acceptance remain immutable.
 
@@ -163,7 +165,11 @@ With a durable loop ID, use `loopforge_status` and these views.
   Nonblank text outside named input parts remains active in its original
   position. Only a whole edit can address those unnamed spans.
 - `inputs` returns original texts, changes and unresolved links. Use
-  `select="active"` for the resolution or `select="read"` with `refs` for exact originals.
+  `select="active"` for the same working resolution as `current`, or
+  `select="read"` with `refs` for exact originals. Working views show the
+  direct edits behind surviving parts, retain all withdrawals and count
+  earlier superseded parts in `earlierRetiredParts`. Omit the selector for
+  all originals, retired text and intermediate changes.
 - `memory` lists visible IDs and optional titles. Use `memoryId` for the
   current text or `memoryIds` to read several in request order. Set
   `section="all"` to include all bodies. Search by `literal` or `idPrefix`.

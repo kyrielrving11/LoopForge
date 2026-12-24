@@ -101,7 +101,8 @@ LoopForge cannot observe what transcript details remain.
 LoopForge never reads token counts, compression events, provider summaries, or
 cache state. A fresh invocation is not a host-runtime restart and not a
 workspace reset. If the invocation that received an in-context prompt is gone,
-call `loopforge_resume(loopId, invocationLost: true)`; LoopForge recompiles the
+the lifecycle owner calls `loopforge_resume(loopId, invocationLost: true)`.
+LoopForge recompiles the
 SAME round and attempt as a cold-context prompt. After compaction, read the current work with
 `loopforge_status(loopId, view="current")` and recover the handle with
 `view="handle"`. Repeated rejections keep the same conversation. When offered,
@@ -140,7 +141,7 @@ Use these to inspect, never to advance:
   the current `guidanceId`, and the latest committed receipt. Accepts the live
   `sessionId` or durable `loopId`. A persisted STOPPED loop is readable by
   `loopId` without resuming. A running/paused/stalled loop without a live
-  session means call `loopforge_resume`. It never returns the held prompt.
+  session requires the lifecycle owner to resume. Status never returns the held prompt.
 - `loopforge_status` `view: "loop"`: committed health counts.
 - `loopforge_status` `view: "all"`: every persisted loop summary, plus
   `unreadableLoops` (legacy or corrupt directories, reported but never
@@ -174,8 +175,9 @@ The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
 Read it when the prompt points to it, but never treat it as a second source of
 truth. Agent reports remain claims. The prompt header shows a prefix of the
 file's state hash. After an applied Dream delivered as `effect`, use the
-returned `stateHash` instead of the old header. On a mismatch, use
-`loopforge_resume` to republish the held state. Status is read-only.
+returned `stateHash` instead of the old header. On a mismatch read
+`loopforge_status(loopId, view="current")`. Only the lifecycle owner can
+republish the held state. Status is read-only.
 
 ## Operator assistance and delegation
 

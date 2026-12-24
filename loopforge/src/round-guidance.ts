@@ -53,7 +53,7 @@ export const OPERATOR_ASSISTANCE_GUIDANCE =
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
 export const ROUND_BOUNDARY_INVOCATION_LOST =
-  "call loopforge_resume(loopId, invocationLost: true)";
+  "ask the host to resume (invocationLost: true)";
 
 /** Read the current view after compaction. Host recovery and the Agent's
  * self-service path use the same snapshot without a lifecycle mutation. */
@@ -68,8 +68,6 @@ export const COMPRESSED_PROMPT_ROUTING =
  *  conversation: a compressed one is the same invocation and follows
  *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
 export function renderInvocationLostCheck(invocationStartRound: number): string {
-  // v4.1.7: one clause, merged into the Invocation line. It still names the
-  // exact recovery call from the ONE rule constant.
   return `round-${invocationStartRound} prompt not in this conversation? ` +
     `A new conversation without it: ${ROUND_BOUNDARY_INVOCATION_LOST}.`;
 }

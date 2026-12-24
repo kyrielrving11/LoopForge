@@ -153,6 +153,7 @@ export function priorBranchRefs(history: CommittedHistory): ReadonlySet<string> 
 export function inputResolver() {
   const known = new Map<string, ReceivedInput>();
   const active: InputPart[] = [], retired: InputPart[] = [];
+  const retiredRefs = new Set<string>();
   const unresolved: string[] = [];
   function add(item: ReceivedInput): boolean {
     if (item.origin !== "operator" || !item.sourceKey) return false;
@@ -166,18 +167,24 @@ export function inputResolver() {
       return false;
     }
     if (r.kind === "replace" || r.kind === "withdraw") {
-      const ids = "partIds" in r.range ? r.range.partIds : null;
-      const selected = active.filter(p => p.localRef === target!.localRef &&
-        (!ids || (p.partId && ids.includes(p.partId))));
-      if (!selected.length || (ids && selected.length !== ids.length) ||
-          (!ids && retired.some(p => p.localRef === target!.localRef))) {
+      const targetRef = target!.localRef;
+      const requested = "partIds" in r.range ? r.range.partIds : undefined;
+      const ids = requested && new Set(requested);
+      const selected = active.filter(p => p.localRef === targetRef &&
+        (!ids || (p.partId && ids.has(p.partId))));
+      if (!selected.length || (requested && selected.length !== requested.length) ||
+          (!ids && retiredRefs.has(targetRef))) {
         unresolved.push(localRef);
         return false;
       }
-      for (const p of selected) {
-        active.splice(active.indexOf(p), 1);
-        retired.push({ ...p, changedBy: localRef });
+      retiredRefs.add(targetRef);
+      const removed = new Set(selected);
+      let kept = 0;
+      for (const p of active) {
+        if (removed.has(p)) retired.push({ ...p, changedBy: localRef });
+        else active[kept++] = p;
       }
+      active.length = kept;
       if (r.kind === "withdraw") return true;
     }
     if (item.parts) {
@@ -210,6 +217,22 @@ export function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlySet<strin
     ...(priorBranch.length ? { priorBranch } : {}) };
 }
 
+/** Keep direct changes to surviving text and every withdrawal in working
+ * context. Earlier edits remain individually addressable in the full view. */
+export function workingInputs(inputs: ReceivedInput[], prior?: ReadonlySet<string>) {
+  const { retired, ...current } = resolveInputs(inputs, prior);
+  const visible = new Set(current.active.map(p => p.localRef));
+  for (const p of current.priorBranch ?? []) visible.add(p.localRef);
+  for (const i of inputs) if (i.relation.kind === "withdraw") visible.add(i.localRef);
+  const direct = retired.filter(p => visible.has(p.changedBy!));
+  const earlier = retired.length - direct.length;
+  return {
+    current: { ...current, retired: direct.map(({ text, ...position }) => position),
+      ...(earlier ? { earlierRetiredParts: earlier } : {}) },
+    retired,
+  };
+}
+
 export function inputDigest(inputs: ReceivedInput[]): string {
   return digest(inputs);
 }
@@ -217,7 +240,7 @@ export function inputDigest(inputs: ReceivedInput[]): string {
 /** Materialize each visible part once. Keep the source positions as offsets,
  * so an explanation never needs to rediscover a source by matching prose. */
 export function inputProjection(inputs: ReceivedInput[], prior?: ReadonlySet<string>) {
-  const resolved = resolveInputs(inputs, prior);
+  const { current: resolved, retired } = workingInputs(inputs, prior);
   const byRef = new Map(inputs.map(i => [i.localRef, i]));
   const inputItems: DeliveryItem[] = [];
   const active = new Set(resolved.active.map(p => p.localRef));
@@ -229,7 +252,7 @@ export function inputProjection(inputs: ReceivedInput[], prior?: ReadonlySet<str
     inputItems.push({ role: "input", ref, version: ref, form,
       reasons: [reason, byRef.get(ref)!.relation.kind], range: [start, inputNotes.length] });
   }
-  const address = (p: InputPart) => p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) :
+  const address = (p: Omit<InputPart, "text">) => p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) :
     p.span ? "[" + p.span.start + "," + p.span.end + ")" : "");
   const part = (p: InputPart) => address(p) + " " + JSON.stringify(p.text);
   for (const p of resolved.active) append(p.localRef, "Active " + part(p), "active", "body");
@@ -244,8 +267,13 @@ export function inputProjection(inputs: ReceivedInput[], prior?: ReadonlySet<str
     const target = address(p);
     append(ref, "Revision " + ref + " " + byRef.get(ref)!.relation.kind + " of " + target,
       "revision", "notice");
+  }
+  if (resolved.earlierRetiredParts) {
+    inputNotes += "\n" + resolved.earlierRetiredParts + " earlier retired parts: see view=inputs.";
+  }
+  for (const p of retired) {
     inputItems.push({ role: "input", ref: p.localRef, version: p.localRef,
-      form: "omit", reasons: ["retired", "by:" + ref] });
+      form: "omit", reasons: ["retired", "by:" + p.changedBy] });
   }
   for (const ref of new Set(resolved.retired.map(p => p.changedBy!))) {
     const change = byRef.get(ref)!;

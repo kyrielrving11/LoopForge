@@ -86,7 +86,7 @@ export class MemoryState {
   }
 
   apply(raw: unknown, options: LoopMemoryValidationOptions, at: FoldPosition,
-      revisions?: MemoryRevision[]): MemoryFoldResult {
+      onRevision?: (row: MemoryRevision) => void): MemoryFoldResult {
     const { patch, issues } = parseMemoryPatch(raw);
     if (!patch) return { issues };
     const issue = (path: string, code: string, detail: string) =>
@@ -229,7 +229,7 @@ export class MemoryState {
     for (const id of removed) {
       const entry = this.entries.get(id);
       if (!entry) { issue("remove", "unknown_id", "missing entry " + id); continue; }
-      revisions?.push({ position: position(id), round, held: at.held,
+      onRevision?.({ position: position(id), round, held: at.held,
         entry, version: this.versions.get(id)!, removed: true });
       this.chars -= entry.text.length;
       this.entries.delete(id);
@@ -275,7 +275,7 @@ export class MemoryState {
     for (const id of changed) {
       const version = this.versions.get(id)!;
       this.catalog.refs.set(version.versionRef, "memory");
-      revisions?.push({ position: version.versionRef, round, held: at.held,
+      onRevision?.({ position: version.versionRef, round, held: at.held,
         entry: this.entries.get(id)!, version, removed: false });
     }
     const openingChanged = oldOpening?.source !== this.opening?.source ||

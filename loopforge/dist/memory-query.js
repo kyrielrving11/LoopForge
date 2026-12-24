@@ -26,8 +26,30 @@ export function validMemoryQuery(q) {
 /** Build every result from one fold. Citations are one-hop references,
  * including citations of other author statements. No recursive expansion. */
 export function queryMemory(history, held, q, observation) {
+    // Fold the complete visible branch but retain only rows this read needs.
+    // Directory/current queries need one live position per ID, never its entire edit history.
     const revisions = [];
-    const frame = memoryFrame(history, { revisions, ...(held
+    const latest = new Map();
+    const wanted = q.memoryIds && new Set(q.memoryIds);
+    const metadataOnly = q.section === "matches" || q.section === "changes" || q.section === "links";
+    function collect(r) {
+        const id = r.entry.id;
+        if ((q.memoryId && id !== q.memoryId) || (wanted && !wanted.has(id)))
+            return;
+        if (q.section === "revisions") {
+            if (!q.textRef || r.version.textRef === q.textRef)
+                revisions.push(r);
+        }
+        else if (q.versionRef) {
+            if (r.position === q.versionRef)
+                revisions.push(r);
+        }
+        else if (r.removed)
+            latest.delete(id);
+        else
+            latest.set(id, r);
+    }
+    const frame = memoryFrame(history, { onRevision: metadataOnly ? undefined : collect, ...(held
             ? { until: held.round, heldDreams: held.dreams, held } : {}) });
     const { catalog } = frame.state;
     const view = frame.state.view(frame.round, held?.sources.heldId);
@@ -35,21 +57,21 @@ export function queryMemory(history, held, q, observation) {
     const shown = new Set(planned ? planned.items.filter(i => i.role === "memory" && i.form === "body")
         .map(i => i.ref) : []);
     const current = new Map(view.versions.map(v => [v.id, v]));
-    const positions = new Map(revisions.map(r => [r.position, r]));
+    const showNext = new Set(view.showNext);
     const watches = new Map(view.watches.map(w => [w.id, w]));
     const unavailable = { available: false };
     function item(r) {
         const { version: v } = r;
         const isCurrent = current.get(v.id)?.versionRef === r.position;
         return { ...r, available: true, current: isCurrent,
-            ...(isCurrent ? { shown: shown.has(v.id), showNext: view.showNext.includes(v.id) } : {}),
+            ...(isCurrent ? { shown: shown.has(v.id), showNext: showNext.has(v.id) } : {}),
             basis: v.sources.map(link => {
                 const kind = catalog.refs.get(link.ref);
                 return kind === "memory" || kind === "input" ? { ref: link.ref, kind } : observation(link.ref);
             }) };
     }
     if (q.section === "revisions") {
-        return revisions.filter(r => r.entry.id === q.memoryId && (!q.textRef || r.version.textRef === q.textRef)).map(item);
+        return revisions.map(item);
     }
     if (q.section === "links") {
         const citations = view.versions.flatMap(v => v.sources.filter(s => !q.objectRef && (!q.memoryId || v.id === q.memoryId) && (!q.sourceRef || s.ref === q.sourceRef))
@@ -75,20 +97,19 @@ export function queryMemory(history, held, q, observation) {
         })));
     }
     if (q.versionRef) {
-        const r = positions.get(q.versionRef);
-        return [r?.entry.id === q.memoryId ? item(r) : unavailable];
+        return [revisions.length ? item(revisions[0]) : unavailable];
     }
     if (q.memoryId || q.memoryIds) {
         return (q.memoryIds ?? [q.memoryId]).map(id => {
-            const v = current.get(id);
-            return v ? item(positions.get(v.versionRef)) : { id, ...unavailable };
+            const r = latest.get(id);
+            return r ? item(r) : { id, ...unavailable };
         });
     }
     return view.entries.filter(e => (!q.idPrefix || e.id.startsWith(q.idPrefix)) &&
         (!q.literal || e.text.includes(q.literal) || e.id.includes(q.literal) ||
             current.get(e.id).title?.includes(q.literal))).map(e => {
         const v = current.get(e.id);
-        const r = positions.get(v.versionRef);
+        const r = latest.get(v.id);
         return q.section === "all" ? item(r) :
             { id: v.id, title: v.title, round: e.round, expanded: v.expanded, versionRef: v.versionRef, held: r.held };
     });

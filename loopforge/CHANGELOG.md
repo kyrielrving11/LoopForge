@@ -2,6 +2,13 @@
 
 ## 4.2.0
 
+- Working views distinguish quoted relays from trusted inputs, keep the
+  effective revision chain compact and preserve watch notices when a chosen
+  body exceeds the display budget. Full input history remains readable.
+- Source reads resolve observations on demand, retain only the requested
+  memory versions and fill pages by serialized MCP size. Supervised guidance
+  leaves startup and resume with the adapter.
+
 - Architecture review. Replay and Explain tool results use snapshot-bound
   `items` pages. Replay defaults to a position index. Set `detail=true` for
   full retained reports. The ten-position default, fifty-position range cap

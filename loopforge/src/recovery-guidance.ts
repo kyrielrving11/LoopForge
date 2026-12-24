@@ -11,5 +11,5 @@
  */
 export const LOST_HANDLE_ROUTING =
   "Prompt only: get the handle from loopforge_status view=\"handle\" with " +
-  "loopId from Loop Memory's heading. Paused/stalled, missing prompt or " +
-  "no live session: loopforge_resume(loopId).";
+  "loopId from Loop Memory's heading. After compaction read view=current. " +
+  "Paused/stalled or offline: request host resume.";

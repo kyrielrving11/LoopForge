@@ -438,7 +438,7 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
       response.prompt_artifact?.currentUserInstruction,
       "Do the newest thing",
     );
-    assert.match(response.prompt, /### Current Task\nDo the newest thing/);
+    assert.match(response.prompt, /### Current Task · unverified relay\n[^\n]+\n"Do the newest thing"/);
     assert.ok(!response.prompt.includes("Current User Instruction"),
       "the instruction is not duplicated when it IS the Current Task");
     assert.match(response.prompt, /### Objective\nOriginal task text/);
@@ -466,7 +466,7 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
       })],
     });
     assert.match(response.prompt,
-      /### Current Task\nAlso check the parser edge case/);
+      /### Current Task · unverified relay\n[^\n]+\n"Also check the parser edge case"/);
     assert.match(response.prompt, /### Objective\nOriginal task text/);
     assert.ok(!response.prompt.includes("### Current User Instruction"),
       "the explicit instruction is not duplicated when it is Current Task");
@@ -494,7 +494,7 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
       loop_id: loopId, round: 2, task: "Original task text",
       current_user_instruction: "test task",
     }), context);
-    assert.match(cased.prompt, /### Current Task\ntest task/);
+    assert.match(cased.prompt, /### Current Task · unverified relay\n[^\n]+\n"test task"/);
     assert.ok(!cased.prompt.includes("### Current User Instruction"));
   });
 

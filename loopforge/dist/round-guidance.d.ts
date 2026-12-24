@@ -29,7 +29,7 @@ export declare const OPERATOR_ASSISTANCE_GUIDANCE: string;
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
-export declare const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
+export declare const ROUND_BOUNDARY_INVOCATION_LOST = "ask the host to resume (invocationLost: true)";
 /** Read the current view after compaction. Host recovery and the Agent's
  * self-service path use the same snapshot without a lifecycle mutation. */
 export declare const COMPRESSED_PROMPT_ROUTING: string;

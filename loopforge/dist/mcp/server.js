@@ -76,10 +76,7 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
     "2025-06-18",
 ]);
 const LATEST_PROTOCOL_VERSION = "2025-06-18";
-export const SERVER_INSTRUCTIONS = [
-    "If you manage startup, check loopforge_status(view=all) then use ",
-    "loopforge_resume for an existing objective or loopforge_start for a new one. ",
-    "Keep loopId. Use sessionId for live controls.\n",
+const WORK_INSTRUCTIONS = [
     "loopforge_next: ", NEXT_ACTIONS, " ",
     "Evaluation requires memory_patch ({} if unchanged). Include optional fields only for actual events. ",
     "loopforge_dream revises held memory and never ends the round. ",
@@ -101,6 +98,10 @@ export const SERVER_INSTRUCTIONS = [
     "Read submission_receipt for effects and loopforge_status for details. Reports are claims. ",
     "Observations are facts, never verdicts. Use MCP directly.",
 ].join("");
+export const SERVER_INSTRUCTIONS = "If you manage startup, check loopforge_status(view=all) then use " +
+    "loopforge_resume for an existing objective or loopforge_start for a new one. " +
+    "Keep loopId. Use sessionId for live controls. For a lost invocation use " +
+    "loopforge_resume(loopId, invocationLost: true).\n" + WORK_INSTRUCTIONS;
 class JsonRpcError extends Error {
     code;
     constructor(code, message) {
@@ -311,7 +312,7 @@ export class McpServer {
                 // Negotiate the client's synchronous MCP revision. LoopForge does not
                 // advertise Tasks, so newer task-capable revisions remain unsupported.
                 protocolVersion,
-                capabilities: { tools: {}, experimental: {
+                capabilities: { tools: { listChanged: false }, experimental: {
                         "loopforge/context": {
                             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
                             explainSection: "delivery", opening: ["held", "successor", "request"],
@@ -326,7 +327,7 @@ export class McpServer {
                         },
                     } },
                 serverInfo: SERVER_INFO,
-                instructions: SERVER_INSTRUCTIONS,
+                instructions: this.channel ? WORK_INSTRUCTIONS : SERVER_INSTRUCTIONS,
             };
         }
         if (req.method === "tools/list") {

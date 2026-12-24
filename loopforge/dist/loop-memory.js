@@ -89,7 +89,7 @@ export function memoryFrame(history, options = {}, dream = false) {
     ops.sort((a, b) => a.round - b.round);
     function apply(patch, prefix, round, kind, view) {
         const result = state.apply(patch, { allowRemove: kind !== "directive",
-            continuing: kind === "evaluation" && view?.evaluation?.decision === "continue" }, { round, prefix, held: !view, dream: kind === "dream" }, options.revisions);
+            continuing: kind === "evaluation" && view?.evaluation?.decision === "continue" }, { round, prefix, held: !view, dream: kind === "dream" }, options.onRevision);
         const fact = { kind, round, loopId: view?.loopId ?? "", ...(view ? { view } : {}) };
         if (result.issues.length) {
             const error = invalidMemoryOperations(result.issues);

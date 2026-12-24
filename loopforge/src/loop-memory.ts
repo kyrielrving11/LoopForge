@@ -88,7 +88,7 @@ export interface ReplayLoopMemoryOptions {
   directiveThrough?: number;
   heldDreams?: ReadonlyArray<LoopMemoryPatch>;
   held?: MemoryScope;
-  revisions?: MemoryRevision[];
+  onRevision?: (row: MemoryRevision) => void;
   observe?: (fact: LoopMemoryOperationFact) => void;
 }
 
@@ -149,7 +149,7 @@ export function memoryFrame(history: MemoryHistory, options: ReplayLoopMemoryOpt
       kind: LoopMemoryOperationKind, view?: CommittedRoundView) {
     const result = state.apply(patch, { allowRemove: kind !== "directive",
       continuing: kind === "evaluation" && view?.evaluation?.decision === "continue" },
-      { round, prefix, held: !view, dream: kind === "dream" }, options.revisions);
+      { round, prefix, held: !view, dream: kind === "dream" }, options.onRevision);
     const fact = { kind, round, loopId: view?.loopId ?? "", ...(view ? { view } : {}) };
     if (result.issues.length) {
       const error = invalidMemoryOperations(result.issues);

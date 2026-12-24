@@ -36,6 +36,37 @@ export declare function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlyS
     retired: InputPart[];
     unresolved: string[];
 };
+/** Keep direct changes to surviving text and every withdrawal in working
+ * context. Earlier edits remain individually addressable in the full view. */
+export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlySet<string>): {
+    current: {
+        earlierRetiredParts?: number | undefined;
+        retired: {
+            localRef: string;
+            span?: {
+                start: number;
+                end: number;
+            };
+            partId?: string;
+            changedBy?: string;
+            requiresRevalidation?: true;
+        }[];
+        priorBranch?: {
+            requiresRevalidation: true;
+            localRef: string;
+            span?: {
+                start: number;
+                end: number;
+            };
+            partId?: string;
+            text: string;
+            changedBy?: string;
+        }[] | undefined;
+        active: InputPart[];
+        unresolved: string[];
+    };
+    retired: InputPart[];
+};
 export declare function inputDigest(inputs: ReceivedInput[]): string;
 /** Materialize each visible part once. Keep the source positions as offsets,
  * so an explanation never needs to rediscover a source by matching prose. */

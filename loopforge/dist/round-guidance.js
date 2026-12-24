@@ -34,7 +34,7 @@ export const OPERATOR_ASSISTANCE_GUIDANCE = "If externally blocked, call loopfor
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
-export const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
+export const ROUND_BOUNDARY_INVOCATION_LOST = "ask the host to resume (invocationLost: true)";
 /** Read the current view after compaction. Host recovery and the Agent's
  * self-service path use the same snapshot without a lifecycle mutation. */
 export const COMPRESSED_PROMPT_ROUTING = "A compressed transcript is still the same invocation. Read " +
@@ -46,8 +46,6 @@ export const COMPRESSED_PROMPT_ROUTING = "A compressed transcript is still the s
  *  conversation: a compressed one is the same invocation and follows
  *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
 export function renderInvocationLostCheck(invocationStartRound) {
-    // v4.1.7: one clause, merged into the Invocation line. It still names the
-    // exact recovery call from the ONE rule constant.
     return `round-${invocationStartRound} prompt not in this conversation? ` +
         `A new conversation without it: ${ROUND_BOUNDARY_INVOCATION_LOST}.`;
 }

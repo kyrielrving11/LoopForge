@@ -32,8 +32,7 @@ export interface RejectionFact {
     /** The stable `f-` ids of the attempt's findings. */
     findingIds: string[];
 }
-/** v4.0.5: the protected section's fixed authority note. The instruction is
- *  invocation input; it never edits the loop's objective or acceptance. */
+/** Ordinary invocation text has no verified operator identity. */
 export declare const CURRENT_USER_INSTRUCTION_AUTHORITY: string;
 /** v3.9.4: the ONE active-constraint partition. `criteria` is the active
  *  success-criteria set; `hard` is the active hard set minus criteria;

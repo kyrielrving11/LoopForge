@@ -528,7 +528,7 @@ export interface SubmissionReceipt extends SubmissionReceiptBase {
          *  artifact exists (terminal/rejected-without-retry paths). */
         context_mode?: PromptContextMode;
         context_reason?: PromptContextReason;
-        /** v4.0.5: the host instruction this prompt carried, projected from the
+        /** v4.0.5: the unverified relay this prompt carried, projected from the
          *  same artifact. null means none was provided for that invocation. */
         current_user_instruction?: string | null;
     } | null;
@@ -619,7 +619,7 @@ export interface LoopCompileRequest {
     round: number;
     /** Loop task. The current user instruction is separate from goal identity. */
     task: string;
-    /** v4.0.5: the host's explicit user instruction for THIS invocation,
+    /** v4.0.5: the unverified relay for THIS invocation,
      *  trimmed only at display. The intake retains exact text. It is invocation input, not
      *  loop identity: it never rewrites `task`, the objective, criteria, hard
      *  constraints or goal identity. It projects into
@@ -975,7 +975,7 @@ export interface PromptArtifact {
      *  the session-only `currentWarnings` mirror, so a held prompt remains
      *  self-contained across a restart. */
     warnings?: string[];
-    /** v4.0.5: the trimmed host-provided user instruction THIS prompt carried,
+    /** v4.0.5: the trimmed unverified relay THIS prompt carried,
      *  even when prompt de-duplication rendered no separate section. It is an
      *  audit fact about the invocation, not committed governance: it never
      *  becomes an objective/criterion/constraint, never enters

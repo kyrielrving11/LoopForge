@@ -287,6 +287,9 @@ function commonMandatorySections(
   const objectiveText = operatorTaskLine
     ? `${state.objective}\n${operatorTaskLine}`
     : state.objective;
+  const instruction = state.currentUserInstruction;
+  const relaySection = (title: string, text: string) =>
+    section(title + " · unverified relay", CURRENT_USER_INSTRUCTION_AUTHORITY + "\n" + JSON.stringify(text));
   const mergeObjectiveAndTask =
     state.currentTask.trim() === state.objective.trim();
   if (mergeObjectiveAndTask) {
@@ -305,7 +308,9 @@ function commonMandatorySections(
     });
     sections.push({
       id: "current_task",
-      text: section("Current Task", state.currentTask),
+      text: instruction === state.currentTask.trim()
+        ? relaySection("Current Task", instruction)
+        : section("Current Task", state.currentTask),
       mandatory: true,
       coverageIds: [],
     });
@@ -317,16 +322,12 @@ function commonMandatorySections(
       text: section("Operator inputs · status view=inputs for originals", state.inputNotes),
     });
   }
-  const instruction = state.currentUserInstruction;
   if (instruction &&
       instruction !== state.currentTask.trim() &&
       instruction !== state.objective.trim()) {
     sections.push({
       id: "current_user_instruction",
-      text: section(
-        "Current User Instruction",
-        `${instruction}\n\n> ${CURRENT_USER_INSTRUCTION_AUTHORITY}`,
-      ),
+      text: relaySection("Current User Instruction", instruction),
       mandatory: true,
       coverageIds: [],
     });
@@ -717,7 +718,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     : input.level === "l2"
       ? `📄 State file: \`${stateFilePath}\` — derived, not an independent ` +
         "ledger. If its hash does not match, treat it as stale; use " +
-        "`loopforge_status` or `loopforge_resume`."
+        "`loopforge_status(loopId, view=current)`."
       : `📄 State file: \`${stateFilePath}\``;
   // Fresh context carries 2–3 principles. A continuing invocation already
   // has the conversation and gets no LoopForge prose beyond the position.
@@ -794,7 +795,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   const sections = selectSections(input);
   const context: DeliveryContext = input.delivery ?? {
     event: input.level === "l0" ? "retry" : input.state.round === 1 ? "first" : "continue",
-    scope: input.state.loopId, head: stateHash, independent: false, observations: new Map(),
+    scope: input.state.loopId, head: stateHash, independent: false,
   };
   const changes = context.changes;
   if (changes && (changes.operator || changes.relayed || changes.workspace.round)) {

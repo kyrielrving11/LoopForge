@@ -41,7 +41,7 @@ export interface ReplayLoopMemoryOptions {
     directiveThrough?: number;
     heldDreams?: ReadonlyArray<LoopMemoryPatch>;
     held?: MemoryScope;
-    revisions?: MemoryRevision[];
+    onRevision?: (row: MemoryRevision) => void;
     observe?: (fact: LoopMemoryOperationFact) => void;
 }
 interface MemoryFrame {

@@ -13,7 +13,7 @@ import { buildCommittedHistory, historyWindow, operatorAcceptanceKey, } from "./
 import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js";
 import { deriveCriterionStatuses } from "./criterion-status.js";
 import { recoveryBriefLines } from "./recovery.js";
-import { boundaryChanges, digest } from "./context-delivery.js";
+import { boundaryChanges, digest, observationLookup } from "./context-delivery.js";
 import { inputProjection, inputDigest, priorBranchRefs } from "./round-sources.js";
 import { assemblePromptArtifact, truncatedSectionsOf } from "./prompt-assembler.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
@@ -399,19 +399,12 @@ export function compileLoop(request, context, options = {}, committedHistory) {
     const event = request.delivery_event ?? (boundary.reason === "invocation_recovery" ? "lost"
         : request.attempt > 1 ? "retry" : pendingDirective ? "redo" : request.round === 1 ? "first" : "continue");
     const independent = level === "l2" && ["continue", "lost", "takeover"].includes(event);
-    const observations = new Map();
-    if (independent && loopMemory.opening?.items.some(i => i.kind === "observation")) {
-        for (const r of windowRounds) {
-            if (!r.sources)
-                continue;
-            r.beforeEvidence.forEach((o, i) => observations.set(r.sources.heldId + "/before/" + i, o));
-            r.afterEvidence.forEach((o, i) => observations.set(r.sources.heldId + "/after/" + i, o));
-        }
-        request.held_observations?.forEach((o, i) => observations.set(request.held_sources?.heldId + "/before/" + i, o));
-    }
     const artifact = assemblePromptArtifact({
         state,
-        delivery: { event, independent, observations, inputItems: projection.inputItems,
+        delivery: { event, independent, inputItems: projection.inputItems,
+            observationAt: observationLookup(windowRounds, {
+                sources: request.held_sources, beforeEvidence: request.held_observations,
+            }),
             changes: boundaryChanges(request.held_sources, previous.view?.evidencePosture),
             scope: request.held_sources?.heldId ?? response.loop_id,
             head: digest([windowRounds.at(-1)?.transactionId, history.governanceEvents.at(-1)?.eventId,

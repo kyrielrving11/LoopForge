@@ -225,6 +225,28 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     });
   }
 
+  it("keeps a matched watch visible when its selected body exceeds the budget", async () => {
+    const ref = await receive(input("1"));
+    await dream({ upsert: [{ ...entry, text: secret.repeat(800) }], expand: [entry.id],
+      watch: [{ op: "bind", id: "pending", memoryId: entry.id, on: "object", ref }] });
+    await receive(input("2"));
+    const [why] = await inspect({ memoryId: entry.id });
+    assert.deepEqual(why.item.reasons, ["expanded", "object_match"]);
+    assert.equal(why.item.form, "notice");
+    assert.equal(why.item.gap, "display_budget");
+    assert.ok(why.item.range);
+    const [start, end] = why.item.range;
+    const prompt = artifact().renderedPrompt;
+    assert.equal(prompt.slice(start, end), "Watch [" + entry.id + "]");
+    assert.match(prompt, /1 omitted/);
+    assert.ok(!prompt.includes(secret));
+    const [saved] = (await status("memory", { memoryId: entry.id })).items as {
+      shown: boolean; entry: { text: string }
+    }[];
+    assert.equal(saved!.shown, false);
+    assert.equal(saved!.entry.text, secret.repeat(800));
+  });
+
   it("keeps object encounters and pending changes distinct and respects an explicit seen", async () => {
     const ref = await receive(input("1"));
     await dream({ upsert: [entry], watch: [
@@ -248,7 +270,19 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
   it("allows historical command observations, never pre-references the next after-command", async () => {
     getPolicy().evidence.commands = [testCommandProvider()];
     await next();
-    const ref = ((await status("history")).items as { observations: { ref: string }[] }[])[0].observations[0].ref;
+    const [row] = (await status("history")).items as {
+      transactionId: string; reportRef: string; observations: { ref: string }[]
+    }[];
+    const ref = row!.observations[0]!.ref;
+    const hidden = held().sources.heldId + "/after/0";
+    const refs = [ref, row!.reportRef, row!.transactionId, ref, ref + "0", hidden, ref.replace(/0$/, "00")];
+    const exact = (await status("history", { refs })).items as Record<string, unknown>[];
+    assert.deepEqual(exact[0], exact[3]);
+    assert.equal(exact[0]!.ref, ref);
+    assert.ok("stdoutExcerpt" in exact[0]!);
+    assert.equal(exact[1]!.ref, row!.reportRef);
+    assert.equal(exact[2]!.transactionId, row!.transactionId);
+    assert.deepEqual(exact.slice(4), Array(3).fill({ available: false }));
     const result = await next({ upsert: [entry], opening: { scope: "successor",
       items: [{ kind: "observation", ref }, { kind: "memory", memoryId: entry.id }] } }, true);
     assert.ok(result.prompt!.indexOf(ref) > 0 && result.prompt!.indexOf(ref) < result.prompt!.indexOf(secret));

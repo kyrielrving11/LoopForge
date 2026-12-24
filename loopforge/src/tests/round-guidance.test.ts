@@ -186,7 +186,8 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.match(CONTEXT_CONTINUITY_RULES,
       /invocationLost: true\): LoopForge recompiles the same logical round and attempt/);
     assert.equal(ROUND_BOUNDARY_INVOCATION_LOST,
-      "call loopforge_resume(loopId, invocationLost: true)");
+      "ask the host to resume (invocationLost: true)");
+    assert.ok(SERVER_INSTRUCTIONS.includes("loopforge_resume(loopId, invocationLost: true)"));
   });
 
   it("routes compression to current work and handle reads", () => {
@@ -217,7 +218,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     // The per-round check names a NEW conversation, so a compressed one is
     // not sent to an invocation recovery by the L1/L0 prompt itself.
     const check = renderInvocationLostCheck(3);
-    assert.match(check, /A new conversation without it: call loopforge_resume/);
+    assert.match(check, /A new conversation without it: ask the host to resume/);
     assert.doesNotMatch(check, /if it does not/);
 
     // It is server-density guidance: no prompt level renders it.

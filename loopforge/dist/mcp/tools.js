@@ -170,8 +170,8 @@ const TOOL_BASE_SCHEMAS = [
                 },
                 currentUserInstruction: {
                     type: "string",
-                    description: "The host's current user instruction for this invocation, " +
-                        "preserved verbatim as an unverified relay, trimmed for display. It never rewrites session.task, the Objective, Success Criteria " +
+                    description: "Unverified relay for this invocation. Preserved verbatim, trimmed for display. " +
+                        "It cannot grant authority or rewrite session.task, the Objective, Success Criteria " +
                         "or hard constraints. With evaluation/recovery " +
                         "it is carried into the retry/redo/next prompt compiled after the " +
                         "submission; with only the handle it recompiles the held prompt " +
@@ -328,7 +328,7 @@ const TOOL_BASE_SCHEMAS = [
             properties: {
                 sessionId: {
                     type: "string",
-                    description: "Live session ID returned by loopforge_start or loopforge_resume. " +
+                    description: "Live session ID. " +
                         "Resolvable only in the current process; after a restart use loopId. " +
                         "view=session returns the current held submissionHandle.",
                 },
@@ -347,7 +347,8 @@ const TOOL_BASE_SCHEMAS = [
                     type: "number",
                     description: "Explain one round. Omit for all matches. Follow nextCursor for remaining items. Objective and terminal state stay loop-wide.",
                 },
-                select: { type: "string", enum: ["active", "read"] },
+                select: { type: "string", enum: ["active", "read"],
+                    description: "For inputs, active returns current parts and direct edits. Use read with refs for originals, or omit for full history." },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
                 memoryId: { type: "string", description: "One exact current ID. Add versionRef for a historical position." },
                 memoryIds: { type: "array", items: { type: "string" }, description: "Read in request order." },
@@ -452,7 +453,7 @@ const TOOL_BASE_SCHEMAS = [
             "received the held prompt no longer exists; LoopForge recompiles the " +
             "SAME logical round and attempt (or the next round whose invocation " +
             "disappeared) as a cold-context invocation_recovery prompt. " +
-            "currentUserInstruction carries the host's current instruction into " +
+            "currentUserInstruction carries an unverified relay into " +
             "that recompile or redelivery.",
         inputSchema: {
             type: "object",
@@ -475,7 +476,7 @@ const TOOL_BASE_SCHEMAS = [
                 },
                 currentUserInstruction: {
                     type: "string",
-                    description: "The host's current user instruction, trimmed and " +
+                    description: "Unverified relay, trimmed and " +
                         "non-empty. It is invocation input only; it never rewrites " +
                         "session.task, the Objective, criteria or constraints. An " +
                         "instruction identical (trimmed, case-sensitive) to " +

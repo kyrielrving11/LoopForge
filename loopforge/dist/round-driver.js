@@ -10,7 +10,6 @@ import { boundaryStoreFor } from "./loop-store.js";
 import { captureEntrypointTrust, EvidenceCollector, } from "./evidence-provider.js";
 import { getPolicy } from "./policy.js";
 import { CompileFailureError } from "./errors.js";
-import { RETRY_CLEAN_CONTEXT_ATTEMPT } from "./context-boundary.js";
 import { loadCommittedHistory } from "./history.js";
 import { prepareRejectedAttempt, prepareRoundTransaction, rootBranchId, rebindHeldPrompt, RoundTransactionCoordinator, } from "./round-transaction.js";
 import { buildCheckpointRef, CHECKPOINT_MAX_PATHS, } from "./workspace-checkpoint.js";
@@ -103,10 +102,7 @@ export class RoundDriver {
     }
     /** Compile a fresh prompt for a zero-commit enforcement retry. The logical
      * round ID and before-evidence snapshot remain stable; only attempt changes.
-     *
-     * v4.1.5: the retry attempt itself is the escalation fact. The third
-     * attempt and later compile clean context; `invocationRecovery` only applies
-     * below that boundary. */
+     * Rejection alone never changes conversation. */
     async prepareRetry(request, rejected, rejectionNotice, opts = {}) {
         opts.operation?.guard();
         const retryAttempt = rejected.attempt + 1;
@@ -120,8 +116,7 @@ export class RoundDriver {
             ...(typeof rejected.promptArtifact?.invocationStartRound === "number"
                 ? { invocation_start_round: rejected.promptArtifact.invocationStartRound }
                 : {}),
-            ...(opts.invocationRecovery &&
-                retryAttempt < RETRY_CLEAN_CONTEXT_ATTEMPT
+            ...(opts.invocationRecovery
                 ? { invocation_recovery: true }
                 : {}),
             // v4.0.5: a rejected retry of a verified redo keeps the restore fact, so
@@ -185,7 +180,10 @@ export class RoundDriver {
         if (held.phase !== "prompted" || !held.promptArtifact) {
             throw new CompileFailureError("no held prompt exists to recompile");
         }
-        const preserveInvocationRecovery = held.promptArtifact.contextReason === "invocation_recovery";
+        const reason = held.promptArtifact.contextReason;
+        const preserveInvocationRecovery = !request.host_reopen && reason === "invocation_recovery";
+        const restart = request.host_reopen ??
+            (reason === "agent_restart_held" || reason === "next_request" ? reason : undefined);
         const compileRequest = {
             ...request,
             round: held.round,
@@ -204,6 +202,7 @@ export class RoundDriver {
             held_dreams: held.dreams,
             constraints_from_plan: held.compiled?.planConstraints ?? [],
             held_sources: held.sources,
+            ...(restart ? { host_reopen: restart } : {}),
             held_before_count: held.beforeEvidence.length,
             held_observations: held.beforeEvidence,
             delivery_event: request.delivery_event ?? held.promptArtifact.delivery?.event,

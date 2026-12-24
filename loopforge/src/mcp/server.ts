@@ -8,6 +8,7 @@ import { LOOP_MEMORY_LIMITS } from "../memory-patch.js";
 import { createInterface } from "node:readline";
 import { appendFileSync } from "node:fs";
 import type { LoopStore } from "../loop-store.js";
+import { parseTransition } from "./host-control.js";
 import { SessionManager } from "./session.js";
 import {
   TOOL_HANDLERS,
@@ -213,6 +214,8 @@ class ResponseWriter {
 
 export class McpServer {
   private readonly mgr: SessionManager;
+  private readonly channel = process.env.LOOPFORGE_HOST_CHANNEL || undefined;
+  private hostQueue: Promise<void> = Promise.resolve();
   private readonly writer = new ResponseWriter();
   private interface: ReturnType<typeof createInterface> | undefined;
   private closing = false;
@@ -224,11 +227,13 @@ export class McpServer {
     if (maxToolResultBytes !== Infinity &&
         (!Number.isSafeInteger(maxToolResultBytes) || maxToolResultBytes < 1))
       throw new RangeError("Expected a positive transport size in UTF-8 bytes");
+    // A private stdio endpoint, never inherited by workspace commands.
+    delete process.env.LOOPFORGE_HOST_CHANNEL;
     this.mgr = new SessionManager(store, undefined, undefined, maxToolResultBytes);
   }
 
   start(): void {
-    const resumed = this.mgr.autoResumeAll();
+    const resumed = this.channel ? 0 : this.mgr.autoResumeAll();
     if (resumed > 0) {
       process.stderr.write(`[loopforge-mcp] auto-resumed ${resumed} session(s)\n`);
     }
@@ -306,6 +311,31 @@ export class McpServer {
   }
 
   private async dispatch(req: JsonRpcRequest): Promise<Record<string, unknown>> {
+    if (!this.channel || (req.method !== "loopforge/host" && req.method !== "tools/call"))
+      return this.route(req);
+    // A single controlled peer. Admission and the mutation must stay together.
+    const run = this.hostQueue.then(() => this.route(req));
+    this.hostQueue = run.then(() => {}, () => {});
+    return run;
+  }
+
+  private async hostCommand(p: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (!this.channel || p.channel !== this.channel || typeof p.loopId !== "string")
+      throw new JsonRpcError(-32601, "Host control unavailable");
+    const state = this.mgr.hostState(p.loopId);
+    if (p.action === "inspect") return { control: state };
+    if (p.action === "input") {
+      const session = this.mgr.getByLoopId(p.loopId);
+      if (!session || !isRecord(p.submissionHandle) || p.submissionHandle.sessionId !== session.sessionId ||
+          !state || state.generation !== p.generation || state.phase === "released")
+        throw new JsonRpcError(-32602, "Inactive host input channel");
+      return { work: await this.mgr.receiveInput(p.submissionHandle,
+        p.input as import("../protocol.js").TrustedInput) };
+    }
+    return this.mgr.transitionHost(p.loopId, p.submissionHandle, parseTransition(p));
+  }
+
+  private async route(req: JsonRpcRequest): Promise<Record<string, unknown>> {
     if (req.method === "initialize") {
       const requestedVersion = typeof req.params?.protocolVersion === "string"
         ? req.params.protocolVersion
@@ -321,7 +351,7 @@ export class McpServer {
           "loopforge/context": {
             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
             explainSection: "delivery", opening: ["held", "successor", "request"],
-            confirmation: "trusted_library_only",
+            confirmation: this.channel ? "host_control_v1" : "trusted_library_only",
             ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),
           },
           "loopforge/memory": {
@@ -338,6 +368,7 @@ export class McpServer {
     if (req.method === "tools/list") {
       return { tools: TOOL_SCHEMAS };
     }
+    if (req.method === "loopforge/host") return this.hostCommand(req.params ?? {});
     if (req.method !== "tools/call") {
       throw new JsonRpcError(-32601, `Unknown method: ${req.method}`);
     }
@@ -355,13 +386,25 @@ export class McpServer {
         "LoopForge tools do not support MCP Tasks; let the Agent drive the loop",
       );
     }
-    // Scheduling is a transport property: read-only tools never queue,
-    // control tools bump the loop generation synchronously, and mutations use
-    // the per-loop FIFO. The handlers own the scheduling.
-    return this.executeTool(
-      params.name,
-      (params.arguments as Record<string, unknown> | undefined) ?? {},
-    ) as unknown as Record<string, unknown>;
+    // Ownership comes from the private peer, never the tool payload. The
+    // ordinary MCP path retains per-loop scheduling and immediate control.
+    const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
+    if (!["loopforge_status", "loopforge_replay"].includes(params.name)) {
+      const sessionId = isRecord(args.submissionHandle) ? args.submissionHandle.sessionId : args.sessionId;
+      const loopId = typeof args.loopId === "string" ? args.loopId :
+        typeof sessionId === "string" ? this.mgr.get(sessionId)?.loopId : undefined;
+      const controlled = !!this.channel && params.channel === this.channel;
+      if (this.channel && !controlled) throw new JsonRpcError(-32602, "Missing supervisor admission");
+      const owner = typeof loopId === "string" ? this.mgr.hostState(loopId) : undefined;
+      const resume = params.name === "loopforge_resume";
+      const start = params.name === "loopforge_start";
+      const allowed = owner
+        ? controlled && !start && params.generation === owner.generation &&
+          (resume || (owner.phase === "active" && owner.instance?.instanceId === params.instanceId))
+        : !this.channel || start || resume;
+      if (!allowed) throw new JsonRpcError(-32602, "Inactive host generation");
+    }
+    return this.executeTool(params.name, args) as unknown as Record<string, unknown>;
   }
 
   private async executeTool(

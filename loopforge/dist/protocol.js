@@ -108,7 +108,8 @@ export const PROMPT_CONTEXT_REASONS = [
     "agent_continuation",
     "recovery_redo",
     "enforcement_retry",
-    "rejection_escalation",
+    "agent_restart_held",
+    "next_request",
     "invocation_recovery",
 ];
 export function isPromptContextMode(value) {
@@ -134,8 +135,8 @@ export function isPromptContextReason(value) {
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 19 adds the delivery plan to the schema 18 decision protocol. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 19;
+ *  Schema 20 separates an explicit restart from a retry and a lost conversation. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 20;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

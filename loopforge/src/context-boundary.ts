@@ -21,11 +21,6 @@ import type {
 } from "./protocol.js";
 import type { PromptLevel } from "./prompt-policy.js";
 
-/** v4.1.5: the attempt that starts a clean-context retry. The held attempt is
- *  the fact; there is no independent rejection counter. Shared by the
- *  boundary, the compiler and the MCP lifecycle. */
-export const RETRY_CLEAN_CONTEXT_ATTEMPT = 3;
-
 /** The round>1-without-a-committed-predecessor case cannot be resolved from
  *  committed facts. Callers fail closed instead of inventing a boundary. */
 export class ContextBoundaryUnresolvedError extends Error {
@@ -58,6 +53,7 @@ export interface ContextBoundaryInput {
    *  every caller states the fact explicitly, so no silent default can turn a
    *  cold handoff back into an in-context retry. */
   invocationRecovery: boolean;
+  restart?: import("./protocol.js").HeldRestart;
 }
 
 export interface PromptContextBoundary {
@@ -71,21 +67,8 @@ export function levelForContext(mode: PromptContextMode): PromptLevel {
   return "l0";
 }
 
-/** Fixed priority:
- *  1. attempt >= RETRY_CLEAN_CONTEXT_ATTEMPT   → fresh / rejection_escalation
- *  2. attempt > 1                              → same_round_retry / enforcement_retry
- *  3. recovery boundary                        → fresh / recovery_redo
- *  4. round 1, no prior committed round        → fresh / first_round
- *  5. round > 1, no prior committed round      → fail closed
- *  6. previous committed next_context = fresh  → fresh / agent_requested
- *  7. previous committed next_context = same   → same_invocation / agent_continuation
- *  8. a prior committed round with no legal
- *     next_context                              → fail closed
- *
- *  Overlay: when the host declared the invocation lost and the base boundary
- *  is not already fresh, it becomes fresh / invocation_recovery. A fresh base
- *  (first round, Agent-requested, recovery redo, rejection escalation) is
- *  never rewritten. */
+/** A retry retains the conversation at any attempt. Only a verified host
+ * transition can override the ordinary boundary of a held round. */
 export function derivePromptContextBoundary(
   input: ContextBoundaryInput,
 ): PromptContextBoundary {
@@ -93,6 +76,7 @@ export function derivePromptContextBoundary(
     ? Math.max(1, Math.trunc(input.attempt))
     : 1;
   const base = baseBoundary({ ...input, attempt });
+  if (input.restart && !input.invocationRecovery) return { mode: "fresh_invocation", reason: input.restart };
   if (input.invocationRecovery && base.mode !== "fresh_invocation") {
     return { mode: "fresh_invocation", reason: "invocation_recovery" };
   }
@@ -103,9 +87,6 @@ function baseBoundary(
   input: ContextBoundaryInput & { attempt: number },
 ): PromptContextBoundary {
   if (input.attempt > 1) {
-    if (input.attempt >= RETRY_CLEAN_CONTEXT_ATTEMPT) {
-      return { mode: "fresh_invocation", reason: "rejection_escalation" };
-    }
     return { mode: "same_round_retry", reason: "enforcement_retry" };
   }
   if (input.recoveryBoundary) {
@@ -145,7 +126,7 @@ export interface PromptContextPairInput {
  *  - fresh_invocation / L2 + first_round        (round 1, attempt 1)
  *  - fresh_invocation / L2 + agent_requested    (attempt 1, round > 1)
  *  - fresh_invocation / L2 + recovery_redo      (attempt 1)
- *  - fresh_invocation / L2 + rejection_escalation (attempt > 1)
+ *  - fresh_invocation / L2 + agent_restart_held or next_request (any held attempt)
  *  - fresh_invocation / L2 + invocation_recovery  (attempt > 1, or attempt 1
  *    and round > 1)
  *  - same_invocation / L1 + agent_continuation  (attempt 1, round > 1)
@@ -200,10 +181,8 @@ export function promptContextPairIssue(
         return "recovery_redo requires attempt 1";
       }
       return null;
-    case "rejection_escalation":
-      if (attempt <= 1) {
-        return "rejection_escalation requires attempt > 1";
-      }
+    case "agent_restart_held":
+    case "next_request":
       return null;
     case "invocation_recovery":
       if (attempt <= 1 && input.round <= 1) {

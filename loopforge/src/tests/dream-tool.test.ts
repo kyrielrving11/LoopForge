@@ -541,7 +541,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
     }
   });
 
-  it("re-syncs the rejection cache before recompiling an escalated retry", async () => {
+  it("re-syncs the rejection cache before recompiling a repeated retry", async () => {
     installFailingRequiredCommand();
     const store = new MemoryLoopStore();
     const loopId = "dream-escalation-restart";
@@ -559,7 +559,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       const second = await mgr.advance(
         mgr.getSubmissionHandle(sessionId), "",
         evaluationFor({ decision: "complete" }));
-      assert.equal(second.contextReason, "rejection_escalation");
+      assert.equal(second.contextReason, "enforcement_retry");
       mgr.close();
 
       assert.equal(restarted.autoResumeAll(), 1);
@@ -569,8 +569,8 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       });
       assert.equal(result.error, undefined,
         "without the cache sync the recompile would fail");
-      assert.equal(result.contextReason, "rejection_escalation");
-      assert.equal(result.contextMode, "fresh_invocation");
+      assert.equal(result.contextReason, "enforcement_retry");
+      assert.equal(result.contextMode, "same_round_retry");
       assert.equal(dreamBlock(result).applied, true);
     } finally {
       mgr.close();

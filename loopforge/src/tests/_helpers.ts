@@ -329,7 +329,7 @@ export function promptArtifact(input: {
   warnings?: string[];
   contextMode?: "fresh_invocation" | "same_invocation" | "same_round_retry";
   contextReason?: "first_round" | "agent_requested" | "agent_continuation" |
-    "recovery_redo" | "enforcement_retry" | "rejection_escalation" |
+    "recovery_redo" | "enforcement_retry" | "agent_restart_held" |
     "invocation_recovery";
 }): PromptArtifact {
   const attempt = input.attempt ?? 1;
@@ -344,7 +344,7 @@ export function promptArtifact(input: {
         ? "enforcement_retry"
         : input.round === 1
           ? "first_round"
-          : attempt > 1 ? "rejection_escalation" : "agent_requested");
+          : attempt > 1 ? "agent_restart_held" : "agent_requested");
   return {
     schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
     roundId: input.roundId,

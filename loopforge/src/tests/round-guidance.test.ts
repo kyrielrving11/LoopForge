@@ -103,7 +103,7 @@ describe("v4.0.4 — runtime round guidance", () => {
       "agent_requested",
       "agent_continuation",
       "recovery_redo",
-      "rejection_escalation",
+      "agent_restart_held", "next_request",
       "invocation_recovery",
       "enforcement_retry",
     ]) {
@@ -139,10 +139,8 @@ describe("v4.0.4 — runtime round guidance", () => {
       formatContextBoundaryLabel("fresh_invocation", "first_round"),
       formatContextBoundaryLabel("fresh_invocation", "agent_requested"),
       formatContextBoundaryLabel("fresh_invocation", "recovery_redo"),
-      formatContextBoundaryLabel("fresh_invocation", "rejection_escalation"),
-      formatContextBoundaryLabel("fresh_invocation", "rejection_escalation", {
-        recoveryBoundary: true,
-      }),
+      formatContextBoundaryLabel("fresh_invocation", "agent_restart_held"),
+      formatContextBoundaryLabel("fresh_invocation", "next_request"),
       formatContextBoundaryLabel("fresh_invocation", "invocation_recovery", {
         attempt: 1,
       }),
@@ -160,8 +158,8 @@ describe("v4.0.4 — runtime round guidance", () => {
       "clean context — first round (fresh_invocation)",
       "clean context — agent chose fresh (fresh_invocation; agent_requested; Loop Memory and governance carried)",
       "clean context after restore (fresh_invocation; recovery_redo; lessons carried)",
-      "clean context repair (fresh_invocation; rejection_escalation; same logical round; rejected posture is attempt-time only)",
-      "clean context repair + recovery retry (fresh_invocation; rejection_escalation; recovery lessons carried)",
+      "clean context — agent_restart_held (fresh_invocation; same logical round and attempt)",
+      "clean context — next_request (fresh_invocation; same logical round and attempt)",
       // A lost same_invocation prompt (attempt 1) has no retry lessons.
       "clean context — invocation recovery (fresh_invocation; invocation_recovery; same logical round; Loop Memory and governance carried)",
       "clean context repair + invocation recovery (fresh_invocation; invocation_recovery; same logical round; retry lessons carried)",
@@ -191,7 +189,7 @@ describe("v4.0.4 — runtime round guidance", () => {
       "call loopforge_resume(loopId, invocationLost: true)");
   });
 
-  it("routes a compressed transcript to a plain resume, never to invocationLost", () => {
+  it("routes compression to current work and handle reads", () => {
     // Compression is not a boundary LoopForge can observe. The route lives in
     // the two channels that outlive a compressed transcript — the server
     // instructions and the resume tool description — as ONE shared sentence.
@@ -203,10 +201,11 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.ok(resume, "the resume tool is published");
     assert.ok(resume.description.includes(COMPRESSED_PROMPT_ROUTING),
       "the resume tool description reuses the same sentence");
-    assert.match(resume.description, /lost or compressed out of context/);
+    assert.doesNotMatch(resume.description, /lost or compressed out of context/);
 
     assert.match(COMPRESSED_PROMPT_ROUTING, /still the same invocation/);
-    assert.match(COMPRESSED_PROMPT_ROUTING, /loopforge_resume\(loopId\) re-delivers it/);
+    assert.match(COMPRESSED_PROMPT_ROUTING, /loopforge_status.*view=current.*view=handle/);
+    assert.doesNotMatch(COMPRESSED_PROMPT_ROUTING, /loopforge_resume/);
     assert.match(COMPRESSED_PROMPT_ROUTING, /adds no round, attempt or boundary/);
     assert.ok(!COMPRESSED_PROMPT_ROUTING.includes("invocationLost"),
       "a compressed transcript never declares the invocation lost");
@@ -279,10 +278,10 @@ describe("v4.1.1 — context pair legality is fail-closed", () => {
       level: "l2", mode: "fresh_invocation", reason: "agent_requested",
       attempt: 1, round: 1,
     }));
-    assert.ok(promptContextPairIssue({
-      level: "l2", mode: "fresh_invocation", reason: "rejection_escalation",
+    assert.equal(promptContextPairIssue({
+      level: "l2", mode: "fresh_invocation", reason: "agent_restart_held",
       attempt: 1, round: 3,
-    }));
+    }), null);
     assert.ok(promptContextPairIssue({
       level: "l2", mode: "fresh_invocation", reason: "invocation_recovery",
       attempt: 1, round: 1,
@@ -336,7 +335,7 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
       formatContextBoundaryLabel("fresh_invocation", "first_round"),
       formatContextBoundaryLabel("fresh_invocation", "agent_requested"),
       formatContextBoundaryLabel("fresh_invocation", "recovery_redo"),
-      formatContextBoundaryLabel("fresh_invocation", "rejection_escalation"),
+      formatContextBoundaryLabel("fresh_invocation", "agent_restart_held"),
       formatContextBoundaryLabel("fresh_invocation", "invocation_recovery"),
       formatContextBoundaryLabel("same_invocation", "agent_continuation"),
       formatContextBoundaryLabel("same_round_retry", "enforcement_retry"),

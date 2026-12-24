@@ -46,7 +46,6 @@ import {
 import { roundGateActionFor } from "./round-gate.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import {
-  RETRY_CLEAN_CONTEXT_ATTEMPT,
   promptContextPairIssue,
 } from "./context-boundary.js";
 import {
@@ -268,8 +267,6 @@ function commonMandatorySections(
   state: CanonicalLoopState,
   level: "l0" | "l1" | "l2",
   recoveryBrief: ReadonlyArray<string> | undefined,
-  /** The attempt this prompt is rendered for (the artifact's own attempt). */
-  promptAttempt: number,
 ): Section[] {
   const partition = partitionActiveConstraints(state);
   const overlap = state.hardConstraints.filter(text =>
@@ -431,7 +428,7 @@ function commonMandatorySections(
     }
   }
 
-  // A retry prompt (L0, or a fresh escalation / invocation recovery of a
+  // A retry prompt (L0, or a held restart / invocation recovery of a
   // retry) states its rejected attempt ONCE: the decision, then the attempt's
   // gate findings with one action per check. An accepted round carries no
   // findings, so no other prompt level renders this section. An in-context
@@ -439,21 +436,12 @@ function commonMandatorySections(
   const findings = state.verificationFlags;
   const notice = state.rejectionNotice?.trim() ?? "";
   if (level === "l0" || (level === "l2" && notice.length > 0)) {
-    // An in-context retry is the last attempt that still holds this
-    // conversation: the next rejected attempt compiles clean context, which
-    // the Agent cannot choose or prepare for after the fact. The boundary
-    // constant decides it, so the sentence can never outlive the rule.
-    const nextRejectionIsClean = level === "l0" &&
-      promptAttempt + 1 >= RETRY_CLEAN_CONTEXT_ATTEMPT;
     sections.push({
       id: "rejected_attempt",
       text: section("Rejected attempt", [
         ...(notice.length > 0 ? [notice] : []),
         ...(findings.length > 0 ? [verificationText(state)] : []),
-        "- A `memory_patch` or `next_context` submitted with the rejected attempt did not take effect; dreams recorded for this round remain." +
-          (nextRejectionIsClean
-            ? " Another rejection continues this round in clean context."
-            : ""),
+        "- A `memory_patch` or `next_context` submitted with the rejected attempt did not take effect; dreams recorded for this round remain.",
       ].join("\n")),
       mandatory: true,
       coverageIds: findings.map((flag) => deriveFindingId(flag)),
@@ -532,9 +520,7 @@ function optionalSections(state: CanonicalLoopState): Section[] {
  *  rejected attempt is stated. */
 function selectSections(input: PromptAssemblyInput): Section[] {
   return [
-    ...commonMandatorySections(
-      input.state, input.level, input.recoveryBrief,
-      Math.max(1, input.attempt ?? 1)),
+    ...commonMandatorySections(input.state, input.level, input.recoveryBrief),
     ...optionalSections(input.state),
   ];
 }
@@ -746,7 +732,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
         "- Agent reports are claims; Machine Evidence is observation. Loop Memory " +
           "is your own declaration for this loop's current branch.",
         "- You own judgment and action; LoopForge owns durable facts and checks.",
-        ...(contextReason === "rejection_escalation"
+        ...(attempt > 1
           ? ["- The rejected attempt's posture is transient. Inspect the current workspace before acting."]
           : []),
         ...(contextReason === "invocation_recovery"

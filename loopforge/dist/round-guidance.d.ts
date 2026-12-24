@@ -30,12 +30,8 @@ export declare const OPERATOR_ASSISTANCE_GUIDANCE: string;
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
 export declare const ROUND_BOUNDARY_INVOCATION_LOST = "call loopforge_resume(loopId, invocationLost: true)";
-/** The ONE routing rule for a host-compressed transcript. Compression is not a
- *  context boundary and not a lost invocation: LoopForge cannot observe it,
- *  and the held prompt it may have removed is re-delivered unchanged by a
- *  plain resume. The server-density continuity rules and the
- *  `loopforge_resume` tool description share this sentence — the two channels
- *  that outlive a compressed transcript. It is never rendered in a prompt. */
+/** Read the current view after compaction. Host recovery and the Agent's
+ * self-service path use the same snapshot without a lifecycle mutation. */
 export declare const COMPRESSED_PROMPT_ROUTING: string;
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss;
@@ -72,7 +68,7 @@ export declare function renderRoundGuidance(density: GuidanceDensity): string;
  *  the enum values; every human surface uses this ONE mapping.
  *
  *  `recoveryBoundary` means a committed rollback directive governs this
- *  compile. A repeated rejection can escalate a retried redo; the label must
+ *  compile. A held restart after a redo must
  *  keep the recovery-lesson fact instead of dropping it. `attempt` tells an
  *  invocation recovery of a held retry (attempt > 1, retry lessons exist)
  *  from the recovery of a lost same_invocation prompt (attempt 1, none). */

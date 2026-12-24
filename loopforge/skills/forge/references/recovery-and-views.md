@@ -82,7 +82,7 @@ Read the live values; do not infer them from prompt size or an older transcript.
 - Every continuing round states `next_context`; a stopping round omits it.
 - `fresh_invocation` (L2) starts a new model conversation. The Agent chooses it
   with `next_context: "fresh_invocation"`; the first round, a committed recovery
-  redo, an attempt-based rejection escalation, and a host-declared lost
+  redo and a host-declared lost
   invocation are fresh regardless. It receives the current L2 action prompt;
   prior transcript and uncommitted reasoning do not carry.
 - `same_invocation` (L1) continues the current conversation for the next
@@ -102,11 +102,10 @@ LoopForge never reads token counts, compression events, provider summaries, or
 cache state. A fresh invocation is not a host-runtime restart and not a
 workspace reset. If the invocation that received an in-context prompt is gone,
 call `loopforge_resume(loopId, invocationLost: true)`; LoopForge recompiles the
-SAME round and attempt as a cold-context prompt. A compressed transcript is not
-a lost invocation: the held prompt, with its selected Loop Memory and hard
-constraints, may be gone from it, and a plain `loopforge_resume(loopId)`
-re-delivers that prompt and its handle unchanged, with no new round, attempt or
-boundary.
+SAME round and attempt as a cold-context prompt. After compaction, read the current work with
+`loopforge_status(loopId, view="current")` and recover the handle with
+`view="handle"`. Repeated rejections keep the same conversation. When offered,
+`loopforge_restart_held` opens a new one for this same held attempt.
 
 New memory starts shelved. Use `view="memory"` for the directory, then
 `memoryId` for a body or `section="revisions"` with that ID to inspect

@@ -36,10 +36,10 @@ describe("pure resume decisions", () => {
     assert.equal(decideResume(base).kind, "prepare");
   });
 
-  it("keeps a rejected before-image and leaves the third attempt to escalation", () => {
+  it("requires an explicit loss signal for any cold retry", () => {
     for (const [rejectedAttempt, hasInstruction, invocationLost, invocationRecovery] of [
-      [1, false, false, true], [1, true, false, false],
-      [1, true, true, true], [2, false, true, false],
+      [1, false, false, false], [1, true, false, false],
+      [1, true, true, true], [2, false, true, true],
     ] as const) {
       assert.deepEqual(decideResume({ ...base, rejectedAttempt, hasInstruction, invocationLost }),
         { kind: "retry", invocationRecovery });
@@ -53,7 +53,7 @@ describe("pure resume decisions", () => {
     assert.match(invocationRecoveryIssue("same_round_retry", 2)!, /no retry context/);
     assert.match(invocationRecoveryIssue("same_round_retry", 2,
       { ...retry, rejectedAttempt: 2 })!, /does not match/);
-    assert.match(invocationRecoveryIssue("same_round_retry", 3,
-      { attempt: 3, rejectedAttempt: 2 })!, /clean-context/);
+    assert.equal(invocationRecoveryIssue("same_round_retry", 3,
+      { attempt: 3, rejectedAttempt: 2 }), null);
   });
 });

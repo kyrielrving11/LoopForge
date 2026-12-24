@@ -28,7 +28,7 @@ export enum AgentStatus {
  *  should start in a new one. The compiler reads the committed value and maps
  *  it to `same_invocation / agent_continuation` or
  *  `fresh_invocation / agent_requested`. It never overrides a hard boundary
- *  (retry, rejection escalation, recovery redo, first round, invocation
+ *  (retry, held restart, recovery redo, first round, invocation
  *  recovery).
  *
  *  The value is a strict subset of `PromptContextMode`; the two vocabularies
@@ -687,6 +687,8 @@ export interface LoopCompileRequest {
    *  `fresh_invocation / invocation_recovery` and L2 density for the SAME
    *  logical round/attempt. Not an Agent evaluation, not machine evidence. */
   invocation_recovery?: boolean;
+  /** Issued only inside a controlled handoff of an existing held round. */
+  host_reopen?: HeldRestart;
   /** v4.1.1: the round the current in-context invocation began at, required
    *  only when compiling an in-context retry (`same_round_retry`). The
    *  compiler derives it for the other modes: a fresh invocation starts at
@@ -795,7 +797,7 @@ export interface PromptCoverage {
  *  uncommitted reasoning are NOT part of it. It is not a new loop and not a
  *  workspace reset. Reasons: `first_round`, `agent_requested` (the previous
  *  committed evaluation carried `next_context: "fresh_invocation"`),
- *  `recovery_redo`, `rejection_escalation` and `invocation_recovery`.
+ *  `recovery_redo`, `agent_restart_held`, `next_request` and `invocation_recovery`.
  *
  *  What `fresh_invocation` clears is MODEL CONVERSATION STATE. It does NOT
  *  require the host to restart its process, MCP connection, tool services,
@@ -811,17 +813,14 @@ export interface PromptCoverage {
  *  `next_context: "same_invocation"` selects for a normal next round; a clean
  *  invocation is `next_context: "fresh_invocation"`.
  *
- *  `same_round_retry` (`enforcement_retry`) means IN-CONTEXT REPAIR: a retry
- *  below the repeated rejection escalation threshold. The host injects the
+ *  `same_round_retry` (`enforcement_retry`) means in-context repair after any ordinary rejection. The host injects the
  *  rejection notice and the round gate's findings. If the invocation is
  *  gone, the host calls `loopforge_resume(loopId, invocationLost: true)`:
  *  LoopForge recompiles the SAME round/attempt (or the next round whose
  *  invocation disappeared) as `fresh_invocation / invocation_recovery`.
  *
- *  `rejection_escalation` means the same enforcement check has been rejected
- *  repeatedly; a new invocation breaks a potentially unproductive trajectory
- *  while the same logical round continues. The rejected posture is an
- *  observation of that attempt, not the current workspace.
+ *  A controlled held restart preserves round and attempt. A confirmed new
+ *  request after an answer is a separate host event.
  *
  *  `invocation_recovery` means the host declared the original invocation
  *  lost. It is a clean context compiled from committed facts; the host never
@@ -838,8 +837,7 @@ export type PromptContextMode =
 /** Why the compiler selected the context boundary. It explains the selection;
  *  it does not replace the contextStrategy label (`clean context`,
  *  `in-context repair`, `clean context after restore`, `clean context
- *  repair`). Repeated same-check rejection escalation has its own reason,
- *  including when the current round is a recovered redo with a Recovery Brief.
+ *  repair`).
  *  `invocation_recovery` is the cold-context replacement of an in-context
  *  retry whose invocation disappeared. */
 export type PromptContextReason =
@@ -848,7 +846,8 @@ export type PromptContextReason =
   | "agent_continuation"
   | "recovery_redo"
   | "enforcement_retry"
-  | "rejection_escalation"
+  | "agent_restart_held"
+  | "next_request"
   | "invocation_recovery";
 
 /** v4.0.5: the ONE runtime whitelist for context modes. The types above stay
@@ -869,7 +868,8 @@ export const PROMPT_CONTEXT_REASONS = [
   "agent_continuation",
   "recovery_redo",
   "enforcement_retry",
-  "rejection_escalation",
+  "agent_restart_held",
+  "next_request",
   "invocation_recovery",
 ] as const satisfies readonly PromptContextReason[];
 
@@ -901,8 +901,8 @@ export function isPromptContextReason(
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 19 adds the delivery plan to the schema 18 decision protocol. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 19 as const;
+ *  Schema 20 separates an explicit restart from a retry and a lost conversation. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 20 as const;
 
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
@@ -991,6 +991,30 @@ export interface DeliveryPlan {
   omitted: number;
   promptBytes: number;
   softOverflow: number;
+}
+
+export type HeldRestart = "agent_restart_held" | "next_request";
+
+/** Private session control. A handle identifies work, never its executor.
+ * This record follows the lease and survives a rollback or process restart. */
+export interface HostInstance {
+  instanceId: string;
+  nativeId: string;
+  pid: number;
+}
+export interface HostControl {
+  operationId: string;
+  generation: number;
+  phase: "freezing" | "prepared" | "active" | "released";
+  cause: HeldRestart | "start" | "resume" | "lost" | "successor" | "redo";
+  previous?: HostInstance;
+  instance?: HostInstance;
+  originalReason: PromptContextReason;
+  heldId: string;
+  transactionId: string;
+  attempt: number;
+  deliveryRef: string;
+  promptHash: string;
 }
 
 export interface PromptArtifact {

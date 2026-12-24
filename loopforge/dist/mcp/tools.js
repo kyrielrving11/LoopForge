@@ -440,9 +440,9 @@ const TOOL_BASE_SCHEMAS = [
     {
         name: "loopforge_resume",
         description: "Resume a loop from vault state. Requires the durable loopId returned by " +
-            "loopforge_start (not sessionId). Use this when the held prompt was lost " +
-            "or compressed out of context, no live session exists, or the session " +
-            "is paused/stalled; if only the submissionHandle was lost while the " +
+            "loopforge_start (not sessionId). Use this for held prompt redelivery, " +
+            "when no live session exists or the session is paused/stalled. " +
+            "If only the submissionHandle was lost while the " +
             "prompt is still in context, prefer loopforge_status. Returns the held " +
             "prompt and its current submissionHandle, or a newly compiled prompt " +
             "when none is held. " + COMPRESSED_PROMPT_ROUTING + " A " +

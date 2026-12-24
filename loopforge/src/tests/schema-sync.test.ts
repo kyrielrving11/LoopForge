@@ -306,7 +306,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
     assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 20);
     assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 18);
-    assert.equal(POLICY_SCHEMA_VERSION, "17");
+    assert.equal(POLICY_SCHEMA_VERSION, "18");
     assert.equal(OPERATOR_ASSISTANCE_SCHEMA_VERSION, 1);
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 3);
     assert.equal(WORKSPACE_BOUNDARY_SCHEMA_VERSION, 1);

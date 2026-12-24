@@ -91,16 +91,17 @@ outside it is explicit host configuration, not a LoopForge fact.
 Every continuing round states `next_context`: `"same_invocation"` continues the
 current conversation, `"fresh_invocation"` starts the next one clean
 (`fresh_invocation` / `agent_requested`); a stopping round omits it. The first
-round, a committed recovery redo, a repeated same-check rejection escalation
-and invocation recovery are fresh regardless, and may describe the SAME logical
-round.
+round, a committed recovery redo and invocation recovery use fresh context.
+A capable supervisor also exposes `loopforge_restart_held`. It confirms a new
+native conversation and the exact L2 prompt before releasing execution at the
+same round and attempt. Ordinary rejections never force a conversation reset.
 `same_round_retry` (in-context repair) continues the original invocation with
 the failure lessons injected. If that invocation is gone, call
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
 round and attempt as `fresh_invocation` / `invocation_recovery` at L2, with
-Machine Evidence, the rejection lessons and selected Loop Memory and its lookup route. A transcript
-the host compressed is not a lost invocation: a plain `loopforge_resume`
-re-delivers the held prompt and handle unchanged. The context
+Machine Evidence, the rejection lessons and selected Loop Memory and its lookup route. After each
+confirmed compaction the adapter reads `loopforge_status(view="current")`
+between two matching handle reads. It retains the same execution owner. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
 Use the returned `contextMode` and `contextReason`. Only recovery restores a
 checkpoint.

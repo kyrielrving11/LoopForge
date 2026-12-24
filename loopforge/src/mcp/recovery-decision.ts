@@ -1,6 +1,5 @@
 /** Pure recovery routing. The caller owns leases, I/O and all transitions.
  *  Only a committed directive can require a workspace restore. */
-import { RETRY_CLEAN_CONTEXT_ATTEMPT } from "../context-boundary.js";
 import type { PromptContextMode, RecoveryDirective, RecoveryTarget } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 
@@ -40,8 +39,7 @@ export function decideResume(facts: ResumeFacts): ResumeAction {
   if (facts.rejectedAttempt !== undefined) {
     return {
       kind: "retry",
-      invocationRecovery: (facts.invocationLost || !facts.hasInstruction) &&
-        facts.rejectedAttempt + 1 < RETRY_CLEAN_CONTEXT_ATTEMPT,
+      invocationRecovery: facts.invocationLost,
     };
   }
   if (!facts.heldContext) return { kind: "prepare" };
@@ -62,9 +60,6 @@ export function invocationRecoveryIssue(
   }
   if (retry.attempt !== attempt || retry.rejectedAttempt + 1 !== attempt) {
     return "The held retry context does not match the held attempt, so the same attempt cannot be recompiled in cold context.";
-  }
-  if (attempt >= RETRY_CLEAN_CONTEXT_ATTEMPT) {
-    return "The retry has reached the clean-context attempt; it is already clean context and is not rewritten as an invocation recovery.";
   }
   return null;
 }

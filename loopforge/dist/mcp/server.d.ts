@@ -13,6 +13,8 @@ export declare const SERVER_INSTRUCTIONS: string;
 export declare class McpServer {
     private readonly maxToolResultBytes;
     private readonly mgr;
+    private readonly channel;
+    private hostQueue;
     private readonly writer;
     private interface;
     private closing;
@@ -30,6 +32,8 @@ export declare class McpServer {
     private handleLine;
     private trace;
     private dispatch;
+    private hostCommand;
+    private route;
     private executeTool;
 }
 //# sourceMappingURL=server.d.ts.map

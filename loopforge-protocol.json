@@ -2086,6 +2086,9 @@
         "invocation_recovery": {
           "type": "boolean"
         },
+        "host_reopen": {
+          "$ref": "#/$defs/HeldRestart"
+        },
         "invocation_start_round": {
           "type": "number"
         },
@@ -2268,7 +2271,8 @@
         "agent_continuation",
         "recovery_redo",
         "enforcement_retry",
-        "rejection_escalation",
+        "agent_restart_held",
+        "next_request",
         "invocation_recovery"
       ]
     },
@@ -2800,6 +2804,145 @@
       ],
       "description": "Receipt for rendering only. No host delivery is implied by compilation."
     },
+    "HeldRestart": {
+      "type": "string",
+      "enum": [
+        "agent_restart_held",
+        "next_request"
+      ]
+    },
+    "HostInstance": {
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string"
+        },
+        "nativeId": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "instanceId",
+        "nativeId",
+        "pid"
+      ],
+      "description": "Private session control. A handle identifies work, never its executor.\nThis record follows the lease and survives a rollback or process restart."
+    },
+    "HostControl": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "number"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "freezing"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "prepared"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "active"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "released"
+              ]
+            }
+          ]
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeldRestart"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "start"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "resume"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "lost"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "successor"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "redo"
+              ]
+            }
+          ]
+        },
+        "previous": {
+          "$ref": "#/$defs/HostInstance"
+        },
+        "instance": {
+          "$ref": "#/$defs/HostInstance"
+        },
+        "originalReason": {
+          "$ref": "#/$defs/PromptContextReason"
+        },
+        "heldId": {
+          "type": "string"
+        },
+        "transactionId": {
+          "type": "string"
+        },
+        "attempt": {
+          "type": "number"
+        },
+        "deliveryRef": {
+          "type": "string"
+        },
+        "promptHash": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "generation",
+        "phase",
+        "cause",
+        "originalReason",
+        "heldId",
+        "transactionId",
+        "attempt",
+        "deliveryRef",
+        "promptHash"
+      ]
+    },
     "PromptArtifact": {
       "type": "object",
       "properties": {
@@ -2808,7 +2951,7 @@
         },
         "schemaVersion": {
           "type": "number",
-          "const": 19
+          "const": 20
         },
         "inputDigest": {
           "type": "string"

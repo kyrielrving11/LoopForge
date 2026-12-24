@@ -180,9 +180,7 @@ const GUIDES = [
             NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
             NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
             NEXT_CONTEXT_DECISION_GUIDANCE.compression + " The choice is " +
-            "committed fact and is audited; hard boundaries (retry, rejection " +
-            "escalation, recovery redo, first round, invocation recovery) override " +
-            "it. " +
+            "committed. Held retries, recovery, first round and host changes have separate boundaries. " +
             "LoopForge never reads token counts, compression events, provider " +
             "summaries or cache state to make this boundary.",
         required: true,

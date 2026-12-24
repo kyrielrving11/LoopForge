@@ -29,7 +29,7 @@ function compile(
 }
 
 describe("derivePromptContextBoundary — explicit context policy", () => {
-  it("a retry below the rejection escalation threshold stays in context", () => {
+  it("an ordinary retry stays in context", () => {
     assert.deepEqual(
       derivePromptContextBoundary({
         round: 3,
@@ -43,7 +43,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
     );
   });
 
-  it("repeated same-check rejection starts clean context regardless of prompt level", () => {
+  it("repeated rejection preserves the current conversation", () => {
     assert.deepEqual(
       derivePromptContextBoundary({
         round: 3,
@@ -53,7 +53,7 @@ describe("derivePromptContextBoundary — explicit context policy", () => {
         previousCommittedNextContext: "same_invocation",
         invocationRecovery: false,
       }),
-      { mode: "fresh_invocation", reason: "rejection_escalation" },
+      { mode: "same_round_retry", reason: "enforcement_retry" },
     );
   });
 
@@ -248,7 +248,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.ok(response.prompt_artifact?.sections.includes("loop_memory"));
   });
 
-  it("a recovery redo retry below the escalation threshold keeps memory", () => {
+  it("a recovery redo retry keeps memory", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [
@@ -267,7 +267,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.match(response.prompt, /Recovery Brief/);
   });
 
-  it("rejection escalation starts a fresh invocation and re-renders committed memory", () => {
+  it("later retries retain the committed handoff", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [committedFeedbackRound(1, {
@@ -278,21 +278,22 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     }, {
       round: 2,
       attempt: 3,
+      invocation_start_round: 2,
       rejection_notice: "rebuild from committed facts",
     });
-    assert.equal(response.recompile_level, "l2");
-    assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
-    assert.equal(response.prompt_artifact?.contextReason, "rejection_escalation");
+    assert.equal(response.recompile_level, "l0");
+    assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
+    assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
     assert.ok(response.prompt.includes("- [plan] (r1) durable plan entry"));
-    assert.match(response.prompt, /rejected attempt's posture is transient/);
-    assert.match(response.prompt, /Inspect the current workspace before acting/);
+    assert.match(response.prompt, /rebuild from committed facts/);
+    assert.doesNotMatch(response.prompt, /Another rejection continues/);
     assert.equal(response.prompt_artifact?.round, 2);
     assert.equal(response.prompt_artifact?.attempt, 3);
   });
 });
 
 describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
-  it("below the escalation threshold a lost invocation becomes fresh context", () => {
+  it("a lost invocation becomes fresh context", () => {
     assert.deepEqual(
       derivePromptContextBoundary({
         round: 3,
@@ -306,7 +307,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
     );
   });
 
-  it("the escalation threshold wins over invocation recovery", () => {
+  it("actual loss still forces recovery after multiple rejections", () => {
     assert.deepEqual(
       derivePromptContextBoundary({
         round: 3,
@@ -316,7 +317,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
         previousCommittedNextContext: "same_invocation",
         invocationRecovery: true,
       }),
-      { mode: "fresh_invocation", reason: "rejection_escalation" },
+      { mode: "fresh_invocation", reason: "invocation_recovery" },
     );
   });
 
@@ -380,7 +381,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       { level: "l2", mode: "fresh_invocation", reason: "first_round", attempt: 1, round: 1 },
       { level: "l2", mode: "fresh_invocation", reason: "agent_requested", attempt: 1, round: 3 },
       { level: "l2", mode: "fresh_invocation", reason: "recovery_redo", attempt: 1, round: 3 },
-      { level: "l2", mode: "fresh_invocation", reason: "rejection_escalation", attempt: 3, round: 3 },
+      { level: "l2", mode: "fresh_invocation", reason: "agent_restart_held", attempt: 3, round: 3 },
       { level: "l2", mode: "fresh_invocation", reason: "invocation_recovery", attempt: 2, round: 3 },
       { level: "l2", mode: "fresh_invocation", reason: "invocation_recovery", attempt: 1, round: 3 },
       { level: "l1", mode: "same_invocation", reason: "agent_continuation", attempt: 1, round: 3 },

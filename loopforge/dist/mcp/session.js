@@ -12,6 +12,7 @@
  * advance pipeline. All round processing still goes through the
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
+import { parseHostControl } from "./host-control.js";
 import { verifiedDelivery } from "../context-delivery.js";
 import { readSourceView } from "../source-views.js";
 import { priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
@@ -1957,6 +1958,8 @@ export class SessionManager {
             if (!lid || activeLoopIds.has(lid))
                 continue;
             const lineage = (entry.loop_lineage ?? {});
+            if (lineage.host_control !== undefined)
+                continue;
             const status = lineage.status ?? "running";
             if (status !== "running" && status !== "paused" && status !== "stalled")
                 continue;
@@ -2085,6 +2088,135 @@ export class SessionManager {
                 ? cause.event.round
                 : 1;
         return this.lifecycle.stoppedLoopResult(loopId, currentRound, resolved);
+    }
+    /** The persisted generation is independent of the held prompt. A tool
+     * handle can be recovered by reading status, but cannot mint an executor. */
+    hostState(loopId) {
+        validateLoopId(loopId);
+        const lineage = this.findSessionEntry(loopId)?.loop_lineage;
+        const state = isRecord(lineage) ? lineage.host_control : undefined;
+        return state === undefined ? undefined : parseHostControl(state);
+    }
+    async transitionHost(loopId, handle, command) {
+        validateLoopId(loopId);
+        const parsed = parseSubmissionHandle(handle);
+        return this.runLoopMutation(loopId, "advance", async (operation) => {
+            const session = this.getByLoopId(loopId);
+            if (!session || session.status !== "running" || !parsed || session.sessionId !== parsed.sessionId)
+                throw new Error("No running session for this handoff");
+            const prior = session.hostControl;
+            const state = this.hostState(loopId);
+            if (!isDeepStrictEqual(state, prior))
+                throw new Error("Uncertain host state. Reconcile before execution.");
+            if (prior?.operationId === command.operationId && prior.phase === "active" &&
+                command.action === "activate" && command.generation === prior.generation &&
+                isDeepStrictEqual(command.instance, prior.instance) && command.deliveryRef === prior.deliveryRef &&
+                command.promptHash === prior.promptHash)
+                return { control: prior, replay: true, submissionHandle: makeSubmissionHandle(session) };
+            const check = validateSubmissionHandle(parsed, session);
+            if (!check.ok)
+                throw new Error("Stale held work version");
+            const held = check.snapshot;
+            const artifact = held.promptArtifact;
+            const plan = verifiedDelivery(artifact);
+            if (!plan || plan.scope !== held.sources.heldId)
+                throw new Error("Missing verifiable work prompt");
+            const context = loadHistoryContext(this.loopStore, loopId);
+            if (this.restorePendingResult(session, context.history) ||
+                this.governanceMutationGuard(session, context) ||
+                this.lifecycle.heldRecompileGuard(session, held, context.history) ||
+                findOpenOperatorRequest(context.history.entries, { loopId, round: held.round,
+                    attempt: held.attempt, branchId: held.branchId, transactionId: held.transactionId }))
+                throw new Error("This work cannot be transferred");
+            operation.guardSession(session);
+            if (!session.leaseToken || !this.renewSessionLease(loopId, session.leaseToken))
+                throw new Error("Host lease lost");
+            const save = (control) => {
+                operation.guardSession(session);
+                this.lifecycle.save({ ...session, hostControl: control });
+                session.hostControl = control;
+            };
+            if (command.action === "prepare") {
+                const repeat = prior?.operationId === command.operationId;
+                if (repeat && (command.generation !== prior.generation || prior.cause !== command.cause ||
+                    (prior.phase !== "freezing" && prior.phase !== "prepared")))
+                    throw new Error("Operation already settled");
+                if (!repeat && (command.generation !== (prior?.generation ?? 0) ||
+                    prior?.phase === "prepared" || prior?.phase === "freezing"))
+                    throw new Error("Generation changed or another handoff is pending");
+                const cause = command.cause;
+                const restart = cause === "agent_restart_held" || cause === "next_request" ? cause : undefined;
+                if (restart && !repeat && prior?.phase !== "active")
+                    throw new Error("No active host to replace");
+                if (!restart && cause !== "resume" && artifact.contextMode !== "fresh_invocation")
+                    throw new Error("An independent startup requires an L2 work prompt");
+                const frozen = repeat ? prior : {
+                    phase: "freezing", operationId: command.operationId, generation: command.generation + 1,
+                    cause, ...(prior?.instance ?? prior?.previous ? { previous: prior?.instance ?? prior?.previous } : {}),
+                    originalReason: cause === "lost" ? session.lostContextReason ?? artifact.contextReason : artifact.contextReason,
+                    heldId: held.sources.heldId,
+                    attempt: held.attempt, transactionId: held.transactionId,
+                    deliveryRef: plan.deliveryRef, promptHash: artifact.promptHash,
+                };
+                if (frozen.heldId !== held.sources.heldId || frozen.attempt !== held.attempt)
+                    throw new Error("Handoff no longer belongs to this attempt");
+                if (!repeat)
+                    save(frozen);
+                if (restart && (frozen.phase !== "prepared" || frozen.transactionId !== held.transactionId)) {
+                    const result = await this.lifecycle.recompileHeldPrompt(session, held, {
+                        restart, event: "takeover", currentUserInstruction: artifact.currentUserInstruction,
+                    }, operation, context);
+                    if (!result.prompt || result.submissionError)
+                        throw new Error("Independent preparation failed");
+                }
+                const current = session.roundSnapshot;
+                const next = current.promptArtifact;
+                const selected = verifiedDelivery(next);
+                if (!selected || selected.scope !== frozen.heldId || current.attempt !== frozen.attempt ||
+                    (restart && next.contextReason !== restart))
+                    throw new Error("Replacement verification failed");
+                const prepared = { ...frozen, phase: "prepared", transactionId: current.transactionId,
+                    deliveryRef: selected.deliveryRef, promptHash: next.promptHash };
+                if (!isDeepStrictEqual(prepared, session.hostControl))
+                    save(prepared);
+                return { control: prepared, work: this.lifecycle.heldPromptResult(session) };
+            }
+            if (!prior || command.operationId !== prior.operationId || command.generation !== prior.generation)
+                throw new Error("Stale execution generation");
+            if (command.action === "release") {
+                if (prior.phase !== "active")
+                    throw new Error("No active instance to release");
+                const released = { ...prior, phase: "released" };
+                save(released);
+                return { control: released };
+            }
+            const instance = command.instance;
+            if (prior.phase !== "prepared" || prior.transactionId !== held.transactionId ||
+                prior.deliveryRef !== plan.deliveryRef || prior.promptHash !== artifact.promptHash ||
+                command.deliveryRef !== prior.deliveryRef || command.promptHash !== prior.promptHash ||
+                prior.previous?.instanceId === instance.instanceId ||
+                (prior.cause !== "resume" && prior.previous?.nativeId === instance.nativeId))
+                throw new Error("Candidate or exact delivery does not match this handoff");
+            const active = { ...prior, phase: "active", instance };
+            if (plan.openingSource) {
+                // The opening acknowledgement and publication of the new generation
+                // share the same lease-checked held save. Never publish on preparation.
+                session.hostControl = active;
+                try {
+                    const result = await this.lifecycle.acknowledgeOpening(session, held, instance.instanceId, operation, context);
+                    if (!result.submissionHandle || result.submissionError)
+                        throw new Error("Opening acknowledgement failed");
+                }
+                catch (error) {
+                    session.hostControl = this.hostState(loopId);
+                    throw error;
+                }
+            }
+            else
+                save(active);
+            delete session.lostContextReason;
+            return { control: active, submissionHandle: makeSubmissionHandle(session) };
+        });
     }
     getSourceView(loopId, view, query) {
         validateLoopId(loopId);

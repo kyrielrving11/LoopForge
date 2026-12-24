@@ -25,6 +25,9 @@ import { type OperationHooks } from "../operation.js";
  *  Exported for `doctor`, which resolves a loop's acceptance the same way. */
 export declare function parseOperatorAcceptance(value: unknown): OperatorAcceptance | undefined;
 export interface McpSession {
+    hostControl?: import("../protocol.js").HostControl;
+    /** Original context before this process recompiled a lost L0/L1. */
+    lostContextReason?: import("../protocol.js").PromptContextReason;
     /** v4.0.4: a LIVE key inside this process. It is persisted and rebuilt by
      *  `loopforge_resume`/`autoResumeAll`, but it is not the durable identity:
      *  relationships and recovery use `loopId`. */
@@ -499,12 +502,20 @@ export declare class RoundLifecycle {
     acknowledgeOpening(session: McpSession, held: RoundTransactionSnapshot, instanceId: string, operation: OperationContext, context: HistoryContext): Promise<AdvanceResult>;
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
-    private recompileHeldPrompt;
+    recompileHeldPrompt(session: McpSession, held: RoundTransactionSnapshot, inputs: InvocationInputs & {
+        invocationRecovery?: boolean;
+        event?: "lost" | "takeover";
+        restart?: import("../protocol.js").HeldRestart;
+    }, operation?: OperationContext, context?: HistoryContext, assistance?: {
+        requestIds?: string[];
+        pendingRequestId?: string;
+        /** v4.1.5: a respond compile keeps the session paused on failure so
+         *  resume/respond can retry the SAME compile; the response is durable. */
+        keepPausedOnCompileFailure?: boolean;
+    }): Promise<AdvanceResult>;
     /** The guards every path that replaces a held prompt shares —
      *  `loopforge_dream` and every held recompile (instruction-only next, a new
-     *  resume/unpause instruction, a lost invocation). Escalation comes from the
-     *  held retry context, not a counter: after a restart the same snapshot must
-     *  still compile with the same boundary. So: re-sync it, refuse a held round that already
+     *  resume/unpause instruction, a lost invocation). Refuse a held round that already
      *  committed, and refuse an attempt whose rejection is already decided.
      *  ONE history read is supplied by the caller. */
     heldRecompileGuard(session: McpSession, held: RoundTransactionSnapshot, history: CommittedHistory): AdvanceResult | null;

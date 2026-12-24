@@ -106,7 +106,7 @@ describe("v3.8.1 — schema fidelity", () => {
     // must read it rather than guess.
     const version = props("PromptArtifact").schemaVersion;
     assert.equal(version.type, "number", "the artifact schema version is a number");
-    assert.equal(version.const, 19);
+    assert.equal(version.const, 20);
   });
 });
 
@@ -128,7 +128,8 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 90);
+    assert.equal(names.length, 93);
+    for (const name of ["HostControl", "HostInstance", "HeldRestart"]) assert.ok(names.includes(name));
     for (const name of ["SourceKey", "InputRelation", "TrustedInput", "ReceivedInput",
       "RoundSources", "MemoryWatch", "MemoryVersion", "MemoryWatchOp", "IntakeReceipt"]) assert.ok(names.includes(name));
     assert.deepEqual(Object.keys(props("HistoryFilter")).sort(), [

@@ -12,6 +12,8 @@
  * advance pipeline. All round processing still goes through the
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
+import type { HostControl } from "../protocol.js";
+import { type HostTransition } from "./host-control.js";
 import { type SourceQuery, type SourceView } from "../source-views.js";
 import type { DreamDelivery, LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
@@ -263,6 +265,30 @@ export declare class SessionManager implements SessionRegistry {
      *  "already stopped". It never claims a lease, saves a session or writes
      *  history; the committed view supplies every field. */
     getStoppedLoopSummary(loopId: string, context?: HistoryContext): AdvanceResult | null;
+    /** The persisted generation is independent of the held prompt. A tool
+     * handle can be recovered by reading status, but cannot mint an executor. */
+    hostState(loopId: string): HostControl | undefined;
+    transitionHost(loopId: string, handle: unknown, command: HostTransition): Promise<{
+        control: HostControl;
+        replay: boolean;
+        submissionHandle: SubmissionHandle | null;
+        work?: undefined;
+    } | {
+        control: HostControl;
+        work: AdvanceResult | null;
+        replay?: undefined;
+        submissionHandle?: undefined;
+    } | {
+        control: HostControl;
+        replay?: undefined;
+        submissionHandle?: undefined;
+        work?: undefined;
+    } | {
+        control: HostControl;
+        submissionHandle: SubmissionHandle | null;
+        replay?: undefined;
+        work?: undefined;
+    }>;
     getSourceView(loopId: string, view: SourceView, query?: SourceQuery): Record<string, unknown>;
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */

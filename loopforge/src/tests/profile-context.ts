@@ -135,9 +135,9 @@ async function scenario(label: string, total: number, count: number, unit = "x",
     if (label === "redlines") {
       for (const s of [...constraints,...entries.map(e => e.text)]) assert.ok(retry.prompt.includes(s));
       assert.ok(retry.prompt.length > policy.prompt.l0_max_chars);
-      const clean = await call("escalate","next",{evaluation:{decision: "continue",memory_patch:{}}});
-      assert.equal(clean.meta.level,"l2");
-      assert.equal(clean.meta.round,retry.meta.round);
+      const repeated = await call("repeat", "next", { evaluation: { decision: "continue", memory_patch: {} } });
+      assert.equal(repeated.meta.level, "l0");
+      assert.equal(repeated.meta.round, retry.meta.round);
       return;
     }
     const lost = await call("lost", "resume", {loopId, invocationLost: true});

@@ -96,10 +96,7 @@ export declare class RoundDriver {
     private compile;
     /** Compile a fresh prompt for a zero-commit enforcement retry. The logical
      * round ID and before-evidence snapshot remain stable; only attempt changes.
-     *
-     * v4.1.5: the retry attempt itself is the escalation fact. The third
-     * attempt and later compile clean context; `invocationRecovery` only applies
-     * below that boundary. */
+     * Rejection alone never changes conversation. */
     prepareRetry(request: LoopCompileRequest, rejected: RoundTransactionSnapshot, rejectionNotice: string, opts?: {
         invocationRecovery?: boolean;
         operation?: OperationHooks;

@@ -221,7 +221,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     );
   });
 
-  it("rejection escalation starts clean context and labels posture as attempt-time", async () => {
+  it("attempt three stays in place until the host declares loss", async () => {
     resetPolicy();
     installFailingRequiredCommand();
     const store = new MemoryLoopStore();
@@ -243,13 +243,14 @@ describe("v4.0.3 — RetryContext survives resume", () => {
       first.submissionHandle,
     );
     assert.equal(second.enforcementAction, "reject");
-    assert.equal(second.level, "l2");
-    assert.equal(second.contextMode, "fresh_invocation");
-    assert.equal(second.contextReason, "rejection_escalation");
-    assert.match(second.prompt ?? "", /Machine Evidence — rejected attempt \(not committed\)/);
-    assert.match(second.prompt ?? "", /not committed history/i);
-    assert.match(second.prompt ?? "", /rejected attempt's posture is transient/);
-    assert.match(second.prompt ?? "", /Inspect the current workspace before acting/);
+    assert.equal(second.level, "l0");
+    assert.equal(second.contextMode, "same_round_retry");
+    assert.equal(second.contextReason, "enforcement_retry");
+    const replacement = await mgr.resume("retry-l2", { invocationLost: true });
+    assert.equal(replacement?.level, "l2");
+    assert.match(replacement?.prompt ?? "", /Machine Evidence — rejected attempt \(not committed\)/);
+    assert.match(replacement?.prompt ?? "", /not committed history/i);
+    assert.match(replacement?.prompt ?? "", /Inspect the current workspace before acting/);
     assert.equal(
       store.listEntries("retry-l2")
         .filter((entry) => entry.task_type === "feedback").length,

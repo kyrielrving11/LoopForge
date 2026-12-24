@@ -55,17 +55,12 @@ export const OPERATOR_ASSISTANCE_GUIDANCE =
 export const ROUND_BOUNDARY_INVOCATION_LOST =
   "call loopforge_resume(loopId, invocationLost: true)";
 
-/** The ONE routing rule for a host-compressed transcript. Compression is not a
- *  context boundary and not a lost invocation: LoopForge cannot observe it,
- *  and the held prompt it may have removed is re-delivered unchanged by a
- *  plain resume. The server-density continuity rules and the
- *  `loopforge_resume` tool description share this sentence — the two channels
- *  that outlive a compressed transcript. It is never rendered in a prompt. */
+/** Read the current view after compaction. Host recovery and the Agent's
+ * self-service path use the same snapshot without a lifecycle mutation. */
 export const COMPRESSED_PROMPT_ROUTING =
-  "A compressed transcript is still the same invocation, but the held " +
-  "prompt — Loop Memory and constraints included — may be gone from it: " +
-  "loopforge_resume(loopId) re-delivers it with the same handle and adds no " +
-  "round, attempt or boundary.";
+  "A compressed transcript is still the same invocation. Read " +
+  "loopforge_status(loopId, view=current) for current work and view=handle " +
+  "for the live handle. Reading adds no round, attempt or boundary.";
 
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss;
@@ -112,7 +107,7 @@ export const CONTEXT_MODE_DESCRIPTION =
   "outputs and " +
   "uncommitted reasoning do not carry. Reasons: first_round, agent_requested " +
   "(prior next_context=\"fresh_invocation\"), recovery_redo, " +
-  "rejection_escalation, invocation_recovery. same_invocation " +
+  "agent_restart_held, next_request, invocation_recovery. same_invocation " +
   "(agent_continuation) follows committed next_context=\"same_invocation\" " +
   "into the next round. same_round_retry (enforcement_retry) is selected by " +
   "the held attempt, not by matching rejected check ids. " +
@@ -130,8 +125,7 @@ export const CONTEXT_CONTINUITY_RULES =
   COMPRESSED_PROMPT_ROUTING + " If the invocation is lost, " +
   ROUND_BOUNDARY_INVOCATION_LOST + ": LoopForge recompiles the same logical round and attempt " +
   "as clean-context invocation_recovery. Never reuse an in-context prompt in a new conversation.\n" +
-  "Retry with the notice and findings in the live invocation until escalation. Then start clean " +
-  "with those findings and Loop Memory. Inspect the workspace independently of rejected-attempt " +
+  "Retry in place with the findings and Loop Memory. Inspect the workspace independently of rejected-attempt " +
   "posture. Redo retries keep the Recovery Brief. Resume cannot reopen a stopped loop.";
 
 export type GuidanceDensity = "prompt" | "server";
@@ -168,7 +162,7 @@ export function renderRoundGuidance(density: GuidanceDensity): string {
  *  the enum values; every human surface uses this ONE mapping.
  *
  *  `recoveryBoundary` means a committed rollback directive governs this
- *  compile. A repeated rejection can escalate a retried redo; the label must
+ *  compile. A held restart after a redo must
  *  keep the recovery-lesson fact instead of dropping it. `attempt` tells an
  *  invocation recovery of a held retry (attempt > 1, retry lessons exist)
  *  from the recovery of a lost same_invocation prompt (attempt 1, none). */
@@ -188,12 +182,8 @@ export function formatContextBoundaryLabel(
     return "clean context — agent chose fresh (fresh_invocation; " +
       "agent_requested; Loop Memory and governance carried)";
   }
-  if (reason === "rejection_escalation") {
-    return options.recoveryBoundary
-      ? "clean context repair + recovery retry (fresh_invocation; " +
-          "rejection_escalation; recovery lessons carried)"
-      : "clean context repair (fresh_invocation; rejection_escalation; same " +
-          "logical round; rejected posture is attempt-time only)";
+  if (reason === "agent_restart_held" || reason === "next_request") {
+    return "clean context — " + reason + " (fresh_invocation; same logical round and attempt)";
   }
   if (reason === "invocation_recovery") {
     // A lost same_invocation prompt (attempt 1) has no rejected attempt, so

@@ -2,6 +2,12 @@
 
 ## 4.2.0
 
+- B5 separates held work from execution ownership. Controlled hosts can
+  replace a conversation within an attempt, confirm openings at activation,
+  restore current work on compaction and honor a deferred switch when real
+  request and reply events are available. Rejection count no longer decides
+  context boundaries. Prompt artifact schema 20 and policy 18 apply.
+
 - B1 introduces round-scoped text originals, exact source revisions and
   optional Dream links to existing observations. Read current work, inputs,
   memory and committed history through MCP status.

@@ -1,3 +1,5 @@
+/** Pure recovery routing. The caller owns leases, I/O and all transitions.
+ *  Only a committed directive can require a workspace restore. */
 import type { PromptContextMode, RecoveryDirective, RecoveryTarget } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 type Pending = Pick<RecoveryDirective, "transaction_id"> & {

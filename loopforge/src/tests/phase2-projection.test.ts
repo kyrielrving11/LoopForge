@@ -115,6 +115,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       committedFeedbackRound(2, { loopId, evidencePosture: richPosture(2) }),
     ], {
       attempt: 3,
+      host_reopen: "agent_restart_held",
       rejection_notice: "redo this round",
       retry_evidence_posture: richPosture(3),
     });

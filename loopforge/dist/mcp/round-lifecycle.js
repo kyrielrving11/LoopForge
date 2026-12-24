@@ -39,6 +39,7 @@ import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { findOperatorRequestById } from "../operator-assistance.js";
 import { isRecord, normalizeText } from "../token-utils.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
+import { parseHostControl } from "./host-control.js";
 import { decideResume, invocationRecoveryIssue, needsRestore } from "./recovery-decision.js";
 import { CompileFailureError, GovernanceWriteError, LegacyHistoryError } from "../errors.js";
 import { renderResultFacts } from "../result-facts.js";
@@ -474,6 +475,7 @@ export class RoundLifecycle {
             task: session.task,
             loop_lineage: {
                 session_id: session.sessionId,
+                ...(session.hostControl ? { host_control: session.hostControl } : {}),
                 current_round: session.currentRound,
                 status: session.status,
                 created_at: session.createdAt,
@@ -601,6 +603,7 @@ export class RoundLifecycle {
                 ? lineage.session_id
                 : randomUUID(),
             loopId, task, engine,
+            ...(lineage.host_control ? { hostControl: parseHostControl(lineage.host_control) } : {}),
             currentRound,
             status: status,
             createdAt: lineage.created_at ?? Date.now(),
@@ -1286,8 +1289,11 @@ export class RoundLifecycle {
             const issue = invocationRecoveryIssue(held.promptArtifact?.contextMode, held.attempt, held.retryContext);
             if (issue)
                 return this.invocationRecoveryUnavailable(session, issue);
+            session.lostContextReason = held.promptArtifact.contextReason;
         }
         const request = buildLoopRequest(session, inputs);
+        if (inputs.restart)
+            request.host_reopen = inputs.restart;
         request.delivery_event = inputs.event ?? (inputs.invocationRecovery ? "lost" : assistance ? "assistance" : "input");
         if (inputs.invocationRecovery)
             request.invocation_recovery = true;
@@ -1354,9 +1360,7 @@ export class RoundLifecycle {
     }
     /** The guards every path that replaces a held prompt shares —
      *  `loopforge_dream` and every held recompile (instruction-only next, a new
-     *  resume/unpause instruction, a lost invocation). Escalation comes from the
-     *  held retry context, not a counter: after a restart the same snapshot must
-     *  still compile with the same boundary. So: re-sync it, refuse a held round that already
+     *  resume/unpause instruction, a lost invocation). Refuse a held round that already
      *  committed, and refuse an attempt whose rejection is already decided.
      *  ONE history read is supplied by the caller. */
     heldRecompileGuard(session, held, history) {

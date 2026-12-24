@@ -283,7 +283,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
     }
   });
 
-  it("an already escalated clean retry is an idempotent no-op", async () => {
+  it("a lost conversation after multiple retries requires a clean recovery", async () => {
     const provider = countingProvider();
     const store = new MemoryLoopStore();
     const loopId = "escalated-cold";
@@ -297,17 +297,17 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
         mgr, sessionId, "", rejectedEvaluation(),
       );
       assert.equal(second.enforcementAction, "reject");
-      assert.equal(second.contextMode, "fresh_invocation");
-      assert.equal(second.contextReason, "rejection_escalation");
+      assert.equal(second.contextMode, "same_round_retry");
+      assert.equal(second.contextReason, "enforcement_retry");
       const prompt = second.prompt;
       const handle = second.submissionHandle;
       const captures = provider.reset();
       mgr.close();
 
       const resumed = await restarted.resume(loopId, { invocationLost: true });
-      assert.equal(resumed?.prompt, prompt);
-      assert.deepEqual(resumed?.submissionHandle, handle);
-      assert.equal(resumed?.contextReason, "rejection_escalation");
+      assert.notEqual(resumed?.prompt, prompt);
+      assert.notDeepEqual(resumed?.submissionHandle, handle);
+      assert.equal(resumed?.contextReason, "invocation_recovery");
       assert.equal(provider.reset(), captures);
     } finally {
       mgr.close();
@@ -1101,7 +1101,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
     }
   });
 
-  it("re-syncs the rejection cache before an escalated retry recompile", async () => {
+  it("re-syncs the rejection cache before recompiling a repeated retry", async () => {
     const provider = countingProvider();
     const store = new MemoryLoopStore();
     const loopId = "escalation-recompile-restart";
@@ -1118,7 +1118,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       assert.equal(first.enforcementAction, "reject");
       const second = await advanceWithHeld(mgr, sessionId, "", rejectedEvaluation());
       assert.equal(second.enforcementAction, "reject");
-      assert.equal(second.contextReason, "rejection_escalation");
+      assert.equal(second.contextReason, "enforcement_retry");
       assert.equal(mgr.get(sessionId)!.roundSnapshot?.attempt, 3);
       provider.reset();
       mgr.close();
@@ -1130,8 +1130,8 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
         currentUserInstruction: "Apply the new direction",
       });
       assert.equal(recompiled.error, undefined);
-      assert.equal(recompiled.contextMode, "fresh_invocation");
-      assert.equal(recompiled.contextReason, "rejection_escalation");
+      assert.equal(recompiled.contextMode, "same_round_retry");
+      assert.equal(recompiled.contextReason, "enforcement_retry");
       assert.equal(session.roundSnapshot?.attempt, 3);
       assert.match(String(recompiled.prompt), /Apply the new direction/);
     } finally {

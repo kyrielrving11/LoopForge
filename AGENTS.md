@@ -13,8 +13,9 @@ in batches. B1 adds explicitly received text and revisions through a
 trusted local library boundary. No ambient discovery or acceptance edits.
 An MCP relay cannot issue its own trusted identity. B2 adds scoped watches
 and paged reads. B3 uses an explicit decision and removes the round cap.
-B4 compiles visible material and explains delivery choices. Only a trusted
-host library call can confirm an opening. Keep older stores isolated and
+B4 compiles visible material and explains delivery choices. B5 also accepts
+opening confirmation through a private supervisor channel. Never expose
+host credentials, activation or answer receipts to an Agent tool. Keep older stores isolated and
 advertise only working capabilities.
 
 ## Non-negotiable rules
@@ -200,9 +201,11 @@ boundary. Every continuing round states the Agent's `next_context`:
 `"same_invocation"` continues the current invocation
 (`same_invocation / agent_continuation`); `"fresh_invocation"` starts the next
 round clean (`fresh_invocation / agent_requested`). A stopping round omits it.
-The first round, a committed recovery redo, the third attempt and later
-rejections, and a host-declared lost invocation are fresh regardless of the
-Agent's value. The artifact records
+The first round, a committed recovery redo and real invocation loss enter
+fresh context. Rejections keep the conversation regardless of attempt count.
+A capable host can replace the conversation without submitting the held work.
+It must confirm native identity and prompt delivery before admitting tools.
+The artifact records
 `invocationStartRound`; the header states when the invocation started and how
 many rounds it has lasted. LoopForge does not read token counts, compression
 events, provider summaries or cache state.

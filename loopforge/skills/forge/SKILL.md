@@ -72,13 +72,15 @@ infer a boundary from prompt size, token counts, or an old transcript. A fresh
 invocation starts a new model conversation while the loop and modified
 workspace continue; it is not a host-runtime restart requirement. Every
 continuing round states `next_context`; the first round, recovery redo,
-rejection escalation, and declared lost invocation are fresh regardless. If
+and declared lost invocation are fresh regardless. Rejection count never
+forces a switch. When offered, `loopforge_restart_held` opens a clean
+conversation at this round and attempt without submitting. If
 an in-context invocation is gone, call
 `loopforge_resume(loopId, invocationLost: true)` for the same round and attempt.
 The host/provider may compress a continuing transcript; LoopForge cannot
 observe which details remain. A compressed transcript is still the same
-invocation: a plain `loopforge_resume(loopId)` re-delivers the held prompt and
-handle unchanged, and `invocationLost` is only for a new conversation.
+invocation. Read `loopforge_status(loopId, view="current")` to recover the
+work and `view="handle"` for the current handle.
 
 `next_context` chooses transcript continuity; `memory_patch` chooses which
 selective Agent cognition enters later rounds. Loop Memory is branch-scoped,

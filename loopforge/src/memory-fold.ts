@@ -106,6 +106,16 @@ export class MemoryState {
     const { round, prefix } = at;
     const oldOpening = this.pending(round);
     this.opening = options.allowRemove ? oldOpening : undefined;
+    if (!options.allowRemove) {
+      // A rollback directive cuts successor display and request continuity,
+      // even when the redo happens to reuse the same numeric round.
+      this.catalog.resetRequest();
+      for (const id of this.next) {
+        const { showRound, ...version } = this.versions.get(id)!;
+        this.versions.set(id, version);
+      }
+      this.next.clear();
+    }
     const invalidated = new Set([...(patch.shelve ?? []), ...(patch.remove ?? [])]);
     const removed = new Set(patch.remove);
     const changed = new Set<string>();

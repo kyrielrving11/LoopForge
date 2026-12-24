@@ -31,6 +31,12 @@ export class MemorySources {
   private requestKey?: string;
   private readonly observations = new Set<string>();
 
+  /** A same-number redo has no current request until a new trusted
+   * input is anchored. Old identities remain available for exact edits. */
+  resetRequest(): void {
+    this.latest = this.request = this.requestKey = this.epoch = undefined;
+  }
+
   expose(scope: MemoryScope, count: number): void {
     const s = scope.sources;
     if (!s) return;

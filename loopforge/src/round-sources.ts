@@ -2,7 +2,7 @@ import { validPlan } from "./context-delivery.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  DeliveryItem, InputRelation, ReceivedInput, RoundSources, SourceKey, TrustedInput,
+  DeliveryItem, InputPart, InputRelation, ReceivedInput, RoundSources, SourceKey, TrustedInput,
 } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedHistory } from "./history.js";
@@ -133,12 +133,26 @@ export function validSources(t: RoundTransactionSnapshot): boolean {
   return true;
 }
 
-type Part = { localRef: string; partId?: string; text: string; changedBy?: string };
+/** Read only the surviving chain. Never reopen a discarded branch to
+ * discover whether a newer revocation or permission used to exist. */
+export function priorBranchRefs(history: CommittedHistory): ReadonlySet<string> {
+  const refs = new Set<string>();
+  if (history.directives.length) {
+    for (const round of history.rounds) {
+      if (round.branchId === history.branch.branchId) continue;
+      for (const input of round.sources?.inputs ?? []) {
+        if (input.origin === "operator") refs.add(input.localRef);
+      }
+    }
+  }
+  return refs;
+}
+
 /** Apply only a precise earlier target in the same source and request. A
  * missing or conflicting target cannot silently withdraw an active part. */
 export function inputResolver() {
   const known = new Map<string, ReceivedInput>();
-  const active: Part[] = [], retired: Part[] = [];
+  const active: InputPart[] = [], retired: InputPart[] = [];
   const unresolved: string[] = [];
   function add(item: ReceivedInput): boolean {
     if (item.origin !== "operator" || !item.sourceKey) return false;
@@ -176,10 +190,14 @@ export function inputResolver() {
   return { add, active, retired, unresolved };
 }
 
-export function resolveInputs(inputs: ReceivedInput[]) {
+export function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlySet<string>) {
   const { add, active, retired, unresolved } = inputResolver();
   for (const input of inputs) add(input);
-  return { active, retired, unresolved };
+  if (!prior?.size) return { active, retired, unresolved };
+  const priorBranch = active.filter(p => prior.has(p.localRef))
+    .map(p => ({ ...p, requiresRevalidation: true as const }));
+  return { active: active.filter(p => !prior.has(p.localRef)), retired, unresolved,
+    ...(priorBranch.length ? { priorBranch } : {}) };
 }
 
 export function inputDigest(inputs: ReceivedInput[]): string {
@@ -188,8 +206,8 @@ export function inputDigest(inputs: ReceivedInput[]): string {
 
 /** Materialize each visible part once. Keep the source positions as offsets,
  * so an explanation never needs to rediscover a source by matching prose. */
-export function inputProjection(inputs: ReceivedInput[]) {
-  const resolved = resolveInputs(inputs);
+export function inputProjection(inputs: ReceivedInput[], prior?: ReadonlySet<string>) {
+  const resolved = resolveInputs(inputs, prior);
   const byRef = new Map(inputs.map(i => [i.localRef, i]));
   const inputItems: DeliveryItem[] = [];
   const active = new Set(resolved.active.map(p => p.localRef));
@@ -201,9 +219,14 @@ export function inputProjection(inputs: ReceivedInput[]) {
     inputItems.push({ role: "input", ref, version: ref, form,
       reasons: [reason, byRef.get(ref)!.relation.kind], range: [start, inputNotes.length] });
   }
-  for (const p of resolved.active) {
-    append(p.localRef, "Active " + p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) : "") +
-      " " + JSON.stringify(p.text), "active", "body");
+  const part = (p: InputPart) => p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) : "") +
+    " " + JSON.stringify(p.text);
+  for (const p of resolved.active) append(p.localRef, "Active " + part(p), "active", "body");
+  if (resolved.priorBranch) {
+    inputNotes += (inputNotes ? "\n" : "") +
+      "Prior branch after restore. Recheck external permissions and effects before acting. Keep existing limits.";
+    for (const p of resolved.priorBranch)
+      append(p.localRef, "Prior " + part(p), "requires_revalidation", "body");
   }
   for (const p of resolved.retired) {
     const ref = p.changedBy!;

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { boundaryResolverFor, type LoopStore } from "./loop-store.js";
 import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
-import { beforeRef, resolveInputs, visibleInputs } from "./round-sources.js";
+import { beforeRef, priorBranchRefs, resolveInputs, visibleInputs } from "./round-sources.js";
 import { parseHistoryFilter, selectHistory } from "./history-query.js";
 import { memorySelectors, queryMemory, validMemoryQuery, type MemoryQuery } from "./memory-query.js";
 import { gitRoundFacts } from "./git-facts.js";
@@ -122,13 +122,15 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     const visible = query.sourceRef ? items.filter(i => i.ref === query.sourceRef) : items;
     return visible.length ? page(visible.map(item => ({ ...facts, item }))) : page([{ available: false }]);
   }
+  const prior = priorBranchRefs(history);
   if (view === "inputs") {
     if (refs) {
       const byRef = new Map(inputs.map(i => [i.localRef, i]));
       if (!refs.every(ref => byRef.has(ref))) return unavailable;
-      return page(refs.map(ref => byRef.get(ref)!));
+      return page(refs.map(ref => prior.has(ref)
+        ? { ...byRef.get(ref)!, requiresRevalidation: true } : byRef.get(ref)!));
     }
-    return page([{ ...resolveInputs(inputs), sealed: !!sealed, ...(select === "active" ? {} : { inputs }) }]);
+    return page([{ ...resolveInputs(inputs, prior), sealed: !!sealed, ...(select === "active" ? {} : { inputs }) }]);
   }
   if (view === "history") {
     const selected = selectHistory(history, filter, round);
@@ -159,7 +161,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     return page(queryMemory(history, held, query, ref => byRef.get(ref)));
   }
   const memory = held && replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
-  const resolved = resolveInputs(inputs);
+  const resolved = resolveInputs(inputs, prior);
   const unresolved = new Set(resolved.unresolved);
   const work = held && memory ? {
     context: { mode: held.promptArtifact?.contextMode, reason: held.promptArtifact?.contextReason,

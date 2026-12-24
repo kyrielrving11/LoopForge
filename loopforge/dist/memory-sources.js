@@ -20,6 +20,11 @@ export class MemorySources {
     epoch;
     requestKey;
     observations = new Set();
+    /** A same-number redo has no current request until a new trusted
+     * input is anchored. Old identities remain available for exact edits. */
+    resetRequest() {
+        this.latest = this.request = this.requestKey = this.epoch = undefined;
+    }
     expose(scope, count) {
         const s = scope.sources;
         if (!s)

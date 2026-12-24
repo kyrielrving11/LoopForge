@@ -2,6 +2,11 @@
 
 ## 4.2.0
 
+- B6 rebuilds a revised independent opening before admission. A verified
+  rollback drops obsolete successor display and request continuity, retains
+  surviving originals as prior-branch inputs for revalidation, and keeps
+  abandoned inputs out of the active work view.
+
 - B5 separates held work from execution ownership. Controlled hosts can
   replace a conversation within an attempt, confirm openings at activation,
   restore current work on compaction and honor a deferred switch when real

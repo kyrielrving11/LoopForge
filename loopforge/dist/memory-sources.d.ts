@@ -17,6 +17,9 @@ export declare class MemorySources {
     epoch?: string;
     private requestKey?;
     private readonly observations;
+    /** A same-number redo has no current request until a new trusted
+     * input is anchored. Old identities remain available for exact edits. */
+    resetRequest(): void;
     expose(scope: MemoryScope, count: number): void;
     /** Order is local receipt order only. An explicit replacement may itself
      * be replaced under a new message ID. No interpretation of revision names. */

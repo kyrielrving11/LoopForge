@@ -14,7 +14,7 @@ import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js
 import { deriveCriterionStatuses } from "./criterion-status.js";
 import { recoveryBriefLines } from "./recovery.js";
 import { boundaryChanges, digest } from "./context-delivery.js";
-import { inputProjection, inputDigest } from "./round-sources.js";
+import { inputProjection, inputDigest, priorBranchRefs } from "./round-sources.js";
 import { assemblePromptArtifact, truncatedSectionsOf } from "./prompt-assembler.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import { ContextBoundaryUnresolvedError, derivePromptContextBoundary, levelForContext, } from "./context-boundary.js";
@@ -323,7 +323,7 @@ export function compileLoop(request, context, options = {}, committedHistory) {
             ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
             : {}),
     };
-    const projection = inputProjection([...windowRounds.flatMap(r => r.sources?.inputs.filter(i => i.origin === "operator") ?? []), ...request.held_sources?.inputs ?? []]);
+    const projection = inputProjection([...windowRounds.flatMap(r => r.sources?.inputs.filter(i => i.origin === "operator") ?? []), ...request.held_sources?.inputs ?? []], priorBranchRefs(history));
     const state = createCanonicalLoopState(request, response, statePath, {
         lastWorkspaceChangeRound: lastObservedWorkspaceChange(windowRounds),
         // 3.9.3: the same previous-round bundle the level decision used. This is

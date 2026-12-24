@@ -938,6 +938,16 @@ export interface ReceivedInput {
   relation: InputRelation;
 }
 
+/** A read projection. A restore retains surviving originals, but a
+ * previous branch cannot confer current execution authority. */
+export interface InputPart {
+  localRef: string;
+  partId?: string;
+  text: string;
+  changedBy?: string;
+  requiresRevalidation?: true;
+}
+
 export interface RoundSources {
   heldId: string;
   inputs: ReceivedInput[];

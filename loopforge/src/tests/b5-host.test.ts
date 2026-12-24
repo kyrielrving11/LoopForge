@@ -103,6 +103,35 @@ describe("B5 host ownership is separate from a held prompt", () => {
     await assert.rejects(activate(prepared, "three"));
   });
 
+  it("B6 preserves a successor opening across revisions without reapplying the accepted evaluation", async () => {
+    const sourceKey = { source: "desk", messageId: "U17", revision: "1" };
+    const received = await manager.receiveInput(handle(), { sourceKey, original: "ORIGINAL",
+      requestId: "Q17", relation: { kind: "new" } });
+    assert.equal(received.incoming?.status, "stored");
+    const accepted = await manager.advance(handle(), "", { decision: "continue", next_context: "fresh_invocation",
+      memory_patch: { upsert: [{ id: "probe", text: "ONLY_AT_OPEN" }],
+        opening: { scope: "successor", items: [{ kind: "memory", memoryId: "probe" }] } } });
+    assert.equal(accepted.round, 2);
+    const first = await prepare("successor", "successor");
+    const revised = await manager.receiveInput(handle(), { sourceKey: { ...sourceKey, revision: "2" },
+      original: "REPLACEMENT", requestId: "Q17", relation: { kind: "replace", target: sourceKey, range: { whole: true } } });
+    assert.equal(revised.incoming?.status, "stored");
+    await assert.rejects(activate(first, "two"));
+    const second = await prepare("successor", "successor");
+    assert.equal(second.generation, first.generation);
+    assert.notEqual(first.deliveryRef, second.deliveryRef);
+    const prompt = held().promptArtifact!.renderedPrompt;
+    assert.match(prompt, /REPLACEMENT/);
+    assert.doesNotMatch(prompt, /ORIGINAL/);
+    assert.equal(prompt.split("ONLY_AT_OPEN").length, 2);
+    assert.equal(held().sources.openingAcks?.length ?? 0, 0);
+    await activate(second, "three");
+    assert.equal(held().sources.openingAcks?.length, 1);
+    assert.doesNotMatch(held().promptArtifact!.renderedPrompt, /ONLY_AT_OPEN/);
+    const history = manager.getSourceView(loopId, "history").items;
+    assert.ok(Array.isArray(history) && history.length === 1);
+  });
+
   it("revokes an in-flight candidate on revision, even if the caller supplies the latest handle", async () => {
     const state = await prepare("edit");
     const work = await manager.receiveInput(handle(), {

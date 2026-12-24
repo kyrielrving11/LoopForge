@@ -2162,7 +2162,11 @@ export class SessionManager {
                     throw new Error("Handoff no longer belongs to this attempt");
                 if (!repeat)
                     save(frozen);
-                if (restart && (frozen.phase !== "prepared" || frozen.transactionId !== held.transactionId)) {
+                // A trusted revision can turn a prepared successor into an input
+                // refresh. Rebuild its independent opening for the new version.
+                const changed = frozen.transactionId !== held.transactionId;
+                if ((restart && frozen.phase !== "prepared") ||
+                    (changed && (restart || artifact.contextMode === "fresh_invocation"))) {
                     const result = await this.lifecycle.recompileHeldPrompt(session, held, {
                         restart, event: "takeover", currentUserInstruction: artifact.currentUserInstruction,
                     }, operation, context);

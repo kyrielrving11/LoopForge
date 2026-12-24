@@ -128,7 +128,8 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 93);
+    assert.equal(names.length, 94);
+    assert.ok(props("InputPart").requiresRevalidation);
     for (const name of ["HostControl", "HostInstance", "HeldRestart"]) assert.ok(names.includes(name));
     for (const name of ["SourceKey", "InputRelation", "TrustedInput", "ReceivedInput",
       "RoundSources", "MemoryWatch", "MemoryVersion", "MemoryWatchOp", "IntakeReceipt"]) assert.ok(names.includes(name));

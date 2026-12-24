@@ -2515,6 +2515,32 @@
         "relation"
       ]
     },
+    "InputPart": {
+      "type": "object",
+      "properties": {
+        "localRef": {
+          "type": "string"
+        },
+        "partId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "changedBy": {
+          "type": "string"
+        },
+        "requiresRevalidation": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "localRef",
+        "text"
+      ],
+      "description": "A read projection. A restore retains surviving originals, but a\nprevious branch cannot confer current execution authority."
+    },
     "RoundSources": {
       "type": "object",
       "properties": {

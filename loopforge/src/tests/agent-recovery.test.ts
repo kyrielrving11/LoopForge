@@ -305,6 +305,72 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
     }
   });
 
+  it("B6 restores files without reviving an old permission, successor or request epoch", async () => {
+    const loopId = "undo-permission";
+    const store = new MemoryLoopStore();
+    const checkpoint = (id: string) => new FileWorkspaceCheckpointStore(join(storeRoot, id), id);
+    const fresh = () => new SessionManager(store, new VaultSessionStateStore(store), checkpoint);
+    let manager = fresh();
+    const sourceKey = { source: "desk", messageId: "U17", revision: "1" };
+    const order = { sourceKey, original: "AUTHORIZE_A1", requestId: "import", relation: { kind: "new" as const } };
+    const external = join(storeRoot, "accepted");
+    const advance = (handle: unknown) => manager.advance(handle, "", { decision: "continue",
+      next_context: "same_invocation", memory_patch: {} });
+    try {
+      const start = await manager.create({ task: "Verify the local importer", loopId });
+      const received = await manager.receiveInput(start.submissionHandle, order);
+      const r2 = await manager.advance(received.submissionHandle, "", { decision: "continue",
+        next_context: "same_invocation", memory_patch: {
+          upsert: [{ id: "intent", text: "OLD_DELIVERY_PLAN" }], show_next: ["intent"],
+          opening: { scope: "request", items: [{ kind: "memory", memoryId: "intent" }] },
+        } });
+      assert.ok(r2.prompt?.includes("OLD_DELIVERY_PLAN"));
+      const target = r2.checkpoints?.find(c => c.role === "before");
+      assert.ok(target);
+      writeFileSync(external, "D7 accepted once");
+      writeFileSync("a.ts", "edited locally");
+      const correction = await manager.receiveInput(r2.submissionHandle, {
+        sourceKey: { ...sourceKey, messageId: "U18" }, original: "WITHDRAW_FROM_ABANDONED_BRANCH",
+        requestId: order.requestId, relation: { kind: "withdraw", target: sourceKey, range: { whole: true } },
+      });
+      assert.equal(correction.incoming?.status, "stored");
+      const r3 = await advance(correction.submissionHandle);
+      assert.ok(!r3.prompt?.includes(order.original));
+      const redo = await manager.recover(r3.submissionHandle, { target_checkpoint_id: target.checkpointId,
+        reason: "Return to a known file version.", memory_patch: {} });
+      assert.equal(redo.round, 2, JSON.stringify(redo.submissionError));
+      assert.equal(readFileSync("a.ts", "utf8"), "export const a = 1;\n");
+      assert.equal(readFileSync(external, "utf8"), "D7 accepted once");
+      assert.doesNotMatch(redo.prompt!, /WITHDRAW_FROM_ABANDONED_BRANCH/);
+      assert.doesNotMatch(redo.prompt!, /OLD_DELIVERY_PLAN/);
+      assert.match(redo.prompt!, /Recheck.*permission/i);
+      assert.doesNotMatch(redo.prompt!, /Active .*AUTHORIZE_A1/);
+      manager.close();
+      manager = fresh();
+      const cold = await manager.resume(loopId, { invocationLost: true });
+      assert.ok(cold?.prompt);
+      assert.match(cold.prompt, /Recheck.*permission/i);
+      const read = (view: "current" | "inputs") => JSON.stringify(manager.getSourceView(loopId, view).items);
+      for (const view of ["current", "inputs"] as const) {
+        assert.doesNotMatch(read(view), /WITHDRAW_FROM_ABANDONED_BRANCH/);
+        assert.match(read(view), /requiresRevalidation/);
+      }
+      const stale = await manager.dream(cold.submissionHandle, { opening: {
+        scope: "request", items: [{ kind: "memory", memoryId: "intent" }] } });
+      assert.ok(stale.submissionError);
+      const continued = await advance(cold.submissionHandle);
+      assert.match(continued.prompt!, /Recheck.*permission/i);
+      const renewed = await manager.receiveInput(continued.submissionHandle, {
+        sourceKey: { ...sourceKey, revision: "3" }, original: "LOCAL_ONLY", requestId: order.requestId,
+        relation: { kind: "replace", target: sourceKey, range: { whole: true } },
+      });
+      assert.equal(renewed.incoming?.status, "stored");
+      assert.match(renewed.prompt!, /Active .*LOCAL_ONLY/);
+      assert.doesNotMatch(renewed.prompt!, /AUTHORIZE_A1/);
+      assert.equal(readFileSync(external, "utf8"), "D7 accepted once");
+    } finally { manager.close(); }
+  });
+
   it("creates a mid checkpoint, rejects a stale transaction, restores, and survives a restart", async () => {
     const store = new MemoryLoopStore();
     const sessionStore = new VaultSessionStateStore(store);

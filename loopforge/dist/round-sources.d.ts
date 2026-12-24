@@ -1,4 +1,4 @@
-import type { DeliveryItem, ReceivedInput, RoundSources, TrustedInput } from "./protocol.js";
+import type { DeliveryItem, InputPart, ReceivedInput, RoundSources, TrustedInput } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedHistory } from "./history.js";
 /** The branch distinguishes a redo from the abandoned numeric round. */
@@ -9,31 +9,34 @@ export declare function visibleInputs(history: CommittedHistory, held?: RoundSou
 export declare function priorInput(inputs: ReceivedInput[], next: TrustedInput): ReceivedInput | "conflict" | undefined;
 export declare function beforeRef(s: RoundSources, index: number): string;
 export declare function validSources(t: RoundTransactionSnapshot): boolean;
-type Part = {
-    localRef: string;
-    partId?: string;
-    text: string;
-    changedBy?: string;
-};
+/** Read only the surviving chain. Never reopen a discarded branch to
+ * discover whether a newer revocation or permission used to exist. */
+export declare function priorBranchRefs(history: CommittedHistory): ReadonlySet<string>;
 /** Apply only a precise earlier target in the same source and request. A
  * missing or conflicting target cannot silently withdraw an active part. */
 export declare function inputResolver(): {
     add: (item: ReceivedInput) => boolean;
-    active: Part[];
-    retired: Part[];
+    active: InputPart[];
+    retired: InputPart[];
     unresolved: string[];
 };
-export declare function resolveInputs(inputs: ReceivedInput[]): {
-    active: Part[];
-    retired: Part[];
+export declare function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlySet<string>): {
+    priorBranch?: {
+        requiresRevalidation: true;
+        localRef: string;
+        partId?: string;
+        text: string;
+        changedBy?: string;
+    }[] | undefined;
+    active: InputPart[];
+    retired: InputPart[];
     unresolved: string[];
 };
 export declare function inputDigest(inputs: ReceivedInput[]): string;
 /** Materialize each visible part once. Keep the source positions as offsets,
  * so an explanation never needs to rediscover a source by matching prose. */
-export declare function inputProjection(inputs: ReceivedInput[]): {
+export declare function inputProjection(inputs: ReceivedInput[], prior?: ReadonlySet<string>): {
     inputItems: DeliveryItem[];
     inputNotes: string;
 };
-export {};
 //# sourceMappingURL=round-sources.d.ts.map

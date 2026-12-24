@@ -104,7 +104,11 @@ confirmed compaction the adapter reads `loopforge_status(view="current")`
 between two matching handle reads. It retains the same execution owner. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
 Use the returned `contextMode` and `contextReason`. Only recovery restores a
-checkpoint.
+checkpoint. After a rollback, `current` and `inputs` distinguish earlier
+branch material (`priorBranch`, `requiresRevalidation`) from live input.
+Keep limits in force and check external permissions and prior effects before
+acting. The same numeric round on the restored branch gets no abandoned
+opening or one-round display.
 
 ### Host invocation contract
 

@@ -258,8 +258,8 @@ export function validateLoopDirectory(raw, loopId) {
             throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: metadata.json has an unknown field "${key}"`, loopId);
         }
     }
-    if (raw.schemaVersion !== 2) {
-        throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: metadata.json does not declare store schema 2`, loopId);
+    if (raw.schemaVersion !== 3) {
+        throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: metadata.json does not declare store schema 3`, loopId);
     }
     if (raw.loopId !== loopId) {
         throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: metadata.json loop identity does not match its directory`, loopId);
@@ -271,7 +271,7 @@ export function validateLoopDirectory(raw, loopId) {
         throw new StorageCorruptionError("invalid_format", `Loop ${loopId}: metadata.json segment references are invalid`, loopId);
     }
     return {
-        schemaVersion: 2,
+        schemaVersion: 3,
         loopId,
         revision: raw.revision,
         rounds: [...raw.rounds],

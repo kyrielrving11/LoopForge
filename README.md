@@ -163,9 +163,14 @@ the state file. With that file disabled, both texts stay inline.
 
 Start a new loop with policy schema 15. Invalid policy values and excess
 distinct criteria (default limit 12) fail before the loop starts. Earlier
-transaction schemas are legacy and are never migrated. Version 4.1.8 uses
-Loop Store schema 2. Schema-1 directories report `legacy_store` and stay
+transaction schemas are legacy and are never migrated. Version 4.2.0 uses
+Loop Store schema 3. Schema-1 and schema-2 directories report `legacy_store` and stay
 untouched. Use a new loop ID for new work.
+
+In 4.2.0 the MCP status views `current`, `inputs`, `memory` and `history`
+separate held work, exact originals, author notes and committed reports.
+[Source identity and intake](loopforge/README.md#received-inputs-and-current-work-in-420)
+explains how a trusted application supplies scoped revisions.
 
 Checkpoints bind the current Git branch and staged changes. Agent-requested
 recovery saves a local pre-restore backup before committing the directive.

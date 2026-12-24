@@ -23,7 +23,7 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 14;
+export const CANONICAL_STATE_SCHEMA_VERSION = 15;
 /** The state file lists at most this many recent rejections; explain carries
  *  every governance event. */
 const FINDING_HISTORY_CAP = 10;
@@ -368,6 +368,7 @@ derived) {
             : {}),
         // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
         // fact, and every prompt renders it ("0 entries").
+        ...(derived?.inputNotes ? { inputNotes: derived.inputNotes } : {}),
         loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
         // v4.1.5: an empty array is the normal no-assistance state. The array is
         // derived from Vault records, never from the Agent's declaration.

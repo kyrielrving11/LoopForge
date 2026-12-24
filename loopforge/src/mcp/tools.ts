@@ -229,8 +229,7 @@ const TOOL_BASE_SCHEMAS = [
           type: "string" as const,
           description:
             "The host's current user instruction for this invocation, " +
-            "trimmed and non-empty. It is invocation input, not a task update: " +
-            "it never rewrites session.task, the Objective, Success Criteria " +
+            "preserved verbatim as an unverified relay, trimmed for display. It never rewrites session.task, the Objective, Success Criteria " +
             "or hard constraints. With evaluation/recovery " +
             "it is carried into the retry/redo/next prompt compiled after the " +
             "submission; with only the handle it recompiles the held prompt " +
@@ -357,6 +356,8 @@ const TOOL_BASE_SCHEMAS = [
       type: "object" as const,
       properties: {
         submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+        basis: { type: "array", items: { type: "string" }, minItems: 1,
+          description: "Exact input or before-observation refs of this round, applied to the Dream upserts." },
         memory_patch: {
           // The advertised schema replaces this with the shared
           // memoryPatchSchemaHint("dream"); the dispatch schema stubs it so
@@ -397,7 +398,9 @@ const TOOL_BASE_SCHEMAS = [
   {
     name: "loopforge_status",
     description:
-      "Read-only inspection. view=session (default): live session status, " +
+      "Read-only inspection. With loopId use current for held work and observation refs, " +
+      "inputs for originals and exact revisions, memory for entries and linked Dream versions, " +
+      "history for committed rounds only. view=session (default): live session status, " +
       "round identity, the current held submissionHandle when one exists, " +
       "the latest committed receipt and policy metrics. It never returns " +
       "the held prompt; a paused or stalled session must resume before " +
@@ -429,13 +432,16 @@ const TOOL_BASE_SCHEMAS = [
         },
         view: {
           type: "string" as const,
-          enum: ["session", "loop", "all", "audit", "explain", "handle"],
+          enum: ["session", "loop", "all", "audit", "explain", "handle", "current", "inputs", "memory", "history"],
           description: "Which view to return. Defaults to session. handle is the minimal re-anchor for an agent that still holds the prompt but lost the submissionHandle. explain is the read-only per-round \"why\" view over committed facts.",
         },
         round: {
           type: "number" as const,
           description: "Explain one round. Omit for all matches, which can be large. Use replay for pages. Objective and terminal state stay loop-wide.",
         },
+        select: { type: "string", enum: ["active", "read"] },
+        refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read." },
+        memoryId: { type: "string", description: "One exact memory ID for view=memory." },
         filter: historyFilterSchema,
       },
       required: [],
@@ -676,6 +682,11 @@ function advanceOutputSchema(contextModeDescription?: string): JsonSchema {
     round: { type: "number" },
     submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
     prompt: { type: ["string", "null"] },
+    incoming: { type: "object", properties: {
+      status: { enum: ["stored", "duplicate", "not_received", "unknown"] },
+      localRef: { type: "string" },
+    }, required: ["status"] },
+    inputDelivery: { enum: ["prepared", "none"] },
     stopReason: {
       type: ["string", "null"],
       enum: [
@@ -907,6 +918,10 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_status: {
     type: "object",
     properties: {
+      view: { type: "string" }, viewRef: { type: "string" },
+      heldId: { type: ["string", "null"] },
+      inputs: { type: "array", items: { type: "object", additionalProperties: true } },
+      linkedVersions: { type: "array", items: { type: "object", additionalProperties: true } },
       ok: { type: "boolean" },
       error: { type: "object", additionalProperties: true },
       sessionId: { type: "string" },
@@ -1531,10 +1546,15 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
         details: result.submissionError.details,
         ...(result.sessionId ? { sessionId: result.sessionId } : {}),
         ...(loopId ? { loopId } : {}),
+        ...(rawInstruction !== undefined ? { incoming: result.incoming ?? { status: "not_received" },
+          inputDelivery: "none" } : {}),
         ...(result.submissionHandle ? { submissionHandle: result.submissionHandle } : {}),
       };
     }
 
+    if (rawInstruction !== undefined && !result.incoming) {
+      result = { ...result, incoming: { status: "not_received" }, inputDelivery: "none" };
+    }
     return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
   },
 
@@ -1548,7 +1568,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     }
     let result: AdvanceResult;
     try {
-      result = await mgr.dream(input.submissionHandle, input.memory_patch, delivery);
+      result = await mgr.dream(input.submissionHandle, input.memory_patch, delivery, input.basis);
     } catch (error) {
       const interrupted = interruptedResult(error);
       if (interrupted) return interrupted;
@@ -1609,6 +1629,21 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   },
 
   async loopforge_status(mgr, input): Promise<Record<string, unknown>> {
+    if (input.view === "current" || input.view === "inputs" ||
+        input.view === "memory" || input.view === "history") {
+      if (typeof input.loopId !== "string" || !input.loopId || input.sessionId !== undefined ||
+          input.filter !== undefined) return { error: "invalid_argument", errorMessage: "Use loopId with a source view." };
+      const { select, refs, memoryId, round } = input;
+      try {
+        return mgr.getSourceView(input.loopId, input.view,
+          { select, refs, memoryId, round } as import("../source-views.js").SourceQuery);
+      } catch (error) {
+        return stateErrorResult(error) ?? { error: "source_unavailable" };
+      }
+    }
+    if (input.select !== undefined || input.refs !== undefined || input.memoryId !== undefined) {
+      return { error: "invalid_argument", errorMessage: "Use inputs or memory for this selector." };
+    }
     const view = input.view === "loop" || input.view === "all" ||
         input.view === "audit" || input.view === "explain" ||
         input.view === "handle"

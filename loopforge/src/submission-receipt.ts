@@ -12,6 +12,7 @@
  * A saved report is never a verified fact.
  */
 
+import { newSources } from "./round-sources.js";
 import type {
   PromptArtifact,
   RecoveryDirective,
@@ -391,6 +392,7 @@ export function deriveCommittedSubmissionView(
       )?.recovery ?? null;
   const snapshot: RoundTransactionSnapshot = {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+    sources: view.sources ?? newSources(view.loopId, view.branchId ?? rootBranchId(view.loopId), view.round),
     branchId: view.branchId ?? rootBranchId(view.loopId),
     transactionId: view.transactionId ?? view.roundId,
     kind: view.kind ?? "evaluation",

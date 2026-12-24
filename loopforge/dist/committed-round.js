@@ -4,6 +4,7 @@
  * place that interprets their transaction envelope or the compiler's merged
  * lineage representation. Consumers receive one stable, read-only view.
  */
+import { validSources } from "./round-sources.js";
 import { observationVersionIssue } from "./evidence-provider.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, makeLoopRoundResult, } from "./protocol.js";
@@ -95,6 +96,7 @@ function viewFromSnapshot(input) {
         loopId,
         round,
         roundId: snapshot.roundId,
+        sources: snapshot.sources,
         transactionId: snapshot.transactionId,
         branchId: snapshot.branchId,
         kind: snapshot.kind,
@@ -472,6 +474,9 @@ export function legacyTransactionRound(entry) {
         !dreams.every((patch) => isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
         (snapshot.kind === "rollback" && dreams.length > 0)) {
         return { round, schemaVersion: version ?? -1, envelope: "dreams" };
+    }
+    if (!validSources(snapshot)) {
+        return { round, schemaVersion: version ?? -1, envelope: "sources" };
     }
     // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
     // a current-version round cannot silently vanish from history.

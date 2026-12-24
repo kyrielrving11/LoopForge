@@ -131,9 +131,42 @@ into a new round; the adapter isolates or resets that state. A cache miss must
 never change round governance.
 
 `loopforge_next` and `loopforge_resume` accept an optional
-`currentUserInstruction`. It is host input for that invocation and never
-rewrites the loop task, objective, criteria, constraints or goal identity;
-omitting it makes the prompt state that none was provided.
+`currentUserInstruction`. The runtime retains the exact text in the receiving
+round as an unverified relay. The display can trim whitespace. Each explicit
+relay is an independent event. Omit the parameter for ordinary redelivery.
+The initial task and acceptance remain immutable.
+
+### Received inputs and current work in 4.2.0
+
+Only a trusted local application may call `SessionManager.receiveInput(handle,
+input)` with a verified `TrustedInput`. Use an issuer, message ID and revision
+in `sourceKey`, a request ID, original text and an explicit relation. Part
+ranges are sorted, non-overlapping UTF-16 offsets with an exclusive end.
+The application must supply text authorized for retention in the local Vault.
+The MCP client cannot declare a trusted source. No transcript or external
+file is automatically imported.
+
+A successful save returns `incoming.status=stored` and a local reference.
+A duplicate source key with identical content returns the original reference.
+A conflicting reuse is refused. Retain the sender's copy on `not_received`
+or `unknown`. A prepared prompt does not confirm delivery to an external
+recipient. Check the submission receipt separately.
+
+With a durable loop ID, use `loopforge_status` and these views.
+
+- `current` gives the held round, active parts and before-observation references.
+- `inputs` returns original texts, changes and unresolved links. Use
+  `select="active"` for the resolution or `select="read"` with `refs` for exact originals.
+- `memory` returns current entries and linked Dream versions. A Dream can
+  pass `basis` with its upserts, using this held round's original input refs
+  and before-observation refs. A linked version records what the author used.
+- `history` reads committed rounds on the visible branch, including full report
+  text. Use `round` to read one. Held work never creates a history entry.
+
+These are local Vault operations. Use separate Vaults for distinct trust
+domains. A cancellation seals matching received originals against further
+writing. The current release has no remote identity service or cursor paging
+for these views.
 
 Round results keep three kinds of facts separate: the **Agent report**
 (`outcome`, `should_continue`, `blocker`), the **LoopForge decision** (`action`,
@@ -373,9 +406,9 @@ missing file uses defaults; a present but invalid file is reported as
 `.loopforge/loops/<sha256(loopId)>/`: `metadata.json` is the directory that
 names content-addressed `history/rounds` and `history/governance` segments,
 `session.json` holds the session, and `boundaries/`, `checkpoints/`, `indexes/`
-and `objects/` hold immutable supporting material. Loop Store schema 2 is the
-only readable format; a schema-1 directory is reported as `legacy_store` and is
-never migrated or hidden. Regenerable state views live under
+and `objects/` hold immutable supporting material. 4.2.0 uses Loop Store
+schema 3. Schemas 1 and 2 report `legacy_store`. Use the matching old runtime
+for existing tasks and a fresh loop ID for 4.2.0. Regenerable state views live under
 `.loopforge/state/`. When enabled, the state directory reserves direct
 `<loopId>-state.md` files and their atomic-write temporary names. Sibling
 project files outside the vault remain visible to Git and checkpoints.

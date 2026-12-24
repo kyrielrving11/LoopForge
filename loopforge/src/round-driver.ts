@@ -6,6 +6,7 @@
  * in their adapters.
  */
 
+import { appendInput, newSources } from "./round-sources.js";
 import { boundaryStoreFor, type LoopStore } from "./loop-store.js";
 import { LoopForgeEngine } from "./engine.js";
 import {
@@ -150,9 +151,13 @@ export class RoundDriver {
     // of them belongs to a held round, so none may inherit held dreams.
     // v4.1.5: the same rule applies to operator-assistance references: a new
     // round/redo never inherits the abandoned or previous round's exchanges.
+    const empty = newSources(loopId, opts.branchId ?? rootBranchId(loopId), round);
+    const sources = request.current_user_instruction?.trim()
+      ? appendInput(empty, request.current_user_instruction) : empty;
     const freshRequest: LoopCompileRequest = {
       ...request,
       held_dreams: [],
+      held_inputs: sources.inputs,
       operator_assistance_request_ids: [],
     };
     delete freshRequest.pending_operator_assistance_request_id;
@@ -221,7 +226,7 @@ export class RoundDriver {
       loopId,
       round,
       evidenceBaseline,
-      opts,
+      { ...opts, sources },
       boundary,
       entrypointTrust,
     );
@@ -290,6 +295,7 @@ export class RoundDriver {
       // The retry prompt renders the held round's dreams unchanged; the
       // request is the only carrier (never `session.roundSnapshot`).
       held_dreams: rejected.dreams,
+      held_inputs: rejected.sources.inputs,
       // v4.1.5: the same round's answered operator exchanges ride the retry.
       operator_assistance_request_ids: [
         ...(rejected.operatorAssistanceRequestIds ?? []),
@@ -376,6 +382,7 @@ export class RoundDriver {
       // dream path is about to install (and would leak the OLD prompt's
       // dreams into the new compile).
       held_dreams: held.dreams,
+      held_inputs: held.sources.inputs,
       // v4.1.5: the held snapshot is also the operator-exchange carrier. A
       // respond/recovery compile adds `pending_operator_assistance_request_id`
       // on the request; the compiler appends it to this array.
@@ -424,6 +431,7 @@ export class RoundDriver {
     round: number,
     evidenceBaseline: MachineObservation[],
     opts: {
+      sources?: import("./protocol.js").RoundSources;
       branchId?: string;
       operatorAcceptance?: OperatorAcceptance;
       baseline?: PreparedBaseline;
@@ -493,6 +501,7 @@ export class RoundDriver {
         ...(beforeCheckpointError ? { beforeCheckpointError } : {}),
       },
     );
+    if (opts.sources) snapshot.sources = opts.sources;
     if (manifest) {
       snapshot.beforeCheckpoint = buildCheckpointRef(manifest, {
         transactionId: snapshot.transactionId,

@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { SessionManager } from "../mcp/session.js";
+import { validateToolDispatchInput } from "../mcp/tools.js";
+import { DEFAULT_POLICY, setPolicyForTest, resetPolicy } from "../policy.js";
+import { FileLoopStore } from "../loop-store.js";
+import { LegacyStoreError } from "../errors.js";
+import { parseRoundTransactionSnapshot } from "../round-transaction.js";
+import type { TrustedInput } from "../protocol.js";
+import { MemoryLoopStore, evaluationFor } from "./_helpers.js";
+
+const loopId = "b1-test";
+const first: TrustedInput = {
+  sourceKey: { source: "host", messageId: "first", revision: "1" },
+  requestId: "request", original: "  keep\r\nsend  ",
+  parts: [{ id: "X", start: 2, end: 6 }, { id: "Y", start: 8, end: 12 }],
+  relation: { kind: "new" },
+};
+const withdrawal: TrustedInput = {
+  sourceKey: { ...first.sourceKey, messageId: "second" },
+  requestId: "request", original: "withdraw Y only",
+  relation: { kind: "withdraw", target: first.sourceKey, range: { partIds: ["Y"] } },
+};
+let store: MemoryLoopStore;
+let manager: SessionManager;
+const start = () => manager.create({ loopId, task: "  task\r\n" });
+const read = () => manager.getSourceView(loopId, "inputs");
+const durable = () => structuredClone(store.listEntries(loopId));
+
+beforeEach(() => {
+  resetPolicy();
+  setPolicyForTest({ ...DEFAULT_POLICY,
+    state_file: { ...DEFAULT_POLICY.state_file, enabled: false },
+    evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [] },
+  });
+  store = new MemoryLoopStore();
+  manager = new SessionManager(store);
+});
+afterEach(() => { manager.close(); resetPolicy(); });
+
+describe("B1 / typed originals and admission", () => {
+  it("checks source identity before renewing, never guesses from equal text or revives a withdrawn part", async () => {
+    const a = await start();
+    const b = await manager.receiveInput(a.submissionHandle, first);
+    const c = await manager.receiveInput(b.submissionHandle, withdrawal);
+    const before = durable();
+    const duplicate = await manager.receiveInput(c.submissionHandle, first);
+    assert.deepEqual(duplicate.incoming, { status: "duplicate", localRef: b.incoming?.localRef });
+    assert.deepEqual(duplicate.submissionHandle, c.submissionHandle);
+    assert.equal(duplicate.inputDelivery, "none");
+    assert.equal(duplicate.prompt, null);
+    for (const changed of [{ ...first, original: first.original + "!" },
+      { ...first, requestId: "other" }, { ...first, relation: withdrawal.relation }]) {
+      const conflict = await manager.receiveInput(c.submissionHandle, changed);
+      assert.equal(conflict.submissionError?.details?.reason_code, "source_conflict");
+    }
+    const stale = await manager.receiveInput(b.submissionHandle, { ...first, original: "bad" });
+    assert.notEqual(stale.incoming?.status, "stored");
+    const refused = await manager.dream(c.submissionHandle,
+      { upsert: [{ id: "why", text: "still open" }] }, "full", ["foreign/before/0"]);
+    assert.equal(refused.submissionError?.code, "dream_invalid");
+    assert.deepEqual(durable(), before);
+    assert.deepEqual((read().active as {partId:string}[]).map(p => p.partId), ["X"]);
+    const sameText = await manager.receiveInput(c.submissionHandle, {
+      ...first, sourceKey: { ...first.sourceKey, messageId: "third" },
+    });
+    assert.equal(sameText.incoming?.status, "stored");
+    assert.notEqual(sameText.incoming?.localRef, b.incoming?.localRef);
+    assert.notDeepEqual(sameText.submissionHandle, c.submissionHandle);
+  });
+
+  it("keeps an ambiguous withdrawal unresolved, rejects structurally invalid parts before any save", async () => {
+    const a = await start();
+    const b = await manager.receiveInput(a.submissionHandle, first);
+    const before = durable();
+    for (const parts of [[], [{ id: "X", start: 2, end: 77 }], [first.parts![0]!, first.parts![0]!]]) {
+      const invalid = await manager.receiveInput(b.submissionHandle, { ...first, parts });
+      assert.equal(invalid.incoming?.status, "not_received");
+    }
+    assert.deepEqual(durable(), before);
+    const pending = await manager.receiveInput(b.submissionHandle, {
+      ...withdrawal, relation: { kind: "withdraw", target: first.sourceKey, range: { partIds: ["Y", "Z"] } },
+    });
+    assert.deepEqual(read().unresolved, [pending.incoming?.localRef]);
+    assert.equal((read().active as unknown[]).length, 2);
+    assert.throws(() => validateToolDispatchInput("loopforge_next", {
+      submissionHandle: pending.submissionHandle, currentUserInstruction: "new",
+      sourceKey: first.sourceKey, origin: "operator",
+    }));
+  });
+
+  it("retains only an unverified text when the caller relays an instruction", async () => {
+    const a = await start();
+    const b = await manager.recompileHeld(a.submissionHandle, first.original);
+    const c = await manager.recompileHeld(b.submissionHandle, withdrawal.original);
+    const originals = read().inputs as {original: string; origin: string}[];
+    assert.deepEqual(originals.map(i => i.original), ["  task\r\n", first.original, withdrawal.original]);
+    assert.ok(originals.every(i => i.origin === "unverified_relay"));
+    assert.deepEqual(read().active, []);
+    assert.equal(c.round, 1);
+  });
+
+  it("commits the source window once and keeps exact report and original references after a later revision", async () => {
+    const a = await start();
+    const b = await manager.receiveInput(a.submissionHandle, first);
+    const d = await manager.dream(b.submissionHandle, { upsert: [{ id: "m", text: "question" }] },
+      "full", [b.incoming!.localRef]);
+    const stale = structuredClone(store.readSession(loopId)!);
+    const report = "report".repeat(800) + "TAIL";
+    const c = await manager.advance(d.submissionHandle, "", evaluationFor({ outputSummary: report }));
+    assert.equal(c.round, 2);
+    const saved = store.readSession(loopId)!;
+    store.sessions.set(loopId, stale);
+    assert.equal((read().inputs as unknown[]).length, 2);
+    const memory = manager.getSourceView(loopId, "memory");
+    assert.deepEqual(memory.entries, [{ id: "m", text: "question", round: 1 }]);
+    assert.equal((memory.linkedVersions as {held:boolean}[])[0]!.held, false);
+    assert.equal(manager.getSourceView(loopId, "current").heldId, null);
+    store.sessions.set(loopId, saved);
+    const revised = await manager.receiveInput(c.submissionHandle, withdrawal);
+    assert.ok(revised.prompt?.includes("keep"));
+    assert.ok(!revised.prompt?.includes("send"));
+    const duplicate = await manager.receiveInput(revised.submissionHandle, first);
+    assert.equal(duplicate.incoming?.status, "duplicate");
+    assert.equal((read().inputs as unknown[]).length, 3);
+    const history = manager.getSourceView(loopId, "history");
+    assert.equal((history.rounds as {report:string}[])[0]!.report, report);
+    assert.ok(!JSON.stringify(history).includes(withdrawal.original));
+  });
+
+  for (const failStop of [false, true]) {
+    it("seals inputs on cancellation, including a lagging session save: " + failStop, async () => {
+      const a = await start();
+      const got = await manager.receiveInput(a.submissionHandle, first);
+      if (failStop) {
+        const write = store.writeSession.bind(store);
+        store.writeSession = (id, doc) => {
+          if (doc.entry.loop_lineage?.status === "stopped") throw new Error("injected final save failure");
+          write(id, doc);
+        };
+      }
+      manager.delete(a.sessionId);
+      assert.equal(read().sealed, true);
+      assert.ok(JSON.stringify(read()).includes(got.incoming!.localRef!));
+      assert.deepEqual(manager.getSourceView(loopId, "history").rounds, []);
+      assert.equal(manager.getSourceView(loopId, "current").heldId, null);
+      const after = durable();
+      await manager.receiveInput(got.submissionHandle, withdrawal);
+      assert.deepEqual(durable(), after);
+    });
+  }
+
+  it("does not acknowledge a failed main save or leave a new handle installed", async () => {
+    const a = await start();
+    const old = store.writeSession.bind(store);
+    store.writeSession = (id, doc) => {
+      if (JSON.stringify(doc).includes(JSON.stringify(first.original))) throw new Error("injected main save failure");
+      old(id, doc);
+    };
+    const failed = await manager.receiveInput(a.submissionHandle, first);
+    assert.equal(failed.incoming?.status, "unknown");
+    assert.equal(failed.inputDelivery, "none");
+    assert.equal(failed.prompt, null);
+    assert.deepEqual(failed.submissionHandle, a.submissionHandle);
+    assert.equal((read().inputs as unknown[]).length, 1);
+    assert.deepEqual(store.listRoundDocuments(loopId), []);
+  });
+
+  it("rejects invalid source identity and broken basis on decode", async () => {
+    const a = await start();
+    const current = manager.get(a.sessionId)!.roundSnapshot!;
+    assert.ok(parseRoundTransactionSnapshot(current));
+    for (const mutate of [
+      { inputs: [{ ...current.sources.inputs[0], original: "altered after intake" }] },
+      { heldId: "foreign" }, { inputs: [{ ...current.sources.inputs[0], receivedOrder: 0 }] },
+      { dreamBasis: [{ dreamIndex: 0, refs: ["foreign"] }] },
+    ]) assert.equal(parseRoundTransactionSnapshot({ ...current, sources: { ...current.sources, ...mutate } }), null);
+    assert.equal(parseRoundTransactionSnapshot({ ...current, schemaVersion: 16 }), null);
+  });
+
+  it("reports schema 2 as legacy without trapping the next call in the mutation queue", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lf-legacy-"));
+    try {
+      const dir = join(root, "loops", createHash("sha256").update(loopId).digest("hex"));
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, "metadata.json");
+      const original = JSON.stringify({ schemaVersion: 2, loopId, rounds: [], governance: [], revision: 0 });
+      writeFileSync(path, original);
+      const disk = new FileLoopStore(root);
+      assert.throws(() => disk.listEntries(loopId), LegacyStoreError);
+      assert.equal(disk.listLoops().unreadable[0]?.storeVersion, 2);
+      // The first state read happens before the mutation body. A thrown
+      // LegacyStoreError there used to keep the queue locked indefinitely.
+      writeFileSync(join(dir, "session.json"), JSON.stringify({ schemaVersion: 2, loopId }));
+      const restarted = new SessionManager(disk);
+      try {
+        await assert.rejects(restarted.resume(loopId), LegacyStoreError);
+        assert.equal(restarted["loopQueues"].size, 0);
+        assert.equal(restarted["activeOperations"].size, 0);
+        await assert.rejects(restarted.create({ task: "must not overwrite", loopId }), LegacyStoreError);
+        assert.equal(restarted["loopQueues"].size, 0);
+      } finally { restarted.close(); }
+      assert.equal(readFileSync(path, "utf8"), original);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});

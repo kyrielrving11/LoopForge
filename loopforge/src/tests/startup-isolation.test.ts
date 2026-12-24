@@ -73,7 +73,7 @@ describe("startup isolation", () => {
           unreadable.map((loop) => [loop.loopId, loop.reason, loop.storeVersion])
             .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
           [
-            ["broken-session", "corrupt", 2],
+            ["broken-session", "corrupt", 3],
             ["legacy-loop", "legacy_store", 1],
             // A metadata document that is not even an object carries no
             // identity to report; the directory hash still names it.

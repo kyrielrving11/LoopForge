@@ -322,7 +322,7 @@ export function parseGovernanceHistorySegment(
  *  progress, branch, objective, memory, success or evidence projection: it
  *  only locates authoritative documents. */
 export interface LoopDirectoryDocument {
-  schemaVersion: 2;
+  schemaVersion: 3;
   loopId: string;
   revision: number;
   rounds: string[];
@@ -358,10 +358,10 @@ export function validateLoopDirectory(
       );
     }
   }
-  if (raw.schemaVersion !== 2) {
+  if (raw.schemaVersion !== 3) {
     throw new StorageCorruptionError(
       "invalid_format",
-      `Loop ${loopId}: metadata.json does not declare store schema 2`,
+      `Loop ${loopId}: metadata.json does not declare store schema 3`,
       loopId,
     );
   }
@@ -387,7 +387,7 @@ export function validateLoopDirectory(
     );
   }
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     loopId,
     revision: raw.revision as number,
     rounds: [...raw.rounds],

@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 /** Shared test utilities — in-memory store, test data factories.
  *
  * Imported by replay.test.ts and mcp.test.ts to avoid ~50 lines of
@@ -592,6 +593,7 @@ export function committedFeedbackRound(
         round_id: `loop:${loopId}:round:${round}`,
         snapshot: {
           schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+          sources: newSources(loopId, opts.branchId ?? rootBranchId(loopId), round),
           kind: "evaluation",
           branchId: opts.branchId ?? rootBranchId(loopId),
           transactionId: `tx-${loopId}-${round}-${opts.attempt ?? 1}`,
@@ -694,6 +696,7 @@ export function committedBacktrackRound(
         round_id: `loop:${loopId}:round:${round}`,
         snapshot: {
           schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+          sources: newSources(loopId, opts.branchId ?? rootBranchId(loopId), round),
           kind: "rollback",
           branchId: opts.branchId ?? rootBranchId(loopId),
           transactionId,
@@ -780,6 +783,7 @@ export function withTransaction(
   };
   const snapshot = {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+    sources: newSources(loopId, rootBranchId(loopId), round),
     kind: "evaluation",
     branchId: rootBranchId(loopId),
     transactionId: `tx-${loopId}-${round}-${Number(lineage.attempt ?? 1)}`,
@@ -918,6 +922,7 @@ export function mergedLineageRound(
   };
   const snapshot = {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+    sources: newSources(loopId, opts.branchId ?? rootBranchId(loopId), round),
     kind: "evaluation",
     branchId: opts.branchId ?? rootBranchId(loopId),
     transactionId: `tx-${loopId}-${round}-${opts.attempt ?? 1}`,

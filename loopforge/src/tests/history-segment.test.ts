@@ -205,7 +205,7 @@ describe("segment boundaries and read consistency", () => {
       const metadataPath = join(loopDir(root, loopId), "metadata.json");
       const writeMetadata = (rounds: string[]): void => {
         writeFileSync(metadataPath, JSON.stringify({
-          schemaVersion: 2, loopId, revision: directory.revision + 1,
+          schemaVersion: 3, loopId, revision: directory.revision + 1,
           rounds, governance: directory.governance,
         }), "utf8");
       };

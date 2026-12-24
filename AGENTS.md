@@ -6,6 +6,16 @@ Behavior is specified by the code, the tests under `loopforge/src/tests/`, and
 the typed comments in `loopforge/src/protocol.ts`; read those before changing a
 boundary. Do not grow this file with behavior that a test can state instead.
 
+## 4.2.0 implementation scope
+
+The B0 commit preserves 4.1.8. Follow docs/next-core/v3/ENGINEERING.md
+in batches. B1 adds explicitly received text and revisions through a
+trusted local library boundary. No ambient discovery or acceptance edits.
+An MCP relay cannot issue its own trusted identity. The older evaluation
+fields, vetoes, context reasons and full memory display below describe
+transition behavior until B2–B5 replace them and their tests. Keep older
+stores isolated and advertise only working capabilities.
+
 ## Non-negotiable rules
 
 - TypeScript only.

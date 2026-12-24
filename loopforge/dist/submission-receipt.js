@@ -11,6 +11,7 @@
  *   - verification: what the machine observed/verified.
  * A saved report is never a verified fact.
  */
+import { newSources } from "./round-sources.js";
 import { evaluationMemoryBase, loopMemoryEffect, recoveryMemoryEffect, } from "./loop-memory.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, rootBranchId, } from "./round-transaction.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
@@ -297,6 +298,7 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = [], op
             (!view.branchId || item.recovery.transaction_id === view.branchId))?.recovery ?? null;
     const snapshot = {
         schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+        sources: view.sources ?? newSources(view.loopId, view.branchId ?? rootBranchId(view.loopId), view.round),
         branchId: view.branchId ?? rootBranchId(view.loopId),
         transactionId: view.transactionId ?? view.roundId,
         kind: view.kind ?? "evaluation",

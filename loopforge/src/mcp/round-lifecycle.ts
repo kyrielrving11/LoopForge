@@ -10,6 +10,7 @@
  * session ownership, queues, and leases remain in SessionManager.
  */
 
+import { appendInput, basisAvailable } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
 import { LoopForgeEngine } from "../engine.js";
 import {
@@ -282,11 +283,40 @@ export interface StartInput {
   criterionBindings?: Array<{ criterion: string; verifyWith: string[] }>;
 }
 
-/** v4.0.5: the host's invocation-level input. It is carried into ONE prompt
- *  compilation/artifact and never stored as loop task, acceptance or history.
- *  The host owns cross-process persistence. */
+/** Only explicit new relays are archived. Re-rendering an existing prompt
+ * keeps its prior input identity and cannot issue another receipt. */
+function withRelay(held: RoundTransactionSnapshot, inputs?: InvocationInputs): RoundTransactionSnapshot {
+  return inputs?.currentUserInstruction === undefined ? held :
+    { ...held, sources: appendInput(held.sources, inputs.currentUserInstruction) };
+}
+
+/** Only the installed, durably saved candidate may issue a storage receipt. */
+function intakeResult(result: AdvanceResult, session: McpSession,
+    candidate?: import("../protocol.js").ReceivedInput): AdvanceResult {
+  const saved = candidate && session.roundSnapshot?.sources.inputs.at(-1) === candidate;
+  return { ...result,
+    incoming: saved ? { status: "stored", localRef: candidate.localRef } :
+      { status: result.stopReason === "stalled" ? "unknown" : "not_received" },
+    inputDelivery: saved && result.prompt ? "prepared" : "none",
+  };
+}
+
+/** The caller captures the pre-operation source identity *inside* its queue.
+ * A stale re-delivery never acknowledges a new event merely because its text matches. */
+export async function withInputReceipt(session: McpSession, inputs: InvocationInputs | undefined,
+    run: () => Promise<AdvanceResult>): Promise<AdvanceResult> {
+  const previous = session.roundSnapshot?.sources.inputs.at(-1)?.localRef;
+  const result = await run();
+  if (inputs?.currentUserInstruction === undefined || result.incoming) return result;
+  const latest = session.roundSnapshot?.sources.inputs.at(-1);
+  const candidate = result.prompt && latest && latest.localRef !== previous &&
+      latest.origin === "unverified_relay" && latest.original === inputs.currentUserInstruction
+    ? latest : undefined;
+  return intakeResult(result, session, candidate);
+}
+
 export interface InvocationInputs {
-  /** Trimmed, non-empty. An empty/whitespace value is `invalid_argument`. */
+  /** Verbatim, non-empty. An empty/whitespace value is `invalid_argument`. */
   currentUserInstruction?: string;
 }
 
@@ -305,8 +335,7 @@ export class InvocationInputError extends Error {
 
 /** v4.0.5: normalize the invocation instruction at the transport boundary.
  *  `undefined`/absent stays absent ("not provided"); non-string or
- *  empty/whitespace is a structural defect. The trimmed text is stored
- *  verbatim — no case folding, no internal-whitespace folding. */
+ *  empty/whitespace is a structural defect. Trim only for display. */
 export function normalizeCurrentUserInstruction(
   raw: unknown,
 ): string | undefined {
@@ -336,7 +365,9 @@ export function normalizeInvocationInputs<T extends InvocationInputs>(
   if (instruction === undefined && inputs.currentUserInstruction === undefined) {
     return inputs;
   }
-  return { ...inputs, currentUserInstruction: instruction } as T;
+  // Preserve bytes for intake. Only the downstream display is trimmed.
+  return { ...inputs, currentUserInstruction: instruction === undefined
+    ? undefined : inputs.currentUserInstruction } as T;
 }
 
 /** v3.9.4: a structural defect in the start criteria argument. The MCP
@@ -440,6 +471,7 @@ export interface DreamOutcome {
 /** v4.1.4: a dream that passed every read-only check and will change Loop
  *  Memory: the normalized patch and its effect on the held round's baseline. */
 export interface DreamPlan {
+  basis?: string[];
   kind: "apply";
   patch: LoopMemoryPatch;
   effect: LoopMemoryEffect;
@@ -465,6 +497,8 @@ function governanceRecoveryExits(hasHandle: boolean): string {
 }
 
 export interface AdvanceResult {
+  incoming?: import("../protocol.js").IntakeReceipt;
+  inputDelivery?: "prepared" | "none";
   sessionId: string;
   /** Durable loop identity, returned with the held prompt so a restarted
    *  agent can call `loopforge_resume` without reconstructing IDs. Absent on
@@ -1788,15 +1822,12 @@ export class RoundLifecycle {
     const held = heldPromptSnapshot(session);
     if (!held?.promptArtifact) return null;
     const instruction = inputs?.currentUserInstruction;
-    if (instruction === undefined ||
-        instruction === held.promptArtifact.currentUserInstruction) {
+    if (instruction === undefined) {
       const repaired = await this.ensureHeldStateFile(
         session, held, operation, context);
       return repaired ?? this.heldPromptResult(session, undefined, context);
     }
-    return this.recompileHeldPrompt(session, held, {
-      currentUserInstruction: instruction,
-    }, operation, context);
+    return this.recompileHeldWithInstruction(session, instruction, operation, context);
   }
 
   /** v4.0.5: the public `loopforge_next` instruction-recompile entry. It only
@@ -1805,7 +1836,7 @@ export class RoundLifecycle {
    *  was validated by SessionManager before its queue and lease heartbeat. */
   async recompileHeldWithInstruction(
     session: McpSession,
-    instruction: string,
+    instruction: string | import("../protocol.js").TrustedInput,
     operation?: OperationContext,
     context?: HistoryContext,
   ): Promise<AdvanceResult> {
@@ -1825,17 +1856,11 @@ export class RoundLifecycle {
         },
       };
     }
-    if (instruction === held.promptArtifact.currentUserInstruction) {
-      return await this.heldPromptWithInputs(session, { currentUserInstruction: instruction },
-        operation, context) ?? {
-        sessionId: session.sessionId,
-        round: session.currentRound,
-        prompt: null,
-      };
-    }
-    return this.recompileHeldPrompt(session, held, {
-      currentUserInstruction: instruction,
-    }, operation, context);
+    const candidate = { ...held, sources: appendInput(held.sources, instruction) };
+    const result = await this.recompileHeldPrompt(session, candidate,
+      typeof instruction === "string" ? { currentUserInstruction: instruction } : {},
+      operation, context);
+    return intakeResult(result, session, candidate.sources.inputs.at(-1)!);
   }
 
   /** v4.1.5: publish an operator answer into the SAME held round/attempt. The
@@ -1854,7 +1879,7 @@ export class RoundLifecycle {
       held.promptArtifact?.currentUserInstruction;
     return this.recompileHeldPrompt(
       session,
-      held,
+      withRelay(held, inputs),
       {
         ...(instruction !== undefined ? { currentUserInstruction: instruction } : {}),
         invocationRecovery: inputs?.invocationLost === true &&
@@ -2161,6 +2186,7 @@ export class RoundLifecycle {
     held: RoundTransactionSnapshot,
     rawPatch: unknown,
     context?: HistoryContext,
+    basis?: unknown,
   ): { kind: "result"; result: AdvanceResult } | DreamPlan {
     if (held.dreams.length >= LOOP_MEMORY_LIMITS.maxDreamsPerRound) {
       return {
@@ -2216,6 +2242,14 @@ export class RoundLifecycle {
         },
       };
     }
+    if (basis !== undefined) {
+      if (!basisAvailable(held.sources, held.beforeEvidence.length, basis) ||
+          !validation.patch.upsert?.length) {
+        return { kind: "result", result: this.dreamInvalid(
+          session, held, "invalid_patch", "Basis requires an upsert and available references.") };
+      }
+      return { kind: "apply", patch: validation.patch, effect, basis: [...basis] };
+    }
     return { kind: "apply", patch: validation.patch, effect };
   }
 
@@ -2238,6 +2272,9 @@ export class RoundLifecycle {
     const candidate: RoundTransactionSnapshot = {
       ...held,
       dreams: [...held.dreams, plan.patch],
+      sources: plan.basis ? { ...held.sources, dreamBasis: [
+        ...held.sources.dreamBasis, { dreamIndex: held.dreams.length, refs: plan.basis },
+      ] } : held.sources,
     };
     // v4.1.4 (P15): the current instruction comes from the HELD artifact, not
     // from mutable session state. Every other compile input is unchanged.
@@ -2629,12 +2666,12 @@ export class RoundLifecycle {
         result = await this.completeOperatorResponseRecovery(session, inputs, operation, context);
         break;
       case "retry":
-        return this.prepareRetryWithInputs(session, rejected!, {
+        return this.prepareRetryWithInputs(session, withRelay(rejected!, inputs), {
           currentUserInstruction: instruction, invocationRecovery: action.invocationRecovery,
           operation, context,
         });
       case "recover_invocation":
-        return this.recompileHeldPrompt(session, held!, {
+        return this.recompileHeldPrompt(session, withRelay(held!, inputs), {
           currentUserInstruction: instruction, invocationRecovery: true,
         }, operation, context);
       case "redeliver":
@@ -2852,7 +2889,7 @@ export class RoundLifecycle {
     try {
       preparedRetry = await this.driver(session.engine, session.loopId).prepareRetry(
         retryRequest,
-        session.roundSnapshot,
+        withRelay(session.roundSnapshot, inputs),
         pr.rejectionPrompt ?? "",
         {
           ...(operation ? { operation } : {}),

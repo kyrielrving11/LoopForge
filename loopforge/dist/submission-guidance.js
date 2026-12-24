@@ -111,7 +111,8 @@ export const MEMORY_PATCH_GUIDANCE = {
  *  what to save: an applied dream is already persisted, so a retry, a restart
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
-export const DREAM_TOOL_DESCRIPTION = "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
+export const DREAM_TOOL_DESCRIPTION = "Optionally pin basis refs from this held round (status current/inputs) to the upserts. " +
+    "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
     "a round or command. For committed memory operations use loopforge_replay " +
     "for IDs, loopforge_status(loopId, view=explain, round=N) for text. " +
     "Reports are claims, not observations. An applied dream returns a new handle " +

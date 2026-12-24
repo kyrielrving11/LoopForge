@@ -12,6 +12,7 @@
  * advance pipeline. All round processing still goes through the
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
+import { type SourceQuery, type SourceView } from "../source-views.js";
 import type { DreamDelivery, LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
 import type { LoopStore } from "../loop-store.js";
@@ -260,6 +261,7 @@ export declare class SessionManager implements SessionRegistry {
      *  "already stopped". It never claims a lease, saves a session or writes
      *  history; the committed view supplies every field. */
     getStoppedLoopSummary(loopId: string, context?: HistoryContext): AdvanceResult | null;
+    getSourceView(loopId: string, view: SourceView, query?: SourceQuery): Record<string, unknown>;
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */
     getExplain(loopId: string, round?: number, filter?: import("../protocol.js").HistoryFilter): Record<string, unknown>;
@@ -325,6 +327,9 @@ export declare class SessionManager implements SessionRegistry {
      *  preserved. The handle is re-checked inside the queue before the lease is
      *  renewed, so a stale handle has zero side effects. */
     recompileHeld(handle: unknown, instruction: string): Promise<AdvanceResult>;
+    /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
+    receiveInput(handle: unknown, input: import("../protocol.js").TrustedInput): Promise<AdvanceResult>;
+    private receiveHeld;
     /** v4.1.4: rewrite the held round's Loop Memory without ending the round.
      *
      *  The handle is the only anchor (stale → `submission_handle_mismatch`
@@ -334,7 +339,7 @@ export declare class SessionManager implements SessionRegistry {
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or
      *  round/attempt change. */
-    dream(handle: unknown, memoryPatch: unknown, delivery?: DreamDelivery): Promise<AdvanceResult>;
+    dream(handle: unknown, memoryPatch: unknown, delivery?: DreamDelivery, basis?: unknown): Promise<AdvanceResult>;
     /** v4.1.4: a dream refusal never re-delivers a prompt; the current handle
      *  rides the result so the caller can re-anchor. */
     private dreamMismatchResult;

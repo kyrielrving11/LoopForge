@@ -1,4 +1,5 @@
 /** v3.9.1 — transaction schema 3, complete boundary delta, and the read model. */
+import { newSources } from "../round-sources.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -93,6 +94,7 @@ function feedbackEntry(
         round_id: `loop:${loopId}:round:${round}`,
         snapshot: {
           schemaVersion: opts.schemaVersion ?? ROUND_TRANSACTION_SCHEMA_VERSION,
+          sources: newSources(loopId, `loop:${loopId}:branch:root`, round),
           kind: "evaluation",
           branchId: `loop:${loopId}:branch:root`,
           transactionId: `tx-${loopId}-${round}-1`,

@@ -6,6 +6,7 @@
  * a process crash is idempotent.
  */
 
+import { newSources, validSources } from "./round-sources.js";
 import { createHash } from "node:crypto";
 import type { LoopStore, VaultEntry } from "./loop-store.js";
 import { deriveObservationDeltas, observationVersionIssue } from "./evidence-provider.js";
@@ -87,9 +88,10 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  `context_request` with the conditional `next_context`.
  *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
  *  observations and adds the held round's `dreams`.
- *  Schema 16 binds a rollback to its pre-restore backup. Earlier versions are
+ *  Schema 16 binds a rollback to its pre-restore backup. Schema 17 carries
+ *  the held identity, ordered originals and Dream references. Earlier versions are
  *  reported as legacy; there is no migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 16 as const;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 17 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -108,6 +110,7 @@ export function deriveTransactionId(input: {
   roundId: string;
   attempt: number;
   promptHash?: string;
+  inputDigest?: string;
   /** Only a revision within the same held context replaces a prior identity. */
   replaces?: string;
   recovery?: {
@@ -139,6 +142,9 @@ export function deriveTransactionId(input: {
       : "",
   ].join("\n");
   const hash = createHash("sha256").update(payload);
+  if (input.kind === "evaluation" && input.inputDigest) {
+    hash.update("\ninputs:").update(input.inputDigest);
+  }
   if (input.kind === "evaluation" && input.replaces) {
     hash.update("\nreplaces:").update(input.replaces);
   }
@@ -186,6 +192,8 @@ export interface RetryContext {
 }
 
 export interface RoundTransactionSnapshot {
+  /** Exact accepted texts and author references, carried across all attempts. */
+  sources: import("./protocol.js").RoundSources;
   schemaVersion: typeof ROUND_TRANSACTION_SCHEMA_VERSION;
   /** v3.9.6: the transaction's branch. The root branch is
    *  `loop:<loopId>:branch:root`; a rollback directive's transactionId names
@@ -374,6 +382,7 @@ export function prepareRoundTransaction(
       : undefined);
   return {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+    sources: newSources(loopId, branchId, round),
     branchId,
     transactionId: deriveTransactionId({
       kind,
@@ -381,6 +390,7 @@ export function prepareRoundTransaction(
       roundId,
       attempt: 1,
       promptHash: promptArtifact?.promptHash,
+      inputDigest: promptArtifact?.inputDigest,
     }),
     kind,
     roundId,
@@ -442,6 +452,7 @@ export function prepareRejectedAttempt(
     roundId: rejected.roundId,
     attempt: promptArtifact.attempt,
     promptHash: promptArtifact.promptHash,
+    inputDigest: promptArtifact.inputDigest,
   });
   // The round-start before-image is the SAME workspace state across attempts;
   // only its owning transaction identity changes. Mid-round savepoints belong
@@ -554,7 +565,8 @@ export function rebindHeldPrompt(
   // its own boundary. No revision log, counter or prior prompt is retained.
   const sameBoundary = artifact.contextMode === previous.contextMode &&
     artifact.contextReason === previous.contextReason;
-  const unchanged = sameBoundary && artifact.promptHash === previous.promptHash &&
+  const unchanged = sameBoundary && artifact.inputDigest === previous.inputDigest &&
+    artifact.promptHash === previous.promptHash &&
     artifact.stateHash === previous.stateHash &&
     artifact.currentUserInstruction === previous.currentUserInstruction;
   const transactionId = unchanged ? held.transactionId : deriveTransactionId({
@@ -563,6 +575,7 @@ export function rebindHeldPrompt(
     roundId: held.roundId,
     attempt: artifact.attempt,
     promptHash: artifact.promptHash,
+    inputDigest: artifact.inputDigest,
     replaces: sameBoundary ? held.transactionId : undefined,
   });
   const beforeCheckpoint = held.beforeCheckpoint
@@ -1189,7 +1202,7 @@ export function parseRoundTransactionSnapshot(
     beforeEvidence,
     afterEvidence,
   } as unknown as RoundTransactionSnapshot;
-  if (snapshot.roundId !== makeRoundId(snapshot.loopId, snapshot.round)) {
+  if (!validSources(snapshot) || snapshot.roundId !== makeRoundId(snapshot.loopId, snapshot.round)) {
     return null;
   }
   return snapshot;
@@ -1429,6 +1442,7 @@ export class RoundTransactionCoordinator {
     const committedSnapshot: RoundTransactionSnapshot = {
       ...snapshot,
       kind: "rollback",
+      sources: { ...snapshot.sources, dreamBasis: [] },
       transactionId: recovery.transaction_id,
       phase: "committed",
       afterEvidence: input.actualEvidence,

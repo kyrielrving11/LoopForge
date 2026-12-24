@@ -13,6 +13,8 @@
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
 
+import { readSourceView, type SourceQuery, type SourceView } from "../source-views.js";
+import { priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
@@ -89,6 +91,8 @@ import {
   RoundLifecycle,
   StartCriteriaError,
   buildLoopRequest,
+  InvocationInputError,
+  withInputReceipt,
   normalizeInvocationInputs,
   normalizeStartCriteria,
 } from "./round-lifecycle.js";
@@ -662,37 +666,39 @@ export class SessionManager implements SessionRegistry {
     };
     const active = this.activeOpsFor(loopId);
     active.add(operation);
-    const persistedStatus = this.persistedStatus(loopId);
-    const context: OperationContext = {
-      operationId: operation.operationId,
-      signal: operation.controller.signal,
-      // The durable fence is written for ordinary running mutations. A
-      // resume/unpause starts from stalled/paused and legitimately writes
-      // `running` itself, so those operations rely on the synchronous guard
-      // plus the lease (which still fence a cross-process takeover).
-      expectedStatus: persistedStatus === "running" ? "running" : undefined,
-      guard: () => this.assertOperationCurrent(operation),
-      guardSession: (session: McpSession) =>
-        this.assertOperationCurrent(operation, session),
-      withWorkspace: async <R>(fn: () => Promise<R>): Promise<R> =>
-        this.workspaceMutex.run(async () => {
-          if (operation.controller.signal.aborted) {
-            throw new OperationInterruptedError(
-              "aborted",
-              "The operation was aborted while waiting for the workspace.",
-            );
-          }
-          return fn();
-        }, operation.controller.signal),
-      beginCriticalSection: () => {
-        operation.critical = true;
-      },
-      endCriticalSection: () => {
-        operation.critical = false;
-      },
-      controlIntent: () => this.controlIntents.get(loopId) ?? null,
-    };
     try {
+      // An unreadable or legacy session can throw before the first mutation.
+      // The operation must still settle and unblock the next caller.
+      const persistedStatus = this.persistedStatus(loopId);
+      const context: OperationContext = {
+        operationId: operation.operationId,
+        signal: operation.controller.signal,
+        // The durable fence is written for ordinary running mutations. A
+        // resume/unpause starts from stalled/paused and legitimately writes
+        // `running` itself, so those operations rely on the synchronous guard
+        // plus the lease (which still fence a cross-process takeover).
+        expectedStatus: persistedStatus === "running" ? "running" : undefined,
+        guard: () => this.assertOperationCurrent(operation),
+        guardSession: (session: McpSession) =>
+          this.assertOperationCurrent(operation, session),
+        withWorkspace: async <R>(fn: () => Promise<R>): Promise<R> =>
+          this.workspaceMutex.run(async () => {
+            if (operation.controller.signal.aborted) {
+              throw new OperationInterruptedError(
+                "aborted",
+                "The operation was aborted while waiting for the workspace.",
+              );
+            }
+            return fn();
+          }, operation.controller.signal),
+        beginCriticalSection: () => {
+          operation.critical = true;
+        },
+        endCriticalSection: () => {
+          operation.critical = false;
+        },
+        controlIntent: () => this.controlIntents.get(loopId) ?? null,
+      };
       this.assertOperationCurrent(operation);
       return await work(context);
     } finally {
@@ -829,7 +835,7 @@ export class SessionManager implements SessionRegistry {
     // artifact records it. Later invocations only receive an instruction the
     // host supplies explicitly.
     if (input.task.trim()) {
-      request.current_user_instruction = input.task.trim();
+      request.current_user_instruction = input.task;
     }
     request.loop_objective = makeLoopObjective({
       objective: operatorAcceptance.task,
@@ -938,6 +944,10 @@ export class SessionManager implements SessionRegistry {
       sessionId,
       loopId,
       round: 1,
+      ...(snapshot?.sources.inputs[0] ? {
+        incoming: { status: "stored" as const, localRef: snapshot.sources.inputs[0].localRef },
+        inputDelivery: "prepared" as const,
+      } : {}),
       ...(handle ? { submissionHandle: handle } : {}),
       // v4.0.2: start is a prompt-bearing result like next/resume; the
       // boundary is projected from the same compiled artifact.
@@ -2286,8 +2296,8 @@ export class SessionManager implements SessionRegistry {
       this.controlIntents.delete(loopId);
 
       try {
-        return await this.lifecycle.resume(
-          target, normalizedInputs, operation, context);
+        return await withInputReceipt(target, normalizedInputs, () =>
+          this.lifecycle.resume(target, normalizedInputs, operation, context));
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           return this.sessionStateResult(target);
@@ -2416,8 +2426,8 @@ export class SessionManager implements SessionRegistry {
       this.controlIntents.delete(loopId);
 
       try {
-        return await this.lifecycle.resume(
-          target, normalizedInputs, operation, context, "unpause");
+        return await withInputReceipt(target, normalizedInputs, () =>
+          this.lifecycle.resume(target, normalizedInputs, operation, context, "unpause"));
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           return this.sessionStateResult(target);
@@ -2590,6 +2600,11 @@ export class SessionManager implements SessionRegistry {
         ? cause.event.round
         : 1;
     return this.lifecycle.stoppedLoopResult(loopId, currentRound, resolved);
+  }
+
+  getSourceView(loopId: string, view: SourceView, query?: SourceQuery): Record<string, unknown> {
+    validateLoopId(loopId);
+    return readSourceView(this.loopStore, loopId, view, query);
   }
 
   /** v3.8: Read-only per-round "why" view over committed facts. Never
@@ -2987,7 +3002,7 @@ export class SessionManager implements SessionRegistry {
       }
       try {
         operation.guardSession(current);
-        return await this.lifecycle.advance(
+        return await withInputReceipt(current, normalizedInputs, () => this.lifecycle.advance(
           current.sessionId,
           output,
           boundary.evaluation,
@@ -2996,7 +3011,7 @@ export class SessionManager implements SessionRegistry {
           normalizedInputs,
           operation,
           context,
-        );
+        ));
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           if (error.reason === "lease") {
@@ -3037,16 +3052,28 @@ export class SessionManager implements SessionRegistry {
    *  handle is required, and the same round/attempt/context boundary is
    *  preserved. The handle is re-checked inside the queue before the lease is
    *  renewed, so a stale handle has zero side effects. */
-  async recompileHeld(
-    handle: unknown,
-    instruction: string,
-  ): Promise<AdvanceResult> {
+  async recompileHeld(handle: unknown, instruction: string): Promise<AdvanceResult> {
+    if (typeof instruction !== "string") throw new InvocationInputError("Expected instruction text");
+    return this.receiveHeld(handle, instruction);
+  }
+
+  /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
+  async receiveInput(handle: unknown, input: import("../protocol.js").TrustedInput): Promise<AdvanceResult> {
+    return this.receiveHeld(handle, structuredClone(input));
+  }
+
+  private async receiveHeld(handle: unknown,
+      instruction: string | import("../protocol.js").TrustedInput): Promise<AdvanceResult> {
     const preflight = this.preflightNext(handle);
-    if ("refusal" in preflight) return preflight.refusal;
+    if ("refusal" in preflight) return { ...preflight.refusal,
+      incoming: { status: "not_received" }, inputDelivery: "none" };
     const { session, handle: parsed } = preflight;
-    const normalizedInputs = normalizeInvocationInputs({
-      currentUserInstruction: instruction,
-    });
+    if (typeof instruction === "string") normalizeInvocationInputs({ currentUserInstruction: instruction });
+    else if (!validTrustedInput(instruction)) {
+      return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
+        submissionError: { code: "invalid_argument", details: { reason_code: "invalid_source" } },
+        incoming: { status: "not_received" }, inputDelivery: "none" };
+    }
 
     return this.runLoopMutation(session.loopId, "advance", async (operation) => {
       const current = this.sessions.get(session.sessionId);
@@ -3077,6 +3104,17 @@ export class SessionManager implements SessionRegistry {
       const heldGuard = this.lifecycle.heldRecompileGuard(
         current, inside.snapshot, context.history);
       if (heldGuard) return heldGuard;
+      if (typeof instruction !== "string") {
+        const prior = priorInput(visibleInputs(context.history, inside.snapshot.sources), instruction);
+        if (prior === "conflict") {
+          return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+            submissionError: { code: "invalid_argument", details: { reason_code: "source_conflict" } },
+            incoming: { status: "not_received" }, inputDelivery: "none" };
+        }
+        if (prior) return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+          submissionHandle: parsed, incoming: { status: "duplicate", localRef: prior.localRef },
+          inputDelivery: "none" };
+      }
       if (this.stalledWithoutLease(current)) return this.sessionStateResult(current);
       if (!current.leaseToken ||
           !this.renewSessionLease(current.loopId, current.leaseToken)) {
@@ -3090,7 +3128,7 @@ export class SessionManager implements SessionRegistry {
         operation.guardSession(current);
         return await this.lifecycle.recompileHeldWithInstruction(
           current,
-          normalizedInputs!.currentUserInstruction!,
+          instruction,
           operation,
           context,
         );
@@ -3131,6 +3169,7 @@ export class SessionManager implements SessionRegistry {
     handle: unknown,
     memoryPatch: unknown,
     delivery: DreamDelivery = "full",
+    basis?: unknown,
   ): Promise<AdvanceResult> {
     const parsed = parseSubmissionHandle(handle);
     if (!parsed) {
@@ -3202,7 +3241,7 @@ export class SessionManager implements SessionRegistry {
       // The dream cap, the dream-aware validation and no_effect only READ.
       // They are decided before the lease heartbeat, so a refused or no-op
       // dream writes nothing — not even a lease renewal.
-      const plan = this.lifecycle.planDream(current, held, memoryPatch, context);
+      const plan = this.lifecycle.planDream(current, held, memoryPatch, context, basis);
       if (plan.kind === "result") return plan.result;
       if (this.stalledWithoutLease(current)) {
         return this.dreamRefusal(
@@ -3517,7 +3556,7 @@ export class SessionManager implements SessionRegistry {
       }
       try {
         operation.guardSession(current);
-        return await this.lifecycle.recover(
+        return await withInputReceipt(current, normalizedInputs, () => this.lifecycle.recover(
           current.sessionId,
           {
             ...validatedRecovery,
@@ -3526,7 +3565,7 @@ export class SessionManager implements SessionRegistry {
           normalizedInputs,
           operation,
           context,
-        );
+        ));
       } catch (error) {
         if (error instanceof OperationInterruptedError) {
           if (error.reason === "lease") {

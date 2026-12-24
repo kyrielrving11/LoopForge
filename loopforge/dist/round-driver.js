@@ -5,6 +5,7 @@
  * as heartbeats, executor deadlines, MCP leases, and response formatting stay
  * in their adapters.
  */
+import { appendInput, newSources } from "./round-sources.js";
 import { boundaryStoreFor } from "./loop-store.js";
 import { captureEntrypointTrust, EvidenceCollector, } from "./evidence-provider.js";
 import { getPolicy } from "./policy.js";
@@ -28,9 +29,13 @@ export class RoundDriver {
         // of them belongs to a held round, so none may inherit held dreams.
         // v4.1.5: the same rule applies to operator-assistance references: a new
         // round/redo never inherits the abandoned or previous round's exchanges.
+        const empty = newSources(loopId, opts.branchId ?? rootBranchId(loopId), round);
+        const sources = request.current_user_instruction?.trim()
+            ? appendInput(empty, request.current_user_instruction) : empty;
         const freshRequest = {
             ...request,
             held_dreams: [],
+            held_inputs: sources.inputs,
             operator_assistance_request_ids: [],
         };
         delete freshRequest.pending_operator_assistance_request_id;
@@ -81,7 +86,7 @@ export class RoundDriver {
             // write a manifest. The driver's caller also guards before persisting.
             opts.operation?.guard();
         }
-        return this.finishPrepare(response, loopId, round, evidenceBaseline, opts, boundary, entrypointTrust);
+        return this.finishPrepare(response, loopId, round, evidenceBaseline, { ...opts, sources }, boundary, entrypointTrust);
     }
     compile(request, loopId, operatorAcceptance, history) {
         const response = this.engine.invokeLoopCompile(request, {
@@ -126,6 +131,7 @@ export class RoundDriver {
             // The retry prompt renders the held round's dreams unchanged; the
             // request is the only carrier (never `session.roundSnapshot`).
             held_dreams: rejected.dreams,
+            held_inputs: rejected.sources.inputs,
             // v4.1.5: the same round's answered operator exchanges ride the retry.
             operator_assistance_request_ids: [
                 ...(rejected.operatorAssistanceRequestIds ?? []),
@@ -192,6 +198,7 @@ export class RoundDriver {
             // dream path is about to install (and would leak the OLD prompt's
             // dreams into the new compile).
             held_dreams: held.dreams,
+            held_inputs: held.sources.inputs,
             // v4.1.5: the held snapshot is also the operator-exchange carrier. A
             // respond/recovery compile adds `pending_operator_assistance_request_id`
             // on the request; the compiler appends it to this array.
@@ -275,6 +282,8 @@ export class RoundDriver {
             compiled,
             ...(beforeCheckpointError ? { beforeCheckpointError } : {}),
         });
+        if (opts.sources)
+            snapshot.sources = opts.sources;
         if (manifest) {
             snapshot.beforeCheckpoint = buildCheckpointRef(manifest, {
                 transactionId: snapshot.transactionId,

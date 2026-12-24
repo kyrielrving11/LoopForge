@@ -5,6 +5,7 @@
  * lineage representation. Consumers receive one stable, read-only view.
  */
 
+import { validSources } from "./round-sources.js";
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import { observationVersionIssue } from "./evidence-provider.js";
@@ -54,6 +55,7 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
 export type CommittedAction = "continue" | "stop" | "recovery";
 
 export interface CommittedRoundView {
+  readonly sources?: import("./protocol.js").RoundSources;
   readonly source: "feedback" | "rollback";
   readonly sourceEntry: VaultEntry | Record<string, unknown>;
   readonly loopId: string;
@@ -211,6 +213,7 @@ function viewFromSnapshot(input: {
     loopId,
     round,
     roundId: snapshot.roundId,
+    sources: snapshot.sources,
     transactionId: snapshot.transactionId,
     branchId: snapshot.branchId,
     kind: snapshot.kind,
@@ -563,6 +566,7 @@ export interface LegacyRound {
     | "observation"
     | "evaluation"
     | "recovery"
+    | "sources"
     | "dreams";
 }
 
@@ -673,6 +677,9 @@ export function legacyTransactionRound(entry: unknown): LegacyRound | null {
           patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
       (snapshot.kind === "rollback" && dreams.length > 0)) {
     return { round, schemaVersion: version ?? -1, envelope: "dreams" };
+  }
+  if (!validSources(snapshot as unknown as RoundTransactionSnapshot)) {
+    return { round, schemaVersion: version ?? -1, envelope: "sources" };
   }
   // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
   // a current-version round cannot silently vanish from history.

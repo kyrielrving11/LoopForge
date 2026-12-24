@@ -36,9 +36,10 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  `context_request` with the conditional `next_context`.
  *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
  *  observations and adds the held round's `dreams`.
- *  Schema 16 binds a rollback to its pre-restore backup. Earlier versions are
+ *  Schema 16 binds a rollback to its pre-restore backup. Schema 17 carries
+ *  the held identity, ordered originals and Dream references. Earlier versions are
  *  reported as legacy; there is no migration. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 16;
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 17;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -52,6 +53,7 @@ export declare function deriveTransactionId(input: {
     roundId: string;
     attempt: number;
     promptHash?: string;
+    inputDigest?: string;
     /** Only a revision within the same held context replaces a prior identity. */
     replaces?: string;
     recovery?: {
@@ -92,6 +94,8 @@ export interface RetryContext {
     rejectedAt: number;
 }
 export interface RoundTransactionSnapshot {
+    /** Exact accepted texts and author references, carried across all attempts. */
+    sources: import("./protocol.js").RoundSources;
     schemaVersion: typeof ROUND_TRANSACTION_SCHEMA_VERSION;
     /** v3.9.6: the transaction's branch. The root branch is
      *  `loop:<loopId>:branch:root`; a rollback directive's transactionId names

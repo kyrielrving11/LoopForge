@@ -109,11 +109,11 @@ export interface StartInput {
         verifyWith: string[];
     }>;
 }
-/** v4.0.5: the host's invocation-level input. It is carried into ONE prompt
- *  compilation/artifact and never stored as loop task, acceptance or history.
- *  The host owns cross-process persistence. */
+/** The caller captures the pre-operation source identity *inside* its queue.
+ * A stale re-delivery never acknowledges a new event merely because its text matches. */
+export declare function withInputReceipt(session: McpSession, inputs: InvocationInputs | undefined, run: () => Promise<AdvanceResult>): Promise<AdvanceResult>;
 export interface InvocationInputs {
-    /** Trimmed, non-empty. An empty/whitespace value is `invalid_argument`. */
+    /** Verbatim, non-empty. An empty/whitespace value is `invalid_argument`. */
     currentUserInstruction?: string;
 }
 /** v4.0.5: resume/unpause transport input. `invocationLost` is the host's
@@ -129,8 +129,7 @@ export declare class InvocationInputError extends Error {
 }
 /** v4.0.5: normalize the invocation instruction at the transport boundary.
  *  `undefined`/absent stays absent ("not provided"); non-string or
- *  empty/whitespace is a structural defect. The trimmed text is stored
- *  verbatim — no case folding, no internal-whitespace folding. */
+ *  empty/whitespace is a structural defect. Trim only for display. */
 export declare function normalizeCurrentUserInstruction(raw: unknown): string | undefined;
 /** v4.0.5: normalize a transport input bundle before any mutation. */
 export declare function normalizeInvocationInputs<T extends InvocationInputs>(inputs?: T): T | undefined;
@@ -179,11 +178,14 @@ export interface DreamOutcome {
 /** v4.1.4: a dream that passed every read-only check and will change Loop
  *  Memory: the normalized patch and its effect on the held round's baseline. */
 export interface DreamPlan {
+    basis?: string[];
     kind: "apply";
     patch: LoopMemoryPatch;
     effect: LoopMemoryEffect;
 }
 export interface AdvanceResult {
+    incoming?: import("../protocol.js").IntakeReceipt;
+    inputDelivery?: "prepared" | "none";
     sessionId: string;
     /** Durable loop identity, returned with the held prompt so a restarted
      *  agent can call `loopforge_resume` without reconstructing IDs. Absent on
@@ -476,7 +478,7 @@ export declare class RoundLifecycle {
      *  recompiles the held prompt for a new invocation instruction: no
      *  submission, no round/attempt change, no evidence collection. The handle
      *  was validated by SessionManager before its queue and lease heartbeat. */
-    recompileHeldWithInstruction(session: McpSession, instruction: string, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    recompileHeldWithInstruction(session: McpSession, instruction: string | import("../protocol.js").TrustedInput, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** v4.1.5: publish an operator answer into the SAME held round/attempt. The
      *  response record is already written; this compiles the same prompt with
      *  the new exchange and returns the new handle. A compile failure keeps the
@@ -536,7 +538,7 @@ export declare class RoundLifecycle {
      *  SessionManager runs it inside the queue but BEFORE the lease heartbeat,
      *  so a refused or no-effect dream writes nothing at all (not even the
      *  lease renewal). ONE history read is supplied by the caller. */
-    planDream(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown, context?: HistoryContext): {
+    planDream(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown, context?: HistoryContext, basis?: unknown): {
         kind: "result";
         result: AdvanceResult;
     } | DreamPlan;

@@ -642,7 +642,7 @@ export interface LoopCompileRequest {
      *  `current_user_instruction`, which never changes `task`. */
     task: string;
     /** v4.0.5: the host's explicit user instruction for THIS invocation,
-     *  already trimmed by the transport boundary. It is invocation input, not
+     *  trimmed only at display. The intake retains exact text. It is invocation input, not
      *  loop identity: it never rewrites `task`, the objective, criteria, hard
      *  constraints or goal identity. It projects into
      *  `CanonicalLoopState.currentUserInstruction` and the prompt/artifact; it
@@ -697,6 +697,8 @@ export interface LoopCompileRequest {
      *  `[]`; only `prepareRetry` and `recompileHeld` carry the held round's
      *  dreams. */
     held_dreams?: LoopMemoryPatch[];
+    /** Internal compile facts supplied by the driver, never an MCP parameter. */
+    held_inputs?: ReceivedInput[];
     /** v4.1.5: the answered Operator Assistance exchanges the held round
      *  carries, in reference order. Resolved from the committed Vault records by
      *  the compiler; a missing or unreadable record fails the compile closed.
@@ -830,9 +832,74 @@ export declare function isPromptContextReason(value: unknown): value is PromptCo
  *  `loop_memory` section (the committed Loop Memory every prompt renders), the
  *  per-round `submission_guidance` projection is gone, and the REQUIRED
  *  `invocationStartRound` fact is added. */
-export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 15;
+export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 16;
+/** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
+export interface SourceKey {
+    source: string;
+    messageId: string;
+    revision: string;
+}
+export type InputRelation = {
+    kind: "new" | "unspecified";
+} | {
+    kind: "supplement";
+    target: SourceKey;
+} | {
+    kind: "replace" | "withdraw";
+    target: SourceKey;
+    range: {
+        whole: true;
+    } | {
+        partIds: string[];
+    };
+};
+/** B1 accepts text retained in this Vault. Part offsets are UTF-16 code
+ * units in the unmodified original, end exclusive. */
+export interface TrustedInput {
+    sourceKey: SourceKey;
+    requestId: string;
+    original: string;
+    parts?: {
+        id: string;
+        start: number;
+        end: number;
+    }[];
+    relation: InputRelation;
+}
+export interface ReceivedInput {
+    localRef: string;
+    receivedOrder: number;
+    origin: "operator" | "unverified_relay";
+    sourceKey?: SourceKey;
+    requestId?: string;
+    original: string;
+    parts?: {
+        id: string;
+        start: number;
+        end: number;
+    }[];
+    relation: InputRelation;
+}
+/** Dream references point to this held round's already captured observations
+ * or input originals. dreamIndex is zero-based and never changes on retry. */
+export interface DreamBasis {
+    dreamIndex: number;
+    refs: string[];
+}
+export interface RoundSources {
+    heldId: string;
+    inputs: ReceivedInput[];
+    dreamBasis: DreamBasis[];
+}
+/** Independent of round acceptance, delivery to the model or business action. */
+export interface IntakeReceipt {
+    status: "stored" | "duplicate" | "not_received" | "unknown";
+    localRef?: string;
+}
 export interface PromptArtifact {
     schemaVersion: typeof PROMPT_ARTIFACT_SCHEMA_VERSION;
+    /** Digest of this held round’s ordered originals, independent of display. */
+    inputDigest?: string;
     /** Round identity: `loop:<loopId>:round:<n>`. */
     roundId: string;
     /** The round number on its own, so a reader does not re-parse roundId. */

@@ -79,7 +79,7 @@ export declare function parseGovernanceHistorySegment(raw: unknown, expected: Se
  *  progress, branch, objective, memory, success or evidence projection: it
  *  only locates authoritative documents. */
 export interface LoopDirectoryDocument {
-    schemaVersion: 2;
+    schemaVersion: 3;
     loopId: string;
     revision: number;
     rounds: string[];

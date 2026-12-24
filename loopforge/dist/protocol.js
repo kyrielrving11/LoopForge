@@ -164,7 +164,7 @@ export function isPromptContextReason(value) {
  *  `loop_memory` section (the committed Loop Memory every prompt renders), the
  *  per-round `submission_guidance` projection is gone, and the REQUIRED
  *  `invocationStartRound` fact is added. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 15;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 16;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

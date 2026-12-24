@@ -1,6 +1,4 @@
-/** Characterization of 7079fd5 for the next-core B0 cut.
- * These assertions document the legacy product, including its limitations.
- * Do not use them as expectations for the new protocol. */
+/** B1 differential cases. The unchanged 4.1.8 oracle lives at 183b218. */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { SessionManager } from "../mcp/session.js";
@@ -23,7 +21,7 @@ const next = "replacement-b0-U18";
 const note = "tentative-b0-M3";
 const success = () => evaluationFor({ outcome: "success", shouldContinue: false });
 
-describe("B0 / 4.1.8 held work and delivery", () => {
+describe("B1 / intake, submission and delivery", () => {
   for (const route of ["continue", "complete", "limit", "reject"] as const) {
     it(`submits the old work with another input: ${route}`, async () => {
       if (route === "reject") installFailingRequiredCommand();
@@ -43,7 +41,15 @@ describe("B0 / 4.1.8 held work and delivery", () => {
           route === "continue" || route === "limit" ? evaluationFor() : success(),
           { currentUserInstruction: next });
         assert.equal(result.submissionError, undefined);
-        assert.equal("incoming" in result, false);
+        const received = route === "continue" || route === "reject";
+        assert.equal(result.incoming?.status, received ? "stored" : "not_received");
+        assert.equal(result.inputDelivery, received ? "prepared" : "none");
+        if (received) {
+          assert.ok(result.incoming?.localRef);
+          const found = manager.getSourceView(loopId, "inputs",
+            { select: "read", refs: [result.incoming.localRef] });
+          assert.ok(JSON.stringify(found).includes(next));
+        }
         const committed = store.readRound(loopId, 1);
         if (route === "reject") {
           assert.equal(committed, null);
@@ -124,7 +130,7 @@ describe("B0 / 4.1.8 held work and delivery", () => {
     } finally { manager.close(); }
   });
 
-  it("normalizes identical input, rekeys A-B-A and ignores ordinary updates during pause", async () => {
+  it("retains unkeyed originals, rekeys A-B-A and ignores ordinary updates during pause", async () => {
     const store = new MemoryLoopStore();
     const manager = new SessionManager(store);
     const loopId = "baseline-pause";
@@ -132,8 +138,10 @@ describe("B0 / 4.1.8 held work and delivery", () => {
       const start = await manager.create({ task: "Pause input", loopId });
       const a = await manager.recompileHeld(start.submissionHandle, first);
       const same = await manager.recompileHeld(a.submissionHandle, "  " + first + "\n");
-      assert.deepEqual(same.submissionHandle, a.submissionHandle);
-      const b = await manager.recompileHeld(a.submissionHandle, next);
+      assert.notDeepEqual(same.submissionHandle, a.submissionHandle);
+      assert.equal((manager.getSourceView(loopId, "inputs").inputs as { original: string }[]).at(-1)?.original,
+        "  " + first + "\n");
+      const b = await manager.recompileHeld(same.submissionHandle, next);
       const again = await manager.recompileHeld(b.submissionHandle, first);
       assert.notDeepEqual(again.submissionHandle, a.submissionHandle);
       assert.equal(manager.pause(start.sessionId).status, "paused");
@@ -143,13 +151,14 @@ describe("B0 / 4.1.8 held work and delivery", () => {
     } finally { manager.close(); }
   });
 
-  it("rejects unadvertised status views at dispatch and refuses the fifth Dream", async () => {
+  it("accepts the four source views, rejects unknown ones and preserves the B1 Dream limit", async () => {
     const manager = new SessionManager(new MemoryLoopStore());
     const loopId = "baseline-dream";
     try {
       for (const view of ["current", "inputs", "memory", "history"]) {
-        assert.throws(() => validateToolDispatchInput("loopforge_status", { loopId, view }));
+        validateToolDispatchInput("loopforge_status", { loopId, view });
       }
+      assert.throws(() => validateToolDispatchInput("loopforge_status", { loopId, view: "unknown" }));
       validateToolDispatchInput("loopforge_status", { loopId, view: "handle" });
       const start = await manager.create({ task: "Write notes", loopId });
       for (let n = 1; n <= 5; n++) {

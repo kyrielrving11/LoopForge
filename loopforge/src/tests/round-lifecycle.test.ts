@@ -252,7 +252,7 @@ describe("RoundLifecycle — reconstructSession", async () => {
       const loopId = "gap-loop";
       store.appendEntry(committedFeedbackRound(1, { loopId }));
       store.writeSession(loopId, {
-        schemaVersion: 2,
+        schemaVersion: 3,
         loopId,
         updatedAt: new Date().toISOString(),
         entry: makeSessionEntry({ loopId, sessionId: "sess-gap", currentRound: 2 }),

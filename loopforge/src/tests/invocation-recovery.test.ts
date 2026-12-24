@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 /** v4.0.5 — invocation cold handoff and the invocation-level user instruction.
  *
  *  The cold handoff recompiles the SAME logical round/attempt as
@@ -397,7 +398,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       restarted.close();
     }
   });
-  it("resume with an instruction keeps invocation recovery and is idempotent", async () => {
+  it("resume keeps invocation recovery and redelivers without inventing another input", async () => {
     const provider = countingProvider();
     const store = new MemoryLoopStore();
     const loopId = "cold-instruction-resume";
@@ -416,9 +417,8 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       assert.equal(withInstruction?.contextReason, "invocation_recovery");
       assert.equal(withInstruction?.level, "l2");
       assert.match(withInstruction!.prompt!, /Late cold instruction/);
-      const same = await restarted.resume(loopId, {
-        currentUserInstruction: "Late cold instruction",
-      });
+      const same = await restarted.resume(loopId);
+      assert.equal(same?.incoming, undefined);
       assert.deepEqual(same?.submissionHandle, withInstruction?.submissionHandle);
       assert.equal(same?.prompt, withInstruction?.prompt);
     } finally {
@@ -758,17 +758,18 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
         (entry) => entry.task_type === "feedback").length, 0,
       "instruction recompile writes no Vault round");
 
-      // Same instruction is idempotent.
+      // Equal text from an unkeyed relay is not proof of the same event.
       const repeated = await TOOL_HANDLERS.loopforge_next(mgr, {
         submissionHandle: recompiled.submissionHandle,
         currentUserInstruction: "A new host direction",
       });
-      assert.deepEqual(repeated.submissionHandle, recompiled.submissionHandle);
-      assert.equal(repeated.prompt, recompiled.prompt);
+      assert.notDeepEqual(repeated.submissionHandle, recompiled.submissionHandle);
+      assert.match(String(repeated.prompt), /A new host direction/);
+      assert.equal(mgr.get(sessionId)!.roundSnapshot!.sources.inputs.length, 3);
 
       // A different instruction recompiles again with a new handle.
       const changed = await TOOL_HANDLERS.loopforge_next(mgr, {
-        submissionHandle: recompiled.submissionHandle,
+        submissionHandle: repeated.submissionHandle,
         currentUserInstruction: "A different direction",
       });
       assert.notDeepEqual(changed.submissionHandle, recompiled.submissionHandle);
@@ -1185,7 +1186,7 @@ describe("v4.0.5 — instruction travels through submissions and resume", () => 
     }
   });
 
-  it("resume recompiles for a new instruction and is idempotent", async () => {
+  it("resume distinguishes redelivery from a second unkeyed instruction", async () => {
     const provider = countingProvider();
     const store = new MemoryLoopStore();
     const loopId = "resume-instruction";
@@ -1216,12 +1217,15 @@ describe("v4.0.5 — instruction travels through submissions and resume", () => 
         "First resume direction");
       assert.equal(provider.reset(), captures);
 
-      const same = await restarted.resume(loopId, {
-        currentUserInstruction: "First resume direction",
-      });
+      const same = await restarted.resume(loopId);
+      assert.equal(same?.incoming, undefined);
       assert.deepEqual(same?.submissionHandle, first!.submissionHandle);
       assert.equal(same?.prompt, first!.prompt);
 
+      const separate = await restarted.resume(loopId, { currentUserInstruction: "First resume direction" });
+      assert.equal(separate?.incoming?.status, "stored");
+      assert.notEqual(separate?.incoming?.localRef, first?.incoming?.localRef);
+      assert.notDeepEqual(separate?.submissionHandle, first?.submissionHandle);
       const next = await restarted.resume(loopId, {
         currentUserInstruction: "Second resume direction",
       });
@@ -1366,6 +1370,7 @@ describe("v4.0.5 — rebindHeldPrompt keeps the retry identity", () => {
     const posture = fixtureEvidencePosture(2);
     return {
       schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+      sources: newSources(loopId, branchId, 2),
       branchId,
       transactionId: "tx-old",
       kind: "evaluation",

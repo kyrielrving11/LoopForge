@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 /** v4.1.0 — content-addressed workspace boundaries.
  *
  * These tests pin the Phase 3 storage contract: one immutable object per
@@ -331,6 +332,7 @@ describe("v4.1.0 — immutable boundary objects", () => {
     const after = parseRefObservation("after", otherHash);
     const parsed = parseRoundTransactionSnapshot({
       schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+      sources: newSources("x", "loop:x:branch:root", 1),
       kind: "evaluation",
       branchId: "loop:x:branch:root",
       transactionId: "tx-1",
@@ -366,6 +368,7 @@ describe("v4.1.0 — immutable boundary objects", () => {
     const hash = resolver.put(boundary);
     const parsed = parseRoundTransactionSnapshot({
       schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+      sources: newSources("x", "loop:x:branch:root", 1),
       kind: "evaluation",
       branchId: "loop:x:branch:root",
       transactionId: "tx-1",
@@ -416,6 +419,7 @@ describe("v4.1.0 — immutable boundary objects", () => {
     const mismatchedHash = resolver.put(mismatched);
     const mismatchParsed = parseRoundTransactionSnapshot({
       schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+      sources: newSources("x", "loop:x:branch:root", 1),
       kind: "evaluation",
       branchId: "loop:x:branch:root",
       transactionId: "tx-1",

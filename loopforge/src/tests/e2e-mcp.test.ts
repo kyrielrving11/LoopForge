@@ -13,8 +13,11 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
+import { SessionManager } from "../mcp/session.js";
+import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
+import { testCommandProvider } from "./_helpers.js";
 import { FileLoopStore } from "../loop-store.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { join, resolve, dirname } from "node:path";
@@ -194,6 +197,90 @@ class McpClient {
 }
 
 // ── Test ─────────────────────────────────────────────────────────────────────
+
+it("B1: trusted revisions and pinned Dream survive a cold MCP start in the same held round", async () => {
+  const fixture = JSON.parse(readFileSync(new URL(
+    "../../../docs/next-core/v3/fixtures/B1-held-input.json", import.meta.url), "utf8"));
+  const cwd = mkdtempSync(join(tmpdir(), "loopforge-b1-"));
+  const loopId = "held-input";
+  const root = join(cwd, ".loopforge");
+  const store = new FileLoopStore(root);
+  const expected = fixture.next.afterResume;
+  const command = { ...testCommandProvider(), phase: "both" as const, name: "import-17" };
+  resetPolicy();
+  setPolicyForTest({ ...DEFAULT_POLICY,
+    state_file: { ...DEFAULT_POLICY.state_file, enabled: false },
+    evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [command] },
+  });
+  const manager = new SessionManager(store);
+  let client: McpClient | undefined;
+  try {
+    const [first, revision] = fixture.messages;
+    const { source, requestId, revision: version } = fixture.next.trustedFixtureOnly;
+    const sourceKey = { source, messageId: first.alias, revision: version };
+    const start = await manager.create({ loopId, task: fixture.task });
+    const parts = Object.entries(first.parts as Record<string, string>).map(([id, text]) => {
+      const start = first.original.indexOf(text);
+      return { id, start, end: start + text.length };
+    });
+    const a = await manager.receiveInput(start.submissionHandle, {
+      original: first.original, sourceKey, requestId, parts, relation: { kind: "new" },
+    });
+    assert.equal(a.incoming?.status, "stored");
+    const before = manager.getSourceView(loopId, "current");
+    const obs = (before.observations as { ref: string; commandId: string; exitCode: number }[])[0]!;
+    assert.equal(obs.commandId, command.name);
+    assert.equal(obs.exitCode, fixture.next.trustedFixtureOnly.observationBeforeDream.exitCode);
+    const dream = await manager.dream(a.submissionHandle,
+      { upsert: [fixture.dream] }, "effect", [obs.ref, a.incoming!.localRef!]);
+    assert.equal(dream.dream?.applied, true);
+    const b = await manager.receiveInput(dream.submissionHandle, {
+      original: revision.original, sourceKey: { ...sourceKey, messageId: revision.alias },
+      requestId, relation: { kind: "withdraw", target: sourceKey,
+        range: { partIds: fixture.next.trustedFixtureOnly.withdraw.partIds } },
+    });
+    assert.equal(b.incoming?.status, "stored");
+    assert.ok(b.prompt?.includes(first.parts.X));
+    assert.ok(!b.prompt?.includes(first.parts.Y));
+    assert.ok(b.prompt?.includes(revision.original));
+    manager.pause(start.sessionId);
+    manager.close();
+    client = new McpClient(cwd);
+    await client.call("initialize", { protocolVersion: "2024-11-05" });
+    const resumed = await client.tool("loopforge_resume", { loopId });
+    assert.equal(resumed.round, expected.round);
+    assert.ok(String(resumed.prompt).includes(first.parts.X));
+    const session = store.readSession(loopId);
+    const read = (view: string, extra = {}) => client!.tool("loopforge_status", { loopId, view, ...extra });
+    const current = await read("current");
+    assert.equal(current.view, "current");
+    assert.equal(current.heldId, before.heldId);
+    assert.equal(current.attempt, before.attempt);
+    assert.equal(current.committedThrough, 0);
+    const inputs = await read("inputs");
+    assert.deepEqual((inputs.active as {partId:string}[]).map(p => p.partId), ["X"]);
+    assert.deepEqual((inputs.retired as {partId:string}[]).map(p => p.partId), ["Y"]);
+    const exact = await read("inputs", { select: "read", refs: [b.incoming!.localRef, a.incoming!.localRef] });
+    assert.deepEqual((exact.inputs as {original:string}[]).map(i => i.original), [revision.original, first.original]);
+    const memory = await read("memory", { memoryId: fixture.dream.id });
+    assert.deepEqual(memory.entries, [{ ...fixture.dream, round: 1 }]);
+    const linked = (memory.linkedVersions as {basis: unknown[]; held: boolean}[])[0]!;
+    assert.equal(linked.held, true);
+    assert.deepEqual(linked.basis, [obs, { ref: a.incoming!.localRef, kind: "input" }]);
+    const history = await read("history");
+    assert.deepEqual(history.rounds, expected.committedRounds);
+    for (const view of [inputs, exact, memory, history]) assert.equal(view.viewRef, current.viewRef);
+    assert.deepEqual(store.readSession(loopId), session, "views did not save or renew the lease");
+    assert.deepEqual(store.listRoundDocuments(loopId), []);
+    const denied = await read("inputs", { select: "read", refs: ["another-loop/u1"] });
+    assert.equal((denied.error as {code: string}).code, "source_unavailable");
+  } finally {
+    if (client) await client.shutdown();
+    manager.close();
+    resetPolicy();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
 
 describe("MCP session takeover", () => {
   for (const withDream of [false, true]) {

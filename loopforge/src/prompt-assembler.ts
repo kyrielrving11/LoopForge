@@ -318,6 +318,12 @@ function commonMandatorySections(
     });
   }
 
+  if (state.inputNotes) {
+    sections.push({
+      id: "operator_inputs", mandatory: true, coverageIds: [],
+      text: section("Operator inputs · status view=inputs for originals", state.inputNotes),
+    });
+  }
   const instruction = state.currentUserInstruction;
   if (instruction &&
       instruction !== state.currentTask.trim() &&
@@ -577,6 +583,7 @@ const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   // v4.0.5: the host instruction sits immediately after Current Task; a
   // protected fact must outrank every narrative section.
   current_user_instruction: 1,
+  operator_inputs: 1,
   // v4.1.5: external operator input sits beside the host instruction, before
   // governance rows. It declares no normative ids.
   operator_assistance: 2,

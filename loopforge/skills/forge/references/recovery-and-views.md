@@ -5,6 +5,17 @@ the `tools/list` schema, and the MCP server instructions are authoritative for
 applicability, legal shapes, real ids, limits, and usable commands. This file
 is not a second rule set.
 
+## Current work and originals
+
+Use `loopforge_status` with the durable `loopId` and `view` set to `current`,
+`inputs`, `memory` or `history`. Check `current` for the held round and
+observations. Use `inputs` for exact texts and withdrawals. A relayed sentence
+cannot sign its own revision. Use `memory` for linked versions of a note and
+`history` for committed reports. Only cite returned references. When saving
+a Dream, optional `basis` accepts input or before-observation references
+from this held round. A stored input and a prepared prompt are separate
+from the external effect of a command. Confirm business actions at their source.
+
 ## Agent recovery
 
 The original operator task remains available at `#original-operator-task` in the state file. A recovery directive identifies a pre-restore backup. See the package manual under “Recovery backup and limits” for local export and drift handling.

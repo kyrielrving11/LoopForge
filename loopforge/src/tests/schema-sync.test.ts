@@ -312,15 +312,15 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (boundaryProps.schemaVersion as SchemaNode).const,
       WORKSPACE_BOUNDARY_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 16);
-    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 14);
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 17);
+    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 15);
     assert.equal(POLICY_SCHEMA_VERSION, "15");
     assert.equal(OPERATOR_ASSISTANCE_SCHEMA_VERSION, 1);
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 3);
     assert.equal(WORKSPACE_BOUNDARY_SCHEMA_VERSION, 1);
     // v4.1.7 storage boundary: the store schema and the history segment
     // format are versioned separately and must move together.
-    assert.equal(LOOP_STORE_SCHEMA_VERSION, 2);
+    assert.equal(LOOP_STORE_SCHEMA_VERSION, 3);
     assert.equal(HISTORY_SEGMENT_FORMAT, 1);
   });
 

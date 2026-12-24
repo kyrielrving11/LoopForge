@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 /** v3.9.1 — submission receipts: saved reports, effects, verification. */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -51,6 +52,7 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
   const pr = result();
   const snapshot = {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+    sources: newSources("receipt", "loop:receipt:branch:root", 1),
     branchId: "loop:receipt:branch:root",
     transactionId: "tx-test",
     kind: "evaluation",

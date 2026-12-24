@@ -1,4 +1,4 @@
-/** Typed per-loop persistence — Loop Store schema 2.
+/** Typed per-loop persistence — Loop Store schema 3.
  *
  * Layout:
  *   .loopforge/loops/<sha256(loopId)>/metadata.json      directory (only locator)
@@ -43,7 +43,7 @@ export interface VaultEntry {
     full_prompt?: string;
     [key: string]: unknown;
 }
-export declare const LOOP_STORE_SCHEMA_VERSION: 2;
+export declare const LOOP_STORE_SCHEMA_VERSION: 3;
 /** One loop directory a bulk scan could not read. It is reported, never
  *  guessed at, and never hides a readable sibling loop. */
 export interface UnreadableLoop {
@@ -196,7 +196,7 @@ export declare class FileLoopStore implements LoopStore {
     /** Read the directory, publishing nothing. `null` means the loop has no
      *  store directory yet; a v1 directory is a hard legacy error. */
     private readDirectory;
-    /** A read that must not silently treat a v2 session-without-directory as an
+    /** A read that must not silently treat a current session-without-directory as an
      *  empty loop. */
     private readDirectoryOrCorrupt;
     /** One consistent read window over the directory and every segment it

@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.2.0
+
+- B1 introduces round-scoped text originals, exact source revisions and
+  optional Dream links to existing observations. Read current work, inputs,
+  memory and committed history through MCP status.
+- Loop Store 3, transaction 17, canonical state 15 and prompt artifact 16.
+  Use the original runtime for older tasks. No automatic data migration.
+- Reduces Windows metadata contention while preserving atomic publication.
+
 ## 4.1.8
 
 - Replay, Explain and CLI Explain support exact queries on the current

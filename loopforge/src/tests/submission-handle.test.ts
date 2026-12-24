@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -47,6 +48,7 @@ function artifact(overrides: Partial<PromptArtifact> = {}): PromptArtifact {
 function snapshot(overrides: Partial<RoundTransactionSnapshot> = {}): RoundTransactionSnapshot {
   return {
     schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+    sources: newSources("handle-test", "loop:handle-test:branch:root", 2),
     branchId: "loop:handle-test:branch:root",
     transactionId: TX,
     kind: "evaluation",

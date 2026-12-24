@@ -45,6 +45,7 @@ import {
   resolveConstraintRetractions,
   type ConstraintProvenance,
 } from "./constraint-lifecycle.js";
+import { inputProjection, inputDigest } from "./round-sources.js";
 import { assemblePromptArtifact, truncatedSectionsOf } from "./prompt-assembler.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import {
@@ -697,6 +698,8 @@ export function compileLoop(
     previousRound: { ...previous, committed: previous.view !== null },
     recoveryBrief,
     loopMemory,
+    ...inputProjection([...windowRounds.flatMap(r =>
+      r.sources?.inputs.filter(i => i.origin === "operator") ?? []), ...request.held_inputs ?? []]),
     context: {
       round: request.round,
       attempt: request.attempt,
@@ -792,6 +795,8 @@ export function compileLoop(
     contextMode: boundary.mode,
     contextReason: boundary.reason,
   });
+  // Source identity is independent of the bytes selected for display.
+  if (request.held_inputs?.length) artifact.inputDigest = inputDigest(request.held_inputs);
   response.prompt = artifact.renderedPrompt;
   response.prompt_artifact = artifact;
   if (markdown !== undefined) {

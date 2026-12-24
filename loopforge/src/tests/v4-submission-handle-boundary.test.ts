@@ -216,7 +216,9 @@ describe("v4.0.0 submission-handle boundary", () => {
     const current = await instruct("Inspect A");
     assert.equal(first.prompt, current.prompt);
     assert.notDeepEqual(first.submissionHandle, current.submissionHandle);
-    assert.deepEqual((await instruct("Inspect A")).submissionHandle, current.submissionHandle);
+    // Redelivery keeps the handle. A separate unkeyed submission is a new original.
+    const delivered = await mgr.resume(loopId);
+    assert.deepEqual(delivered?.submissionHandle, current.submissionHandle);
     const before = structuredClone(mgr.get(sessionId)!.roundSnapshot);
     const metrics = policyMetrics.snapshot(loopId);
     const vault = structuredClone(store);

@@ -1476,6 +1476,12 @@
             "$ref": "#/$defs/LoopMemoryPatch"
           }
         },
+        "held_inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReceivedInput"
+          }
+        },
         "operator_assistance_request_ids": {
           "type": "array",
           "items": {
@@ -1600,12 +1606,338 @@
         "invocation_recovery"
       ]
     },
+    "SourceKey": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "messageId",
+        "revision"
+      ],
+      "description": "4.2.0. Issued only by a trusted local caller. A model's text is a relay."
+    },
+    "InputRelation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "new"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "unspecified"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "supplement"
+              ]
+            },
+            "target": {
+              "$ref": "#/$defs/SourceKey"
+            }
+          },
+          "required": [
+            "kind",
+            "target"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "replace"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "withdraw"
+                  ]
+                }
+              ]
+            },
+            "target": {
+              "$ref": "#/$defs/SourceKey"
+            },
+            "range": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "whole": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "whole"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "partIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "partIds"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "range"
+          ]
+        }
+      ]
+    },
+    "TrustedInput": {
+      "type": "object",
+      "properties": {
+        "sourceKey": {
+          "$ref": "#/$defs/SourceKey"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "original": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "start",
+              "end"
+            ]
+          }
+        },
+        "relation": {
+          "$ref": "#/$defs/InputRelation"
+        }
+      },
+      "required": [
+        "sourceKey",
+        "requestId",
+        "original",
+        "relation"
+      ],
+      "description": "B1 accepts text retained in this Vault. Part offsets are UTF-16 code\nunits in the unmodified original, end exclusive."
+    },
+    "ReceivedInput": {
+      "type": "object",
+      "properties": {
+        "localRef": {
+          "type": "string"
+        },
+        "receivedOrder": {
+          "type": "number"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "operator"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "unverified_relay"
+              ]
+            }
+          ]
+        },
+        "sourceKey": {
+          "$ref": "#/$defs/SourceKey"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "original": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "start",
+              "end"
+            ]
+          }
+        },
+        "relation": {
+          "$ref": "#/$defs/InputRelation"
+        }
+      },
+      "required": [
+        "localRef",
+        "receivedOrder",
+        "origin",
+        "original",
+        "relation"
+      ]
+    },
+    "DreamBasis": {
+      "type": "object",
+      "properties": {
+        "dreamIndex": {
+          "type": "number"
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "dreamIndex",
+        "refs"
+      ],
+      "description": "Dream references point to this held round's already captured observations\nor input originals. dreamIndex is zero-based and never changes on retry."
+    },
+    "RoundSources": {
+      "type": "object",
+      "properties": {
+        "heldId": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReceivedInput"
+          }
+        },
+        "dreamBasis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DreamBasis"
+          }
+        }
+      },
+      "required": [
+        "heldId",
+        "inputs",
+        "dreamBasis"
+      ]
+    },
+    "IntakeReceipt": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "stored"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "duplicate"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "not_received"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "unknown"
+              ]
+            }
+          ]
+        },
+        "localRef": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "description": "Independent of round acceptance, delivery to the model or business action."
+    },
     "PromptArtifact": {
       "type": "object",
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 15
+          "const": 16
+        },
+        "inputDigest": {
+          "type": "string"
         },
         "roundId": {
           "type": "string"

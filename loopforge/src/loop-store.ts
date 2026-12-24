@@ -1,4 +1,4 @@
-/** Typed per-loop persistence — Loop Store schema 2.
+/** Typed per-loop persistence — Loop Store schema 3.
  *
  * Layout:
  *   .loopforge/loops/<sha256(loopId)>/metadata.json      directory (only locator)
@@ -119,7 +119,7 @@ export interface VaultEntry {
   [key: string]: unknown;
 }
 
-export const LOOP_STORE_SCHEMA_VERSION = 2 as const;
+export const LOOP_STORE_SCHEMA_VERSION = 3 as const;
 
 /** One loop directory a bulk scan could not read. It is reported, never
  *  guessed at, and never hides a readable sibling loop. */
@@ -475,7 +475,7 @@ export class FileLoopStore implements LoopStore {
         loopId,
         reason: "legacy_store" as const,
         storeVersion,
-        detail: "the loop directory was written by Loop Store schema 1",
+        detail: `the loop directory was written by Loop Store schema ${storeVersion}`,
       },
     });
     const metadataPath = join(dir, "metadata.json");
@@ -501,14 +501,14 @@ export class FileLoopStore implements LoopStore {
       if (!loopIdValid) {
         return corrupt(null, storeVersion, "metadata.json declares an invalid loopId");
       }
-      if (storeVersion === 1) return legacy(declaredLoopId, 1);
-      if (storeVersion !== 2) {
+      if (storeVersion === 1 || storeVersion === 2) return legacy(declaredLoopId, storeVersion);
+      if (storeVersion !== LOOP_STORE_SCHEMA_VERSION) {
         return corrupt(declaredLoopId, storeVersion,
           "metadata.json does not declare a supported store schema");
       }
       const expectedName = createHash("sha256").update(declaredLoopId!).digest("hex");
       if (expectedName !== directoryName) {
-        return corrupt(declaredLoopId, 2,
+        return corrupt(declaredLoopId, storeVersion,
           "metadata.json loop identity does not match its directory name");
       }
       try {
@@ -517,13 +517,13 @@ export class FileLoopStore implements LoopStore {
         // so neither bulk startup nor view=all fails on a sibling's JSON.
         this.readSession(declaredLoopId!);
       } catch (error) {
-        if (error instanceof LegacyStoreError) return legacy(declaredLoopId, 1);
-        return corrupt(declaredLoopId, 2,
+        if (error instanceof LegacyStoreError) return legacy(declaredLoopId, error.storeVersion);
+        return corrupt(declaredLoopId, storeVersion,
           error instanceof Error ? error.message : String(error));
       }
       return { kind: "readable", loopId: declaredLoopId! };
     }
-    // No directory document. A v2 directory is always published before its
+    // No directory document. A current directory is always published before its
     // session, so a session or history tree without one is corruption; a v1
     // session is a pre-2.14 orphan directory.
     const sessionPath = join(dir, "session.json");
@@ -541,7 +541,7 @@ export class FileLoopStore implements LoopStore {
       const loopId = isRecord(raw) && typeof raw.loopId === "string" && raw.loopId.length > 0
         ? raw.loopId
         : null;
-      if (storeVersion === 1) return legacy(loopId, 1);
+      if (storeVersion === 1 || storeVersion === 2) return legacy(loopId, storeVersion);
       return corrupt(loopId, storeVersion,
         "a session exists without its store directory document");
     }
@@ -568,8 +568,8 @@ export class FileLoopStore implements LoopStore {
         loopId,
       );
     }
-    if (isRecord(value) && value.schemaVersion === 1) {
-      throw new LegacyStoreError(loopId, 1, "The session document uses Loop Store schema 1.");
+    if (isRecord(value) && (value.schemaVersion === 1 || value.schemaVersion === 2)) {
+      throw new LegacyStoreError(loopId, value.schemaVersion, "Unsupported session document.");
     }
     // An existing document with an unexpected shape is structural corruption,
     // never silently treated as "missing" (which would let a later write
@@ -1073,9 +1073,9 @@ export class FileLoopStore implements LoopStore {
     if (incomingTransaction !== undefined &&
         (!isRecord(incomingTransaction) ||
          parseRoundTransactionSnapshot(incomingTransaction.snapshot) === null)) {
-      throw new Error(
+      throw new StorageCorruptionError("invalid_format",
         "LoopStore refuses an unreadable round transaction; only a complete committed snapshot may be written",
-      );
+        loopId);
     }
     const taskId = String(entry.task_id ?? "");
     const committedTransaction = entry.task_type === "feedback" ||
@@ -1173,9 +1173,9 @@ export class FileLoopStore implements LoopStore {
     if (transactionRaw !== undefined &&
         (!isRecord(transactionRaw) ||
          parseRoundTransactionSnapshot(transactionRaw.snapshot) === null)) {
-      throw new Error(
+      throw new StorageCorruptionError("invalid_format",
         "LoopStore refuses an unreadable round transaction; only a complete committed snapshot may be written",
-      );
+        loopId);
     }
     // Canonical key order, so re-appending identical facts produces identical
     // bytes (and therefore a zero-side-effect no-op instead of a new hash).
@@ -1217,15 +1217,14 @@ export class FileLoopStore implements LoopStore {
         loopId,
       );
     }
-    if (isRecord(raw) && raw.schemaVersion === 1) {
-      throw new LegacyStoreError(loopId, 1,
-        "The loop directory was written by Loop Store schema 1.");
+    if (isRecord(raw) && (raw.schemaVersion === 1 || raw.schemaVersion === 2)) {
+      throw new LegacyStoreError(loopId, raw.schemaVersion, "Unsupported loop directory.");
     }
     const document = validateLoopDirectory(raw, loopId);
     return { document, fingerprint };
   }
 
-  /** A read that must not silently treat a v2 session-without-directory as an
+  /** A read that must not silently treat a current session-without-directory as an
    *  empty loop. */
   private readDirectoryOrCorrupt(loopId: string, prior?: LoadedDirectory): LoadedDirectory | null {
     const directory = this.readDirectory(loopId, prior);

@@ -58,7 +58,7 @@ import {
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 14 as const;
+export const CANONICAL_STATE_SCHEMA_VERSION = 15 as const;
 
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
@@ -158,6 +158,7 @@ export interface CanonicalLoopState {
    *  It is invocation input, never loop identity: it does not rewrite the
    *  objective, criteria, constraints or goal. */
   currentUserInstruction?: string;
+  inputNotes?: string;
   successCriteria: string[];
   hardConstraints: string[];
   activeConstraints: string[];
@@ -524,6 +525,7 @@ export function createCanonicalLoopState(
     /** v4.1.1: the compiler's ONE Loop Memory derivation. This module never
      *  re-reads the Vault or re-interprets history. */
     loopMemory?: LoopMemoryView;
+    inputNotes?: string;
     /** v4.0.3: the compile context boundary (derived by the compiler). */
     context?: CanonicalLoopState["context"];
     /** v4.1.1: recent committed postures and rollback directives for the
@@ -614,6 +616,7 @@ export function createCanonicalLoopState(
       : {}),
     // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
     // fact, and every prompt renders it ("0 entries").
+    ...(derived?.inputNotes ? { inputNotes: derived.inputNotes } : {}),
     loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
     // v4.1.5: an empty array is the normal no-assistance state. The array is
     // derived from Vault records, never from the Agent's declaration.

@@ -20,7 +20,7 @@ import { type OperatorAssistanceFact } from "./operator-assistance.js";
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export declare const CANONICAL_STATE_SCHEMA_VERSION: 14;
+export declare const CANONICAL_STATE_SCHEMA_VERSION: 15;
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
 export interface RejectionFact {
@@ -71,6 +71,7 @@ export interface CanonicalLoopState {
      *  It is invocation input, never loop identity: it does not rewrite the
      *  objective, criteria, constraints or goal. */
     currentUserInstruction?: string;
+    inputNotes?: string;
     successCriteria: string[];
     hardConstraints: string[];
     activeConstraints: string[];
@@ -203,6 +204,7 @@ derived?: {
     /** v4.1.1: the compiler's ONE Loop Memory derivation. This module never
      *  re-reads the Vault or re-interprets history. */
     loopMemory?: LoopMemoryView;
+    inputNotes?: string;
     /** v4.0.3: the compile context boundary (derived by the compiler). */
     context?: CanonicalLoopState["context"];
     /** v4.1.1: recent committed postures and rollback directives for the

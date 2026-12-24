@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -215,6 +216,7 @@ describe("loopforge CLI", () => {
             round_id: "loop:inspect-me:round:1",
             snapshot: {
               schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+              sources: newSources("inspect-me", "loop:inspect-me:branch:root", 1),
               kind: "evaluation",
               branchId: "loop:inspect-me:branch:root",
               transactionId: "tx-inspect-me-1-1",
@@ -300,6 +302,7 @@ describe("loopforge CLI", () => {
             round_id: "loop:explain-me:round:1",
             snapshot: {
               schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+              sources: newSources("explain-me", "loop:explain-me:branch:root", 1),
               kind: "evaluation",
               branchId: "loop:explain-me:branch:root",
               transactionId: "tx-explain-me-1-1",

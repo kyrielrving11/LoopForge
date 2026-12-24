@@ -1006,7 +1006,7 @@ describe("MCP — session persistence (save / resume)", async () => {
 
   it("v4.0.4: a held session with an unsupported snapshot fails closed as legacy", async () => {
     store.writeSession("legacy-held", {
-      schemaVersion: 2,
+      schemaVersion: 3,
       loopId: "legacy-held",
       updatedAt: new Date().toISOString(),
       entry: {
@@ -1998,7 +1998,7 @@ describe("MCP — input and output contract enforcement", () => {
       loop_lineage: { status: "running" },
     });
     store.writeSession("mirror-test", {
-      schemaVersion: 2,
+      schemaVersion: 3,
       loopId: "mirror-test",
       updatedAt: new Date().toISOString(),
       entry: {

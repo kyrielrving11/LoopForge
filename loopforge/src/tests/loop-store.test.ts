@@ -1,4 +1,4 @@
-/** v4.1.7 — Loop Store schema 2: content-addressed history segments and the
+/** v4.2.0 — Loop Store schema 3: content-addressed history segments and the
  *  directory document that is the only publication point. */
 
 import { describe, it } from "node:test";
@@ -104,7 +104,7 @@ function installSegment(
   writeDirectory(root, loopId, { ...directory, revision: directory.revision + 1, [kind]: hashes });
 }
 
-describe("FileLoopStore schema 2", () => {
+describe("FileLoopStore schema 3", () => {
   it("persists one typed session and one content-addressed round segment", () => {
     const root = temporaryDirectory();
     try {
@@ -183,7 +183,7 @@ describe("FileLoopStore schema 2", () => {
         outcome: "success",
       }, { fence: lease });
 
-      assert.equal(store.readSession(loopId)?.schemaVersion, 2);
+      assert.equal(store.readSession(loopId)?.schemaVersion, 3);
       assert.equal(store.readSession(loopId)?.entry.task_type, "session_state");
       const round = store.readRound(loopId, 1);
       assert.equal(round?.feedback?.outcome, "success");
@@ -192,7 +192,7 @@ describe("FileLoopStore schema 2", () => {
       // The transaction lives ONCE, in the feedback entry inside the segment;
       // the segment document has no duplicate transaction/prompt copy.
       const directory = readDirectory(root, loopId);
-      assert.equal(directory.schemaVersion, 2);
+      assert.equal(directory.schemaVersion, 3);
       assert.equal(directory.rounds.length, 1);
       const segmentPath = join(
         loopDir(root, loopId), "history", "rounds", `${directory.rounds[0]}.json`,
@@ -235,7 +235,7 @@ describe("FileLoopStore schema 2", () => {
       const store = new FileLoopStore(dir);
       const loopId = "corrupt-loop";
       store.writeSession(loopId, {
-        schemaVersion: 2,
+        schemaVersion: 3,
         loopId,
         updatedAt: new Date().toISOString(),
         entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
@@ -312,7 +312,7 @@ describe("FileLoopStore schema 2", () => {
       const store = new FileLoopStore(dir);
       const loopId = "session-only";
       store.writeSession(loopId, {
-        schemaVersion: 2,
+        schemaVersion: 3,
         loopId,
         updatedAt: new Date().toISOString(),
         entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
@@ -345,7 +345,7 @@ describe("FileLoopStore schema 2", () => {
       const store = new FileLoopStore(dir);
       const loopId = "malformed-metadata";
       store.writeSession(loopId, {
-        schemaVersion: 2,
+        schemaVersion: 3,
         loopId,
         updatedAt: new Date().toISOString(),
         entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
@@ -358,7 +358,7 @@ describe("FileLoopStore schema 2", () => {
       assert.equal(listing.unreadable[0]?.reason, "corrupt");
       assert.throws(
         () => store.writeSession(loopId, {
-          schemaVersion: 2,
+          schemaVersion: 3,
           loopId,
           updatedAt: new Date().toISOString(),
           entry: entry(loopId, `loop:${loopId}:session`, "session_state"),
@@ -617,7 +617,7 @@ describe("FileLoopStore schema 2", () => {
       );
       assert.throws(
         () => store.writeSession(legacyId, {
-          schemaVersion: 2,
+          schemaVersion: 3,
           loopId: legacyId,
           updatedAt: new Date().toISOString(),
           entry: entry(legacyId, `loop:${legacyId}:session`, "session_state"),

@@ -13,6 +13,7 @@ import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
 export type CommittedAction = "continue" | "stop" | "recovery";
 export interface CommittedRoundView {
+    readonly sources?: import("./protocol.js").RoundSources;
     readonly source: "feedback" | "rollback";
     readonly sourceEntry: VaultEntry | Record<string, unknown>;
     readonly loopId: string;
@@ -157,7 +158,7 @@ export interface LegacyRound {
      *  evaluation contract or rollback directive shape is invalid.
      *  v4.1.4 adds "dreams": the held round's dream array is missing, malformed
      *  or over its caps, or a rollback directive carries dreams. */
-    envelope: "transaction" | "prompt_artifact" | "prompt_context" | "observation" | "evaluation" | "recovery" | "dreams";
+    envelope: "transaction" | "prompt_artifact" | "prompt_context" | "observation" | "evaluation" | "recovery" | "sources" | "dreams";
 }
 /** One entry's legacy verdict, or null when it is not a legacy round.
  *  `legacyTransactionRounds` is the list form; the history decoder memoizes

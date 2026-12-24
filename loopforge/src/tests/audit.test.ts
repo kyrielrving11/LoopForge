@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 /** v4.1.4 — read-only end-of-loop audit: record integrity and facts. */
 import {
   committedBacktrackRound,
@@ -94,6 +95,7 @@ function committedFeedback(
         round_id: `loop:audit-loop:round:${round}`,
         snapshot: {
           schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+          sources: newSources("audit-loop", "loop:audit-loop:branch:root", round),
           kind: "evaluation" as const,
           branchId: "loop:audit-loop:branch:root",
           transactionId: `tx-audit-loop-${round}-1`,

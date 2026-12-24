@@ -33,6 +33,7 @@ export { LoopForgeEngine, createEngine, } from "./engine.js";
 export { buildSelfEvaluation, parseWorkerResults, } from "./self-eval.js";
 export type { StopReason } from "./protocol.js";
 export { McpServer } from "./mcp/server.js";
+export type { TrustedInput, SourceKey, ReceivedInput, InputRelation, RoundSources, IntakeReceipt } from "./protocol.js";
 export { SessionManager } from "./mcp/session.js";
 export type { McpSession, McpSessionSummary, DreamOutcome, } from "./mcp/session.js";
 export type { InvocationInputs, ResumeInputs, StartInput, } from "./mcp/round-lifecycle.js";

@@ -1,3 +1,4 @@
+import { newSources } from "../round-sources.js";
 /** v2.12: Policy metrics survive restarts — vault replay (3.x A4 port). */
 
 import { describe, it, afterEach } from "node:test";
@@ -52,6 +53,7 @@ function committedFeedback(
         round_id: `loop:metrics-loop:round:${round}`,
         snapshot: {
           schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
+          sources: newSources("metrics-loop", "loop:metrics-loop:branch:root", round),
           kind: "evaluation",
           branchId: "loop:metrics-loop:branch:root",
           transactionId: `tx-metrics-loop-${round}-1`,

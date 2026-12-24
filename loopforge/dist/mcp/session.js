@@ -12,6 +12,8 @@
  * advance pipeline. All round processing still goes through the
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
+import { readSourceView } from "../source-views.js";
+import { priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
@@ -44,7 +46,7 @@ import { SessionLeaseConflictError, VaultSessionStateStore, } from "../storage.j
 import { leaseTokenOf } from "../lease.js";
 import { LegacyStoreError, StorageCorruptionError } from "../loop-store.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
-import { MANUAL_STOP_REASON, RoundLifecycle, StartCriteriaError, buildLoopRequest, normalizeInvocationInputs, normalizeStartCriteria, } from "./round-lifecycle.js";
+import { MANUAL_STOP_REASON, RoundLifecycle, StartCriteriaError, buildLoopRequest, InvocationInputError, withInputReceipt, normalizeInvocationInputs, normalizeStartCriteria, } from "./round-lifecycle.js";
 import { loadHistoryContext, } from "../history-context.js";
 import { OperationInterruptedError, WorkspaceMutex, } from "../operation.js";
 import { validateSubmission } from "./submission-boundary.js";
@@ -456,32 +458,34 @@ export class SessionManager {
         };
         const active = this.activeOpsFor(loopId);
         active.add(operation);
-        const persistedStatus = this.persistedStatus(loopId);
-        const context = {
-            operationId: operation.operationId,
-            signal: operation.controller.signal,
-            // The durable fence is written for ordinary running mutations. A
-            // resume/unpause starts from stalled/paused and legitimately writes
-            // `running` itself, so those operations rely on the synchronous guard
-            // plus the lease (which still fence a cross-process takeover).
-            expectedStatus: persistedStatus === "running" ? "running" : undefined,
-            guard: () => this.assertOperationCurrent(operation),
-            guardSession: (session) => this.assertOperationCurrent(operation, session),
-            withWorkspace: async (fn) => this.workspaceMutex.run(async () => {
-                if (operation.controller.signal.aborted) {
-                    throw new OperationInterruptedError("aborted", "The operation was aborted while waiting for the workspace.");
-                }
-                return fn();
-            }, operation.controller.signal),
-            beginCriticalSection: () => {
-                operation.critical = true;
-            },
-            endCriticalSection: () => {
-                operation.critical = false;
-            },
-            controlIntent: () => this.controlIntents.get(loopId) ?? null,
-        };
         try {
+            // An unreadable or legacy session can throw before the first mutation.
+            // The operation must still settle and unblock the next caller.
+            const persistedStatus = this.persistedStatus(loopId);
+            const context = {
+                operationId: operation.operationId,
+                signal: operation.controller.signal,
+                // The durable fence is written for ordinary running mutations. A
+                // resume/unpause starts from stalled/paused and legitimately writes
+                // `running` itself, so those operations rely on the synchronous guard
+                // plus the lease (which still fence a cross-process takeover).
+                expectedStatus: persistedStatus === "running" ? "running" : undefined,
+                guard: () => this.assertOperationCurrent(operation),
+                guardSession: (session) => this.assertOperationCurrent(operation, session),
+                withWorkspace: async (fn) => this.workspaceMutex.run(async () => {
+                    if (operation.controller.signal.aborted) {
+                        throw new OperationInterruptedError("aborted", "The operation was aborted while waiting for the workspace.");
+                    }
+                    return fn();
+                }, operation.controller.signal),
+                beginCriticalSection: () => {
+                    operation.critical = true;
+                },
+                endCriticalSection: () => {
+                    operation.critical = false;
+                },
+                controlIntent: () => this.controlIntents.get(loopId) ?? null,
+            };
             this.assertOperationCurrent(operation);
             return await work(context);
         }
@@ -605,7 +609,7 @@ export class SessionManager {
         // artifact records it. Later invocations only receive an instruction the
         // host supplies explicitly.
         if (input.task.trim()) {
-            request.current_user_instruction = input.task.trim();
+            request.current_user_instruction = input.task;
         }
         request.loop_objective = makeLoopObjective({
             objective: operatorAcceptance.task,
@@ -697,6 +701,10 @@ export class SessionManager {
             sessionId,
             loopId,
             round: 1,
+            ...(snapshot?.sources.inputs[0] ? {
+                incoming: { status: "stored", localRef: snapshot.sources.inputs[0].localRef },
+                inputDelivery: "prepared",
+            } : {}),
             ...(handle ? { submissionHandle: handle } : {}),
             // v4.0.2: start is a prompt-bearing result like next/resume; the
             // boundary is projected from the same compiled artifact.
@@ -1784,7 +1792,7 @@ export class SessionManager {
             target.pendingControl = undefined;
             this.controlIntents.delete(loopId);
             try {
-                return await this.lifecycle.resume(target, normalizedInputs, operation, context);
+                return await withInputReceipt(target, normalizedInputs, () => this.lifecycle.resume(target, normalizedInputs, operation, context));
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -1903,7 +1911,7 @@ export class SessionManager {
             target.pendingControl = undefined;
             this.controlIntents.delete(loopId);
             try {
-                return await this.lifecycle.resume(target, normalizedInputs, operation, context, "unpause");
+                return await withInputReceipt(target, normalizedInputs, () => this.lifecycle.resume(target, normalizedInputs, operation, context, "unpause"));
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -2073,6 +2081,10 @@ export class SessionManager {
                 ? cause.event.round
                 : 1;
         return this.lifecycle.stoppedLoopResult(loopId, currentRound, resolved);
+    }
+    getSourceView(loopId, view, query) {
+        validateLoopId(loopId);
+        return readSourceView(this.loopStore, loopId, view, query);
     }
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */
@@ -2422,7 +2434,7 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
-                return await this.lifecycle.advance(current.sessionId, output, boundary.evaluation, boundary.diagnostics, boundary.submittedFields, normalizedInputs, operation, context);
+                return await withInputReceipt(current, normalizedInputs, () => this.lifecycle.advance(current.sessionId, output, boundary.evaluation, boundary.diagnostics, boundary.submittedFields, normalizedInputs, operation, context));
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -2461,13 +2473,27 @@ export class SessionManager {
      *  preserved. The handle is re-checked inside the queue before the lease is
      *  renewed, so a stale handle has zero side effects. */
     async recompileHeld(handle, instruction) {
+        if (typeof instruction !== "string")
+            throw new InvocationInputError("Expected instruction text");
+        return this.receiveHeld(handle, instruction);
+    }
+    /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
+    async receiveInput(handle, input) {
+        return this.receiveHeld(handle, structuredClone(input));
+    }
+    async receiveHeld(handle, instruction) {
         const preflight = this.preflightNext(handle);
         if ("refusal" in preflight)
-            return preflight.refusal;
+            return { ...preflight.refusal,
+                incoming: { status: "not_received" }, inputDelivery: "none" };
         const { session, handle: parsed } = preflight;
-        const normalizedInputs = normalizeInvocationInputs({
-            currentUserInstruction: instruction,
-        });
+        if (typeof instruction === "string")
+            normalizeInvocationInputs({ currentUserInstruction: instruction });
+        else if (!validTrustedInput(instruction)) {
+            return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
+                submissionError: { code: "invalid_argument", details: { reason_code: "invalid_source" } },
+                incoming: { status: "not_received" }, inputDelivery: "none" };
+        }
         return this.runLoopMutation(session.loopId, "advance", async (operation) => {
             const current = this.sessions.get(session.sessionId);
             if (!current)
@@ -2501,6 +2527,18 @@ export class SessionManager {
             const heldGuard = this.lifecycle.heldRecompileGuard(current, inside.snapshot, context.history);
             if (heldGuard)
                 return heldGuard;
+            if (typeof instruction !== "string") {
+                const prior = priorInput(visibleInputs(context.history, inside.snapshot.sources), instruction);
+                if (prior === "conflict") {
+                    return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+                        submissionError: { code: "invalid_argument", details: { reason_code: "source_conflict" } },
+                        incoming: { status: "not_received" }, inputDelivery: "none" };
+                }
+                if (prior)
+                    return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+                        submissionHandle: parsed, incoming: { status: "duplicate", localRef: prior.localRef },
+                        inputDelivery: "none" };
+            }
             if (this.stalledWithoutLease(current))
                 return this.sessionStateResult(current);
             if (!current.leaseToken ||
@@ -2510,7 +2548,7 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
-                return await this.lifecycle.recompileHeldWithInstruction(current, normalizedInputs.currentUserInstruction, operation, context);
+                return await this.lifecycle.recompileHeldWithInstruction(current, instruction, operation, context);
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -2538,7 +2576,7 @@ export class SessionManager {
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or
      *  round/attempt change. */
-    async dream(handle, memoryPatch, delivery = "full") {
+    async dream(handle, memoryPatch, delivery = "full", basis) {
         const parsed = parseSubmissionHandle(handle);
         if (!parsed) {
             return this.dreamRefusal(this.handleRequiredResult(), undefined, "submission_handle_required");
@@ -2596,7 +2634,7 @@ export class SessionManager {
             // The dream cap, the dream-aware validation and no_effect only READ.
             // They are decided before the lease heartbeat, so a refused or no-op
             // dream writes nothing — not even a lease renewal.
-            const plan = this.lifecycle.planDream(current, held, memoryPatch, context);
+            const plan = this.lifecycle.planDream(current, held, memoryPatch, context, basis);
             if (plan.kind === "result")
                 return plan.result;
             if (this.stalledWithoutLease(current)) {
@@ -2869,10 +2907,10 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
-                return await this.lifecycle.recover(current.sessionId, {
+                return await withInputReceipt(current, normalizedInputs, () => this.lifecycle.recover(current.sessionId, {
                     ...validatedRecovery,
                     memory_patch: recoveryMemoryPatch,
-                }, normalizedInputs, operation, context);
+                }, normalizedInputs, operation, context));
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {

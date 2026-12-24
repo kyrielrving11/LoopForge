@@ -268,7 +268,8 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.equal(occurrences(currentFacts, "verify_with: verify"), 1,
       "bound criterion appears once in the current-fact region");
     assert.ok(prompt.includes("Recovery Brief"));
-    assert.ok(prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
+    assert.ok(!prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
+    assert.ok(prompt.includes("1 shelved"));
     assert.ok(prompt.includes(deriveCriterionId("all tests pass")));
     assert.ok(prompt.includes("clean context — agent chose fresh"));
     assert.ok(prompt.includes("`submissionHandle`"));

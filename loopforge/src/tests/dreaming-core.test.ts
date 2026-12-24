@@ -1,7 +1,7 @@
 /** v4.1.4 WP5 — Dreaming core.
  *
  *  A dream is an Agent rewrite of its own Loop Memory inside the HELD round.
- *  These library-level tests pin the source-specific operation ceiling, the
+ *  These library-level tests pin the shared byte budget, the
  *  deterministic fold positions (directive → dreams → evaluation), the
  *  transaction/view persistence rules, and the ONE evaluation baseline every
  *  receipt/metrics/compile consumer must share. The `loopforge_dream` tool
@@ -79,7 +79,7 @@ function heldRound(
     promptArtifact({ roundId, round, attempt: 1, renderedPrompt: "held prompt" }),
     { operatorAcceptance: ACCEPTANCE, compiled: COMPILED },
   );
-  return { ...prepared, dreams };
+  return { ...prepared, dreams, sources: { ...prepared.sources, dreamInputCounts: dreams.map(() => 0) } };
 }
 
 function fortyOperations(): LoopMemoryPatch {
@@ -106,30 +106,18 @@ function commit(
   });
 }
 
-describe("Dreaming — source-specific operation ceilings", () => {
-  it("a dream patch is judged by the dream ceiling, not the evaluation ceiling", () => {
+describe("Dreaming — shared patch byte boundary", () => {
+  it("admits many small operations", () => {
     const patch = { upsert: Array.from({ length: 40 }, (_, index) => ({
       id: `d-${index}`,
       text: "x",
     })) };
-    assert.equal(
-      isLoopMemoryPatchStructure(
-        patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations),
-      true,
-      "40 operations fit the dream ceiling",
-    );
-    assert.equal(
-      isLoopMemoryPatchStructure(patch),
-      false,
-      "the same patch is over the evaluation/directive ceiling",
-    );
-    assert.equal(LOOP_MEMORY_LIMITS.dreamPatchMaxOperations, 64);
+    assert.ok(isLoopMemoryPatchStructure(patch));
   });
 
   it("a 40-operation dream commits with a 20+20 swap and folds in a later round", () => {
     const store = new MemoryLoopStore();
-    // Each evaluation patch is capped at 16 operations, so the 20-entry base
-    // is built over two rounds. The dream itself then performs 40 operations.
+    // Build the base across two rounds and swap all entries in one Dream.
     for (const round of [1, 2]) {
       store.appendEntry(committedFeedbackRound(round, {
         loopId: LOOP,
@@ -234,8 +222,8 @@ describe("Dreaming — deterministic fold positions", () => {
   it("renders the source round as (rN) in the prompt body", () => {
     const history = buildCommittedHistory([
       committedFeedbackRound(1, {
+        dreams: [{ upsert: [{ id: "plan", text: "keep the parser small" }], expand: ["plan"] }],
         loopId: LOOP,
-        dreams: [{ upsert: [{ id: "plan", text: "keep the parser small" }] }],
       }),
     ]);
     const body = formatLoopMemoryPrompt(deriveLoopMemory(history, 2));
@@ -358,20 +346,17 @@ describe("Dreaming — decoder and legacy mirror (P12)", () => {
       .snapshot as Record<string, unknown>;
   }
 
-  it("requires the dreams array, caps the count, and admits dream-sized patches", () => {
+  it("requires matching Dream and input positions and admits long histories", () => {
     const snapshot = snapshotOf(committedEntry());
     assert.ok(parseRoundTransactionSnapshot(snapshot));
     const withoutDreams = { ...snapshot };
     delete withoutDreams.dreams;
     assert.equal(parseRoundTransactionSnapshot(withoutDreams), null,
       "a schema-14 snapshot without dreams is not history");
-    assert.equal(parseRoundTransactionSnapshot({
-      ...snapshot,
-      dreams: Array.from(
-        { length: LOOP_MEMORY_LIMITS.maxDreamsPerRound + 1 },
-        () => ({ upsert: [] }),
-      ),
-    }), null, "more dreams than a round may hold");
+    assert.ok(parseRoundTransactionSnapshot({
+      ...snapshot, dreams: Array.from({ length: 50 }, () => ({})),
+      sources: { ...(snapshot.sources as object), dreamInputCounts: Array(50).fill(0) },
+    }));
     assert.ok(parseRoundTransactionSnapshot({
       ...snapshot,
       dreams: [{ upsert: Array.from({ length: 40 }, (_, index) => ({
@@ -381,11 +366,8 @@ describe("Dreaming — decoder and legacy mirror (P12)", () => {
     }), "a 40-operation dream still parses");
     assert.equal(parseRoundTransactionSnapshot({
       ...snapshot,
-      dreams: [{ upsert: Array.from(
-        { length: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations + 1 },
-        (_, index) => ({ id: `d-${index}`, text: "x" }),
-      ) }],
-    }), null, "a dream over 64 operations is not history");
+      dreams: [{ upsert: [{ id: "huge", text: "x".repeat(LOOP_MEMORY_LIMITS.patchBytes) }] }],
+    }), null, "a Dream over the byte budget is not history");
   });
 
   it("rejects a rollback directive that carries dreams, and reports the loss", () => {
@@ -504,7 +486,7 @@ describe("Dreaming — the one evaluation baseline (P2, six call sites)", () => 
       false);
   });
 
-  it("the compiler renders held dreams and validates them with the dream ceiling", () => {
+  it("the compiler renders explicitly expanded Dreams and rejects malformed patches", () => {
     const context = {
       results: [committedFeedbackRound(1, { loopId: "compile-dream" })],
     };
@@ -512,7 +494,7 @@ describe("Dreaming — the one evaluation baseline (P2, six call sites)", () => 
       loop_id: "compile-dream",
       round: 2,
       task: "Do work",
-      held_dreams: [{ upsert: [{ id: "note", text: "dream body" }] }],
+      held_dreams: [{ upsert: [{ id: "note", text: "dream body" }], expand: ["note"] }],
     }), context);
     assert.ok(response.prompt.includes("- [note] (r2) dream body"));
 
@@ -526,18 +508,9 @@ describe("Dreaming — the one evaluation baseline (P2, six call sites)", () => 
       /held_dreams\[0\]/,
       "a malformed dream fails the compile closed",
     );
-    assert.throws(
-      () => compileLoop(makeLoopCompileRequest({
-        loop_id: "compile-dream",
-        round: 2,
-        task: "Do work",
-        held_dreams: Array.from(
-          { length: LOOP_MEMORY_LIMITS.maxDreamsPerRound + 1 },
-          () => ({}),
-        ),
-      }), context),
-      /held_dreams may contain at most/,
-    );
+    assert.doesNotThrow(() => compileLoop(makeLoopCompileRequest({
+      loop_id: "compile-dream", round: 2, task: "Do work", held_dreams: Array(30).fill({}),
+    }), context));
   });
 
   it("the compiler fails closed on a dream that does not compose", () => {
@@ -564,10 +537,7 @@ describe("Dreaming — the one evaluation baseline (P2, six call sites)", () => 
     ]);
     const base = evaluationMemoryBase(history, 2, []);
     const issues = validateLoopMemoryPatch({
-      upsert: Array.from(
-        { length: LOOP_MEMORY_LIMITS.patchMaxOperations + 1 },
-        (_, index) => ({ id: `e-${index}`, text: "x" }),
-      ),
+      upsert: [{ id: "large", text: "界".repeat(LOOP_MEMORY_LIMITS.patchBytes / 2) }],
     }, base, { allowRemove: true }).issues;
     assert.ok(issues.some((issue) => issue.code === "patch_too_large"));
   });

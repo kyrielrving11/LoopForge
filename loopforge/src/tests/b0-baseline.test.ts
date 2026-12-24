@@ -34,7 +34,7 @@ describe("B1 / intake, submission and delivery", () => {
         });
         const held = await manager.recompileHeld(start.submissionHandle, first);
         const saved = await manager.dream(held.submissionHandle, {
-          upsert: [{ id: "m3", text: note }],
+          upsert: [{ id: "m3", text: note }], expand: ["m3"],
         });
         assert.match(saved.prompt!, new RegExp(note));
         const result = await manager.advance(saved.submissionHandle, "",
@@ -91,12 +91,12 @@ describe("B1 / intake, submission and delivery", () => {
     try {
       const start = await manager.create({ task: "Repair the importer", loopId });
       const saved = await manager.dream(start.submissionHandle, {
-        upsert: [{ id: "m3", text: note }],
+        upsert: [{ id: "m3", text: note }], expand: ["m3"],
       });
       const nextRound = await manager.advance(saved.submissionHandle, "",
         evaluationFor({ outputSummary: report }));
       const held = await manager.dream(nextRound.submissionHandle, {
-        upsert: [{ id: "m4", text: pending }],
+        upsert: [{ id: "m4", text: pending }], expand: ["m4"],
       });
       const retry = await manager.advance(held.submissionHandle, "", success());
       assert.equal(retry.contextReason, "enforcement_retry");
@@ -139,7 +139,7 @@ describe("B1 / intake, submission and delivery", () => {
       const a = await manager.recompileHeld(start.submissionHandle, first);
       const same = await manager.recompileHeld(a.submissionHandle, "  " + first + "\n");
       assert.notDeepEqual(same.submissionHandle, a.submissionHandle);
-      assert.equal((manager.getSourceView(loopId, "inputs").inputs as { original: string }[]).at(-1)?.original,
+      assert.equal((manager.getSourceView(loopId, "inputs").items as { inputs: { original: string }[] }[])[0]!.inputs.at(-1)?.original,
         "  " + first + "\n");
       const b = await manager.recompileHeld(same.submissionHandle, next);
       const again = await manager.recompileHeld(b.submissionHandle, first);
@@ -151,7 +151,7 @@ describe("B1 / intake, submission and delivery", () => {
     } finally { manager.close(); }
   });
 
-  it("accepts the four source views, rejects unknown ones and preserves the B1 Dream limit", async () => {
+  it("accepts the four source views and a fifth revision without exposing shelved text", async () => {
     const manager = new SessionManager(new MemoryLoopStore());
     const loopId = "baseline-dream";
     try {
@@ -166,14 +166,11 @@ describe("B1 / intake, submission and delivery", () => {
         const res = await TOOL_HANDLERS.loopforge_dream(manager, {
           submissionHandle, memory_patch: { upsert: [{ id: "m3", text: note + n }] },
         });
-        if (n < 5) {
-          assert.equal(res.error, undefined);
-          assert.ok(String(res.prompt).includes(note + n));
-        } else {
-          assert.equal(res.error, "dream_invalid");
-          assert.equal((res.details as { reason_code: string }).reason_code, "dream_limit");
-          assert.deepEqual(manager.getSubmissionHandle(start.sessionId), submissionHandle);
-        }
+        assert.equal(res.error, undefined);
+        assert.ok(!String(res.prompt).includes(note + n));
+        assert.notDeepEqual(manager.getSubmissionHandle(start.sessionId), submissionHandle);
+        const read = manager.getSourceView(loopId, "memory", { memoryId: "m3" });
+        assert.ok(JSON.stringify(read.items).includes(note + n));
       }
     } finally { manager.close(); }
   });

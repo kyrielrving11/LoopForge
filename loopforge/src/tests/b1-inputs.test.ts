@@ -28,7 +28,7 @@ const withdrawal: TrustedInput = {
 let store: MemoryLoopStore;
 let manager: SessionManager;
 const start = () => manager.create({ loopId, task: "  task\r\n" });
-const read = () => manager.getSourceView(loopId, "inputs");
+const read = () => (manager.getSourceView(loopId, "inputs").items as Record<string, unknown>[])[0]!;
 const durable = () => structuredClone(store.listEntries(loopId));
 
 beforeEach(() => {
@@ -61,7 +61,7 @@ describe("B1 / typed originals and admission", () => {
     const stale = await manager.receiveInput(b.submissionHandle, { ...first, original: "bad" });
     assert.notEqual(stale.incoming?.status, "stored");
     const refused = await manager.dream(c.submissionHandle,
-      { upsert: [{ id: "why", text: "still open" }] }, "full", ["foreign/before/0"]);
+      { upsert: [{ id: "why", text: "still open", sources: ["foreign/before/0"] }] });
     assert.equal(refused.submissionError?.code, "dream_invalid");
     assert.deepEqual(durable(), before);
     assert.deepEqual((read().active as {partId:string}[]).map(p => p.partId), ["X"]);
@@ -107,8 +107,8 @@ describe("B1 / typed originals and admission", () => {
   it("commits the source window once and keeps exact report and original references after a later revision", async () => {
     const a = await start();
     const b = await manager.receiveInput(a.submissionHandle, first);
-    const d = await manager.dream(b.submissionHandle, { upsert: [{ id: "m", text: "question" }] },
-      "full", [b.incoming!.localRef]);
+    const d = await manager.dream(b.submissionHandle, { upsert: [
+      { id: "m", text: "question", sources: [b.incoming!.localRef] }] });
     const stale = structuredClone(store.readSession(loopId)!);
     const report = "report".repeat(800) + "TAIL";
     const c = await manager.advance(d.submissionHandle, "", evaluationFor({ outputSummary: report }));
@@ -116,10 +116,11 @@ describe("B1 / typed originals and admission", () => {
     const saved = store.readSession(loopId)!;
     store.sessions.set(loopId, stale);
     assert.equal((read().inputs as unknown[]).length, 2);
-    const memory = manager.getSourceView(loopId, "memory");
-    assert.deepEqual(memory.entries, [{ id: "m", text: "question", round: 1 }]);
-    assert.equal((memory.linkedVersions as {held:boolean}[])[0]!.held, false);
-    assert.equal(manager.getSourceView(loopId, "current").heldId, null);
+    const memory = manager.getSourceView(loopId, "memory", { memoryId: "m" });
+    const [item] = memory.items as { entry: unknown; held: boolean }[];
+    assert.deepEqual(item!.entry, { id: "m", text: "question", round: 1 });
+    assert.equal(item!.held, false);
+    assert.equal((manager.getSourceView(loopId, "current").items as { heldId: string }[])[0]!.heldId, null);
     store.sessions.set(loopId, saved);
     const revised = await manager.receiveInput(c.submissionHandle, withdrawal);
     assert.ok(revised.prompt?.includes("keep"));
@@ -128,7 +129,7 @@ describe("B1 / typed originals and admission", () => {
     assert.equal(duplicate.incoming?.status, "duplicate");
     assert.equal((read().inputs as unknown[]).length, 3);
     const history = manager.getSourceView(loopId, "history");
-    assert.equal((history.rounds as {report:string}[])[0]!.report, report);
+    assert.equal((history.items as {report:string}[])[0]!.report, report);
     assert.ok(!JSON.stringify(history).includes(withdrawal.original));
   });
 
@@ -146,8 +147,8 @@ describe("B1 / typed originals and admission", () => {
       manager.delete(a.sessionId);
       assert.equal(read().sealed, true);
       assert.ok(JSON.stringify(read()).includes(got.incoming!.localRef!));
-      assert.deepEqual(manager.getSourceView(loopId, "history").rounds, []);
-      assert.equal(manager.getSourceView(loopId, "current").heldId, null);
+      assert.deepEqual(manager.getSourceView(loopId, "history").items, []);
+      assert.equal((manager.getSourceView(loopId, "current").items as { heldId: string }[])[0]!.heldId, null);
       const after = durable();
       await manager.receiveInput(got.submissionHandle, withdrawal);
       assert.deepEqual(durable(), after);
@@ -177,7 +178,7 @@ describe("B1 / typed originals and admission", () => {
     for (const mutate of [
       { inputs: [{ ...current.sources.inputs[0], original: "altered after intake" }] },
       { heldId: "foreign" }, { inputs: [{ ...current.sources.inputs[0], receivedOrder: 0 }] },
-      { dreamBasis: [{ dreamIndex: 0, refs: ["foreign"] }] },
+      { dreamInputCounts: [1] },
     ]) assert.equal(parseRoundTransactionSnapshot({ ...current, sources: { ...current.sources, ...mutate } }), null);
     assert.equal(parseRoundTransactionSnapshot({ ...current, schemaVersion: 16 }), null);
   });

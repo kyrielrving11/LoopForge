@@ -157,7 +157,7 @@ export class RoundDriver {
     const freshRequest: LoopCompileRequest = {
       ...request,
       held_dreams: [],
-      held_inputs: sources.inputs,
+      held_sources: sources,
       operator_assistance_request_ids: [],
     };
     delete freshRequest.pending_operator_assistance_request_id;
@@ -295,7 +295,8 @@ export class RoundDriver {
       // The retry prompt renders the held round's dreams unchanged; the
       // request is the only carrier (never `session.roundSnapshot`).
       held_dreams: rejected.dreams,
-      held_inputs: rejected.sources.inputs,
+      held_sources: rejected.sources,
+      held_before_count: rejected.beforeEvidence.length,
       // v4.1.5: the same round's answered operator exchanges ride the retry.
       operator_assistance_request_ids: [
         ...(rejected.operatorAssistanceRequestIds ?? []),
@@ -382,7 +383,8 @@ export class RoundDriver {
       // dream path is about to install (and would leak the OLD prompt's
       // dreams into the new compile).
       held_dreams: held.dreams,
-      held_inputs: held.sources.inputs,
+      held_sources: held.sources,
+      held_before_count: held.beforeEvidence.length,
       // v4.1.5: the held snapshot is also the operator-exchange carrier. A
       // respond/recovery compile adds `pending_operator_assistance_request_id`
       // on the request; the compiler appends it to this array.

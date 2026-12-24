@@ -98,7 +98,7 @@ round.
 the failure lessons injected. If that invocation is gone, call
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
 round and attempt as `fresh_invocation` / `invocation_recovery` at L2, with
-Machine Evidence, the rejection lessons and the full Loop Memory. A transcript
+Machine Evidence, the rejection lessons and selected Loop Memory and its lookup route. A transcript
 the host compressed is not a lost invocation: a plain `loopforge_resume`
 re-delivers the held prompt and handle unchanged. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
@@ -157,16 +157,67 @@ With a durable loop ID, use `loopforge_status` and these views.
 - `current` gives the held round, active parts and before-observation references.
 - `inputs` returns original texts, changes and unresolved links. Use
   `select="active"` for the resolution or `select="read"` with `refs` for exact originals.
-- `memory` returns current entries and linked Dream versions. A Dream can
-  pass `basis` with its upserts, using this held round's original input refs
-  and before-observation refs. A linked version records what the author used.
+- `memory` lists visible IDs and optional titles. Use `memoryId` for the
+  current text or `memoryIds` to read several in request order. Set
+  `section="all"` to include all bodies. Search by `literal` or `idPrefix`.
 - `history` reads committed rounds on the visible branch, including full report
-  text. Use `round` to read one. Held work never creates a history entry.
+  text. Select by `round`, an exact `filter`, or an ordered list of observation,
+  report or transaction `refs`. Held work never creates a history entry.
+
+Read `items` and `coverage` on all four views. Preserve the selectors, including
+optional `pageSize`, and send `nextCursor` back as `cursor`. Restart on
+`cursor_expired`. A single item may span several pages. Concatenate
+`fragment.json` in offset order through `fragment.final`, then parse the JSON.
+A complete page series covers the recorded observations, including any
+original capture truncation. Reading never changes a handle or a watch.
 
 These are local Vault operations. Use separate Vaults for distinct trust
-domains. A cancellation seals matching received originals against further
-writing. The current release has no remote identity service or cursor paging
-for these views.
+domains. Cancellation seals matching received originals against further
+writing. This release has no remote identity service.
+
+### Memory controls in 4.2.0
+
+New entries start shelved. A prompt includes a count and lookup route.
+The author may use `expand` for persistent display, `shelve` to hide a body,
+and `remove` to retire a current ID. A continuing evaluation can use
+`show_next` for a shelved entry in the direct successor only. Explicit edits
+or shelving cancel a temporary appearance. Recovery accepts only upserts.
+
+```json
+{
+  "upsert": [{"id":"import","text":"Cache or delayed reply. Unresolved.","sources":["<localRef>"]}],
+  "watch": [{"op":"bind","id":"updates","on":"revision","ref":"<localRef>","memoryId":"import"}]
+}
+```
+
+Replace the placeholders with exact visible references. Source lists can cite
+inputs, before observations, earlier committed after observations or previous
+memory versions. A citation records author choice. Omit `sources` or `title`
+to inherit them. Clear with `[]` or `null` respectively. With `view="memory"`,
+use `section="revisions"` and `memoryId` for history, optionally filtered by
+`textRef`. Use `memoryId` with `versionRef` to inspect a single patch position.
+
+Watches require trusted local input identities. `object` matches a repeat
+of a source, request and message ID. `revision` follows same-message revisions
+and explicit replacements or withdrawals. `addition` tracks newly received
+message IDs in that source and request. No host polling or semantic matching.
+Use `section="links"` with `memoryId`, `objectRef` or `sourceRef`,
+`section="matches"` for current encounters, and `section="changes"` with
+`watchId` for pending positions. A direct changes query uses `sourceRef` and
+`on` without a watch. Only a watch row's `through` is a checkpoint for
+`{"op":"seen","id":"updates","through":"<through>"}`. Object watches cannot
+be acknowledged. Use `mute`, `resume`, `transfer` (with destination `to`) or
+`unbind` and the watch ID. Use each watch ID once per patch.
+
+MCP initialization advertises UTF-8 budgets under
+`capabilities.experimental["loopforge/memory"]`. The serialized patch is
+limited to 256 KiB. The memory body has 8 KiB for complete entries and
+notices. Each serialized MCP read result has 64 KiB including its cursor.
+An oversized patch is refused atomically. Display omissions preserve stored
+text and preference. A storage uncertainty requires resume and inspection
+before retrying.
+
+### Round results
 
 Round results keep three kinds of facts separate: the **Agent report**
 (`outcome`, `should_continue`, `blocker`), the **LoopForge decision** (`action`,
@@ -179,17 +230,16 @@ Agent stop reason, and `blocker` is its text explanation.
 
 Prompts carry compact Machine Evidence (the previous committed round's evidence
 posture: workspace/change counts, provider and command facts, entrypoint-change
-facts) and the full Loop Memory. The state file is a derived pull reference:
+facts) and selected Loop Memory and its lookup route. The state file is a derived pull reference:
 governance text and provenance, criterion claim rows, recent evidence, recovery
 lineage, invocation facts, capability facts, finding history, and the current
 round's answered Operator Assistance with the full question/response bodies and
 their provenance; it carries only a Loop Memory summary line. Each Loop Memory
-entry names the round that last changed it (`(rN)`). Between evaluations,
+entry names the round that last changed its text (`(rN)`). Between evaluations,
 `loopforge_dream` rewrites Loop Memory inside the held round against the
-committed record (up to 64 operations per dream, four dreams per round); it adds
-no round, runs no command and changes no workspace. A dream that changes memory
-recompiles the held prompt with a new handle; `{}` or a same-text upsert is
-`no_effect` and keeps the handle. The default delivery is the full prompt.
+committed record. A Dream adds no round, runs no command and changes no
+workspace. An effective Dream recompiles the held prompt with a new handle.
+An unchanged patch returns `no_effect` and keeps the handle. The default delivery is the full prompt.
 With the current context intact, the agent may request `delivery: "effect"`
 for a change receipt and the new handle. Use the receipt's `stateHash` to
 check the state file after an applied effect. The prior prompt header is
@@ -200,8 +250,7 @@ governance as a complete id list plus a pointer into the state file, while hard
 constraints stay inline; L2 inlines the governance body once. With the state
 file disabled, the prompt falls back to inline text — including the operator
 answer. The default prompt ceilings are 20,000 / 50,000 / 100,000 characters
-for L0 / L1 / L2; they are safety ceilings, and Loop Memory is never cut by the
-budget. Loop Memory is derived from committed facts on the current branch, never
+for L0 / L1 / L2; the memory section has its own display budget. Loop Memory is derived from committed facts on the current branch, never
 a second history, and does not feed the round gate. Older history is
 available through `loopforge_replay` (`start`/`end`; default last 10 committed
 positions, at most 50 in an explicit window). Both replay and
@@ -232,7 +281,7 @@ In a source checkout, run `npm run build` and `npm run measure:history` to
 compare MCP response text sizes on 10, 100 and 1,000 synthetic rounds.
 
 The per-round prompt is deliberately compact: position and invocation duration,
-what changed, hard constraints, active id coverage, the full Loop Memory, and
+what changed, hard constraints, active id coverage, selected Loop Memory and its lookup route, and
 the submission contract. A fresh (L2) prompt adds the once-per-conversation
 principles, the completion steps and a Round Boundary footer; a continuing
 invocation (L1/L0) already holds those, so it ends with one submit line. Field meaning, real ids, legal shapes and
@@ -362,7 +411,7 @@ and the optional state file are read or derived views. The state file is
 regenerable and is not a second source of truth.
 
 The prompt contains the round's action surface: position, changed facts, hard
-constraints, active ids and pointers, the full Loop Memory, and a minimal
+constraints, active ids and pointers, selected Loop Memory and its lookup route, and a minimal
 evaluation template. Field details stay in the `tools/list` schema, tagged by
 `guidanceId`. It is not a replay of host memory or an unbounded conversation
 summary, and the state file is a derived reference rather than a second fact

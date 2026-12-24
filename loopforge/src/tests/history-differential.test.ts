@@ -62,7 +62,11 @@ function capture<T>(fn: () => T): Outcome<T> {
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+      // The old oracle rejects the unknown sources field before it can
+      // check its visibility. Both versions must refuse the broken link.
+      error: error instanceof Error ? `${error.name}: ${error.message}`.replace(
+        /memory_patch\.upsert\[0\](?:\.sources invalid_relation| unknown_field)$/, "invalid citation",
+      ) : String(error),
     };
   }
 }
@@ -222,6 +226,12 @@ function compareBranch(scenario: HistoryScenario): void {
   );
 }
 
+// B2 additionally hashes provenance and presentation. Compare the shared
+// ordered text and round semantics with the frozen 4.1.6 oracle.
+function bodies({ entries, chars }: { entries: unknown[]; chars: number }) {
+  return { entries, chars };
+}
+
 function compareMemoryAndEffects(scenario: HistoryScenario): void {
   const history = buildCommittedHistory(scenario.entries);
   const referenceHistory = { rounds: history.rounds, directives: history.directives };
@@ -230,19 +240,24 @@ function compareMemoryAndEffects(scenario: HistoryScenario): void {
   for (let round = 1; round <= scenario.maxRound + 1; round++) {
     const label = `round ${round}`;
     assert.deepEqual(
-      capture(() => deriveLoopMemory(history, round)),
-      capture(() => reference.deriveLoopMemory(referenceHistory, round)),
+      capture(() => bodies(deriveLoopMemory(history, round))),
+      capture(() => bodies(reference.deriveLoopMemory(referenceHistory, round))),
       `deriveLoopMemory ${label}`,
     );
     assert.deepEqual(
-      capture(() => evaluationMemoryBase(history, round)),
-      capture(() => reference.evaluationMemoryBase(referenceHistory, round)),
+      capture(() => bodies(evaluationMemoryBase(history, round))),
+      capture(() => bodies(reference.evaluationMemoryBase(referenceHistory, round))),
       `evaluationMemoryBase ${label}`,
     );
+    // Keep oracle comparisons inside the frozen implementation's capacity.
+    // Independent B2 tests also check that all three ceilings are gone.
+    const held = scenario.name === "memory-full" && round >= 3
+      ? [{ remove: ["m01"] }, ...HELD_DREAM_PATCHES]
+      : scenario.name.startsWith("corrupt-directive") && round >= 3
+        ? [{ remove: ["e01", "e02"] }, ...HELD_DREAM_PATCHES] : HELD_DREAM_PATCHES;
     assert.deepEqual(
-      capture(() => evaluationMemoryBase(history, round, HELD_DREAM_PATCHES)),
-      capture(() => reference.evaluationMemoryBase(
-        referenceHistory, round, HELD_DREAM_PATCHES)),
+      capture(() => bodies(evaluationMemoryBase(history, round, held))),
+      capture(() => bodies(reference.evaluationMemoryBase(referenceHistory, round, held))),
       `evaluationMemoryBase with held dreams ${label}`,
     );
   }
@@ -251,8 +266,8 @@ function compareMemoryAndEffects(scenario: HistoryScenario): void {
     if (!directive.recovery) continue;
     const label = `directive ${directive.transactionId ?? directive.round}`;
     assert.deepEqual(
-      capture(() => recoveryLoopMemoryBase(history, directive.recovery!)),
-      capture(() => reference.recoveryLoopMemoryBase(referenceHistory, directive.recovery!)),
+      capture(() => bodies(recoveryLoopMemoryBase(history, directive.recovery!))),
+      capture(() => bodies(reference.recoveryLoopMemoryBase(referenceHistory, directive.recovery!))),
       `recoveryLoopMemoryBase ${label}`,
     );
     assert.deepEqual(
@@ -325,7 +340,6 @@ function compareMemoryAndEffects(scenario: HistoryScenario): void {
         assert.deepEqual(
           capture(() => classifyLoopMemoryPatch(baseForView(priorDreams), dream, {
             allowRemove: true,
-            maxOperations: reference.LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
           })),
           capture(() => reference.classifyLoopMemoryPatch(baseForView(priorDreams), dream, {
             allowRemove: true,

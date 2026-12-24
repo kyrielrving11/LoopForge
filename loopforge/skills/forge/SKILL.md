@@ -90,7 +90,11 @@ source.
 LoopForge never reads, imports, exports, or writes host-native memory
 (`CLAUDE.md`, `AGENTS.md`, or provider memory). `loopforge_dream` rewrites the
 same memory inside the held round; it adds no round or command. `{}` or a
-same-text upsert returns `no_effect`: same handle, no prompt. Applied dreams
+patch with no effective changes keeps the handle and returns `no_effect`.
+New entries start shelved. Use `loopforge_status(loopId, view="memory")`
+for the directory, then add `memoryId` for an exact read. Use `expand`
+for persistent display or `show_next` in a continuing evaluation for one round.
+Applied dreams
 survive compression, retry and restart but recovery discards them.
 `delivery: "effect"` asks for the new handle, the
 applied change and the current stateHash instead of the recompiled prompt;

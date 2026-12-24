@@ -42,19 +42,14 @@ function markLoopMemoryIncomplete(metrics, reason) {
     metrics.projectionIncomplete = true;
     metrics.projectionError = reason;
 }
-function addLoopMemoryClassification(metrics, classification, source) {
-    const operations = classification.upsertedIds.length +
-        classification.noOpUpsertIds.length +
-        classification.removedIds.length;
-    const effectiveOperations = classification.upsertedIds.length +
-        classification.removedIds.length;
+function addLoopMemoryClassification(metrics, classification, source, hasOperations, effective) {
     if (source === "evaluation")
         metrics.evaluationPatches++;
     else
         metrics.recoveryPatches++;
-    if (operations === 0)
+    if (!hasOperations)
         metrics.emptyPatches++;
-    else if (effectiveOperations === 0)
+    else if (!effective)
         metrics.noEffectPatches++;
     else
         metrics.effectivePatches++;
@@ -119,7 +114,7 @@ function deriveLoopMemoryMetrics(loopId, history) {
                     return;
                 if (fact.kind === "directive") {
                     if (fact.loopId === loopId) {
-                        addLoopMemoryClassification(metrics, classification, "recovery");
+                        addLoopMemoryClassification(metrics, classification, "recovery", !!fact.hasOperations, !!fact.effect);
                     }
                     return;
                 }
@@ -127,14 +122,13 @@ function deriveLoopMemoryMetrics(loopId, history) {
                     return;
                 if (fact.kind === "dream") {
                     metrics.dreamPatches++;
-                    if (classification.upsertedIds.length +
-                        classification.removedIds.length > 0) {
+                    if (fact.effect) {
                         metrics.effectiveDreamPatches++;
                     }
                     addLoopMemoryEntryCounts(metrics, classification);
                     return;
                 }
-                addLoopMemoryClassification(metrics, classification, "evaluation");
+                addLoopMemoryClassification(metrics, classification, "evaluation", !!fact.hasOperations, !!fact.effect);
             },
         });
         flushGapsThrough(Number.POSITIVE_INFINITY);

@@ -68,7 +68,9 @@ Agent 可以报告结果、工作摘要、对成功标准的判断或阻塞原�
 
 Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay` 列出记忆操作涉及的 ID。需要查阅已提交的补丁或 Dream 原文时，使用 `loopforge_status(loopId, view="explain", round=N)`，其中 N 为正整数。省略轮号会返回整个时间线。需要确认旧结论是否仍然成立时，应检查当前工作区。
 
-Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`；`{}` 表示 Agent 已检查，没有需要持久化的变化。已提交的投影会完整出现在每个 prompt 中，并受轮次提交和恢复边界约束；它不会被当作指令或机器证据。
+Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录，加 `memoryId` 读取正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
+
+每条记忆可单独引用原件、观察或更早的记忆版本。用 `section="revisions"` 和 `memoryId` 查历史，`section="changes"` 和 `watchId` 查登记对象的变化。读取和翻页不会替作者确认。详见[版本、登记与分页](loopforge/README.md#memory-controls-in-420)。
 
 两次评估之间，`loopforge_dream` 可以改写当前持有轮次的 Loop Memory，不会新增轮次、运行命令或改变工作区。LoopForge 不读取、导入、导出或写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 

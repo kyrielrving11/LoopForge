@@ -8,9 +8,6 @@ export declare function appendInput(sources: RoundSources, input: TrustedInput |
 export declare function visibleInputs(history: CommittedHistory, held?: RoundSources): ReceivedInput[];
 export declare function priorInput(inputs: ReceivedInput[], next: TrustedInput): ReceivedInput | "conflict" | undefined;
 export declare function beforeRef(s: RoundSources, index: number): string;
-/** A pinned source must have actually existed before this Dream. B1 permits
- * only originals and before observations of the same logical round. */
-export declare function basisAvailable(s: RoundSources, count: number, refs: unknown): refs is string[];
 export declare function validSources(t: RoundTransactionSnapshot): boolean;
 type Part = {
     localRef: string;

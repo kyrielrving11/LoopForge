@@ -51,41 +51,116 @@ export declare function isNextContext(value: unknown): value is NextContext;
  *  `objective_refinement` evolves the OVERALL starting objective (the working
  *  version of `OperatorAcceptance.task`), not the current round's task. It is
  *  event-driven and never changes criteria or hard constraints. */
-/** v4.1.1: one Agent-maintained Loop Memory entry. The id is stable and
- *  Agent-owned; relationships use exact id matching, never similarity. */
+/** Author text stays verbatim. Missing title/sources inherit. Null clears
+ * the title and [] clears citations. A ref never asserts support or truth. */
 export interface LoopMemoryEntry {
     id: string;
     text: string;
+    title?: string | null;
+    sources?: string[];
 }
-/** v4.1.1: the ONE cognitive channel. An Agent-authored patch applied
- *  atomically when its round/directive commits. `upsert` adds or replaces an
- *  entry by id; `remove` deletes an existing id. LoopForge validates shape and
- *  limits, folds committed operations deterministically, and never derives,
- *  summarizes or re-orders the Agent's cognition. */
+export type MemoryWatchOp = {
+    op: "bind";
+    id: string;
+    memoryId: string;
+    on: "object" | "revision" | "addition";
+    ref: string;
+} | {
+    op: "seen";
+    id: string;
+    through: string;
+} | {
+    op: "transfer";
+    id: string;
+    to: string;
+} | {
+    op: "mute" | "resume" | "unbind";
+    id: string;
+};
+/** One atomic patch. Recovery accepts only upsert. show_next requires a
+ * continuing evaluation and applies to the direct successor only. */
 export interface LoopMemoryPatch {
     upsert?: LoopMemoryEntry[];
     remove?: string[];
+    expand?: string[];
+    shelve?: string[];
+    watch?: MemoryWatchOp[];
+    show_next?: string[];
 }
-/** One entry of the derived memory view. `round` is the round
- *  whose dream or evaluation last changed the entry. It belongs to the view
- *  only: `LoopMemoryEntry` is also the patch upsert element, and a `round`
- *  field there would be rejected as an unknown field by structural
- *  validation. */
+/** round dates the text, even if the author later edits its provenance. */
 export interface LoopMemoryViewEntry {
     id: string;
     text: string;
     round: number;
 }
-/** v4.1.1: the deterministic replay of committed `memory_patch` operations on
- *  the current branch. It is a derived projection, never a second store, and
- *  never feeds a gate, success, acceptance or machine evidence. */
+/** Exact patch positions within one lifetime of an ID. */
+export interface MemoryVersion {
+    id: string;
+    lifetime: string;
+    versionRef: string;
+    textRef: string;
+    title: string | null;
+    titleRef: string;
+    sources: {
+        ref: string;
+        first: string;
+        selected: string;
+        selectedFor: string;
+    }[];
+    sourcesRef: string;
+    visibilityRef: string;
+    expanded: boolean;
+    showRound?: number;
+}
+export interface MemoryWatch {
+    id: string;
+    memoryId: string;
+    on: "object" | "revision" | "addition";
+    ref: string;
+    boundAt: string;
+    changedAt: string;
+    muted: boolean;
+    /** Object encounters must occur after registration or resumption. */
+    encounterAfter?: string;
+    /** Local position of the last explicitly acknowledged change. */
+    seenRef?: string;
+}
+/** Derived from visible facts only. No history copies or source bodies. */
 export interface LoopMemoryView {
     entries: LoopMemoryViewEntry[];
-    /** Sum of entry text characters, measured against the total character budget. */
+    versions: MemoryVersion[];
+    watches: MemoryWatch[];
+    expanded: string[];
+    showNext: string[];
+    matches: {
+        memoryId: string;
+        watchIds: string[];
+    }[];
+    pendingChanges: number;
+    /** UTF-16 length of current bodies, for metrics only. */
     chars: number;
-    /** sha256 over the ordered entries (id, text AND source round); part of the
-     *  state hash. */
     hash: string;
+}
+/** Author changes are separate from entry counts and delivery coverage. */
+export interface LoopMemoryEffect {
+    upserted: string[];
+    removed: string[];
+    entries_after: number;
+    chars_after: number;
+    display?: {
+        shown: string[];
+        omitted: string[];
+    };
+    changed?: {
+        id: string;
+        versionRef: string;
+        expanded: boolean;
+        showRound?: number;
+    }[];
+    registrations?: (MemoryWatch | {
+        id: string;
+        unbound: true;
+    })[];
 }
 export interface SelfEvaluation {
     /** The ONE round conclusion. `success` requires `should_continue=false`;
@@ -158,7 +233,7 @@ export interface SelfEvaluation {
      *  or writes host memory (CLAUDE.md/AGENTS.md or provider-native memory),
      *  and holds are NEVER mirrored into it. Applied atomically only when the
      *  round commits; a rejected attempt changes nothing. Shape and limits are
-     *  enforced by the runtime; `LOOP_MEMORY_LIMITS` in `loop-memory.ts` is the
+     *  enforced by the runtime; `LOOP_MEMORY_LIMITS` in `memory-patch.ts` is the
      *  only numeric source. Over-limit patches are rejected, never truncated. */
     memory_patch: LoopMemoryPatch;
 }
@@ -462,16 +537,8 @@ export interface SubmissionReceipt {
         constraints_activation: "observed" | "not_observed";
         constraints_active_after: string[] | null;
         constraints_not_expanded: string[];
-        /** v4.1.1: what this submission's `memory_patch` actually changed — the
-         *  ids added or rewritten and the ids removed (a same-text upsert is not
-         *  listed) — or null when no patch was submitted or the submission did
-         *  not commit. */
-        memory: {
-            upserted: string[];
-            removed: string[];
-            entries_after: number;
-            chars_after: number;
-        } | null;
+        /** Applied changes only. Rejected submissions have no memory effect. */
+        memory: LoopMemoryEffect | null;
         rollback: {
             redo_round: number;
             target_checkpoint_id: string;
@@ -687,18 +754,10 @@ export interface LoopCompileRequest {
      *  published, so this compile inlines the bodies and carries no file
      *  reference. Not Agent input, never persisted. */
     state_file_unavailable?: boolean;
-    /** v4.1.4: the HELD round's dreams, in the order the Agent applied them.
-     *
-     *  This is a compile input, not part of committed history: the compiler
-     *  folds `deriveLoopMemory(history, round)` and then these patches, in
-     *  order, before rendering Loop Memory. Each patch is validated with the
-     *  dream operation ceiling and the fold fails closed when a patch does not
-     *  compose. A new round (prepare/redo/missing prompt) always compiles with
-     *  `[]`; only `prepareRetry` and `recompileHeld` carry the held round's
-     *  dreams. */
+    /** Driver-only inputs for reconstructing the held fold. */
     held_dreams?: LoopMemoryPatch[];
-    /** Internal compile facts supplied by the driver, never an MCP parameter. */
-    held_inputs?: ReceivedInput[];
+    held_sources?: RoundSources;
+    held_before_count?: number;
     /** v4.1.5: the answered Operator Assistance exchanges the held round
      *  carries, in reference order. Resolved from the committed Vault records by
      *  the compiler; a missing or unreadable record fails the compile closed.
@@ -832,7 +891,7 @@ export declare function isPromptContextReason(value: unknown): value is PromptCo
  *  `loop_memory` section (the committed Loop Memory every prompt renders), the
  *  per-round `submission_guidance` projection is gone, and the REQUIRED
  *  `invocationStartRound` fact is added. */
-export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 16;
+export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 17;
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
     source: string;
@@ -880,16 +939,12 @@ export interface ReceivedInput {
     }[];
     relation: InputRelation;
 }
-/** Dream references point to this held round's already captured observations
- * or input originals. dreamIndex is zero-based and never changes on retry. */
-export interface DreamBasis {
-    dreamIndex: number;
-    refs: string[];
-}
 export interface RoundSources {
     heldId: string;
     inputs: ReceivedInput[];
-    dreamBasis: DreamBasis[];
+    /** Number of already received inputs at each Dream, in patch order.
+     * Replay must never allow a citation to a later arrival. */
+    dreamInputCounts: number[];
 }
 /** Independent of round acceptance, delivery to the model or business action. */
 export interface IntakeReceipt {
@@ -1143,7 +1198,7 @@ export interface HistoryFilter {
     /** Before/mid checkpoint, rollback target or committed rollback backup.
      *  Finding a backup grants no authority to restore it as a checkpoint. */
     checkpointId?: string;
-    /** An explicit upsert or removal in a dream, evaluation or directive. */
+    /** An explicit memory ID named by a patch, including display and transfer targets. */
     memoryId?: string;
     /** A submitted criterion claim, regardless of its declared outcome. */
     criterionId?: string;
@@ -1452,9 +1507,7 @@ export interface EvidenceCapability {
  *    never retryable with the same payload; the detail routes the Agent to
  *    `loopforge_resume`, `loopforge_operator_assist`, or `loopforge_stop`. */
 export type ToolErrorCode = "evaluation_invalid" | "policy_invalid" | "projection_incomplete" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "state_unavailable" | "invalid_argument" | "assistance_invalid" | "assistance_pending" | "assistance_request_mismatch" | "assistance_not_pending" | "assistance_already_answered" | "assistance_response_conflict" | "assistance_limit" | "assistance_unavailable" | "loop_already_running" | "lease_conflict" | "start_failed" | "loop_exists" | "legacy_history" | "operator_acceptance_conflict" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit" | "restore_failed" | "restore_pending"
-/** v4.1.4: the dream's memory_patch is malformed/over its limits, the
- *  per-round dream cap is reached, or the recompile/save failed. Retryable
- *  with the same handle (a stale handle is `submission_handle_mismatch`). */
+/** Invalid memory patch, recompile failure or unsuccessful save. */
  | "dream_invalid"
 /** These state conditions were already produced by `AdvanceResult`; they were missing
  *  from the wire error vocabulary. All are state conditions, never payload

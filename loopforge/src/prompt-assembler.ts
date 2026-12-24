@@ -528,7 +528,7 @@ function commonMandatorySections(
     });
   }
 
-  // Loop Memory always renders in full, last, closest to the contract.
+  // Preserve the lookup route and only the selected complete bodies.
   sections.push({
     id: "loop_memory",
     text: section(
@@ -895,7 +895,20 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     configurable: false,
     value: [...selected.truncated],
   });
+  // Prove reduced Dream delivery keeps every other selected byte and
+  // reminder intact. Compare the two fresh compilations, never a stored hash
+  // supplied by the caller. The new state hash travels on the receipt.
+  const surface = [header.replace(`State: ${stateHash.slice(0, 12)}`, "State:"), footer,
+    sections.filter(s => s.id !== "loop_memory" && selected.included.includes(s.id)),
+    input.state.loopMemory.matches, input.state.loopMemory.pendingChanges];
+  deliverySurfaces.set(artifact, createHash("sha256").update(JSON.stringify(surface)).digest("hex"));
   return artifact;
+}
+
+const deliverySurfaces = new WeakMap<PromptArtifact, string>();
+
+export function sameDeliverySurface(a: PromptArtifact, b: PromptArtifact): boolean {
+  return deliverySurfaces.has(a) && deliverySurfaces.get(a) === deliverySurfaces.get(b);
 }
 
 /** The sections a prompt budget truncated (non-enumerable artifact fact). */

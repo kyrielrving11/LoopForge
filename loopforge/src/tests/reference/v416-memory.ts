@@ -16,10 +16,10 @@ import type { CommittedRoundView } from "../../committed-round.js";
 import type {
   LoopMemoryEntry,
   LoopMemoryPatch,
-  LoopMemoryView,
   LoopMemoryViewEntry,
   RecoveryDirective,
 } from "../../protocol.js";
+type LoopMemoryView = { entries: LoopMemoryViewEntry[]; chars: number; hash: string };
 
 /** Copied from 4.1.6 `LOOP_MEMORY_LIMITS`. The one numeric limit source. */
 export const LOOP_MEMORY_LIMITS = {

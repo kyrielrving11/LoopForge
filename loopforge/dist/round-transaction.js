@@ -15,7 +15,7 @@ import { isRecord } from "./token-utils.js";
 import { EvaluationContractError } from "./errors.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, } from "./protocol.js";
 import { promptContextPairIssue } from "./context-boundary.js";
-import { deriveLoopMemory, evaluationMemoryBase, isLoopMemoryPatchStructure, LOOP_MEMORY_LIMITS, validateLoopMemoryPatch, } from "./loop-memory.js";
+import { memoryFrame, isDreamPatch, isLoopMemoryPatchStructure, validateLoopMemoryPatch, } from "./loop-memory.js";
 import { evaluationContractIssues, successClaimConflict } from "./self-eval.js";
 import { loadCommittedHistory } from "./history.js";
 import { policyMetrics } from "./policy-metrics.js";
@@ -49,7 +49,7 @@ import { lazyGitObservationData, runtimeFingerprintsOf, } from "./workspace-boun
  *  Schema 16 binds a rollback to its pre-restore backup. Schema 17 carries
  *  the held identity, ordered originals and Dream references. Earlier versions are
  *  reported as legacy; there is no migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 17;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 18;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -595,7 +595,7 @@ export function isRecoveryDirective(value) {
     // patch is upsert-only. `{}` is a legal no-op.
     if (!isLoopMemoryPatchStructure(value.memory_patch))
         return false;
-    if ((value.memory_patch.remove?.length ?? 0) > 0) {
+    if (Object.keys(value.memory_patch).some(k => k !== "upsert")) {
         return false;
     }
     return true;
@@ -695,13 +695,11 @@ export function parseRoundTransactionSnapshot(value, resolver) {
         return null;
     if (value.kind !== "evaluation" && value.kind !== "rollback")
         return null;
-    // v4.1.4: the held round's dreams are a REQUIRED array, capped per round,
-    // and every patch must satisfy the DREAM operation ceiling (64). A rollback
+    // The ordered Dream array must contain structurally valid patches. A rollback
     // directive abandons the held round and must carry none, or a recovery
     // baseline would inherit a branch the Agent no longer holds.
     if (!Array.isArray(value.dreams) ||
-        value.dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
-        !value.dreams.every((patch) => isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+        !value.dreams.every(isDreamPatch) ||
         (value.kind === "rollback" && value.dreams.length > 0)) {
         return null;
     }
@@ -1029,7 +1027,7 @@ export class RoundTransactionCoordinator {
         // fold PLUS the held round's dreams, in order. The submission boundary
         // uses the same base; a divergence here would throw an ordinary Error
         // after evidence collection instead of a clean `evaluation_invalid`.
-        const memoryIssues = validateLoopMemoryPatch(input.selfEval.memory_patch, evaluationMemoryBase(memoryHistory, snapshot.round, snapshot.dreams), { allowRemove: true }).issues;
+        const memoryIssues = validateLoopMemoryPatch(input.selfEval.memory_patch, memoryFrame(memoryHistory, { until: snapshot.round, heldDreams: snapshot.dreams, held: snapshot }), { allowRemove: true, continuing: input.selfEval.should_continue }).issues;
         if (memoryIssues.length > 0) {
             throw new Error("Refusing a round with a non-composing memory_patch: " +
                 memoryIssues.map((issue) => `${issue.path} ${issue.code}`).join("; "));
@@ -1149,7 +1147,7 @@ export class RoundTransactionCoordinator {
             throw new Error("Refusing a rollback directive with a malformed memory_patch: " +
                 "the patch does not satisfy the structural limits");
         }
-        const recoveryMemoryIssues = validateLoopMemoryPatch(recovery.memory_patch, deriveLoopMemory(input.history ?? loadCommittedHistory(this.store, input.loopId), recovery.target.redo_round), { allowRemove: false }).issues;
+        const recoveryMemoryIssues = validateLoopMemoryPatch(recovery.memory_patch, memoryFrame(input.history ?? loadCommittedHistory(this.store, input.loopId), { until: recovery.target.redo_round }), { allowRemove: false }).issues;
         if (recoveryMemoryIssues.length > 0) {
             throw new Error("Refusing a rollback directive with a non-composing memory_patch: " +
                 recoveryMemoryIssues
@@ -1159,7 +1157,7 @@ export class RoundTransactionCoordinator {
         const committedSnapshot = {
             ...snapshot,
             kind: "rollback",
-            sources: { ...snapshot.sources, dreamBasis: [] },
+            sources: { ...snapshot.sources, dreamInputCounts: [] },
             transactionId: recovery.transaction_id,
             phase: "committed",
             afterEvidence: input.actualEvidence,

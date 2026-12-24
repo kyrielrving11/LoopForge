@@ -198,7 +198,7 @@ class McpClient {
 
 // ── Test ─────────────────────────────────────────────────────────────────────
 
-it("B1: trusted revisions and pinned Dream survive a cold MCP start in the same held round", async () => {
+it("B2: trusted revisions, a long held fold and changes survive a cold MCP start and commit", async () => {
   const fixture = JSON.parse(readFileSync(new URL(
     "../../../docs/next-core/v3/fixtures/B1-held-input.json", import.meta.url), "utf8"));
   const cwd = mkdtempSync(join(tmpdir(), "loopforge-b1-"));
@@ -227,12 +227,14 @@ it("B1: trusted revisions and pinned Dream survive a cold MCP start in the same 
       original: first.original, sourceKey, requestId, parts, relation: { kind: "new" },
     });
     assert.equal(a.incoming?.status, "stored");
-    const before = manager.getSourceView(loopId, "current");
+    const before = (manager.getSourceView(loopId, "current").items as Record<string, unknown>[])[0]!;
     const obs = (before.observations as { ref: string; commandId: string; exitCode: number }[])[0]!;
     assert.equal(obs.commandId, command.name);
     assert.equal(obs.exitCode, fixture.next.trustedFixtureOnly.observationBeforeDream.exitCode);
     const dream = await manager.dream(a.submissionHandle,
-      { upsert: [fixture.dream] }, "effect", [obs.ref, a.incoming!.localRef!]);
+      { upsert: [{ ...fixture.dream, sources: [obs.ref, a.incoming!.localRef!] }],
+        watch: [{ id: "updates", op: "bind", on: "revision", ref: a.incoming!.localRef!, memoryId: fixture.dream.id }],
+      }, "effect");
     assert.equal(dream.dream?.applied, true);
     const b = await manager.receiveInput(dream.submissionHandle, {
       original: revision.original, sourceKey: { ...sourceKey, messageId: revision.alias },
@@ -243,6 +245,12 @@ it("B1: trusted revisions and pinned Dream survive a cold MCP start in the same 
     assert.ok(b.prompt?.includes(first.parts.X));
     assert.ok(!b.prompt?.includes(first.parts.Y));
     assert.ok(b.prompt?.includes(revision.original));
+    let handle = b.submissionHandle;
+    for (let i = 0; i < 12; i++) {
+      const updated = await manager.dream(handle, { upsert: [{ id: "pending", text: "revision-" + i }] });
+      assert.equal(updated.dream?.applied, true);
+      handle = updated.submissionHandle;
+    }
     manager.pause(start.sessionId);
     manager.close();
     client = new McpClient(cwd);
@@ -252,28 +260,57 @@ it("B1: trusted revisions and pinned Dream survive a cold MCP start in the same 
     assert.ok(String(resumed.prompt).includes(first.parts.X));
     const session = store.readSession(loopId);
     const read = (view: string, extra = {}) => client!.tool("loopforge_status", { loopId, view, ...extra });
-    const current = await read("current");
-    assert.equal(current.view, "current");
+    const currentPage = await read("current");
+    const current = (currentPage.items as Record<string, unknown>[])[0]!;
+    assert.equal(currentPage.view, "current");
     assert.equal(current.heldId, before.heldId);
     assert.equal(current.attempt, before.attempt);
     assert.equal(current.committedThrough, 0);
-    const inputs = await read("inputs");
+    const inputsPage = await read("inputs");
+    const inputs = (inputsPage.items as Record<string, unknown>[])[0]!;
     assert.deepEqual((inputs.active as {partId:string}[]).map(p => p.partId), ["X"]);
     assert.deepEqual((inputs.retired as {partId:string}[]).map(p => p.partId), ["Y"]);
     const exact = await read("inputs", { select: "read", refs: [b.incoming!.localRef, a.incoming!.localRef] });
-    assert.deepEqual((exact.inputs as {original:string}[]).map(i => i.original), [revision.original, first.original]);
+    assert.deepEqual((exact.items as {original:string}[]).map(i => i.original), [revision.original, first.original]);
     const memory = await read("memory", { memoryId: fixture.dream.id });
-    assert.deepEqual(memory.entries, [{ ...fixture.dream, round: 1 }]);
-    const linked = (memory.linkedVersions as {basis: unknown[]; held: boolean}[])[0]!;
+    const linked = (memory.items as { entry: unknown; basis: unknown[]; held: boolean }[])[0]!;
+    assert.deepEqual(linked.entry, { ...fixture.dream, round: 1 });
     assert.equal(linked.held, true);
     assert.deepEqual(linked.basis, [obs, { ref: a.incoming!.localRef, kind: "input" }]);
     const history = await read("history");
-    assert.deepEqual(history.rounds, expected.committedRounds);
-    for (const view of [inputs, exact, memory, history]) assert.equal(view.viewRef, current.viewRef);
+    assert.deepEqual(history.items, expected.committedRounds);
+    for (const view of [inputsPage, exact, memory, history]) assert.equal(view.snapshotRef, currentPage.snapshotRef);
     assert.deepEqual(store.readSession(loopId), session, "views did not save or renew the lease");
     assert.deepEqual(store.listRoundDocuments(loopId), []);
     const denied = await read("inputs", { select: "read", refs: ["another-loop/u1"] });
     assert.equal((denied.error as {code: string}).code, "source_unavailable");
+    const changeQuery = { section: "changes", watchId: "updates" };
+    const changes = await read("memory", changeQuery);
+    const [row] = changes.items as { change: string; through: string }[];
+    assert.equal(row!.change, "withdraw");
+    const page = await read("memory", { pageSize: 1 });
+    assert.ok(page.nextCursor);
+    const tail = await read("memory", { pageSize: 1, cursor: page.nextCursor });
+    assert.equal(tail.coverage, "complete");
+    assert.doesNotMatch(JSON.stringify(tail), /revision-11/);
+    assert.deepEqual(store.readSession(loopId), session);
+    const revised = await client.tool("loopforge_dream", {
+      submissionHandle: resumed.submissionHandle, delivery: "effect",
+      memory_patch: { remove: ["pending"], watch: [{ op: "seen", id: "updates", through: row!.through }] },
+    });
+    assert.equal(revised.ok, true);
+    const expired = await read("memory", { pageSize: 1, cursor: page.nextCursor });
+    assert.equal((expired.error as { code: string }).code, "cursor_expired");
+    assert.deepEqual((await read("memory", changeQuery)).items, []);
+    const next = await client.tool("loopforge_next", { submissionHandle: revised.submissionHandle,
+      evaluation: { outcome: "partial", should_continue: true, memory_patch: { show_next: [fixture.dream.id] } } });
+    assert.equal(next.round, 2);
+    assert.ok(String(next.prompt).includes(fixture.dream.text));
+    const past = await read("memory", { section: "revisions", memoryId: "pending" });
+    assert.equal((past.items as unknown[]).length, 13);
+    assert.equal((past.items as { removed: boolean }[]).at(-1)?.removed, true);
+    const exactOld = await read("history", { refs: [obs.ref] });
+    assert.deepEqual(exactOld.items, [obs]);
   } finally {
     if (client) await client.shutdown();
     manager.close();

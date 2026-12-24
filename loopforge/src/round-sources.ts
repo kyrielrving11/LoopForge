@@ -12,7 +12,7 @@ function digest(value: unknown): string {
 
 /** The branch distinguishes a redo from the abandoned numeric round. */
 export function newSources(loopId: string, branch: string, round: number): RoundSources {
-  return { heldId: "h-" + digest([loopId, branch, round]), inputs: [], dreamBasis: [] };
+  return { heldId: "h-" + digest([loopId, branch, round]), inputs: [], dreamInputCounts: [] };
 }
 
 function record(v: unknown, keys: string[]): v is Record<string, unknown> {
@@ -88,21 +88,13 @@ export function beforeRef(s: RoundSources, index: number): string {
   return s.heldId + "/before/" + index;
 }
 
-/** A pinned source must have actually existed before this Dream. B1 permits
- * only originals and before observations of the same logical round. */
-export function basisAvailable(s: RoundSources, count: number, refs: unknown): refs is string[] {
-  if (!Array.isArray(refs) || !refs.length || new Set(refs).size !== refs.length) return false;
-  const allowed = new Set(s.inputs.map(i => i.localRef));
-  for (let i = 0; i < count; i++) allowed.add(beforeRef(s, i));
-  return refs.every(ref => allowed.has(ref));
-}
-
 export function validSources(t: RoundTransactionSnapshot): boolean {
   const s = t.sources;
   if (!Array.isArray(t.beforeEvidence) || !Array.isArray(t.dreams) ||
-      !record(s, ["heldId", "inputs", "dreamBasis"]) ||
+      !record(s, ["heldId", "inputs", "dreamInputCounts"]) ||
       s.heldId !== newSources(t.loopId, t.branchId, t.round).heldId ||
-      !Array.isArray(s.inputs) || !Array.isArray(s.dreamBasis)) return false;
+      !Array.isArray(s.inputs) || !Array.isArray(s.dreamInputCounts) ||
+      s.dreamInputCounts.length !== t.dreams.length) return false;
   const seen = new Set<string>();
   for (const [index, input] of s.inputs.entries()) {
     if (!record(input, [...trustedFields, "origin", "localRef", "receivedOrder"])) return false;
@@ -117,12 +109,10 @@ export function validSources(t: RoundTransactionSnapshot): boolean {
   }
   if (t.promptArtifact && t.promptArtifact.inputDigest !==
       (s.inputs.length ? inputDigest(s.inputs) : undefined)) return false;
-  let last = -1;
-  for (const link of s.dreamBasis) {
-    if (!record(link, ["dreamIndex", "refs"]) || !Number.isSafeInteger(link.dreamIndex) ||
-        link.dreamIndex <= last || link.dreamIndex >= t.dreams.length ||
-        !basisAvailable(s, t.beforeEvidence.length, link.refs)) return false;
-    last = link.dreamIndex;
+  let last = 0;
+  for (const count of s.dreamInputCounts) {
+    if (!Number.isSafeInteger(count) || count < last || count > s.inputs.length) return false;
+    last = count;
   }
   return true;
 }

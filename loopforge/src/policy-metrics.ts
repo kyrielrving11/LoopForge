@@ -32,7 +32,7 @@ export interface LoopMemoryMetrics {
   evaluationPatches: number;
   /** v4.1.4: committed dreams on the current branch. */
   dreamPatches: number;
-  /** v4.1.4: dreams whose patch changed at least one entry. */
+  /** Dreams changing a body, relation or presentation choice. */
   effectiveDreamPatches: number;
   /** Committed, surviving rollback-directive patches on the current branch. */
   recoveryPatches: number;
@@ -147,16 +147,13 @@ function addLoopMemoryClassification(
   metrics: LoopMemoryMetrics,
   classification: LoopMemoryPatchClassification,
   source: "evaluation" | "recovery",
+  hasOperations: boolean,
+  effective: boolean,
 ): void {
-  const operations = classification.upsertedIds.length +
-    classification.noOpUpsertIds.length +
-    classification.removedIds.length;
-  const effectiveOperations = classification.upsertedIds.length +
-    classification.removedIds.length;
   if (source === "evaluation") metrics.evaluationPatches++;
   else metrics.recoveryPatches++;
-  if (operations === 0) metrics.emptyPatches++;
-  else if (effectiveOperations === 0) metrics.noEffectPatches++;
+  if (!hasOperations) metrics.emptyPatches++;
+  else if (!effective) metrics.noEffectPatches++;
   else metrics.effectivePatches++;
   addLoopMemoryEntryCounts(metrics, classification);
 }
@@ -238,21 +235,20 @@ function deriveLoopMemoryMetrics(
         if (!classification) return;
         if (fact.kind === "directive") {
           if (fact.loopId === loopId) {
-            addLoopMemoryClassification(metrics, classification, "recovery");
+            addLoopMemoryClassification(metrics, classification, "recovery", !!fact.hasOperations, !!fact.effect);
           }
           return;
         }
         if (roundStates.get(round) !== "count") return;
         if (fact.kind === "dream") {
           metrics.dreamPatches++;
-          if (classification.upsertedIds.length +
-              classification.removedIds.length > 0) {
+          if (fact.effect) {
             metrics.effectiveDreamPatches++;
           }
           addLoopMemoryEntryCounts(metrics, classification);
           return;
         }
-        addLoopMemoryClassification(metrics, classification, "evaluation");
+        addLoopMemoryClassification(metrics, classification, "evaluation", !!fact.hasOperations, !!fact.effect);
       },
     });
     flushGapsThrough(Number.POSITIVE_INFINITY);

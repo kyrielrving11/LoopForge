@@ -34,7 +34,7 @@ import {
 import type { SubmissionDiagnostic } from "../protocol.js";
 import {
   emptyLoopMemoryView,
-  evaluationMemoryBase,
+  memoryFrame,
   validateLoopMemoryPatch,
 } from "../loop-memory.js";
 import {
@@ -65,6 +65,8 @@ export interface CompileContextSession {
      *  with. The evaluation patch is validated against the fold that
      *  includes them. */
     dreams?: LoopMemoryPatch[];
+    sources?: import("../protocol.js").RoundSources;
+    beforeEvidence?: readonly unknown[];
   } | null;
 }
 
@@ -239,18 +241,14 @@ export function validateSubmission(
     : null;
   // v4.1.2: the patch is validated against the same committed branch the
   // prompt was compiled from. The no-baseline contract already passed above;
-  // this arm adds the base-dependent rules (remove existence, produced
-  // entry/char ceilings). A defect refuses the round with zero side effects.
+  // this arm checks targets, source positions and handoff eligibility.
   const memoryIssues = validateLoopMemoryPatch(
     submission.memory_patch,
     session && referenceHistory
-      ? evaluationMemoryBase(
-          referenceHistory,
-          session.currentRound,
-          session.roundSnapshot?.dreams ?? [],
-        )
+      ? memoryFrame(referenceHistory, { until: session.currentRound,
+          heldDreams: session.roundSnapshot?.dreams, held: session.roundSnapshot ?? undefined })
       : emptyLoopMemoryView(),
-    { allowRemove: true },
+    { allowRemove: true, continuing: submission.should_continue === true },
   ).issues;
   if (memoryIssues.length > 0) {
     return {

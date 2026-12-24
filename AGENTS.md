@@ -12,8 +12,8 @@ The B0 commit preserves 4.1.8. Follow docs/next-core/v3/ENGINEERING.md
 in batches. B1 adds explicitly received text and revisions through a
 trusted local library boundary. No ambient discovery or acceptance edits.
 An MCP relay cannot issue its own trusted identity. The older evaluation
-fields, vetoes, context reasons and full memory display below describe
-transition behavior until B2–B5 replace them and their tests. Keep older
+fields, vetoes and context reasons below describe transition behavior until
+B3–B5 replace them and their tests. B2 adds scoped watches and paged reads. Keep older
 stores isolated and advertise only working capabilities.
 
 ## Non-negotiable rules
@@ -226,8 +226,8 @@ changes only through the Agent's own committed declarations, and the receipt
 reports that effect.
 
 Loop Memory is the Agent's declaration for this loop's current branch, rendered
-in full in every prompt (empty is "0 entries"), never truncated by the budget
-and never a gate input. Each entry names the round that last changed it as
+by explicit preference or direct handoff. Shelved entries remain available by
+ID. It never feeds a gate. Each entry names the last text revision round as
 `(rN)`. `loopforge_dream` rewrites it inside the held round against the
 committed record: no round, attempt, evidence, command or workspace change; the
 held prompt is recompiled and a new handle returned. Dreams commit with the

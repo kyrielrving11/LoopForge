@@ -44,6 +44,8 @@ export interface CompileContextSession {
          *  with. The evaluation patch is validated against the fold that
          *  includes them. */
         dreams?: LoopMemoryPatch[];
+        sources?: import("../protocol.js").RoundSources;
+        beforeEvidence?: readonly unknown[];
     } | null;
 }
 /** The boundary's outcome. `submissionError` is shaped for `AdvanceResult` so

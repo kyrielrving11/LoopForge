@@ -57,7 +57,6 @@ import {
 import {
   evaluationMemoryBase,
   isLoopMemoryPatchStructure,
-  LOOP_MEMORY_LIMITS,
 } from "./loop-memory.js";
 import {
   criterionRefMatches,
@@ -616,23 +615,15 @@ export function compileLoop(
   // v4.1.1: ONE derivation of the committed Loop Memory for the whole
   // compile. State, prompt, artifact and every prompt-bearing response
   // project this value; none re-derives it.
-  // v4.1.4: a held round's dreams are compile input, not history. The
-  // compiler validates them with the DREAM ceiling and folds them on top of
-  // the committed baseline; a malformed or non-composing dream fails the
-  // compile closed (the driver then returns zero side effects).
   const heldDreams = request.held_dreams ?? [];
-  if (heldDreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound) {
-    throw new Error(
-      `held_dreams may contain at most ${LOOP_MEMORY_LIMITS.maxDreamsPerRound} patches`,
-    );
-  }
   for (const [index, patch] of heldDreams.entries()) {
-    if (!isLoopMemoryPatchStructure(
-      patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) {
+    if (!isLoopMemoryPatchStructure(patch)) {
       throw new Error(`held_dreams[${index}] is not a structurally valid dream patch`);
     }
   }
-  const loopMemory = evaluationMemoryBase(history, request.round, heldDreams);
+  const loopMemory = evaluationMemoryBase(history, request.round, heldDreams, {
+    sources: request.held_sources, beforeCount: request.held_before_count,
+  });
 
   const response = makeLoopCompileResponse({
     status: AgentStatus.OK,
@@ -699,7 +690,7 @@ export function compileLoop(
     recoveryBrief,
     loopMemory,
     ...inputProjection([...windowRounds.flatMap(r =>
-      r.sources?.inputs.filter(i => i.origin === "operator") ?? []), ...request.held_inputs ?? []]),
+      r.sources?.inputs.filter(i => i.origin === "operator") ?? []), ...request.held_sources?.inputs ?? []]),
     context: {
       round: request.round,
       attempt: request.attempt,
@@ -796,7 +787,7 @@ export function compileLoop(
     contextReason: boundary.reason,
   });
   // Source identity is independent of the bytes selected for display.
-  if (request.held_inputs?.length) artifact.inputDigest = inputDigest(request.held_inputs);
+  if (request.held_sources?.inputs.length) artifact.inputDigest = inputDigest(request.held_sources.inputs);
   response.prompt = artifact.renderedPrompt;
   response.prompt_artifact = artifact;
   if (markdown !== undefined) {

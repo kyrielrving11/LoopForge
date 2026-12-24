@@ -27,7 +27,7 @@ import { buildExplain } from "../explain.js";
 import { deriveCommittedSubmissionView } from "../submission-receipt.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { validateCriterionBindings } from "../acceptance.js";
-import { deriveLoopMemory, loopMemoryStructureIssues, normalizeLoopMemoryPatch, validateLoopMemoryPatch, } from "../loop-memory.js";
+import { memoryFrame, loopMemoryStructureIssues, normalizeLoopMemoryPatch, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { isRecord, unique } from "../token-utils.js";
 import { ReplayBackend, replayDirectives } from "../replay.js";
 import { FileLoopStore } from "../loop-store.js";
@@ -2576,7 +2576,7 @@ export class SessionManager {
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or
      *  round/attempt change. */
-    async dream(handle, memoryPatch, delivery = "full", basis) {
+    async dream(handle, memoryPatch, delivery = "full") {
         const parsed = parseSubmissionHandle(handle);
         if (!parsed) {
             return this.dreamRefusal(this.handleRequiredResult(), undefined, "submission_handle_required");
@@ -2631,10 +2631,10 @@ export class SessionManager {
             const governance = this.governanceMutationGuard(current, context);
             if (governance)
                 return this.dreamRefusal(governance, held, "loop_terminal");
-            // The dream cap, the dream-aware validation and no_effect only READ.
+            // Validate the candidate and check for no effect before any write.
             // They are decided before the lease heartbeat, so a refused or no-op
             // dream writes nothing — not even a lease renewal.
-            const plan = this.lifecycle.planDream(current, held, memoryPatch, context, basis);
+            const plan = this.lifecycle.planDream(current, held, memoryPatch, context);
             if (plan.kind === "result")
                 return plan.result;
             if (this.stalledWithoutLease(current)) {
@@ -2647,7 +2647,12 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
-                return await this.lifecycle.applyDream(current, held, plan, operation, context, delivery);
+                const result = await this.lifecycle.applyDream(current, held, plan, operation, context, delivery);
+                if (result.submissionError?.details?.reason_code === "storage_unconfirmed") {
+                    // Do not let an unconfirmed in-memory version overwrite a later save.
+                    this.sessions.delete(current.sessionId);
+                }
+                return result;
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {
@@ -2742,8 +2747,11 @@ export class SessionManager {
             };
         }
         const requestedPatch = normalizeLoopMemoryPatch(recovery.memory_patch);
-        if (!requestedPatch) {
+        if (!requestedPatch || Object.keys(requestedPatch).some(k => k !== "upsert")) {
             const issues = loopMemoryStructureIssues(recovery.memory_patch);
+            if (!issues.length)
+                issues.push({ path: "memory_patch", code: "remove_not_allowed",
+                    detail: "a recovery patch may only upsert" });
             return {
                 sessionId: session.sessionId,
                 round: session.currentRound,
@@ -2827,8 +2835,7 @@ export class SessionManager {
             // the entry set visible at the fork point, AFTER the target is known
             // and BEFORE any governance write or lease renewal.
             let recoveryMemoryPatch = requestedPatch;
-            const patchOperations = (requestedPatch.upsert?.length ?? 0) +
-                (requestedPatch.remove?.length ?? 0);
+            const patchOperations = requestedPatch.upsert?.length ?? 0;
             if (context.history.pendingDirective) {
                 if (patchOperations > 0) {
                     return {
@@ -2848,7 +2855,7 @@ export class SessionManager {
                 }
             }
             else {
-                const validation = validateLoopMemoryPatch(requestedPatch, deriveLoopMemory(context.history, targetRef.ref.redoRound), { allowRemove: false });
+                const validation = validateLoopMemoryPatch(requestedPatch, memoryFrame(context.history, { until: targetRef.ref.redoRound }), { allowRemove: false });
                 if (validation.issues.length > 0 || !validation.patch) {
                     return {
                         sessionId: current.sessionId,

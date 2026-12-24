@@ -520,8 +520,7 @@ function stripEvaluation(entry: VaultEntry): VaultEntry {
   return entry;
 }
 
-/** Sixteen distinct 1-operation upserts; two rounds fill the 32-entry
- *  ceiling before the directive's patch adds a 33rd. */
+/** Keep the pre-directive prefix at the former 32-entry ceiling. */
 function sixteenEntries(prefix: string): Array<{ id: string; text: string }> {
   return Array.from({ length: 16 }, (_, index) => ({
     id: `${prefix}${String(index + 1).padStart(2, "0")}`,
@@ -538,9 +537,8 @@ function corruptDirective(): HistoryScenario {
     feedback(loopId, 4, { branchId: branchA, memoryPatch: {} }),
     directive(loopId, 4, 3, {
       transactionId: branchA,
-      // Structurally legal and upsert-only, but the fold already holds 32
-      // entries at the redo point: the patch fails with `too_many_entries`.
-      memoryPatch: { upsert: [{ id: "overflow-entry", text: "one too many" }] },
+      // This citation points outside the restored branch.
+      memoryPatch: { upsert: [{ id: "broken-link", text: "unknown source", sources: ["foreign"] }] },
     }),
   ];
   return {
@@ -564,7 +562,7 @@ function corruptDirectiveAfterGap(): HistoryScenario {
     feedback(loopId, 5, { branchId: branchA, memoryPatch: {} }),
     directive(loopId, 4, 3, {
       transactionId: branchA,
-      memoryPatch: { upsert: [{ id: "overflow-entry", text: "one too many" }] },
+      memoryPatch: { upsert: [{ id: "broken-link", text: "unknown source", sources: ["foreign"] }] },
     }),
   ];
   return {

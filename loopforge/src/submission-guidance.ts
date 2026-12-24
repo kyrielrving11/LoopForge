@@ -110,7 +110,7 @@ export const NEXT_CONTEXT_DECISION_GUIDANCE = {
     "still clear and useful.",
   fresh:
     "fresh_invocation starts a new conversation with an L2 prompt that restores " +
-    "current governance and full Loop Memory, plus the previous committed " +
+    "current governance, visible memory and a memory directory entry point, plus the previous committed " +
     "evidence posture when available; the same workspace remains available, " +
     "but the old transcript, tool outputs, and uncommitted reasoning do not " +
     "carry. Prefer it as a soft choice when crossing a major implementation " +
@@ -141,17 +141,14 @@ export const NEXT_CONTEXT_PROMPT_GUIDANCE =
  *  no other module restates the shape or the numeric limits. */
 export const MEMORY_PATCH_GUIDANCE = {
   shape: {
-    rootFields: ["upsert", "remove"] as const,
-    entryFields: ["id", "text"] as const,
+    rootFields: ["upsert", "remove", "expand", "shelve", "watch", "show_next"] as const,
+    entryFields: ["id", "text", "title", "sources"] as const,
   },
   limits: {
     idPattern: LOOP_MEMORY_LIMITS.idPattern.source,
-    entryMaxChars: LOOP_MEMORY_LIMITS.entryMaxChars,
-    maxEntries: LOOP_MEMORY_LIMITS.maxEntries,
-    totalMaxChars: LOOP_MEMORY_LIMITS.totalMaxChars,
-    patchMaxOperations: LOOP_MEMORY_LIMITS.patchMaxOperations,
-    dreamPatchMaxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
-    maxDreamsPerRound: LOOP_MEMORY_LIMITS.maxDreamsPerRound,
+    patchBytes: LOOP_MEMORY_LIMITS.patchBytes,
+    displayBytes: LOOP_MEMORY_LIMITS.displayBytes,
+    pageBytes: LOOP_MEMORY_LIMITS.pageBytes,
   },
   example: {
     upsert: [{
@@ -172,14 +169,14 @@ export const MEMORY_PATCH_GUIDANCE = {
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
 export const DREAM_TOOL_DESCRIPTION =
-  "Optionally pin basis refs from this held round (status current/inputs) to the upserts. " +
+  "Pin sources per upsert using visible localRef, observation ref or memory versionRef. " +
   "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
   "a round or command. For committed memory operations use loopforge_replay " +
   "for IDs, loopforge_status(loopId, view=explain, round=N) for text. " +
   "Reports are claims, not observations. An applied dream returns a new handle " +
   "and is durable at once: it survives compression, a retry and a restart, " +
   "and commits with the round; a recovery discards it. On no_effect ({} or " +
-  "unchanged text), keep the same handle; no prompt is returned.";
+  "unchanged fields), keep the same handle; no prompt is returned.";
 
 /** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
  *  describes a capability and its cost — never a frequency rule. The
@@ -199,21 +196,17 @@ function memoryPatchDescription(
   variant: "evaluation" | "recovery" | "dream",
 ): string {
   const limits = LOOP_MEMORY_LIMITS;
-  const operations = variant === "dream"
-    ? `${limits.dreamPatchMaxOperations} operations per dream; <= ${limits.maxDreamsPerRound} dreams per held round`
-    : `${limits.patchMaxOperations} operations per patch`;
   return [
     "Required. {} means checked, nothing durable changed.",
     variant === "recovery"
       ? "Recovery is upsert-only. Delete entries in the redo round."
       : variant === "dream"
         ? "Only an applied dream recompiles the held prompt and changes the handle."
-        : "Applied atomically on commit. Current branch memory appears in every prompt.",
+        : "Applied atomically on commit. Only a continuing evaluation may show_next shelved IDs.",
     LOOP_MEMORY_CROSS_ROUND_GUIDANCE,
     "It cannot override Operator Acceptance, hard constraints or current user input.",
-    `Rejected if over limits: id ${limits.idPattern.source}; ` +
-      `text <= ${limits.entryMaxChars} chars; <= ${limits.maxEntries} entries; ` +
-      `<= ${limits.totalMaxChars} total chars; <= ${operations}. Use each ID once per patch.`,
+    "New entries are shelved. Read loopforge_status(loopId, view=memory) to discover and retrieve them.",
+    `ID ${limits.idPattern.source}. Patch JSON limit ${limits.patchBytes} UTF-8 bytes. Use each ID once per array.`,
   ].join(" ");
 }
 
@@ -438,7 +431,7 @@ export function memoryPatchSchemaHint(
     properties: {
       upsert: {
         description:
-          "Optional. Entries: { id, text }. " + MEMORY_ID_GUIDANCE,
+          "Optional. Entries: { id, text, title?, sources? }. " + MEMORY_ID_GUIDANCE,
         items: {
           description: "One entry: { id, text }.",
           properties: {
@@ -448,15 +441,21 @@ export function memoryPatchSchemaHint(
             },
             text: {
               description:
-                "Entry text; kept trimmed and rendered in every prompt.",
+                "Nonempty verbatim author text.",
             },
+            title: { description: "Optional title. Null clears." },
+            sources: { description: "Exact visible input, observation or memory version refs. Omit to inherit, [] clears." },
           },
         },
       },
-      ...(variant === "recovery" ? {} : { remove: {
-        description: "Optional. Existing entry IDs to delete on this branch.",
-        items: { description: "An existing entry id." },
-      } }),
+      ...(variant === "recovery" ? {} : {
+        remove: { description: "Remove current IDs and any watches left on them.",
+          items: { description: "An existing entry id." } },
+        expand: { description: "IDs to keep visible, in author order." },
+        shelve: { description: "IDs to hide until requested." },
+        watch: { description: "Ordered operations. {op:bind,id,memoryId,on:object|revision|addition,ref:trusted localRef}, {op:seen,id,through:checkpoint from changes}, {op:transfer,id,to:memoryId}, or {op:mute|resume|unbind,id}." },
+        ...(variant === "evaluation" ? { show_next: { description: "Continuing only. Show these shelved IDs for the next round." } } : {}),
+      }),
     },
     examples: [structuredClone(variant === "recovery"
       ? { upsert: MEMORY_PATCH_GUIDANCE.example.upsert }

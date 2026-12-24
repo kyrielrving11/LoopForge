@@ -10,7 +10,7 @@
  * session ownership, queues, and leases remain in SessionManager.
  */
 
-import { appendInput, basisAvailable } from "../round-sources.js";
+import { appendInput } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
 import { LoopForgeEngine } from "../engine.js";
 import {
@@ -78,7 +78,7 @@ import {
   FileWorkspaceCheckpointStore,
 } from "../workspace-checkpoint.js";
 import { runtimeWorkspacePaths, stateFileMatches, writeStateFile } from "../policy.js";
-import { truncatedSectionsOf } from "../prompt-assembler.js";
+import { sameDeliverySurface, truncatedSectionsOf } from "../prompt-assembler.js";
 import type { RoundProcessResult } from "../round-coordinator.js";
 import type { PreparedRound } from "../round-driver.js";
 import { getPolicy } from "../policy.js";
@@ -102,12 +102,12 @@ import {
   type PostWriteHistoryContext,
 } from "../history-context.js";
 import {
-  evaluationMemoryBase,
-  LOOP_MEMORY_LIMITS,
+  memoryFrame,
+  planMemoryPatch,
+  memoryDisplay,
   loopMemoryEffect,
   loopMemoryStructureIssues,
   recoveryMemoryEffect,
-  validateLoopMemoryPatch,
   type LoopMemoryEffect,
 } from "../loop-memory.js";
 import {
@@ -471,7 +471,6 @@ export interface DreamOutcome {
 /** v4.1.4: a dream that passed every read-only check and will change Loop
  *  Memory: the normalized patch and its effect on the held round's baseline. */
 export interface DreamPlan {
-  basis?: string[];
   kind: "apply";
   patch: LoopMemoryPatch;
   effect: LoopMemoryEffect;
@@ -621,7 +620,7 @@ export interface AdvanceResult {
       | "governance_write_failed"
       | "governance_attempt_already_decided"
       | "loop_already_terminal"
-      /** v4.1.4: a dream's patch, cap, compile or save refused it. */
+      /** v4.1.4: a dream's patch, compile or save refused it. */
       | "dream_invalid"
       /** The held round already committed; resume reconciles. */
       | "round_already_committed";
@@ -951,8 +950,8 @@ export class RoundLifecycle {
     // the committed round permanently unreadable.
     const memoryEffect = committed
       ? loopMemoryEffect(
-          evaluationMemoryBase(
-            history, base.snapshot.round, base.snapshot.dreams),
+          memoryFrame(history, { until: base.snapshot.round,
+            heldDreams: base.snapshot.dreams, held: base.snapshot }),
           base.selfEval.memory_patch,
         )
       : opts.disposition === "recovery" && base.pr.recovery
@@ -2161,7 +2160,7 @@ export class RoundLifecycle {
   }
 
   /** v4.1.4 (plan §二.2 step 1): the structural half of a dream's validation
-   *  — shape and the DREAM operation ceiling. It needs no history, so
+   *  checks structure and serialized bytes. It needs no history, so
    *  SessionManager runs it before the queue and the lease heartbeat: a
    *  malformed patch has zero side effects and the same handle stays valid. */
   dreamStructureRefusal(
@@ -2169,14 +2168,13 @@ export class RoundLifecycle {
     held: RoundTransactionSnapshot,
     rawPatch: unknown,
   ): AdvanceResult | null {
-    const issues = loopMemoryStructureIssues(
-      rawPatch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations);
+    const issues = loopMemoryStructureIssues(rawPatch);
     if (issues.length === 0) return null;
     return this.dreamInvalid(
       session, held, "invalid_patch", DREAM_INVALID_PATCH_DETAIL, issues);
   }
 
-  /** v4.1.4: every dream decision that only READS — the per-round cap, the
+  /** Validate a Dream and compute its effect before mutation. Check the
    *  patch against the held round's dream-aware baseline, and no_effect.
    *  SessionManager runs it inside the queue but BEFORE the lease heartbeat,
    *  so a refused or no-effect dream writes nothing at all (not even the
@@ -2186,31 +2184,10 @@ export class RoundLifecycle {
     held: RoundTransactionSnapshot,
     rawPatch: unknown,
     context?: HistoryContext,
-    basis?: unknown,
   ): { kind: "result"; result: AdvanceResult } | DreamPlan {
-    if (held.dreams.length >= LOOP_MEMORY_LIMITS.maxDreamsPerRound) {
-      return {
-        kind: "result",
-        result: this.dreamInvalid(
-          session,
-          held,
-          "dream_limit",
-          `This held round already records ${held.dreams.length} dreams; at ` +
-          `most ${LOOP_MEMORY_LIMITS.maxDreamsPerRound} may commit with it.`,
-        ),
-      };
-    }
-    const history = context?.history ??
-      loadCommittedHistory(this.store, session.loopId);
-    const base = evaluationMemoryBase(history, held.round, held.dreams);
-    // The dream ceiling (64) applies to EVERY validation of this patch,
-    // including the effect classification below; the default (16) is the
-    // evaluation/directive ceiling and would reject a legal dream.
-    const options = {
-      allowRemove: true,
-      maxOperations: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
-    };
-    const validation = validateLoopMemoryPatch(rawPatch, base, options);
+    const history = context?.history ?? loadCommittedHistory(this.store, session.loopId);
+    const base = memoryFrame(history, { until: held.round, heldDreams: held.dreams, held }, true);
+    const validation = planMemoryPatch(rawPatch, base, { allowRemove: true });
     if (validation.issues.length > 0 || !validation.patch) {
       return {
         kind: "result",
@@ -2219,7 +2196,7 @@ export class RoundLifecycle {
           validation.issues),
       };
     }
-    const effect = loopMemoryEffect(base, validation.patch, options);
+    const effect = validation.effect;
     if (!effect) {
       return {
         kind: "result",
@@ -2242,14 +2219,8 @@ export class RoundLifecycle {
         },
       };
     }
-    if (basis !== undefined) {
-      if (!basisAvailable(held.sources, held.beforeEvidence.length, basis) ||
-          !validation.patch.upsert?.length) {
-        return { kind: "result", result: this.dreamInvalid(
-          session, held, "invalid_patch", "Basis requires an upsert and available references.") };
-      }
-      return { kind: "apply", patch: validation.patch, effect, basis: [...basis] };
-    }
+    const display = memoryDisplay(base.state.view(held.round, held.sources.heldId));
+    effect.display = { shown: display.shown, omitted: display.omitted };
     return { kind: "apply", patch: validation.patch, effect };
   }
 
@@ -2272,9 +2243,9 @@ export class RoundLifecycle {
     const candidate: RoundTransactionSnapshot = {
       ...held,
       dreams: [...held.dreams, plan.patch],
-      sources: plan.basis ? { ...held.sources, dreamBasis: [
-        ...held.sources.dreamBasis, { dreamIndex: held.dreams.length, refs: plan.basis },
-      ] } : held.sources,
+      sources: { ...held.sources, dreamInputCounts: [
+        ...held.sources.dreamInputCounts, held.sources.inputs.length,
+      ] },
     };
     // v4.1.4 (P15): the current instruction comes from the HELD artifact, not
     // from mutable session state. Every other compile input is unchanged.
@@ -2317,13 +2288,27 @@ export class RoundLifecycle {
         round: session.currentRound,
         error: String(error),
       });
-      return this.dreamInvalid(
-        session,
-        held,
-        "save_failed",
-        "The recompiled prompt could not be saved: " +
-        `${String(error).slice(0, 300)}. The held prompt and handle are unchanged.`,
-      );
+      // A write can publish and lose its acknowledgement. Re-read the
+      // authoritative transaction before returning any handle.
+      let saved: RoundTransactionSnapshot | null = null;
+      try {
+        const lineage = this.store.readSession(session.loopId)?.entry.loop_lineage;
+        if (lineage?.session_id === session.sessionId && lineage.status === session.status) {
+          saved = parseRoundTransactionSnapshot(lineage.round_snapshot,
+            boundaryResolverFor(this.store, session.loopId));
+        }
+      } catch { /* no confirmed version */ }
+      if (saved?.transactionId === held.transactionId) {
+        return this.dreamInvalid(session, held, "save_failed",
+          "Could not save this patch. The previous held version is still current.");
+      }
+      if (saved?.transactionId !== prepared.snapshot.transactionId ||
+          saved.promptArtifact?.stateHash !== prepared.snapshot.promptArtifact?.stateHash) {
+        return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
+          stopDetail: "Storage unconfirmed. Resume this loop and inspect memory before retrying.",
+          submissionError: { code: "dream_invalid", details: { reason_code: "storage_unconfirmed" } } };
+      }
+      session.roundSnapshot = prepared.snapshot;
     }
     // v4.1.7: publish after the candidate save. A failed publication replaces
     // the candidate prompt inline; the dream itself is already saved.
@@ -2428,6 +2413,8 @@ export class RoundLifecycle {
       same("round") &&
       same("attempt") &&
       same("guidanceId") &&
+      same("inputDigest") &&
+      sameDeliverySurface(candidateArtifact, reproducedArtifact) &&
       same("sections") &&
       same("droppedSections") &&
       same("protectedOverflow") &&

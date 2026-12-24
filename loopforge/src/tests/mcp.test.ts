@@ -502,7 +502,7 @@ describe("MCP — multi-round lifecycle", async () => {
       },
     });
     assert.equal(result.error, undefined);
-    assert.match(String(result.prompt), /- \[plan\] \(r1\) keep the parser first/);
+    assert.doesNotMatch(String(result.prompt), /keep the parser first/);
     assert.match(String(result.prompt), /1 entries · /);
     const receipt = result.submission_receipt as {
       effects?: { memory?: unknown };
@@ -541,7 +541,7 @@ describe("MCP — multi-round lifecycle", async () => {
       submissionHandle: start.submissionHandle,
       evaluation: {
         ...evalParam({ outcome: "failed", shouldContinue: true }),
-        memory_patch: { upsert: [{ id: "plan", text: "fixed" }] },
+        memory_patch: { upsert: [{ id: "plan", text: "fixed" }], expand: ["plan"] },
       },
     });
     assert.equal(accepted.error, undefined);

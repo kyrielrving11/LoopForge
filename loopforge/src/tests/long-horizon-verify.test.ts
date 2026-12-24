@@ -189,7 +189,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.contextReason, "first_round");
     const p = String(r.prompt ?? "");
     assert.match(p, /Invocation: started round 1; 1 round\(s\) so far/);
-    assert.match(p, /0 entries · 0\/12000 chars/);
+    assert.match(p, /0 entries · 0 shelved/);
     sessionId = String(r.sessionId);
     submissionHandle = r.submissionHandle;
     loopId = String(r.loopId ?? "");
@@ -205,7 +205,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
       memoryPatch: { upsert: [
         { id: "plan", text: "1) core functions 2) tests 3) truncate + toCamelCase 4) pipeline" },
         { id: "decision-esm", text: "Declare type:module instead of renaming files to .mjs." },
-      ] },
+      ], expand: ["plan", "decision-esm"] },
     }), "round-1.ts");
     assert.equal(r.round, 2);
     assert.equal(r.level, "l1");

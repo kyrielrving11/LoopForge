@@ -12,8 +12,11 @@ Use `loopforge_status` with the durable `loopId` and `view` set to `current`,
 observations. Use `inputs` for exact texts and withdrawals. A relayed sentence
 cannot sign its own revision. Use `memory` for linked versions of a note and
 `history` for committed reports. Only cite returned references. When saving
-a Dream, optional `basis` accepts input or before-observation references
-from this held round. A stored input and a prepared prompt are separate
+a Dream, set `sources` on individual upserts to cite already visible input,
+observation or memory version references. All four views return `items`.
+Follow `nextCursor` with the same selectors and `cursor` until complete.
+For large records, join `fragment.json` in order through `fragment.final`
+and parse that JSON once. Restart the query on `cursor_expired`. A stored input and a prepared prompt are separate
 from the external effect of a command. Confirm business actions at their source.
 
 ## Agent recovery
@@ -100,13 +103,19 @@ cache state. A fresh invocation is not a host-runtime restart and not a
 workspace reset. If the invocation that received an in-context prompt is gone,
 call `loopforge_resume(loopId, invocationLost: true)`; LoopForge recompiles the
 SAME round and attempt as a cold-context prompt. A compressed transcript is not
-a lost invocation: the held prompt, with its full Loop Memory and hard
+a lost invocation: the held prompt, with its selected Loop Memory and hard
 constraints, may be gone from it, and a plain `loopforge_resume(loopId)`
 re-delivers that prompt and its handle unchanged, with no new round, attempt or
 boundary.
 
-Every prompt contains the full Loop Memory. The prompt budget never shortens
-it. The derived state file carries only its summary, alongside governance,
+New memory starts shelved. Use `view="memory"` for the directory, then
+`memoryId` for a body or `section="revisions"` with that ID to inspect
+earlier versions. Use `expand` for persistent display or `shelve` to hide.
+A continuing evaluation can use `show_next` for the direct successor.
+Check `section="links"` with a memory ID for exact watch registrations.
+Only a `through` value returned by `section="changes"` for a given watch
+can advance its `seen` position. Reading does not acknowledge changes.
+The derived state file carries only its summary, alongside governance,
 claim and binding metadata, evidence, recovery, invocation, capabilities,
 findings and current operator assistance.
 

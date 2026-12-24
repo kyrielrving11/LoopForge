@@ -29,13 +29,156 @@
         },
         "text": {
           "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
         "id",
         "text"
       ],
-      "description": "v4.1.1: one Agent-maintained Loop Memory entry. The id is stable and\nAgent-owned; relationships use exact id matching, never similarity."
+      "description": "Author text stays verbatim. Missing title/sources inherit. Null clears\nthe title and [] clears citations. A ref never asserts support or truth."
+    },
+    "MemoryWatchOp": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "bind"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "memoryId": {
+              "type": "string"
+            },
+            "on": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "object"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "revision"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "addition"
+                  ]
+                }
+              ]
+            },
+            "ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "memoryId",
+            "on",
+            "ref"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "seen"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "through": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "through"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "transfer"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "to"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "mute"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "resume"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "unbind"
+                  ]
+                }
+              ]
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op",
+            "id"
+          ]
+        }
+      ]
     },
     "LoopMemoryPatch": {
       "type": "object",
@@ -51,9 +194,33 @@
           "items": {
             "type": "string"
           }
+        },
+        "expand": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shelve": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "watch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryWatchOp"
+          }
+        },
+        "show_next": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
-      "description": "v4.1.1: the ONE cognitive channel. An Agent-authored patch applied\natomically when its round/directive commits. `upsert` adds or replaces an\nentry by id; `remove` deletes an existing id. LoopForge validates shape and\nlimits, folds committed operations deterministically, and never derives,\nsummarizes or re-orders the Agent's cognition."
+      "description": "One atomic patch. Recovery accepts only upsert. show_next requires a\ncontinuing evaluation and applies to the direct successor only."
     },
     "LoopMemoryViewEntry": {
       "type": "object",
@@ -73,7 +240,143 @@
         "text",
         "round"
       ],
-      "description": "One entry of the derived memory view. `round` is the round\nwhose dream or evaluation last changed the entry. It belongs to the view\nonly: `LoopMemoryEntry` is also the patch upsert element, and a `round`\nfield there would be rejected as an unknown field by structural\nvalidation."
+      "description": "round dates the text, even if the author later edits its provenance."
+    },
+    "MemoryVersion": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "lifetime": {
+          "type": "string"
+        },
+        "versionRef": {
+          "type": "string"
+        },
+        "textRef": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "titleRef": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "first": {
+                "type": "string"
+              },
+              "selected": {
+                "type": "string"
+              },
+              "selectedFor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ref",
+              "first",
+              "selected",
+              "selectedFor"
+            ]
+          }
+        },
+        "sourcesRef": {
+          "type": "string"
+        },
+        "visibilityRef": {
+          "type": "string"
+        },
+        "expanded": {
+          "type": "boolean"
+        },
+        "showRound": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "lifetime",
+        "versionRef",
+        "textRef",
+        "titleRef",
+        "sources",
+        "sourcesRef",
+        "visibilityRef",
+        "expanded"
+      ],
+      "description": "Exact patch positions within one lifetime of an ID."
+    },
+    "MemoryWatch": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "memoryId": {
+          "type": "string"
+        },
+        "on": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "object"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "revision"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "addition"
+              ]
+            }
+          ]
+        },
+        "ref": {
+          "type": "string"
+        },
+        "boundAt": {
+          "type": "string"
+        },
+        "changedAt": {
+          "type": "string"
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "encounterAfter": {
+          "type": "string"
+        },
+        "seenRef": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "memoryId",
+        "on",
+        "ref",
+        "boundAt",
+        "changedAt",
+        "muted"
+      ]
     },
     "LoopMemoryView": {
       "type": "object",
@@ -84,6 +387,54 @@
             "$ref": "#/$defs/LoopMemoryViewEntry"
           }
         },
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryVersion"
+          }
+        },
+        "watches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryWatch"
+          }
+        },
+        "expanded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "showNext": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "matches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "memoryId": {
+                "type": "string"
+              },
+              "watchIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "memoryId",
+              "watchIds"
+            ]
+          }
+        },
+        "pendingChanges": {
+          "type": "number"
+        },
         "chars": {
           "type": "number"
         },
@@ -93,10 +444,118 @@
       },
       "required": [
         "entries",
+        "versions",
+        "watches",
+        "expanded",
+        "showNext",
+        "matches",
+        "pendingChanges",
         "chars",
         "hash"
       ],
-      "description": "v4.1.1: the deterministic replay of committed `memory_patch` operations on\nthe current branch. It is a derived projection, never a second store, and\nnever feeds a gate, success, acceptance or machine evidence."
+      "description": "Derived from visible facts only. No history copies or source bodies."
+    },
+    "LoopMemoryEffect": {
+      "type": "object",
+      "properties": {
+        "upserted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "entries_after": {
+          "type": "number"
+        },
+        "chars_after": {
+          "type": "number"
+        },
+        "display": {
+          "type": "object",
+          "properties": {
+            "shown": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "omitted": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "shown",
+            "omitted"
+          ]
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "versionRef": {
+                "type": "string"
+              },
+              "expanded": {
+                "type": "boolean"
+              },
+              "showRound": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "versionRef",
+              "expanded"
+            ]
+          }
+        },
+        "registrations": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/MemoryWatch"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "unbound": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "id",
+                  "unbound"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "upserted",
+        "removed",
+        "entries_after",
+        "chars_after"
+      ],
+      "description": "Author changes are separate from entry counts and delivery coverage."
     },
     "SelfEvaluation": {
       "type": "object",
@@ -901,33 +1360,7 @@
             "memory": {
               "anyOf": [
                 {
-                  "type": "object",
-                  "properties": {
-                    "upserted": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "removed": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "entries_after": {
-                      "type": "number"
-                    },
-                    "chars_after": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "upserted",
-                    "removed",
-                    "entries_after",
-                    "chars_after"
-                  ]
+                  "$ref": "#/$defs/LoopMemoryEffect"
                 },
                 {
                   "type": "null"
@@ -1476,11 +1909,11 @@
             "$ref": "#/$defs/LoopMemoryPatch"
           }
         },
-        "held_inputs": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ReceivedInput"
-          }
+        "held_sources": {
+          "$ref": "#/$defs/RoundSources"
+        },
+        "held_before_count": {
+          "type": "number"
         },
         "operator_assistance_request_ids": {
           "type": "array",
@@ -1845,25 +2278,6 @@
         "relation"
       ]
     },
-    "DreamBasis": {
-      "type": "object",
-      "properties": {
-        "dreamIndex": {
-          "type": "number"
-        },
-        "refs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      },
-      "required": [
-        "dreamIndex",
-        "refs"
-      ],
-      "description": "Dream references point to this held round's already captured observations\nor input originals. dreamIndex is zero-based and never changes on retry."
-    },
     "RoundSources": {
       "type": "object",
       "properties": {
@@ -1876,17 +2290,17 @@
             "$ref": "#/$defs/ReceivedInput"
           }
         },
-        "dreamBasis": {
+        "dreamInputCounts": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/DreamBasis"
+            "type": "number"
           }
         }
       },
       "required": [
         "heldId",
         "inputs",
-        "dreamBasis"
+        "dreamInputCounts"
       ]
     },
     "IntakeReceipt": {
@@ -1934,7 +2348,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 16
+          "const": 17
         },
         "inputDigest": {
           "type": "string"
@@ -2495,7 +2909,7 @@
         "memoryId": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Upsert or removal, including Dream"
+          "description": "Explicit entry, display or watch target, including Dream"
         },
         "criterionId": {
           "type": "string",

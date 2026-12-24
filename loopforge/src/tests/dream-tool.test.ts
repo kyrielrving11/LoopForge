@@ -129,9 +129,7 @@ describe("loopforge_dream — tool surface", () => {
       string, Record<string, unknown>>).memory_patch;
     const description = String(memoryPatch.description);
     assert.match(description, /dream/i);
-    assert.ok(description.includes(
-      String(LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)));
-    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.maxDreamsPerRound)));
+    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.patchBytes)));
     assert.match(SERVER_INSTRUCTIONS, /loopforge_dream/);
     assert.match(SERVER_INSTRUCTIONS, /never ends the round/);
   });
@@ -178,7 +176,7 @@ describe("loopforge_dream — apply without advancing", () => {
       counter.saves = 0;
 
       const result = await dream(mgr, sessionId, {
-        upsert: [{ id: "plan", text: "keep the parser small" }],
+        upsert: [{ id: "plan", text: "keep the parser small" }], expand: ["plan"],
       });
       assert.equal(result.error, undefined);
       const block = dreamBlock(result);
@@ -237,7 +235,7 @@ describe("loopforge_dream — apply without advancing", () => {
     }
   });
 
-  it("applies dreams up to the dream ceiling (64 operations) and commits them with the round", async () => {
+  it("commits a bulk swap beyond the retired operation limits", async () => {
     const store = new MemoryLoopStore();
     const mgr = new SessionManager(store);
     try {
@@ -246,11 +244,10 @@ describe("loopforge_dream — apply without advancing", () => {
         loopId: "dream-ceiling",
       });
       const sessionId = started.sessionId;
-      const max = LOOP_MEMORY_LIMITS.maxEntries;
+      const max = 80;
       const ids = (prefix: string): string[] =>
         Array.from({ length: max }, (_, index) => `${prefix}-${index}`);
 
-      // 32 operations: above the evaluation ceiling (16), within the dream's.
       const fill = await dream(mgr, sessionId, {
         upsert: ids("a").map((id) => ({ id, text: `first ${id}` })),
       });
@@ -258,14 +255,10 @@ describe("loopforge_dream — apply without advancing", () => {
       assert.equal(dreamBlock(fill).applied, true);
       assert.equal(dreamBlock(fill).memory?.upserted?.length, max);
 
-      // 64 operations: remove every entry and write a full new set at once.
       const rewrite = await dream(mgr, sessionId, {
         remove: ids("a"),
-        upsert: ids("b").map((id) => ({ id, text: `second ${id}` })),
+        upsert: ids("b").map((id) => ({ id, text: `second ${id}` })), expand: ["b-0"],
       });
-      assert.equal(
-        max * 2, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations,
-        "the fixture uses exactly the dream ceiling");
       assert.equal(rewrite.error, undefined, JSON.stringify(rewrite.details ?? null));
       assert.equal(dreamBlock(rewrite).applied, true);
       assert.equal(dreamBlock(rewrite).memory?.removed?.length, max);
@@ -414,7 +407,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.ok(await mgr.advance(
         started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
       const dreamed = await dream(mgr, sessionId, {
-        upsert: [{ id: "plan", text: "survives the rejection" }],
+        upsert: [{ id: "plan", text: "survives the rejection" }], expand: ["plan"],
       });
       assert.equal(dreamed.error, undefined);
       const rejected = await mgr.advance(
@@ -443,7 +436,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.ok(await mgr.advance(
         started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
       const dreamed = await dream(mgr, sessionId, {
-        upsert: [{ id: "plan", text: "survives every recompile" }],
+        upsert: [{ id: "plan", text: "survives every recompile" }], expand: ["plan"],
       });
       assert.equal(dreamed.error, undefined);
 
@@ -494,7 +487,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
         upsert: [{
           id: "scope",
           text: "drop the empty-input criterion; dependencies are fine",
-        }],
+        }], expand: ["scope"],
       });
       assert.equal(dreamBlock(result).applied, true);
       const after = mgr.get(sessionId)!.roundSnapshot!;
@@ -519,7 +512,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
     try {
       const started = await mgr.create({ task: "Dream restart", loopId });
       const dreamed = await dream(mgr, started.sessionId, {
-        upsert: [{ id: "plan", text: "survives the restart" }],
+        upsert: [{ id: "plan", text: "survives the restart" }], expand: ["plan"],
       });
       assert.equal(dreamed.error, undefined);
       mgr.close();
@@ -576,7 +569,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
 });
 
 describe("loopforge_dream — refusals are zero-side-effect", () => {
-  it("refuses malformed patches, unknown removals, the size limits and the dream cap", async () => {
+  it("refuses malformed patches and oversized UTF-8 JSON, allows repeated edits", async () => {
     const store = new MemoryLoopStore();
     const counter = countingSessionStore(new VaultSessionStateStore(store));
     const mgr = new SessionManager(store, counter.store);
@@ -611,10 +604,7 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       );
 
       const overDream = await dream(mgr, sessionId, {
-        upsert: Array.from(
-          { length: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations + 1 },
-          (_, index) => ({ id: `d-${index}`, text: "x" }),
-        ),
+        upsert: [{ id: "large", text: "界".repeat(LOOP_MEMORY_LIMITS.patchBytes / 2) }],
       });
       assert.equal(overDream.error, "dream_invalid");
       assert.equal(
@@ -623,62 +613,18 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
         "patch_too_large",
       );
 
-      const overEntries = await dream(mgr, sessionId, {
-        upsert: Array.from(
-          { length: LOOP_MEMORY_LIMITS.maxEntries + 1 },
-          (_, index) => ({ id: `e-${index}`, text: "x" }),
-        ),
-      });
-      assert.equal(overEntries.error, "dream_invalid");
-      assert.equal(
-        ((overEntries.details as { memory_errors?: Array<{ code: string }> })
-          .memory_errors)?.[0]?.code,
-        "too_many_entries",
-      );
-
-      // Few entries, each at its own limit, but over the total size.
-      const overTotal = await dream(mgr, sessionId, {
-        upsert: Array.from(
-          {
-            length: Math.floor(LOOP_MEMORY_LIMITS.totalMaxChars /
-              LOOP_MEMORY_LIMITS.entryMaxChars) + 1,
-          },
-          (_, index) => ({
-            id: `t-${index}`,
-            text: "x".repeat(LOOP_MEMORY_LIMITS.entryMaxChars),
-          }),
-        ),
-      });
-      assert.equal(overTotal.error, "dream_invalid");
-      assert.deepEqual(
-        ((overTotal.details as { memory_errors?: Array<{ code: string }> })
-          .memory_errors)?.map((issue) => issue.code),
-        ["total_too_large"],
-      );
-
-      for (let index = 0; index < LOOP_MEMORY_LIMITS.maxDreamsPerRound; index++) {
+      assert.deepEqual(mgr.getSubmissionHandle(sessionId), handle);
+      for (let index = 0; index < 8; index++) {
         const applied = await dream(mgr, sessionId, {
           upsert: [{ id: `d-${index}`, text: "x" }],
         });
         assert.equal(applied.error, undefined, `dream ${index + 1} applies`);
       }
-      const capped = await dream(mgr, sessionId, {
-        upsert: [{ id: "one-too-many", text: "x" }],
-      });
-      assert.equal(capped.error, "dream_invalid");
-      assert.equal(
-        (capped.details as { reason_code?: string }).reason_code,
-        "dream_limit");
-      assert.equal(dreamBlock(capped).dreams_this_round,
-        LOOP_MEMORY_LIMITS.maxDreamsPerRound);
-
-      // Every refusal kept the same held transaction; only the four applied
-      // dreams changed it.
       assert.equal(feedbackEntries(store, "dream-invalid").length, 0);
       assert.notEqual(mgr.get(sessionId)!.roundSnapshot?.transactionId,
         transactionId);
       assert.equal(mgr.get(sessionId)!.roundSnapshot?.dreams.length,
-        LOOP_MEMORY_LIMITS.maxDreamsPerRound);
+        8);
       assert.equal(handle !== null, true);
     } finally {
       mgr.close();
@@ -722,10 +668,7 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       });
       assert.equal(malformed.error, "dream_invalid");
       const overCeiling = await quiet("over the dream ceiling", {
-        upsert: Array.from(
-          { length: LOOP_MEMORY_LIMITS.dreamPatchMaxOperations + 1 },
-          (_, index) => ({ id: `o-${index}`, text: "x" }),
-        ),
+        upsert: [{ id: "large", text: "界".repeat(LOOP_MEMORY_LIMITS.patchBytes / 2) }],
       });
       assert.equal(overCeiling.error, "dream_invalid");
       const unknown = await quiet("unknown removal", { remove: ["ghost"] });
@@ -734,18 +677,10 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       assert.equal(noEffect.error, undefined);
       assert.equal(dreamBlock(noEffect).reason, "no_effect");
 
-      for (let index = 0; index < LOOP_MEMORY_LIMITS.maxDreamsPerRound; index++) {
-        const applied = await dream(mgr, sessionId, {
-          upsert: [{ id: `q-${index}`, text: "x" }],
-        });
-        assert.equal(applied.error, undefined, `dream ${index + 1} applies`);
-      }
-      const capped = await quiet("dream cap", {
-        upsert: [{ id: "one-too-many", text: "x" }],
+      const forbidden = await quiet("unknown source", {
+        upsert: [{ id: "new", text: "check", sources: ["unavailable"] }],
       });
-      assert.equal(
-        (capped.details as { reason_code?: string }).reason_code,
-        "dream_limit");
+      assert.equal(forbidden.error, "dream_invalid");
     } finally {
       mgr.close();
     }

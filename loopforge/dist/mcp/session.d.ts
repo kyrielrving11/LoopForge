@@ -339,7 +339,7 @@ export declare class SessionManager implements SessionRegistry {
      *  heartbeat) and the recompile. A dream writes only the session's held
      *  snapshot: no Vault round, evidence, checkpoint, governance event or
      *  round/attempt change. */
-    dream(handle: unknown, memoryPatch: unknown, delivery?: DreamDelivery, basis?: unknown): Promise<AdvanceResult>;
+    dream(handle: unknown, memoryPatch: unknown, delivery?: DreamDelivery): Promise<AdvanceResult>;
     /** v4.1.4: a dream refusal never re-delivers a prompt; the current handle
      *  rides the result so the caller can re-anchor. */
     private dreamMismatchResult;

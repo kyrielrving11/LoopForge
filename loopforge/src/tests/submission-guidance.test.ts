@@ -191,7 +191,8 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       assert.equal(node.required, undefined);
       assert.deepEqual(
         Object.keys(node.properties as SchemaNode).sort(),
-        parent === recovery ? ["upsert"] : ["remove", "upsert"],
+        parent === recovery ? ["upsert"] : ["expand", "remove", "shelve",
+          ...(parent === evaluation ? ["show_next"] : []), "upsert", "watch"],
       );
       const upsert = (node.properties as SchemaNode).upsert as SchemaNode;
       assert.equal(upsert.type, undefined);
@@ -200,7 +201,7 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       assert.equal(entry.required, undefined);
       assert.deepEqual(
         Object.keys(entry.properties as SchemaNode).sort(),
-        ["id", "text"],
+        ["id", "sources", "text", "title"],
       );
       assert.equal(Array.isArray(node.examples), true);
       if (parent === recovery) {
@@ -218,10 +219,7 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.equal(memory.description, fieldGuideDescription("memory_patch"));
     const description = String(memory.description);
     assert.ok(description.includes(LOOP_MEMORY_LIMITS.idPattern.source));
-    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.entryMaxChars)));
-    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.maxEntries)));
-    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.totalMaxChars)));
-    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.patchMaxOperations)));
+    assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.patchBytes)));
   });
 
   it("publishes the claims shape from the field guides", () => {

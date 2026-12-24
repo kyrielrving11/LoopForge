@@ -23,7 +23,7 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 15;
+export const CANONICAL_STATE_SCHEMA_VERSION = 16;
 /** The state file lists at most this many recent rejections; explain carries
  *  every governance event. */
 const FINDING_HISTORY_CAP = 10;

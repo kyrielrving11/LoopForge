@@ -10,6 +10,18 @@ import { deriveRoundProgress } from "./progress.js";
 import { gitRoundFacts } from "./git-facts.js";
 import { selectHistory, selectedRequestIds } from "./history-query.js";
 import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
+/** Only explicit IDs here. Bodies and cited originals stay on demand. */
+function memoryControls(patch) {
+    return {
+        ...(patch?.expand?.length ? { expand: patch.expand } : {}),
+        ...(patch?.shelve?.length ? { shelve: patch.shelve } : {}),
+        ...(patch?.show_next?.length ? { show_next: patch.show_next } : {}),
+        ...(patch?.watch?.length ? { watch: patch.watch.map(w => ({
+                id: w.id, op: w.op, ...(w.op === "bind" ? { memoryId: w.memoryId } : {}),
+                ...(w.op === "transfer" ? { to: w.to } : {}),
+            })) } : {}),
+    };
+}
 export const REPLAY_DEFAULT_ROUNDS = 10;
 export const REPLAY_MAX_WINDOW_ROUNDS = 50;
 export function replayDirectives(views) {
@@ -193,6 +205,7 @@ export class ReplayBackend {
                 round: ref.round,
                 content_hash: ref.contentHash,
             }));
+            const controls = memoryControls(view.evaluation?.memory_patch);
             timeline.push({
                 round: view.round,
                 attempt: view.attempt,
@@ -236,10 +249,12 @@ export class ReplayBackend {
                 memory_upserted_ids: (view.evaluation?.memory_patch?.upsert ?? [])
                     .map((entry) => entry.id),
                 memory_removed_ids: [...(view.evaluation?.memory_patch?.remove ?? [])],
+                ...(Object.keys(controls).length ? { memory_controls: controls } : {}),
                 // v4.1.4: the dreams committed with this round, in submission order.
                 memory_dreams: view.dreams.map((patch) => ({
                     upserted_ids: (patch.upsert ?? []).map((entry) => entry.id),
                     removed_ids: [...(patch.remove ?? [])],
+                    ...memoryControls(patch),
                 })),
                 retracted_constraints: retractedConstraints.values,
                 blocker: view.evaluation?.blocker ? blocker.text : null,

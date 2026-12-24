@@ -45,8 +45,7 @@ import {
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
 import {
-  isLoopMemoryPatchStructure,
-  LOOP_MEMORY_LIMITS,
+  isDreamPatch,
 } from "./loop-memory.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
@@ -671,10 +670,7 @@ export function legacyTransactionRound(entry: unknown): LegacyRound | null {
   // rollback directive carrying dreams is legacy, never silent loss.
   const dreams = snapshot.dreams;
   if (!Array.isArray(dreams) ||
-      dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
-      !dreams.every((patch) =>
-        isLoopMemoryPatchStructure(
-          patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+      !dreams.every(isDreamPatch) ||
       (snapshot.kind === "rollback" && dreams.length > 0)) {
     return { round, schemaVersion: version ?? -1, envelope: "dreams" };
   }

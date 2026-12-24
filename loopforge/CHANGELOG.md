@@ -5,7 +5,10 @@
 - B1 introduces round-scoped text originals, exact source revisions and
   optional Dream links to existing observations. Read current work, inputs,
   memory and committed history through MCP status.
-- Loop Store 3, transaction 17, canonical state 15 and prompt artifact 16.
+- B2 moves citations to each upsert, shelves new entries and separates
+  revisions, visibility, successor display and exact trusted input watches.
+  Patch limits use UTF-8 bytes. Four source views support snapshot paging.
+- Loop Store 3, transaction 18, canonical state 16 and prompt artifact 17.
   Use the original runtime for older tasks. No automatic data migration.
 - Reduces Windows metadata contention while preserving atomic publication.
 

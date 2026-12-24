@@ -356,8 +356,6 @@ const TOOL_BASE_SCHEMAS = [
       type: "object" as const,
       properties: {
         submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
-        basis: { type: "array", items: { type: "string" }, minItems: 1,
-          description: "Exact input or before-observation refs of this round, applied to the Dream upserts." },
         memory_patch: {
           // The advertised schema replaces this with the shared
           // memoryPatchSchemaHint("dream"); the dispatch schema stubs it so
@@ -399,8 +397,8 @@ const TOOL_BASE_SCHEMAS = [
     name: "loopforge_status",
     description:
       "Read-only inspection. With loopId use current for held work and observation refs, " +
-      "inputs for originals and exact revisions, memory for entries and linked Dream versions, " +
-      "history for committed rounds only. view=session (default): live session status, " +
+      "inputs for originals and exact revisions, memory for a directory and exact versions, " +
+      "history for committed rounds only. These four return items and snapshotRef. Repeat selectors with nextCursor as cursor. view=session (default): live session status, " +
       "round identity, the current held submissionHandle when one exists, " +
       "the latest committed receipt and policy metrics. It never returns " +
       "the held prompt; a paused or stalled session must resume before " +
@@ -440,8 +438,17 @@ const TOOL_BASE_SCHEMAS = [
           description: "Explain one round. Omit for all matches, which can be large. Use replay for pages. Objective and terminal state stay loop-wide.",
         },
         select: { type: "string", enum: ["active", "read"] },
-        refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read." },
-        memoryId: { type: "string", description: "One exact memory ID for view=memory." },
+        refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
+        memoryId: { type: "string", description: "One exact current ID. Add versionRef for a historical position." },
+        memoryIds: { type: "array", items: { type: "string" }, description: "Read in request order." },
+        section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches"],
+          description: "Memory defaults to directory. all includes bodies. Use memoryId for revisions, watchId for pending changes, or sourceRef + on for local input changes." },
+        versionRef: { type: "string" }, textRef: { type: "string" },
+        literal: { type: "string" }, idPrefix: { type: "string" },
+        watchId: { type: "string" }, sourceRef: { type: "string" }, objectRef: { type: "string" },
+        on: { type: "string", enum: ["revision", "addition"] },
+        pageSize: { type: "integer", minimum: 1, description: "Maximum rows per source page." },
+        cursor: { type: "string", description: "Repeat the same query with nextCursor. Join fragment.json in order through final, then parse as JSON." },
         filter: historyFilterSchema,
       },
       required: [],
@@ -490,7 +497,7 @@ const TOOL_BASE_SCHEMAS = [
       "a process restart). Returns the last 10 committed rounds by default; " +
       "pass start/end for an explicit window (at most 50 rounds). An exact filter searches the whole branch before paging. Read-only: " +
       "context boundary, next_context, report, retractions, blocker, machine " +
-      "observations and memory operation IDs (including dreams). An upsert " +
+      "observations and explicit memory IDs (including dreams and display targets). An upsert " +
       "need not change text. For patch text use loopforge_status(loopId, " +
       "view=explain, round=N).",
     inputSchema: {
@@ -1568,7 +1575,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     }
     let result: AdvanceResult;
     try {
-      result = await mgr.dream(input.submissionHandle, input.memory_patch, delivery, input.basis);
+      result = await mgr.dream(input.submissionHandle, input.memory_patch, delivery);
     } catch (error) {
       const interrupted = interruptedResult(error);
       if (interrupted) return interrupted;
@@ -1631,17 +1638,16 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   async loopforge_status(mgr, input): Promise<Record<string, unknown>> {
     if (input.view === "current" || input.view === "inputs" ||
         input.view === "memory" || input.view === "history") {
-      if (typeof input.loopId !== "string" || !input.loopId || input.sessionId !== undefined ||
-          input.filter !== undefined) return { error: "invalid_argument", errorMessage: "Use loopId with a source view." };
-      const { select, refs, memoryId, round } = input;
+      if (typeof input.loopId !== "string" || !input.loopId || input.sessionId !== undefined)
+        return { error: "invalid_argument", errorMessage: "Use loopId with a source view." };
+      const { loopId, view, ...query } = input;
       try {
-        return mgr.getSourceView(input.loopId, input.view,
-          { select, refs, memoryId, round } as import("../source-views.js").SourceQuery);
+        return mgr.getSourceView(loopId, view, query as import("../source-views.js").SourceQuery);
       } catch (error) {
         return stateErrorResult(error) ?? { error: "source_unavailable" };
       }
     }
-    if (input.select !== undefined || input.refs !== undefined || input.memoryId !== undefined) {
+    if (Object.keys(input).some(k => !["sessionId", "loopId", "view", "filter", "round"].includes(k))) {
       return { error: "invalid_argument", errorMessage: "Use inputs or memory for this selector." };
     }
     const view = input.view === "loop" || input.view === "all" ||

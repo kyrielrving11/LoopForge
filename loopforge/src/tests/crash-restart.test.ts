@@ -528,7 +528,7 @@ describe("segment, state-file and dream crash windows", () => {
       });
       await assert.rejects(crashing.tool("loopforge_dream", {
         submissionHandle: started.submissionHandle,
-        memory_patch: { upsert: [{ id: "plan", text: "DREAM_CRASH_MARKER" }] },
+        memory_patch: { upsert: [{ id: "plan", text: "DREAM_CRASH_MARKER" }], expand: ["plan"] },
       }));
       assert.equal((await crashing.exited).code, 86);
     } finally {

@@ -22,7 +22,7 @@ export interface LoopMemoryMetrics {
     evaluationPatches: number;
     /** v4.1.4: committed dreams on the current branch. */
     dreamPatches: number;
-    /** v4.1.4: dreams whose patch changed at least one entry. */
+    /** Dreams changing a body, relation or presentation choice. */
     effectiveDreamPatches: number;
     /** Committed, surviving rollback-directive patches on the current branch. */
     recoveryPatches: number;

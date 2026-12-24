@@ -10,7 +10,7 @@ import { promptContextPairIssue } from "./context-boundary.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, makeLoopRoundResult, } from "./protocol.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, deriveRoundObservationDelta, isProcessResult, isRecoveryDirective, parseRoundTransactionSnapshot, rootBranchId, transactionSchemaVersionOf, } from "./round-transaction.js";
 import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
-import { isLoopMemoryPatchStructure, LOOP_MEMORY_LIMITS, } from "./loop-memory.js";
+import { isDreamPatch, } from "./loop-memory.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
 function committedAction(value) {
@@ -470,8 +470,7 @@ export function legacyTransactionRound(entry) {
     // rollback directive carrying dreams is legacy, never silent loss.
     const dreams = snapshot.dreams;
     if (!Array.isArray(dreams) ||
-        dreams.length > LOOP_MEMORY_LIMITS.maxDreamsPerRound ||
-        !dreams.every((patch) => isLoopMemoryPatchStructure(patch, LOOP_MEMORY_LIMITS.dreamPatchMaxOperations)) ||
+        !dreams.every(isDreamPatch) ||
         (snapshot.kind === "rollback" && dreams.length > 0)) {
         return { round, schemaVersion: version ?? -1, envelope: "dreams" };
     }

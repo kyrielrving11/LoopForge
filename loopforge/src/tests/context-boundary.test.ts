@@ -233,7 +233,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
       results: [
         committedFeedbackRound(1, {
           loopId,
-          memoryPatch: { upsert: [{ id: "lesson", text: "the old branch was wrong" }] },
+          memoryPatch: { upsert: [{ id: "lesson", text: "the old branch was wrong" }], expand: ["lesson"] },
         }),
         committedBacktrackRound(2, loopId, 1),
       ],
@@ -254,7 +254,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
       results: [
         committedFeedbackRound(1, {
           loopId,
-          memoryPatch: { upsert: [{ id: "lesson", text: "the old branch was wrong" }] },
+          memoryPatch: { upsert: [{ id: "lesson", text: "the old branch was wrong" }], expand: ["lesson"] },
         }),
         committedBacktrackRound(2, loopId, 1),
       ],
@@ -273,7 +273,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
       results: [committedFeedbackRound(1, {
         loopId,
         outputSummary: "COMMITTED_REPORT_TEXT",
-        memoryPatch: { upsert: [{ id: "plan", text: "durable plan entry" }] },
+        memoryPatch: { upsert: [{ id: "plan", text: "durable plan entry" }], expand: ["plan"] },
       })],
     }, {
       round: 2,
@@ -354,7 +354,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       results: [committedFeedbackRound(1, {
         loopId,
         outputSummary: "COMMITTED_REPORT_TEXT",
-        memoryPatch: { upsert: [{ id: "plan", text: "SURVIVING_MEMORY_TEXT" }] },
+        memoryPatch: { upsert: [{ id: "plan", text: "SURVIVING_MEMORY_TEXT" }], expand: ["plan"] },
       })],
     }, {
       round: 2,

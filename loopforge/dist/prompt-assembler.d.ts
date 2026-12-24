@@ -46,6 +46,7 @@ export interface PromptAssemblyInput {
  *  Re-exported here for the existing coverage test. */
 export { roundGateActionFor } from "./round-gate.js";
 export declare function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifact;
+export declare function sameDeliverySurface(a: PromptArtifact, b: PromptArtifact): boolean;
 /** The sections a prompt budget truncated (non-enumerable artifact fact). */
 export declare function truncatedSectionsOf(artifact: PromptArtifact): string[];
 //# sourceMappingURL=prompt-assembler.d.ts.map

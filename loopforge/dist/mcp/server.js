@@ -3,6 +3,7 @@
  * LoopForge intentionally does not implement MCP Tasks: the external Agent
  * owns long-running execution while LoopForge persists round state.
  */
+import { LOOP_MEMORY_LIMITS } from "../memory-patch.js";
 import { createInterface } from "node:readline";
 import { appendFileSync } from "node:fs";
 import { SessionManager } from "./session.js";
@@ -268,7 +269,14 @@ export class McpServer {
                 // Negotiate the client's synchronous MCP revision. LoopForge does not
                 // advertise Tasks, so newer task-capable revisions remain unsupported.
                 protocolVersion,
-                capabilities: { tools: {} },
+                capabilities: { tools: {}, experimental: {
+                        "loopforge/memory": {
+                            patchBytes: LOOP_MEMORY_LIMITS.patchBytes, pageBytes: LOOP_MEMORY_LIMITS.pageBytes,
+                            displayBytes: LOOP_MEMORY_LIMITS.displayBytes, unit: "UTF-8",
+                            sources: ["input", "before", "committed_after", "memory_version"],
+                            watches: ["trusted_input_object", "trusted_input_revision", "trusted_request_addition"],
+                        },
+                    } },
                 serverInfo: SERVER_INFO,
                 instructions: SERVER_INSTRUCTIONS,
             };

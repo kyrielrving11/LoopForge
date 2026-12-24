@@ -177,7 +177,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     const first = await change(write("one"));
     await change(write("two"));
     const third = await change(write("one"));
-    assert.equal(third.prompt, first.prompt);
+    assert.notEqual(third.prompt, first.prompt, "the state hash dates a new version of identical text");
     assert.notDeepEqual(third.submissionHandle, first.submissionHandle);
     const last = await change({ remove: ["x"] });
     assert.equal(last.prompt, start.prompt);

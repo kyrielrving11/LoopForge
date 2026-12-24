@@ -178,7 +178,6 @@ export interface DreamOutcome {
 /** v4.1.4: a dream that passed every read-only check and will change Loop
  *  Memory: the normalized patch and its effect on the held round's baseline. */
 export interface DreamPlan {
-    basis?: string[];
     kind: "apply";
     patch: LoopMemoryPatch;
     effect: LoopMemoryEffect;
@@ -286,7 +285,7 @@ export interface AdvanceResult {
          | "lease_conflict"
         /** v4.0.9: the committed governance projection cannot be read safely. */
          | "projection_incomplete" | "governance_write_failed" | "governance_attempt_already_decided" | "loop_already_terminal"
-        /** v4.1.4: a dream's patch, cap, compile or save refused it. */
+        /** v4.1.4: a dream's patch, compile or save refused it. */
          | "dream_invalid"
         /** The held round already committed; resume reconciles. */
          | "round_already_committed";
@@ -529,16 +528,16 @@ export declare class RoundLifecycle {
      *  recovery directive is one of the two exits that still work. */
     private governanceRecoveryIncompleteResult;
     /** v4.1.4 (plan §二.2 step 1): the structural half of a dream's validation
-     *  — shape and the DREAM operation ceiling. It needs no history, so
+     *  checks structure and serialized bytes. It needs no history, so
      *  SessionManager runs it before the queue and the lease heartbeat: a
      *  malformed patch has zero side effects and the same handle stays valid. */
     dreamStructureRefusal(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown): AdvanceResult | null;
-    /** v4.1.4: every dream decision that only READS — the per-round cap, the
+    /** Validate a Dream and compute its effect before mutation. Check the
      *  patch against the held round's dream-aware baseline, and no_effect.
      *  SessionManager runs it inside the queue but BEFORE the lease heartbeat,
      *  so a refused or no-effect dream writes nothing at all (not even the
      *  lease renewal). ONE history read is supplied by the caller. */
-    planDream(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown, context?: HistoryContext, basis?: unknown): {
+    planDream(session: McpSession, held: RoundTransactionSnapshot, rawPatch: unknown, context?: HistoryContext): {
         kind: "result";
         result: AdvanceResult;
     } | DreamPlan;

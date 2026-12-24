@@ -23,7 +23,7 @@
  */
 import { historyWindow, loadCommittedHistory } from "../history.js";
 import { evaluationContractIssues, normalizeSelfEvaluation, successClaimConflict, } from "../self-eval.js";
-import { emptyLoopMemoryView, evaluationMemoryBase, validateLoopMemoryPatch, } from "../loop-memory.js";
+import { emptyLoopMemoryView, memoryFrame, validateLoopMemoryPatch, } from "../loop-memory.js";
 import { deriveCriterionId, isRecord, uniqueNormalized, } from "../token-utils.js";
 import { latestObjective } from "../loop-compiler.js";
 import { deriveConstraintProvenance, resolveConstraintRetractions, } from "../constraint-lifecycle.js";
@@ -148,11 +148,11 @@ history) {
         : null;
     // v4.1.2: the patch is validated against the same committed branch the
     // prompt was compiled from. The no-baseline contract already passed above;
-    // this arm adds the base-dependent rules (remove existence, produced
-    // entry/char ceilings). A defect refuses the round with zero side effects.
+    // this arm checks targets, source positions and handoff eligibility.
     const memoryIssues = validateLoopMemoryPatch(submission.memory_patch, session && referenceHistory
-        ? evaluationMemoryBase(referenceHistory, session.currentRound, session.roundSnapshot?.dreams ?? [])
-        : emptyLoopMemoryView(), { allowRemove: true }).issues;
+        ? memoryFrame(referenceHistory, { until: session.currentRound,
+            heldDreams: session.roundSnapshot?.dreams, held: session.roundSnapshot ?? undefined })
+        : emptyLoopMemoryView(), { allowRemove: true, continuing: submission.should_continue === true }).issues;
     if (memoryIssues.length > 0) {
         return {
             ok: false,

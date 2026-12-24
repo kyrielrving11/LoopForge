@@ -65,17 +65,14 @@ export declare const NEXT_CONTEXT_PROMPT_GUIDANCE: string;
  *  no other module restates the shape or the numeric limits. */
 export declare const MEMORY_PATCH_GUIDANCE: {
     readonly shape: {
-        readonly rootFields: readonly ["upsert", "remove"];
-        readonly entryFields: readonly ["id", "text"];
+        readonly rootFields: readonly ["upsert", "remove", "expand", "shelve", "watch", "show_next"];
+        readonly entryFields: readonly ["id", "text", "title", "sources"];
     };
     readonly limits: {
         readonly idPattern: string;
-        readonly entryMaxChars: 1000;
-        readonly maxEntries: 32;
-        readonly totalMaxChars: 12000;
-        readonly patchMaxOperations: 16;
-        readonly dreamPatchMaxOperations: 64;
-        readonly maxDreamsPerRound: 4;
+        readonly patchBytes: number;
+        readonly displayBytes: number;
+        readonly pageBytes: number;
     };
     readonly example: {
         readonly upsert: readonly [{

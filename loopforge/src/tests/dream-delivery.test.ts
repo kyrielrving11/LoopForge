@@ -254,7 +254,7 @@ describe("v4.1.7 — dream delivery modes", () => {
         upsert: [
           { id: "big-a", text: "m".repeat(950) },
           { id: "big-b", text: "n".repeat(950) },
-        ],
+        ], expand: ["big-a", "big-b"],
       }, "effect");
       const dreamBlock = result.dream as {
         delivery?: string; delivery_fallback?: string;
@@ -271,7 +271,7 @@ describe("v4.1.7 — dream delivery modes", () => {
     const store = new MemoryLoopStore();
     const run = await start(loopId, store);
     const result = await dream(run.mgr, run.sessionId, {
-      upsert: [{ id: "plan", text: "RESTART_DREAM_MARKER" }],
+      upsert: [{ id: "plan", text: "RESTART_DREAM_MARKER" }], expand: ["plan"],
     }, "effect");
     assert.equal((result.dream as { delivery?: string }).delivery, "effect");
     run.mgr.close();
@@ -288,9 +288,7 @@ describe("v4.1.7 — dream delivery modes", () => {
     }
   });
 
-  it("four effect responses are at most 10% of four full responses", async () => {
-    // Three near-capacity entries per dream grow the FULL prompt's mandatory
-    // Loop Memory section; the effect response stays flat.
+  it("effect replies stay smaller and omit bodies even with shelved bulk writes", async () => {
     const patch = (index: number) => ({
       upsert: [0, 1, 2].map((slot) => ({
         id: `e${index}-${slot}`,
@@ -309,9 +307,10 @@ describe("v4.1.7 — dream delivery modes", () => {
         const effect = await dream(effectRun.mgr, effectRun.sessionId, patch(index), "effect");
         assert.equal((effect.dream as { delivery?: string }).delivery, "effect",
           `dream ${index + 1} stays reduced`);
+        assert.doesNotMatch(JSON.stringify(effect), /zzzzzzzzzz/);
         effectBytes += Buffer.byteLength(JSON.stringify(effect));
       }
-      assert.ok(effectBytes <= fullBytes * 0.1,
+      assert.ok(effectBytes < fullBytes,
         `effect ${effectBytes} bytes vs full ${fullBytes} bytes`);
     } finally {
       fullRun.mgr.close();

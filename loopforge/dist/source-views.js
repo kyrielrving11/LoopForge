@@ -3,41 +3,44 @@
 import { createHash } from "node:crypto";
 import { boundaryResolverFor } from "./loop-store.js";
 import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
-import { replayLoopMemory } from "./loop-memory.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
 import { beforeRef, resolveInputs, visibleInputs } from "./round-sources.js";
+import { parseHistoryFilter, selectHistory } from "./history-query.js";
+import { memorySelectors, queryMemory, validMemoryQuery } from "./memory-query.js";
+import { readPage } from "./read-page.js";
 function observation(ref, o) {
     return { ref, providerId: o.providerId, kind: o.kind, phase: o.phase,
         startedAt: o.startedAt, finishedAt: o.finishedAt, status: o.status,
         ...(o.kind === "command" ? { commandId: o.data.commandId, exitCode: o.data.exitCode,
             configHash: o.data.configHash, truncated: o.data.truncated } : {}) };
 }
-function versions(sources, dreams, before, held, memoryId) {
-    return sources.dreamBasis.flatMap(({ dreamIndex, refs }) => {
-        const upserts = dreams[dreamIndex]?.upsert ?? [];
-        return upserts.filter(entry => memoryId === undefined || memoryId === entry.id).map(entry => ({
-            heldId: sources.heldId, dreamIndex, held, entry,
-            basis: refs.map(ref => {
-                const input = sources.inputs.find(i => i.localRef === ref);
-                if (input)
-                    return { ref, kind: "input" };
-                const index = before.findIndex((_, i) => beforeRef(sources, i) === ref);
-                return observation(ref, before[index]);
-            }),
-        }));
-    });
+function observations(s, before, after = []) {
+    return [...before, ...after].map((o, i) => observation(i < before.length
+        ? beforeRef(s, i) : s.heldId + "/after/" + (i - before.length), o));
 }
 const invalid = { error: "invalid_argument", errorMessage: "Invalid source query for this view." };
 const unavailable = { error: "source_unavailable", errorMessage: "Requested material is unavailable." };
 export function readSourceView(store, loopId, view, query = {}) {
-    const { select, refs, memoryId, round } = query;
     if (!loopId || !["current", "inputs", "memory", "history"].includes(view) ||
-        (select !== undefined && (view !== "inputs" || !["active", "read"].includes(select))) ||
-        (refs !== undefined && (select !== "read" || !Array.isArray(refs) ||
-            !refs.length || !refs.every(r => typeof r === "string" && r.length))) ||
-        (select === "read" && !refs) ||
-        (memoryId !== undefined && (view !== "memory" || typeof memoryId !== "string" || !memoryId)) ||
-        (round !== undefined && (view !== "history" || !Number.isSafeInteger(round) || round < 1))) {
+        !query || typeof query !== "object" || Array.isArray(query))
+        return invalid;
+    const { select, refs, round, filter, pageSize } = query;
+    const keys = view === "memory" ? memorySelectors : view === "inputs" ? ["select", "refs"]
+        : view === "history" ? ["round", "filter", "refs"] : [];
+    if (Object.keys(query).some(k => !["cursor", "pageSize", ...keys].includes(k)) ||
+        (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) ||
+        (view === "memory" && !validMemoryQuery(query)) ||
+        (select !== undefined && !["active", "read"].includes(select)) ||
+        (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
+            !refs.every(r => typeof r === "string" && r.length))) ||
+        (view === "inputs" && (select === "read") !== !!refs) ||
+        (view === "history" && refs && (filter || round !== undefined)) ||
+        (round !== undefined && (!Number.isSafeInteger(round) || round < 1)))
+        return invalid;
+    try {
+        parseHistoryFilter(filter);
+    }
+    catch {
         return invalid;
     }
     const history = loadCommittedHistory(store, loopId);
@@ -71,43 +74,51 @@ export function readSourceView(store, loopId, view, query = {}) {
         return unavailable;
     const held = terminal ? null : pending;
     const inputs = visibleInputs(history, (sealed ? pending : held)?.sources);
-    const viewRef = createHash("sha256").update(JSON.stringify([loopId, branchId,
+    const snapshotRef = createHash("sha256").update(JSON.stringify([loopId, branchId,
         last?.transactionId, pending?.transactionId, lineage?.status, history.governanceEvents.at(-1)?.eventId,
+        pending?.promptArtifact?.stateHash, pending?.attempt, pending?.phase,
     ])).digest("hex");
-    const common = { view, loopId, branchId, viewRef, version: 1, scope: "visible_branch" };
+    const common = { view, loopId, branchId, snapshotRef, version: 2, scope: "visible_branch" };
+    const page = (rows, gaps) => readPage(common, query, rows, gaps);
     if (view === "inputs") {
         if (refs) {
             const byRef = new Map(inputs.map(i => [i.localRef, i]));
             if (!refs.every(ref => byRef.has(ref)))
                 return unavailable;
-            return { ...common, inputs: refs.map(ref => byRef.get(ref)) };
+            return page(refs.map(ref => byRef.get(ref)));
         }
-        return { ...common, ...resolveInputs(inputs), sealed: !!sealed,
-            ...(select === "active" ? {} : { inputs }) };
+        return page([{ ...resolveInputs(inputs), sealed: !!sealed, ...(select === "active" ? {} : { inputs }) }]);
     }
     if (view === "history") {
-        const selected = history.rounds.filter(r => round === undefined || round === r.round);
-        return { ...common, rounds: selected.map(r => ({
-                round: r.round, heldId: r.sources?.heldId, attempt: r.attempt,
-                transactionId: r.transactionId, inputs: r.sources?.inputs.map(i => i.localRef) ?? [],
-                report: r.evaluation?.output_summary ?? null, outcome: r.agentOutcome,
-                observations: [...r.beforeEvidence, ...r.afterEvidence].map((o, i) => observation(i < r.beforeEvidence.length ? beforeRef(r.sources, i) :
-                    r.sources.heldId + "/after/" + (i - r.beforeEvidence.length), o)),
-            })) };
+        const selected = selectHistory(history, filter, round);
+        const rows = selected.rounds.map(r => ({
+            round: r.round, heldId: r.sources?.heldId, attempt: r.attempt,
+            transactionId: r.transactionId, inputs: r.sources?.inputs.map(i => i.localRef) ?? [],
+            reportRef: r.sources.heldId + "/report", report: r.evaluation?.output_summary ?? null,
+            outcome: r.agentOutcome, observations: observations(r.sources, r.beforeEvidence, r.afterEvidence),
+        }));
+        if (refs) {
+            const byRef = new Map();
+            for (const r of rows) {
+                if (r.transactionId)
+                    byRef.set(r.transactionId, r);
+                byRef.set(r.reportRef, { ref: r.reportRef, report: r.report });
+                for (const o of r.observations)
+                    byRef.set(o.ref, o);
+            }
+            return page(refs.map(ref => byRef.get(ref) ?? { available: false }));
+        }
+        return page(rows, selected.query?.gitCoverage?.unknown ? [{ reason: "unknown_git_coverage" }] : []);
     }
+    const before = held ? observations(held.sources, held.beforeEvidence) : [];
     if (view === "memory") {
-        const memory = replayLoopMemory(history, held
-            ? { until: held.round, heldDreams: held.dreams } : {});
-        const entries = memory.entries.filter(e => memoryId === undefined || memoryId === e.id);
-        const linkedVersions = history.rounds.flatMap(r => versions(r.sources, r.dreams, r.beforeEvidence, false, memoryId));
-        if (held)
-            linkedVersions.push(...versions(held.sources, held.dreams, held.beforeEvidence, true, memoryId));
-        return { ...common, entries, linkedVersions };
+        const byRef = new Map([...history.rounds.flatMap(r => observations(r.sources, r.beforeEvidence, r.afterEvidence)), ...before].map(o => [o.ref, o]));
+        return page(queryMemory(history, held, query, ref => byRef.get(ref)));
     }
-    return { ...common, status: terminal ? "stopped" : lineage?.status ?? "unknown",
-        heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
-        attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0,
-        inputCount: inputs.length, ...resolveInputs(inputs),
-        observations: held?.beforeEvidence.map((o, i) => observation(beforeRef(held.sources, i), o)) ?? [] };
+    return page([{ status: terminal ? "stopped" : lineage?.status ?? "unknown",
+            heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
+            attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0,
+            inputCount: inputs.length, ...resolveInputs(inputs),
+            observations: before }]);
 }
 //# sourceMappingURL=source-views.js.map

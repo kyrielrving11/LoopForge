@@ -12,7 +12,7 @@
  * A saved report is never a verified fact.
  */
 import { newSources } from "./round-sources.js";
-import { evaluationMemoryBase, loopMemoryEffect, recoveryMemoryEffect, } from "./loop-memory.js";
+import { memoryFrame, loopMemoryEffect, recoveryMemoryEffect, } from "./loop-memory.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, rootBranchId, } from "./round-transaction.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
@@ -360,7 +360,7 @@ export function deriveCommittedSubmissionView(view, allViews, rollbacks = [], op
                 ? view.recovery
                     ? recoveryMemoryEffect({ rounds: allViews, directives: rollbacks }, view.recovery)
                     : null
-                : loopMemoryEffect(evaluationMemoryBase({ rounds: beforeRounds, directives: rollbacks }, view.round, view.dreams), view.evaluation?.memory_patch),
+                : loopMemoryEffect(memoryFrame({ rounds: beforeRounds, directives: rollbacks }, { until: view.round, heldDreams: view.dreams, held: view }), view.evaluation?.memory_patch),
     });
 }
 //# sourceMappingURL=submission-receipt.js.map

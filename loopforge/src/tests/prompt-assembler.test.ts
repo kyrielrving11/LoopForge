@@ -293,7 +293,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
     assert.ok(!artifact.renderedPrompt.includes("the state file is the source of truth"));
   });
 
-  it("renders the Loop Memory section in full in every prompt level", () => {
+  it("offers lookup while keeping shelved entries out of every prompt level", () => {
     for (const level of ["l0", "l1", "l2"] as const) {
       const artifact = assemblePromptArtifact(input({
         level,
@@ -309,9 +309,8 @@ describe("assemblePromptArtifact — memory boundary", () => {
         `${level} renders the Loop Memory title`);
       assert.ok(artifact.renderedPrompt.includes("2 entries · "),
         `${level} states the entry count`);
-      assert.ok(artifact.renderedPrompt.includes("- [plan] (r1) Corrected assumption: old belief"),
-        `${level} renders every entry in full`);
-      assert.ok(artifact.renderedPrompt.includes("- [danger] (r1) never touch the migration path"));
+      assert.match(artifact.renderedPrompt, /loopforge_status\(loopId, view=memory/);
+      assert.doesNotMatch(artifact.renderedPrompt, /old belief|never touch the migration/);
       assert.ok(artifact.sections.includes("loop_memory"),
         `${level} records the section`);
     }
@@ -319,7 +318,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
 
   it("renders an explicit empty Loop Memory rather than omitting it", () => {
     const artifact = assemblePromptArtifact(input({ level: "l1" }));
-    assert.ok(artifact.renderedPrompt.includes("0 entries · 0/12000 chars"));
+    assert.ok(artifact.renderedPrompt.includes("0 entries · 0 shelved"));
     assert.ok(artifact.sections.includes("loop_memory"));
   });
 

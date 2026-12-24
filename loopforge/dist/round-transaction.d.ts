@@ -39,7 +39,7 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
  *  Schema 16 binds a rollback to its pre-restore backup. Schema 17 carries
  *  the held identity, ordered originals and Dream references. Earlier versions are
  *  reported as legacy; there is no migration. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 17;
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 18;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */

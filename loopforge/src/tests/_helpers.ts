@@ -593,7 +593,8 @@ export function committedFeedbackRound(
         round_id: `loop:${loopId}:round:${round}`,
         snapshot: {
           schemaVersion: ROUND_TRANSACTION_SCHEMA_VERSION,
-          sources: newSources(loopId, opts.branchId ?? rootBranchId(loopId), round),
+          sources: { ...newSources(loopId, opts.branchId ?? rootBranchId(loopId), round),
+            dreamInputCounts: (opts.dreams ?? []).map(() => 0) },
           kind: "evaluation",
           branchId: opts.branchId ?? rootBranchId(loopId),
           transactionId: `tx-${loopId}-${round}-${opts.attempt ?? 1}`,
@@ -682,7 +683,7 @@ export function committedBacktrackRound(
     backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
     skipped_files: [],
     abandoned_rounds: [round],
-    memory_patch: opts.memoryPatch ?? { upsert: [], remove: [] },
+    memory_patch: opts.memoryPatch ?? {},
     transaction_id: transactionId,
   };
   return {

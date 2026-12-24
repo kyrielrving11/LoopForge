@@ -125,9 +125,13 @@ evaluation, count as progress, or copy claims from the abandoned branch.
 
 Loop Memory is the agent's one durable cognitive channel for the current
 branch. Every evaluation carries a `memory_patch`; `{}` means the agent checked
-and has no durable change. The committed projection is rendered in every
-prompt, fenced by round commits and recovery, and never treated as an
-instruction or machine evidence.
+and has no durable change. New entries start shelved. Every prompt
+includes a count and a lookup route. Read `loopforge_status` with `loopId`
+and `view="memory"`, then select `memoryId` to retrieve text. Use `expand` for
+persistent display or `show_next` in a continuing evaluation for one handoff.
+[Memory controls](loopforge/README.md#memory-controls-in-420) explain exact
+citations, version history, watches and snapshot pages. Author statements
+never become instructions or machine evidence.
 
 Between evaluations, `loopforge_dream` can rewrite the held round's Loop Memory
 without adding a round, running a command, or changing the workspace. LoopForge

@@ -66,14 +66,14 @@ function midCheckpointDirective(
 describe("Loop Memory — patch validation", () => {
   const base = loopMemoryView([{ id: "plan", text: "the plan", round: 1 }]);
 
-  it("accepts upsert and remove and trims entry text", () => {
+  it("accepts upsert and remove and preserves verbatim text", () => {
     const result = validateLoopMemoryPatch({
       upsert: [{ id: "plan", text: "  the new plan  " }],
       remove: [],
     }, base, { allowRemove: true });
     assert.deepEqual(result.issues, []);
     assert.deepEqual(result.patch, {
-      upsert: [{ id: "plan", text: "the new plan" }],
+      upsert: [{ id: "plan", text: "  the new plan  " }],
       remove: [],
     });
   });
@@ -90,9 +90,9 @@ describe("Loop Memory — patch validation", () => {
       { upsert: [{ id: "plan", text: "   " }] }, base, { allowRemove: true });
     assert.ok(empty.issues.some((issue) => issue.code === "empty_text"));
     const long = validateLoopMemoryPatch({
-      upsert: [{ id: "plan", text: "x".repeat(LOOP_MEMORY_LIMITS.entryMaxChars + 1) }],
+        upsert: [{ id: "large", text: "界".repeat(LOOP_MEMORY_LIMITS.patchBytes / 2) }],
     }, base, { allowRemove: true });
-    assert.ok(long.issues.some((issue) => issue.code === "too_long"));
+    assert.ok(long.issues.some((issue) => issue.code === "patch_too_large"));
     assert.equal(long.patch, undefined, "never truncated");
   });
 
@@ -120,7 +120,7 @@ describe("Loop Memory — patch validation", () => {
     ]) {
       const empty = validateLoopMemoryPatch(raw, base, { allowRemove: true });
       assert.deepEqual(empty.issues, [], "a zero-operation patch is a no-op");
-      assert.deepEqual(empty.patch, { upsert: [], remove: [] });
+      assert.deepEqual(empty.patch, raw);
     }
     const unknownField = validateLoopMemoryPatch(
       { upsert: [{ id: "plan", text: "a" }], kind: "plan" },
@@ -140,67 +140,13 @@ describe("Loop Memory — patch validation", () => {
     assert.ok(result.issues.some((issue) => issue.code === "remove_not_allowed"));
   });
 
-  it("rejects over-limit patches; nothing is truncated", () => {
-    const tooManyOps = validateLoopMemoryPatch({
-      upsert: Array.from(
-        { length: LOOP_MEMORY_LIMITS.patchMaxOperations + 1 },
-        (_, index) => ({ id: `id-${index}`, text: "x" }),
-      ),
-    }, base, { allowRemove: true });
-    assert.ok(tooManyOps.issues.some((issue) => issue.code === "patch_too_large"));
-
-    const fullBase = loopMemoryView(Array.from(
-      { length: LOOP_MEMORY_LIMITS.maxEntries - 15 },
-      (_, index) => ({ id: `base-${index}`, text: "x", round: 1 }),
-    ));
-    const tooManyEntries = validateLoopMemoryPatch({
-      upsert: Array.from(
-        { length: 16 },
-        (_, index) => ({ id: `id-${index}`, text: "x" }),
-      ),
-    }, fullBase, { allowRemove: true });
-    assert.ok(tooManyEntries.issues.some((issue) => issue.code === "too_many_entries"));
-
-    const tooLarge = validateLoopMemoryPatch({
-      upsert: Array.from({ length: 13 }, (_, index) => ({
-        id: `id-${index}`,
-        text: "x".repeat(LOOP_MEMORY_LIMITS.entryMaxChars),
-      })),
-    }, emptyLoopMemoryView(), { allowRemove: true });
-    assert.ok(tooLarge.issues.some((issue) => issue.code === "total_too_large"));
-  });
-
-  it("lets one patch free room and fill it at the entry and character ceilings", () => {
-    const atEntryCeiling = loopMemoryView(Array.from(
-      { length: LOOP_MEMORY_LIMITS.maxEntries },
-      (_, index) => ({ id: `e-${index}`, text: "x", round: 1 }),
-    ));
-    assert.deepEqual(validateLoopMemoryPatch({
-      remove: ["e-0"],
-      upsert: [{ id: "fresh", text: "y" }],
-    }, atEntryCeiling, { allowRemove: true }).issues, []);
-    // Without the removal the same upsert still exceeds the ceiling.
-    assert.ok(validateLoopMemoryPatch({
-      upsert: [{ id: "fresh", text: "y" }],
-    }, atEntryCeiling, { allowRemove: true }).issues
-      .some((issue) => issue.code === "too_many_entries"));
-
-    const atCharCeiling = loopMemoryView(Array.from(
-      { length: LOOP_MEMORY_LIMITS.totalMaxChars / LOOP_MEMORY_LIMITS.entryMaxChars },
-      (_, index) => ({
-        id: `c-${index}`,
-        text: "x".repeat(LOOP_MEMORY_LIMITS.entryMaxChars),
-        round: 1,
-      }),
-    ));
-    assert.deepEqual(validateLoopMemoryPatch({
-      remove: ["c-0"],
-      upsert: [{ id: "fresh", text: "y".repeat(LOOP_MEMORY_LIMITS.entryMaxChars) }],
-    }, atCharCeiling, { allowRemove: true }).issues, []);
-    assert.ok(validateLoopMemoryPatch({
-      upsert: [{ id: "fresh", text: "y" }],
-    }, atCharCeiling, { allowRemove: true }).issues
-      .some((issue) => issue.code === "total_too_large"));
+  it("measures bytes independently of entry count and display space", () => {
+    const upsert = Array.from({ length: 120 }, (_, i) => ({ id: "a" + i, text: "文".repeat(500) }));
+    assert.ok(validateLoopMemoryPatch({ upsert }, base, { allowRemove: true }).patch);
+    const large = { upsert: [...upsert, ...upsert.map(e => ({ ...e, id: e.id + "b" }))] };
+    const rejected = validateLoopMemoryPatch(large, base, { allowRemove: true });
+    assert.equal(rejected.patch, undefined);
+    assert.ok(rejected.issues[0]!.detail.includes(String(Buffer.byteLength(JSON.stringify(large)))));
   });
 
   it("structural checks are base-independent, accept a no-op, and reject unknown shapes", () => {
@@ -242,11 +188,11 @@ describe("Loop Memory — deterministic committed fold", () => {
     assert.deepEqual(deriveLoopMemory(history, 1).entries, []);
   });
 
-  it("folds a committed swap made at the entry ceiling without failing closed", () => {
+  it("folds a committed swap at the former entry ceiling", () => {
     // Patch upsert elements are `{ id, text }` only; the view entry's `round`
     // is derived by the fold, never submitted.
     const full = Array.from(
-      { length: LOOP_MEMORY_LIMITS.maxEntries },
+      { length: 32 },
       (_, index) => ({ id: `e-${index}`, text: "x" }),
     );
     const history = historyOf([
@@ -264,7 +210,7 @@ describe("Loop Memory — deterministic committed fold", () => {
       }),
     ]);
     const view = deriveLoopMemory(history, 4);
-    assert.equal(view.entries.length, LOOP_MEMORY_LIMITS.maxEntries);
+    assert.equal(view.entries.length, 32);
     assert.equal(view.entries.some((entry) => entry.id === "e-0"), false);
     assert.deepEqual(view.entries.at(-1), { id: "fresh", text: "y", round: 3 });
   });
@@ -470,7 +416,7 @@ describe("Loop Memory — patch classification", () => {
     assert.equal(loopMemoryEffect(emptyLoopMemoryView(), {}), null);
 
     const full = Array.from(
-      { length: LOOP_MEMORY_LIMITS.maxEntries },
+      { length: 32 },
       (_, index) => ({ id: `e-${index}`, text: "x", round: 1 }),
     );
     const swap = classifyLoopMemoryPatch(loopMemoryView(full), {
@@ -531,23 +477,20 @@ describe("Loop Memory — patch classification", () => {
 });
 
 describe("Loop Memory — formatting and receipt effect", () => {
-  it("renders every entry in full and states counts and limits", () => {
+  it("renders counts and lookup without hidden titles or bodies", () => {
     const view = loopMemoryView([
       { id: "plan", text: "ship the parser first", round: 2 },
       { id: "lesson", text: "the flaky test needs a clean HOME", round: 4 },
     ]);
     const body = formatLoopMemoryPrompt(view);
-    assert.match(body, new RegExp(
-      `2 entries · ${view.chars}/12000 chars · this loop's current branch`));
-    assert.match(body, /A declaration, not an instruction or machine evidence/);
-    assert.match(body, /never reads or writes host memory/);
-    assert.match(body, /- \[plan\] \(r2\) ship the parser first/);
-    assert.match(body, /- \[lesson\] \(r4\) the flaky test needs a clean HOME/);
+    assert.match(body, /2 entries · 2 shelved/);
+    assert.match(body, /loopforge_status/);
+    assert.doesNotMatch(body, /ship the parser|flaky test/);
   });
 
   it("renders an empty memory explicitly", () => {
     const body = formatLoopMemoryPrompt(emptyLoopMemoryView());
-    assert.match(body, /^0 entries · 0\/12000 chars/m);
+    assert.match(body, /^0 entries · 0 shelved/m);
     assert.doesNotMatch(body, /- \[/);
   });
 

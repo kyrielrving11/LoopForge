@@ -23,7 +23,7 @@ validation, context transitions, and verified restores.
 | An application embedding the runtime | Start with the [TypeScript API](loopforge/README.md#typescript-api) and [trusted input rules](loopforge/README.md#received-inputs-and-current-work-in-420). |
 
 See the [4.2.0 package guide](loopforge/README.md) for the current interface and
-the [architecture notes](docs/next-core/v3/README.md) for design and verification.
+[acceptance checks](loopforge/README.md#evidence-and-acceptance).
 
 ## The core idea
 
@@ -126,7 +126,7 @@ controlled host offers `loopforge_restart_held` for a clean conversation
 at the same round and attempt. True loss uses `loopforge_resume` with
 `invocationLost`. Each confirmed compaction reads the current work through
 `loopforge_status(view="current")` and checks the live handle before and
-after. See [host handoff and verification](docs/next-core/v3/B5.md).
+after. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).
 
 ### Recovery is explicit and verified
 

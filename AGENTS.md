@@ -8,8 +8,7 @@ boundary. Do not grow this file with behavior that a test can state instead.
 
 ## 4.2.0 implementation scope
 
-The B0 commit preserves 4.1.8. Follow docs/next-core/v3/ENGINEERING.md
-in batches. B1 adds explicitly received text and revisions through a
+The B0 commit preserves 4.1.8. B1 adds explicitly received text and revisions through a
 trusted local library boundary. No ambient discovery or acceptance edits.
 An MCP relay cannot issue its own trusted identity. B2 adds scoped watches
 and paged reads. B3 uses an explicit decision and removes the round cap.

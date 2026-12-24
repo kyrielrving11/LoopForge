@@ -2,7 +2,7 @@
 
 > Historical protocol for the 4.1 series. Preserve these inputs for comparison
 > with the recorded versions. For 4.2.0, use the [integration guide](../README.md)
-> and [combined acceptance cases](../../docs/next-core/v3/B6.md).
+> and [MCP integration tests](../src/tests/e2e-mcp.test.ts).
 
 This protocol validates LoopForge's mechanisms before measuring task-solving
 quality. It keeps deterministic runtime facts separate from observations about

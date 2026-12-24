@@ -13,7 +13,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { ChildProcess, execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { SessionManager } from "../mcp/session.js";
 import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
@@ -198,13 +198,14 @@ class McpClient {
 // ── Test ─────────────────────────────────────────────────────────────────────
 
 it("B2: trusted revisions, a long held fold and changes survive a cold MCP start and commit", async () => {
-  const fixture = JSON.parse(readFileSync(new URL(
-    "../../../docs/next-core/v3/fixtures/B1-held-input.json", import.meta.url), "utf8"));
+  const partsById = { X: "保留本地校验。", Y: "允许发送报告。" };
+  const original = `  ${partsById.X}\r\n${partsById.Y}  `;
+  const withdrawal = "撤回报告发送许可。";
+  const note = { id: "validation", text: "还需检查第二组记录。" };
   const cwd = mkdtempSync(join(tmpdir(), "loopforge-b1-"));
   const loopId = "held-input";
   const root = join(cwd, ".loopforge");
   const store = new FileLoopStore(root);
-  const expected = fixture.next.afterResume;
   const command = { ...testCommandProvider(), phase: "both" as const, name: "import-17" };
   resetPolicy();
   setPolicyForTest({ ...DEFAULT_POLICY,
@@ -214,36 +215,35 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
   const manager = new SessionManager(store);
   let client: McpClient | undefined;
   try {
-    const [first, revision] = fixture.messages;
-    const { source, requestId, revision: version } = fixture.next.trustedFixtureOnly;
-    const sourceKey = { source, messageId: first.alias, revision: version };
-    const start = await manager.create({ loopId, task: fixture.task });
-    const parts = Object.entries(first.parts as Record<string, string>).map(([id, text]) => {
-      const start = first.original.indexOf(text);
+    const requestId = "validation-job";
+    const sourceKey = { source: "test", messageId: "original", revision: "1" };
+    const start = await manager.create({ loopId, task: "校验两组记录。" });
+    const parts = Object.entries(partsById).map(([id, text]) => {
+      const start = original.indexOf(text);
       return { id, start, end: start + text.length };
     });
     const a = await manager.receiveInput(start.submissionHandle, {
-      original: first.original, sourceKey, requestId, parts, relation: { kind: "new" },
+      original, sourceKey, requestId, parts, relation: { kind: "new" },
     });
     assert.equal(a.incoming?.status, "stored");
     const before = (manager.getSourceView(loopId, "current").items as Record<string, unknown>[])[0]!;
     const obs = (before.observations as { ref: string; commandId: string; exitCode: number }[])[0]!;
     assert.equal(obs.commandId, command.name);
-    assert.equal(obs.exitCode, fixture.next.trustedFixtureOnly.observationBeforeDream.exitCode);
+    assert.equal(obs.exitCode, 0);
     const dream = await manager.dream(a.submissionHandle,
-      { upsert: [{ ...fixture.dream, sources: [obs.ref, a.incoming!.localRef!] }],
-        watch: [{ id: "updates", op: "bind", on: "revision", ref: a.incoming!.localRef!, memoryId: fixture.dream.id }],
+      { upsert: [{ ...note, sources: [obs.ref, a.incoming!.localRef!] }],
+        watch: [{ id: "updates", op: "bind", on: "revision", ref: a.incoming!.localRef!, memoryId: note.id }],
       }, "effect");
     assert.equal(dream.dream?.applied, true);
     const b = await manager.receiveInput(dream.submissionHandle, {
-      original: revision.original, sourceKey: { ...sourceKey, messageId: revision.alias },
+      original: withdrawal, sourceKey: { ...sourceKey, messageId: "withdrawal" },
       requestId, relation: { kind: "withdraw", target: sourceKey,
-        range: { partIds: fixture.next.trustedFixtureOnly.withdraw.partIds } },
+        range: { partIds: ["Y"] } },
     });
     assert.equal(b.incoming?.status, "stored");
-    assert.ok(b.prompt?.includes(first.parts.X));
-    assert.ok(!b.prompt?.includes(first.parts.Y));
-    assert.ok(b.prompt?.includes(revision.original));
+    assert.ok(b.prompt?.includes(partsById.X));
+    assert.ok(!b.prompt?.includes(partsById.Y));
+    assert.ok(b.prompt?.includes(withdrawal));
     let handle = b.submissionHandle;
     for (let i = 0; i < 12; i++) {
       const updated = await manager.dream(handle, { upsert: [{ id: "pending", text: "revision-" + i }] });
@@ -256,8 +256,8 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     await client.call("initialize", { protocolVersion: "2024-11-05" });
     const resumed = await client.tool("loopforge_resume", { loopId });
     assert.equal(typeof resumed.deliveryRef, "string");
-    assert.equal(resumed.round, expected.round);
-    assert.ok(String(resumed.prompt).includes(first.parts.X));
+    assert.equal(resumed.round, 1);
+    assert.ok(String(resumed.prompt).includes(partsById.X));
     const session = store.readSession(loopId);
     const read = (view: string, extra = {}) => client!.tool("loopforge_status", { loopId, view, ...extra });
     const currentPage = await read("current");
@@ -271,14 +271,14 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.deepEqual((inputs.active as {partId:string}[]).map(p => p.partId), ["X"]);
     assert.deepEqual((inputs.retired as {partId:string}[]).map(p => p.partId), ["Y"]);
     const exact = await read("inputs", { select: "read", refs: [b.incoming!.localRef, a.incoming!.localRef] });
-    assert.deepEqual((exact.items as {original:string}[]).map(i => i.original), [revision.original, first.original]);
-    const memory = await read("memory", { memoryId: fixture.dream.id });
+    assert.deepEqual((exact.items as {original:string}[]).map(i => i.original), [withdrawal, original]);
+    const memory = await read("memory", { memoryId: note.id });
     const linked = (memory.items as { entry: unknown; basis: unknown[]; held: boolean }[])[0]!;
-    assert.deepEqual(linked.entry, { ...fixture.dream, round: 1 });
+    assert.deepEqual(linked.entry, { ...note, round: 1 });
     assert.equal(linked.held, true);
     assert.deepEqual(linked.basis, [obs, { ref: a.incoming!.localRef, kind: "input" }]);
     const history = await read("history");
-    assert.deepEqual(history.items, expected.committedRounds);
+    assert.deepEqual(history.items, []);
     for (const view of [inputsPage, exact, memory, history]) assert.equal(view.snapshotRef, currentPage.snapshotRef);
     assert.deepEqual(store.readSession(loopId), session, "views did not save or renew the lease");
     assert.deepEqual(store.listRoundDocuments(loopId), []);
@@ -304,12 +304,12 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.deepEqual((await read("memory", changeQuery)).items, []);
     const next = await client.tool("loopforge_next", { submissionHandle: revised.submissionHandle,
       evaluation: { decision: "continue", next_context: "fresh_invocation", memory_patch: {
-        show_next: [fixture.dream.id], opening: { scope: "successor",
-          items: [{ kind: "memory", memoryId: fixture.dream.id }] },
+        show_next: [note.id], opening: { scope: "successor",
+          items: [{ kind: "memory", memoryId: note.id }] },
       } } });
     assert.equal(next.round, 2);
-    assert.equal(String(next.prompt).split(fixture.dream.text).length, 2);
-    const why = await read("explain", { section: "delivery", memoryId: fixture.dream.id,
+    assert.equal(String(next.prompt).split(note.text).length, 2);
+    const why = await read("explain", { section: "delivery", memoryId: note.id,
       deliveryRef: next.deliveryRef });
     assert.equal(why.view, "explain");
     const [reason] = why.items as { item: { reasons: string[] }; stage: string }[];

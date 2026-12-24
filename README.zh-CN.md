@@ -16,7 +16,7 @@ LoopForge 是一个本地 TypeScript runtime 和 MCP server，用来管理跨越
 | 已能管理 MCP 的客户端 | 按[安装](#安装)连接核心，再读 [Forge 技能](loopforge/skills/forge/SKILL.md)。由客户端落实新对话边界。 |
 | 将运行时嵌入自己的应用 | 查看 [TypeScript API](loopforge/README.md#typescript-api) 和[可信输入规则](loopforge/README.md#received-inputs-and-current-work-in-420)。 |
 
-当前接口以[集成手册](loopforge/README.md)为准。设计取舍与验证范围见[第三版架构](docs/next-core/v3/README.md)。
+当前接口以[集成手册](loopforge/README.md)为准。验证范围见[证据与验收](loopforge/README.md#evidence-and-acceptance)。
 
 ## 基本思路
 
@@ -68,7 +68,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 每个继续中的轮次都会声明下一次模型对话使用 `same_invocation` 还是 `fresh_invocation`。LoopForge 根据这个边界生成相应密度的 prompt：延续对话使用 L1，新对话使用 L2，同一上下文内的修复重试使用 L0。上下文边界是已提交的事实，不会根据 token 数量、prompt 长度、压缩事件、provider 摘要或缓存状态推断。
 
-新会话沿用 loop 身份和工作区。普通拒收只增加尝试次数。支持[受控接管](docs/next-core/v3/B5.md)的宿主提供 `loopforge_restart_held`，模型可在同一轮、同一次尝试内主动换到干净对话。原对话确实丢失时由宿主使用 `loopforge_resume` 并声明 `invocationLost`。每次确认压缩后，适配器重新读取 `view="current"`，在读取前后核对当前工作版本。
+新会话沿用 loop 身份和工作区。普通拒收只增加尝试次数。支持[受控接管](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff)的宿主提供 `loopforge_restart_held`，模型可在同一轮、同一次尝试内主动换到干净对话。原对话确实丢失时由宿主使用 `loopforge_resume` 并声明 `invocationLost`。每次确认压缩后，适配器重新读取 `view="current"`，在读取前后核对当前工作版本。
 
 ### 恢复由 Agent 发起，并经过验证
 
@@ -96,7 +96,7 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 4.2.0 策略文件中的 `version` 必须为字符串 `"18"`。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
 
-[独立开场与投递解释](docs/next-core/v3/B4.md)支持按顺序选取记忆、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
+[独立开场与投递解释](loopforge/README.md#independent-openings-and-delivery)支持按顺序选取记忆、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
 
 4.2.0 通过 `loopforge_status` 的 current、inputs、memory、history 四个视图区分当前持有工作、原始输入、作者记忆与已提交历史。普通 MCP 指令按原样保存为转述。可信应用可调用 `SessionManager.receiveInput` 登记精确来源和局部撤回。详见[原件接收与回查](loopforge/README.md#received-inputs-and-current-work-in-420)。
 

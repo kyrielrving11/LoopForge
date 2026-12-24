@@ -17,10 +17,8 @@ import {
   MemoryLoopStore,
   committedBacktrackRound,
   committedFeedbackRound,
-  criterionClaims,
   evaluationFor,
   fixtureEvidencePosture,
-  fixtureRollbackEvidencePosture,
   queryLoopEntries,
 } from "./_helpers.js";
 import { getPolicyMetrics, resetPolicyMetrics } from "../policy-metrics.js";
@@ -35,8 +33,7 @@ function compiled(loopId: string, round: number) {
   return {
     task: "Transaction test",
     goalId: `${loopId}:test`,
-    constraintsActive: [],
-    constraintsRetired: [],
+    planConstraints: [],
   };
 }
 
@@ -56,9 +53,8 @@ function prepare(
 
 function continuingEvaluation(): SelfEvaluation {
   return evaluationFor({
-    outcome: "failed",
+    decision: "continue",
     outputSummary: "partial progress",
-    remaining: ["remaining"],
   });
 }
 
@@ -67,9 +63,8 @@ function rejectedEvaluation(): SelfEvaluation {
   // reaches the enforcement gate, which rejects the round before the stop
   // decision.
   return evaluationFor({
-    outcome: "success",
+    decision: "complete",
     outputSummary: "claimed completion",
-    shouldContinue: false,
   });
 }
 
@@ -111,16 +106,25 @@ describe("schema 6 structural invariants", () => {
       afterEvidence: [],
       evaluation: continuingEvaluation(),
       submittedFields: [
-        "outcome", "output_summary", "should_continue",
+        "decision", "output_summary",
       ],
       result: {
         action: "continue",
         evidencePosture: fixtureEvidencePosture(1),
-        agentOutcome: null,
+        agentDecision: "continue",
       },
     };
     const asRecord = (value: unknown) => value as Record<string, unknown>;
     assert.ok(parseRoundTransactionSnapshot(asRecord(base)) !== null);
+    assert.equal(parseRoundTransactionSnapshot({
+      ...base, result: { ...base.result, stopReason: "completed" },
+    }), null, "a continued round cannot also carry a terminal reason");
+    for (const evaluation of [
+      undefined,
+      { ...base.evaluation, decision: "complete" },
+      { ...base.evaluation, claims: [] },
+      { decision: "complete", memory_patch: {} },
+    ]) assert.equal(parseRoundTransactionSnapshot({ ...base, evaluation }), null);
 
     assert.equal(
       parseRoundTransactionSnapshot(asRecord({ ...base, compiled: undefined })),
@@ -163,8 +167,7 @@ describe("schema 6 structural invariants", () => {
     const retryCompiled = {
       task: "Transaction test",
       goalId: "retry-goal",
-      constraintsActive: ["retry constraint"],
-      constraintsRetired: ["old constraint"],
+      planConstraints: [],
     };
     const retryAcceptance = {
       task: "Transaction test",
@@ -238,7 +241,6 @@ describe("RoundTransactionCoordinator", () => {
     assert.throws(
       () => coordinator.process({
         snapshot: prepare("tx-memory", 2, []),
-        maxRounds: 3,
         selfEval: {
           ...continuingEvaluation(),
           memory_patch: { remove: ["ghost"] },
@@ -246,7 +248,7 @@ describe("RoundTransactionCoordinator", () => {
         actualEvidence: [],
         lease: { ownerId: "transaction-test", leaseEpoch: 0 },
       }),
-      /non-composing memory_patch/,
+      (error: unknown) => error instanceof Error && error.message.includes("memory_patch"),
     );
   });
 
@@ -259,7 +261,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const rejected = coordinator.process({
       snapshot: prepared,
-      maxRounds: 3,
       selfEval: rejectedEvaluation(),
       actualEvidence: [failedRequiredObservation()],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
@@ -277,7 +278,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const committed = coordinator.process({
       snapshot: rejected.snapshot,
-      maxRounds: 3,
       selfEval: continuingEvaluation(),
       actualEvidence: [],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
@@ -298,7 +298,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const replayed = coordinator.process({
       snapshot: rejected.snapshot,
-      maxRounds: 3,
       selfEval: rejectedEvaluation(),
       actualEvidence: [failedRequiredObservation()],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
@@ -323,7 +322,6 @@ describe("RoundTransactionCoordinator", () => {
     const prepared = prepare("tx-malformed-replay", 1, []);
     const committed = coordinator.process({
       snapshot: prepared,
-      maxRounds: 3,
       selfEval: continuingEvaluation(),
       actualEvidence: [],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },
@@ -332,7 +330,6 @@ describe("RoundTransactionCoordinator", () => {
 
     const replayed = coordinator.process({
       snapshot: prepared,
-      maxRounds: 3,
       selfEval: {
         ...continuingEvaluation(),
         memory_patch: { remove: ["ghost"] },
@@ -350,95 +347,22 @@ describe("RoundTransactionCoordinator", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("backtrack commit replay", () => {
-  it("parseRoundTransactionSnapshot accepts recovery action", () => {
-    const base = prepare("bt-loop", 3, []);
-    const snapshot: RoundTransactionSnapshot = {
-      ...base,
-      phase: "committed",
-      afterEvidence: [],
-      evaluation: {
-        outcome: "failed",
-        output_summary: "stalled",
-        should_continue: true,
-        memory_patch: { upsert: [], remove: [] },
-        next_context: "same_invocation",
-      },
-      submittedFields: [
-        "outcome", "output_summary", "should_continue", "memory_patch",
-        "next_context",
-      ],
-      result: {
-        action: "recovery",
-        evidencePosture: fixtureRollbackEvidencePosture(1),
-        agentOutcome: null,
-      },
-    };
-
-    const parsed = parseRoundTransactionSnapshot(
-      snapshot as unknown as Record<string, unknown>,
-    );
-    assert.ok(parsed !== null,
-      "parseRoundTransactionSnapshot must accept a recovery result");
-    assert.equal(parsed!.result!.action, "recovery");
-    assert.equal(parsed!.phase, "committed");
-  });
-
-  it("recover replays a committed recovery directive without re-evaluating", () => {
+  it("restores a directive without inventing an evaluation", () => {
     const store = new MemoryLoopStore();
-    const engine = new LoopForgeEngine(store);
-    const coordinator = new RoundTransactionCoordinator(store);
-
-    // 1. Create a committed backtrack transaction
-    const before = prepare("bt-recover", 5, []);
-    const committed: RoundTransactionSnapshot = {
-      ...before,
-      phase: "committed",
-      attempt: 1,
-      afterEvidence: [],
-      evaluation: continuingEvaluation(),
-      submittedFields: [
-        "outcome", "output_summary", "should_continue",
-      ],
-      result: {
-        action: "recovery",
-        evidencePosture: fixtureRollbackEvidencePosture(1),
-        recovery: {
-          reason: "stalled",
-          target: {
-            checkpoint_id: "ck-aaaaaaaaaaaaaaaaaaaaaaaa",
-            content_hash: "a".repeat(64),
-            role: "before",
-            round: 3,
-            round_id: "loop:bt-recover:round:3",
-            transaction_id: "tx-bt-recover-3-1",
-            redo_round: 3,
-          },
-          backup: {checkpointId: "ck-" + "b".repeat(24), contentHash: "b".repeat(64)},
-          skipped_files: [],
-          abandoned_rounds: [3, 4, 5],
-          memory_patch: { upsert: [], remove: [] },
-          transaction_id: "tx-rollback-bt-recover-5",
-        },
-        agentOutcome: null,
-      },
-      updatedAt: Date.now(),
-    };
-
-    // Write the committed transaction to the store
-    new VaultRoundCommitStore(store).appendFeedback("bt-recover", 5, {
-      schema_version: committed.schemaVersion,
-      round_id: committed.roundId,
-      snapshot: committed,
-      result: committed.result!,
-    }, { ownerId: "transaction-test", leaseEpoch: 0 });
-
-    // 2. Recover via new coordinator (simulating crash restart)
-    const recovered = coordinator.recover(before);
-    assert.ok(recovered !== null,
-      "recover must find the committed recovery transaction");
-    assert.equal(recovered!.replayed, true);
-    assert.equal(recovered!.result.action, "recovery");
-    assert.equal(recovered!.result.recovery?.target.redo_round, 3);
+    const source = committedBacktrackRound(5, "bt-recover", 2);
+    const envelope = source.loop_lineage!.round_transaction as { snapshot: RoundTransactionSnapshot };
+    const snapshot = envelope.snapshot;
+    assert.ok(parseRoundTransactionSnapshot({ ...snapshot }));
+    assert.equal(parseRoundTransactionSnapshot({ ...snapshot, evaluation: continuingEvaluation() }), null);
+    new VaultRoundCommitStore(store).appendRollbackDirective(
+      "bt-recover", 5, snapshot.transactionId, envelope as never,
+      { ownerId: "transaction-test", leaseEpoch: 0 },
+    );
+    const recovered = new RoundTransactionCoordinator(store).recover(snapshot);
+    assert.ok(recovered?.replayed);
+    assert.equal(recovered.result.action, "recovery");
+    assert.equal(recovered.result.agentDecision, null);
+    assert.equal(recovered.result.recovery?.target.redo_round, 3);
   });
 
   it("v4.0.3: a committed result without a posture is a HARD break", () => {
@@ -458,7 +382,7 @@ describe("backtrack commit replay", () => {
         round_transaction: { ...transaction, result, snapshot },
       },
     };
-    assert.equal(parseRoundTransactionSnapshot(snapshot), null,
+    assert.equal(parseRoundTransactionSnapshot({ ...snapshot }), null,
       "a schema-7 committed result must carry a well-formed posture");
     assert.equal(decodeCommittedRound(broken as never), null,
       "the committed view never fabricates a missing posture");
@@ -522,7 +446,6 @@ describe("backtrack commit replay", () => {
     const root = prepare("tx-branch", 2, []);
     const committed = coordinator.process({
       snapshot: root,
-      maxRounds: 3,
       selfEval: continuingEvaluation(),
       actualEvidence: [],
       lease: { ownerId: "transaction-test", leaseEpoch: 0 },

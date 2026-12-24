@@ -24,7 +24,6 @@ import type {
   SelfEvaluation,
   SubmissionDiagnostic,
   VerificationFlag,
-  WorkspaceCheckpointManifest,
 } from "./protocol.js";
 import {
   EVIDENCE_POSTURE_CAPS,
@@ -37,6 +36,7 @@ import {
 import { logEvent } from "./observability.js";
 import { isRecord } from "./token-utils.js";
 import { EvaluationContractError } from "./errors.js";
+import { assertCommandCoverage } from "./evidence-provider.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
   isPromptContextMode,
@@ -50,7 +50,7 @@ import {
   isLoopMemoryPatchStructure,
   validateLoopMemoryPatch,
 } from "./loop-memory.js";
-import { evaluationContractIssues, successClaimConflict } from "./self-eval.js";
+import { isStoredEvaluation, normalizeSelfEvaluation } from "./self-eval.js";
 import { loadCommittedHistory } from "./history.js";
 import { policyMetrics } from "./policy-metrics.js";
 import type { LeaseToken } from "./lease.js";
@@ -63,34 +63,10 @@ import {
 } from "./workspace-boundary.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
 
-/** v3.9.7: schema 5 adds the transaction before-image, explicit mid-round
- *  checkpoints and the redo restore marker. v4.0.3: schema 7 requires the
- *  persisted `EvidencePosture` on every result and adds the transient
- *  `RetryContext`. v4.0.4: schema 8 embeds the schema-10 PromptArtifact
- *  (`fresh_invocation`) and the renamed `SelfEvaluation.agent_stop_reason`.
- *  v4.0.6: schema 9 is a BREAKING shape break — the committed evaluation
- *  carries a required `outcome`, one claims channel (`cr-`/`rci-`) and
- *  `round_contract.supersedes`; `success`,
- *  `agent_stop_reason`, `contract_transition`, `tests_reported`,
- *  `criterion_claims` and `contract_item_claims` are gone. Every earlier
- *  version is reported as legacy by `legacyTransactionRounds`; there is no
- *  compatibility migration.
- *
- *  v4.1.0: schema 11 is a BREAKING storage break — evidence observations
- *  persist a content-addressed `boundaryHash` instead of the inline Git
- *  fingerprint map. Older transaction/observation versions are reported as
- *  legacy and never decoded.
- *  v4.1.1: schema 12 removes the contract binding snapshot; the immutable
- *  Operator acceptance carries binding metadata.
- *  v4.1.2: schema 13 makes `memory_patch` required on every committed
- *  evaluation and on every rollback directive, and replaces the optional
- *  `context_request` with the conditional `next_context`.
- *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
- *  observations and adds the held round's `dreams`.
- *  Schema 16 binds a rollback to its pre-restore backup. Schema 17 carries
- *  the held identity, ordered originals and Dream references. Earlier versions are
- *  reported as legacy; there is no migration. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 18 as const;
+/** Schema 19 records the author's decision and preserves initial plan constraints
+ * separately from immutable acceptance and B2 memory revisions. Older documents
+ * are reported as legacy. No decision is inferred from a retired field. */
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 19 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
@@ -273,7 +249,6 @@ export interface RoundTransactionSnapshot {
 
 export interface RoundTransactionInput {
   snapshot: RoundTransactionSnapshot;
-  maxRounds: number;
   /** The owner+epoch the commit store must verify inside its write lock. */
   lease: LeaseToken;
   /** The pre-commit history loaded by the advance path. Absent for direct
@@ -734,16 +709,15 @@ export function isRetryContext(value: unknown): value is RetryContext {
 
 export function isProcessResult(value: unknown): value is RoundProcessResult {
   if (!isRecord(value)) return false;
-  // Every committed decision carries a well-formed Agent outcome (null only
-  // for a rollback directive) and the one observation posture. Findings exist
-  // only on a rejected/terminated attempt, so they are no
-  // longer required; when present they must be well formed.
-  const outcome = value.agentOutcome;
-  const validOutcome = outcome === null || outcome === "success" ||
-    outcome === "partial" || outcome === "failed" || outcome === "blocked";
-  return ["continue", "stop", "reject", "recovery"].includes(
-    String(value.action),
-  ) && validOutcome &&
+  const decision = value.agentDecision;
+  if (value.action !== "stop" && value.stopReason !== undefined) return false;
+  const valid = value.action === "recovery" ? decision === null
+    : value.action === "reject" ? decision === "complete"
+    : value.action === "continue" ? decision === "continue"
+    : value.action === "stop" && (
+      (decision === "complete" && value.stopReason === "completed") ||
+      (decision === "blocked" && value.stopReason === "blocked"));
+  return valid &&
     (value.verificationFlags === undefined ||
       (Array.isArray(value.verificationFlags) &&
         value.verificationFlags.every(isVerificationFlag))) &&
@@ -785,8 +759,7 @@ function isCompiledRoundFacts(value: unknown): value is CompiledRoundFacts {
   if (!isRecord(value)) return false;
   return typeof value.task === "string" &&
     typeof value.goalId === "string" &&
-    stringArray(value.constraintsActive) &&
-    stringArray(value.constraintsRetired);
+    stringArray(value.planConstraints);
 }
 
 const CHECKPOINT_ID_RE = /^ck-[a-f0-9]{24}$/;
@@ -974,15 +947,10 @@ export function parseRoundTransactionSnapshot(
   if (value.compiled !== undefined && !isCompiledRoundFacts(value.compiled)) {
     return null;
   }
-  // v4.1.2: a committed/evaluated snapshot must satisfy the SAME no-baseline
-  // evaluation contract the submission boundary enforced: required
-  // memory_patch (empty is a no-op), conditional next_context, and the
-  // existing outcome/blocker/refinement rules. A violation is not history;
-  // the legacy reporter makes the loss visible.
-  if (value.evaluation !== undefined) {
-    if (!isRecord(value.evaluation)) return null;
-    if (evaluationContractIssues(value.evaluation).length > 0) return null;
-  }
+  if (value.evaluation !== undefined && !isStoredEvaluation(value.evaluation)) return null;
+  if (value.kind === "rollback" && value.evaluation !== undefined) return null;
+  if (isRecord(value.result) && value.result.agentDecision !==
+      (isRecord(value.evaluation) ? value.evaluation.decision : null)) return null;
   if (value.kind === "rollback") {
     if (!isRecoveryDirective(value.recovery)) return null;
     if (value.operatorAcceptance === undefined) return null;
@@ -1006,7 +974,8 @@ export function parseRoundTransactionSnapshot(
   if (value.kind === "evaluation" &&
       (value.phase === "evaluated" || value.phase === "committed")) {
     // Present fields have already passed the shape checks above.
-    if (value.operatorAcceptance === undefined || value.compiled === undefined) return null;
+    if (value.operatorAcceptance === undefined || value.compiled === undefined ||
+        value.evaluation === undefined) return null;
   }
   const beforeEvidence = parseMachineObservations(value.beforeEvidence, resolver);
   if (!beforeEvidence) return null;
@@ -1215,6 +1184,20 @@ export class RoundTransactionCoordinator {
     this.commitStore = commitStore ?? new VaultRoundCommitStore(this.store);
   }
 
+  /** Also called by the driver before running any post-work commands. */
+  validate(input: Pick<RoundTransactionInput, "snapshot" | "selfEval" | "history">) {
+    const { snapshot, selfEval } = input;
+    const normalized = normalizeSelfEvaluation(selfEval);
+    const history = input.history ?? loadCommittedHistory(this.store, snapshot.loopId);
+    const issues = validateLoopMemoryPatch(
+      normalized.evaluation.memory_patch,
+      memoryFrame(history, { until: snapshot.round, heldDreams: snapshot.dreams, held: snapshot }),
+      { allowRemove: true, continuing: normalized.evaluation.decision === "continue" },
+    ).issues;
+    if (issues.length) throw new EvaluationContractError(issues);
+    return normalized;
+  }
+
   process(input: RoundTransactionInput): RoundTransactionOutcome {
     const { snapshot } = input;
     const finish = (outcome: RoundTransactionOutcome): RoundTransactionOutcome => {
@@ -1246,44 +1229,9 @@ export class RoundTransactionCoordinator {
       });
       return finish(committed);
     }
-    // v4.1.2: direct/library callers bypass the MCP boundary. Enforce the
-    // same evaluation contract here, then validate the patch against the
-    // committed branch it will be folded into. A non-composing patch must
-    // never reach the Vault: the next read would throw loop_memory_invalid.
-    const contractIssues = evaluationContractIssues(input.selfEval);
-    if (contractIssues.length > 0) {
-      throw new EvaluationContractError(contractIssues);
-    }
-    // Direct/library callers bypass the MCP boundary. A success
-    // declaration with a remaining criterion claim can never be committed.
-    const remainingUnderSuccess = successClaimConflict(input.selfEval);
-    if (remainingUnderSuccess.length > 0) {
-      throw new EvaluationContractError([{
-        path: "claims",
-        code: "success_with_remaining_claim",
-        detail:
-          "outcome=success cannot carry a remaining criterion claim: " +
-          remainingUnderSuccess.join(", "),
-      }]);
-    }
-    const memoryHistory = input.history ??
-      loadCommittedHistory(this.store, snapshot.loopId);
-    // v4.1.4 (P2): the evaluation patch is validated against the committed
-    // fold PLUS the held round's dreams, in order. The submission boundary
-    // uses the same base; a divergence here would throw an ordinary Error
-    // after evidence collection instead of a clean `evaluation_invalid`.
-    const memoryIssues = validateLoopMemoryPatch(
-      input.selfEval.memory_patch,
-      memoryFrame(memoryHistory, { until: snapshot.round, heldDreams: snapshot.dreams, held: snapshot }),
-      { allowRemove: true, continuing: input.selfEval.should_continue },
-    ).issues;
-    if (memoryIssues.length > 0) {
-      throw new Error(
-        "Refusing a round with a non-composing memory_patch: " +
-        memoryIssues.map((issue) => `${issue.path} ${issue.code}`).join("; "),
-      );
-    }
-
+    const normalized = this.validate(input);
+    const selfEval = normalized.evaluation;
+    assertCommandCoverage(input.actualEvidence);
     const attempt = snapshot.phase === "rejected"
       ? snapshot.attempt + 1
       : snapshot.attempt;
@@ -1298,9 +1246,8 @@ export class RoundTransactionCoordinator {
     const result = coordinator.processRound({
       loopId: snapshot.loopId,
       currentRound: snapshot.round,
-      maxRounds: input.maxRounds,
       ...(input.history ? { history: input.history } : {}),
-      selfEval: input.selfEval,
+      selfEval,
       attempt,
       evidenceDeltas: roundDeltas,
       beforeEvidence: snapshot.beforeEvidence,
@@ -1314,16 +1261,10 @@ export class RoundTransactionCoordinator {
       attempt,
       phase: "evaluated",
       afterEvidence: input.actualEvidence,
-      evaluation: input.selfEval,
+      evaluation: selfEval,
       result,
-      ...(input.normalizationDiagnostics !== undefined
-        ? { normalizationDiagnostics: input.normalizationDiagnostics }
-        : {}),
-      // Every evaluated/committed snapshot carries the attempted manifest.
-      // The MCP boundary always supplies it; direct library callers that do
-      // not are recorded with an empty manifest rather than an unsupported
-      // missing key.
-      submittedFields: input.submittedFields ?? [],
+      normalizationDiagnostics: [...(input.normalizationDiagnostics ?? []), ...normalized.diagnostics],
+      submittedFields: input.submittedFields ?? normalized.submittedFields,
       updatedAt: Date.now(),
     };
 
@@ -1373,7 +1314,7 @@ export class RoundTransactionCoordinator {
     logEvent("round_complete", {
       loopId: snapshot.loopId,
       round: snapshot.round,
-      agentOutcome: result.agentOutcome,
+      agentDecision: result.agentDecision,
     });
 
     const persisted = this.readCommitted(committedSnapshot);
@@ -1474,7 +1415,7 @@ export class RoundTransactionCoordinator {
       action: "recovery",
       reason: recovery.reason,
       recovery,
-      agentOutcome: null,
+      agentDecision: null,
       evidencePosture: rollbackEvidencePosture(snapshot.round),
     };
     if (!committedSnapshot.operatorAcceptance) {
@@ -1539,7 +1480,8 @@ export class RoundTransactionCoordinator {
       storeBoundaryResolver(this.store, loopId),
     );
     const result = transaction.result;
-    if (!snapshot || snapshot.kind !== "rollback" || !isProcessResult(result)) {
+    if (!snapshot || snapshot.kind !== "rollback" || snapshot.phase !== "committed" ||
+        !isProcessResult(result) || result.action !== "recovery") {
       return null;
     }
     if (transactionIdentityIssue(entry, {
@@ -1602,7 +1544,9 @@ export class RoundTransactionCoordinator {
       storeBoundaryResolver(this.store, expected.loopId),
     );
     const result = transaction.result;
-    if (!snapshot || !isProcessResult(result)) return null;
+    if (!snapshot || snapshot.kind !== "evaluation" || snapshot.phase !== "committed" ||
+        !isProcessResult(result) || result.action === "reject" ||
+        result.agentDecision !== snapshot.evaluation?.decision) return null;
     // v3.9.7: the numeric round identity is NOT enough. A deep restore reuses
     // `target.redo_round`, where the abandoned branch already committed a
     // feedback round with the same roundId. Replaying it would silently discard

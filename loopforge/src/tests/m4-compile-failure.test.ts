@@ -30,9 +30,8 @@ import { evaluationFor } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
 
 const continuingEvaluation = (): SelfEvaluation => evaluationFor({
-  outcome: "failed",
+  decision: "continue",
   outputSummary: "made progress",
-  remaining: ["more"],
 });
 
 describe("M4 — post-commit compile failure stalls, never skips", () => {
@@ -124,6 +123,11 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
       "a post-commit compile exception must surface as a stalled result, " +
       "not a raw internal error");
     assert.equal(failed.prompt, null);
+    assert.equal(failed.submission_receipt?.record, "committed");
+    assert.equal(failed.submission_receipt?.decision, "continue");
+    assert.equal(failed.submission_receipt?.loop_stop_reason, null);
+    assert.equal(failed.submission_receipt?.context?.status, "not_applied");
+    assert.equal(failed.submission_receipt?.context?.reason, "successor_stalled");
     assert.equal(failed.round, 3, "the counter must sit at the round that failed to compile");
     assert.equal(failed.submissionHandle, undefined,
       "a committed-but-uncompiled round is not a held prompt and carries no handle");

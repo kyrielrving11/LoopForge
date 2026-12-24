@@ -70,7 +70,6 @@ function testCriteria(): CriterionStatus[] {
     id: deriveCriterionId("all tests pass"),
     text: "all tests pass",
     verify_with: ["verify"],
-        agent_claim: null,
   }];
 }
 
@@ -79,7 +78,6 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
     loopId: "density-loop",
     round: 2,
-    maxRounds: 20,
     goalId: "goal-density",
     objective: "Density objective",
     operatorTask: "Density task",
@@ -88,7 +86,6 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     successCriteria: ["all tests pass"],
     hardConstraints: ["no runtime deps"],
     activeConstraints: ["no runtime deps", "all tests pass"],
-    retiredConstraints: [],
     constraintMetadata: [],
     warnings: [],
     verificationFlags: [],
@@ -124,19 +121,12 @@ function assemble(
         ? "enforcement_retry"
         : state.round === 1 ? "first_round" : "agent_requested");
   const attempt = options.attempt ?? (level === "l0" ? 2 : 1);
-  const ctx = {
-    round: state.round,
-    maxRounds: state.maxRounds,
-    commands: ["verify"],
-    criteria: state.criterionStatuses,
-  };
   return assemblePromptArtifact({
     state,
     level,
     attempt,
     contextMode,
     contextReason,
-    submission: ctx,
   });
 }
 
@@ -175,7 +165,7 @@ describe("v4.1.1 — prompt density budgets", () => {
       round: 2,
       task: "Ship the parser",
     }), {
-      results: [committedFeedbackRound(1, { loopId, outcome: "partial" })],
+      results: [committedFeedbackRound(1, { loopId, decision: "continue" })],
     });
     assert.equal(response.prompt_artifact?.level, "l1");
     assert.equal(response.prompt_artifact?.contextMode, "same_invocation");
@@ -200,7 +190,7 @@ describe("v4.1.1 — prompt density budgets", () => {
       invocation_start_round: 2,
       rejection_notice: "fix the finding",
     }), {
-      results: [committedFeedbackRound(1, { loopId, outcome: "partial" })],
+      results: [committedFeedbackRound(1, { loopId, decision: "continue" })],
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.ok(response.prompt.length <= 1_300,
@@ -274,8 +264,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.ok(prompt.includes("clean context — agent chose fresh"));
     assert.ok(prompt.includes("`submissionHandle`"));
     for (const path of [
-      "objective_refinement",
-      "discovered_constraints",
+      "output_summary",
       "worker_results",
     ]) {
       assert.ok(prompt.includes(path), `optional field ${path} stays discoverable`);
@@ -364,12 +353,12 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       // it to one line.
       if (level === "l2") {
         assert.match(prompt,
-          /Continuing: \{"outcome":"partial","should_continue":true,"next_context":"same_invocation","memory_patch":\{\}\}/);
+          /Continuing: .*"decision":"continue".*"next_context":"same_invocation"/);
         assert.match(prompt,
-          /Stopping: \{"outcome":"success","should_continue":false,"memory_patch":\{\}\}/);
+          /Complete: .*"decision":"complete"/);
         assert.match(prompt, /`loopforge_next` tool schema/);
-        assert.match(prompt, /[Oo]ptional: .*claims/);
-        assert.match(prompt, /[Oo]ptional: .*discovered_constraints/);
+        assert.match(prompt, /[Oo]ptional: .*output_summary/);
+        assert.match(prompt, /[Oo]ptional: .*worker_results/);
         assert.match(prompt, /[Oo]ptional: .*worker_results/);
         assert.doesNotMatch(prompt, /[Oo]ptional: .*memory_patch/,
           "a required field is not listed as optional");
@@ -377,7 +366,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         // v4.1.7: a continuing invocation keeps only the call shape and the
         // required fields; the optional names live at L2 and in tools/list.
         assert.match(prompt,
-          /required outcome, should_continue, memory_patch, next_context when continuing/);
+          /decision, memory_patch/);
         assert.match(prompt, /→ tools\/list/);
         assert.match(prompt, /`\{\}` = no memory change/);
         assert.doesNotMatch(prompt, /[Oo]ptional: /);

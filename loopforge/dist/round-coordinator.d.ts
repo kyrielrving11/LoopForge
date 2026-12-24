@@ -4,7 +4,7 @@
  *
  *    round gate → evidence posture → stop declaration mapping
  *
- *  The gate has exactly two narrow vetoes (`evaluateRoundGate`). The posture
+ *  Only a required after-command can contradict completion. The posture
  *  is a pure observation projection, derived once here and persisted with the
  *  accepted transaction. The stop reason is a pure mapping of the Agent's
  *  declaration — `completed` means the success stop passed the gate, never a
@@ -17,13 +17,12 @@ import type { LoopStore } from "./loop-store.js";
 import { type CommittedHistory } from "./history.js";
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
-import type { EvidencePosture, RoundOutcome, SelfEvaluation, StopReason, VerificationFlag } from "./protocol.js";
+import type { EvidencePosture, RoundDecision, SelfEvaluation, StopReason, VerificationFlag } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 /** Input to a single round processing step. */
 export interface RoundProcessInput {
     loopId: string;
     currentRound: number;
-    maxRounds: number;
     /** The pre-commit history loaded once by the advance path. When absent,
      *  this coordinator loads it itself (direct/library callers). */
     history?: CommittedHistory;
@@ -64,8 +63,8 @@ export interface RoundProcessResult {
     verificationFlags?: VerificationFlag[];
     /** Enforcement reason (set when rejected or terminated). */
     enforcementReason?: string;
-    /** The Agent-declared outcome; null only for a rollback directive. */
-    agentOutcome: RoundOutcome | null;
+    /** Author decision. Rollback directives have no decision. */
+    agentDecision: RoundDecision | null;
     /** The ONE evidence posture, derived once per attempt and persisted with
      *  the accepted transaction. */
     evidencePosture: EvidencePosture;

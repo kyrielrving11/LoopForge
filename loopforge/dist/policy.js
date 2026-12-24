@@ -9,10 +9,10 @@ import { containInWorkspace } from "./workspace.js";
  *  stall lookback and the enforcement escalation switch. v4.1.5 removed the
  *  opt-in gate layer; operator assistance is an always-available collaboration
  *  action, not a policy switch. */
-export const POLICY_SCHEMA_VERSION = "15";
+export const POLICY_SCHEMA_VERSION = "16";
 export const DEFAULT_POLICY = {
     version: POLICY_SCHEMA_VERSION,
-    engine: { max_rounds: 200, agent_recovery_enabled: true },
+    engine: { agent_recovery_enabled: true },
     prompt: {
         l0_max_chars: 20000,
         // Fresh L1/L2 contexts receive the complete bounded projection. These
@@ -22,7 +22,6 @@ export const DEFAULT_POLICY = {
     },
     backend: { root_dir: ".loopforge" },
     evolution: {
-        max_discovered_constraints_per_round: 5,
         max_start_criteria: 12,
     },
     state_file: {
@@ -73,7 +72,7 @@ function parsePolicy(raw) {
         if (typeof sample === "string" && (typeof value !== "string" || !value.trim() || value.includes("\0")))
             fail(key, "nonempty string");
         if (typeof sample === "number") {
-            const min = /max_output_chars|max_discovered_constraints_per_round/.test(key) ? 0 : 1;
+            const min = /max_output_chars/.test(key) ? 0 : 1;
             if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min ||
                 (key.endsWith("_ms") && value > 2147483647))
                 fail(key, "integer in range");

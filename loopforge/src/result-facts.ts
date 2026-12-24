@@ -9,16 +9,11 @@
  *  This module derives nothing. It formats facts that were already committed
  *  or are already computed by the runtime; it never re-derives `completed`,
  *  `machineBackedSuccess` or a "conflict"/"verdict" boolean.
- *
- *  v4.0.6: `outcome` is always declared (there is no `success`-derived
- *  branch), so the `outcomeDeclared` projection and the Agent stop-reason
- *  field are gone; the Agent's blocker text replaces that report detail.
- *  The success claim remains a derived read projection.
  */
 
 import type {
   EvidencePosture,
-  RoundOutcome,
+  RoundDecision,
   StopReason,
 } from "./protocol.js";
 import { formatEvidencePostureLines } from "./evidence-posture-view.js";
@@ -26,9 +21,7 @@ import { formatEvidencePostureLines } from "./evidence-posture-view.js";
 export interface ResultFacts {
   /** null = a rollback directive or no evaluation: there is no Agent report. */
   agent: {
-    /** The Agent-declared outcome (`outcome` is required on an evaluation). */
-    outcome: RoundOutcome | null;
-    shouldContinue: boolean | null;
+    decision: RoundDecision | null;
     /** The Agent's blocker text; required by the boundary when blocked, null
      *  when the round declared none. */
     blocker: string | null;
@@ -49,18 +42,13 @@ export interface ResultFacts {
  *  restate "task success". */
 const LOOP_STOP_REASON_FACTS: Record<StopReason, string> = {
   completed:
-    "Agent stopped with outcome=success; no required command contradicted it.",
+    "Agent declared completion. No required after-command contradicted it.",
   blocked: "Agent declared a blocked stop.",
-  max_rounds: "The configured maximum number of rounds was reached.",
   stalled: "The next prompt could not be compiled; call loopforge_resume to retry.",
   cancelled: "The loop was cancelled manually.",
   paused:
     "Paused is a session status, not a committed loop terminal reason.",
 };
-
-function booleanText(value: boolean | null): string {
-  return value === null ? "not available" : String(value);
-}
 
 /** Render the Agent's blocker as one fact line. A committed blocker is
  *  already normalized to ≤500 chars; collapse newlines so the block keeps
@@ -82,8 +70,7 @@ export function renderResultFacts(
     const rollback = facts.loopforge.action === "recovery";
     lines.push(`  none (${rollback ? "rollback directive" : "no evaluation"})`);
   } else {
-    lines.push(`  outcome: ${facts.agent.outcome ?? "not available"}`);
-    lines.push(`  should_continue: ${booleanText(facts.agent.shouldContinue)}`);
+    lines.push(`  decision: ${facts.agent.decision ?? "not available"}`);
     lines.push(`  blocker: ${blockerText(facts.agent.blocker)}`);
   }
 

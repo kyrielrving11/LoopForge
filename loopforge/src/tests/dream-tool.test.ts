@@ -412,8 +412,19 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.equal(dreamed.error, undefined);
       const rejected = await mgr.advance(
         dreamed.submissionHandle, "",
-        evaluationFor({ outcome: "success", shouldContinue: false }));
+        evaluationFor({ decision: "complete",
+          memoryPatch: { upsert: [{ id: "plan", text: "uncommitted replacement" }] },
+        }));
       assert.equal(rejected.enforcementAction, "reject");
+      const receipt = rejected.submission_receipt!;
+      assert.equal(receipt.decision, "complete");
+      assert.equal(receipt.record, "none");
+      assert.equal(receipt.transaction_id, undefined);
+      assert.equal(receipt.rejection_check, "required_command_failed");
+      assert.equal(receipt.effects.held_dreams, 1);
+      assert.equal(receipt.effects.memory, null);
+      assert.equal(receipt.reports.find(r => r.path === "memory_patch")?.handling, "not_applied");
+      assert.doesNotMatch(String(rejected.prompt), /uncommitted replacement/);
       assert.match(String(rejected.prompt),
         /- \[plan\] \(r2\) survives the rejection/);
       assert.equal(mgr.get(sessionId)!.roundSnapshot?.dreams.length, 1,
@@ -543,11 +554,11 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
         started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
       const first = await mgr.advance(
         mgr.getSubmissionHandle(sessionId), "",
-        evaluationFor({ outcome: "success", shouldContinue: false }));
+        evaluationFor({ decision: "complete" }));
       assert.equal(first.enforcementAction, "reject");
       const second = await mgr.advance(
         mgr.getSubmissionHandle(sessionId), "",
-        evaluationFor({ outcome: "success", shouldContinue: false }));
+        evaluationFor({ decision: "complete" }));
       assert.equal(second.contextReason, "rejection_escalation");
       mgr.close();
 
@@ -914,8 +925,7 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       const gateRejected = await mgr.advance(
         mgr.getSubmissionHandle(sessionId), "",
         evaluationFor({
-          outcome: "success",
-          shouldContinue: false,
+          decision: "complete",
         }),
       );
       assert.equal(gateRejected.submissionError, undefined);

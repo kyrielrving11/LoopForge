@@ -17,7 +17,7 @@ const LOOP_ID = "legacy-loop";
 
 function storeWithLegacyRound(): MemoryLoopStore {
   const store = new MemoryLoopStore();
-  const feedback = committedFeedbackRound(1, { loopId: LOOP_ID, outcome: "success" });
+  const feedback = committedFeedbackRound(1, { loopId: LOOP_ID, decision: "complete" });
   const transaction = (feedback.loop_lineage as Record<string, unknown>)
     .round_transaction as Record<string, unknown>;
   (transaction.snapshot as Record<string, unknown>).schemaVersion = 5;
@@ -31,7 +31,6 @@ function storeWithLegacyRound(): MemoryLoopStore {
       loop_id: LOOP_ID,
       status: "running",
       current_round: 2,
-      max_rounds: 10,
     },
   });
   return store;
@@ -112,7 +111,7 @@ describe("v4.1.4 — a 4.1.3 store fails closed", () => {
   it("a schema-13 committed round is legacy and blocks resume", async () => {
     const loopId = "legacy-413-round";
     const store = new MemoryLoopStore();
-    const feedback = committedFeedbackRound(1, { loopId, outcome: "partial" });
+    const feedback = committedFeedbackRound(1, { loopId, decision: "continue" });
     const snapshot = ((feedback.loop_lineage as Record<string, unknown>)
       .round_transaction as Record<string, unknown>)
       .snapshot as Record<string, unknown>;
@@ -128,7 +127,6 @@ describe("v4.1.4 — a 4.1.3 store fails closed", () => {
         loop_id: loopId,
         status: "running",
         current_round: 2,
-        max_rounds: 10,
       },
     });
     assert.deepEqual(

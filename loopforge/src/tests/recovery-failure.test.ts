@@ -39,7 +39,7 @@ function git(dir: string, ...args: string[]): void {
 
 function flatEvaluation() {
   return evaluationFor({
-    outcome: "failed",
+    decision: "continue",
     outputSummary: "no change",
   });
 }
@@ -116,7 +116,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
     let mgr = new SessionManager(fileStore, undefined, checkpointStoreFor);
     const loopId = "restore-failure";
     try {
-      const started = await mgr.create({ task: "Recover after a failed restore", loopId, maxRounds: 20 });
+      const started = await mgr.create({ task: "Recover after a failed restore", loopId, });
       const sessionId = String(started.sessionId);
       let held = mgr.get(sessionId)!.roundSnapshot!;
       let heldHandle = mgr.getSubmissionHandle(sessionId)!;
@@ -132,8 +132,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       // First round-4 submission: the required command fails, so the success
       // declaration is rejected and the attempt is held for a retry.
       const rejected = await mgr.advance(heldHandle, "", evaluationFor({
-        outcome: "success",
-        shouldContinue: false,
+        decision: "complete",
       }));
       assert.equal(rejected.enforcementAction, "reject");
       held = mgr.get(sessionId)!.roundSnapshot!;
@@ -210,7 +209,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
     const checkpointStoreFor = (id: string): FileWorkspaceCheckpointStore =>
       new FileWorkspaceCheckpointStore(fileStore.loopDir(id), id);
     const first = new SessionManager(fileStore, undefined, checkpointStoreFor);
-    const started = await first.create({ task: "Decided stall", loopId, maxRounds: 20 });
+    const started = await first.create({ task: "Decided stall", loopId, });
     const sessionId = String(started.sessionId);
     assert.ok((await first.advance(
       first.getSubmissionHandle(sessionId)!, "", flatEvaluation())).prompt);
@@ -219,8 +218,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
       first.get(sessionId)!.roundSnapshot!.beforeCheckpoint!.checkpointId;
     const preRejection = fileStore.readSession(loopId)!;
     const rejected = await first.advance(heldHandle, "", evaluationFor({
-      outcome: "success",
-      shouldContinue: false,
+      decision: "complete",
     }));
     assert.equal(rejected.enforcementAction, "reject");
     // The rejection event is committed; the retry snapshot's save is lost.

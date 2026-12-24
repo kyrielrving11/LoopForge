@@ -220,13 +220,11 @@ before retrying.
 ### Round results
 
 Round results keep three kinds of facts separate: the **Agent report**
-(`outcome`, `should_continue`, `blocker`), the **LoopForge decision** (`action`,
+(`decision`, `blocker`), the **LoopForge decision** (`action`,
 `loop_stop_reason`, `enforcement_reason`), and the persisted **Machine
 evidence** (the round's `evidencePosture`). Explain, a terminal `stopDetail` and
-`resume` of a stopped loop render the same blocks. `completed` means the Agent's
-success stop passed the round gate; it does not imply a machine verification
-verdict. `outcome` is the Agent's ONE round conclusion; there is no separate
-Agent stop reason, and `blocker` is its text explanation.
+`resume` of a stopped loop render the same blocks. `completed` records
+the author's completion request after the required command check.
 
 Prompts carry compact Machine Evidence (the previous committed round's evidence
 posture: workspace/change counts, provider and command facts, entrypoint-change
@@ -255,7 +253,7 @@ a second history, and does not feed the round gate. Older history is
 available through `loopforge_replay` (`start`/`end`; default last 10 committed
 positions, at most 50 in an explicit window). Both replay and
 `loopforge_status(view: "explain")` accept an exact `filter` on
-`transactionId`, `checkpointId`, `memoryId`, `criterionId`, `commandId`,
+`transactionId`, `checkpointId`, `memoryId`, `commandId`,
 or `filePath`. Supplied fields must all match the same committed record.
 An explicit filter requires at least one known key and nonblank strings.
 Whitespace is preserved during comparison. A `checkpointId` matches a before
@@ -288,13 +286,25 @@ invocation (L1/L0) already holds those, so it ends with one submit line. Field m
 usable commands stay in the stable `initialize`/`tools/list` surface, tagged by
 `guidanceId`; they are not repeated every round.
 
-The `loopforge_next` tool schema is the authoritative field interface. Every
-evaluation requires `outcome`, `should_continue` and `memory_patch` (`{}` is a
-no-op); a continuing round also requires `next_context`. The prompt names the
-optional fields; an optional event field is included only when its event
-actually happened. Read surfaces keep Agent claims (`agentOutcome`, top-level
-`claims`) separate from machine observations (`evidencePosture`); they are never
-merged.
+Keep working in the same round without a call. Use Dream to save a question
+or submit a useful piece of progress. There is no fixed cadence or round cap.
+An evaluation has one of three shapes.
+
+```json
+{"decision":"continue","next_context":"same_invocation","memory_patch":{}}
+```
+```json
+{"decision":"complete","memory_patch":{}}
+```
+```json
+{"decision":"blocked","blocker":"Need the missing trace","memory_patch":{}}
+```
+
+Only `continue` takes `next_context` (also `fresh_invocation`) and may set
+`memory_patch.show_next`. Only `blocked` takes `blocker` (1–500 UTF-16 code
+units after trimming). Omit forbidden keys entirely. Optional `output_summary`
+and `worker_results` are author reports. Worker outcomes are local to workers.
+Consult `loopforge_next` for the full field descriptions.
 
 The model reads the response JSON beside the prompt every round, so
 `loopforge_start`, `loopforge_next` and `loopforge_resume` return only what the
@@ -328,21 +338,17 @@ unknown; they are not treated as a pass or an empty diff.
 The persisted evidence posture is a pure observation: command status, exit code,
 `required`, the three-state `entrypointChanged` fact, the Git workspace delta,
 and inter-round drift. It carries no verdict, success boolean, acceptance label,
-findings or file list. The gate retries a success claim contradicted by a
-failed required after-phase command. It also retries `partial` or `failed`
-paired with `should_continue=false`. Neither check ends the loop.
+findings or file list. The gate retries `complete` if a required after-command
+did not pass. The retry keeps prior Dreams and discards the evaluation patch.
+A missing collection result interrupts the attempt before commitment.
 
 The Operator may bind success criteria to configured, enabled, after-capable
 command ids at loop start (`criterionBindings`). Bindings are immutable
 declaration metadata rendered beside the criterion as `verify_with`; LoopForge
 does not label criteria, evaluate bindings per round, freeze command hashes or
 derive a stop reason from them. Strictness comes only from configuring a
-command as `required: true`. An unbound criterion stays an Agent claim.
-
-There is no per-round Agent contract. The Agent does not propose work items or
-acceptance conditions, and a continuing round is never rejected for lacking a
-contract. The top-level `claims` channel is advisory and cites `cr-` criterion
-ids only; a claim never verifies anything by itself.
+command as `required: true`. The operator task, hard constraints and criteria
+stay immutable. Keep working hypotheses in Loop Memory.
 
 Progress is a Git workspace fact with an explicit coverage range. There is no
 window verdict or stall rule: replay renders each round's own progress fact. A
@@ -441,13 +447,13 @@ Use the generated declarations for exact signatures and input types.
 
 ## Policy and storage
 
-Policy schema 15 requires strict JSON types and distinct command names.
+Policy schema 16 requires strict JSON types and distinct command names.
 Explicit booleans must be true or false. Invalid values fail with
 `policy_invalid`. More than `evolution.max_start_criteria` distinct criteria
 (default 12) fails with `invalid_argument`. Adjust the limit before starting.
-New conversations retain the original task after a working objective change.
-Continuing prompts link to `#original-operator-task` or inline the task if
-the state file is disabled. Earlier transactions are legacy. No migration.
+A prepared context records prompt preparation only. If compilation stalls
+after commitment, use `loopforge_resume` to recover the successor. Earlier
+transactions are legacy. No migration.
 
 Runtime policy is read from `loop_policy.json` in the selected workspace. A
 missing file uses defaults; a present but invalid file is reported as

@@ -7,7 +7,7 @@ export interface MemoryScope {
 /** An ephemeral index of already encountered, branch-visible positions.
  * Never includes future inputs, future command results or external stores. */
 export declare class MemorySources {
-    readonly refs: Map<string, "before" | "memory" | "after" | "input">;
+    readonly refs: Map<string, "before" | "after" | "input" | "memory">;
     readonly trusted: Map<string, ReceivedInput>;
     private readonly inputKeys;
     private readonly offsets;

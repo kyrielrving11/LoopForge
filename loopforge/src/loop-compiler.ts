@@ -10,9 +10,7 @@ import {
   AgentStatus,
   makeLoopCompileResponse,
   makeLoopObjective,
-  makeConstraintMeta,
   type ConstraintMeta,
-  type CriterionStatus,
   type LoopCompileRequest,
   type LoopCompileResponse,
   type LoopObjective,
@@ -38,13 +36,8 @@ import {
   type CommittedHistory,
 } from "./history.js";
 import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js";
-import { deriveCriterionStatuses as deriveCriterionStatusesFromViews } from "./criterion-status.js";
+import { deriveCriterionStatuses } from "./criterion-status.js";
 import { recoveryBriefLines } from "./recovery.js";
-import {
-  deriveConstraintProvenance,
-  resolveConstraintRetractions,
-  type ConstraintProvenance,
-} from "./constraint-lifecycle.js";
 import { inputProjection, inputDigest } from "./round-sources.js";
 import { assemblePromptArtifact, truncatedSectionsOf } from "./prompt-assembler.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
@@ -103,9 +96,7 @@ export function computeGoalTextHash(text: string): string {
   return createHash("sha256").update(normalized).digest("hex").slice(0, 12);
 }
 
-/** v4.0.6: goal identity derives from the WORKING objective (the latest
- *  committed objective_refinement, else Operator Acceptance). There is no
- *  caller-supplied goal_id override. */
+/** Goal identity follows the immutable task. */
 export function deriveGoalId(loopId: string, task: string): string {
   const slug = task.trim().toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-")
@@ -140,19 +131,7 @@ function previousRoundFromWindow(
   };
 }
 
-/** v4.0.6: THE working objective.
- *
- *  - The immutable operator surface is the committed `OperatorAcceptance`.
- *    Acceptance is byte-identical across copies (enforced by the history
- *    loader), so it does not need a round or branch window.
- *  - The objective TEXT is the latest committed `objective_refinement` on the
- *    CURRENT BRANCH, else the acceptance task. A refinement from a branch
- *    that was rolled back never applies.
- *  - Success criteria and hard constraints ALWAYS come from the acceptance; a
- *    refinement can never rewrite them.
- *
- *  Read-only callers that only need criteria/hard constraints read those
- *  fields; they must not treat `objective` as the operator acceptance text. */
+/** Reports cannot rewrite the operator task or its bindings. */
 export function latestObjective(
   loopId: string,
   context: Record<string, unknown> | null,
@@ -163,26 +142,16 @@ export function latestObjective(
     history.views.find((view) => view.operatorAcceptance);
   if (!acceptanceView?.operatorAcceptance) return null;
   const acceptance = acceptanceView.operatorAcceptance;
-  let objective = acceptance.task;
-  for (const view of history.rounds) {
-    const refinement = view.objectiveRefinement;
-    if (typeof refinement === "string" && refinement.trim().length > 0) {
-      objective = refinement;
-    }
-  }
-  return objectiveFromAcceptance(acceptance, objective, loopId);
+  return objectiveFromAcceptance(acceptance, loopId);
 }
 
-/** The ONE projection of the immutable Operator acceptance onto a working
- *  objective. Criteria, hard constraints, and criterion bindings always come from the acceptance; only the objective TEXT
- *  may be a refinement. */
+/** Preserve the original operator task and declared bindings. */
 function objectiveFromAcceptance(
   acceptance: OperatorAcceptance,
-  objective: string,
   loopId: string,
 ): LoopObjective {
   return makeLoopObjective({
-    objective,
+    objective: acceptance.task,
     success_criteria: [...acceptance.success_criteria],
     hard_constraints: [...acceptance.hard_constraints],
     ...(acceptance.criterion_bindings
@@ -206,15 +175,8 @@ function evolveObjective(
   const committed = latestObjective(request.loop_id, context, decodedHistory);
   const allowRequestObjective = request.loop_objective !== null &&
     (request.round === 1 || committed === null);
-  // v4.0.6: the accepted objective's TEXT is the working objective
-  // (committed refinement or acceptance task); criteria/hard constraints come
-  // from the immutable acceptance. The refinement never rewrites acceptance.
   const accepted = operatorAcceptance
-    ? objectiveFromAcceptance(
-        operatorAcceptance,
-        committed?.objective || operatorAcceptance.task,
-        request.loop_id,
-      )
+    ? objectiveFromAcceptance(operatorAcceptance, request.loop_id)
     : null;
   const current = accepted ??
     (allowRequestObjective ? request.loop_objective : null) ??
@@ -239,102 +201,6 @@ function evolveObjective(
   });
 }
 
-function evolveConstraints(
-  objective: LoopObjective,
-  previous: PreviousRoundFacts,
-  windowRounds: ReadonlyArray<CommittedRoundView>,
-  roundOnePlan: ReadonlyArray<string>,
-): {
-  active: string[];
-  retired: string[];
-  provenance: Map<string, ConstraintProvenance>;
-  /** Defensive cap drop for library callers that bypass the boundary. */
-  discoveryDropped: number;
-} {
-  // The active set at the START of the round that produced the retraction:
-  // the previous committed compile's stamped `constraints_active`. Its
-  // provenance is judged as of that same moment — over the rounds BEFORE the
-  // retraction round, the window the submission boundary resolved the same
-  // targets against. Including the retraction round would let its own
-  // retraction reset the target's provenance to "unrecorded" and turn every
-  // Agent retraction into a no-op.
-  const carried = uniqueNormalized(previous.view?.activeConstraints ?? []);
-  const targets = previous.result?.retracted_constraints ?? [];
-  let retired: string[] = [];
-  if (targets.length > 0 && previous.view) {
-    const retractionRound = previous.view.round;
-    const atRetraction = deriveConstraintProvenance({
-      objective, roundOnePlan,
-      windowRounds: windowRounds.filter((view) => view.round < retractionRound),
-    });
-    retired = resolveConstraintRetractions({
-      targets,
-      active: carried.map((text) => ({ text, provenance: atRetraction(text) })),
-      // Only the submission boundary needs to distinguish inert requests.
-      newDiscoveries: [],
-      previouslyRetired: [],
-    }).effective;
-  }
-  const effectiveKeys = new Set(retired.map(normalizeText));
-
-  // Only round 1 accepts a plan input. After round 1 the active set is carried
-  // from committed compile facts; a late request value is not a fact.
-  const base = uniqueNormalized([
-    ...carried,
-    ...roundOnePlan,
-    ...objective.hard_constraints,
-    ...objective.success_criteria,
-  ]).filter((text) => !effectiveKeys.has(normalizeText(text)));
-
-  // Only the previous round's NEW discoveries are added after retraction:
-  // a new declaration in the retraction round survives the retraction.
-  const allDiscovered = unique(previous.result?.discovered_constraints ?? []);
-  const discovered = allDiscovered
-    .slice(0, getPolicy().evolution.max_discovered_constraints_per_round);
-  const discoveryDropped = allDiscovered.length - discovered.length;
-  const active = uniqueNormalized([...base, ...discovered]);
-  const current = deriveConstraintProvenance({ objective, windowRounds, roundOnePlan });
-  const provenance = new Map(active.map((text) => [text, current(text)]));
-  return { active, retired, provenance, discoveryDropped };
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Hierarchical Summary (v2.1)
-// ═══════════════════════════════════════════════════════════════════════════
-
-/** v3.2: Derive per-criterion status — the "goal → criteria" vertical view.
- *  Each objective criterion gets the Agent's latest claim (`met`/`remaining`)
- *  from the top-level `claims` channel (ID-first or normalized-exact
- *  matching) and the round it was first reported. Zero persistence —
- *  re-derived from committed rounds every compile.
- *
- *  v3.9.6: the derivation lives in `criterion-status.ts` so the submission
- *  boundary and guidance can read the same rows without importing this module
- *  (which would close the `loop-compiler → submission-guidance` cycle). */
-export function deriveCriterionStatuses(
-  context: Record<string, unknown> | null,
-  objective: LoopObjective | null,
-  currentRound: number,
-  /** v4.1.0: an already-decoded history, so the compile's one decode is
-   *  shared with this derivation. */
-  decodedHistory?: CommittedHistory,
-  bindings?: import("./protocol.js").CriterionVerificationBinding[],
-): CriterionStatus[] {
-  const history = decodedHistory ?? buildCommittedHistory(contextEntries(context));
-  return deriveCriterionStatusesFromViews({
-    rounds: historyWindow(history, currentRound),
-    currentRound,
-    objective,
-    bindings,
-  });
-}
-
-/** v3.8: Rank item statuses so the strongest machine fact wins when several
- *  items reference the same criterion. */
-/** Match two criterion references. If either is a criterion id
- *  (cr-XXXXXXXX), compares ids; otherwise requires the two texts to be
- *  EXACTLY equal after normalization (v3.8.1 — the similarity fallback is
- *  gone, so a paraphrase is a different criterion). */
 export function criteriaMatch(a: string, b: string): boolean {
   // v3.9.2: ONE identity rule, shared with the prompt and submission boundary.
   return criterionRefMatches(a, b);
@@ -353,43 +219,15 @@ export {
   isCriterionId,
 } from "./token-utils.js";
 
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Time-Aware Constraint Management (v2.3)
-// ═══════════════════════════════════════════════════════════════════════════
-
-/**
- * Manage constraint lifecycle metadata for the active set.
- *
- * v3.7: the v2.3 time-aware decay (discovered constraints demoted to
- * inactive after N quiet rounds, auto-reactivation on a fresh violation)
- * is gone — every active constraint stays active. What remains is the
- * display metadata the v3 prompt surface needs: per-text source
- * classification (v3.3.1: criteria texts carry the cr-XXXXXXXX namespace).
- */
-function manageConstraintLifecycle(
-  active: string[],
-  provenance: ReadonlyMap<string, ConstraintProvenance>,
-): { active: string[]; metadata: ConstraintMeta[] } {
-  const metadata: ConstraintMeta[] = [];
-
-  for (const text of active) {
-    const source = provenance.get(text) ?? { source: "unrecorded" as const };
-
-    // v3.3.1: one text, one identity — a success-criterion text that also
-    // lives in the merged active set belongs to the cr-XXXXXXXX namespace
-    // (its own Success Criteria section and criterion claims are ID-first on
-    // cr-). Rendering it under c-XXXXXXXX in the active list meant the same
-    // text carried two IDs in one prompt, and an agent echoing the
-    // active-list ID into its criterion claims could never match.
-    metadata.push(makeConstraintMeta({
-      id: source.source === "criteria" ? deriveCriterionId(text) : deriveConstraintId(text),
-      text,
-      source: source.source,
-      ...(source.source_round !== undefined ? { source_round: source.source_round } : {}),
-    }));
-  }
-
+function requirements(objective: LoopObjective, plan: string[]) {
+  const criteria = new Set(objective.success_criteria.map(normalizeText));
+  const hard = new Set(objective.hard_constraints.map(normalizeText));
+  const active = uniqueNormalized([...plan, ...objective.hard_constraints, ...objective.success_criteria]);
+  const metadata = active.map((text): ConstraintMeta => {
+    const key = normalizeText(text);
+    if (criteria.has(key)) return { text, id: deriveCriterionId(text), source: "criteria" };
+    return { text, id: deriveConstraintId(text), source: hard.has(key) ? "hard" : "plan" };
+  });
   return { active, metadata };
 }
 
@@ -554,43 +392,11 @@ export function compileLoop(
   const level = levelForContext(boundary.mode);
   const invocationStartRound = deriveInvocationStartRound(
     request, boundary, windowRounds);
-  // Plan constraints are a round-1 operator/plan input, or a library
-  // bootstrap when no committed round exists. Once a committed view exists,
-  // the committed active set carries them and a late request is not a fact.
-  const planInput = request.round === 1 || previous.view === null
-    ? request.constraints_from_plan
-    : [];
-  const constraints = evolveConstraints(
-    objective,
-    previous,
-    windowRounds,
-    planInput,
+  const planConstraints = uniqueNormalized(
+    previous.view?.compiled?.planConstraints ?? request.constraints_from_plan,
   );
-  const constraintLifecycle = manageConstraintLifecycle(
-    constraints.active,
-    constraints.provenance,
-  );
-  // v3.9.4: the criterion reference space is the ACTIVE criterion set, not
-  // every text the objective ever carried. A retracted criterion must not be
-  // claimable while the prompt does not render it.
-  const activeConstraintKeys = new Set(
-    constraintLifecycle.active.map((text) => normalizeText(text)),
-  );
-  const activeCriteria = uniqueNormalized(objective.success_criteria)
-    .filter((text) => activeConstraintKeys.has(normalizeText(text)));
-  const criterionObjective: LoopObjective = {
-    ...objective,
-    success_criteria: activeCriteria,
-  };
-  // v4.1.4: Goal → criteria rows (derived, zero persistence): the Operator's
-  // declared verify_with metadata and the latest Agent claim.
-  const criterionStatuses = deriveCriterionStatuses(
-    context,
-    criterionObjective,
-    request.round,
-    history,
-    objective?.criterion_bindings,
-  );
+  const constraints = requirements(objective, planConstraints);
+  const criterionStatuses = deriveCriterionStatuses(objective);
   const policy = getPolicy();
   // ONE capability derivation for this compile: the binding-drift warnings
   // and the evaluation block's command list read the same value.
@@ -601,10 +407,6 @@ export function compileLoop(
       : "",
     request.round > 1 && previous.view !== null && request.constraints_from_plan.length > 0
       ? "uncommitted_plan_ignored: a committed active set exists; request plan constraints are ignored"
-      : "",
-    constraints.discoveryDropped > 0
-      ? `discovery_cap: ${constraints.discoveryDropped} discovered constraint(s) exceeded ` +
-        `max_discovered_constraints_per_round and were not expanded`
       : "",
   ]);
 
@@ -628,9 +430,8 @@ export function compileLoop(
   const response = makeLoopCompileResponse({
     status: AgentStatus.OK,
     recompile_level: level,
-    constraints_active: constraintLifecycle.active,
-    constraints_retired: constraints.retired,
-    constraint_metadata: constraintLifecycle.metadata,
+    constraints_active: constraints.active,
+    constraint_metadata: constraints.metadata,
     loop_id: request.loop_id,
     round: request.round,
     goal_id: goalId,
@@ -668,9 +469,6 @@ export function compileLoop(
     request.pending_operator_assistance_request_id,
     { loopId: request.loop_id, round: request.round },
   );
-  // v4.0.6: the fallback acceptance uses the immutable facts, never the
-  // working objective text: `objective.objective` may be an Agent refinement
-  // and must not be written back as Operator Acceptance.
   response.operatorAcceptance = operatorAcceptance ?? committedAcceptance ?? {
     task: request.task,
     success_criteria: [...objective.success_criteria],
@@ -731,9 +529,6 @@ export function compileLoop(
           }]
         : []),
   });
-  const commandNames = configuredCapability.commands
-    .filter((command) => command.enabled)
-    .map((command) => command.commandId);
   const markdown = stateFileAvailable ? renderCanonicalStateMarkdown(state, {
     // v3.7.1: retry attempts are marked in the derived view (attempt is
     // request context, not a committed fact). The Recovery Brief renders in
@@ -769,14 +564,6 @@ export function compileLoop(
     },
     attempt: request.attempt,
     warnings,
-    // The facts behind the submission contract; the assembler renders the
-    // form the level calls for.
-    submission: {
-      round: request.round,
-      maxRounds: request.max_rounds ?? policy.engine.max_rounds,
-      commands: commandNames,
-      criteria: criterionStatuses,
-    },
     // v3.9.4: the SAME committed Agent-recovery facts the state file renders. The
     // recovery section is part of the artifact, so the delivered prompt is
     // exactly `artifact.renderedPrompt` (no post-compile prepend).
@@ -798,8 +585,7 @@ export function compileLoop(
   response.compiled = {
     task: objective.objective,
     goalId: response.goal_id,
-    constraintsActive: [...constraintLifecycle.active],
-    constraintsRetired: [...constraints.retired],
+    planConstraints,
   };
   return response;
 }

@@ -504,11 +504,10 @@ export class SessionManager {
     async create(input) {
         if (typeof input.task !== "string" || !input.task.trim() ||
             (input.loopId !== undefined && typeof input.loopId !== "string") ||
-            (input.maxRounds !== undefined && (!Number.isSafeInteger(input.maxRounds) || input.maxRounds < 1)) ||
             (input.constraints !== undefined && (!Array.isArray(input.constraints) ||
                 input.constraints.some(text => typeof text !== "string" || !text.trim()))) ||
             (input.criterionBindings !== undefined && !Array.isArray(input.criterionBindings))) {
-            throw new StartCriteriaError("Invalid task, loopId, maxRounds, constraints or criterionBindings");
+            throw new StartCriteriaError("Invalid task, loopId, constraints or criterionBindings");
         }
         const loopId = input.loopId ?? randomUUID();
         try {
@@ -588,7 +587,6 @@ export class SessionManager {
         }
         const criterionBindings = bindingValidation.bindings ?? [];
         const engine = new LoopForgeEngine(this.loopStore);
-        const maxRounds = input.maxRounds ?? getPolicy().engine.max_rounds;
         const operatorAcceptance = {
             task: input.task,
             success_criteria: successCriteria,
@@ -601,7 +599,7 @@ export class SessionManager {
         // the one acceptance object; the objective is derived from it.
         const request = buildLoopRequest({
             sessionId, loopId, task: input.task, engine, currentRound: 1,
-            maxRounds, status: "running", createdAt: Date.now(),
+            status: "running", createdAt: Date.now(),
         });
         request.constraints_from_plan = input.constraints ?? [];
         // v4.0.5: the start task IS the initial invocation instruction. The
@@ -635,7 +633,7 @@ export class SessionManager {
         }
         const session = {
             sessionId, loopId, task: input.task, engine,
-            currentRound: 1, maxRounds,
+            currentRound: 1,
             status: "running", createdAt: Date.now(),
             operatorAcceptance,
             roundSnapshot: prepared.snapshot,
@@ -693,7 +691,6 @@ export class SessionManager {
             sessionId,
             loopId,
             task: input.task.slice(0, 80),
-            maxRounds,
         });
         const snapshot = session.roundSnapshot;
         const handle = makeSubmissionHandle(session);
@@ -728,7 +725,7 @@ export class SessionManager {
                 : {}),
             prompt: effectivePrompt,
             level: effectiveLevel,
-            agentOutcome: null,
+            agentDecision: null,
             warnings: [
                 ...startCriteria.warnings,
                 ...(publication.prepared.warnings ?? []),
@@ -798,8 +795,8 @@ export class SessionManager {
     /** v3.9.1: the most recent committed round's receipt for a loop, rebuilt
      *  from committed history. Rejected/terminated attempts are not history;
      *  their receipt exists only on their own response. This intentionally takes
-     *  the durable loopId: it never reads live-session state. */
-    getLastSubmissionReceiptByLoopId(loopId, context) {
+     *  a known successor artifact only to report its actual preparation. */
+    getLastSubmissionReceiptByLoopId(loopId, context, held) {
         if (!loopId)
             return null;
         const history = context?.history ??
@@ -813,7 +810,10 @@ export class SessionManager {
             return deriveCommittedSubmissionView(latestRollback, views, rollbacks);
         }
         return latestRound
-            ? deriveCommittedSubmissionView(latestRound, views, rollbacks)
+            ? deriveCommittedSubmissionView(latestRound, views, rollbacks, {
+                successor: held?.loopId === loopId && held.round === latestRound.round + 1 &&
+                    held.branchId === latestRound.branchId ? held.promptArtifact : undefined,
+            })
             : null;
     }
     /** v4.1.0: ONE request-phase history snapshot for a read-only projection
@@ -1728,7 +1728,7 @@ export class SessionManager {
                     };
                 }
                 // v4.0.4: resume of a stopped loop reports the committed `StopReason`
-                // (completed/failed/blocked/max_rounds/...) and the SAME three fact
+                // (completed/failed/blocked/...) and the SAME three fact
                 // blocks as a live stop. Never a fake "stopped", never a legacy guess.
                 return this.lifecycle.stoppedLoopResult(loopId, currentRound, context);
             }

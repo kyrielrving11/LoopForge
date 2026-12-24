@@ -237,9 +237,8 @@ describe("v4.1.7 — dream delivery modes", () => {
         run.mgr.getSubmissionHandle(run.sessionId),
         "",
         {
-          outcome: "failed",
+          decision: "continue",
           output_summary: "same invocation",
-          should_continue: true,
           next_context: "same_invocation",
           memory_patch: { upsert: [], remove: [] },
         },

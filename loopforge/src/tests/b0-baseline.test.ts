@@ -19,10 +19,10 @@ afterEach(() => resetPolicy());
 const first = "original-b0-U17";
 const next = "replacement-b0-U18";
 const note = "tentative-b0-M3";
-const success = () => evaluationFor({ outcome: "success", shouldContinue: false });
+const success = () => evaluationFor({ decision: "complete" });
 
 describe("B1 / intake, submission and delivery", () => {
-  for (const route of ["continue", "complete", "limit", "reject"] as const) {
+  for (const route of ["continue", "complete", "reject"] as const) {
     it(`submits the old work with another input: ${route}`, async () => {
       if (route === "reject") installFailingRequiredCommand();
       const store = new MemoryLoopStore();
@@ -30,7 +30,7 @@ describe("B1 / intake, submission and delivery", () => {
       const loopId = "baseline-" + route;
       try {
         const start = await manager.create({
-          task: "Repair the importer", loopId, maxRounds: route === "limit" ? 1 : 4,
+          task: "Repair the importer", loopId,
         });
         const held = await manager.recompileHeld(start.submissionHandle, first);
         const saved = await manager.dream(held.submissionHandle, {
@@ -38,7 +38,7 @@ describe("B1 / intake, submission and delivery", () => {
         });
         assert.match(saved.prompt!, new RegExp(note));
         const result = await manager.advance(saved.submissionHandle, "",
-          route === "continue" || route === "limit" ? evaluationFor() : success(),
+          route === "continue" ? evaluationFor() : success(),
           { currentUserInstruction: next });
         assert.equal(result.submissionError, undefined);
         const received = route === "continue" || route === "reject";
@@ -73,7 +73,7 @@ describe("B1 / intake, submission and delivery", () => {
           assert.ok(result.prompt?.includes(next));
           assert.ok(result.prompt?.includes(note));
         } else {
-          assert.equal(result.stopReason, route === "limit" ? "max_rounds" : "completed");
+          assert.equal(result.stopReason, "completed");
           assert.equal(result.prompt, null);
           assert.ok(!JSON.stringify(store.listEntries(loopId)).includes(next));
         }

@@ -12,13 +12,8 @@ import type {
 import type { MachineObservation } from "../protocol.js";
 import {
   getPolicyMetrics,
-  PolicyMetricsCollector,
   resetPolicyMetrics,
 } from "../policy-metrics.js";
-import type { RoundProcessResult } from "../round-coordinator.js";
-import {
-  logEvent,
-} from "../observability.js";
 import {
   SessionLeaseConflictError,
   VaultRoundCommitStore,
@@ -26,7 +21,6 @@ import {
 } from "../storage.js";
 import type { SessionStateStore } from "../storage.js";
 import type { VaultEntry } from "../loop-store.js";
-import { LOOP_STORE_SCHEMA_VERSION } from "../loop-store.js";
 import { SessionManager } from "../mcp/session.js";
 import { MemoryLoopStore } from "./_helpers.js";
 
@@ -156,7 +150,6 @@ describe("P2 pluggable storage", () => {
     const created = await manager.create({
       task: "verify custom session storage",
       loopId: "custom-session-store",
-      maxRounds: 2,
     });
 
     assert.ok(created.sessionId);

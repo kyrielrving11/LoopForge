@@ -1,3 +1,4 @@
+import { buildSelfEvaluation } from "../self-eval.js";
 import { newSources } from "../round-sources.js";
 /** v3.9.1 — submission receipts: saved reports, effects, verification. */
 import { describe, it } from "node:test";
@@ -9,7 +10,6 @@ import {
 import type { ReceiptInput } from "../submission-receipt.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
-  makeSelfEvaluation,
 } from "../protocol.js";
 import type {
   PromptArtifact,
@@ -36,18 +36,16 @@ import { afterEach } from "node:test";
 function result(overrides: Partial<RoundProcessResult> = {}): RoundProcessResult {
   return {
     action: "continue",
-    agentOutcome: "success",
+    agentDecision: "complete",
     evidencePosture: fixtureEvidencePosture(1),
     ...overrides,
   } as RoundProcessResult;
 }
 
 function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
-  const selfEval = makeSelfEvaluation({
-    outcome: "partial",
-    output_summary: "did the work",
-    should_continue: true,
-    discovered_constraints: ["never touch prod"],
+  const selfEval = buildSelfEvaluation({ memory_patch: {},
+    decision: "continue", next_context: "same_invocation",
+    output_summary: "did the work", worker_results: [],
   });
   const pr = result();
   const snapshot = {
@@ -71,8 +69,7 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
     compiled: {
       task: "Receipt task",
       goalId: "receipt:test",
-      constraintsActive: ["never touch prod"],
-      constraintsRetired: [],
+      planConstraints: [],
     },
     dreams: [],
     operatorAssistanceRequestIds: [],
@@ -108,13 +105,9 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
     disposition: "accepted",
     diagnostics: [],
     submittedFields: [
-      "outcome", "output_summary", "should_continue",
-      "discovered_constraints", "worker_results",
+      "decision", "output_summary",
+      "worker_results",
     ],
-    facts: {
-      constraintsActiveAfter: ["never touch prod"],
-      constraintsRetiredAfter: null,
-    },
     nextArtifact: artifact,
     evidenceDeltas: [],
     ...overrides,
@@ -129,10 +122,9 @@ afterEach(() => resetPolicy());
 
 describe("v3.9.1 — submission receipt", () => {
   it("v4.0.2: projects the next prompt's context boundary", () => {
-    const selfEval = makeSelfEvaluation({
-      outcome: "partial",
+    const selfEval = buildSelfEvaluation({ memory_patch: {},
+      decision: "continue", next_context: "same_invocation",
       output_summary: "did the work",
-      should_continue: true,
     });
     const receipt = deriveSubmissionReceipt(input({
       selfEval,
@@ -148,11 +140,10 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(receipt.prompt?.context_reason, "enforcement_retry");
   });
 
-  it("v4.0.6: derives loop_stop_reason and objective_refinement without persisting them", () => {
-    const selfEval = makeSelfEvaluation({
+  it("derives the loop stop reason separately", () => {
+    const selfEval = buildSelfEvaluation({ memory_patch: {},
       output_summary: "cannot continue",
-      should_continue: false,
-      outcome: "blocked",
+      decision: "blocked",
       blocker: "needs a decision",
     });
     const receipt = deriveSubmissionReceipt(input({
@@ -161,12 +152,12 @@ describe("v3.9.1 — submission receipt", () => {
         ...input().pr,
         action: "stop",
         stopReason: "blocked",
-        agentOutcome: "blocked",
+        agentDecision: "blocked",
       },
       disposition: "stopped",
     }));
     assert.equal(receipt.loop_stop_reason, "blocked");
-    assert.equal(receipt.agent_outcome, "blocked");
+    assert.equal(receipt.decision, "blocked");
     assert.equal(receipt.disposition, "stopped",
       "disposition stays a disposition, not a terminal reason");
   });
@@ -176,12 +167,10 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(receipt.entered_history, true);
     assert.equal(receipt.record, "committed");
     assert.equal(receipt.disposition, "accepted");
-    assert.equal(report(receipt, "discovered_constraints")?.handling, "saved");
+    assert.equal(report(receipt, "decision")?.handling, "saved");
     assert.equal(report(receipt, "worker_results")?.handling, "saved_not_expanded",
       "a worker report does not expand into derived state");
-    assert.deepEqual(receipt.effects.constraints_declared, ["never touch prod"]);
-    assert.deepEqual(receipt.effects.constraints_active_after, ["never touch prod"]);
-    assert.equal(receipt.effects.constraints_activation, "observed");
+    assert.equal(receipt.context?.status, "prepared");
     assert.equal(receipt.verification.evidence_posture.kind, "evaluation");
     assert.equal("status" in receipt.verification.evidence_posture, false);
   });
@@ -196,10 +185,6 @@ describe("v3.9.1 — submission receipt", () => {
         result: rejected,
       },
       disposition: "rejected",
-      facts: {
-        constraintsActiveAfter: null,
-        constraintsRetiredAfter: null,
-      },
     }));
     assert.equal(receipt.entered_history, false);
     assert.equal(receipt.record, "none");
@@ -207,7 +192,7 @@ describe("v3.9.1 — submission receipt", () => {
       assert.equal(entry.handling, "not_applied",
         `${entry.path} must not read as applied`);
     }
-    assert.deepEqual(receipt.effects.constraints_declared, []);
+    assert.equal(receipt.effects.memory, null);
     assert.ok(receipt.prompt, "a rejection carries the retry prompt's effect facts");
   });
 
@@ -242,34 +227,17 @@ describe("v3.9.1 — submission receipt", () => {
         result: backtrack,
       },
       disposition: "recovery",
-      submittedFields: [
-        "outcome", "output_summary", "should_continue",
-        "discovered_constraints",
-      ],
-      facts: {
-        constraintsActiveAfter: null,
-        constraintsRetiredAfter: null,
-      },
+      submittedFields: [],
+      selfEval: null,
     }));
     assert.equal(receipt.entered_history, false);
     assert.equal(receipt.record, "rollback_directive");
-    assert.equal(report(receipt, "discovered_constraints")?.handling, "not_applied");
+    assert.equal(receipt.decision, null);
     assert.equal(receipt.effects.rollback?.redo_round, 2);
     assert.equal(receipt.effects.rollback?.target_checkpoint_id, "ck-aaaaaaaaaaaaaaaaaaaaaaaa");
     assert.deepEqual(receipt.effects.rollback?.skipped_files, ["src/abandoned.ts"]);
     assert.deepEqual(receipt.effects.rollback?.abandoned_rounds, [2]);
     assert.ok(receipt.prompt, "the restored prompt's effects are carried");
-  });
-
-  it("reports constraints that were declared but never became active", () => {
-    const receipt = deriveSubmissionReceipt(input({
-      facts: {
-        constraintsActiveAfter: [],
-        constraintsRetiredAfter: null,
-      },
-    }));
-    assert.deepEqual(receipt.effects.constraints_declared, ["never touch prod"]);
-    assert.deepEqual(receipt.effects.constraints_not_expanded, ["never touch prod"]);
   });
 
   it("carries normalization diagnostics without turning them into effects", () => {
@@ -287,60 +255,56 @@ describe("v3.9.1 — submission receipt", () => {
 
   it("keeps a partially retained array field saved and surfaces the loss", () => {
     const receipt = deriveSubmissionReceipt(input({
-      selfEval: makeSelfEvaluation({
-        outcome: "partial",
+      selfEval: buildSelfEvaluation({ memory_patch: {},
+        decision: "continue", next_context: "same_invocation",
         output_summary: "did the work",
-        should_continue: true,
-        discovered_constraints: ["kept"],
+        worker_results: [{ agentId: "w", subTask: "test", resultSummary: "ran", outcome: "success" }],
       }),
       submittedFields: [
-        "outcome", "output_summary", "should_continue",
-        "discovered_constraints",
+        "decision", "output_summary",
+        "worker_results",
       ],
       diagnostics: [{
-        path: "discovered_constraints",
+        path: "worker_results",
         code: "invalid_entry",
         handling: "dropped",
         detail: "1 non-string entry dropped",
       }],
     }));
-    const entry = report(receipt, "discovered_constraints");
-    assert.equal(entry?.handling, "saved", "the field survived with one value");
+    const entry = report(receipt, "worker_results");
+    assert.equal(entry?.handling, "saved_not_expanded", "the field survived with one value");
     assert.match(entry?.detail ?? "", /1 non-string entry dropped/);
   });
 
   it("marks a whole-field drop as dropped", () => {
     const receipt = deriveSubmissionReceipt(input({
-      selfEval: makeSelfEvaluation({
-        outcome: "partial",
+      selfEval: buildSelfEvaluation({ memory_patch: {},
+        decision: "continue", next_context: "same_invocation",
         output_summary: "did the work",
-        should_continue: true,
       }),
       submittedFields: [
-        "outcome", "output_summary", "should_continue",
-        "discovered_constraints",
+        "decision", "output_summary",
+        "worker_results",
       ],
       diagnostics: [{
-        path: "discovered_constraints",
+        path: "worker_results",
         code: "not_array",
         handling: "dropped",
         detail: "expected an array",
       }],
     }));
-    assert.equal(report(receipt, "discovered_constraints")?.handling, "dropped");
+    assert.equal(report(receipt, "worker_results")?.handling, "dropped");
   });
 
   it("labels an uncertain retained value as retention unknown", () => {
     const receipt = deriveSubmissionReceipt(input({
-      selfEval: makeSelfEvaluation({
-        outcome: "partial",
+      selfEval: buildSelfEvaluation({ memory_patch: {},
+        decision: "continue", next_context: "same_invocation",
         output_summary: "did the work",
-        should_continue: true,
-        discovered_constraints: [],
       }),
       submittedFields: [
-        "outcome", "output_summary", "should_continue",
-        "discovered_constraints",
+        "decision", "output_summary",
+        "worker_results",
       ],
       diagnostics: [{
         path: "diagnostics",
@@ -349,8 +313,8 @@ describe("v3.9.1 — submission receipt", () => {
         detail: "more diagnostics were omitted",
       }],
     }));
-    const entry = report(receipt, "discovered_constraints");
-    assert.equal(entry?.handling, "saved");
+    const entry = report(receipt, "worker_results");
+    assert.equal(entry?.handling, "saved_not_expanded");
     assert.match(entry?.detail ?? "", /retention unknown/);
   });
 
@@ -442,7 +406,7 @@ describe("v3.9.1 — submission receipt", () => {
     const redoEntry = committedFeedbackRound(2, {
       loopId: "receipt-recovery",
       branchId: "tx-child",
-      outcome: "success",
+      decision: "complete",
       restore: {
         directiveTransactionId: "tx-child",
         redoRound: 2,
@@ -469,7 +433,6 @@ describe("v3.9.1 — submission receipt", () => {
   it("rebuilds the same shape from committed history", () => {
     const entry = committedFeedbackRound(1, {
       loopId: "receipt-history",
-      discoveredConstraints: ["history constraint"],
     });
     const view = decodeCommittedRound(entry);
     assert.ok(view);
@@ -478,9 +441,9 @@ describe("v3.9.1 — submission receipt", () => {
     assert.equal(receipt.record, "committed");
     assert.equal(
       receipt.reports.some((report) =>
-        report.path === "discovered_constraints" && report.handling === "saved"),
+        report.path === "decision" && report.handling === "saved"),
       true,
     );
-    assert.deepEqual(receipt.effects.constraints_declared, ["history constraint"]);
+    assert.equal(receipt.decision, "continue");
   });
 });

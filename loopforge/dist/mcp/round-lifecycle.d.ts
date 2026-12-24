@@ -10,7 +10,7 @@
  * session ownership, queues, and leases remain in SessionManager.
  */
 import { LoopForgeEngine } from "../engine.js";
-import type { CheckpointRef, EvidencePosture, LoopCompileRequest, DreamDelivery, LoopCompileResponse, LoopMemoryPatch, OperatorAcceptance, PromptArtifact, PromptContextMode, PromptContextReason, RecoveryRequest, RoundOutcome, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
+import type { CheckpointRef, EvidencePosture, LoopCompileRequest, DreamDelivery, LoopCompileResponse, LoopMemoryPatch, OperatorAcceptance, PromptArtifact, PromptContextMode, PromptContextReason, RecoveryRequest, RoundDecision, SelfEvaluation, SubmissionDiagnostic, SubmissionHandle, SubmissionReceipt, LoopTerminalSink, StopReason } from "../protocol.js";
 import type { PendingOperatorRequestView } from "../operator-assistance.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { FileWorkspaceCheckpointStore } from "../workspace-checkpoint.js";
@@ -36,7 +36,6 @@ export interface McpSession {
     task: string;
     engine: LoopForgeEngine;
     currentRound: number;
-    maxRounds: number;
     status: "running" | "stopped" | "stalled" | "paused";
     createdAt: number;
     /** v4.1.5: why the session is paused. Absent on a running/stopped session;
@@ -96,7 +95,6 @@ export interface McpSessionSummary {
 export interface StartInput {
     task: string;
     loopId?: string;
-    maxRounds?: number;
     constraints?: string[];
     /** v3.9.4: initial local requirements, each becoming a stable `cr-*` anchor
      *  in the objective. Omit to keep the default criterion. */
@@ -191,7 +189,7 @@ export interface AdvanceResult {
      *  results that have no session (for example a missing-handle refusal). */
     loopId?: string;
     /** On a continue result this is the NEXT round being prepared; the
-     *  `agentOutcome` field and the receipt describe the round that was just
+     *  `agentDecision` field and the receipt describe the round that was just
      *  submitted. Use `submission_receipt.round_id` as the authoritative
      *  identity of the submitted round. */
     round: number;
@@ -231,10 +229,8 @@ export interface AdvanceResult {
     contextReason?: PromptContextReason;
     /** The field-meaning table id this prompt was built against. */
     guidanceId?: string;
-    /** v4.0.6: the Agent-declared outcome of the round this result is about. */
-    agentOutcome?: RoundOutcome | null;
-    /** v4.0.4: the Agent's declared should_continue of the same round. */
-    agentShouldContinue?: boolean;
+    /** Author decision for this round, when present. */
+    agentDecision?: RoundDecision | null;
     warnings?: string[];
     /** v1.13: Enforcement action for this round. accept/reject/recovery.
      *  When "reject", the prompt contains a rejection notice and the agent

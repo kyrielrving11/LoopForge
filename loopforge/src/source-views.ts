@@ -99,7 +99,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       round: r.round, heldId: r.sources?.heldId, attempt: r.attempt,
       transactionId: r.transactionId, inputs: r.sources?.inputs.map(i => i.localRef) ?? [],
       reportRef: r.sources!.heldId + "/report", report: r.evaluation?.output_summary ?? null,
-      outcome: r.agentOutcome, observations: observations(r.sources!, r.beforeEvidence, r.afterEvidence),
+      decision: r.agentDecision, observations: observations(r.sources!, r.beforeEvidence, r.afterEvidence),
     }));
     if (refs) {
       const byRef = new Map<string, unknown>();

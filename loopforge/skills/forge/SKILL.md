@@ -23,7 +23,7 @@ recovery decision.
 1. Call `loopforge_status` with `view: "all"`.
 2. Resume an existing loop for the objective; do not start a duplicate.
 3. Otherwise call `loopforge_start` with the task, initial criteria, hard
-   constraints, and applicable `criterionBindings`, `maxRounds`, or `loopId`.
+   constraints, and applicable `criterionBindings` or `loopId`.
 
 Keep the returned identifiers:
 
@@ -113,7 +113,7 @@ reference for the acceptance boundary.
 - `submission_receipt` reports disposition, submitted reports not simply
   saved, and derived-state changes; it does not echo the Agent's report.
 - Machine observations are facts about executions, not a verdict on the work.
-  `completed` means a success stop passed the round gate, not universal proof.
+  `completed` records a completion request accepted by the round gate.
 
 Read [`references/evidence-and-acceptance.md`](references/evidence-and-acceptance.md)
 for Operator bindings, evidence, and claim boundaries. Read

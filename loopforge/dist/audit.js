@@ -9,8 +9,7 @@
  *  question — is the committed record itself intact (valid governance
  *  projection, complete round sequence, readable governance documents)?
  *  Command failures, entrypoint changes and the termination reason are listed
- *  as FACTS and never change `integrity`. Agent claims are listed verbatim as
- *  declarations.
+ *  as facts and never change `integrity`. Reports retain their authorship.
  */
 import { deriveCommittedSubmissionView } from "./submission-receipt.js";
 import { committedMemoryEffects } from "./loop-memory.js";
@@ -52,14 +51,9 @@ export function buildAudit(loopId, history) {
         }
         rounds.push({
             round,
-            agentOutcome: view.agentOutcome ?? "unknown",
+            agentDecision: view.agentDecision ?? "unknown",
             blocker: view.evaluation?.blocker ?? null,
-            objectiveRefinement: view.objectiveRefinement ?? null,
             evidencePosture: view.evidencePosture,
-            claims: (view.claims ?? []).map((claim) => ({
-                id: claim.id,
-                outcome: claim.outcome,
-            })),
             memoryDreams: view.dreams.length,
             checkpoints: [
                 ...(view.beforeCheckpoint ? [view.beforeCheckpoint] : []),

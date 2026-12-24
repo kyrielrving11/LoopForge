@@ -41,7 +41,6 @@ export function replayDirectives(views) {
     }));
 }
 const REPORT_DISPLAY_CHARS = 4000;
-const ASSUMPTION_DISPLAY_CHARS = 500;
 const BLOCKER_DISPLAY_CHARS = 500;
 const WORKER_DISPLAY_CHARS = 500;
 const AGENT_ID_DISPLAY_CHARS = 200;
@@ -59,15 +58,6 @@ function displayed(value, maxChars) {
     if (text.length <= maxChars)
         return { text, truncated: false };
     return { text: text.slice(0, maxChars), truncated: true };
-}
-function displayedList(values, maxChars) {
-    let truncated = false;
-    const out = (values ?? []).map((value) => {
-        const clipped = displayed(value, maxChars);
-        truncated ||= clipped.truncated;
-        return clipped.text;
-    });
-    return { values: out, truncated };
 }
 /** Resolve an explicit/default window over the selected round positions.
  *
@@ -186,10 +176,7 @@ export class ReplayBackend {
                 complete: delta.progress.complete,
             }));
             const report = displayed(view.evaluation?.output_summary, REPORT_DISPLAY_CHARS);
-            const retractedConstraints = displayedList(view.retractedConstraints, ASSUMPTION_DISPLAY_CHARS);
             const blocker = displayed(view.evaluation?.blocker, BLOCKER_DISPLAY_CHARS);
-            const objectiveRefinement = displayed(view.objectiveRefinement, REPORT_DISPLAY_CHARS);
-            const discoveredConstraints = displayedList(view.discoveredConstraints, ASSUMPTION_DISPLAY_CHARS);
             const workerResults = (view.evaluation?.worker_results ?? []).map((worker) => ({
                 agent_id: worker.agentId.slice(0, AGENT_ID_DISPLAY_CHARS),
                 sub_task: displayed(worker.subTask, WORKER_DISPLAY_CHARS).text,
@@ -210,7 +197,6 @@ export class ReplayBackend {
                 round: view.round,
                 attempt: view.attempt,
                 transaction_id: view.transactionId ?? null,
-                claimed_criterion_ids: (view.claims ?? []).map(claim => claim.id),
                 // v4.0.4: LoopForge's terminal reason, from the ONE committed
                 // `result.stopReason`. It is not the Agent's stop reason.
                 loop_stop_reason: view.result?.stopReason ?? null,
@@ -225,23 +211,18 @@ export class ReplayBackend {
                 next_context: view.evaluation?.next_context ?? null,
                 // v4.1.4: the Agent's declared outcome; machine observations live in
                 // the persisted posture. There is no duplicate success boolean.
-                agent_outcome: view.agentOutcome,
-                objective_refinement: objectiveRefinement.text || null,
+                decision: view.agentDecision,
                 evidence_posture: view.evidencePosture,
                 // v4.0.1: task and goal identity are compile facts stamped at commit.
                 task: view.compiled?.task ?? "",
                 goal_id: view.compiled?.goalId ?? "",
                 // v4.0.2/v4.0.3: the committed Agent report, bounded for display.
-                // `success` is not duplicated here: the row already names the claim.
                 report: view.evaluation
                     ? {
                         output_summary: report.text,
                         blocker: view.evaluation.blocker ? blocker.text : null,
                         worker_results: workerResults,
-                        discovered_constraints: discoveredConstraints.values,
-                        truncated: report.truncated ||
-                            blocker.truncated ||
-                            discoveredConstraints.truncated,
+                        truncated: report.truncated || blocker.truncated,
                     }
                     : null,
                 // v4.1.1: the Loop Memory operations this round committed. Replay
@@ -256,7 +237,6 @@ export class ReplayBackend {
                     removed_ids: [...(patch.remove ?? [])],
                     ...memoryControls(patch),
                 })),
-                retracted_constraints: retractedConstraints.values,
                 blocker: view.evaluation?.blocker ? blocker.text : null,
                 // v3.9.1/v4.0.3: the shared round delta and Git boundary facts, from
                 // the union selector (never the first Git delta).
@@ -281,16 +261,10 @@ export class ReplayBackend {
                 progress_coverages: progress?.coverages ?? [],
                 progress_facts: progressFacts,
                 // Display-only truncation facts for the bounded report lists.
-                report_truncated: report.truncated ||
-                    retractedConstraints.truncated ||
-                    blocker.truncated ||
-                    objectiveRefinement.truncated ||
-                    discoveredConstraints.truncated,
+                report_truncated: report.truncated || blocker.truncated,
                 truncation: {
                     output_summary: report.truncated,
-                    retracted_constraints: retractedConstraints.truncated,
                     blocker: blocker.truncated,
-                    discovered_constraints: discoveredConstraints.truncated,
                 },
             });
         }

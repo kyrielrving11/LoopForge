@@ -26,7 +26,7 @@ policy.evidence = { ...policy.evidence, providers: [], commands: [] };
 const task = "Keep CSV imports reversible";
 const goal = "Verify quoting and encoding";
 const answer = "USE-UTF8-" + "a".repeat(1500);
-const evaluation = { outcome: "partial", should_continue: true, output_summary: "Checked fixtures",
+const evaluation = { decision: "continue", output_summary: "Checked fixtures",
   next_context: "same_invocation", memory_patch: {} };
 type Probe = { mgr: SessionManager; executeTool(name: string, args: object): Promise<{
   isError?: boolean; content: { text: string }[];
@@ -85,7 +85,7 @@ async function scenario(label: string, total: number, count: number, unit = "x",
       for (let i = 0; i < entries.length; i++) {
         const row = await call("grow" + (i + 1),"next",{evaluation:{
           ...evaluation, memory_patch: {upsert:[entries[i]]},
-          ...(i === 0 ? {objective_refinement:goal} : {}),
+          ...(i === 0 ? {} : {}),
         }});
         for (const e of entries.slice(0,i + 1)) assert.ok(row.prompt.includes(e.text));
       }
@@ -103,7 +103,7 @@ async function scenario(label: string, total: number, count: number, unit = "x",
       return;
     }
     if (count > 16) await call("seed", "dream", {memory_patch: {upsert: entries}});
-    const same = await call("same", "next", {evaluation: { ...evaluation, objective_refinement: goal,
+    const same = await call("same", "next", {evaluation: { ...evaluation,
       memory_patch: count && count <= 16 ? { upsert: entries } : {} }});
     assert.equal(same.meta.level, "l1");
     if (git) {
@@ -130,12 +130,12 @@ async function scenario(label: string, total: number, count: number, unit = "x",
       assert.deepEqual(anchor.meta.submissionHandle, again.meta.submissionHandle);
       assert.ok(!("metrics" in anchor.meta));
     }
-    const retry = await call("retry", "next", {evaluation: { outcome: "partial", should_continue: false, memory_patch: {} }});
+    const retry = await call("retry", "next", {evaluation: { decision: "continue", memory_patch: {} }});
     assert.equal(retry.meta.level, "l0");
     if (label === "redlines") {
       for (const s of [...constraints,...entries.map(e => e.text)]) assert.ok(retry.prompt.includes(s));
       assert.ok(retry.prompt.length > policy.prompt.l0_max_chars);
-      const clean = await call("escalate","next",{evaluation:{outcome:"partial",should_continue:false,memory_patch:{}}});
+      const clean = await call("escalate","next",{evaluation:{decision: "continue",memory_patch:{}}});
       assert.equal(clean.meta.level,"l2");
       assert.equal(clean.meta.round,retry.meta.round);
       return;

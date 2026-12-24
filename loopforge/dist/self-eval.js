@@ -1,13 +1,13 @@
 /** Structured self-evaluation parsing and normalization — pure functions.
  * The MCP boundary validates required fields before these helpers run.
  */
-import { isNextContext, makeSelfEvaluation, } from "./protocol.js";
+import { isNextContext, } from "./protocol.js";
 import { loopMemoryStructureIssues, normalizeLoopMemoryPatch, } from "./loop-memory.js";
 import { EvaluationContractError } from "./errors.js";
-import { effectiveSuccess } from "./round-outcome.js";
 import { submittedFieldPaths, unknownTopLevelFields, } from "./submission-guidance.js";
-import { DIAG_ALL_ENTRIES_DROPPED, DIAG_EMPTY_VALUE, } from "./submission-diagnostics.js";
-import { criterionRefMatches, isRecord } from "./token-utils.js";
+import { DIAG_ALL_ENTRIES_DROPPED, } from "./submission-diagnostics.js";
+import { isRecord } from "./token-utils.js";
+import { isDeepStrictEqual } from "node:util";
 const DIAGNOSTICS_LIMIT = 100;
 class DiagnosticsCollector {
     entries = [];
@@ -31,164 +31,13 @@ class DiagnosticsCollector {
         return this.entries;
     }
 }
-// ── Raw parsing helpers ───────────────────────────────────────────────────
-function boundedString(value, maxChars, sink, path = "") {
-    if (value === undefined)
-        return undefined;
-    if (value === null) {
-        sink?.push(path, "invalid_value", "dropped", "expected a string; null was dropped");
-        return undefined;
-    }
-    if (typeof value !== "string") {
-        sink?.push(path, "invalid_value", "dropped", `expected a string; the value was dropped`);
-        return undefined;
-    }
-    if (value.length > maxChars) {
-        sink?.push(path, "truncated", "truncated", `longer than ${maxChars} chars; truncated to the limit`);
-        return value.slice(0, maxChars);
-    }
-    return value;
-}
-function boundedStringArray(value, maxItems, maxChars, sink, path = "") {
-    if (value === undefined || value === null)
-        return [];
-    if (!Array.isArray(value)) {
-        sink?.push(path, "not_array", "dropped", `expected an array of strings; the value was dropped`);
-        return [];
-    }
-    const strings = value.filter((item) => typeof item === "string");
-    const invalid = value.length - strings.length;
-    if (invalid > 0) {
-        if (strings.length === 0) {
-            sink?.push(path, DIAG_ALL_ENTRIES_DROPPED, "dropped", `all ${invalid} entr${invalid === 1 ? "y was" : "ies were"} invalid; the value was dropped`);
-        }
-        else {
-            sink?.push(path, "invalid_entry", "dropped", `${invalid} non-string entr${invalid === 1 ? "y" : "ies"} dropped`);
-        }
-    }
-    let truncated = 0;
-    const bounded = strings.map((item) => {
-        if (item.length > maxChars) {
-            truncated++;
-            return item.slice(0, maxChars);
-        }
-        return item;
-    });
-    if (truncated > 0) {
-        sink?.push(path, "truncated", "truncated", `${truncated} entr${truncated === 1 ? "y was" : "ies were"} longer than ${maxChars} chars`);
-    }
-    if (bounded.length > maxItems) {
-        sink?.push(path, "too_many", "truncated", `${bounded.length - maxItems} entr${bounded.length - maxItems === 1 ? "y" : "ies"} over the ${maxItems}-item cap were dropped`);
-        return bounded.slice(0, maxItems);
-    }
-    return bounded;
-}
-const CLAIM_ID_RE = /^cr-[a-f0-9]{8}$/;
-function isCriterionClaimId(id) {
-    return id.startsWith("cr-");
-}
-/** v4.0.6: the claimed `cr-` criterion ids with the given outcome. */
-function claimedCriteria(claims, outcome) {
-    return (claims ?? [])
-        .filter((claim) => claim.outcome === outcome && isCriterionClaimId(claim.id))
-        .map((claim) => claim.id);
-}
-/** v4.0.6: The criterion ids the agent declares still outstanding. */
-export function claimedRemainingCriteria(claims) {
-    return claimedCriteria(claims, "remaining");
-}
-/** The one success-conflict predicate.
- *
- *  `outcome: "success"` and a remaining criterion claim contradict each
- *  other: success means the round is done. This is a payload contract, not a
- *  gate — it runs on a NORMALIZED evaluation (claims trimmed, id-shaped and
- *  filtered to the active criteria), so every entry it sees is one the prompt
- *  could have produced. Returns the conflicting `cr-` ids; an empty array
- *  means no conflict. */
-export function successClaimConflict(evaluation) {
-    if (!effectiveSuccess(evaluation))
-        return [];
-    return claimedRemainingCriteria(evaluation.claims);
-}
-/** v4.1.1/v4.1.4: LENIENT parse of the ONE claims channel. `cr-` claims are
- *  advisory: unknown/malformed entries (including a stale `rci-` id, which no
- *  longer names anything) are dropped with a diagnostic, never a rejection. */
-function parseCriterionClaims(raw, sink, knownCriterionRefs) {
-    if (raw === undefined || raw === null)
-        return [];
-    if (!Array.isArray(raw)) {
-        sink?.push("claims", "not_array", "dropped", "expected an array of { id, outcome } claims; the value was dropped");
-        return [];
-    }
-    const claims = [];
-    let invalid = 0;
-    let unknown = 0;
-    for (let index = 0; index < raw.length; index++) {
-        if (claims.length >= 100)
-            break;
-        const item = raw[index];
-        if (typeof item !== "object" || item === null || Array.isArray(item)) {
-            invalid++;
-            continue;
-        }
-        const entry = item;
-        if (typeof entry.id !== "string" ||
-            (entry.outcome !== "met" && entry.outcome !== "remaining")) {
-            invalid++;
-            continue;
-        }
-        const trimmed = entry.id.trim();
-        if (trimmed !== entry.id) {
-            sink?.push(`claims[${index}].id`, "normalized", "normalized", "leading/trailing whitespace was trimmed");
-        }
-        if (trimmed.length > 64) {
-            sink?.push(`claims[${index}].id`, "truncated", "truncated", "longer than 64 chars; truncated to the limit");
-        }
-        const id = trimmed.slice(0, 64);
-        if (!CLAIM_ID_RE.test(id)) {
-            invalid++;
-            continue;
-        }
-        if (isCriterionClaimId(id) && knownCriterionRefs !== undefined &&
-            knownCriterionRefs !== null &&
-            !knownCriterionRefs.some((criterion) => criterionRefMatches(id, criterion))) {
-            unknown++;
-            continue;
-        }
-        claims.push({ id, outcome: entry.outcome });
-    }
-    if (invalid > 0 || unknown > 0) {
-        if (claims.length === 0) {
-            const parts = [];
-            if (invalid > 0)
-                parts.push(`${invalid} malformed`);
-            if (unknown > 0)
-                parts.push(`${unknown} unknown criterion`);
-            sink?.push("claims", DIAG_ALL_ENTRIES_DROPPED, "dropped", `all ${invalid + unknown} claims were dropped (${parts.join(", ")}; ` +
-                "malformed/unreferenced claims never reject a round)");
-        }
-        else {
-            if (invalid > 0) {
-                sink?.push("claims", "invalid_entry", "dropped", `${invalid} malformed claim${invalid === 1 ? "" : "s"} dropped`);
-            }
-            if (unknown > 0) {
-                sink?.push("claims", "unknown_id", "dropped", `${unknown} cr- claim${unknown === 1 ? "" : "s"} cited a criterion the ` +
-                    "prompt did not render; dropped (advisory)");
-            }
-        }
-    }
-    if (raw.length > 100) {
-        sink?.push("claims", "too_many", "truncated", "only the first 100 claims are kept");
-    }
-    return claims;
-}
 /** Parse WorkerResult[] from a raw JSON array.
  *  v3.7.1: `outcome` is the single fact. An entry without a valid outcome
  *  is dropped (not derived, not defaulted) — the array stays informational:
  *  absent/empty arrays are accepted unchanged, so a round without any
  *  delegation can never be rejected over worker fields. */
 export function parseWorkerResults(raw, sink) {
-    if (raw === undefined || raw === null)
+    if (raw === undefined)
         return [];
     if (!Array.isArray(raw)) {
         sink?.push("worker_results", "not_array", "dropped", "expected an array of worker reports; the value was dropped");
@@ -235,22 +84,7 @@ export function parseWorkerResults(raw, sink) {
         };
     });
 }
-// v3.9.7: the outcome predicates live in round-outcome.ts so the round gate
-// and the coordinator share one definition. Re-exported for the existing
-// public surface.
-export { effectiveOutcome, effectiveSuccess, declaresBlocked, } from "./round-outcome.js";
-export const OBJECTIVE_REFINEMENT_MAX = 1000;
 export const BLOCKER_MAX = 500;
-/** THE one no-baseline evaluation contract. It answers only what can be
- *  decided from the payload itself: the decision fields, the REQUIRED Loop
- *  Memory patch (shape + static limits; a zero-operation patch is legal), the
- *  conditional `next_context`, and the outcome/blocker/refinement
- *  combinations. Base-dependent memory rules (remove existence, produced
- *  entry/char ceilings) stay in `validateLoopMemoryPatch`.
- *
- *  The conditional `next_context` rule runs only when `should_continue` is a
- *  boolean: when that root field is missing or malformed, reporting a second
- *  consequence of the same cause would obscure the fix. */
 export function evaluationContractIssues(raw) {
     const issues = [];
     const push = (path, code, detail) => {
@@ -260,19 +94,12 @@ export function evaluationContractIssues(raw) {
         push("evaluation", "invalid_value", "expected an evaluation object");
         return issues;
     }
-    if (!("outcome" in raw)) {
-        push("outcome", "required", "core field is required");
+    const decision = raw.decision;
+    if (!Object.hasOwn(raw, "decision")) {
+        push("decision", "required", "decision is required");
     }
-    else if (raw.outcome !== "success" && raw.outcome !== "partial" &&
-        raw.outcome !== "failed" && raw.outcome !== "blocked") {
-        push("outcome", "invalid_value", "success | partial | failed | blocked");
-    }
-    const outcome = raw.outcome;
-    if (!("should_continue" in raw)) {
-        push("should_continue", "required", "core field is required");
-    }
-    else if (typeof raw.should_continue !== "boolean") {
-        push("should_continue", "invalid_value", "boolean");
+    else if (decision !== "continue" && decision !== "complete" && decision !== "blocked") {
+        push("decision", "invalid_value", "continue | complete | blocked");
     }
     if (!("memory_patch" in raw) || raw.memory_patch === undefined) {
         push("memory_patch", "required", "memory_patch is required; {} means checked and nothing durable changed");
@@ -282,42 +109,33 @@ export function evaluationContractIssues(raw) {
             push(issue.path, issue.code, issue.detail);
         }
     }
-    if (raw.should_continue === true) {
-        if (!("next_context" in raw) || raw.next_context === undefined) {
-            push("next_context", "required", "next_context is required when should_continue=true");
+    if (decision === "continue") {
+        if (!Object.hasOwn(raw, "next_context")) {
+            push("next_context", "required", "continue requires next_context");
         }
         else if (!isNextContext(raw.next_context)) {
             push("next_context", "invalid_value", "same_invocation | fresh_invocation");
         }
     }
-    else if (raw.should_continue === false &&
-        "next_context" in raw && raw.next_context !== undefined) {
-        push("next_context", "invalid_value", "next_context must be omitted when should_continue=false");
-    }
-    // v4.0.6: strict outcome/blocker combinations. A non-blocked blocker is NOT
-    // rejected — it is dropped with a diagnostic by the parser.
-    if (outcome === "success" && raw.should_continue === true) {
-        push("outcome", "invalid_value", "outcome=success requires should_continue=false");
-    }
-    if (outcome === "blocked") {
-        if (raw.should_continue === true) {
-            push("outcome", "invalid_value", "outcome=blocked requires should_continue=false");
+    else {
+        if ("next_context" in raw) {
+            push("next_context", "invalid_value", "only continue accepts next_context");
         }
-        if (typeof raw.blocker !== "string" || raw.blocker.trim().length === 0) {
-            push("blocker", "invalid_value", "a non-empty blocker string is required when outcome=blocked");
-        }
-        else if (raw.blocker.length > BLOCKER_MAX) {
-            push("blocker", "invalid_value", `a string of at most ${BLOCKER_MAX} chars when outcome=blocked`);
+        if (isRecord(raw.memory_patch) && "show_next" in raw.memory_patch) {
+            push("memory_patch.show_next", "invalid_relation", "only continue can request a successor display");
         }
     }
-    if (raw.objective_refinement !== undefined) {
-        const refinement = raw.objective_refinement;
-        if (typeof refinement !== "string" || refinement.trim().length === 0) {
-            push("objective_refinement", "invalid_value", "a non-empty string");
+    if (decision === "blocked") {
+        if (!Object.hasOwn(raw, "blocker")) {
+            push("blocker", "required", "blocked requires a specific blocker");
         }
-        else if (refinement.length > OBJECTIVE_REFINEMENT_MAX) {
-            push("objective_refinement", "invalid_value", `a string of at most ${OBJECTIVE_REFINEMENT_MAX} chars`);
+        else if (typeof raw.blocker !== "string" || !raw.blocker.trim() ||
+            raw.blocker.trim().length > BLOCKER_MAX) {
+            push("blocker", "invalid_value", "expected 1–500 UTF-16 code units after trimming");
         }
+    }
+    else if ("blocker" in raw) {
+        push("blocker", "invalid_value", "only blocked accepts blocker");
     }
     return issues;
 }
@@ -342,43 +160,15 @@ export function parseLoopMemoryPatch(raw, sink) {
  *  `evaluationContractIssues` throws `EvaluationContractError` instead of
  *  being defaulted. The MCP boundary converts the same issues into a
  *  retryable `evaluation_invalid` envelope before this function runs. */
-export function buildSelfEvaluation(raw, sink, facts) {
+export function buildSelfEvaluation(raw, sink) {
     const contractIssues = evaluationContractIssues(raw);
     if (contractIssues.length > 0) {
         throw new EvaluationContractError(contractIssues);
     }
-    const claims = parseCriterionClaims(raw.claims, sink, facts?.knownCriterionRefs);
-    const retractedConstraints = boundedStringArray(raw.retracted_constraints, 50, 500, sink, "retracted_constraints");
     const workerResults = parseWorkerResults(raw.worker_results, sink);
     if (raw.output_summary !== undefined && typeof raw.output_summary !== "string") {
         sink?.push("output_summary", "invalid_value", "dropped", "expected a string; the value was dropped");
     }
-    if (raw.objective_refinement !== undefined) {
-        if (typeof raw.objective_refinement !== "string") {
-            sink?.push("objective_refinement", "invalid_value", "dropped", "expected a string; the value was dropped (core validation rejects it)");
-        }
-        else if (raw.objective_refinement.trim().length === 0) {
-            sink?.push("objective_refinement", DIAG_EMPTY_VALUE, "dropped", "empty objective_refinement was dropped (core validation rejects it)");
-        }
-        else if (raw.objective_refinement.length > OBJECTIVE_REFINEMENT_MAX) {
-            sink?.push("objective_refinement", "truncated", "truncated", `longer than ${OBJECTIVE_REFINEMENT_MAX} chars; truncated to the limit (core validation rejects it)`);
-        }
-    }
-    if (raw.blocker !== undefined) {
-        if (raw.outcome !== "blocked") {
-            sink?.push("blocker", "not_applicable", "dropped", `blocker is meaningful only when outcome=blocked (outcome=${typeof raw.outcome === "string" ? raw.outcome : "missing"}); the value was dropped`);
-        }
-        else if (typeof raw.blocker !== "string") {
-            sink?.push("blocker", "invalid_value", "dropped", "expected a string; the value was dropped (core validation rejects it)");
-        }
-        else if (raw.blocker.trim().length === 0) {
-            sink?.push("blocker", DIAG_EMPTY_VALUE, "dropped", "empty blocker was dropped (core validation rejects it)");
-        }
-        else if (raw.blocker.length > BLOCKER_MAX) {
-            sink?.push("blocker", "truncated", "truncated", `longer than ${BLOCKER_MAX} chars; truncated to the limit (core validation rejects it)`);
-        }
-    }
-    const nextContext = isNextContext(raw.next_context) ? raw.next_context : undefined;
     const memoryPatch = parseLoopMemoryPatch(raw.memory_patch, sink);
     if (!memoryPatch) {
         // The contract check above guarantees this is unreachable; fail loudly
@@ -389,40 +179,38 @@ export function buildSelfEvaluation(raw, sink, facts) {
                 detail: "a valid memory_patch is required",
             }]);
     }
-    return makeSelfEvaluation({
-        outcome: raw.outcome,
-        output_summary: typeof raw.output_summary === "string"
-            ? raw.output_summary
-            : undefined,
-        should_continue: raw.should_continue,
-        discovered_constraints: boundedStringArray(raw.discovered_constraints, facts?.maxDiscoveredConstraints ?? 50, 500, sink, "discovered_constraints"),
-        ...(Array.isArray(raw.claims) || claims.length > 0
-            ? { claims }
-            : {}),
-        retracted_constraints: retractedConstraints,
-        worker_results: workerResults,
-        objective_refinement: typeof raw.objective_refinement === "string" &&
-            raw.objective_refinement.trim().length > 0
-            ? raw.objective_refinement.trim().slice(0, OBJECTIVE_REFINEMENT_MAX)
-            : undefined,
-        blocker: raw.outcome === "blocked" &&
-            typeof raw.blocker === "string" && raw.blocker.trim().length > 0
-            ? raw.blocker.slice(0, BLOCKER_MAX)
-            : undefined,
-        memory_patch: memoryPatch,
-        next_context: nextContext,
-    });
+    const report = {
+        ...(typeof raw.output_summary === "string" ? { output_summary: raw.output_summary } : {}),
+        ...(Array.isArray(raw.worker_results) ? { worker_results: workerResults } : {}),
+    };
+    if (raw.decision === "continue" && isNextContext(raw.next_context)) {
+        return { ...report, decision: "continue", next_context: raw.next_context, memory_patch: memoryPatch };
+    }
+    const terminal = memoryPatch;
+    if (raw.decision === "blocked" && typeof raw.blocker === "string") {
+        const blocker = raw.blocker.trim();
+        if (blocker !== raw.blocker) {
+            sink?.push("blocker", "trimmed", "normalized", "outer whitespace removed");
+        }
+        return { ...report, decision: "blocked", blocker, memory_patch: terminal };
+    }
+    return { ...report, decision: "complete", memory_patch: terminal };
+}
+/** Stored documents must already be canonical. Never repair persisted input on read. */
+export function isStoredEvaluation(raw) {
+    return isRecord(raw) && !evaluationContractIssues(raw).length &&
+        isDeepStrictEqual(raw, buildSelfEvaluation(raw));
 }
 /** Normalize a raw submission and report every lossy decision. Unknown fields
  *  (including every deleted field) are diagnosed with the generic
  *  `unknown_field` diagnostic and dropped; they are never silently accepted
  *  and there is no migration mechanism. */
-export function normalizeSelfEvaluation(raw, facts) {
+export function normalizeSelfEvaluation(raw) {
     const collector = new DiagnosticsCollector();
+    const evaluation = buildSelfEvaluation(raw, collector);
     for (const key of unknownTopLevelFields(raw)) {
         collector.push(key, "unknown_field", "dropped", "not a declared evaluation field; it was dropped");
     }
-    const evaluation = buildSelfEvaluation(raw, collector, facts);
     return {
         evaluation,
         diagnostics: collector.finish(),

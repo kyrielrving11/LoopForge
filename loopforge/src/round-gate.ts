@@ -1,20 +1,4 @@
-/** v4.1.6 — the ONE round gate.
- *
- *  A committed round is governed by two narrow machine/protocol facts only:
- *
- *  - `required_command_failed`: the Agent declares success while a required
- *    after-phase command it configured did not pass.
- *  - `nonterminal_outcome_stop`: the Agent declares partial/failed work while
- *    also asking to stop the loop.
- *
- *  Everything else is a recorded fact on a read surface or belongs to the
- *  Agent. There is no user-gate approval, no rejection counter, no stall rule
- *  and no automatic termination: every repairable finding returns a retry and
- *  the Agent decides whether to continue, ask the operator or stop.
- *
- *  Nothing here is a verdict on the Agent's work: a finding names the exact
- *  machine observation or declared stop combination that caused the retry.
- */
+/** Only a required after-command can contradict a completion request. */
 
 import type {
   EnforcementResult,
@@ -23,16 +7,13 @@ import type {
   VerificationFlag,
 } from "./protocol.js";
 import { makeEnforcementResult, makeVerificationFlag } from "./protocol.js";
-import { effectiveSuccess } from "./round-outcome.js";
 
 export const CHECK_REQUIRED_COMMAND_FAILED = "required_command_failed";
-export const CHECK_NONTERMINAL_OUTCOME_STOP = "nonterminal_outcome_stop";
 
 /** v4.1.6: the stable checklist of round-gate checks. Tests pin this list so
  *  the rule set can only shrink or be restated deliberately. */
 export const ROUND_GATE_CHECKS = [
   CHECK_REQUIRED_COMMAND_FAILED,
-  CHECK_NONTERMINAL_OUTCOME_STOP,
 ] as const;
 
 export type RoundGateCheck = (typeof ROUND_GATE_CHECKS)[number];
@@ -41,11 +22,8 @@ export type RoundGateCheck = (typeof ROUND_GATE_CHECKS)[number];
  *  beside the finding; no other surface restates the fix text. */
 export const ROUND_GATE_ACTIONS: Readonly<Record<RoundGateCheck, string>> = {
   [CHECK_REQUIRED_COMMAND_FAILED]:
-    "Re-run the required verification command and report its actual output; " +
-    "do not report success while the evidence contradicts it.",
-  [CHECK_NONTERMINAL_OUTCOME_STOP]:
-    "Continue the round with should_continue=true, or declare outcome=blocked " +
-    "with a specific non-empty blocker when work cannot proceed.",
+    "Resolve the required command failure before submitting complete. " +
+    "Continue work or explain a concrete blocker if progress is impossible.",
 };
 
 /** The action for a check, or null when the check has none (never widened
@@ -76,7 +54,7 @@ function checkRequiredCommandFailed(
   selfEval: SelfEvaluation,
   afterEvidence: ReadonlyArray<MachineObservation>,
 ): VerificationFlag | null {
-  if (!effectiveSuccess(selfEval)) return null;
+  if (selfEval.decision !== "complete") return null;
   for (const observation of afterEvidence) {
     if (observation.kind !== "command") continue;
     if (observation.phase !== "after") continue;
@@ -88,53 +66,26 @@ function checkRequiredCommandFailed(
       : "";
     return makeVerificationFlag({
       severity: "error",
-      field: "outcome",
+      field: "decision",
       check: CHECK_REQUIRED_COMMAND_FAILED,
-      detail: `Agent claims success but required command "${name}" ${String(observation.status)}${exitCode}`,
+      detail: `Completion requested but required command "${name}" ${String(observation.status)}${exitCode}`,
       ref: name,
     });
   }
   return null;
 }
 
-function checkNonterminalOutcomeStop(
-  selfEval: SelfEvaluation,
-): VerificationFlag | null {
-  if (selfEval.should_continue !== false) return null;
-  if (selfEval.outcome !== "partial" && selfEval.outcome !== "failed") {
-    return null;
-  }
-  return makeVerificationFlag({
-    severity: "error",
-    field: "should_continue",
-    check: CHECK_NONTERMINAL_OUTCOME_STOP,
-    detail:
-      `outcome=${selfEval.outcome} cannot stop with should_continue=false.`,
-    ref: selfEval.outcome,
-  });
-}
-
-/** Evaluate the round gate. A finding names the machine observation or
- *  protocol combination that caused the retry; every finding is retryable and
- *  nothing automatically terminates the loop. */
 export function evaluateRoundGate(input: RoundGateInput): {
   findings: VerificationFlag[];
   decision: EnforcementResult;
 } {
-  const findings: VerificationFlag[] = [];
-  const requiredFailure = checkRequiredCommandFailed(
+  const fired = checkRequiredCommandFailed(
     input.selfEval,
     input.afterEvidence,
   );
-  if (requiredFailure) findings.push(requiredFailure);
-  const nonterminalStop = checkNonterminalOutcomeStop(input.selfEval);
-  if (nonterminalStop) findings.push(nonterminalStop);
-
-  const fired = findings.find((finding) =>
-    ROUND_GATE_CHECKS.includes(finding.check as RoundGateCheck));
   if (!fired) {
     return {
-      findings,
+      findings: [],
       decision: makeEnforcementResult({
         action: "accept",
         reason: "",
@@ -146,7 +97,7 @@ export function evaluateRoundGate(input: RoundGateInput): {
     ? Math.max(1, Math.trunc(input.attempt))
     : 1;
   return {
-    findings,
+    findings: [fired],
     decision: makeEnforcementResult({
       action: "reject",
       reason: fired.detail,

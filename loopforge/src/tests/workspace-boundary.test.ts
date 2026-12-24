@@ -49,7 +49,6 @@ import {
   boundaryFingerprintMap,
   clearWorkspaceBoundaryCache,
   lazyGitObservationData,
-  workspaceBoundaryHash,
 } from "../workspace-boundary.js";
 import {
   ROUND_TRANSACTION_SCHEMA_VERSION,
@@ -75,9 +74,8 @@ const GIT_ENV = {
 };
 
 const CONTINUE_EVALUATION = {
-  outcome: "failed",
+  decision: "continue",
   output_summary: "still working",
-  should_continue: true,
   next_context: "same_invocation",
   memory_patch: { upsert: [], remove: [] },
 };

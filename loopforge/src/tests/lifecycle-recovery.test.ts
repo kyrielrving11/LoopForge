@@ -22,7 +22,6 @@ function sessionDocument(status: "running" | "paused", round = 2) {
     loop_lineage: {
       session_id: "session-recovery",
       current_round: round,
-      max_rounds: 5,
       status,
       created_at: Date.now(),
       last_rejection_check: "",

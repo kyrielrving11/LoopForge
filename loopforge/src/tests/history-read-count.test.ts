@@ -31,9 +31,8 @@ import { buildCommittedHistory, loadCommittedHistory } from "../history.js";
 import { derivePolicyMetrics } from "../policy-metrics.js";
 
 const CONTINUE_EVALUATION = {
-  outcome: "failed",
+  decision: "continue",
   output_summary: "still working",
-  should_continue: true,
   next_context: "same_invocation",
   memory_patch: { upsert: [], remove: [] },
 };
@@ -136,9 +135,8 @@ describe("v4.1.0 — history read budget", () => {
         handle,
         "",
         {
-          outcome: "success",
+          decision: "complete",
           output_summary: "premature",
-          should_continue: false,
           memory_patch: {},
         },
       );
@@ -176,9 +174,8 @@ describe("v4.1.0 — history read budget", () => {
         const handle = mgr.getSubmissionHandle(started.sessionId);
         store.resetListEntries();
         result = await mgr.advance(handle, "", {
-          outcome: "success",
+          decision: "complete",
           output_summary: "premature",
-          should_continue: false,
           memory_patch: {},
         });
       }
@@ -236,9 +233,8 @@ describe("v4.1.0 — history read budget", () => {
         handle,
         "",
         {
-          outcome: "failed",
+          decision: "continue",
           output_summary: "x",
-          should_continue: false,
           // Structurally valid, but it cannot compose with the empty branch:
           // the boundary must read history once to observe that base.
           memory_patch: { remove: ["ghost"] },

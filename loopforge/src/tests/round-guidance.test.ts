@@ -27,7 +27,6 @@ import {
 import { promptContextPairIssue } from "../context-boundary.js";
 import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
 import { TOOL_SCHEMAS } from "../mcp/tools.js";
-import { fieldGuideDescription } from "../submission-guidance.js";
 
 const SKILL_DIR = resolve(process.cwd(), "skills", "forge");
 
@@ -47,27 +46,17 @@ describe("v4.0.4 — runtime round guidance", () => {
     ]) {
       assert.ok(prompt.includes(sentence), "prompt guidance must use the shared constant");
     }
-    assert.match(ROUND_BOUNDARY_SUBMISSION, /should_continue/);
-    assert.match(ROUND_BOUNDARY_SUBMISSION, /partial\/failed continue/);
+    assert.match(ROUND_BOUNDARY_SUBMISSION, /continue with next_context/);
     assert.match(ROUND_BOUNDARY_PRINCIPLE, /reviewable work slice/);
     assert.match(ROUND_BOUNDARY_PRINCIPLE, /coherent result/);
     assert.match(ROUND_BOUNDARY_PRINCIPLE, /checkable/);
     assert.match(ROUND_BOUNDARY_SIZING, /stable/);
     assert.match(ROUND_BOUNDARY_SIZING, /remaining work is separable/);
-    assert.match(ROUND_BOUNDARY_SUBMISSION, /gate retries illegal stops/);
-    assert.match(ROUND_BOUNDARY_SUBMISSION, /maxRounds stops/);
+    assert.match(ROUND_BOUNDARY_SUBMISSION, /Only complete/);
     assert.match(OPERATOR_ASSISTANCE_GUIDANCE, /loopforge_operator_assist/);
     for (const phrase of [
-      "may sketch a simple, adjustable plan",
-      "requirements and known dependencies",
-      "Do not try to enumerate every stage in advance",
-      "revise the plan as new information appears",
-      "semantically coherent stage or natural sub-slice",
-      "merging tightly coupled work",
-      "stable enough to support follow-on work",
-      "overall task or some tests remain incomplete",
-      "Tests validate changes",
-      "The first submission need not wait for every requirement",
+      "Stay in this round without a call", "Dream anytime", "submit progress",
+      "finish in one round", "user reply or external delivery",
     ]) {
       assert.ok(ROUND_WORK_LOGIC.includes(phrase),
         `work logic must state: ${phrase}`);
@@ -400,7 +389,7 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
     assert.ok(!evidence.includes("`stop_reason`"));
     assert.ok(!evidence.includes("agent_stop_reason"));
     assert.ok(!evidence.includes("at most 3, 300 chars"));
-    assert.ok(evidence.includes("`outcome`"));
+    assert.ok(evidence.includes("`decision`"));
     assert.ok(evidence.includes("`blocker`"));
   });
 });

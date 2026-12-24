@@ -149,12 +149,12 @@ describe("workspace checkpoint capture", () => {
       const file = join(repo, "a.txt");
       writeFileSync(file, "1111");
       const { sessionId } = await manager.create({
-        task: "Check the new content", loopId: LOOP_ID, maxRounds: 5,
+        task: "Check the new content", loopId: LOOP_ID,
       });
       const next = async (text: string) => {
         writeFileSync(file, text);
         const result = await manager.advance(manager.getSubmissionHandle(sessionId), "",
-          evaluationFor({ outcome: "partial" }));
+          evaluationFor({ decision: "continue" }));
         assert.ok(result.prompt, result.stopDetail);
         return manager.get(sessionId)!.roundSnapshot!;
       };

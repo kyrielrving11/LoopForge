@@ -7,13 +7,11 @@ is not a second rule set.
 
 ## Evaluation field groups (conceptual)
 
-- **Required:** `outcome`, `should_continue`, and `memory_patch`. A continuing
-  round also requires `next_context`; a stopping round must omit it.
-- **Reports:** `output_summary`, `claims` (top-level, advisory), and
-  `worker_results`.
-- **State transitions:** `discovered_constraints` and `retracted_constraints`
-  (Agent-discovered constraints only; operator criteria and hard constraints
-  are immutable).
+- Each evaluation carries `decision` and `memory_patch`. Use `continue` for
+  progress, `complete` for the entire task or `blocked` with a concrete
+  `blocker` when work cannot proceed. Omit `blocker` in the other cases.
+- Optional reports include `output_summary` and `worker_results`. Only
+  a continuation may request `show_next`.
 - **Cognition:** `memory_patch` — the one Loop Memory channel. It adds or
   replaces entries by id and removes existing ids; `{}` is a legal no-op
   ("checked; nothing durable changed"). It applies atomically only when the
@@ -23,8 +21,6 @@ is not a second rule set.
 - **Context:** `next_context` — `same_invocation` continues this conversation;
   `fresh_invocation` starts the next one clean. Required while continuing,
   omitted when stopping.
-- **Lifecycle:** `blocker` (required only when `outcome` is blocked) and
-  `objective_refinement`.
 
 An OPTIONAL field is included only when its event actually happened; the
 required contract fields are never optional. The tool schema decides current
@@ -40,14 +36,10 @@ command ids. The Agent cannot add, change or remove a binding.
 Bindings are declaration metadata. The runtime renders each one beside its
 criterion as `verify_with` and never labels the criterion, evaluates bindings
 per round, freezes command hashes or derives a stop reason from them.
-Strictness comes only from a command's own `required: true` flag: the round gate
-rejects a success claim contradicted by a failed required after-phase command.
-An unbound criterion stays an Agent claim.
-
-There is no per-round Agent contract. The prompt does not require work items or
-acceptance proposals. The top-level `claims` channel is advisory: it cites real
-`cr-` criterion ids from the prompt; unknown or stale entries are dropped with a
-diagnostic and a claim never verifies anything by itself.
+Only a required after-command with a non-passing result can cause a
+`complete` request to be rejected. A retry retains earlier Dreams.
+Neither reporting progress nor sending a reply requires any change to
+the operator criteria or initial requirements.
 
 The evidence posture is a pure observation: command status/exit code/`required`,
 three-state `entrypointChanged`, workspace delta and inter-round drift. It

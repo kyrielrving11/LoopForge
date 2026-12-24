@@ -58,7 +58,7 @@ import {
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 16 as const;
+export const CANONICAL_STATE_SCHEMA_VERSION = 17 as const;
 
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
@@ -80,9 +80,7 @@ const FINDING_HISTORY_CAP = 10;
  *  invocation input; it never edits the loop's objective or acceptance. */
 export const CURRENT_USER_INSTRUCTION_AUTHORITY =
   "Host-provided current user instruction for this invocation. It does not " +
-  "rewrite the working Objective, Success Criteria or hard constraints. The " +
-  "working Objective changes only through a committed `objective_refinement`; " +
-  "changing Operator Acceptance requires a new loop.";
+  "rewrite the operator task, Success Criteria or hard constraints.";
 
 /** v3.9.4: the ONE active-constraint partition. `criteria` is the active
  *  success-criteria set; `hard` is the active hard set minus criteria;
@@ -113,9 +111,7 @@ export function partitionActiveConstraints(state: {
   return { criteria: [...state.successCriteria], hard, other };
 }
 
-/** v4.1.4: the ONE criterion row renderer. It states the Operator's declared
- *  `verify_with` relation and the latest Agent claim; no machine labels or
- *  status icons exist. */
+/** Render the operator’s declared criterion and verify_with relation. */
 export function formatCriterionRows(
   statuses: ReadonlyArray<CriterionStatus>,
   successCriteria: ReadonlyArray<string>,
@@ -132,14 +128,10 @@ export function formatCriterionRows(
     if (seen.has(id)) continue;
     seen.add(id);
     ids.push(id);
-    const parts: string[] = [];
-    if (status && status.verify_with.length > 0) {
-      parts.push(`verify_with: ${status.verify_with.join(", ")}`);
-    }
-    parts.push(status?.agent_claim
-      ? `claim: ${status.agent_claim.outcome} @R${status.agent_claim.round}`
-      : "claim: none");
-    lines.push(`- [\`${id}\`] ${text} — ${parts.join(" · ")}`);
+    const binding = status?.verify_with.length
+      ? ` — verify_with: ${status.verify_with.join(", ")}`
+      : "";
+    lines.push(`- [\`${id}\`] ${text}${binding}`);
   }
   return { lines, ids };
 }
@@ -148,7 +140,6 @@ export interface CanonicalLoopState {
   schemaVersion: typeof CANONICAL_STATE_SCHEMA_VERSION;
   loopId: string;
   round: number;
-  maxRounds: number;
   goalId: string;
   objective: string;
   operatorTask: string;
@@ -162,7 +153,6 @@ export interface CanonicalLoopState {
   successCriteria: string[];
   hardConstraints: string[];
   activeConstraints: string[];
-  retiredConstraints: string[];
   /** v2.3: Per-constraint lifecycle metadata. */
   constraintMetadata: ConstraintMeta[];
   /** v4.1.1: the committed Loop Memory projection. ALWAYS present (an empty
@@ -210,7 +200,7 @@ export interface CanonicalLoopState {
   /** v4.1.4: the committed governance rejection events, in event order — the
    *  state file's finding history. Present only when one exists. */
   rejectionHistory?: RejectionFact[];
-  /** v4.1.4: Derived per-criterion rows (verify_with metadata + claim). */
+  /** Criterion rows with the operator’s verification bindings. */
   criterionStatuses: CriterionStatus[];
   /** v4.1.4: the latest committed round whose observation saw a workspace
    *  change; null when none is visible. A fact, never a stall verdict. */
@@ -287,24 +277,9 @@ function constraintStateRows(
   return rows;
 }
 
-/** v3.9.7: the ONE constraint provenance label shared by the state file and
- *  the prompt. A discovered constraint is an Agent report, never a
- *  machine-verified fact. */
+/** The operator plan is the only additional source of requirements. */
 export function constraintProvenanceLabel(meta: ConstraintMeta | undefined): string {
-  if (!meta) return "";
-  const round = meta.source_round !== undefined && meta.source_round >= 1
-    ? ` R${meta.source_round}`
-    : "";
-  switch (meta.source) {
-    case "discovered":
-      return ` (Agent-declared${round}; report, not machine-verified)`;
-    case "plan":
-      return ` (plan/carried${round})`;
-    case "unrecorded":
-      return " (origin not recorded in committed rounds)";
-    default:
-      return "";
-  }
+  return meta?.source === "plan" ? " (plan)" : "";
 }
 
 /** Options that vary per render: the retry attempt (single version of the
@@ -342,7 +317,7 @@ export function renderCanonicalStateMarkdown(
     `> Derived reference, not authority and not memory. This round's facts and ` +
       `Loop Memory are in the prompt. Operator Assistance for this round, when ` +
       `present, is rendered below. State hash: \`${stateHash}\`.`,
-    `**Round**: ${state.round}/${state.maxRounds} · **Goal ID**: ${state.goalId}`,
+    `**Round**: ${state.round} · **Goal ID**: ${state.goalId}`,
     `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
     "",
     ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
@@ -366,12 +341,6 @@ export function renderCanonicalStateMarkdown(
     "",
     ...(partition.other.length > 0
       ? constraintStateRows(partition.other, state.constraintMetadata)
-      : ["- none"]),
-    "",
-    "### Retired Constraints",
-    "",
-    ...(state.retiredConstraints.length > 0
-      ? state.retiredConstraints.map((text) => `- ${text} (Agent report)`)
       : ["- none"]),
     "",
     "## Criteria",
@@ -583,7 +552,6 @@ export function createCanonicalLoopState(
     schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
     loopId: response.loop_id || request.loop_id,
     round: response.round || request.round,
-    maxRounds: request.max_rounds ?? getPolicy().engine.max_rounds,
     goalId: response.goal_id,
     objective: objective?.objective || request.task,
     // v4.1.1: an explicit invocation instruction wins; otherwise the working
@@ -594,7 +562,6 @@ export function createCanonicalLoopState(
     successCriteria,
     hardConstraints,
     activeConstraints,
-    retiredConstraints: unique(response.constraints_retired),
     constraintMetadata: response.constraint_metadata ?? [],
     rejectionNotice: request.rejection_notice.trim() ? request.rejection_notice : null,
     // v4.0.3: conditional presence keeps hashes stable for a first round.

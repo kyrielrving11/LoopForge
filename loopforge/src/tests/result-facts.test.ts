@@ -11,8 +11,7 @@ import { fixtureEvidencePosture } from "./_helpers.js";
 function facts(overrides: Partial<ResultFacts> = {}): ResultFacts {
   return {
     agent: {
-      outcome: "success",
-      shouldContinue: false,
+      decision: "complete",
       blocker: null,
     },
     loopforge: {
@@ -47,7 +46,7 @@ describe("v4.1.4 — result facts stay separate", () => {
     const decision = rendered.indexOf("LoopForge decision");
     const machine = rendered.indexOf("Machine evidence");
     assert.ok(agent >= 0 && decision > agent && machine > decision);
-    assert.ok(rendered.includes("  outcome: success"));
+    assert.ok(rendered.includes("  decision: complete"));
     assert.ok(rendered.includes("  action: stop"));
     assert.ok(rendered.includes("  loop_stop_reason: completed"));
   });
@@ -55,7 +54,7 @@ describe("v4.1.4 — result facts stay separate", () => {
   it("completed describes the declaration mapping, not a machine fact", () => {
     const rendered = text(facts());
     assert.ok(rendered.includes(
-      "Agent stopped with outcome=success; no required command contradicted it.",
+      "Agent declared completion. No required after-command contradicted it.",
     ));
     assert.ok(!/machine_backed_success/.test(rendered));
     assert.ok(!/success_claim/.test(rendered));
@@ -63,10 +62,9 @@ describe("v4.1.4 — result facts stay separate", () => {
 
   it("states each stop trigger as a declaration mapping", () => {
     const reasons = {
-      completed: /outcome=success; no required command contradicted it/,
+      completed: /Agent declared completion/,
       blocked: /Agent declared a blocked stop/,
       cancelled: /cancelled manually/,
-      max_rounds: /maximum number of rounds/,
     } as const;
     for (const [reason, expected] of Object.entries(reasons)) {
       const rendered = text(facts({
@@ -80,16 +78,15 @@ describe("v4.1.4 — result facts stay separate", () => {
     }
   });
 
-  it("renders the declared outcome without a derived/declared split", () => {
+  it("renders the declared decision", () => {
     const rendered = text(facts({
       agent: {
-        outcome: "blocked",
-        shouldContinue: false,
+        decision: "blocked",
         blocker: null,
       },
       loopforge: { action: "stop", loopStopReason: "blocked", enforcementReason: null },
     }));
-    assert.ok(rendered.includes("outcome: blocked"));
+    assert.ok(rendered.includes("decision: blocked"));
     assert.ok(rendered.includes("blocker: none"));
     assert.ok(!rendered.includes("derived; declared"));
     assert.ok(!rendered.includes("agent_stop_reason"));
@@ -98,13 +95,12 @@ describe("v4.1.4 — result facts stay separate", () => {
   it("renders the Agent's blocker text on a blocked stop", () => {
     const rendered = text(facts({
       agent: {
-        outcome: "blocked",
-        shouldContinue: false,
+        decision: "blocked",
         blocker: "needs the operator to choose the target database",
       },
       loopforge: { action: "stop", loopStopReason: "blocked", enforcementReason: null },
     }));
-    assert.ok(rendered.includes("outcome: blocked"));
+    assert.ok(rendered.includes("decision: blocked"));
     assert.ok(rendered.includes(
       "blocker: needs the operator to choose the target database",
     ));
@@ -113,8 +109,7 @@ describe("v4.1.4 — result facts stay separate", () => {
   it("collapses blocker newlines into one fact line", () => {
     const rendered = text(facts({
       agent: {
-        outcome: "blocked",
-        shouldContinue: false,
+        decision: "blocked",
         blocker: "first line\nsecond line",
       },
     }));

@@ -24,7 +24,7 @@ import { buildCancelledEvent } from "../governance-events.js";
 import { buildCommittedHistory } from "../history.js";
 import { VaultSessionStateStore } from "../storage.js";
 import { prepareRoundTransaction } from "../round-transaction.js";
-import { committedFeedbackRound } from "./_helpers.js";
+import { committedFeedbackRound, fixtureEvidencePosture } from "./_helpers.js";
 import type { PromptArtifact } from "../protocol.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import type { VaultEntry } from "../loop-store.js";
@@ -140,13 +140,13 @@ describe("FileLoopStore schema 3", () => {
           compiled: {
             task: "Typed store",
             goalId: `${loopId}:test`,
-            constraintsActive: [],
-            constraintsRetired: [],
+            planConstraints: [],
           },
         }),
         phase: "committed" as const,
+        evaluation: { decision: "complete", memory_patch: {} },
         submittedFields: [
-          "outcome", "output_summary", "should_continue",
+          "decision", "output_summary",
         ],
       };
       const lease = { ownerId: `${process.pid}:typed-store-test`, leaseEpoch: 0 };
@@ -174,19 +174,20 @@ describe("FileLoopStore schema 3", () => {
               round_id: snapshot.roundId,
               snapshot,
               result: {
-                action: "continue",
-                agentOutcome: "success",
+                action: "stop",
+                stopReason: "completed",
+                evidencePosture: fixtureEvidencePosture(1),
+                agentDecision: "complete",
               },
             },
           },
         ),
-        outcome: "success",
       }, { fence: lease });
 
       assert.equal(store.readSession(loopId)?.schemaVersion, 3);
       assert.equal(store.readSession(loopId)?.entry.task_type, "session_state");
       const round = store.readRound(loopId, 1);
-      assert.equal(round?.feedback?.outcome, "success");
+      assert.equal(round?.transaction?.evaluation?.decision, "complete");
       assert.equal(round?.transaction?.phase, "committed");
       assert.equal(round?.promptArtifact?.renderedPrompt, "prompt");
       // The transaction lives ONCE, in the feedback entry inside the segment;

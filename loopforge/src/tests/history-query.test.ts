@@ -44,13 +44,13 @@ describe("exact committed history queries", () => {
     } finally { mgr.close(); }
   });
 
-  it("matches only the exact command observation and Agent claim in the same evaluation", () => {
+  it("matches an exact command observation", () => {
     const history = historyOf([committedFeedbackRound(1, {
-      loopId, met: ["cr-12345678"], roundEvidence: [timeout("test")], evidencePosture: fixtureEvidencePosture(1, {
+      loopId, roundEvidence: [timeout("test")], evidencePosture: fixtureEvidencePosture(1, {
         commands: [{ commandId: "test", status: "timeout", exitCode: null, required: true, entrypointChanged: null }],
       }),
     }), committedFeedbackRound(2, { loopId })]);
-    const filter = { commandId: "test", criterionId: "cr-12345678" };
+    const filter = { commandId: "test" };
     const result = buildExplain(loopId, history, undefined, filter);
     assert.equal(result.rounds.length, 1);
     assert.equal(result.rounds[0].evidencePosture?.commands[0]?.status, "timeout");

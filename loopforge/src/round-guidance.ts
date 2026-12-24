@@ -29,16 +29,14 @@ export const ROUND_BOUNDARY_SIZING =
  *  the compact prompt boundary rules without increasing the protected L2/L1/L0
  *  prompt surface or introducing a progress ledger. */
 export const ROUND_WORK_LOGIC =
-  "You may sketch a simple, adjustable plan from requirements and known dependencies. " +
-  "Do not try to enumerate every stage in advance. Instead, revise the plan as new information appears. " +
-  "Choose a semantically coherent stage or natural sub-slice, merging tightly coupled work. " +
-  "Submit once stable enough to support follow-on work, even if the overall task or some tests remain incomplete. " +
-  "Tests validate changes but do not define rounds. The first submission need not wait for every requirement. " +
-  "Recheck prior conclusions against the workspace. If blocked, pursue independent authorized work.";
+  "Stay in this round without a call while work is connected. Use Dream anytime to save doubts. " +
+  "You may submit progress with continue at a useful boundary or finish in one round. " +
+  "Choose the next conversation separately. A user reply or external delivery does not submit work. " +
+  "Re-read the current instructions and held memory in place if needed.";
 
 export const ROUND_BOUNDARY_SUBMISSION =
-  "should_continue=false for success or blocked; partial/failed continue. " +
-  "next_context picks context; the gate retries illegal stops; maxRounds stops.";
+  "Use continue with next_context, complete, or blocked with blocker. " +
+  "Include memory_patch. Only complete checks required commands for a conflict.";
 
 export const ROUND_BOUNDARY_NON_BOUNDARIES =
   "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";

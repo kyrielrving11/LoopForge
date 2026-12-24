@@ -15,8 +15,8 @@
  *   const server = new McpServer();
  *   server.start();
  */
-export { AgentStatus, makeSelfEvaluation, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
-export type { HistoryFilter, SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, EnforcementResult, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptCoverage, CompiledRoundFacts, LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, LoopMemoryEffect, MemoryVersion, MemoryWatch, MemoryWatchOp, CriterionClaim, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, } from "./protocol.js";
+export { AgentStatus, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
+export type { HistoryFilter, SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, EnforcementResult, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptCoverage, CompiledRoundFacts, LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, LoopMemoryEffect, MemoryVersion, MemoryWatch, MemoryWatchOp, RoundDecision, TerminalPatch, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, } from "./protocol.js";
 export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, } from "./evidence-posture.js";
 export type { EvidencePostureInput } from "./evidence-posture.js";
 export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } from "./policy.js";
@@ -25,9 +25,9 @@ export { FileLoopStore, LOOP_STORE_SCHEMA_VERSION, } from "./loop-store.js";
 export type { LoopStore, LoopListing, LoopSessionDocument, LoopRoundDocument, UnreadableLoop, VaultEntry, } from "./loop-store.js";
 export { compileLoop, computeGoalTextHash, deriveGoalId, getPreviousRound, } from "./loop-compiler.js";
 export { allFieldGuidePaths, fieldGuide, fieldGuideDescription, renderSelfEvalBlock, renderSubmitLine, } from "./submission-guidance.js";
-export type { FieldGuide, SelfEvalPromptContext, } from "./submission-guidance.js";
+export type { FieldGuide, } from "./submission-guidance.js";
 export { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "./submission-receipt.js";
-export type { ReceiptFacts, ReceiptInput, } from "./submission-receipt.js";
+export type { ReceiptInput, } from "./submission-receipt.js";
 export { ReplayBackend } from "./replay.js";
 export { LoopForgeEngine, createEngine, } from "./engine.js";
 export { buildSelfEvaluation, parseWorkerResults, } from "./self-eval.js";

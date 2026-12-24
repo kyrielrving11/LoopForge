@@ -522,10 +522,10 @@ describe("v4.1.7 — the cache is a discardable derivation", () => {
       const cache = (store as unknown as { segmentCache: { size: number } }).segmentCache;
       assert.equal(cache.size, 1);
       const first = loadCommittedHistory(store, loopId).rounds[0]!;
-      assert.throws(() => first.activeConstraints!.push("injected"), TypeError);
+      assert.throws(() => first.compiled!.planConstraints.push("injected"), TypeError);
       assert.throws(() => first.observationDelta.pop(), TypeError);
       const second = loadCommittedHistory(store, loopId).rounds[0]!;
-      assert.ok(!second.activeConstraints!.includes("injected"));
+      assert.ok(!second.compiled!.planConstraints.includes("injected"));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

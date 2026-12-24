@@ -19,7 +19,6 @@ import {
   evaluationFor,
   promptArtifact,
 } from "./_helpers.js";
-import { advanceWithHeld } from "./_helpers.js";
 import { getPolicy, resetPolicy } from "../policy.js";
 import { LoopForgeEngine } from "../engine.js";
 import { SessionManager } from "../mcp/session.js";
@@ -84,7 +83,6 @@ function makeSessionEntry(overrides: {
     loop_lineage: {
       session_id: overrides.sessionId ?? null,
       current_round: overrides.currentRound ?? 1,
-      max_rounds: 20,
       status: overrides.status ?? "running",
       created_at: Date.now(),
       last_rejection_check: "",
@@ -100,16 +98,10 @@ function makeSessionEntry(overrides: {
  *  doesn't reject the round (same shape as mcp.test.ts agentOutput). */
 function evalFor(opts: {
   success?: boolean;
-  outcome?: "success" | "partial" | "failed" | "blocked";
+  decision?: "complete" | "continue" | "blocked";
   shouldContinue?: boolean;
 }): SelfEvaluation {
-  const outcome = opts.outcome ?? (opts.success ?? true ? "success" : "failed");
-  return evaluationFor({
-    outcome,
-    outputSummary: "Completed the task successfully.",
-    shouldContinue: opts.shouldContinue ?? true,
-    ...(outcome === "success" ? { files: ["src/test.ts"] } : {}),
-  });
+  return evaluationFor({ decision: opts.decision ?? "complete", outputSummary: "Task report" });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -171,7 +163,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
       task: "task",
       engine,
       currentRound: 4,
-      maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
       roundSnapshot: prepareRoundTransaction(
@@ -215,7 +206,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
       task: "task",
       engine,
       currentRound: 2,
-      maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
       entrypointTrust: trust,
@@ -285,7 +275,6 @@ describe("RoundLifecycle — reconstructSession", async () => {
       task: "task",
       engine,
       currentRound: 1,
-      maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
     };
@@ -326,7 +315,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
       task: "task",
       engine: new LoopForgeEngine(store),
       currentRound: 2,
-      maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
       roundSnapshot: prepareRoundTransaction(
@@ -367,7 +355,6 @@ describe("RoundLifecycle — resume / crash window", async () => {
       task: "task",
       engine: new LoopForgeEngine(store),
       currentRound: 1,
-      maxRounds: 20,
       status: "running",
       createdAt: Date.now(),
     };
@@ -398,8 +385,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
     await new RoundDriver(session.engine, store).complete({
       snapshot: session.roundSnapshot!,
       loopId: session.loopId,
-      maxRounds: session.maxRounds,
-      selfEval: evalFor({ outcome: "partial", shouldContinue: true }),
+      selfEval: evalFor({ decision: "continue" }),
       lease: session.leaseToken!,
     });
 
@@ -428,8 +414,7 @@ describe("RoundLifecycle — resume / crash window", async () => {
     await new RoundDriver(session.engine, store).complete({
       snapshot: session.roundSnapshot!,
       loopId: session.loopId,
-      maxRounds: session.maxRounds,
-      selfEval: evalFor({ outcome: "success", shouldContinue: false }),
+      selfEval: evalFor({ decision: "complete" }),
       lease: session.leaseToken!,
     });
 
@@ -463,7 +448,7 @@ describe("RoundLifecycle — advance", async () => {
     const racing = makeLifecycle(store, registry);
 
     const advancing = racing.advance(
-      sid, "agent output", evalFor({ outcome: "partial" }),
+      sid, "agent output", evalFor({ decision: "continue" }),
     );
     mgr.get(sid)!.status = "paused";
     const result = await advancing;
@@ -489,7 +474,7 @@ describe("RoundLifecycle — advance", async () => {
     registry.upsert(mgr.get(sid)!);
     const racing = makeLifecycle(store, registry);
     const advancing = racing.advance(
-      sid, "agent output", evalFor({ outcome: "partial" }),
+      sid, "agent output", evalFor({ decision: "continue" }),
     );
     mgr.pause(sid);
     const result = await advancing;
@@ -525,8 +510,7 @@ describe("RoundLifecycle — advance", async () => {
     await new RoundDriver(session.engine, store).complete({
       snapshot: session.roundSnapshot!,
       loopId: session.loopId,
-      maxRounds: session.maxRounds,
-      selfEval: evalFor({ outcome: "partial" }),
+      selfEval: evalFor({ decision: "continue" }),
       lease: session.leaseToken!,
     });
     mgr.pause(sid);

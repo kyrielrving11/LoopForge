@@ -32,7 +32,7 @@ afterEach(() => {
 
 function continuingEvaluation(): SelfEvaluation {
   return evaluationFor({
-    outcome: "failed",
+    decision: "continue",
     outputSummary: "partial progress",
   });
 }
@@ -85,15 +85,13 @@ describe("cross-process commit fencing", () => {
       compiled: {
         task: "Fence test",
         goalId: "",
-        constraintsActive: [],
-        constraintsRetired: [],
+        planConstraints: [],
       },
     });
     const coordinator = new RoundTransactionCoordinator(store);
     assert.throws(
       () => coordinator.process({
         snapshot,
-        maxRounds: 3,
         selfEval: continuingEvaluation(),
         actualEvidence: [],
         lease: { ownerId: parentOwner, leaseEpoch: 0 },

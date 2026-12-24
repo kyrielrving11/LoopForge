@@ -91,7 +91,7 @@ async function run(count: number) {
       if (turn === 1) {
         // Commit the redo before opening another independent recovery.
         const next: Awaited<ReturnType<SessionManager["advance"]>> = await mgr.advance(redo.submissionHandle!, "", {
-          outcome: "partial", should_continue: true, next_context: "same_invocation",
+          decision: "continue", next_context: "same_invocation",
           output_summary: "first redo", memory_patch: {},
         });
         assert.equal(next.round, 2);

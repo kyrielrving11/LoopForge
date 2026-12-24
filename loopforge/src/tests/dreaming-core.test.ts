@@ -62,8 +62,7 @@ const ACCEPTANCE = {
 const COMPILED = {
   task: "Test task",
   goalId: "",
-  constraintsActive: [],
-  constraintsRetired: [],
+  planConstraints: [],
 };
 
 /** A prompted held-round snapshot for the coordinator/commit tests. */
@@ -99,7 +98,6 @@ function commit(
 ) {
   return new RoundTransactionCoordinator(store).process({
     snapshot,
-    maxRounds: 4,
     selfEval,
     actualEvidence: [],
     lease: LEASE,

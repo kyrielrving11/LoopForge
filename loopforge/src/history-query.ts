@@ -9,7 +9,6 @@ export const HISTORY_FIELDS = {
   transactionId: "Evaluation or rollback",
   checkpointId: "Before/mid, rollback target or backup (lookup only)",
   memoryId: "Explicit entry, display or watch target, including Dream",
-  criterionId: "Agent claim",
   commandId: "After-phase observation, including failures",
   filePath: "Workspace-relative Git delta path",
 } satisfies Record<keyof HistoryFilter, string>;
@@ -41,7 +40,7 @@ export function parseHistoryFilter(value: unknown): HistoryFilter | undefined {
 }
 
 function matchesIds(view: CommittedRoundView, filter: HistoryFilter): boolean {
-  const { transactionId, checkpointId, memoryId, commandId, criterionId } = filter;
+  const { transactionId, checkpointId, memoryId, commandId } = filter;
   if (transactionId && view.transactionId !== transactionId) return false;
   if (checkpointId && view.beforeCheckpoint?.checkpointId !== checkpointId &&
       view.recovery?.target.checkpoint_id !== checkpointId &&
@@ -51,7 +50,6 @@ function matchesIds(view: CommittedRoundView, filter: HistoryFilter): boolean {
   // without recomputing or changing that posture.
   if (commandId && !view.afterEvidence.some(observation =>
     observation.kind === "command" && observation.data.commandId === commandId)) return false;
-  if (criterionId && !view.claims?.some(claim => claim.id === criterionId)) return false;
   if (memoryId && ![...view.dreams, view.evaluation?.memory_patch, view.recovery?.memory_patch]
       .some(patch => patch?.upsert?.some(item => item.id === memoryId) ||
         patch?.remove?.includes(memoryId) || patch?.expand?.includes(memoryId) ||

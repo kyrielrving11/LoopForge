@@ -1,7 +1,6 @@
 {
-  "version": "15",
+  "version": "16",
   "engine": {
-    "max_rounds": 200,
     "agent_recovery_enabled": true
   },
   "prompt": {
@@ -13,7 +12,6 @@
     "root_dir": ".loopforge"
   },
   "evolution": {
-    "max_discovered_constraints_per_round": 5,
     "max_start_criteria": 12
   },
   "state_file": {

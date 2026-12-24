@@ -23,7 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { CommittedRoundView } from "../committed-round.js";
 import { buildCommittedHistory, type CommittedHistory } from "../history.js";
-import { FileLoopStore, type VaultEntry } from "../loop-store.js";
+import { FileLoopStore } from "../loop-store.js";
 import {
   classifyLoopMemoryPatch,
   committedMemoryEffects,
@@ -151,10 +151,8 @@ function roundFact(view: CommittedRoundView): Record<string, unknown> {
         }
       : null,
     submittedFields: view.submittedFields,
-    claims: view.claims,
-    objectiveRefinement: view.objectiveRefinement ?? null,
     outputSummary: view.outputSummary ?? null,
-    agentOutcome: view.agentOutcome,
+    agentDecision: view.agentDecision,
   };
 }
 
@@ -219,11 +217,14 @@ function compareBranch(scenario: HistoryScenario): void {
     referenceBranch.rounds.map((view) => view.round),
     "round numbers",
   );
-  assert.equal(
-    history.legacyRounds.length,
-    scenario.name === "legacy-round" ? 1 : 0,
-    "legacy report",
-  );
+  if (scenario.name === "corrupt-directive-after-gap") {
+    // The missing decision is explicitly reported, never synthesized or skipped silently.
+    assert.deepEqual(history.legacyRounds.map(({ round, envelope }) => ({ round, envelope })),
+      [{ round: 4, envelope: "evaluation" }]);
+    assert.ok(!history.rounds.some(view => view.round === 4));
+  } else {
+    assert.equal(history.legacyRounds.length, scenario.name === "legacy-round" ? 1 : 0);
+  }
 }
 
 // B2 additionally hashes provenance and presentation. Compare the shared
@@ -617,9 +618,8 @@ async function initialize(client: McpProcess): Promise<void> {
 }
 
 const roundEvaluation = {
-  outcome: "partial",
+  decision: "continue",
   output_summary: "Differential crash-window round.",
-  should_continue: true,
   next_context: "same_invocation",
   memory_patch: { upsert: [], remove: [] },
 };
@@ -641,7 +641,6 @@ describe("v4.1.7 phase 0 — crash-window differential", () => {
       const started = await referenceClient.tool("loopforge_start", {
         task: "Validate the crash-window differential.",
         loopId,
-        maxRounds: 3,
       });
       assert.ok(started.submissionHandle, JSON.stringify(started));
       const advanced = await referenceClient.tool("loopforge_next", {
@@ -674,7 +673,6 @@ describe("v4.1.7 phase 0 — crash-window differential", () => {
       const started = await crashClient.tool("loopforge_start", {
         task: "Validate the crash-window differential.",
         loopId,
-        maxRounds: 3,
       });
       assert.ok(started.submissionHandle, JSON.stringify(started));
       await assert.rejects(crashClient.tool("loopforge_next", {

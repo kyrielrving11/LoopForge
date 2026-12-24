@@ -24,7 +24,7 @@ async function measure(count: number) {
   try {
     for (let round = 1; round <= count; round++) {
       store.appendEntry(committedFeedbackRound(round, {
-        loopId, outcome: "partial", roundEvidence: [observation],
+        loopId, decision: "continue", roundEvidence: [observation],
         evidencePosture: fixtureEvidencePosture(round, {
           commands: [{ ...dense, status: "timeout", exitCode: null, required: false, entrypointChanged: null }],
         }),

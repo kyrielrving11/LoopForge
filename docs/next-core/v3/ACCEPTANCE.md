@@ -55,7 +55,7 @@ R8 · R7 已提交 · 沿用会话
 
 ## 2　46 项决定逐条追踪
 
-第一列回到原方案和反例。用例列指出应当新增或扩展的断言。测试链接是仓库现有起点，含适配器与外部效果的条目还须独立宿主或业务试验台。批次表示开始验证该能力的批次，联合场景持续到 B6。T 编号对应[21 对联合验收](../v2.1/REVIEW-CASES.md#pairs)。
+第一列回到原方案和反例。用例列指出应当新增或扩展的断言。测试链接是仓库现有起点，含适配器与外部效果的条目还须独立宿主或业务试验台。批次表示开始验证该能力的批次，联合场景持续到 B6。T 编号对应[21 对联合验收](../v2.1/REVIEW-CASES.md#pairs)。[B3](B3.md) 起 T01 改为跨过旧轮数边界仍能继续，另测后继准备失败时保留已提交轮。
 
 | 原问题 | 设计与批次 | 现有测试入口 | 最小可观察断言 | 交叉 |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ R8 · R7 已提交 · 沿用会话
 | [R3](../v2.1/CHOICES.md#L21) | [B3](WORK.md#round) | [round-driver](../../../loopforge/src/tests/round-driver.test.ts) | 同一委托允许一轮做完，也允许中途记录，不要求焦点字段 | T02 |
 | [R4](../v2.1/CHOICES.md#L22) | [B4](COMPILER.md#events) | [prompt-density](../../../loopforge/src/tests/prompt-density.test.ts) | 上轮建议与当前新单相反，保留作者归属且当前要求仍可见 | T04 |
 | [R5](../v2.1/CHOICES.md#L23) | [B1](STATE.md#facts) | [round-transaction](../../../loopforge/src/tests/round-transaction.test.ts) | 原件与判断齐备时，交轮只多出正式提交及对应观察，不重复登记 | T05、T06 |
-| [R6](../v2.1/CHOICES.md#L24) | [B3](WORK.md#gate) | [round-gate](../../../loopforge/src/tests/round-gate.test.ts) | 阶段完成与全局停止分开，到上限继续请求保留原决定且无后继 | T01 |
+| [R6](../v2.1/CHOICES.md#L24) | [B3](WORK.md#gate) | [跨轮连续性](../../../loopforge/src/tests/objective-refinement.test.ts) | 阶段完成与全局停止分开，连续提交 201 轮仍可进入 202 轮，验收和计划要求保留 | T01 |
 | [E1](../v2.1/CHOICES.md#L34) | [B3](WORK.md#contract) | [self-eval](../../../loopforge/src/tests/self-eval.test.ts) | 三种合法最小评估可接受，漏必填或携带禁止字段零副作用 | T01、T08 |
 | [E2](../v2.1/CHOICES.md#L35) | [B3](WORK.md#contract) | [acceptance](../../../loopforge/src/tests/acceptance.test.ts) | 作者写同名目标、限制或达标声明均不改变正式验收 | T09、T10 |
 | [E3](../v2.1/CHOICES.md#L36) | [B2](MEMORY.md#history) | [dreaming-core](../../../loopforge/src/tests/dreaming-core.test.ts) | 只保留未决反例也可提交，后来只排除一个原因仍保留其余解释 | T07 |
@@ -95,7 +95,7 @@ R8 · R7 已提交 · 沿用会话
 | [P5](../v2.1/CHOICES.md#L88) | [B4](COMPILER.md#events) | [boundary-observation](../../../loopforge/src/tests/boundary-observation.test.ts) | 只改要求、只改文件、两者都改、未知四组分列 | T20 |
 | [P6](../v2.1/CHOICES.md#L89) | [B4](COMPILER.md#views) | [state-file](../../../loopforge/src/tests/state-file.test.ts) | 关闭状态页仍能查全，原地重读不换写权或消费预约 | T13、T16、T20 |
 | [U1](../v2.1/CHOICES.md#L70) | [B1](SOURCES.md#intake) | [round-transaction](../../../loopforge/src/tests/round-transaction.test.ts) | 原文空白和换行无损保留，仅地址不得标正文已存 | T05、T19 |
-| [U2](../v2.1/CHOICES.md#L71) | [B1](SOURCES.md#receipt) | [lifecycle-recovery](../../../loopforge/src/tests/lifecycle-recovery.test.ts) | 续接、终轮、上限、拒收及接收后丢包分别对账 | T05、T17 |
+| [U2](../v2.1/CHOICES.md#L71) | [B1](SOURCES.md#receipt) | [lifecycle-recovery](../../../loopforge/src/tests/lifecycle-recovery.test.ts) | 续接、终轮、受阻、拒收及接收后丢包分别对账 | T05、T17 |
 | [U3](../v2.1/CHOICES.md#L72) | [B1](SOURCES.md#intake) | [mcp-server](../../../loopforge/src/tests/mcp-server.test.ts) | 同版重送、同键异文冲突、同文不同单、无身份四者分清 | T14、T21 |
 | [U4](../v2.1/CHOICES.md#L73) | [B1](SOURCES.md#intake) | [acceptance](../../../loopforge/src/tests/acceptance.test.ts) | 局部撤回只影响 Y，X 原要求保留，不自动获得新增授权 | T10、T14、T19、T21 |
 | [U5](../v2.1/CHOICES.md#L74) | [B1](SOURCES.md#receipt) | [submission-receipt](../../../loopforge/src/tests/submission-receipt.test.ts) | 保存限制提前告知，未接收与无法确认能区分 | T17 |

@@ -217,7 +217,7 @@ describe("v4.1.4 — a capture the collector ends still names its command", () =
     );
 
     const gate = evaluateRoundGate({
-      selfEval: evaluationFor({ outcome: "success", shouldContinue: false }),
+      selfEval: evaluationFor({ decision: "complete" }),
       afterEvidence: [observation],
       attempt: 1,
     });
@@ -237,8 +237,8 @@ describe("v4.1.4 — a capture the collector ends still names its command", () =
 });
 
 describe("required command verification", () => {
-  it("rejects a success claim when a required command failed", () => {
-    const evaluation = evaluationFor({ outcome: "success", shouldContinue: false });
+  it("rejects completion when a required command failed", () => {
+    const evaluation = evaluationFor({ decision: "complete" });
     const result = evaluateRoundGate({
       selfEval: evaluation,
       afterEvidence: [{
@@ -280,8 +280,7 @@ describe("required command verification", () => {
     resetPolicy();
     try {
       const evaluation = evaluationFor({
-        outcome: "success",
-        shouldContinue: false,
+        decision: "complete",
       });
       const result = evaluateRoundGate({
         selfEval: evaluation,

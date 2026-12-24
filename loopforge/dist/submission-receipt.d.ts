@@ -17,20 +17,13 @@ import type { RoundProcessResult } from "./round-coordinator.js";
 import { type LoopMemoryEffect } from "./loop-memory.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedRoundView } from "./committed-round.js";
-export interface ReceiptFacts {
-    /** The next compile's active constraint set, or null when not observed. */
-    constraintsActiveAfter: string[] | null;
-    /** The next compile's effective retired set, or null when not observed. */
-    constraintsRetiredAfter: string[] | null;
-}
 export interface ReceiptInput {
     snapshot: RoundTransactionSnapshot;
-    selfEval: SelfEvaluation;
+    selfEval: SelfEvaluation | null;
     pr: RoundProcessResult;
     disposition: SubmissionReceipt["disposition"];
     diagnostics: SubmissionDiagnostic[];
     submittedFields: string[];
-    facts: ReceiptFacts;
     nextArtifact?: PromptArtifact | null;
     /** The round delta (already derived) used by the files reconciliation. */
     evidenceDeltas: ObservationDelta[];
@@ -57,6 +50,7 @@ export declare function summarizeSubmissionReceipt(receipt: SubmissionReceipt): 
  *  precomputed "no effect"; omitting the options object keeps the historical
  *  per-view computation path (public API). */
 export interface CommittedReceiptOptions {
+    successor?: PromptArtifact | null;
     memoryEffect?: LoopMemoryEffect | null;
 }
 /** Rebuild the same receipt from committed history. No new persistence and

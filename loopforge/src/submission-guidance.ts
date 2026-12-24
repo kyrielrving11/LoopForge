@@ -12,16 +12,13 @@
 
 import { createHash } from "node:crypto";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
-import type {
-  CriterionStatus,
-} from "./protocol.js";
 import { LOOP_MEMORY_LIMITS } from "./loop-memory.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Field guide
 // ═══════════════════════════════════════════════════════════════════════════
 
-export type FieldNature = "report" | "claim" | "proposal" | "transition" | "control";
+export type FieldNature = "report" | "transition" | "control";
 
 export interface FieldGuide {
   /** Dotted path, e.g. `memory_patch.upsert[0].id`. */
@@ -59,18 +56,12 @@ export interface FieldGuide {
  *  required while continuing; those are delivered as descriptions so the
  *  runtime validates them and answers with `evaluation_invalid`. */
 export const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string> = new Set([
-  "outcome",
-  "should_continue",
+  "decision",
 ]);
 
 export const FIELD_ORDER = [
-  "outcome",
-  "should_continue",
+  "decision",
   "output_summary",
-  "claims",
-  "objective_refinement",
-  "discovered_constraints",
-  "retracted_constraints",
   "memory_patch",
   "next_context",
   "worker_results",
@@ -78,10 +69,6 @@ export const FIELD_ORDER = [
 ] as const;
 
 export type FieldPath = (typeof FIELD_ORDER)[number];
-
-const OUTCOME_COMBINATIONS =
-  "success/blocked require should_continue=false; blocked also needs a " +
-  "non-empty blocker. partial/failed require should_continue=true.";
 
 export const NEXT_ACTIONS =
   "Always pass the held submissionHandle. Submit either evaluation or recovery, " +
@@ -212,94 +199,26 @@ function memoryPatchDescription(
 
 const GUIDES: FieldGuide[] = [
   {
-    path: "outcome",
-    purpose: "The ONE round conclusion.",
-    when: "Every round: success | partial | failed | blocked. " + OUTCOME_COMBINATIONS,
-    nature: "claim",
-    downstream: "Stop reason; a claim, not evidence.",
-    toolDescription:
-      "Required. success | partial | failed | blocked. " +
-      OUTCOME_COMBINATIONS + " This is the ONE " +
-      "round conclusion.",
-    core: true,
-    required: true,
-  },
-  {
-    path: "should_continue",
-    purpose: "Whether the loop should advance to another round.",
-    when: "Every round; false only for success or a concrete blocked stop.",
+    path: "decision",
+    purpose: "Record progress, declare completion or explain why work is blocked.",
+    when: "Every evaluation.",
     nature: "control",
-    downstream: "Controls the next round; partial progress is true.",
+    downstream: "Continue work or request a terminal disposition.",
     toolDescription:
-      "Required. false ONLY for outcome=success or outcome=blocked with a " +
-      "non-empty blocker. Partial or failed work must use true.",
+      "Required. continue records progress with next_context. complete requests an overall stop. " +
+      "blocked requires blocker. Omit next_context and memory_patch.show_next on either stop. " +
+      "A non-passing required after-command rejects only complete.",
     core: true,
     required: true,
   },
   {
     path: "output_summary",
-    purpose: "What was actually done this round, not what was attempted.",
+    purpose: "Useful results, unsuccessful tests and open questions.",
     when: "Optional; omit when there is nothing useful to report.",
     nature: "report",
     downstream: "Committed record; never machine evidence.",
     toolDescription:
-      "Optional. Specific, actionable summary of what was DONE this round — " +
-      "not what was attempted. Do not restate the plan.",
-  },
-  {
-    path: "claims",
-    array: true,
-    purpose: "Claims about objective criteria.",
-    when:
-      "When declaring criteria met/remaining; cite real cr- ids from this prompt.",
-    nature: "claim",
-    downstream: "Advisory Agent declaration; never machine evidence.",
-    toolDescription:
-      "Optional. Advisory criterion claims: each entry is { id, outcome } " +
-      "where id is a cr-XXXXXXXX objective criterion id rendered in this " +
-      "prompt and outcome is met | remaining. Unknown or malformed entries are " +
-      "dropped with a diagnostic. A claim never verifies anything by itself. " +
-      "outcome=success cannot carry a remaining claim.",
-  },
-  {
-    path: "objective_refinement",
-    purpose:
-      "The Agent's working version of the OVERALL starting objective — not the " +
-      "current round.",
-    when:
-      "Only when the overall objective genuinely evolved; omit when unchanged.",
-    nature: "report",
-    downstream: "Working objective text only; never acceptance/criteria.",
-    toolDescription:
-      "Optional, at most 1000 chars. A refined statement of the OVERALL " +
-      "starting objective when understanding genuinely changed. It never " +
-      "rewrites the operator acceptance, criteria or hard constraints, and it " +
-      "is not the round task. Omit when the objective is unchanged.",
-  },
-  {
-    path: "discovered_constraints",
-    array: true,
-    purpose: "New constraints that later rounds must respect.",
-    when: "When this round found a limit not known before.",
-    nature: "report",
-    downstream: "Merged into active constraints; over-limit dropped.",
-    toolDescription:
-      "New constraints that must apply to later rounds. This is the ONLY " +
-      "promotion channel for a worker-discovered constraint: a worker result " +
-      "stays a report until the main agent states the constraint here.",
-  },
-  {
-    path: "retracted_constraints",
-    array: true,
-    purpose: "Existing constraints that are no longer correct or relevant.",
-    when: "When a prior constraint is proven wrong or obsolete.",
-    nature: "report",
-    downstream:
-      "Only active Agent-discovered constraints; operator/plan immutable.",
-    toolDescription:
-      "Optional. Active Agent-discovered constraints that are no longer valid, " +
-      "by c-XXXXXXXX id or exact text. Operator criteria/hard constraints and " +
-      "plan constraints cannot be retracted. Omit when none.",
+      "Optional. Record results, uncertainties or gaps worth carrying forward.",
   },
   {
     path: "memory_patch",
@@ -320,20 +239,20 @@ const GUIDES: FieldGuide[] = [
       "Decide whether the NEXT round continues this model conversation or " +
       "starts a new one.",
     when:
-      "Required when should_continue=true; omit when should_continue=false.",
+      "Required when decision=continue. Omit for complete and blocked.",
     nature: "control",
     downstream:
       "The next compile derives same_invocation / agent_continuation (L1) or " +
       "fresh_invocation / agent_requested (L2).",
     toolDescription:
-      "Required when should_continue=true; omit when should_continue=false. " +
+      "Required when decision=continue. Omit for complete and blocked. " +
       NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
       NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
       NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
       NEXT_CONTEXT_DECISION_GUIDANCE.compression + " The choice is " +
       "committed fact and is audited; hard boundaries (retry, rejection " +
       "escalation, recovery redo, first round, invocation recovery) override " +
-      "it. The last configured round accepts the value with no successor. " +
+      "it. " +
       "LoopForge never reads token counts, compression events, provider " +
       "summaries or cache state to make this boundary.",
     required: true,
@@ -348,43 +267,33 @@ const GUIDES: FieldGuide[] = [
     toolDescription:
       "Optional. Results of sub-agent / Worker delegations this round. Each " +
       "entry must declare an outcome. Entries without a valid outcome are " +
-      "dropped with a diagnostic. To make a worker finding a global " +
-      "constraint, submit it in top-level discovered_constraints.",
+      "dropped with a diagnostic. Record durable findings in memory.",
     reportOnly: true,
   },
   {
     path: "blocker",
     purpose: "A concrete description of what blocks the work.",
-    when: "Required when outcome=blocked; ignored (with a diagnostic) otherwise.",
+    when: "Only for blocked.",
+    required: true,
     nature: "report",
     downstream: "Stop reason.",
-    toolDescription:
-      "Required when outcome=blocked (trim non-empty, at most 500 chars). State " +
-      "what cannot proceed and why. Before declaring blocked, if a specific " +
-      "question to the operator could unblock the round, call " +
-      "loopforge_operator_assist(operation=\"request\") instead of stopping. " +
-      "When another outcome is declared it is dropped with a diagnostic and " +
-      "never rejects the round.",
+    toolDescription: "Required only for blocked. Give a concrete reason in 1–500 UTF-16 code units after trimming.",
   },
 ];
 
 const GUIDE_BY_PATH = new Map(GUIDES.map((guide) => [guide.path, guide]));
 
-/** v4.1.2: every field the submission contract requires. `next_context` is
- *  conditionally required (continuing rounds only); it is still listed here
- *  so prompt templates and metrics never treat it as an optional opportunity. */
+/** Includes decision-dependent requirements (next_context and blocker). */
 export const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string> = new Set(
   GUIDES.filter((guide) => guide.required === true).map((guide) => guide.path),
 );
 
-/** v4.1.2: the two minimal legal evaluation shapes. They are the base
- *  templates the L2 submission contract publishes; the L1/L0 one-line
- *  contract names the required fields without re-printing both objects. */
+/** Minimal continuing and completed submissions. */
 export const SUBMISSION_CONTINUE_BASE =
-  '{"outcome":"partial","should_continue":true,' +
+  '{"decision":"continue",' +
   '"next_context":"same_invocation","memory_patch":{}}';
 export const SUBMISSION_STOP_BASE =
-  '{"outcome":"success","should_continue":false,"memory_patch":{}}';
+  '{"decision":"complete","memory_patch":{}}';
 
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
@@ -401,17 +310,6 @@ export function fieldGuideDescription(path: string): string {
   return GUIDE_BY_PATH.get(path)?.toolDescription ?? "";
 }
 
-/** The claims structure hint. Its child descriptions come from the same field
- *  guide the prompt and receipts use. Like the memory hint it is
- *  annotation-only below the root: the runtime normalizes advisory claims, so
- *  the advertised schema must not pre-reject them. */
-export const CLAIMS_GUIDANCE = {
-  description:
-    "Optional. Advisory criterion claims: each entry is { id, outcome } with " +
-    "a real cr- id rendered in this prompt. Claims never verify anything by " +
-    "themselves and outcome=success cannot carry a remaining claim.",
-  example: [{ id: "cr-12345678", outcome: "met" }],
-} as const;
 
 /** The model-facing memory_patch tree. The root is typed only so the field is
  *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
@@ -463,26 +361,6 @@ export function memoryPatchSchemaHint(
   };
 }
 
-/** The model-facing claims tree. Child descriptions are the field guide's own
- *  text; no nested type/required/enum assertion is published. */
-export function claimsSchemaHint(): Record<string, unknown> {
-  return {
-    description: fieldGuideDescription("claims"),
-    items: {
-      description: "One { id, outcome } claim.",
-      properties: {
-        id: {
-          description:
-            "A real cr-XXXXXXXX criterion id rendered in this prompt; " +
-            "never invent one.",
-        },
-        outcome: { description: "met | remaining." },
-      },
-    },
-    examples: [structuredClone(CLAIMS_GUIDANCE.example)],
-  };
-}
-
 /** Hash the exact stable field-meaning facts. Kept pure so a test can prove
  *  that a hint/limit change moves GUIDANCE_ID. */
 export function computeGuidanceId(payload: unknown): string {
@@ -518,10 +396,6 @@ export function guidanceIdFacts(): Record<string, unknown> {
       recoveryHint: memoryPatchSchemaHint("recovery"),
       dreamHint: memoryPatchSchemaHint("dream"),
     },
-    claims: {
-      descriptor: CLAIMS_GUIDANCE,
-      hint: claimsSchemaHint(),
-    },
     // v4.1.7: the dream tool's model-facing contract. The delivery choice is
     // part of the tool semantics, so changing it must move GUIDANCE_ID.
     nextActions: NEXT_ACTIONS,
@@ -548,119 +422,21 @@ export function allFieldGuidePaths(): string[] {
   return GUIDES.map((guide) => guide.path);
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Examples
-// ═══════════════════════════════════════════════════════════════════════════
-
-export interface FieldExampleContext {
-  commands: ReadonlyArray<string>;
-  criteria?: ReadonlyArray<CriterionStatus>;
-}
-
-/** A legal minimal example for a field, or null when the current facts make the
- *  field unusable (no real id/command to cite). The renderer omits nulls; it
- *  never invents an id. */
-export function fieldExample(
-  path: string,
-  ctx: FieldExampleContext,
-): unknown | null {
-  switch (path) {
-    case "outcome": return "partial";
-    case "should_continue": return true;
-    case "output_summary": return "<what was done and verified>";
-    case "claims": {
-      const criterion = ctx.criteria?.[0];
-      return criterion ? [{ id: criterion.id, outcome: "met" }] : null;
-    }
-    case "objective_refinement":
-      return "<refined objective>";
-    case "discovered_constraints":
-      return ["<new constraint>"];
-    case "retracted_constraints":
-      return ["<c- id or exact text>"];
-    case "memory_patch": return {};
-    case "next_context": return "same_invocation";
-    case "worker_results":
-      return [{
-        agentId: "<worker id>",
-        subTask: "<delegated subtask>",
-        resultSummary: "<worker report>",
-        outcome: "success",
-      }];
-    case "blocker": return "<what cannot proceed and why>";
-    default: return null;
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Applicability
-// ═══════════════════════════════════════════════════════════════════════════
-
-/** Semantic applicability — the ONE rule, deliberately independent of prompt
- *  level. Core fields and the two baseline execution-report fields are always
- *  applicable; the rest depend on facts the runtime can actually observe.
- *  Future events (delegation, a subtask boundary, a falsified assumption)
- *  remain conditional opportunities, not render-time facts. */
-export function isFieldApplicable(path: string, facts: SelfEvalPromptContext): boolean {
-  const guide = GUIDE_BY_PATH.get(path);
-  if (!guide) return false;
-  if (guide.core) return true;
-  switch (path) {
-    case "claims":
-      return (facts.criteria ?? []).length > 0;
-    case "objective_refinement":
-      return true;
-    default:
-      return true;
-  }
-}
-
-/** Optional-field membership: a non-core, non-required, applicable field.
- *  The level is deliberately absent — L0/L1/L2 offer the same fields; only
- *  state density changes. */
-export function isFieldPrompted(path: string, facts: SelfEvalPromptContext): boolean {
-  const guide = GUIDE_BY_PATH.get(path);
-  if (!guide || guide.core || guide.required) return false;
-  return isFieldApplicable(path, facts);
-}
-
-/** Deterministic optional-field order, shared by the renderer and tests. */
-export function promptedFieldPaths(facts: SelfEvalPromptContext): string[] {
-  return FIELD_ORDER.filter((path) => isFieldPrompted(path, facts));
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Prompt block
-// ═══════════════════════════════════════════════════════════════════════════
-
-export interface SelfEvalPromptContext {
-  round: number;
-  maxRounds?: number;
-  commands: ReadonlyArray<string>;
-  criteria?: ReadonlyArray<CriterionStatus>;
-}
-
-/** The applicable optional top-level field NAMES, in one fixed order. Their
- *  meaning lives only in the tool schema. Required fields are not listed:
- *  they appear in the two base shapes. */
-function optionalSubmissionFields(ctx: SelfEvalPromptContext): string[] {
-  const paths = promptedFieldPaths(ctx);
-  const topLevel = new Set(paths.map((path) => path.split(".")[0]!));
-  return [
-    "claims", "objective_refinement", "discovered_constraints",
-    "retracted_constraints", "worker_results", "blocker",
-  ].filter((path) => topLevel.has(path));
+/** Optional fields have the same order at every prompt level. */
+export function promptedFieldPaths(): string[] {
+  return GUIDES.filter((guide) => !guide.core && !guide.required).map((guide) => guide.path);
 }
 
 /** The fresh-conversation (L2) submission contract: the minimal legal shapes,
  *  the optional field NAMES, and one sentence for the context decision. */
-export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
+export function renderSelfEvalBlock(): string {
   return [
     "### LoopForge Evaluation",
     "",
     `Continuing: ${SUBMISSION_CONTINUE_BASE}`,
-    `Stopping: ${SUBMISSION_STOP_BASE}`,
-    "Optional: " + optionalSubmissionFields(ctx).join(", ") +
+    `Complete: ${SUBMISSION_STOP_BASE}`,
+    'Blocked: {"decision":"blocked","blocker":"<specific reason>","memory_patch":{}}',
+    "Optional: " + promptedFieldPaths().join(", ") +
       " → `loopforge_next` tool schema (tools/list)",
     "`memory_patch` is required every round; `{}` means checked and nothing " +
       "durable changed. " + LOOP_MEMORY_PROMPT_GUIDANCE,
@@ -672,14 +448,13 @@ export function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string {
 /** The continuing-invocation (L1/L0) submission contract: ONE line. The
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
-export function renderSubmitLine(_ctx: SelfEvalPromptContext): string {
+export function renderSubmitLine(): string {
   // v4.1.7: the conversation already holds the fresh prompt's explanation and
   // the MCP instructions hold the optional field names and memory continuity;
   // this line keeps only the call shape, the required fields, the `{}` meaning
   // and the pointer.
-  return "`loopforge_next(submissionHandle, evaluation)` · required outcome, " +
-    "should_continue, memory_patch, next_context when continuing · stop omits " +
-    "next_context · `{}` = no memory change · → tools/list";
+  return "`loopforge_next(submissionHandle, evaluation)` · decision, memory_patch (`{}` = no memory change) · " +
+    "next_context only for continue · blocker only for blocked · → tools/list";
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

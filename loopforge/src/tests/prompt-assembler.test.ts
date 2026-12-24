@@ -15,11 +15,10 @@ import {
   CURRENT_USER_INSTRUCTION_AUTHORITY,
   type CanonicalLoopState,
 } from "../canonical-state.js";
-import type { ConstraintMeta, LoopMemoryView } from "../protocol.js";
+import type { LoopMemoryView } from "../protocol.js";
 import { emptyLoopMemoryView, loopMemoryView } from "../loop-memory.js";
 import { fixtureEvidencePosture } from "./_helpers.js";
-import { deriveItemId } from "../token-utils.js";
-import { deriveConfiguredCapability, getPolicy, resetPolicy, setPolicyForTest, DEFAULT_POLICY } from "../policy.js";
+import { deriveConfiguredCapability, DEFAULT_POLICY } from "../policy.js";
 import { GUIDANCE_ID } from "../submission-guidance.js";
 import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
 // The round gate's stable check list: the coverage test below iterates it so
@@ -54,7 +53,6 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
     loopId: "test-loop",
     round: 1,
-    maxRounds: 20,
     goalId: "goal-1",
     objective: "Test the assembler",
     rejectionNotice: null,
@@ -63,7 +61,6 @@ function minimalState(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoo
     successCriteria: ["all tests pass"],
     hardConstraints: ["no runtime deps"],
     activeConstraints: ["no runtime deps", "all tests pass"],
-    retiredConstraints: [],
     constraintMetadata: [],
     warnings: [],
     verificationFlags: [],
@@ -104,7 +101,6 @@ function input(overrides: Partial<PromptAssemblyInput> = {}): PromptAssemblyInpu
     attempt,
     contextMode,
     contextReason,
-    submission: { round: state.round, commands: [] },
     ...rest,
   };
 }
@@ -235,7 +231,6 @@ describe("assemblePromptArtifact — L2", () => {
 
   it("v3.9.5: L2 always renders structured sections, never the state blob", () => {
     const state = minimalState({
-      retiredConstraints: ["old-rule"],
     });
     const artifact = assemblePromptArtifact(input({ level: "l2", state }));
     assert.ok(!artifact.renderedPrompt.includes("Phase Anchors"),
@@ -277,12 +272,9 @@ describe("assemblePromptArtifact — memory boundary", () => {
     }
   });
 
-  it("does not confuse the working Objective with Operator Acceptance", () => {
-    assert.match(CURRENT_USER_INSTRUCTION_AUTHORITY, /working Objective/);
-    assert.match(CURRENT_USER_INSTRUCTION_AUTHORITY, /objective_refinement/);
-    assert.match(CURRENT_USER_INSTRUCTION_AUTHORITY, /Operator Acceptance/);
-    assert.ok(!CURRENT_USER_INSTRUCTION_AUTHORITY.includes("changed objective"),
-      "the authority note must not forbid objective_refinement");
+  it("distinguishes current instructions from immutable requirements", () => {
+    assert.match(CURRENT_USER_INSTRUCTION_AUTHORITY, /operator task, Success Criteria/);
+    assert.doesNotMatch(CURRENT_USER_INSTRUCTION_AUTHORITY, /objective_refinement/);
   });
 
   it("does not call the state file the source of truth", () => {
@@ -347,7 +339,6 @@ describe("assemblePromptArtifact — memory boundary", () => {
       level: "l2",
       state: minimalState({
         loopMemory: memory(),
-        retiredConstraints: ["old rule"],
       }),
     }));
     for (const id of [
@@ -460,7 +451,7 @@ describe("v3.2 — verification flag actions", () => {
       }),
     }));
     assert.match(artifact.renderedPrompt,
-      /→ Fix: Re-run the required verification command/);
+      /→ Fix: Resolve the required command failure/);
     // The base line keeps its machine prefix (and carries the f- id).
     assert.match(
       artifact.renderedPrompt,
@@ -506,20 +497,8 @@ describe("v3.2 — verification flag actions", () => {
       }),
     }));
     assert.match(artifact.renderedPrompt,
-      /→ Fix: Re-run the required verification command/);
+      /→ Fix: Resolve the required command failure/);
     assert.ok(artifact.renderedPrompt.includes("🚫"));
-  });
-
-  it("renders the nonterminal stop veto action on retry", () => {
-    const artifact = assemblePromptArtifact(input({
-      level: "l0",
-      state: minimalState({
-        rejectionNotice: "retry this round",
-        verificationFlags: [flag("error", "nonterminal_outcome_stop")],
-      }),
-    }));
-    assert.match(artifact.renderedPrompt,
-      /Continue the round with should_continue=true/);
   });
 
   it("adds no action for an unmapped check", () => {
@@ -536,8 +515,7 @@ describe("v3.2 — verification flag actions", () => {
   it("covers every round-gate check (no name drift)", () => {
     assert.deepEqual(
       [...ROUND_GATE_CHECKS],
-      ["required_command_failed", "nonterminal_outcome_stop"],
-      "the round gate has exactly two narrow checks",
+      ["required_command_failed"],
     );
     for (const check of ROUND_GATE_CHECKS) {
       const action = roundGateActionFor(check);
@@ -564,9 +542,9 @@ describe("v3.3 — Roadmap section", () => {
     round: 7,
     criterionStatuses: [
       { id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
-        agent_claim: null },
+        },
       { id: "cr-22222222", text: "no regressions", verify_with: [],
-        agent_claim: { outcome: "remaining" as const, round: 2 } },
+        },
     ],
   });
 
@@ -589,7 +567,7 @@ describe("v3.3 — machine dashboard rows and round stats", () => {
     const state = minimalState({
       criterionStatuses: [
         { id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
-          agent_claim: null },
+          },
       ],
     });
     const artifact = assemblePromptArtifact(input({
@@ -622,7 +600,6 @@ describe("assemblePromptArtifact — budget determinism", () => {
     rejectionNotice: "a blocker",
     warnings: ["a compile warning"],
     loopMemory: memory(),
-    retiredConstraints: ["an old rule"],
   });
 
   it("renders the protected set even when the budget cannot hold it", () => {
@@ -791,7 +768,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       assert.ok(!prompt.includes(ROUND_BOUNDARY_SUBMISSION), level);
       assert.ok(!prompt.includes("### LoopForge Evaluation"), level);
       assert.match(prompt,
-        /### Submit\n`loopforge_next\(submissionHandle, evaluation\)` · required/, level);
+        /### Submit\n`loopforge_next\(submissionHandle, evaluation\)` · decision/, level);
     }
   });
 

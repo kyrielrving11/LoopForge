@@ -6,7 +6,6 @@ export declare const HISTORY_FIELDS: {
     transactionId: string;
     checkpointId: string;
     memoryId: string;
-    criterionId: string;
     commandId: string;
     filePath: string;
 };

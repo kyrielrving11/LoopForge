@@ -7,7 +7,7 @@
 import type { MachineObservation } from "./protocol.js";
 import type { ObservationDelta } from "./evidence-provider.js";
 import type { VaultEntry } from "./loop-store.js";
-import type { CheckpointRef, CompiledRoundFacts, CriterionClaim, EvidencePosture, LoopMemoryPatch, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundOutcome, SelfEvaluation, SubmissionDiagnostic } from "./protocol.js";
+import type { CheckpointRef, CompiledRoundFacts, EvidencePosture, LoopMemoryPatch, LoopRoundResult, OperatorAcceptance, PromptArtifact, RecoveryDirective, RoundDecision, SelfEvaluation, SubmissionDiagnostic } from "./protocol.js";
 import type { RoundProcessResult } from "./round-coordinator.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
@@ -41,8 +41,6 @@ export interface CommittedRoundView {
     readonly attempt: number;
     readonly promptArtifact: PromptArtifact | null;
     readonly evaluation: SelfEvaluation | null;
-    /** v4.1.4: the Agent's committed advisory criterion claims. */
-    readonly claims: CriterionClaim[] | null;
     /** v4.1.4: the dreams committed with this round, in submission order. A
      *  rollback directive carries none. They fold at `(round, 1, k)`, before
      *  the evaluation patch at `(round, 2)`. */
@@ -53,12 +51,8 @@ export interface CommittedRoundView {
      *  only on a hand-built/library view. */
     readonly evidencePosture: EvidencePosture | null;
     readonly action: CommittedAction;
-    /** v4.0.6: the Agent-declared outcome. */
-    readonly agentOutcome: RoundOutcome | null;
-    /** v4.0.6: the Agent's committed overall-objective refinement, if this
-     *  round carried one. The latest such value on the current branch is the
-     *  working objective text. */
-    readonly objectiveRefinement?: string;
+    /** Author decision, absent for a rollback directive. */
+    readonly agentDecision: RoundDecision | null;
     readonly beforeEvidence: MachineObservation[];
     readonly afterEvidence: MachineObservation[];
     /** v3.8: derived before→after delta — never persisted (the transaction
@@ -73,11 +67,6 @@ export interface CommittedRoundView {
     readonly evidenceIncomplete: boolean;
     /** Normalized round-level declarations used by compiler projections. */
     readonly outputSummary?: string;
-    readonly discoveredConstraints?: string[];
-    readonly activeConstraints?: string[];
-    /** Effective retirements from the compile that produced this round. */
-    readonly compiledRetirements?: string[];
-    readonly retractedConstraints?: string[];
 }
 export declare function decodeCommittedRound(entry: VaultEntry, resolver?: BoundaryResolver): CommittedRoundView | null;
 /** v3.9.6: decode a committed rollback directive event. It is a typed event

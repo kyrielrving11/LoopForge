@@ -49,9 +49,8 @@ function firstToolPayload(response: Record<string, unknown>): Record<string, unk
 }
 
 const STOP_EVALUATION = {
-  outcome: "success",
+  decision: "complete",
   output_summary: "no more work",
-  should_continue: false,
   memory_patch: { upsert: [], remove: [] },
 };
 
@@ -193,9 +192,8 @@ describe("MCP stdio input boundary", () => {
         arguments: {
           submissionHandle,
           evaluation: {
-            outcome: "nope",
+            decision: "nope",
             output_summary: "done",
-            should_continue: false,
           },
         },
       });
@@ -211,7 +209,7 @@ describe("MCP stdio input boundary", () => {
       assert.deepEqual(
         ((toolError.details as Record<string, unknown>).invalid as Array<Record<string, unknown>>)
           .map((item) => item.field),
-        ["outcome"],
+        ["decision"],
       );
 
       const unknownField = await rpc.request("tools/call", {
@@ -228,9 +226,8 @@ describe("MCP stdio input boundary", () => {
         name: "loopforge_next",
         arguments: {
           evaluation: {
-            outcome: "success",
+            decision: "complete",
             output_summary: "done",
-            should_continue: false,
           },
         },
       });
@@ -264,8 +261,7 @@ describe("MCP stdio input boundary", () => {
         arguments: {
           submissionHandle: handle,
           evaluation: {
-            outcome: "failed",
-            should_continue: true,
+            decision: "continue",
             next_context: "same_invocation",
             memory_patch: { upsert: "not an array", remove: [{ id: "x" }] },
           },
@@ -293,8 +289,7 @@ describe("MCP stdio input boundary", () => {
         arguments: {
           submissionHandle: handle,
           evaluation: {
-            outcome: "partial",
-            should_continue: true,
+            decision: "continue",
             next_context: "same_invocation",
             memory_patch: {},
           },

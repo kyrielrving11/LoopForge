@@ -24,14 +24,7 @@ import {
 // ═══════════════════════════════════════════════════════════════════════════
 
 function se(overrides: Partial<SelfEvaluation> = {}): SelfEvaluation {
-  const { should_continue, outcome, output_summary, ...rest } = overrides;
-  return evaluationFor({
-    outcome: outcome ?? "failed",
-    outputSummary: output_summary ?? "Fixed 3 bugs in auth module.",
-    shouldContinue: should_continue ?? true,
-    remaining: ["add unit tests"],
-    ...rest,
-  });
+  return evaluationFor({ decision: overrides.decision, outputSummary: overrides.output_summary, blocker: overrides.blocker });
 }
 
 /** An after-phase command observation. The default passes. */
@@ -94,7 +87,6 @@ function minimalInput(overrides: Partial<RoundProcessInput> = {}): RoundProcessI
   return {
     loopId: "test-loop",
     currentRound: 2,
-    maxRounds: 20,
     selfEval: se(),
     evidenceDeltas: deltasFrom([cmdSnap()]),
     attempt: 1,
@@ -133,38 +125,21 @@ describe("v4.1.4 — stop declaration mapping", () => {
     assert.equal(result.action, "continue");
     assert.equal("verificationFlags" in result, false,
       "an accepted round commits no findings field at all");
-    assert.equal(result.agentOutcome, "failed");
+    assert.equal(result.agentDecision, "continue");
   });
 
-  it("maps outcome=success + stop to completed", () => {
+  it("maps decision=complete + stop to completed", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success", should_continue: false }),
+      selfEval: se({ decision: "complete" }),
     }));
     assert.equal(result.action, "stop");
     assert.equal(result.stopReason, "completed");
   });
 
-  it("rejects outcome=partial + stop through the round gate", () => {
-    const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "partial", should_continue: false }),
-    }));
-    assert.equal(result.action, "reject");
-    assert.equal(result.rejectionCheck, "nonterminal_outcome_stop");
-  });
-
-  it("rejects outcome=failed + stop through the round gate", () => {
-    const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "failed", should_continue: false }),
-    }));
-    assert.equal(result.action, "reject");
-    assert.equal(result.rejectionCheck, "nonterminal_outcome_stop");
-  });
-
-  it("maps outcome=blocked + stop to blocked", () => {
+  it("maps decision=blocked + stop to blocked", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({
-        outcome: "blocked",
-        should_continue: false,
+        decision: "blocked",
         blocker: "missing production credentials",
       }),
     }));
@@ -172,13 +147,13 @@ describe("v4.1.4 — stop declaration mapping", () => {
     assert.equal(result.stopReason, "blocked");
   });
 
-  it("stops at maxRounds", () => {
-    const result = coordinator.processRound(minimalInput({
-      currentRound: 20,
-      maxRounds: 20,
-    }));
-    assert.equal(result.action, "stop");
-    assert.equal(result.stopReason, "max_rounds");
+  it("continues across the former default and beyond", () => {
+    for (const currentRound of [199, 200, 201, 10_000]) {
+      const result = coordinator.processRound(minimalInput({ currentRound }));
+      assert.equal(result.agentDecision, "continue");
+      assert.equal(result.action, "continue");
+      assert.equal(result.stopReason, undefined);
+    }
   });
 
   it("an entrypoint change is recorded, never rejected", () => {
@@ -202,7 +177,7 @@ describe("v4.1.4 — stop declaration mapping", () => {
       data: { ...cmdSnap("passed").data, entrypointFiles: ["package.json"] },
     };
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success", should_continue: false }),
+      selfEval: se({ decision: "complete" }),
       evidenceDeltas: deltasFrom([git as unknown as MachineObservation, command]),
     }));
     assert.equal(result.action, "stop");
@@ -212,7 +187,7 @@ describe("v4.1.4 — stop declaration mapping", () => {
 
   it("completed does not depend on any command result", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success", should_continue: false }),
+      selfEval: se({ decision: "complete" }),
       evidenceDeltas: [],
       afterEvidence: [],
     }));
@@ -230,7 +205,7 @@ describe("v4.1.4 — rejection", () => {
 
   it("rejects a success declaration contradicted by a failed required command", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success", should_continue: false }),
+      selfEval: se({ decision: "complete" }),
       evidenceDeltas: deltasFrom([failingRequired()]),
     }));
     assert.equal(result.action, "reject");
@@ -243,7 +218,7 @@ describe("v4.1.4 — rejection", () => {
 
   it("still rejects on the third attempt instead of terminating", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success", should_continue: false }),
+      selfEval: se({ decision: "complete" }),
       evidenceDeltas: deltasFrom([failingRequired()]),
       attempt: 3,
     }));
@@ -251,27 +226,20 @@ describe("v4.1.4 — rejection", () => {
     assert.match(result.rejectionPrompt ?? "", /already been rejected/);
   });
 
-  it("records partial evidence while continuing, and rejects only its illegal stop", () => {
+  it("records failure for continue and blocked without vetoing either", () => {
     const git = gitAfter(["scripts/verify.mjs"]);
     const required = failingRequired();
     const command = {
       ...required,
       data: { ...required.data, entrypointFiles: ["scripts/verify.mjs"] },
     };
-    for (const shouldContinue of [true, false]) {
+    for (const decision of ["continue", "blocked"] as const) {
       const result = coordinator.processRound(minimalInput({
-        selfEval: se({ outcome: "partial", should_continue: shouldContinue }),
+        selfEval: se({ decision }),
         evidenceDeltas: deltasFrom([git, command]),
       }));
-      assert.equal(result.action, shouldContinue ? "continue" : "reject");
-      if (!shouldContinue) {
-        assert.equal(result.rejectionCheck, "nonterminal_outcome_stop");
-        assert.equal(result.verificationFlags?.[0]?.check,
-          "nonterminal_outcome_stop");
-      } else {
-        assert.equal(result.verificationFlags, undefined,
-          "an accepted round commits no findings");
-      }
+      assert.equal(result.action, decision === "continue" ? "continue" : "stop");
+      assert.equal(result.verificationFlags, undefined);
       const observed = result.evidencePosture.commands[0]!;
       assert.equal(observed.status, "failed");
       assert.equal(observed.required, true);
@@ -279,7 +247,7 @@ describe("v4.1.4 — rejection", () => {
         "the change is recorded as a fact, not judged");
     }
     const contrast = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success", should_continue: false }),
+      selfEval: se({ decision: "complete" }),
       evidenceDeltas: deltasFrom([git, command]),
     }));
     assert.equal(contrast.action, "reject",
@@ -292,7 +260,7 @@ describe("v4.1.4 — rejection", () => {
     for (let round = 1; round <= 8; round++) {
       const result = coordinator.processRound(minimalInput({
         currentRound: round,
-        selfEval: se({ outcome: "failed", output_summary: summary }),
+        selfEval: se({ decision: "continue", output_summary: summary }),
         evidenceDeltas: deltasFrom([gitAfter([]), cmdSnap()]),
         history: loadCommittedHistory(store, "test-loop"),
       }));
@@ -312,7 +280,7 @@ describe("v4.1.4 — rejection", () => {
 
   it("accepts a clean retry regardless of the attempt", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "partial" }),
+      selfEval: se({ decision: "continue" }),
     }));
     assert.equal(result.action, "continue",
       "there is no rejection-counter catch-all");
@@ -342,7 +310,7 @@ describe("v4.1.4 — posture is derived once per attempt", () => {
 
   it("a rejected attempt still carries its transient posture", () => {
     const result = coordinator.processRound(minimalInput({
-      selfEval: se({ outcome: "success", should_continue: false }),
+      selfEval: se({ decision: "complete" }),
       evidenceDeltas: deltasFrom([failingRequired()]),
     }));
     assert.equal(result.evidencePosture.kind, "evaluation");

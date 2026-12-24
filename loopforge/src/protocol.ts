@@ -45,31 +45,6 @@ export function isNextContext(value: unknown): value is NextContext {
   return value === "same_invocation" || value === "fresh_invocation";
 }
 
-/** Structured self-evaluation submitted at the round boundary.
- *  The agent outputs this after completing each round.
- *
- *  v4.1.2: every evaluation carries `memory_patch` (the ONE cognitive
- *  channel) and — only while continuing — `next_context`, the Agent's
- *  explicit choice for the next round's model conversation. `{}` is a legal
- *  no-op patch: "I checked and nothing durable changed". `output_summary`
- *  remains a genuinely optional report. `claims` is the ONE claims channel
- *  (`cr-` only, advisory). The Round Contract channel and the old
- *  cognitive forms (`wrong_assumptions`, `open_questions`, `subtask_boundary`,
- *  `retroactiveClaims`, sub-goals) are deleted — Loop Memory is the one
- *  cognitive channel. Guidance states what it is for, never a list of what
- *  to save.
- *
- *  Optional fields are normalized leniently and never dropped silently: the
- *  normalizer returns stable diagnostics for every correction, and a committed
- *  transaction persists them with the submitted-field manifest. Unknown
- *  fields (including every deleted field) are dropped with `unknown_field`.
- *  The required contract fields are different: a missing/invalid
- *  `memory_patch` or `next_context` is a hard `evaluation_invalid`, never a
- *  default.
- *
- *  `objective_refinement` evolves the OVERALL starting objective (the working
- *  version of `OperatorAcceptance.task`), not the current round's task. It is
- *  event-driven and never changes criteria or hard constraints. */
 /** Author text stays verbatim. Missing title/sources inherit. Null clears
  * the title and [] clears citations. A ref never asserts support or truth. */
 export interface LoopMemoryEntry {
@@ -87,12 +62,15 @@ export type MemoryWatchOp =
 
 /** One atomic patch. Recovery accepts only upsert. show_next requires a
  * continuing evaluation and applies to the direct successor only. */
-export interface LoopMemoryPatch {
+export interface MemoryChanges {
   upsert?: LoopMemoryEntry[];
   remove?: string[];
   expand?: string[];
   shelve?: string[];
   watch?: MemoryWatchOp[];
+}
+
+export interface LoopMemoryPatch extends MemoryChanges {
   show_next?: string[];
 }
 
@@ -157,81 +135,21 @@ export interface LoopMemoryEffect {
   registrations?: (MemoryWatch | { id: string; unbound: true })[];
 }
 
-export interface SelfEvaluation {
-  /** The ONE round conclusion. `success` requires `should_continue=false`;
-   *  `blocked` requires `should_continue=false` and a non-empty `blocker`;
-   *  `partial` and `failed` require `should_continue=true`. The round gate
-   *  rejects either nonterminal outcome when it is submitted as a stop. */
-  outcome: RoundOutcome;
-  /** Optional, specific summary of what was DONE this round. It is always an
-   *  Agent report — never machine evidence, never current governance and
-   *  never a completion requirement. Omit when there is nothing useful to
-   *  report. */
+/** A terminal submission has no successor to receive a display request. */
+export interface TerminalPatch extends MemoryChanges { show_next?: never }
+
+/** The author's decision is independent of the loop disposition and observations.
+ * An empty patch is valid. Dream entries already held need not be repeated. */
+export type SelfEvaluation = {
   output_summary?: string;
-  /** The Agent's logical round-boundary decision: false stops the loop after
-   *  this accepted round; true asks the runner to prepare a successor round.
-   *  A continuing round must also carry `next_context`; a stopping round must
-   *  omit it. `maxRounds` remains the runner's hard stop. */
-  should_continue: boolean;
-  /** P0: New constraints discovered during this round that were not
-   *  known before. Merged into the active constraint set by the compiler.
-   *  Omit or leave empty if none discovered. */
-  discovered_constraints?: string[];
-  /** v4.1.4: the Agent's advisory criterion claims. `met` / `remaining` are
-   *  declarations, never machine evidence; an unknown or malformed id is
-   *  dropped by the normalizer. `outcome: "success"` cannot carry a
-   *  `remaining` claim (a payload contract, `success_with_remaining_claim`). */
-  claims?: CriterionClaim[];
-  /** P5: Constraints that the agent now believes are wrong or irrelevant.
-   *  Removed from the active constraint set by the compiler.
-   *  Omit or leave empty if none. */
-  retracted_constraints?: string[];
-  /** Multi-agent: Results of sub-agent / Worker delegations this round.
-   *  The main agent reports what it delegated; the report is saved inside the
-   *  committed transaction for audit. Omit or leave empty if none occurred. */
   worker_results?: WorkerResult[];
-  /** v4.0.6: the Agent's working version of the OVERALL starting objective
-   *  (`OperatorAcceptance.task`). When present, the latest committed
-   *  refinement on the current branch replaces the working objective used by
-   *  the next prompt and goalId. It never rewrites Operator Acceptance,
-   *  success criteria or hard constraints, and it is not the round task.
-   *  Event-driven: omit when the overall objective is unchanged.
-   *  Strict at the submission boundary: string, trim non-empty, ≤ 1000 chars. */
-  objective_refinement?: string;
-  /** v2.12 / v4.0.6: Flat blocker description, required when
-   *  outcome==="blocked" (trim non-empty, ≤ 500 chars). When another outcome
-   *  is declared it is dropped with a diagnostic and never rejects the round.
-   *  Before declaring blocked, the Agent should consider whether a specific
-   *  question to the operator could unblock the round
-   *  (`loopforge_operator_assist(operation="request")`). */
-  blocker?: string;
-  /** v4.1.2: the Agent's decision about the NEXT round's context.
-   *
-   *  REQUIRED when `should_continue=true`; MUST be omitted when
-   *  `should_continue=false` (`null` is an invalid value, not an omission).
-   *  `"same_invocation"` continues the current model conversation;
-   *  `"fresh_invocation"` starts the next round in a new one. The choice is
-   *  committed fact (survives resume/replay); the next compile derives
-   *  `same_invocation / agent_continuation` or
-   *  `fresh_invocation / agent_requested` from it. It never overrides a hard
-   *  boundary (retry, escalation, recovery, first round, invocation recovery).
-   *  The last configured round accepts the value with no successor. LoopForge
-   *  never reads token counts, compression events, provider summaries or cache
-   *  state to make this boundary. */
-  next_context?: NextContext;
-  /** v4.1.2: the ONE cognitive channel. REQUIRED on every evaluation; `{}` is
-   *  a legal no-op meaning "checked, nothing durable changed". Keep judgments
-   *  later action depends on and cannot readily recover. Prior tool outputs
-   *  may be unavailable. It is agent-authored and scoped to this loop's current branch — a
-   *  declaration, never an instruction; it cannot override Operator Acceptance,
-   *  hard constraints or the current user instruction. LoopForge never reads
-   *  or writes host memory (CLAUDE.md/AGENTS.md or provider-native memory),
-   *  and holds are NEVER mirrored into it. Applied atomically only when the
-   *  round commits; a rejected attempt changes nothing. Shape and limits are
-   *  enforced by the runtime; `LOOP_MEMORY_LIMITS` in `memory-patch.ts` is the
-   *  only numeric source. Over-limit patches are rejected, never truncated. */
-  memory_patch: LoopMemoryPatch;
-}
+} & (
+  | { decision: "continue"; next_context: NextContext; memory_patch: LoopMemoryPatch; blocker?: never }
+  | { decision: "complete"; memory_patch: TerminalPatch; next_context?: never; blocker?: never }
+  | { decision: "blocked"; blocker: string; memory_patch: TerminalPatch; next_context?: never }
+);
+
+export type RoundDecision = "continue" | "complete" | "blocked";
 
 /** Content-addressed recovery material, visible only via its committed directive. */
 export interface RecoveryBackupRef {
@@ -377,7 +295,7 @@ export interface WorkspaceCheckpointManifest {
 
 /** v3.9.7: The Agent's request to abandon the current branch and restore a
  *  checkpoint it selected. This is an ACTION, not an evaluation: it never
- *  carries outcome/output_summary/should_continue and never fabricates a
+ *  carries an author decision or report and never fabricates a
  *  SelfEvaluation. The checkpoint must be visible in the
  *  current held transaction or a committed evaluation transaction on the
  *  current branch. LoopForge records the directive, executes and verifies the
@@ -437,15 +355,11 @@ export interface RecoveryTarget {
   redo_round: number;
 }
 
-/** v4.0.1: the compile facts stamped into an evaluation transaction at commit.
- *  They are the machine-computed state the next compile carries forward, not
- *  Agent input. `task`/`goalId` serve level and replay; the constraint sets
- *  are the effective compile result. */
+/** Retain the original plan separately from immutable operator requirements. */
 export interface CompiledRoundFacts {
   task: string;
   goalId: string;
-  constraintsActive: string[];
-  constraintsRetired: string[];
+  planConstraints: string[];
 }
 
 /** v3.9.7: A committed rollback directive. It is a typed event in the same
@@ -474,10 +388,6 @@ export interface RecoveryDirective {
   /** The directive transaction; also the child branch identity. */
   transaction_id: string;
 }
-
-/** v2.12 / v4.0.6: the ONE round outcome, required on every evaluation.
- *  Shared by the dual gates, the stop mapping, and every read view. */
-export type RoundOutcome = "success" | "partial" | "failed" | "blocked";
 
 /** v3.9.1: One normalization diagnostic. The submission boundary NEVER drops
  *  an optional value silently: every drop, truncation or normalization is
@@ -509,9 +419,8 @@ export type SubmissionReportHandling =
   | "normalized"
   | "not_applied";
 
-/** v3.9.1: The machine's report of what one submission DID. It is derived
- *  from the transaction + the shared read model; it is never a second ledger. */
-export interface SubmissionReceipt {
+/** Shared record identity and disposition for both receipt views. */
+export interface SubmissionReceiptBase {
   round_id: string;
   attempt: number;
   disposition: "accepted" | "rejected" | "terminated" | "recovery" | "stopped";
@@ -519,16 +428,18 @@ export interface SubmissionReceipt {
    *  a committed record but NOT the submitted evaluation applied. */
   record: "committed" | "rollback_directive" | "none";
   entered_history: boolean;
-  /** v4.0.6: the Agent-declared outcome. */
-  agent_outcome: RoundOutcome | null;
-  /** v4.0.6: the Agent's working objective refinement carried by this
-   *  submission, verbatim; null means the working objective was unchanged. */
-  objective_refinement: string | null;
-  /** v4.0.4: the LoopForge terminal reason, when this submission stopped the
-   *  loop. Derived read-view from the SAME `result.stopReason` that Explain,
-   *  Replay and resume read; never persisted in the receipt and never
-   *  re-derived from the Agent's outcome or the evidence posture. */
-  loop_stop_reason: StopReason | null;
+  /** Present even for a rejected evaluation. Recovery has no author decision. */
+  decision: RoundDecision | null;
+  /** Durable record identity. Rejected attempts have no committed transaction. */
+  transaction_id?: string;
+  rejection_check?: string;
+  context?: {
+    requested: NextContext;
+    /** Compilation does not prove a host switched conversations. */
+    status: "prepared" | "not_applied" | "pending";
+    reason?: string;
+    show_next?: string[];
+  };
   /** v3.9.7: the checkpoint this submission was judged against. Present only
    *  when a pending rollback directive governed the submission — the redo.
    *  `restore_verified` reads the redo transaction's verified-restore marker;
@@ -542,38 +453,36 @@ export interface SubmissionReceipt {
      *  the verified restore. The directive remains the committed audit record. */
     restore_verified: boolean;
   };
-  reports: Array<{
-    path: string;
-    handling: SubmissionReportHandling;
-    detail?: string;
-  }>;
+}
+
+export interface SubmissionReport {
+  path: string;
+  handling: SubmissionReportHandling;
+  detail?: string;
+}
+
+export interface SubmissionRollback {
+  redo_round: number;
+  target_checkpoint_id: string;
+  /** Pre-restore copy and the committed directive that authorizes its export. */
+  backup?: RecoveryBackupRef;
+  directive_transaction_id?: string;
+  /** Machine-observed files that differ from the restored checkpoint. */
+  skipped_files: string[];
+  abandoned_rounds: number[];
+  reason?: string;
+}
+
+/** Derived from the transaction and read model. No separate receipt ledger. */
+export interface SubmissionReceipt extends SubmissionReceiptBase {
+  /** The same persisted reason as Explain, Replay and resume. */
+  loop_stop_reason: StopReason | null;
+  reports: SubmissionReport[];
   effects: {
-    constraints_declared: string[];
-    /** Effective retractions only, from the next compile's retired set. */
-    constraints_retracted: string[];
-    /** "observed" only when a next compile exists; never guess. */
-    constraints_retraction: "observed" | "not_observed";
-    /** Requests that resolved to no effective retraction. */
-    constraints_not_retracted: string[];
-    /** "observed" only when a next compile (or the next committed round's
-     *  stamped active set) exists; "not_observed" for stop/terminate/reject/
-     *  recovery. Never guess an active set from the agent's report. */
-    constraints_activation: "observed" | "not_observed";
-    constraints_active_after: string[] | null;
-    constraints_not_expanded: string[];
+    held_dreams?: number;
     /** Applied changes only. Rejected submissions have no memory effect. */
     memory: LoopMemoryEffect | null;
-    rollback: {
-      redo_round: number;
-      target_checkpoint_id: string;
-      /** Pre-restore copy and the committed directive that authorizes its export. */
-      backup?: RecoveryBackupRef;
-      directive_transaction_id?: string;
-      /** Machine-observed files that differ from the restored checkpoint. */
-      skipped_files: string[];
-      abandoned_rounds: number[];
-      reason?: string;
-    } | null;
+    rollback: SubmissionRollback | null;
   };
   verification: {
     /** v4.1.4: the ONE persisted evidence posture of this submission. */
@@ -614,23 +523,16 @@ export interface SubmissionReceipt {
  *  terminal `stopDetail`); the Agent's own report is not echoed back. The full
  *  receipt stays available through `loopforge_status` (`last_submission`) and
  *  explain/replay. Optional keys are present only when they carry something. */
-export interface SubmissionReceiptSummary {
-  round_id: string;
-  attempt: number;
-  disposition: SubmissionReceipt["disposition"];
+export interface SubmissionReceiptSummary extends SubmissionReceiptBase {
   loop_stop_reason?: StopReason;
-  recovery_checkpoint?: NonNullable<SubmissionReceipt["recovery_checkpoint"]>;
   /** Submitted paths whose handling is not the disposition's default (saved
    *  when it applied, not_applied when it did not) or that carry a detail. */
-  reports?: SubmissionReceipt["reports"];
+  reports?: SubmissionReport[];
   /** Non-empty derived-state changes only. */
   effects?: {
-    constraints_declared?: string[];
-    constraints_retracted?: string[];
-    constraints_not_retracted?: string[];
-    constraints_not_expanded?: string[];
-    memory?: NonNullable<SubmissionReceipt["effects"]["memory"]>;
-    rollback?: NonNullable<SubmissionReceipt["effects"]["rollback"]>;
+    held_dreams?: number;
+    memory?: LoopMemoryEffect;
+    rollback?: SubmissionRollback;
   };
 }
 
@@ -648,31 +550,10 @@ export interface WorkerResult {
   outcome: "success" | "partial" | "failed";
 }
 
-export function makeSelfEvaluation(
-  overrides: Partial<SelfEvaluation> = {},
-): SelfEvaluation {
-  return {
-    outcome: "failed",
-    output_summary: "",
-    should_continue: true,
-    discovered_constraints: [],
-    claims: undefined,
-    retracted_constraints: [],
-    worker_results: [],
-    objective_refinement: undefined,
-    blocker: undefined,
-    memory_patch: { upsert: [], remove: [] },
-    ...overrides,
-  };
-}
-
 // ── Loop Compile types ──────────────────────────────────────────────────────
 
 export interface LoopObjective {
-  /** v4.0.6: the WORKING objective — the latest committed
-   *  `objective_refinement` on the current branch, else the operator
-   *  acceptance task. Criteria and hard constraints always come from the
-   *  immutable `OperatorAcceptance`; a refinement only changes this text. */
+  /** Operator task. Reports cannot change goal identity. */
   objective: string;
   success_criteria: string[];
   hard_constraints: string[];
@@ -682,9 +563,7 @@ export interface LoopObjective {
   loop_id: string;
 }
 
-/** v4.1.4: Derived per-criterion status. The Operator's declared `verify_with`
- *  relation is rendered beside the criterion; the only other axis is the
- *  latest Agent claim. Zero persistence: derived from committed rounds. */
+/** Immutable criterion and its declared command bindings. */
 export interface CriterionStatus {
   /** Stable ID derived from the criterion text (cr-XXXXXXXX). */
   id: string;
@@ -693,11 +572,6 @@ export interface CriterionStatus {
   /** The Operator commands the criterion is declared to be verified with;
    *  empty when unbound. Metadata, never a per-round label. */
   verify_with: string[];
-  /** The latest Agent claim, or null. */
-  agent_claim: {
-    outcome: "met" | "remaining";
-    round: number;
-  } | null;
 }
 
 export function makeLoopObjective(
@@ -728,10 +602,7 @@ export function operatorAcceptanceFromObjective(
   };
 }
 
-/** v2.3: Per-constraint lifecycle metadata for the active constraint set.
- *  Reconstructed each round from vault entries — no new persistence.
- *  v3.7: the time-aware decay arm (status inactive / discovered_at_round)
- *  was removed — active constraints never auto-demote. */
+/** Requirements originate from the operator or the initial plan. */
 export interface ConstraintMeta {
   /** v2.11: Stable identifier derived from text hash (c-XXXXXXXX).
    *  The only name an agent can use to refer to this constraint — v3.8.1
@@ -740,14 +611,7 @@ export interface ConstraintMeta {
   id: string;
   /** Normalized constraint text (the key). */
   text: string;
-  /** Origin — criteria texts carry the cr-XXXXXXXX namespace (v3.3.1).
-   *  `discovered` is an Agent declaration, never a machine fact;
-   *  `unrecorded` means committed facts cannot establish an origin. */
-  source: "hard" | "plan" | "criteria" | "discovered" | "unrecorded";
-  /** First committed round of the current active provenance, when derivable.
-   *  Absent (never 0) when the origin round cannot be established from
-   *  committed facts. */
-  source_round?: number;
+  source: "hard" | "plan" | "criteria";
 }
 
 export function makeConstraintMeta(
@@ -756,27 +620,18 @@ export function makeConstraintMeta(
   return {
     id: "",
     text: "",
-    source: "discovered",
+    source: "plan",
     ...overrides,
   };
 }
 
 export interface LoopRoundResult {
   round: number;
-  /** v4.0.6: the Agent-declared outcome. Always present on an evaluation;
-   *  rollback directives use `RoundProcessResult.agentOutcome = null`. */
-  agentOutcome: RoundOutcome;
+  agentDecision: RoundDecision;
   output_summary?: string;
-  /** P0: Constraints discovered during this round. */
-  discovered_constraints?: string[];
-  /** v4.1.4: the Agent's advisory criterion claims carried by this round. */
-  claims?: CriterionClaim[];
-  /** P5: Constraints retracted this round. */
-  retracted_constraints?: string[];
   /** Multi-agent: Delegation results from this round.
    *  Set from SelfEvaluation.worker_results during buildLoopRequest. */
   worker_results?: WorkerResult[];
-  /** v2.12: Flat blocker description (outcome==="blocked" only). */
   blocker?: string;
 }
 
@@ -786,11 +641,8 @@ export function makeLoopRoundResult(
   return {
     round: 0,
     output_summary: "",
-    discovered_constraints: [],
-    claims: undefined,
-    retracted_constraints: [],
     worker_results: [],
-    agentOutcome: "failed",
+    agentDecision: "continue",
     blocker: undefined,
     ...overrides,
   };
@@ -799,14 +651,7 @@ export function makeLoopRoundResult(
 export interface LoopCompileRequest {
   loop_id: string;
   round: number;
-  /** The LOOP's task text for this compile. `goal_id` is no longer a request
-   *  input: v4.0.6 derives it from the WORKING objective (the latest committed
-   *  `objective_refinement`, else Operator Acceptance), so a refinement
-   *  changes goal identity.
-   *
-   *  v4.0.5: this is the LOOP's task. It participates in density and state
-   *  hashing. The latest host-provided user input for this invocation is
-   *  `current_user_instruction`, which never changes `task`. */
+  /** Loop task. The current user instruction is separate from goal identity. */
   task: string;
   /** v4.0.5: the host's explicit user instruction for THIS invocation,
    *  trimmed only at display. The intake retains exact text. It is invocation input, not
@@ -828,9 +673,6 @@ export interface LoopCompileRequest {
   invocation_start_round?: number;
   loop_objective: LoopObjective | null;
   constraints_from_plan: string[];
-  /** Maximum rounds for this loop. Used by the state file header to show
-   *  accurate progress (Round X / Y). */
-  max_rounds?: number;
   /** Verification findings from the previous attempt. Prompt compilation uses
    *  these to select a rehydrate view and render the gate findings exactly
    *  once as part of the final prompt. */
@@ -1035,19 +877,8 @@ export function isPromptContextReason(
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  v4.0.6: schema 12 is a BREAKING shape break — the evaluation block renders
- *  `outcome` plus one claims channel and the contract coverage requirement,
- *  and the old `success` / `agent_stop_reason` / `contract_transition` /
- *  `tests_reported` paths are gone. Older artifacts
- *  are a HARD break — a round whose artifact does not parse is not committed
- *  history, and `legacyTransactionRounds` reports the loss rather than letting
- *  it vanish. There is no migration.
- *
- *  v4.1.1: schema 13 replaces the optional Working Memory projection with the
- *  `loop_memory` section (the committed Loop Memory every prompt renders), the
- *  per-round `submission_guidance` projection is gone, and the REQUIRED
- *  `invocationStartRound` fact is added. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 17 as const;
+ *  Schema 18 carries the decision protocol. Previous artifacts are isolated. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 18 as const;
 
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
@@ -1172,20 +1003,12 @@ export interface LoopCompileResponse {
   prompt: string;
   recompile_level: string;
   constraints_active: string[];
-  constraints_retired: string[];
   loop_id: string;
   round: number;
   goal_id: string;
   loop_objective: LoopObjective | null;
   /** v2.3: Per-constraint lifecycle metadata for state file rendering. */
   constraint_metadata?: ConstraintMeta[];
-  /** v2.5: Current round's agent trust score [0, 1]. Derived from verification
-   *  flags: -0.15 per error, -0.03 per warn. Always 1.0 for round 1. */
-  /** v2.5: Trust scores from the last 10 rounds, newest last. Empty for
-   *  round 1. Reconstructed from vault entries — zero new persistence. */
-  /** v4.1.4: derived per-criterion rows (Operator `verify_with` metadata and
-   *  the latest Agent claim). Zero persistence — re-derived from committed
-   *  rounds each round. */
   criterion_statuses?: CriterionStatus[];
   warnings: string[];
   error: string;
@@ -1215,7 +1038,6 @@ export function makeLoopCompileResponse(
     prompt: "",
     recompile_level: "l2",
     constraints_active: [],
-    constraints_retired: [],
     loop_id: "",
     round: 0,
     goal_id: "",
@@ -1233,11 +1055,11 @@ export function makeLoopCompileResponse(
  *  read surfaces). For current evaluation commits it is a pure declaration
  *  mapping, never a machine verdict:
  *
- *    Agent outcome=success + should_continue=false → `completed`
- *    Agent outcome=blocked + should_continue=false → `blocked`
+ *    decision=complete → `completed`
+ *    decision=blocked → `blocked`
  *
- *  `completed` means the Agent's success stop declaration passed the round
- *  gate; it is NOT a machine verification verdict. `max_rounds`, `cancelled`
+ *  `completed` means the author's completion request passed the round
+ *  gate; it is NOT a machine verification verdict. `cancelled`
  *  and `stalled` are LoopForge's own events. `paused` exists in the type but
  *  a committed round never carries it; pause is a session status.
  *
@@ -1248,7 +1070,6 @@ export type StopReason =
   | "completed"
   | "blocked"
   | "cancelled"
-  | "max_rounds"
   | "stalled"
   /** Loop was paused by user or signal. */
   | "paused";
@@ -1383,9 +1204,9 @@ export interface TerminalGovernanceView {
 export interface VerificationFlag {
   /** info | warn | error — determines how aggressively the compiler reacts. */
   severity: "info" | "warn" | "error";
-  /** Which SelfEvaluation field triggered this flag (e.g. "success"). */
+  /** Which SelfEvaluation field triggered this flag (e.g. "decision"). */
   field: string;
-  /** Check name for debugging / audit (e.g. "outcome_success_contradiction"). */
+  /** Check name for debugging and audit (e.g. "required_command_failed"). */
   check: string;
   /** Human-readable description of the inconsistency found. */
   detail: string;
@@ -1429,21 +1250,10 @@ export interface HistoryFilter {
   checkpointId?: string;
   /** An explicit memory ID named by a patch, including display and transfer targets. */
   memoryId?: string;
-  /** A submitted criterion claim, regardless of its declared outcome. */
-  criterionId?: string;
   /** Command in the full committed after-phase observations, including failures. */
   commandId?: string;
   /** Exact workspace-relative path in the observed Git delta. */
   filePath?: string;
-}
-
-/** v4.1.4: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER
- *  verifies anything; only machine observation can. It is a declaration and
- *  is stored in the committed evaluation, never re-derived. */
-export interface CriterionClaim {
-  /** cr-XXXXXXXX criterion id. */
-  id: string;
-  outcome: "met" | "remaining";
 }
 
 /** v4.1.4: the ONE round-level evidence posture — a pure observation

@@ -2,7 +2,6 @@ import { newSources } from "../round-sources.js";
 /** v4.1.4 — read-only end-of-loop audit: record integrity and facts. */
 import {
   committedBacktrackRound,
-  criterionClaims,
   fixtureEvidencePosture,
   historyOf,
 } from "./_helpers.js";
@@ -58,15 +57,8 @@ function contractEvaluation(
     ...evaluation,
     memory_patch: evaluation.memory_patch ?? { upsert: [], remove: [] },
   };
-  if (out.outcome === "success" || out.outcome === "blocked") {
-    out.should_continue = false;
-    delete out.next_context;
-  } else if (out.should_continue === true) {
-    out.next_context = out.next_context ?? "same_invocation";
-  } else {
-    delete out.next_context;
-  }
-  if (out.outcome === "blocked" && typeof out.blocker !== "string") {
+  if (out.decision === "continue") out.next_context ??= "same_invocation";
+  if (out.decision === "blocked" && typeof out.blocker !== "string") {
     out.blocker = "blocked (fixture)";
   }
   return out;
@@ -80,7 +72,8 @@ function committedFeedback(
   criteria: string[] = [],
   postureOverrides: Partial<import("../protocol.js").EvidencePosture> = {},
 ): VaultEntry {
-  const normalized = contractEvaluation(evaluation);
+  const normalized = contractEvaluation({ ...evaluation, decision: action === "continue"
+    ? "continue" : evaluation.decision === "blocked" ? "blocked" : "complete" });
   const posture = fixtureEvidencePosture(round, postureOverrides);
   return {
     id: `loop:audit-loop:r${round}:feedback`,
@@ -116,16 +109,16 @@ function committedFeedback(
           compiled: {
             task: "Audit task",
             goalId: "audit-loop:audit-task",
-            constraintsActive: [],
-            constraintsRetired: [],
+            planConstraints: [],
           },
           evaluation: normalized,
           submittedFields: [
-            "outcome", "output_summary", "should_continue",
+            "decision", "output_summary",
           ],
           result: {
             action,
-            agentOutcome: normalized.outcome ?? "failed",
+            agentDecision: normalized.decision,
+            ...(action === "stop" ? { stopReason: normalized.decision === "blocked" ? "blocked" : "completed" } : {}),
             evidencePosture: posture,
           },
           createdAt: Date.now(),
@@ -133,7 +126,8 @@ function committedFeedback(
         },
         result: {
           action,
-          agentOutcome: normalized.outcome ?? "failed",
+          agentDecision: normalized.decision,
+          ...(action === "stop" ? { stopReason: normalized.decision === "blocked" ? "blocked" : "completed" } : {}),
           evidencePosture: posture,
         },
       },
@@ -184,7 +178,7 @@ describe("buildAudit — record integrity", () => {
       const store = new FileLoopStore(dir);
       for (const round of [1, 2, 3]) {
         store.appendEntry(committedFeedback(round, {
-          outcome: "success", output_summary: `r${round}`, should_continue: true,
+          decision: "complete", output_summary: `r${round}`,
         }));
       }
       const hash = createHash("sha256").update("audit-loop").digest("hex");
@@ -206,7 +200,7 @@ describe("buildAudit — record integrity", () => {
     const failed = commandObservation("failed");
     const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "success", output_summary: "r1", should_continue: true,
+        decision: "complete", output_summary: "r1",
       }, "continue", [failed], [], {
         commands: [{
           commandId: "verify",
@@ -226,55 +220,46 @@ describe("buildAudit — record integrity", () => {
 });
 
 describe("buildAudit — rounds", () => {
-  it("exposes outcomes, the Agent's claims and the submission accounting", () => {
+  it("exposes decisions and submission accounting", () => {
     const entries = [
       committedFeedback(1, {
-        outcome: "success",
+        decision: "complete",
         output_summary: "r1",
-        should_continue: false,
-        claims: criterionClaims(["tests pass"]),
       }, "stop"),
       committedFeedback(2, {
-        outcome: "failed",
+        decision: "continue",
         output_summary: "r2",
-        should_continue: true,
       }),
     ];
     const audit = buildAudit("audit-loop", historyOf(entries));
     assert.equal(audit.rounds.length, 2);
-    assert.equal(audit.rounds[0].agentOutcome, "success");
-    assert.equal(audit.rounds[1].agentOutcome, "failed");
-    assert.deepEqual(audit.rounds[0].claims, [{
-      id: audit.rounds[0].claims[0]!.id,
-      outcome: "met",
-    }]);
+    assert.equal(audit.rounds[0].agentDecision, "complete");
+    assert.equal(audit.rounds[1].agentDecision, "continue");
+    assert.ok(!("claims" in audit.rounds[0]));
     assert.ok(Array.isArray(audit.rounds[0].submission.diagnostics));
     assert.ok(Array.isArray(audit.rounds[0].submission.saved_not_expanded));
   });
 
-  it("exposes the Agent's blocker and objective refinement", () => {
+  it("exposes the Agent's blocker", () => {
     const audit = buildAudit("audit-loop", historyOf([
       committedFeedback(1, {
-        outcome: "blocked",
+        decision: "blocked",
         output_summary: "blocked",
-        should_continue: false,
         blocker: "needs the operator to choose the target database",
-        objective_refinement: "Deliver the portal with migration tooling",
       }, "stop"),
     ]));
     assert.equal(audit.rounds[0].blocker,
       "needs the operator to choose the target database");
-    assert.equal(audit.rounds[0].objectiveRefinement,
-      "Deliver the portal with migration tooling");
+    assert.ok(!("objectiveRefinement" in audit.rounds[0]));
   });
 
   it("excludes rolled-back rounds from the round list", () => {
     const entries = [
       committedFeedback(1, {
-        outcome: "success", output_summary: "clean round", should_continue: true,
+        decision: "complete", output_summary: "clean round",
       }),
       committedFeedback(2, {
-        outcome: "success", output_summary: "stalled work", should_continue: true,
+        decision: "complete", output_summary: "stalled work",
       }),
       committedBacktrackRound(2, "audit-loop", 1, { task: "Audit task" }),
     ];
@@ -287,10 +272,10 @@ describe("buildAudit — rounds", () => {
   it("lists a round replaced by a later record once", () => {
     const entries = [
       committedFeedback(1, {
-        outcome: "failed", output_summary: "clean", should_continue: true,
+        decision: "continue", output_summary: "clean",
       }),
       committedFeedback(1, {
-        outcome: "failed", output_summary: "clean", should_continue: true,
+        decision: "continue", output_summary: "clean",
       }),
     ];
     const audit = buildAudit("audit-loop", historyOf(entries));
@@ -301,10 +286,10 @@ describe("buildAudit — rounds", () => {
   it("is read-only", () => {
     const entries = [
       committedFeedback(1, {
-        outcome: "success", output_summary: "r1", should_continue: true,
+        decision: "complete", output_summary: "r1",
       }),
       committedFeedback(2, {
-        outcome: "partial", output_summary: "r2", should_continue: true,
+        decision: "continue", output_summary: "r2",
       }),
     ];
     const before = JSON.stringify(entries);

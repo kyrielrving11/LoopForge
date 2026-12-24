@@ -41,7 +41,6 @@ function seedRunningSession(
     loop_lineage: {
       session_id: `sess-${loopId}`,
       current_round: 1,
-      max_rounds: 10,
       status: "running",
       created_at: Date.now(),
       ...(roundSnapshot ? { round_snapshot: roundSnapshot } : {}),
@@ -112,8 +111,7 @@ describe("cross-process governance recovery", () => {
       compiled: {
         task: "Governance recovery",
         goalId: "",
-        constraintsActive: [],
-        constraintsRetired: [],
+        planConstraints: [],
       },
     });
     seedRunningSession(root, loopId, owner, snapshot);

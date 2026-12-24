@@ -6,10 +6,8 @@ import {
   committedBacktrackRound,
   committedFeedbackRound,
   historyOf,
-  installTestCommandProvider,
   promptArtifact,
 } from "./_helpers.js";
-import { criterionClaims } from "./_helpers.js";
 
 describe("v3.8 — explain view", () => {
   const gitObservation = (files: string[]) => ({
@@ -96,19 +94,6 @@ describe("v3.8 — explain view", () => {
     }
   });
 
-  it("v4.0.6: exposes the committed objective refinement as an Agent report", () => {
-    const result = buildExplain("explain-loop", historyOf([
-      entry(1, {
-        objectiveRefinement: "Deliver the portal with migration tooling",
-      }),
-    ]));
-    assert.equal(result.rounds[0]?.report?.objective_refinement,
-      "Deliver the portal with migration tooling");
-    assert.ok(renderExplain(result).includes(
-      "objective refinement (Agent report): Deliver the portal with migration tooling",
-    ));
-  });
-
   it("marks a round without after-phase observations as evidence-incomplete", () => {
     const result = buildExplain("explain-loop", historyOf([entry(1)]));
     assert.equal(result.rounds[0].evidenceIncomplete, true);
@@ -132,10 +117,9 @@ describe("v3.8 — explain view", () => {
     const round = result.rounds[0];
     assert.ok(round.report);
     assert.equal(round.report?.output_summary, "no execution report but a real summary");
-    assert.deepEqual(round.report?.claims, []);
+    assert.ok(!("claims" in round.report!));
   });
-
-  it("v4.0.2: exposes context, retractions and blocker", () => {
+  it("exposes context and blocker", () => {
     const result = buildExplain("explain-loop", historyOf([
       entry(1, {
         promptArtifact: promptArtifact({
@@ -145,7 +129,7 @@ describe("v3.8 — explain view", () => {
           contextMode: "fresh_invocation",
           contextReason: "first_round",
         }),
-        retractedConstraints: ["old rule"],
+        decision: "blocked",
         blocker: "needs credentials",
       }),
     ]));
@@ -156,7 +140,6 @@ describe("v3.8 — explain view", () => {
       // v4.0.5: the artifact carried no host instruction.
       userInstruction: null,
     });
-    assert.deepEqual(round.retractedConstraints, ["old rule"]);
     assert.equal(round.blocker, "needs credentials");
   });
 
@@ -196,11 +179,6 @@ describe("v3.8 — explain view", () => {
     assert.ok(!JSON.stringify(result).includes("renderedPrompt"));
   });
 
-  it("keeps the machine report out of the agent's claim fields", () => {
-    const claims = criterionClaims(["cr-11111111"]);
-    assert.equal(claims.length, 1);
-    assert.equal(claims[0]?.id, "cr-11111111");
-  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -217,8 +195,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
   it("renders Agent report, LoopForge decision and Machine evidence once", () => {
     const result = buildExplain(loopId, historyOf([
       entryFor(1, {
-        outcome: "blocked",
-        shouldContinue: false,
+        decision: "blocked",
         stopReason: "blocked",
         outputSummary: "tried and was blocked",
         blocker: "missing credentials",
@@ -226,9 +203,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
     ]));
     const round = result.rounds[0]!;
     assert.equal(round.loopStopReason, "blocked");
-    assert.equal(round.agentOutcome, "blocked");
-    assert.equal(round.agentShouldContinue, false);
-    assert.equal(round.agentOutcome, "blocked");
+    assert.equal(round.agentDecision, "blocked");
     assert.ok(!("machineBackedSuccess" in round),
       "the posture owns machineBackedSuccess; explain must not repeat it");
 
@@ -237,7 +212,7 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
     assert.ok(text.includes("LoopForge decision"));
     assert.ok(text.includes("Machine evidence"));
     assert.ok(text.includes("loop_stop_reason: blocked"));
-    assert.ok(text.includes("outcome: blocked"));
+    assert.ok(text.includes("decision: blocked"));
     assert.ok(text.includes("output_summary (Agent report): tried and was blocked"));
     assert.ok(text.includes("blocker: missing credentials"));
     assert.equal(text.match(/blocker: missing credentials/g)?.length, 1,
@@ -297,15 +272,14 @@ describe("v4.0.4 — explain separates the three fact kinds", () => {
   it("Explain and its embedded receipt agree about the same committed facts", () => {
     const result = buildExplain(loopId, historyOf([
       entryFor(1, {
-        outcome: "blocked",
-        shouldContinue: false,
+        decision: "blocked",
         stopReason: "blocked",
         blocker: "needs a decision",
       }),
     ]));
     const round = result.rounds[0]!;
     assert.equal(round.submission.loop_stop_reason, round.loopStopReason);
-    assert.equal(round.submission.agent_outcome, round.agentOutcome);
+    assert.equal(round.submission.decision, round.agentDecision);
   });
 });
 

@@ -38,21 +38,6 @@ export const WORKSPACE_BOUNDARY_SCHEMA_VERSION = 1;
  *  boundary fingerprint map with a content-addressed `boundaryHash` reference.
  *  Version 3 also binds the symbolic branch and staged entries via indexHash. */
 export const CHECKPOINT_SCHEMA_VERSION = 3;
-export function makeSelfEvaluation(overrides = {}) {
-    return {
-        outcome: "failed",
-        output_summary: "",
-        should_continue: true,
-        discovered_constraints: [],
-        claims: undefined,
-        retracted_constraints: [],
-        worker_results: [],
-        objective_refinement: undefined,
-        blocker: undefined,
-        memory_patch: { upsert: [], remove: [] },
-        ...overrides,
-    };
-}
 export function makeLoopObjective(overrides = {}) {
     return {
         objective: "",
@@ -79,7 +64,7 @@ export function makeConstraintMeta(overrides = {}) {
     return {
         id: "",
         text: "",
-        source: "discovered",
+        source: "plan",
         ...overrides,
     };
 }
@@ -87,11 +72,8 @@ export function makeLoopRoundResult(overrides = {}) {
     return {
         round: 0,
         output_summary: "",
-        discovered_constraints: [],
-        claims: undefined,
-        retracted_constraints: [],
         worker_results: [],
-        agentOutcome: "failed",
+        agentDecision: "continue",
         blocker: undefined,
         ...overrides,
     };
@@ -152,26 +134,14 @@ export function isPromptContextReason(value) {
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  v4.0.6: schema 12 is a BREAKING shape break — the evaluation block renders
- *  `outcome` plus one claims channel and the contract coverage requirement,
- *  and the old `success` / `agent_stop_reason` / `contract_transition` /
- *  `tests_reported` paths are gone. Older artifacts
- *  are a HARD break — a round whose artifact does not parse is not committed
- *  history, and `legacyTransactionRounds` reports the loss rather than letting
- *  it vanish. There is no migration.
- *
- *  v4.1.1: schema 13 replaces the optional Working Memory projection with the
- *  `loop_memory` section (the committed Loop Memory every prompt renders), the
- *  per-round `submission_guidance` projection is gone, and the REQUIRED
- *  `invocationStartRound` fact is added. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 17;
+ *  Schema 18 carries the decision protocol. Previous artifacts are isolated. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 18;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,
         prompt: "",
         recompile_level: "l2",
         constraints_active: [],
-        constraints_retired: [],
         loop_id: "",
         round: 0,
         goal_id: "",

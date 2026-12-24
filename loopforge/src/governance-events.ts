@@ -188,7 +188,7 @@ function terminalKind(value: unknown): value is "cancelled" {
  *  (already-unreachable) producers; a stored document carrying one is
  *  corruption, not history. */
 const STOP_REASONS: ReadonlySet<string> = new Set([
-  "completed", "blocked", "cancelled", "max_rounds", "stalled", "paused",
+  "completed", "blocked", "cancelled", "stalled", "paused",
 ]);
 
 export function isStopReason(value: unknown): value is StopReason {

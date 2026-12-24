@@ -1,3 +1,4 @@
+import { buildSelfEvaluation } from "../self-eval.js";
 import { newSources } from "../round-sources.js";
 /** Shared test utilities — in-memory store, test data factories.
  *
@@ -5,7 +6,7 @@ import { newSources } from "../round-sources.js";
  * duplicated MemoryLoopStore implementation.
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
@@ -45,16 +46,14 @@ import {
 } from "../round-transaction.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
-  makeSelfEvaluation,
 } from "../protocol.js";
 import type {
   CheckpointRef,
   CompiledRoundFacts,
-  CriterionClaim,
   EvidencePosture,
   MachineObservation,
   PromptArtifact,
-  RoundOutcome,
+  RoundDecision,
   SelfEvaluation,
   SubmissionHandle,
 } from "../protocol.js";
@@ -65,7 +64,6 @@ import type {
 } from "../evidence-provider.js";
 import { GIT_WORKSPACE_COVERAGE } from "../git-motion.js";
 import { getPolicy } from "../policy.js";
-import { deriveCriterionId } from "../token-utils.js";
 import { POLICY_SCHEMA_VERSION } from "../policy.js";
 
 /** The compiler's default objective criterion when the task declares none. */
@@ -216,7 +214,7 @@ export function withEvaluationContract(
     if (!("memory_patch" in raw)) {
       patched.memory_patch = { upsert: [], remove: [] };
     }
-    if (raw.should_continue === true && !("next_context" in raw)) {
+    if (raw.decision === "continue" && !("next_context" in raw)) {
       patched.next_context = "same_invocation";
     }
     out = { ...out, evaluation: patched };
@@ -291,18 +289,10 @@ export function fixtureBeforeCheckpointError(observations: unknown): {
  *  produces a contract-valid evaluation: required `memory_patch` and, while
  *  continuing, `next_context`. */
 export interface EvaluationFixtureOptions {
-  outcome?: RoundOutcome;
-  shouldContinue?: boolean;
+  decision?: RoundDecision;
   outputSummary?: string;
-  /** Criterion claims by text/id; `met` and `remaining` build the ONE channel. */
-  met?: string[];
-  remaining?: string[];
-  claims?: CriterionClaim[];
   memoryPatch?: import("../protocol.js").LoopMemoryPatch;
   nextContext?: import("../protocol.js").NextContext;
-  discoveredConstraints?: string[];
-  retractedConstraints?: string[];
-  objectiveRefinement?: string;
   blocker?: string;
   workerResults?: import("../protocol.js").WorkerResult[];
 }
@@ -310,65 +300,22 @@ export interface EvaluationFixtureOptions {
 export function evaluationFor(
   opts: EvaluationFixtureOptions = {},
 ): SelfEvaluation {
-  const shouldContinue = opts.shouldContinue ?? true;
-  const outcome: RoundOutcome = opts.outcome ?? "failed";
-  const claims = opts.claims ?? criterionClaims(opts.met ?? [], opts.remaining ?? []);
-  return {
-    outcome,
+  const decision = opts.decision ?? "continue";
+  return buildSelfEvaluation({
+    decision,
     ...(opts.outputSummary !== undefined ? { output_summary: opts.outputSummary } : {}),
-    should_continue: shouldContinue,
-    ...(opts.discoveredConstraints !== undefined
-      ? { discovered_constraints: [...opts.discoveredConstraints] }
-      : {}),
-    ...(claims.length > 0 ? { claims } : {}),
-    ...(opts.retractedConstraints !== undefined
-      ? { retracted_constraints: [...opts.retractedConstraints] }
-      : {}),
-    ...(opts.workerResults !== undefined
-      ? { worker_results: [...opts.workerResults] }
-      : {}),
-    ...(opts.objectiveRefinement !== undefined
-      ? { objective_refinement: opts.objectiveRefinement }
-      : {}),
-    ...(opts.blocker !== undefined ? { blocker: opts.blocker } : {}),
-    ...(shouldContinue
-      ? { next_context: opts.nextContext ?? ("same_invocation" as const) }
-      : {}),
+    ...(opts.workerResults ? { worker_results: opts.workerResults } : {}),
+    ...(decision === "blocked" ? { blocker: opts.blocker ?? "fixture blocker" } : {}),
+    ...(decision === "continue" ? { next_context: opts.nextContext ?? "same_invocation" } : {}),
     memory_patch: opts.memoryPatch ?? {},
-  };
-}
-
-/** v3.8 / v4.0.6: Build the claims an evaluation submits. The helper keeps its
- *  historical name (tests call it for `cr-` claims), but the entries use the
- *  ONE `{ id, outcome }` claims shape. */
-export function criterionClaims(met: string[] = [], remaining: string[] = []): CriterionClaim[] {
-  const idOf = (value: string): string =>
-    value.startsWith("cr-") || value.startsWith("rci-")
-      ? value
-      : deriveCriterionId(value);
-  return [
-    ...met.map((value) => ({ id: idOf(value), outcome: "met" as const })),
-    ...remaining.map((value) => ({ id: idOf(value), outcome: "remaining" as const })),
-  ];
+  });
 }
 
 /** A committed round always carries its attempted manifest. Tests build the
  *  manifest from what the fixture evaluation actually contains, so the
  *  accounting read model sees the same fields the round declared. */
 export function manifestFor(evaluation: SelfEvaluation): string[] {
-  const fields = ["outcome", "should_continue"];
-  if (evaluation.output_summary !== undefined) fields.push("output_summary");
-  if ((evaluation.claims ?? []).length > 0) fields.push("claims");
-  if (evaluation.objective_refinement !== undefined) {
-    fields.push("objective_refinement");
-  }
-  if ((evaluation.discovered_constraints ?? []).length > 0) fields.push("discovered_constraints");
-  if ((evaluation.retracted_constraints ?? []).length > 0) fields.push("retracted_constraints");
-  // v4.1.2: every committed evaluation carries memory_patch; a continuing
-  // round also carries next_context.
-  fields.push("memory_patch");
-  if (evaluation.next_context !== undefined) fields.push("next_context");
-  return fields;
+  return Object.keys(evaluation);
 }
 
 /** v3.9.6: a held prompt artifact for session reconstruction tests. */
@@ -490,37 +437,23 @@ export function gitState(files?: string[] | null): GitDeltaState {
 export function committedFeedbackRound(
   round: number,
   opts: {
-    outcome?: RoundOutcome;
-    met?: string[];
-    remaining?: string[];
+    decision?: RoundDecision;
     action?: string;
     attempt?: number;
-    /** Fixture convenience: with no explicit `outcome`, `success: true`
-     *  commits a success outcome. */
-    success?: boolean;
     /** v3.9.6: the branch this evaluation belongs to. */
     branchId?: string;
     beforeEvidence?: unknown[];
     roundEvidence?: unknown[];
     progress?: number;
     noExecutionReport?: boolean;
-    discoveredConstraints?: string[];
     stopReason?: import("../protocol.js").StopReason;
     /** v4.0.2: committed report facts for Working Memory / replay / explain. */
     outputSummary?: string;
-    /** Fixture convenience: maps a legacy stop declaration onto the ONE
-     *  `outcome` + `blocker` shape. */
-    agentStopReason?: "gave_up" | "blocked" | "needs_human_input";
-    /** v4.0.4: the Agent's declared should_continue. */
-    shouldContinue?: boolean;
-    retractedConstraints?: string[];
     blocker?: string;
     loopId?: string;
     /** v4.1.1: Operator bindings and frozen hashes on the acceptance. */
     criterionBindings?: import("../protocol.js").CriterionVerificationBinding[];
     boundCommandHashes?: Record<string, string>;
-    /** v4.0.6: the Agent's committed overall-objective refinement. */
-    objectiveRefinement?: string;
     /** The operator acceptance task carried by this committed round. */
     task?: string;
     /** v4.0.1: the prompt artifact stamped on the committed transaction. */
@@ -552,35 +485,16 @@ export function committedFeedbackRound(
   } = {},
 ): VaultEntry {
   const loopId = opts.loopId ?? "cc";
-  const fixtureOutcome = opts.outcome ??
-    (opts.agentStopReason === "blocked" || opts.agentStopReason === "needs_human_input"
-      ? "blocked"
-      : opts.success ? "success" : "failed");
-  const fixtureBlocker = opts.blocker ??
-    (fixtureOutcome === "blocked"
-      ? (opts.agentStopReason === "needs_human_input"
-          ? "needs human input (fixture)"
-          : "blocked (fixture)")
-      : undefined);
-  // v4.1.2: success/blocked are stopping outcomes by contract; a fixture
-  // that asked for one without saying otherwise is a stop round.
-  const shouldContinue = opts.shouldContinue ??
-    (fixtureOutcome !== "success" && fixtureOutcome !== "blocked");
-  const nextContext = shouldContinue
-    ? (opts.nextContext ?? "same_invocation")
-    : opts.nextContext;
+  const fixtureDecision = opts.decision ?? (opts.stopReason === "blocked" ? "blocked"
+    : opts.action === "stop" ? "complete" : "continue");
+  const shouldContinue = fixtureDecision === "continue";
   const evaluation = evaluationFor({
-    outcome: fixtureOutcome,
+    decision: fixtureDecision,
     outputSummary: opts.outputSummary ?? `Committed round ${round}.`,
-    shouldContinue,
-    objectiveRefinement: opts.objectiveRefinement,
-    retractedConstraints: opts.retractedConstraints ?? [],
-    blocker: fixtureBlocker,
+    blocker: opts.blocker,
     memoryPatch: opts.memoryPatch ?? { upsert: [], remove: [] },
-    nextContext,
+    nextContext: opts.nextContext,
     workerResults: opts.workerResults ?? [],
-    discoveredConstraints: opts.discoveredConstraints ?? [],
-    claims: criterionClaims(opts.met ?? [], opts.remaining ?? []),
   });
   return {
     task_id: `loop:${loopId}:r${round}:feedback`,
@@ -622,8 +536,7 @@ export function committedFeedbackRound(
           compiled: opts.compiled ?? {
             task: opts.task ?? "Test task",
             goalId: "",
-            constraintsActive: [],
-            constraintsRetired: [],
+            planConstraints: [],
           },
           // v4.1.1: a committed round carries the prompt artifact the next
           // invocation boundary derives its invocationStartRound from.
@@ -642,8 +555,8 @@ export function committedFeedbackRound(
         },
         result: {
           action: opts.action ?? (shouldContinue ? "continue" : "stop"),
-          ...(opts.stopReason ? { stopReason: opts.stopReason } : {}),
-          agentOutcome: fixtureOutcome,
+          ...(!shouldContinue ? { stopReason: opts.stopReason ?? (fixtureDecision === "blocked" ? "blocked" : "completed") } : {}),
+          agentDecision: fixtureDecision,
           evidencePosture: opts.evidencePosture ?? fixtureEvidencePosture(round),
         },
       },
@@ -725,7 +638,7 @@ export function committedBacktrackRound(
           action: "recovery",
           reason: recovery.reason,
           recovery,
-          agentOutcome: null,
+          agentDecision: null,
           evidencePosture: fixtureRollbackEvidencePosture(round),
         },
       },
@@ -749,21 +662,11 @@ export function withTransaction(
   const round = Number(lineage.round ?? entry.round ?? 0);
   entry.task_id = `loop:${loopId}:r${round}:feedback`;
   entry.task_type = "feedback";
-  const outcome = entry.outcome === "success" || entry.outcome === "partial" ||
-    entry.outcome === "failed" || entry.outcome === "blocked"
-    ? entry.outcome as SelfEvaluation["outcome"]
-    : (entry.success === true ? "success" as const : "failed" as const);
   const shouldContinue = action === "continue";
+  const decision = shouldContinue ? "continue" : "complete";
   const evaluation = {
-    outcome,
+    decision,
     output_summary: String(entry.output_summary ?? ""),
-    should_continue: shouldContinue,
-    ...(Array.isArray(entry.discovered_constraints)
-      ? { discovered_constraints: entry.discovered_constraints }
-      : {}),
-    ...(Array.isArray(entry.retracted_constraints)
-      ? { retracted_constraints: entry.retracted_constraints }
-      : {}),
     ...(Array.isArray(entry.worker_results)
       ? { worker_results: entry.worker_results }
       : {}),
@@ -779,7 +682,8 @@ export function withTransaction(
     ...(Array.isArray(entry.verification_flags)
       ? { verificationFlags: entry.verification_flags }
       : {}),
-    agentOutcome: outcome,
+    agentDecision: decision,
+    ...(!shouldContinue ? { stopReason: "completed" } : {}),
     evidencePosture: fixtureEvidencePosture(round),
   };
   const snapshot = {
@@ -805,12 +709,7 @@ export function withTransaction(
     compiled: {
       task: String(entry.task ?? "Test task"),
       goalId: "",
-      constraintsActive: Array.isArray(lineage.constraints_active)
-        ? lineage.constraints_active as string[]
-        : [],
-      constraintsRetired: Array.isArray(lineage.constraints_retired)
-        ? lineage.constraints_retired as string[]
-        : [],
+      planConstraints: Array.isArray(lineage.constraints_active) ? lineage.constraints_active : [],
     },
     ...fixtureBeforeCheckpointError(evidence.beforeEvidence ?? []),
     // v4.1.1: the next invocation boundary reads the previous artifact.
@@ -846,15 +745,11 @@ export function withTransaction(
 export function mergedLineageRound(
   round: number,
   opts: {
-    outcome?: RoundOutcome;
-    met?: string[];
+    decision?: RoundDecision;
     action?: string;
     /** false → omit committed_action (an uncommitted compile-time entry). */
     committed?: boolean;
     attempt?: number;
-    /** Fixture convenience: with no explicit `outcome`, `success: true`
-     *  commits a success outcome. */
-    success?: boolean;
     /** v3.9.6: the branch this evaluation belongs to. */
     branchId?: string;
     beforeEvidence?: unknown[];
@@ -863,8 +758,6 @@ export function mergedLineageRound(
     loopId?: string;
     /** v3.9.1: the committed output summary carried by the evaluation. */
     outputSummary?: string;
-    /** v4.0.6: the Agent's committed overall-objective refinement. */
-    objectiveRefinement?: string;
     /** The operator acceptance task carried by this committed round. */
     task?: string;
     /** v4.1.1: the committed prompt artifact. */
@@ -872,22 +765,15 @@ export function mergedLineageRound(
   } = {},
 ): Record<string, unknown> {
   const loopId = opts.loopId ?? "me";
-  const fixtureOutcome = opts.outcome ?? (opts.success ? "success" : "failed");
+  const fixtureDecision = opts.decision ?? (opts.action === "stop" ? "complete" : "continue");
   const lin: Record<string, unknown> = {
     loop_id: loopId,
     round,
-    outcome: fixtureOutcome,
     ...(opts.outputSummary !== undefined ? { output_summary: opts.outputSummary } : {}),
     ...(opts.committed === false
       ? {}
       : { committed_action: opts.action ?? "continue" }),
-    ...(criterionClaims(opts.met ?? []).length > 0
-      ? { claims: criterionClaims(opts.met ?? []) }
-      : {}),
   };
-  if (opts.objectiveRefinement !== undefined) {
-    lin.objective_refinement = opts.objectiveRefinement;
-  }
   if (opts.attempt !== undefined) lin.attempt = opts.attempt;
   if (opts.beforeEvidence !== undefined) lin.before_evidence = opts.beforeEvidence;
   if (opts.roundEvidence !== undefined) lin.after_evidence = opts.roundEvidence;
@@ -895,30 +781,16 @@ export function mergedLineageRound(
     loop_id: loopId,
     task_id: `loop:${loopId}:r${round}:feedback`,
     task_type: "feedback",
-    outcome: fixtureOutcome,
     ...(opts.outputSummary !== undefined ? { output_summary: opts.outputSummary } : {}),
-    ...(criterionClaims(opts.met ?? []).length > 0
-      ? { claims: criterionClaims(opts.met ?? []) }
-      : {}),
   };
-  if (opts.objectiveRefinement !== undefined) {
-    body.objective_refinement = opts.objectiveRefinement;
-  }
   // v3.9.1: a merged entry is only committed history when it carries the
   // embedded transaction snapshot. Build the SAME envelope a real commit
   // writes, so decodeMergedRound has one factual source.
-  const shouldContinue = (opts.action ?? "continue") === "continue";
-  const evaluation = makeSelfEvaluation({
-    outcome: fixtureOutcome,
-    output_summary: opts.outputSummary ?? "",
-    should_continue: shouldContinue,
-    ...(shouldContinue ? { next_context: "same_invocation" as const } : {}),
-    objective_refinement: opts.objectiveRefinement,
-    claims: criterionClaims(opts.met ?? []),
-  });
+  const evaluation = evaluationFor({decision: fixtureDecision, outputSummary: opts.outputSummary});
   const result = {
-    action: opts.action ?? (shouldContinue ? "continue" : "stop"),
-    agentOutcome: fixtureOutcome,
+    action: opts.action ?? (fixtureDecision === "continue" ? "continue" : "stop"),
+    ...(fixtureDecision !== "continue" ? { stopReason: fixtureDecision === "blocked" ? "blocked" : "completed" } : {}),
+    agentDecision: fixtureDecision,
     evidencePosture: fixtureEvidencePosture(round),
   };
   const snapshot = {
@@ -944,12 +816,7 @@ export function mergedLineageRound(
     compiled: {
       task: opts.task ?? "Test task",
       goalId: "",
-      constraintsActive: Array.isArray(lin.constraints_active)
-        ? lin.constraints_active as string[]
-        : [],
-      constraintsRetired: Array.isArray(lin.constraints_retired)
-        ? lin.constraints_retired as string[]
-        : [],
+      planConstraints: [],
     },
     ...fixtureBeforeCheckpointError(opts.beforeEvidence ?? []),
     // v4.1.1: the next invocation boundary reads the previous artifact.

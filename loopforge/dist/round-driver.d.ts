@@ -40,7 +40,6 @@ export interface PreparedRound {
 export interface CompleteRoundInput {
     snapshot: RoundTransactionSnapshot;
     loopId: string;
-    maxRounds: number;
     /** The owner+epoch allowed to commit this round. */
     lease: import("./lease.js").LeaseToken;
     /** v4.0.1: the pre-commit history the advance path already loaded. */

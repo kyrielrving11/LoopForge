@@ -1,6 +1,5 @@
 /** Tests for canonical-state — state creation and Markdown rendering. */
-import { criterionClaims, fixtureEvidencePosture } from "./_helpers.js";
-import { installTestCommandProvider } from "./_helpers.js";
+import { fixtureEvidencePosture } from "./_helpers.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -10,7 +9,6 @@ import {
   stableStringify,
   CANONICAL_STATE_SCHEMA_VERSION,
 } from "../canonical-state.js";
-import { getPolicy, resetPolicy, setPolicyForTest } from "../policy.js";
 import { loopMemoryView } from "../loop-memory.js";
 import {
   makeLoopCompileRequest,
@@ -30,7 +28,6 @@ function request(overrides: Partial<LoopCompileRequest> = {}): LoopCompileReques
     loop_id: "test-loop",
     round: 2,
     task: "Fix bugs in auth module",
-    max_rounds: 20,
     ...overrides,
   });
 }
@@ -139,21 +136,10 @@ describe("createCanonicalLoopState", () => {
   it("propagates constraints from response", () => {
     const state = createCanonicalLoopState(request(), response({
       constraints_active: ["c1", "c2"],
-      constraints_retired: ["old"],
     }), "test.md");
     assert.deepEqual(state.activeConstraints, ["c1", "c2"]);
-    assert.deepEqual(state.retiredConstraints, ["old"]);
   });
 
-  it("uses maxRounds from request when provided", () => {
-    const state = createCanonicalLoopState(request({ max_rounds: 50 }), response(), "test.md");
-    assert.equal(state.maxRounds, 50);
-  });
-
-  it("defaults maxRounds to the policy default (200)", () => {
-    const state = createCanonicalLoopState(request({ max_rounds: undefined }), response(), "test.md");
-    assert.equal(state.maxRounds, 200);
-  });
 
   it("propagates verification flags", () => {
     const state = createCanonicalLoopState(request({
@@ -222,7 +208,6 @@ describe("createCanonicalLoopState", () => {
     const previous = makeLoopRoundResult({
       round: 1,
       output_summary: "done",
-      claims: criterionClaims(["c1"], ["c2"]),
     });
     const state = createCanonicalLoopState(request(), response(), "test.md", {
       previousRound: { result: previous, verificationFlags: [], committed: true },
@@ -251,20 +236,19 @@ describe("createCanonicalLoopState", () => {
     assert.ok(!md.includes("## Recent"));
   });
 
-  it("v4.0.2: discovered constraints stay visible through Active Constraints provenance", () => {
+  it("preserves plan provenance in active constraints", () => {
     const state = createCanonicalLoopState(request(), response({
-      constraints_active: ["no external deps", "all tests pass", "discovered rule"],
+      constraints_active: ["no external deps", "all tests pass", "plan rule"],
       constraint_metadata: [{
         id: "c-22222222",
-        text: "discovered rule",
-        source: "discovered" as const,
-        source_round: 1,
+        text: "plan rule",
+        source: "plan" as const,
       }],
     }), "test.md");
     const md = renderCanonicalStateMarkdown(state);
     assert.ok(md.includes("### Active Constraints"));
-    assert.ok(md.includes("discovered rule"));
-    assert.ok(md.includes("Agent-declared R1; report, not machine-verified"));
+    assert.ok(md.includes("plan rule"));
+    assert.ok(md.includes("plan rule (plan)"));
     assert.ok(!md.includes("### Discoveries"));
   });
 
@@ -289,7 +273,6 @@ describe("state-file tiering (v3.7.1)", () => {
         { severity: "warn", field: "x", check: "c1", detail: "flag detail" },
       ],
     }), response({
-      constraints_retired: ["old rule"],
     }), "test.md");
   }
 

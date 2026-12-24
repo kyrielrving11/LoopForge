@@ -8,7 +8,10 @@
 - B2 moves citations to each upsert, shelves new entries and separates
   revisions, visibility, successor display and exact trusted input watches.
   Patch limits use UTF-8 bytes. Four source views support snapshot paging.
-- Loop Store 3, transaction 18, canonical state 16 and prompt artifact 17.
+- B3 replaces main evaluation outcomes and continuation flags with
+  `decision`, removes the round cap and removes author edits to requirements
+  and criterion claims. Only a required after-command can veto completion.
+- Policy 16, Loop Store 3, transaction 19, canonical state 17 and prompt artifact 18.
   Use the original runtime for older tasks. No automatic data migration.
 - Reduces Windows metadata contention while preserving atomic publication.
 

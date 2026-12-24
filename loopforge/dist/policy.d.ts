@@ -1,7 +1,5 @@
 import type { ConfiguredCapability } from "./protocol.js";
 export interface EnginePolicy {
-    /** The Operator's hard round budget. */
-    max_rounds: number;
     /** v3.9.6: allow the Agent to submit a top-level recovery request. Default:
      *  true. */
     agent_recovery_enabled: boolean;
@@ -17,7 +15,6 @@ export interface BackendPolicy {
     root_dir: string;
 }
 export interface EvolutionPolicy {
-    max_discovered_constraints_per_round: number;
     /** v3.9.4: initial criteria accepted by `loopforge_start`. Excess distinct entries reject startup. */
     max_start_criteria: number;
 }
@@ -52,7 +49,7 @@ export interface McpPolicy {
  *  stall lookback and the enforcement escalation switch. v4.1.5 removed the
  *  opt-in gate layer; operator assistance is an always-available collaboration
  *  action, not a policy switch. */
-export declare const POLICY_SCHEMA_VERSION = "15";
+export declare const POLICY_SCHEMA_VERSION = "16";
 export interface LoopPolicy {
     version: string;
     engine: EnginePolicy;

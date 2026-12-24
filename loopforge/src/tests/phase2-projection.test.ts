@@ -9,7 +9,6 @@
 
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { deriveCriterionId } from "../token-utils.js";
 
 import { compileLoop } from "../loop-compiler.js";
 import {
@@ -168,7 +167,6 @@ describe("v4.0.3 — state file recovery surface", () => {
       loop_id: "state-surface",
       round: 3,
       task: "Continue",
-      max_rounds: 20,
       rejection_notice: "redo this round",
     });
     const response = makeLoopCompileResponse({
@@ -181,20 +179,16 @@ describe("v4.0.3 — state file recovery surface", () => {
         hard_constraints: ["no runtime deps"],
       }),
       constraints_active: ["all tests pass", "no regressions", "lint clean", "no runtime deps"],
-      constraints_retired: ["old rule"],
       constraint_metadata: [],
       criterion_statuses: [
         {
           id: "cr-11111111", text: "all tests pass", verify_with: ["verify"],
-          agent_claim: null,
         },
         {
           id: "cr-22222222", text: "no regressions", verify_with: [],
-          agent_claim: { outcome: "met", round: 2 },
         },
         {
           id: "cr-33333333", text: "lint clean", verify_with: [],
-          agent_claim: { outcome: "remaining", round: 3 },
         },
       ],
       warnings: ["compile warning one"],
@@ -203,7 +197,6 @@ describe("v4.0.3 — state file recovery surface", () => {
       round: 2,
       output_summary: "partial",
       blocker: "blocked by missing credential",
-      claims: [{ id: deriveCriterionId("lint clean"), outcome: "remaining" }],
     });
     return createCanonicalLoopState(request, response, "state.md", {
       previousRound: {
@@ -236,11 +229,11 @@ describe("v4.0.3 — state file recovery surface", () => {
     assert.doesNotMatch(md, /Current User Instruction/);
   });
 
-  it("renders the declared verify_with metadata and the claim axis", () => {
+  it("renders the declared verify_with metadata", () => {
     const md = renderCanonicalStateMarkdown(stateFixture());
     assert.match(md, /verify_with: verify/);
-    assert.match(md, /claim: met @R2/);
-    assert.match(md, /claim: remaining @R3/);
+    assert.match(md, /no regressions$/m, "unbound criteria end at the user text");
+    assert.doesNotMatch(md, /claim: /);
     assert.doesNotMatch(md, /machine:/);
   });
 });

@@ -26,9 +26,8 @@ import { randomUUID } from "node:crypto";
 import { createInterface, Interface } from "node:readline";
 import {
   writeCommandEvidencePolicy,
-  criterionClaims,
   markerFailingCommand,
-  DEFAULT_SUCCESS_CRITERION } from "./_helpers.js";
+} from "./_helpers.js";
 import { fileURLToPath } from "node:url";
 
 // ── MCP stdio client ─────────────────────────────────────────────────────────
@@ -59,7 +58,7 @@ function withRequiredContractArgs(
   if (evaluation && typeof evaluation === "object" && !Array.isArray(evaluation)) {
     const raw = { ...(evaluation as Record<string, unknown>) };
     if (!("memory_patch" in raw)) raw.memory_patch = { upsert: [], remove: [] };
-    if (raw.should_continue === true && !("next_context" in raw)) {
+    if (raw.decision === "continue" && !("next_context" in raw)) {
       raw.next_context = "same_invocation";
     }
     out = { ...out, evaluation: raw };
@@ -303,7 +302,7 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.equal((expired.error as { code: string }).code, "cursor_expired");
     assert.deepEqual((await read("memory", changeQuery)).items, []);
     const next = await client.tool("loopforge_next", { submissionHandle: revised.submissionHandle,
-      evaluation: { outcome: "partial", should_continue: true, memory_patch: { show_next: [fixture.dream.id] } } });
+      evaluation: { decision: "continue", memory_patch: { show_next: [fixture.dream.id] } } });
     assert.equal(next.round, 2);
     assert.ok(String(next.prompt).includes(fixture.dream.text));
     const past = await read("memory", { section: "revisions", memoryId: "pending" });
@@ -444,7 +443,6 @@ describe("E2E MCP lifecycle", () => {
   it("round 1 — loopforge_start compiles the first prompt (L2)", async () => {
     const result = await client.tool("loopforge_start", {
       task: "Audit src/verification-gate.ts for correctness bugs. Fix confirmed issues. Preserve the public API.",
-      maxRounds: 10,
       constraints: [
         "Do not change the public API",
         "Do not introduce runtime dependencies",
@@ -477,18 +475,13 @@ describe("E2E MCP lifecycle", () => {
     const result = await client.tool("loopforge_next", {
       submissionHandle,
       evaluation: {
-        outcome: "failed",
+        decision: "continue",
         output_summary:
           "Inspected verification-gate.ts. Found no correctness bugs in the main check functions. " +
           "Added cross-validation note for command evidence output.",
-        should_continue: true,
-        discovered_constraints: [
-          "CommandEvidenceProvider stdout may be truncated at 20k chars",
-        ],
         execution_report: {
           files_changed: ["src/verification-gate.ts"],
 
-          claims: criterionClaims(["Audited verification-gate.ts"]),
           success_criteria_remaining: [
             "Fix any confirmed correctness bugs",
             "Preserve the public API",
@@ -520,16 +513,22 @@ describe("E2E MCP lifecycle", () => {
     assert.ok(reports.some((report) =>
       report.path === "progress_estimate" && report.handling === "dropped"),
     "the retired field is diagnosed, not silently accepted");
-    for (const echoed of ["evidencePosture", "agentOutcome"]) {
+    for (const echoed of ["evidencePosture", "agentDecision"]) {
       assert.equal(echoed in result, false, `${echoed} is not repeated per round`);
     }
-    for (const full of ["verification", "record", "prompt"]) {
+    assert.equal(receipt.record, "committed");
+    assert.equal(receipt.decision, "continue");
+    assert.equal(receipt.entered_history, true);
+    assert.equal(typeof receipt.transaction_id, "string");
+    assert.equal((receipt.context as { status: string }).status, "prepared");
+    for (const full of ["verification", "prompt"]) {
       assert.equal(full in receipt, false, `${full} stays on the full receipt`);
     }
     // The full receipt remains one call away.
     const status = await client.tool("loopforge_status", { sessionId });
     const full = status.last_submission as Record<string, unknown> | undefined;
     assert.equal(full?.record, "committed");
+    assert.equal(full?.transaction_id, receipt.transaction_id);
     assert.ok((full?.reports as Array<{ path: string; handling: string }>).some((report) =>
       report.path === "output_summary" && report.handling === "saved"));
     assert.ok((full?.reports as Array<{ path: string; handling: string }>).some((report) =>
@@ -543,7 +542,7 @@ describe("E2E MCP lifecycle", () => {
     submissionHandle = result.submissionHandle;
   });
 
-  // ── Round 2 (attempt 2): Constraint violation → rejected ────────────────────
+  // ── Round 2 (attempt 1): Failed required command → rejected ────────────────────
 
   it("enforcement rejects a round whose required command fails", async () => {
     // v4.1.4: the rejection fixture is a success declaration contradicted by
@@ -554,9 +553,8 @@ describe("E2E MCP lifecycle", () => {
       result = await client.tool("loopforge_next", {
         submissionHandle,
         evaluation: {
-          outcome: "success",
+          decision: "complete",
           output_summary: "Changed internal function signature.",
-          should_continue: false,
         },
       });
     } finally {
@@ -574,6 +572,11 @@ describe("E2E MCP lifecycle", () => {
     const receipt = result.submission_receipt as Record<string, unknown> | undefined;
     assert.ok(receipt, "reject returns submission_receipt");
     assert.equal(receipt.disposition, "rejected");
+    assert.equal(receipt.decision, "complete");
+    assert.equal(receipt.record, "none");
+    assert.equal(receipt.entered_history, false);
+    assert.equal(receipt.transaction_id, undefined);
+    assert.equal(receipt.rejection_check, "required_command_failed");
     assert.equal(receipt.effects, undefined, "a rejected attempt changes nothing");
     assert.equal(receipt.reports, undefined,
       "not_applied is the rejected default and is not listed");
@@ -591,15 +594,12 @@ describe("E2E MCP lifecycle", () => {
     const result = await client.tool("loopforge_next", {
       submissionHandle,
       evaluation: {
-        outcome: "failed",
+        decision: "continue",
         output_summary:
           "Reverted the accidental public API change. Restored original signatures. Tests pass.",
-        should_continue: true,
-        discovered_constraints: [],
         execution_report: {
           files_changed: ["src/verification-gate.ts"],
 
-          claims: criterionClaims(["Preserve the public API — verified restored"]),
           success_criteria_remaining: [
             "Fix any confirmed correctness bugs",
           ],
@@ -649,15 +649,14 @@ describe("E2E MCP lifecycle", () => {
 
   // ── Final round: Task complete ──────────────────────────────────────────────
 
-  it("final round — completed when should_continue=false", async () => {
+  it("final round — completed when the agent submits complete", async () => {
     const result = await client.tool("loopforge_next", {
       submissionHandle,
       evaluation: {
-        outcome: "success",
+        decision: "complete",
         output_summary:
           "Completed audit of verification-gate.ts. All checks verified, no " +
           "correctness bugs found. All constraints preserved. All tests pass.",
-        should_continue: false,
         execution_report: {
           files_changed: ["src/verification-gate.ts"],
 
@@ -666,7 +665,6 @@ describe("E2E MCP lifecycle", () => {
             "Fix any confirmed correctness bugs — none found",
             "Preserve the public API",
           ],
-          claims: criterionClaims([], []),
         },
       },
     });
@@ -795,15 +793,13 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
     await client.call("initialize", { protocolVersion: "2024-11-05" });
     const started = await onWire("loopforge_start", {
       task: "Ship the parser and keep the public API stable",
-      maxRounds: 10,
       constraints: ["Do not change the public API"],
     });
     // A continuing round: the model reads the L1 prompt plus the response.
     const continuing = await onWire("loopforge_next", {
       submissionHandle: started.meta.submissionHandle,
       evaluation: {
-        outcome: "partial",
-        should_continue: true,
+        decision: "continue",
         memory_patch: { upsert: [{ id: "plan", text: "parse, then test, then stop" }] },
       },
     });
@@ -822,8 +818,7 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
       rejected = await onWire("loopforge_next", {
         submissionHandle: continuing.meta.submissionHandle,
         evaluation: {
-          outcome: "success",
-          should_continue: false,
+          decision: "complete",
         },
       });
     } finally {

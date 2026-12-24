@@ -227,9 +227,9 @@ function ordinary(): HistoryScenario {
   for (let round = 1; round <= 10; round++) {
     entries.push(feedback(loopId, round, {
       ...(round === 10
-        ? { outcome: "success" as const }
+        ? { decision: "complete" as const }
         : {
-            outcome: "partial" as const,
+            decision: "continue" as const,
             nextContext: round % 4 === 0
               ? "fresh_invocation" as const
               : "same_invocation" as const,
@@ -266,9 +266,9 @@ function objectiveRefinements(): HistoryScenario {
   const entries: VaultEntry[] = [];
   for (let round = 1; round <= 6; round++) {
     entries.push(feedback(loopId, round, {
-      ...(round === 2 ? { objectiveRefinement: "Ship the parser core" } : {}),
-      ...(round === 4 ? { objectiveRefinement: "Ship the parser with tests" } : {}),
-      ...(round === 6 ? { objectiveRefinement: "Ship the parser, tests and docs" } : {}),
+      ...(round === 2 ? { } : {}),
+      ...(round === 4 ? { } : {}),
+      ...(round === 6 ? { } : {}),
     }));
   }
   return { name: "objective-refinements", loopId, entries, maxRound: 6 };

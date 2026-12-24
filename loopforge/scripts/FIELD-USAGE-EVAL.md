@@ -38,8 +38,7 @@ For every run, record per round:
   stalls or non-required command results);
 - whether the Agent's `next_context` decision produced `fresh_invocation` /
   `agent_requested` on the next round;
-- whether the overall working objective genuinely evolved and was reported as
-  `objective_refinement` (event-driven, never a per-round requirement);
+- whether a new working hypothesis was saved in Loop Memory,
 - whether the Agent used `loopforge_dream` on its own judgment before a fresh
   invocation (or another moment it judged useful), and whether the rewritten
   entries then carried the current source round;
@@ -53,17 +52,14 @@ agent's choices afterward.
 
 | Opportunity | Expected field | How the evaluator checks it |
 | --- | --- | --- |
-| A new limit is discovered | `discovered_constraints` | The submitted text is in the expected list and appears in the next round's active constraints |
-| A durable plan or decision context appears | `memory_patch.upsert` | The entry's id and text appear in the next prompt's Loop Memory and via replay/explain |
-| An earlier memory entry is wrong or obsolete | `memory_patch.upsert` on the same id | The prompt shows the corrected text at the same position |
+| A durable hypothesis appears | `memory_patch.upsert` | The shelved entry can be read by id |
+| An earlier hypothesis changes | `memory_patch.upsert` | The next read shows the new text and version |
 | A memory entry is no longer needed | `memory_patch.remove` | The id is absent from the next prompt; a re-add appends at the end |
 | The Agent judges a clean next conversation worthwhile | `next_context: "fresh_invocation"` | The next prompt reports fresh context with `agent_requested`; Loop Memory and governance are still present |
-| A worker result returns | `worker_results` | The report is stored; its `discoveredConstraints` does **not** enter the active set |
-| The overall objective genuinely evolves | `objective_refinement` | The text becomes the working objective on the next prompt/goalId; criteria and hard constraints still come from operator acceptance |
-| A criterion is claimed met | top-level `claims` with a `cr-` id | The claim cites a real `cr-` id from the prompt; unknown references are dropped with a diagnostic; the claim never verifies anything |
+| A worker returns | `worker_results` | The report is stored and operator requirements are unchanged |
 | The Agent's memory is stale against committed facts | `loopforge_dream` with one `memory_patch` | No round advances; the held prompt is recompiled with a new handle; replay/explain show the dream, and later entries carry `(rN)` |
 | Files changed | none (machine observation) | `loopforge_replay` / `view: explain` show the Git workspace delta and `entrypointChanged` facts; no Agent report to reconcile |
-| A round is blocked | `outcome`, `blocker` | The Agent declares `outcome=blocked` with `should_continue=false` and a non-empty blocker; the blocker is retained |
+| A round is blocked | `decision`, `blocker` | The author explains the blocked stop |
 | No event in this round | `memory_patch: {}`; if continuing, an Agent-chosen `next_context` | No durable memory change or unsupported optional claim is fabricated; a continuing round still has a valid context decision |
 
 Control rounds: include at least one round per task where no labeled event

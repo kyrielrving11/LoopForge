@@ -5,7 +5,6 @@ export const HISTORY_FIELDS = {
     transactionId: "Evaluation or rollback",
     checkpointId: "Before/mid, rollback target or backup (lookup only)",
     memoryId: "Explicit entry, display or watch target, including Dream",
-    criterionId: "Agent claim",
     commandId: "After-phase observation, including failures",
     filePath: "Workspace-relative Git delta path",
 };
@@ -34,7 +33,7 @@ export function parseHistoryFilter(value) {
     return { ...value };
 }
 function matchesIds(view, filter) {
-    const { transactionId, checkpointId, memoryId, commandId, criterionId } = filter;
+    const { transactionId, checkpointId, memoryId, commandId } = filter;
     if (transactionId && view.transactionId !== transactionId)
         return false;
     if (checkpointId && view.beforeCheckpoint?.checkpointId !== checkpointId &&
@@ -45,8 +44,6 @@ function matchesIds(view, filter) {
     // The posture caps its display list. Match the full committed observations
     // without recomputing or changing that posture.
     if (commandId && !view.afterEvidence.some(observation => observation.kind === "command" && observation.data.commandId === commandId))
-        return false;
-    if (criterionId && !view.claims?.some(claim => claim.id === criterionId))
         return false;
     if (memoryId && ![...view.dreams, view.evaluation?.memory_patch, view.recovery?.memory_patch]
         .some(patch => patch?.upsert?.some(item => item.id === memoryId) ||

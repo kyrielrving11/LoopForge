@@ -83,7 +83,8 @@ function protocolSelfEvalProps(): SchemaNode {
   const defs = schema.$defs as SchemaNode;
   const selfEval = defs.SelfEvaluation as SchemaNode;
   assert.ok(selfEval, "protocol schema must define SelfEvaluation");
-  return selfEval.properties as SchemaNode;
+  const [report, choices] = selfEval.allOf as SchemaNode[];
+  return Object.assign({}, report.properties, ...(choices.anyOf as SchemaNode[]).map(c => c.properties));
 }
 
 describe("MCP schema ↔ protocol schema sync", () => {
@@ -186,7 +187,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
     assert.deepEqual(
       [...(evaluation.required as string[])].sort(),
-      ["memory_patch", "outcome", "should_continue"],
+      ["decision", "memory_patch"],
     );
   });
 
@@ -194,13 +195,13 @@ describe("MCP schema ↔ protocol schema sync", () => {
     const evaluation = evaluationSchema();
     const memory = (evaluation.properties as SchemaNode).memory_patch as SchemaNode;
     const defs = schema.$defs as SchemaNode;
-    const patch = defs.LoopMemoryPatch as SchemaNode;
     const entry = defs.LoopMemoryEntry as SchemaNode;
+    const patch = defs.MemoryChanges as SchemaNode;
     assert.equal(memory.type, "object");
     assert.equal(memory.additionalProperties, true);
     assert.deepEqual(
       Object.keys(memory.properties as SchemaNode).sort(),
-      Object.keys(patch.properties as SchemaNode).sort(),
+      [...Object.keys(patch.properties as SchemaNode), "show_next"].sort(),
     );
     const upsert = (memory.properties as SchemaNode).upsert as SchemaNode;
     const remove = (memory.properties as SchemaNode).remove as SchemaNode;
@@ -229,18 +230,9 @@ describe("MCP schema ↔ protocol schema sync", () => {
     assert.equal(Array.isArray(memory.examples), true);
   });
 
-  it("v4.1.4: the claims hint mirrors the protocol shape without assertions", () => {
-    const evaluation = evaluationSchema();
-    const claims = (evaluation.properties as SchemaNode).claims as SchemaNode;
-    const defs = schema.$defs as SchemaNode;
-    const protocolClaim = defs.CriterionClaim as SchemaNode;
-    assert.equal(claims.type, undefined, "the advertised claims hint is annotation-only");
-    assert.equal(typeof claims.description, "string");
-    assert.deepEqual(
-      Object.keys((claims.items as SchemaNode).properties as SchemaNode).sort(),
-      Object.keys(protocolClaim.properties as SchemaNode).sort(),
-    );
-    assert.equal(Array.isArray(claims.examples), true);
+  it("removes the retired claim channel", () => {
+    assert.equal((schema.$defs as SchemaNode).CriterionClaim, undefined);
+    assert.equal((evaluationSchema().properties as SchemaNode).claims, undefined);
   });
 
   it("v4.1.4: the posture publishes observations only", () => {
@@ -312,9 +304,9 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (boundaryProps.schemaVersion as SchemaNode).const,
       WORKSPACE_BOUNDARY_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 18);
-    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 16);
-    assert.equal(POLICY_SCHEMA_VERSION, "15");
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 19);
+    assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 17);
+    assert.equal(POLICY_SCHEMA_VERSION, "16");
     assert.equal(OPERATOR_ASSISTANCE_SCHEMA_VERSION, 1);
     assert.equal(CHECKPOINT_SCHEMA_VERSION, 3);
     assert.equal(WORKSPACE_BOUNDARY_SCHEMA_VERSION, 1);
@@ -348,7 +340,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
       "v4.1.1: Loop Memory rides on the state and the loop_memory section");
   });
 
-  it("v4.0.6: publishes outcome as the ONE conclusion and drops stop/transition fields", () => {
+  it("publishes the decision contract and drops retired fields", () => {
     const defs = schema.$defs as SchemaNode;
     const contextMode = defs.PromptContextMode as SchemaNode;
     assert.deepEqual([...(contextMode.enum as string[])].sort(), [
@@ -356,19 +348,18 @@ describe("MCP schema ↔ protocol schema sync", () => {
       "same_invocation",
       "same_round_retry",
     ]);
-    const selfEvalProps = (defs.SelfEvaluation as SchemaNode).properties as SchemaNode;
-    assert.ok("outcome" in selfEvalProps, "outcome is the ONE round conclusion");
-    assert.ok("objective_refinement" in selfEvalProps);
-    assert.ok(!("success" in selfEvalProps), "success was removed in 4.0.6");
-    assert.ok(!("agent_stop_reason" in selfEvalProps),
-      "agent_stop_reason was removed in 4.0.6");
-    assert.ok(!("contract_transition" in selfEvalProps),
-      "contract_transition was removed in 4.0.6");
-    const receiptProps =
-      (defs.SubmissionReceipt as SchemaNode).properties as SchemaNode;
+    const selfEvalProps = protocolSelfEvalProps();
+    assert.ok("decision" in selfEvalProps);
+    assert.ok(!("outcome" in selfEvalProps));
+    const [base, own] = (defs.SubmissionReceipt as SchemaNode).allOf as SchemaNode[];
+    assert.equal(base.$ref, "#/$defs/SubmissionReceiptBase");
+    const receiptProps = {
+      ...(defs.SubmissionReceiptBase as SchemaNode).properties as SchemaNode,
+      ...own.properties as SchemaNode,
+    };
     assert.ok("loop_stop_reason" in receiptProps);
-    assert.ok("agent_outcome" in receiptProps);
-    assert.ok("objective_refinement" in receiptProps);
+    assert.ok("decision" in receiptProps);
+    assert.ok(!("objective_refinement" in receiptProps));
     assert.ok(!("agent_stop_reason" in receiptProps),
       "the receipt no longer carries an Agent stop reason");
     assert.ok(!("machineBackedSuccess" in receiptProps),
@@ -413,9 +404,8 @@ describe("MCP schema ↔ protocol schema sync", () => {
       assert.ok(!defs.includes(`"${readOnly}"`),
         `${readOnly} is a response/read-view fact, not a protocol $def`);
     }
-    const selfEvalProps = ((schema.$defs as SchemaNode).SelfEvaluation as SchemaNode)
-      .properties as SchemaNode;
-    assert.ok("outcome" in selfEvalProps);
+    const selfEvalProps = protocolSelfEvalProps();
+    assert.ok("decision" in selfEvalProps);
     assert.ok(!("success" in selfEvalProps));
     assert.ok(!("agent_stop_reason" in selfEvalProps));
   });

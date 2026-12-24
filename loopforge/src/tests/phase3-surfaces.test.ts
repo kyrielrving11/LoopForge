@@ -14,14 +14,12 @@ import { ReplayBackend } from "../replay.js";
 import { buildExplain, renderExplain } from "../explain.js";
 import { buildAudit } from "../audit.js";
 import { derivePolicyMetrics } from "../policy-metrics.js";
-import type { VaultEntry } from "../loop-store.js";
 import type {
   CheckpointRef,
   CommandObservation,
   EvidencePosture,
   GitObservation,
 } from "../protocol.js";
-import { deriveCriterionId } from "../token-utils.js";
 import {
   MemoryLoopStore,
   committedFeedbackRound,
@@ -115,9 +113,8 @@ describe("v4.0.3 — replay surfaces", () => {
     const mid = checkpoint(loopId, 1, "mid", transactionId);
     const entry = committedFeedbackRound(1, {
       loopId,
-      outcome: "success",
+      decision: "complete",
       outputSummary: "x".repeat(4200),
-      discoveredConstraints: ["new limit discovered"],
       stopReason: "completed",
       blocker: "needs input",
       noChangeReason: "no code change needed",
@@ -149,7 +146,7 @@ describe("v4.0.3 — replay surfaces", () => {
     store.appendEntry(entry);
     const [row] = new ReplayBackend(store).page(loopId).timeline;
     assert.ok(row);
-    assert.equal(row.agent_outcome, "success");
+    assert.equal(row.decision, "complete");
     assert.equal("agent_success_claim" in row, false,
       "the duplicate success boolean is gone");
     assert.deepEqual((row.evidence_posture as EvidencePosture).commands, [{
@@ -171,7 +168,7 @@ describe("v4.0.3 — replay surfaces", () => {
     const report = row.report as Record<string, unknown>;
     assert.equal("no_change_reason" in report, false);
     assert.equal((report.worker_results as unknown[]).length, 1);
-    assert.deepEqual(report.discovered_constraints, ["new limit discovered"]);
+    assert.ok(!("discovered_constraints" in report));
   });
 
   it("unions every Git provider and reports a head only when all agree", () => {
@@ -224,10 +221,9 @@ describe("v4.0.3 — explain surfaces", () => {
     const loopId = "explain-surface";
     const entry = committedFeedbackRound(1, {
       loopId,
-      outcome: "success",
+      decision: "complete",
       outputSummary: "done",
       noChangeReason: "docs only",
-      discoveredConstraints: ["docs must stay offline"],
       stopReason: "completed",
       workerResults: [{
         agentId: "w1", subTask: "scan", resultSummary: "ok", outcome: "success",
@@ -238,7 +234,7 @@ describe("v4.0.3 — explain surfaces", () => {
     });
     const result = buildExplain(loopId, historyOf([entry]));
     const round = result.rounds[0]!;
-    assert.equal(round.agentOutcome, "success");
+    assert.equal(round.agentDecision, "complete");
     assert.equal("agentSuccessClaim" in round, false);
     assert.equal("status" in (round.evidencePosture ?? {}), false);
     assert.equal(round.observations.before.length, 1);
@@ -248,7 +244,6 @@ describe("v4.0.3 — explain surfaces", () => {
     assert.deepEqual(data.argv, ["node", "verify.js"]);
     assert.equal(data.stdoutExcerpt, "Tests: 3 passed, 3 total");
     assert.equal(round.report?.worker_results.length, 1);
-    assert.deepEqual(round.report?.discovered_constraints, ["docs must stay offline"]);
     assert.equal(round.loopStopReason, "completed");
     const text = renderExplain(result);
     assert.match(text, /loop_stop_reason: completed/);
@@ -264,8 +259,7 @@ describe("v4.1.4 — audit surfaces", () => {
       committedFeedbackRound(1, {
         loopId,
         criteria: [CRITERION],
-        outcome: "success",
-        met: [CRITERION],
+        decision: "complete",
         stopReason: "completed",
         roundEvidence: [commandObservation("verify", "failed")],
         evidencePosture: fixtureEvidencePosture(1, {
@@ -282,10 +276,7 @@ describe("v4.1.4 — audit surfaces", () => {
     const audit = buildAudit(loopId, historyOf(entries));
     assert.equal(audit.integrity, "intact",
       "a failed command is a fact, never a record defect");
-    assert.deepEqual(audit.rounds[0].claims, [{
-      id: deriveCriterionId(CRITERION),
-      outcome: "met",
-    }]);
+    assert.ok(!("claims" in audit.rounds[0]));
     assert.deepEqual(audit.commandFailures, [{
       round: 1, commandId: "verify", status: "failed", exitCode: 1,
     }]);
@@ -309,7 +300,7 @@ describe("v4.1.4 — metrics count observations, not verdicts", () => {
     const entries = [
       committedFeedbackRound(1, {
         loopId,
-        outcome: "success",
+        decision: "complete",
         roundEvidence: [commandObservation("verify", "passed")],
         evidencePosture: fixtureEvidencePosture(1, {
           workspace: { status: "observed", changedPathCount: 2, headMoved: true },
@@ -324,7 +315,7 @@ describe("v4.1.4 — metrics count observations, not verdicts", () => {
       }),
       committedFeedbackRound(2, {
         loopId,
-        outcome: "partial",
+        decision: "continue",
         evidencePosture: fixtureEvidencePosture(2, {
           workspace: { status: "unknown", changedPathCount: 0, headMoved: null },
         }),
@@ -349,8 +340,7 @@ describe("v4.0.9 — one committed-history window", () => {
     const history = historyOf([
       committedFeedbackRound(1, {
         loopId,
-        outcome: "success",
-        shouldContinue: false,
+        decision: "complete",
         stopReason: "completed",
       }),
     ]);

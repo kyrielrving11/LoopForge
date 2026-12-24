@@ -71,17 +71,33 @@ describe("v3.8.1 — schema fidelity", () => {
     }
   });
 
-  it("v4.1.4: SelfEvaluation publishes the ONE claims channel", () => {
-    const evaluation = props("SelfEvaluation") as Record<string, unknown>;
-    assert.ok(!("execution_report" in evaluation), "the report is gone");
-    assert.ok(!("no_change_reason" in evaluation));
-    const claims = evaluation.claims as Record<string, unknown>;
-    assert.equal(claims.type, "array");
-    const item = claims.items as Record<string, unknown>;
-    assert.equal(item.$ref, "#/$defs/CriterionClaim");
-    const claim = (def("CriterionClaim").properties as Record<string, unknown>);
-    assert.deepEqual(Object.keys(claim).sort(), ["id", "outcome"]);
+  it("encodes all three branches and forbids invalid combinations in JSON Schema", () => {
+    const [, choices] = def("SelfEvaluation").allOf as Record<string, unknown>[];
+    const branches = choices.anyOf as Array<{ properties: Record<string, {enum?: string[]; not?: unknown}>;
+      required: string[] }>;
+    assert.deepEqual(branches.map(b => b.properties.decision.enum?.[0]), ["continue", "complete", "blocked"]);
+    assert.ok(branches[0].required.includes("next_context"));
+    assert.deepEqual(branches[0].properties.blocker.not, {});
+    assert.ok(branches[2].required.includes("blocker"));
+    for (const branch of branches.slice(1)) assert.deepEqual(branch.properties.next_context.not, {});
+    assert.deepEqual(def("RoundDecision").enum, ["continue", "complete", "blocked"]);
+    assert.match(JSON.stringify(def("TerminalPatch")), /"show_next":\{"not":\{\}\}/);
   });
+  it("resolves all references and describes the shared receipt fields", () => {
+    for (const [, name] of JSON.stringify(schema).matchAll(/"\$ref":"#\/\$defs\/([^"]+)"/g)) {
+      assert.ok(Object.hasOwn(defs, name), "missing definition " + name);
+    }
+    for (const name of ["SubmissionReceipt", "SubmissionReceiptSummary"]) {
+      const keys = resolvedPropertyNames(name);
+      for (const key of ["decision", "context", "record", "reports", "effects", "loop_stop_reason"]) {
+        assert.ok(keys.includes(key), name + " must expose " + key);
+      }
+      assert.doesNotMatch(JSON.stringify(def(name)), /Not representable/);
+    }
+    assert.ok(required("SubmissionReceiptBase").includes("decision"));
+    assert.equal(props("SubmissionReceiptBase").context.type, "object");
+  });
+
 
   it("a `typeof CONST` is published as the constant it is", () => {
     // The envelope version is a HARD break at the runtime: a client generated
@@ -90,7 +106,7 @@ describe("v3.8.1 — schema fidelity", () => {
     // must read it rather than guess.
     const version = props("PromptArtifact").schemaVersion;
     assert.equal(version.type, "number", "the artifact schema version is a number");
-    assert.equal(version.const, 17);
+    assert.equal(version.const, 18);
   });
 });
 
@@ -112,11 +128,11 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 80);
+    assert.equal(names.length, 84);
     for (const name of ["SourceKey", "InputRelation", "TrustedInput", "ReceivedInput",
       "RoundSources", "MemoryWatch", "MemoryVersion", "MemoryWatchOp", "IntakeReceipt"]) assert.ok(names.includes(name));
     assert.deepEqual(Object.keys(props("HistoryFilter")).sort(), [
-      "checkpointId", "commandId", "criterionId", "filePath", "memoryId", "transactionId",
+      "checkpointId", "commandId", "filePath", "memoryId", "transactionId",
     ]);
     assert.ok(names.includes("NextContext"));
     assert.ok(names.includes("SubmissionReceiptSummary"));
@@ -124,7 +140,7 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(names.includes("WorkspaceBoundaryHash"));
     assert.ok(names.includes("PersistedGitObservationDataV3"));
     assert.ok(names.includes("RuntimeGitObservationDataV3"));
-    assert.ok(names.includes("CriterionClaim"));
+    assert.ok(!names.includes("CriterionClaim"));
     assert.ok(names.includes("CriterionVerificationBinding"));
     assert.ok(!names.includes("ExecutionReport"));
     assert.ok(!names.includes("ContractItemClaim"));
@@ -139,7 +155,7 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(!names.includes("ContractItemStatus"));
     assert.ok(names.includes("SubmissionHandle"));
     assert.ok(names.includes("PromptArtifact"));
-    assert.ok(names.includes("RoundOutcome"));
+    assert.ok(names.includes("RoundDecision"));
     assert.ok(names.includes("MachineObservationBase"));
     assert.ok(names.includes("ConfiguredCapability"));
     assert.ok(names.includes("EvidenceCapability"));
@@ -218,12 +234,12 @@ describe("Interface type correctness", () => {
     assert.equal(p.round.type, "number");
   });
 
-  it("LoopRoundResult — round is number and claims are published", () => {
+  it("LoopRoundResult publishes round and decision", () => {
     const p = props("LoopRoundResult");
     assert.equal(p.round.type, "number");
     assert.ok(!("agentSuccessClaim" in p), "the derived success boolean is gone");
-    assert.ok(p.agentOutcome, "the Agent outcome is published");
-    assert.equal((p.claims as Record<string, unknown>).type, "array");
+    assert.ok(p.agentDecision, "the Agent outcome is published");
+    assert.ok(!("claims" in p));
   });
 });
 
@@ -273,13 +289,12 @@ describe("$ref links", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("required arrays", () => {
-  it("LoopCompileRequest — all non-optional fields are required, nullable not", () => {
+  it("LoopCompileRequest requires nullable keys unless explicitly optional", () => {
     const req = required("LoopCompileRequest");
     assert.ok(req.includes("loop_id"));
     assert.ok(req.includes("round"));
     assert.ok(req.includes("task"));
-    // Optional (nullable) fields should NOT be in required
-    assert.ok(!req.includes("loop_objective"));
+    assert.ok(req.includes("loop_objective"));
     assert.ok(!req.includes("plan_source"));
     assert.ok(!req.includes("new_since_last_round"));
     assert.ok(!("new_since_last_round" in props("LoopCompileRequest")),

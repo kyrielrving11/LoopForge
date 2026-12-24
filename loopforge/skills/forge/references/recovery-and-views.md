@@ -152,7 +152,7 @@ Use these to inspect, never to advance:
   state remain loop-wide. Omit `round` and `filter` for the whole timeline.
 - `loopforge_replay`: committed round timeline and diffs. The live tool schema
   states the accepted window. Each round carries its attempt, context mode and
-  reason, outcome, report, retracted constraints, blocker and memory operation
+  reason, decision, report, blocker and memory operation
   IDs including dreams. An upsert can repeat unchanged text. Legacy envelope
   rows stay visible.
 
@@ -184,7 +184,5 @@ A later round does not carry the answer; save a durable lesson with
 Delegation does not create another LoopForge mode. Give each worker a
 self-contained subtask and hard constraints, then place the result in the
 evaluation's worker-results field. The result is saved with the committed
-transaction as an audit report. It does not enter the global constraint set by
-itself. If you accept a worker's finding, state it in top-level
-`discovered_constraints`; that is the only promotion channel. The live tool
-schema states the current legal shape.
+transaction as an audit report. Record durable findings in Loop Memory.
+Worker outcomes cannot edit the global requirements.

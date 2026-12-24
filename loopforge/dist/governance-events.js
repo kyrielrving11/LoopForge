@@ -102,7 +102,7 @@ function terminalKind(value) {
  *  (already-unreachable) producers; a stored document carrying one is
  *  corruption, not history. */
 const STOP_REASONS = new Set([
-    "completed", "blocked", "cancelled", "max_rounds", "stalled", "paused",
+    "completed", "blocked", "cancelled", "stalled", "paused",
 ]);
 export function isStopReason(value) {
     return typeof value === "string" && STOP_REASONS.has(value);

@@ -181,9 +181,9 @@ describe("B2 / versioned memory and visible sources", () => {
     const shown = await write({ expand: ["other"] });
     assert.ok(shown.prompt!.indexOf(memo.text) < shown.prompt!.indexOf(other.text));
     await refuse({ show_next: [memo.id] });
-    const bad = await manager.advance(handle(), "", evaluationFor({
-      outcome: "success", shouldContinue: false, memoryPatch: { show_next: [memo.id], shelve: [memo.id] },
-    }));
+    const bad = await manager.advance(handle(), "", {
+      decision: "complete", memory_patch: { show_next: [memo.id], shelve: [memo.id] },
+    });
     assert.equal(bad.submissionError?.code, "evaluation_invalid");
     const next = await manager.advance(handle(), "", evaluationFor({ nextContext: "fresh_invocation",
       memoryPatch: { shelve: [memo.id, other.id], show_next: [memo.id, other.id] } }));

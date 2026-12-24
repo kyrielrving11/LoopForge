@@ -193,6 +193,19 @@ export function deriveEvidenceCapability(policy, observations = []) {
     };
 }
 // ── EvidenceCollector ──────────────────────────────────────────────────────
+/** An absent result is a broken collection, even for an optional command.
+ * A real unavailable, failed or timed-out observation remains valid evidence. */
+export function assertCommandCoverage(observations) {
+    for (const command of getPolicy().evidence.commands ?? []) {
+        if (!command.enabled)
+            continue;
+        if (!observations.some(observation => observation.phase === "after" &&
+            observation.kind === "command" && observation.providerId === "command:" + command.name &&
+            observation.data.commandId === command.name && observation.data.required === command.required)) {
+            throw new Error("Missing after observation for enabled command: " + command.name);
+        }
+    }
+}
 /** v3.8: The stand-in for a name in `policy.evidence.providers` that no
  *  registered factory answers. Configuring a provider is a factual claim that
  *  it observes something; when the runtime has no such provider the claim must

@@ -223,7 +223,7 @@ function extract(result: Json): Json {
 
 function fields(evaluation: Json | null): string[] {
   if (!evaluation) return [];
-  return ["outcome", "should_continue", "output_summary", "claims", "discovered_constraints", "retracted_constraints", "worker_results", "objective_refinement", "blocker", "gate_ids", "memory_patch", "next_context"]
+  return ["decision", "output_summary", "worker_results", "blocker", "memory_patch", "next_context"]
     .filter((key) => evaluation[key] !== undefined);
 }
 
@@ -280,6 +280,10 @@ function sameReceipt(summary: unknown, full: unknown): boolean {
     typeof summary.attempt === "number" &&
     summary.attempt === full.attempt &&
     summary.disposition === full.disposition &&
+    summary.record === full.record &&
+    summary.decision === full.decision &&
+    summary.transaction_id === full.transaction_id &&
+    summary.entered_history === full.entered_history &&
     (summary.loop_stop_reason === undefined ||
       summary.loop_stop_reason === full.loop_stop_reason);
 }
@@ -298,7 +302,7 @@ function evaluationSchemaFromTools(toolsResult: Json): Json {
   const evaluation = properties.evaluation;
   const required = evaluation.required;
   if (!Array.isArray(required) ||
-      !["outcome", "should_continue", "memory_patch"].every((key) => required.includes(key))) {
+      !["decision", "memory_patch"].every((key) => required.includes(key))) {
     throw new Error("loopforge_next evaluation schema is missing required fields");
   }
   if (!isRecord(evaluation.properties) ||
@@ -311,7 +315,6 @@ function evaluationSchemaFromTools(toolsResult: Json): Json {
 const client = new Client();
 const trace: Json[] = [];
 let runFailed = false;
-let loopStopped = false;
 try {
   const toolsResult = await client.initialize();
   const evaluationSchema = evaluationSchemaFromTools(toolsResult);
@@ -319,7 +322,6 @@ try {
   const started = extract(await client.call("loopforge_start", {
     loopId,
     task,
-    maxRounds: 8,
     criteria: ["The harness receives one schema-valid evaluation per round."],
     constraints: ["Use only evidence present in the prompt or workspace.", "Do not fabricate optional fields."],
   }));
@@ -333,7 +335,7 @@ try {
     runFailed = true;
     trace.push({ round: 0, start_response: started, error: "loopforge_start did not return sessionId, a valid submissionHandle, and a prompt" });
   }
-  for (let round = 1; round <= 8 && sessionId && submissionHandle; round += 1) {
+  for (let round = 1; sessionId && submissionHandle; round += 1) {
     // A fresh `codex exec` per round is a fresh host invocation. Any prompt
     // that continues an earlier model conversation must be declared lost.
     if (current.contextMode && current.contextMode !== "fresh_invocation") {
@@ -424,7 +426,6 @@ try {
         : memoryIds.every((id) => nextPrompt.includes(id)),
     });
     if (next.stopReason || next.status === "completed" || next.status === "stopped" || next.prompt === null) {
-      loopStopped = true;
       break;
     }
     if (typeof next.prompt !== "string" || !isSubmissionHandle(next.submissionHandle)) {
@@ -434,10 +435,6 @@ try {
     }
     current = next;
     submissionHandle = next.submissionHandle;
-  }
-  if (!runFailed && !loopStopped) {
-    runFailed = true;
-    trace.push({ error: "runner reached its round limit without observing a stop response" });
   }
 } catch (error) {
   runFailed = true;

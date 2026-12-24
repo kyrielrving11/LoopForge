@@ -11,10 +11,9 @@ boundary. Do not grow this file with behavior that a test can state instead.
 The B0 commit preserves 4.1.8. Follow docs/next-core/v3/ENGINEERING.md
 in batches. B1 adds explicitly received text and revisions through a
 trusted local library boundary. No ambient discovery or acceptance edits.
-An MCP relay cannot issue its own trusted identity. The older evaluation
-fields, vetoes and context reasons below describe transition behavior until
-B3–B5 replace them and their tests. B2 adds scoped watches and paged reads. Keep older
-stores isolated and advertise only working capabilities.
+An MCP relay cannot issue its own trusted identity. B2 adds scoped watches
+and paged reads. B3 uses an explicit decision and removes the round cap.
+Keep older stores isolated and advertise only working capabilities.
 
 ## Non-negotiable rules
 
@@ -40,8 +39,8 @@ stores isolated and advertise only working capabilities.
      Agent-requested operator assistance is external input recorded in the
      Vault, not a Loop Memory channel.
   5. No Agent work-item ledger — no Round Contract or contract-item state.
-  6. One round gate with exactly two narrow vetoes — no extra gate modules or
-     checks, no frozen binding hashes or per-round binding evaluation.
+  6. Only required after-command failures can veto completion. Command
+     bindings stay declarative. Never derive a round cap from a policy default.
   7. One factual and progress source — committed documents only; no lineage
      fallback, parallel projection, phase milestone, delegation journal,
      custom progress snapshot/selector or preserved abandoned-branch
@@ -101,28 +100,20 @@ content hash. Never reintroduce similarity matching or fuzzy identity.
 
 ### 3. Agent reports are claims, never machine evidence
 
-`SelfEvaluation.outcome`, the top-level `claims`, `output_summary`,
-`worker_results`, `objective_refinement` and Loop Memory text are Agent
-claims/declarations. A read surface names them as claims/reports; it never
-displays them as machine evidence. There is no Agent-reported test count:
-command observations are the test fact. A claim never verifies anything by
-itself; Loop Memory is a declaration, never an instruction or evidence.
+`SelfEvaluation.decision` belongs to the author. Keep reports, worker
+outcomes, blocker and Loop Memory separate from machine observations.
+Only a continuation selects the next conversation and successor display.
+Only a blocked decision carries a blocker.
 
 Machine evidence is the persisted `EvidencePosture` observation projection —
 command status, exit code, `required`, the three-state `entrypointChanged`,
 the Git workspace delta and inter-round drift. It records what was observed; it
 carries no status, success boolean, acceptance label, findings or file list.
 
-The round gate has exactly two narrow vetoes: `required_command_failed` rejects
-a success claim contradicted by a failed required after-phase command, and
-`nonterminal_outcome_stop` rejects `partial` or `failed` paired with
-`should_continue=false`. The latter checks only the declared outcome/stop
-combination; it does not interpret the blocker text, agent reports, criteria,
-workspace changes or scores. Both checks return a retry and neither derives a
-machine success verdict or automatically terminates the loop. `completed` is
-the Agent's success stop that passed the gate, never a machine verification
-verdict. A configured provider always records its outcome, including
-`unavailable`, `timeout`, `error` and `aborted`; never filter a failed
+The sole veto is `required_command_failed`. It retries `complete` only
+when a required after-command did not pass. A malformed evaluation fails
+before observation. A collection failure cannot fabricate a completed round.
+Keep every timeout, error, unavailable and aborted
 observation out. Operator assistance is Agent-requested, operator-provided
 guidance: it is not evidence, not a veto, not a permission and not a second
 cognitive source.
@@ -166,12 +157,10 @@ its criterion as `verify_with` metadata. It never labels a criterion, freezes
 command hashes, evaluates bindings per round, rejects/terminates/blocks a round
 or derives a stop reason from them. Strictness comes only from the command's
 own `required: true` flag, which the round gate reads as machine evidence; a
-bound-but-not-required failure is a recorded fact. An unbound criterion stays
-an Agent claim.
+bound-but-not-required failure is a recorded fact.
 
-Operator criteria and hard constraints are immutable; the Agent may retract only
-an active Agent-discovered constraint. There is no per-round Agent contract and
-no Agent work-item ledger: the Agent's plan belongs in Loop Memory.
+Operator criteria and hard constraints are immutable. Preserve initial plan
+requirements. Author hypotheses and revisions belong in Loop Memory.
 
 ### 7. Each fact has one home; the prompt is this round's action surface
 
@@ -240,11 +229,9 @@ depends on it.
 
 The current user instruction and an operator answer are invocation input, not
 loop identity: they project into one prompt/artifact and never rewrite
-`session.task`, `OperatorAcceptance`, criteria, hard constraints or goalId. The
-working objective text may evolve only through a committed
-`objective_refinement`; changing Operator Acceptance requires a new loop. The
-one prose source is `src/round-guidance.ts`; the skill keeps definitions and
-pointers, never a second copy of the executable rules.
+`session.task`, `OperatorAcceptance`, criteria, hard constraints or goalId.
+Changing Operator Acceptance requires a new loop. Keep action guidance in
+`src/round-guidance.ts` and field semantics in `src/submission-guidance.ts`.
 
 ### 8. `submission-guidance.ts` is the single source of field meaning
 

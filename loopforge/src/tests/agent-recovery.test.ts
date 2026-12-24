@@ -36,7 +36,6 @@ import { getPolicy, resetPolicy, setPolicyForTest } from "../policy.js";
 import { MemoryLoopStore } from "./_helpers.js";
 import { advanceWithHeld, evaluationFor, queryLoopEntries } from "./_helpers.js";
 import {
-  pendingRollbackDirective,
   readOnlyRollbacks,
   readOnlyRounds,
 } from "../committed-round.js";
@@ -320,14 +319,13 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       }),
     ];
     const evaluation = (file: string) => evaluationFor({
-      outcome: "failed",
+      decision: "continue",
       outputSummary: `worked on ${file}`,
     });
     try {
       const started = await mgr.create({
         task: "Recover through a checkpoint",
         loopId: "recover-e2e",
-        maxRounds: 10,
       });
       const sessionId = String(started.sessionId);
       assert.ok(started.submissionHandle?.transactionId, "start returns a submissionHandle");
@@ -502,14 +500,13 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       }),
     ];
     const evaluation = (file: string) => evaluationFor({
-      outcome: "failed",
+      decision: "continue",
       outputSummary: `worked on ${file}`,
     });
     try {
       const started = await mgr.create({
         task: "Recover with memory",
         loopId,
-        maxRounds: 10,
       });
       const sessionId = String(started.sessionId);
       writeFileSync(join(dir, "r1.txt"), "round one\n");
@@ -621,7 +618,6 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       const started = await mgr.create({
         task: "Reject unsafe checkpoint boundaries",
         loopId: "state-dir-fail-closed",
-        maxRounds: 5,
       });
       const sessionId = String(started.sessionId);
       const before = started.checkpoints?.find((item) => item.role === "before");

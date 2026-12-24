@@ -260,7 +260,7 @@ describe("MCP — operator assistance request/respond", () => {
       const entriesBefore = store.entries.length;
       const next = await TOOL_HANDLERS.loopforge_next(mgr, {
         submissionHandle: handle,
-        evaluation: evaluationFor({ outcome: "partial" }),
+        evaluation: evaluationFor({ decision: "continue" }),
       });
       assert.equal(next.prompt, null);
       assert.equal(next.sessionStatus, "paused");
@@ -349,8 +349,7 @@ describe("MCP — operator assistance request/respond", () => {
       const submitted = await TOOL_HANDLERS.loopforge_next(mgr, {
         submissionHandle: newHandle,
         evaluation: evaluationFor({
-          outcome: "partial",
-          shouldContinue: true,
+          decision: "continue",
           nextContext: "fresh_invocation",
           memoryPatch: {},
         }),
@@ -556,7 +555,7 @@ describe("MCP — crash windows fail closed and recover", () => {
       const before = store.entries.length;
       const next = await TOOL_HANDLERS.loopforge_next(mgr, {
         submissionHandle: handle,
-        evaluation: evaluationFor({ outcome: "partial" }),
+        evaluation: evaluationFor({ decision: "continue" }),
       });
       assert.equal(next.error, "assistance_pending");
       assert.equal(store.entries.length, before);
@@ -583,7 +582,7 @@ describe("MCP — crash windows fail closed and recover", () => {
       try {
         const started = await first.create({ loopId, task: "Select a release" });
         const r2 = await first.advance(started.submissionHandle, "",
-          evaluationFor({ outcome: "partial" }), { currentUserInstruction: "Keep the format" });
+          evaluationFor({ decision: "continue" }), { currentUserInstruction: "Keep the format" });
         assert.equal(r2.contextMode, "same_invocation");
         const requested = await TOOL_HANDLERS.loopforge_operator_assist(first, {
           ...requestPayload(), submissionHandle: r2.submissionHandle,

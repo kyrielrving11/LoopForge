@@ -19,7 +19,6 @@
 // Protocol types
 export {
   AgentStatus,
-  makeSelfEvaluation,
   makeLoopObjective,
   makeLoopRoundResult,
   makeLoopCompileRequest,
@@ -53,7 +52,8 @@ export type {
   MemoryVersion,
   MemoryWatch,
   MemoryWatchOp,
-  CriterionClaim,
+  RoundDecision,
+  TerminalPatch,
   ProgressCoverage,
   SubmissionDiagnostic,
   SubmissionDiagnosticHandling,
@@ -127,14 +127,12 @@ export {
 } from "./submission-guidance.js";
 export type {
   FieldGuide,
-  SelfEvalPromptContext,
 } from "./submission-guidance.js";
 export {
   deriveCommittedSubmissionView,
   deriveSubmissionReceipt,
 } from "./submission-receipt.js";
 export type {
-  ReceiptFacts,
   ReceiptInput,
 } from "./submission-receipt.js";
 

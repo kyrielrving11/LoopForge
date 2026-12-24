@@ -11,7 +11,7 @@
  */
 import { type HistoryQuerySummary } from "./history-query.js";
 import type { HistoryFilter } from "./protocol.js";
-import type { EvidencePosture, NextContext, PromptContextMode, PromptContextReason, RoundOutcome, StopReason, SubmissionReceipt } from "./protocol.js";
+import type { EvidencePosture, NextContext, PromptContextMode, PromptContextReason, RoundDecision, StopReason, SubmissionReceipt } from "./protocol.js";
 import type { CommittedHistory } from "./history.js";
 import { deriveOperatorAssistanceAudit } from "./operator-assistance.js";
 export interface ExplainObservation {
@@ -38,14 +38,10 @@ export interface ExplainRound {
     branchId?: string;
     transactionId?: string;
     action: string;
-    /** v4.0.4: LoopForge's committed terminal reason, when the round stopped the
-     *  loop. Renamed from `stopReason` so it cannot be read as the Agent's round
-     *  outcome/blocker report. */
+    /** Terminal reason recorded by the runtime. */
     loopStopReason: StopReason | null;
-    /** v4.0.6: the Agent-declared outcome (always declared). */
-    agentOutcome: RoundOutcome | null;
-    /** v4.0.6: the Agent's declared should_continue. */
-    agentShouldContinue: boolean | null;
+    /** Author decision, null for a rollback directive. */
+    agentDecision: RoundDecision | null;
     /** v4.0.3: the ONE persisted observation posture. v4.1.4: it carries
      *  facts only — no status, success boolean or acceptance verdict. */
     evidencePosture: EvidencePosture | null;
@@ -67,21 +63,12 @@ export interface ExplainRound {
      *  committed evaluation exists. */
     report: {
         output_summary: string;
-        /** v4.0.6: the working objective the Agent refined this round, verbatim. */
-        objective_refinement: string | null;
-        /** v4.1.1: the ONE claims channel (`cr-` only). */
-        claims: Array<{
-            id: string;
-            outcome: string;
-        }>;
         worker_results: Array<{
             agent_id: string;
             sub_task: string;
             result_summary: string;
             outcome: string;
         }>;
-        /** v4.0.3: the remaining Agent report fields, bounded for display. */
-        discovered_constraints: string[];
         truncated: Record<string, boolean>;
     } | null;
     /** v4.1.1: the Loop Memory operations this round committed, full text
@@ -102,8 +89,6 @@ export interface ExplainRound {
         }>;
         removed: string[];
     }>;
-    /** v4.0.2: committed Agent reports, bounded for display. */
-    retractedConstraints: string[];
     blocker: string | null;
     /** v4.0.3: BOTH sides of the round boundary, with full command data. */
     observations: {
@@ -174,11 +159,7 @@ export interface ExplainRollback {
 }
 export interface ExplainResult {
     query?: HistoryQuerySummary;
-    objective: {
-        original: string;
-        working: string;
-        refinedAt: number | null;
-    };
+    objective: string;
     loopId: string;
     /** Only the requested round when `round` was given. */
     rounds: ExplainRound[];

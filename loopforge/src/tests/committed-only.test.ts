@@ -17,9 +17,8 @@ const TASK = "Implement the parser";
 
 function continuing() {
   return {
-    outcome: "failed",
+    decision: "continue",
     output_summary: "parser skeleton in place",
-    should_continue: true,
   };
 }
 
@@ -34,7 +33,6 @@ describe("v4.0.1 — committed-only history", () => {
     const started = await manager.create({
       task: TASK,
       loopId: "compiled-only",
-      maxRounds: 5,
     });
     assert.ok(started.prompt);
     assert.equal(store.rounds.size, 0, "start compiles without committing");
@@ -59,7 +57,6 @@ describe("v4.0.1 — committed-only history", () => {
     const started = await first.create({
       task: TASK,
       loopId: "crash-before-submit",
-      maxRounds: 5,
     });
     assert.equal(started.round, 1);
 
@@ -84,7 +81,6 @@ describe("v4.0.1 — committed-only history", () => {
     const started = await manager.create({
       task: TASK,
       loopId: "one-feedback",
-      maxRounds: 5,
     });
     const advanced = await advanceWithHeld(
       manager,

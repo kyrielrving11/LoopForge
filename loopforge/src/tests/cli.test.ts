@@ -236,11 +236,11 @@ describe("loopforge CLI", () => {
               compiled: {
                 task: "Inspect task",
                 goalId: "inspect-me:inspect-task",
-                constraintsActive: [],
-                constraintsRetired: [],
+                planConstraints: [],
               },
+              evaluation: { decision: "continue", memory_patch: {}, next_context: "same_invocation" },
               submittedFields: [
-                "outcome", "output_summary", "should_continue",
+                "decision", "output_summary",
               ],
               promptArtifact: {
                 schemaVersion: PROMPT_ARTIFACT_SCHEMA_VERSION,
@@ -266,6 +266,7 @@ describe("loopforge CLI", () => {
             },
             result: {
               action: "continue",
+              agentDecision: "continue",
               evidencePosture: fixtureEvidencePosture(1),
             },
           },
@@ -323,25 +324,23 @@ describe("loopforge CLI", () => {
               compiled: {
                 task: "Explain task",
                 goalId: "explain-me:explain-task",
-                constraintsActive: [],
-                constraintsRetired: [],
+                planConstraints: [],
               },
               evaluation: {
-                outcome: "failed",
+                decision: "continue",
                 output_summary: "Scaffolded the module.",
-                should_continue: true,
                 next_context: "same_invocation",
                 memory_patch: { upsert: [], remove: [] },
               },
               submittedFields: [
-                "outcome", "output_summary", "should_continue",
+                "decision", "output_summary",
               ],
               createdAt: 0,
               updatedAt: 0,
             },
             result: {
               action: "continue",
-              agentOutcome: "failed",
+              agentDecision: "continue",
               evidencePosture: fixtureEvidencePosture(1),
             },
           },
@@ -437,7 +436,7 @@ describe("loopforge CLI", () => {
     try {
       writeFileSync(join(root, "loop_policy.json"), JSON.stringify({
         version: POLICY_SCHEMA_VERSION,
-        engin: { max_rounds: 5 }, // typo for "engine"
+        engin: { }, // typo for "engine"
       }));
       const result = run(["doctor", "--json"], root);
       assert.equal(result.status, 1, "a failed required check must exit non-zero");
@@ -584,7 +583,7 @@ describe("loopforge CLI", () => {
       // the version is load-bearing now, so a stale literal here would make
       // `init` produce a policy the runtime rejects.
       assert.equal(raw.version, POLICY_SCHEMA_VERSION);
-      assert.equal(raw.engine.max_rounds, 200);
+      assert.ok(!("max_rounds" in raw.engine));
       assert.equal(raw.evidence.providers[0], "git");
       // The output names all three locations, so "where did it go?" is
       // answered without reading the source.

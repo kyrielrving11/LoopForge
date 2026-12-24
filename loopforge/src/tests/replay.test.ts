@@ -57,8 +57,7 @@ function appendRound(
     compiled: {
       task: `Round ${round}`,
       goalId: `test:round-${round}`,
-      constraintsActive: [],
-      constraintsRetired: [],
+      planConstraints: [],
     },
     ...overrides,
   }));
@@ -90,7 +89,7 @@ describe("ReplayBackend", () => {
   it("returns the committed prompt artifact and result", () => {
     appendRound(store, 1, {
       promptArtifact: artifact(1, "l2", "## Compiled Prompt"),
-      outcome: "success",
+      decision: "complete",
     });
     const view = replay.getRound("test", 1);
     assert.equal(view?.promptArtifact?.renderedPrompt, "## Compiled Prompt");
@@ -188,15 +187,6 @@ describe("ReplayBackend", () => {
     assert.equal(timeline[1]?.goal_id, "test:round-3");
   });
 
-  it("v4.0.6: exposes the committed objective refinement", () => {
-    appendRound(store, 1, {
-      objectiveRefinement: "Deliver the portal with migration tooling",
-    });
-    const [row] = replay.page("test").timeline;
-    assert.equal(row?.objective_refinement,
-      "Deliver the portal with migration tooling");
-  });
-
   it("v4.0.1: reads the vault once per timeline and never per round", () => {
     for (let round = 1; round <= 4; round++) appendRound(store, round);
     let calls = 0;
@@ -276,7 +266,7 @@ describe("v4.0.2 — bounded replay window", () => {
     assert.throws(() => replay.page("test", { start: 1, end: 51 }), ReplayWindowError);
   });
 
-  it("carries context, report and retractions", () => {
+  it("carries context, report and blocker", () => {
     store.appendEntry(committedFeedbackRound(1, {
       loopId: "test",
       // A same_round_retry artifact is legal only at L0 with attempt > 1.
@@ -287,19 +277,18 @@ describe("v4.0.2 — bounded replay window", () => {
         contextReason: "enforcement_retry",
       },
       attempt: 2,
-      outcome: "partial",
+      decision: "blocked",
       outputSummary: "bounded report",
-      retractedConstraints: ["old rule"],
       blocker: "needs input",
     }));
     const [row] = replay.page("test").timeline;
     assert.equal(row?.context_mode, "same_round_retry");
     assert.equal(row?.context_reason, "enforcement_retry");
-    assert.equal(row?.loop_stop_reason, null);
+    assert.equal(row?.loop_stop_reason, "blocked");
     assert.ok(!("machine_backed_success" in (row ?? {})),
       "machineBackedSuccess lives only in the posture");
     assert.equal(row?.attempt, 2);
-    assert.equal(row?.agent_outcome, "partial");
+    assert.equal(row?.decision, "blocked");
     assert.ok(!("status" in ((row?.evidence_posture as object) ?? {})),
       "the posture is observations only");
     assert.equal(
@@ -319,7 +308,7 @@ describe("v4.0.2 — bounded replay window", () => {
       false,
       "the row's claim is not duplicated inside the report block",
     );
-    assert.deepEqual(row?.retracted_constraints, ["old rule"]);
+    assert.ok(!("retracted_constraints" in row!));
     assert.equal(row?.blocker, "needs input");
   });
 });

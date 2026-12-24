@@ -38,28 +38,14 @@ import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedRoundView } from "./committed-round.js";
 import { rollbackEvidencePosture } from "./evidence-posture.js";
 import { fieldGuide } from "./submission-guidance.js";
-import { effectiveOutcome } from "./self-eval.js";
 import { deriveFieldAccounting } from "./field-accounting.js";
-import {
-  deriveConstraintId,
-  normalizeText,
-} from "./token-utils.js";
-
-export interface ReceiptFacts {
-  /** The next compile's active constraint set, or null when not observed. */
-  constraintsActiveAfter: string[] | null;
-  /** The next compile's effective retired set, or null when not observed. */
-  constraintsRetiredAfter: string[] | null;
-}
-
 export interface ReceiptInput {
   snapshot: RoundTransactionSnapshot;
-  selfEval: SelfEvaluation;
+  selfEval: SelfEvaluation | null;
   pr: RoundProcessResult;
   disposition: SubmissionReceipt["disposition"];
   diagnostics: SubmissionDiagnostic[];
   submittedFields: string[];
-  facts: ReceiptFacts;
   nextArtifact?: PromptArtifact | null;
   /** The round delta (already derived) used by the files reconciliation. */
   evidenceDeltas: ObservationDelta[];
@@ -196,30 +182,6 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
   }
 
   // ── effects ────────────────────────────────────────────────────────────
-  const diffApplied = disposition === "accepted" || disposition === "stopped";
-  const declared = diffApplied ? [...(selfEval.discovered_constraints ?? [])] : [];
-  const rawRetracted = diffApplied
-    ? [...(selfEval.retracted_constraints ?? [])]
-    : [];
-  const activeAfter = input.facts.constraintsActiveAfter;
-  const retiredAfter = input.facts.constraintsRetiredAfter;
-  const activationObserved = diffApplied && activeAfter !== null;
-  const retractionObserved = diffApplied && retiredAfter !== null;
-  // Effective retractions come from the next compile — the same resolver the
-  // compiler used. Unknown/no-op targets are listed separately, never as
-  // "retracted".
-  const retracted = retractionObserved ? [...retiredAfter!] : [];
-  const retractedKeys = new Set(retracted.map((text) => normalizeText(text)));
-  const retractedIds = new Set(retracted.map((text) => deriveConstraintId(text)));
-  const notRetracted = retractionObserved
-    ? rawRetracted.filter((item) =>
-        !retractedKeys.has(normalizeText(item)) &&
-        !retractedIds.has(item))
-    : [];
-  const notExpanded = activationObserved
-    ? declared.filter((item) =>
-        !activeAfter!.some((active) => normalizeText(active) === normalizeText(item)))
-    : [];
   const rollback = pr.action === "recovery"
     ? {
         redo_round: pr.recovery?.target.redo_round ??
@@ -243,8 +205,19 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
     disposition,
     record,
     entered_history: enteredHistory,
-    agent_outcome: effectiveOutcome(selfEval),
-    objective_refinement: selfEval.objective_refinement ?? null,
+    decision: selfEval?.decision ?? null,
+    ...(record !== "none" ? { transaction_id: input.snapshot.transactionId } : {}),
+    ...(pr.rejectionCheck ? { rejection_check: pr.rejectionCheck } : {}),
+    ...(selfEval?.decision === "continue" ? {
+      context: {
+        requested: selfEval.next_context,
+        ...(input.nextArtifact
+          ? { status: "prepared" as const }
+          : { status: "pending" as const, reason: "successor_not_observed" }),
+        ...(selfEval.memory_patch.show_next?.length
+          ? { show_next: [...selfEval.memory_patch.show_next] } : {}),
+      },
+    } : {}),
     // v4.0.4: derived read-view field. `loop_stop_reason` is the SAME
     // `pr.stopReason` every other live surface reports; it is not persisted
     // in the receipt and is never a second source.
@@ -252,13 +225,8 @@ export function deriveSubmissionReceipt(input: ReceiptInput): SubmissionReceipt 
     ...(recoveryCheckpoint ? { recovery_checkpoint: recoveryCheckpoint } : {}),
     reports: [...reports.values()],
     effects: {
-      constraints_declared: declared,
-      constraints_retracted: retracted,
-      constraints_retraction: retractionObserved ? "observed" : "not_observed",
-      constraints_not_retracted: notRetracted,
-      constraints_activation: activationObserved ? "observed" : "not_observed",
-      constraints_active_after: activationObserved ? activeAfter : null,
-      constraints_not_expanded: notExpanded,
+      ...(disposition === "rejected" && input.snapshot.dreams.length
+        ? { held_dreams: input.snapshot.dreams.length } : {}),
       memory: input.memoryEffect ?? null,
       rollback,
     },
@@ -303,18 +271,7 @@ export function summarizeSubmissionReceipt(
     (report.handling !== "saved" && report.handling !== "not_applied"));
   const effects = receipt.effects;
   const changed: NonNullable<SubmissionReceiptSummary["effects"]> = {
-    ...(effects.constraints_declared.length > 0
-      ? { constraints_declared: [...effects.constraints_declared] }
-      : {}),
-    ...(effects.constraints_retracted.length > 0
-      ? { constraints_retracted: [...effects.constraints_retracted] }
-      : {}),
-    ...(effects.constraints_not_retracted.length > 0
-      ? { constraints_not_retracted: [...effects.constraints_not_retracted] }
-      : {}),
-    ...(effects.constraints_not_expanded.length > 0
-      ? { constraints_not_expanded: [...effects.constraints_not_expanded] }
-      : {}),
+    ...(effects.held_dreams ? { held_dreams: effects.held_dreams } : {}),
     ...(effects.memory ? { memory: structuredClone(effects.memory) } : {}),
     ...(effects.rollback ? { rollback: structuredClone(effects.rollback) } : {}),
   };
@@ -322,6 +279,12 @@ export function summarizeSubmissionReceipt(
     round_id: receipt.round_id,
     attempt: receipt.attempt,
     disposition: receipt.disposition,
+    decision: receipt.decision,
+    record: receipt.record,
+    entered_history: receipt.entered_history,
+    ...(receipt.transaction_id ? { transaction_id: receipt.transaction_id } : {}),
+    ...(receipt.rejection_check ? { rejection_check: receipt.rejection_check } : {}),
+    ...(receipt.context ? { context: receipt.context } : {}),
     ...(receipt.loop_stop_reason
       ? { loop_stop_reason: receipt.loop_stop_reason }
       : {}),
@@ -340,6 +303,7 @@ export function summarizeSubmissionReceipt(
  *  precomputed "no effect"; omitting the options object keeps the historical
  *  per-view computation path (public API). */
 export interface CommittedReceiptOptions {
+  successor?: PromptArtifact | null;
   memoryEffect?: LoopMemoryEffect | null;
 }
 
@@ -355,12 +319,7 @@ export function deriveCommittedSubmissionView(
 ): SubmissionReceipt {
   const beforeRounds = allViews.filter((item) => item.round < view.round);
   const next = allViews.find((item) => item.round === view.round + 1) ?? null;
-  const selfEval = view.evaluation ?? {
-    outcome: view.agentOutcome ?? "failed",
-    output_summary: "",
-    should_continue: view.action === "continue",
-    memory_patch: { upsert: [], remove: [] },
-  };
+  const selfEval = view.evaluation;
   const fallbackPosture = view.evidencePosture ?? {
     // A hand-built view that predates the posture carries no machine claim;
     // a not_applicable posture is the honest projection, never a guess.
@@ -370,7 +329,7 @@ export function deriveCommittedSubmissionView(
   const pr: RoundProcessResult = view.result ?? {
     action: view.action,
     ...(view.recovery ? { reason: view.recovery.reason, recovery: view.recovery } : {}),
-    agentOutcome: view.agentOutcome,
+    agentDecision: view.agentDecision,
     evidencePosture: fallbackPosture,
   } as RoundProcessResult;
   const disposition: SubmissionReceipt["disposition"] =
@@ -432,17 +391,7 @@ export function deriveCommittedSubmissionView(
     disposition,
     diagnostics: view.normalizationDiagnostics,
     submittedFields,
-    facts: {
-      // A stopped/recovery round has no next compile to attribute an
-      // active set to. A continue round uses the next round's stamped set.
-      constraintsActiveAfter: disposition === "accepted"
-        ? next?.activeConstraints ?? null
-        : null,
-      constraintsRetiredAfter: disposition === "accepted"
-        ? next?.compiledRetirements ?? null
-        : null,
-    },
-    nextArtifact: next?.promptArtifact ?? null,
+    nextArtifact: next?.promptArtifact ?? options?.successor ?? null,
     evidenceDeltas: view.observationDelta,
     recoveryDirective,
     // A directive's patch is measured against its own recovery base (the fold

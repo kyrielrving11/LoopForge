@@ -76,7 +76,7 @@ type Evaluation = {
 
 ## 3　从提交到后继
 
-沿用 [RoundDriver](../../../loopforge/src/round-driver.ts#L525) 先收决定再观察的时序。结构校验、存储错误、模型声明与必需命令冲突、用户停止分开处理。4.1.8 的[两项否决](../../../loopforge/src/round-gate.ts#L120)只在对应旧版执行。第三版一个轮门只保留 `required_command_failed`，仅当 decision 为 complete 且 after 中存在 required 命令的非 passed 结果时生效。
+沿用 [RoundDriver](../../../loopforge/src/round-driver.ts#L525) 先收决定再观察的时序。结构校验、存储错误、模型声明与必需命令冲突、用户停止分开处理。[B3](B3.md) 移除旧轮数上限。第三版一个轮门只保留 `required_command_failed`，仅当 decision 为 complete 且 after 中存在 required 命令的非 passed 结果时生效。
 
 | 请求或事实 | 正式记录 | 下一状态及展示 |
 |---|---|---|
@@ -84,8 +84,7 @@ type Evaluation = {
 | complete，必需后置命令失败、超时、错误、不可用或中止 | 拒收治理处置，评估及其补丁未提交 | 同轮下一尝试，提供冲突与新句柄。原 Dream 保留。后置观察仅按拒收语义使用 |
 | complete，通过或没有必需后置命令 | 记录作者声明、实际观察与覆盖 | stopped / completed。无配置、可选失败、已通过分列，均不合成机器验收 |
 | blocked，合法说明 | 受阻原因和实际观察进入提交 | stopped / blocked。即使有失败观察，也不变成新一轮失败重试 |
-| continue，未达已设上限 | 正式提交，保留作者上下文选择和记忆操作 | 后继按选择准备。切换未成功要单报，不回滚提交 |
-| continue，正好达到上限 | 仍记录 continue 与真实处置 | stopped / max_rounds，无实际后继，点名和切换明确未执行 |
+| continue | 正式提交，保留作者上下文选择和记忆操作。轮号只定位工作，不触发停止 | 后继按选择准备。准备失败可恢复，不回滚已提交轮。真实切换由宿主确认 |
 | 人工取消、恢复指令、协助等待 | 按现有独立处置写相应记录 | 不生成作者的停止决定，不把治理记录计作评估 |
 | 观察采集链破损，已启用且该执行的提供者没有结果 | 基础设施异常，未建立完整提交输入 | 对账并恢复采集状态。不能把缺失提供者当成未配置，也不追加第二个业务轮门 |
 

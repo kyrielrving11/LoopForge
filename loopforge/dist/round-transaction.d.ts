@@ -12,34 +12,10 @@ import { type RoundProcessResult } from "./round-coordinator.js";
 import type { LeaseToken } from "./lease.js";
 import type { RoundCommitStore } from "./storage.js";
 import type { BoundaryResolver } from "./workspace-boundary.js";
-/** v3.9.7: schema 5 adds the transaction before-image, explicit mid-round
- *  checkpoints and the redo restore marker. v4.0.3: schema 7 requires the
- *  persisted `EvidencePosture` on every result and adds the transient
- *  `RetryContext`. v4.0.4: schema 8 embeds the schema-10 PromptArtifact
- *  (`fresh_invocation`) and the renamed `SelfEvaluation.agent_stop_reason`.
- *  v4.0.6: schema 9 is a BREAKING shape break — the committed evaluation
- *  carries a required `outcome`, one claims channel (`cr-`/`rci-`) and
- *  `round_contract.supersedes`; `success`,
- *  `agent_stop_reason`, `contract_transition`, `tests_reported`,
- *  `criterion_claims` and `contract_item_claims` are gone. Every earlier
- *  version is reported as legacy by `legacyTransactionRounds`; there is no
- *  compatibility migration.
- *
- *  v4.1.0: schema 11 is a BREAKING storage break — evidence observations
- *  persist a content-addressed `boundaryHash` instead of the inline Git
- *  fingerprint map. Older transaction/observation versions are reported as
- *  legacy and never decoded.
- *  v4.1.1: schema 12 removes the contract binding snapshot; the immutable
- *  Operator acceptance carries binding metadata.
- *  v4.1.2: schema 13 makes `memory_patch` required on every committed
- *  evaluation and on every rollback directive, and replaces the optional
- *  `context_request` with the conditional `next_context`.
- *  v4.1.4: schema 14 replaces the aggregated evidence posture with pure
- *  observations and adds the held round's `dreams`.
- *  Schema 16 binds a rollback to its pre-restore backup. Schema 17 carries
- *  the held identity, ordered originals and Dream references. Earlier versions are
- *  reported as legacy; there is no migration. */
-export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 18;
+/** Schema 19 records the author's decision and preserves initial plan constraints
+ * separately from immutable acceptance and B2 memory revisions. Older documents
+ * are reported as legacy. No decision is inferred from a retired field. */
+export declare const ROUND_TRANSACTION_SCHEMA_VERSION: 19;
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export declare const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;
 /** The root branch identity for every loop. */
@@ -175,7 +151,6 @@ export interface RoundTransactionSnapshot {
 }
 export interface RoundTransactionInput {
     snapshot: RoundTransactionSnapshot;
-    maxRounds: number;
     /** The owner+epoch the commit store must verify inside its write lock. */
     lease: LeaseToken;
     /** The pre-commit history loaded by the advance path. Absent for direct
@@ -276,6 +251,8 @@ export declare class RoundTransactionCoordinator {
     private readonly store;
     private readonly commitStore;
     constructor(store: LoopStore, commitStore?: RoundCommitStore);
+    /** Also called by the driver before running any post-work commands. */
+    validate(input: Pick<RoundTransactionInput, "snapshot" | "selfEval" | "history">): import("./self-eval.js").NormalizationResult;
     process(input: RoundTransactionInput): RoundTransactionOutcome;
     /** v3.9.6: commit an Agent-initiated rollback directive. This path does not
      *  run verification or enforcement: abandoning work is an action, not a

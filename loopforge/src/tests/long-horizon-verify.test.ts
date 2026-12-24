@@ -15,8 +15,7 @@
  *   Loop Memory: upsert, carried into the fresh invocation, a rejected
  *     attempt's patch never applies, remove; the receipt summary names the
  *     ids each patch changed.
- *   Governance: discovery (id-only in L1, inline in L2), Agent retraction,
- *     objective_refinement.
+ *   Immutable requirements and author decisions remain separate.
  *   Machine motion: the test driver writes each fixture file, so the Git
  *     provider observes workspace work independently of Agent claims.
  *   Persistence and read surfaces: replay, explain, status, round files.
@@ -25,7 +24,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { FileLoopStore } from "../loop-store.js";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -33,10 +32,8 @@ import { randomUUID } from "node:crypto";
 import { createInterface, Interface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import {
-  testCommandProvider,
   markerFailingCommand,
   evaluationFor,
-  DEFAULT_SUCCESS_CRITERION,
 } from "./_helpers.js";
 import { POLICY_SCHEMA_VERSION } from "../policy.js";
 
@@ -107,17 +104,13 @@ class McpClient {
 
 const TASK = "Build a TypeScript string utility library called strkit with TDD. Implement isPalindrome, capitalize, truncate, toCamelCase functions. All functions must have tests. Use ESM modules and Node.js test runner.";
 const CONSTRAINTS = ["Use ESM modules only — no CommonJS", "All exported functions must have tests", "Do not introduce runtime dependencies beyond Node.js stdlib"];
-const ESM_DISCOVERY = "the package must declare type:module for ESM resolution";
-const EMPTY_STRING_DISCOVERY = "All functions must handle empty string input gracefully";
-const REFINED_OBJECTIVE = "Ship strkit with a validateAndTransform pipeline over the four functions";
 
 type Receipt = {
+  decision?: string;
   disposition?: string;
   loop_stop_reason?: string;
   effects?: {
     memory?: { upserted: string[]; removed: string[]; entries_after: number };
-    constraints_declared?: string[];
-    constraints_retracted?: string[];
   };
 };
 
@@ -165,7 +158,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     if (!("memory_patch" in patched)) {
       patched.memory_patch = { upsert: [], remove: [] };
     }
-    if (patched.should_continue === true && !("next_context" in patched)) {
+    if (patched.decision === "continue" && !("next_context" in patched)) {
       patched.next_context = "same_invocation";
     }
     const r = await client.tool("loopforge_next", { submissionHandle, evaluation: patched });
@@ -183,7 +176,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
   });
 
   it("R1 L2 — first round starts a fresh invocation with empty Loop Memory", async () => {
-    const r = await client.tool("loopforge_start", { task: TASK, maxRounds: 12, constraints: CONSTRAINTS });
+    const r = await client.tool("loopforge_start", { task: TASK, constraints: CONSTRAINTS });
     assert.ok(!r.error); assert.equal(r.round, 1);
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "first_round");
@@ -199,9 +192,8 @@ describe("Long-Horizon MCP protocol simulation", () => {
 
   it("R2 L1 — continuation carries memory and the observed workspace delta", async () => {
     const r = await next(evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Implemented isPalindrome and capitalize.",
-      discoveredConstraints: [ESM_DISCOVERY],
       memoryPatch: { upsert: [
         { id: "plan", text: "1) core functions 2) tests 3) truncate + toCamelCase 4) pipeline" },
         { id: "decision-esm", text: "Declare type:module instead of renaming files to .mjs." },
@@ -216,19 +208,17 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.match(p, /R1: .*workspace 1 path changed/);
     assert.ok(p.includes("- [plan] (r1) 1) core functions"), "Loop Memory renders in full at L1");
     assert.ok(p.includes("### Governance (IDs)"));
-    assert.ok(!p.includes(ESM_DISCOVERY), "a continuing invocation shows discovered governance by id only");
     assert.ok(p.includes(CONSTRAINTS[0]!), "hard constraints stay inline every round");
     const receipt = receiptOf(r);
     assert.equal(receipt.disposition, "accepted");
     assert.deepEqual(receipt.effects?.memory?.upserted, ["plan", "decision-esm"]);
-    assert.deepEqual(receipt.effects?.constraints_declared, [ESM_DISCOVERY]);
+    assert.equal(receipt.decision, "continue");
   });
 
   it("R3 L2 — next_context fresh_invocation starts the next round clean", async () => {
     const r = await next(evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Wrote tests for isPalindrome and capitalize; capitalize fails on empty input.",
-      discoveredConstraints: [EMPTY_STRING_DISCOVERY],
       nextContext: "fresh_invocation",
       memoryPatch: { upsert: [
         { id: "plan", text: "1) DONE core 2) fix capitalize empty input 3) truncate + toCamelCase 4) pipeline" },
@@ -243,14 +233,14 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.ok(p.includes("Machine Evidence — previous committed round R2"));
     assert.ok(p.includes("- [plan] (r2) 1) DONE core"), "Loop Memory carries into the new conversation");
     assert.ok(p.includes("- [decision-esm]"), "untouched entries survive the boundary");
-    assert.ok(p.includes(ESM_DISCOVERY), "a fresh invocation inlines governance once");
+    assert.ok(p.includes(CONSTRAINTS[0]!));
     assert.ok(p.includes("## How to Complete This Round"), "a fresh conversation gets the completion steps");
     assert.deepEqual(receiptOf(r).effects?.memory?.upserted, ["plan"]);
   });
 
   it("R4 L1 — the new invocation continues and counts from its start round", async () => {
     const r = await next(evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Fixed capitalize empty input. All tests pass.",
     }), "round-3.ts");
     assert.equal(r.round, 4);
@@ -264,37 +254,34 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(receiptOf(r).effects, undefined, "a round without a patch or declaration changes nothing");
   });
 
-  it("R5 L1 — the Agent retracts its own discovered constraint", async () => {
+  it("R5 L1 — progress leaves operator constraints intact", async () => {
     const r = await next(evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Implemented truncate. The empty-string rule was wrong: each function handles edges naturally.",
-      retractedConstraints: [EMPTY_STRING_DISCOVERY],
     }), "round-4.ts");
     assert.equal(r.round, 5);
     assert.equal(r.level, "l1");
-    assert.deepEqual(receiptOf(r).effects?.constraints_retracted, [EMPTY_STRING_DISCOVERY]);
+    assert.ok(String(r.prompt).includes(CONSTRAINTS[0]!));
   });
 
-  it("R6 L1 — objective_refinement evolves the working objective", async () => {
+  it("R6 L1 — a progress report preserves the task", async () => {
     const r = await next(evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Implemented toCamelCase; the overall objective now includes a pipeline.",
-      objectiveRefinement: REFINED_OBJECTIVE,
     }), "round-5.ts");
     assert.equal(r.round, 6);
     assert.equal(r.level, "l1");
-    assert.ok(String(r.prompt ?? "").includes(REFINED_OBJECTIVE));
+    assert.ok(String(r.prompt).includes(TASK));
   });
 
-  it("R6 L0 — a false success claim is rejected and its memory_patch never applies", async () => {
+  it("R6 L0 — a contradicted completion is rejected and its memory_patch never applies", async () => {
     // The marker makes the required command fail for exactly this round.
     writeFileSync(join(storeDir, ".fail-verify"), "");
     let r: Record<string, unknown>;
     try {
       r = await next(evaluationFor({
-        outcome: "success",
+        decision: "complete",
         outputSummary: "Implemented validateAndTransform. Everything works!",
-        shouldContinue: false,
         memoryPatch: { upsert: [{ id: "note-rejected", text: "this patch must not apply" }] },
       }));
     } finally {
@@ -315,7 +302,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
 
   it("R7 L1 — the honest retry commits and continues the same invocation", async () => {
     const r = await next(evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Withdrew the false claim. Implemented the pipeline with tests.",
       memoryPatch: { remove: ["decision-esm"] },
     }), "round-6.ts");
@@ -333,7 +320,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
 
   it("R8 L1 — observed file activity keeps an ordinary round at L1", async () => {
     const r = await next(evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Added JSDoc and a README. All tests pass.",
     }), "round-7.ts");
     assert.equal(r.round, 8);
@@ -342,10 +329,8 @@ describe("Long-Horizon MCP protocol simulation", () => {
 
   it("R8 STOP — a success stop with nothing bound completes the loop", async () => {
     const r = await next(evaluationFor({
-      outcome: "success",
+      decision: "complete",
       outputSummary: "All functions and the pipeline are implemented, tested and documented.",
-      shouldContinue: false,
-      met: [DEFAULT_SUCCESS_CRITERION],
     }), "round-8.ts");
     assert.equal(r.stopReason, "completed");
     assert.equal(r.prompt, null);
@@ -369,7 +354,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.ok(!replay.error);
     const tl = replay.timeline as Array<Record<string, unknown>>;
     assert.ok(Array.isArray(tl) && tl.length >= 8, `timeline: ${tl.length}`);
-    for (const field of ["agent_outcome", "evidence_posture", "loop_stop_reason"]) {
+    for (const field of ["decision", "evidence_posture", "loop_stop_reason"]) {
       assert.ok(field in (tl[0] as Record<string, unknown>), `replay missing ${field}`);
     }
 
@@ -408,8 +393,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
       "    Loop Memory                 ✓ upsert, carry across the boundary, remove",
       "    rejected-attempt isolation  ✓ R6  the rejected memory_patch never applies",
       "    receipt summary             ✓ ids of the entries each patch changed",
-      "    governance                  ✓ discovery → id-only in L1 → Agent retraction",
-      "    objective_refinement        ✓ R6  working objective evolves",
+      "    requirements                ✓ preserved across contexts",
       "    persistence                 ✓ replay, explain, status, round files",
       "══════════════════════════════════════════════", "",
     ].join("\n"));

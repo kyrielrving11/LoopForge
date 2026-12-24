@@ -146,7 +146,7 @@ export function memoryFrame(history: MemoryHistory, options: ReplayLoopMemoryOpt
   function apply(patch: LoopMemoryPatch, prefix: string, round: number,
       kind: LoopMemoryOperationKind, view?: CommittedRoundView) {
     const result = state.apply(patch, { allowRemove: kind !== "directive",
-      continuing: kind === "evaluation" && !!view?.evaluation?.should_continue },
+      continuing: kind === "evaluation" && view?.evaluation?.decision === "continue" },
       { round, prefix, held: !view }, options.revisions);
     const fact = { kind, round, loopId: view?.loopId ?? "", ...(view ? { view } : {}) };
     if (result.issues.length) {

@@ -4,19 +4,13 @@ import {
   compileLoop,
   computeGoalTextHash,
   deriveCriterionId,
-  deriveCriterionStatuses,
   deriveGoalId,
 } from "../loop-compiler.js";
-import type { CommittedRoundView } from "../committed-round.js";
 import {
-  type LoopObjective,
   makeLoopCompileRequest,
   makeLoopObjective,
-  makeLoopRoundResult,
 } from "../protocol.js";
 import {
-  commandConfigHash,
-  getPolicy,
   resetPolicy,
   setPolicyForTest,
   DEFAULT_POLICY,
@@ -24,29 +18,14 @@ import {
 import {
   committedFeedbackRound,
   committedBacktrackRound,
-  mergedLineageRound,
-  criterionClaims,
   fixtureEvidencePosture,
   withTransaction,
 } from "./_helpers.js";
 import type {
   EvidencePosture,
   MachineObservation,
-  VerificationFlag,
 } from "../protocol.js";
-import { renderSelfEvalBlock, type SelfEvalPromptContext } from "../submission-guidance.js";
-import { OperatorAcceptanceConflictError } from "../errors.js";
-
-/** Minimal prompt context for the evaluation-block tests. */
-function evalCtx(
-  overrides: Partial<SelfEvalPromptContext> = {},
-): SelfEvalPromptContext {
-  return {
-    round: 3,
-    commands: ["verify"],
-    ...overrides,
-  };
-}
+import { renderSelfEvalBlock } from "../submission-guidance.js";
 
 /** v3.8: a passed after-phase command observation for contract verification. */
 function commandObservation(status: "passed" | "failed"): MachineObservation {
@@ -169,7 +148,6 @@ describe("cognitive-state compiler", () => {
       loop_id: "artifact",
       task: "Implement atomic state",
       constraints_from_plan: ["Preserve user data"],
-      max_rounds: 5,
     }), null);
     assert.ok(response.prompt_artifact);
     assert.equal(response.prompt, response.prompt_artifact.renderedPrompt);
@@ -336,14 +314,14 @@ describe("cognitive-state compiler", () => {
   });
 
   it("self-eval template never fabricates stable id formats", () => {
-    const block = renderSelfEvalBlock(evalCtx());
+    const block = renderSelfEvalBlock();
     assert.ok(!block.includes("<sg-"), "no phantom sub-goal id");
     assert.ok(!block.includes("<rci-"), "no phantom contract item id");
     assert.ok(!block.includes("cr-XXXXXXXX"), "no placeholder criterion id");
   });
 
   it("keeps field semantics out of the prompt block", () => {
-    const block = renderSelfEvalBlock(evalCtx());
+    const block = renderSelfEvalBlock();
     assert.ok(!block.includes("execution_report"));
     assert.ok(!block.includes("net content/type change from round start"),
       "files_changed meaning lives in the tool schema");
@@ -370,7 +348,7 @@ describe("cognitive-state compiler", () => {
             recompile_level: "l1",
             goal_id: goalId,
             constraints_active: [],
-            outcome: "success",
+            decision: "complete",
           },
         },
         committedBacktrackRound(4, "recovery-loop", 3),
@@ -384,117 +362,7 @@ describe("cognitive-state compiler", () => {
     assert.equal(response.recompile_level, "l2");
   });
 
-  it("keeps discovered constraints retracted for retire_window rounds, then restores them", () => {
-    const constraint = "Never log secrets";
-    const context = {
-      results: [
-        withTransaction({
-          loop_id: "retract-loop",
-          loop_lineage: {
-            loop_id: "retract-loop",
-            round: 1,
-            recompile_level: "l1",
-
-            constraints_active: [constraint],
-            outcome: "success",
-            committed_action: "continue",
-          },
-          discovered_constraints: [constraint],
-          retracted_constraints: [constraint],
-        }),
-        withTransaction({
-          loop_id: "retract-loop",
-          loop_lineage: {
-            loop_id: "retract-loop",
-            round: 3,
-            recompile_level: "l1",
-
-            constraints_active: [constraint],
-            outcome: "success",
-            committed_action: "continue",
-          },
-        }),
-      ],
-      global_entries: [],
-    };
-    // Round 3: retracted at round 1 → 3-1=2 < retire_window(3) → still out
-    const r3 = compileLoop(makeLoopCompileRequest({
-      loop_id: "retract-loop",
-      round: 3,
-      task: "Task",
-
-    }), context as never);
-    assert.ok(!r3.constraints_active.includes(constraint),
-      "retracted discovered constraint must stay out during the window");
-
-    // Round 4: 4-1=3, not < 3 → the constraint returns (never auto-decay —
-    // only the retraction's memory expires)
-    const r4 = compileLoop(makeLoopCompileRequest({
-      loop_id: "retract-loop",
-      round: 4,
-      task: "Task",
-
-    }), context as never);
-    assert.ok(r4.constraints_active.includes(constraint),
-      "constraint returns after retire_window rounds");
-  });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.2 — L1 collapse diff baseline
-// ═══════════════════════════════════════════════════════════════════════════
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.2 — criterion status derivation (goal → criteria → evidence)
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe("v3.2 — criterion status derivation", () => {
-  it("derives claimed / remaining / unknown on independent axes", () => {
-    const statuses = deriveCriterionStatuses({
-      results: [
-        committedFeedbackRound(1, {
-          loopId: "cs-test",
-          remaining: ["Parser complete", "Tests ≥90%"],
-        }),
-        committedFeedbackRound(2, {
-          loopId: "cs-test",
-          outcome: "success",
-          met: ["Parser complete"],
-          remaining: ["Tests ≥90%"],
-        }),
-      ],
-    }, makeLoopObjective({
-      objective: "Build a parser",
-      success_criteria: ["Parser complete", "Tests ≥90%", "No runtime deps"],
-    }), 3);
-
-    assert.equal(statuses.length, 3);
-    const parser = statuses.find((s) => s.text === "Parser complete")!;
-    // v4.1.1: the claim axis is independent of the machine axis. An unbound
-    // criterion has no machine fact.
-    assert.deepEqual(parser.agent_claim, { outcome: "met", round: 2 });
-    assert.equal("machine" in parser, false, "there is no machine axis");
-    assert.deepEqual(parser.verify_with, []);
-
-    const tests = statuses.find((s) => s.text === "Tests ≥90%")!;
-    assert.deepEqual(tests.agent_claim, { outcome: "remaining", round: 2 });
-    assert.equal("machine" in tests, false);
-
-    const deps = statuses.find((s) => s.text === "No runtime deps")!;
-    assert.equal(deps.agent_claim, null, "never mentioned → no claim");
-    assert.equal("machine" in deps, false);
-    assert.match(deps.id, /^cr-/);
-  });
-
-
-});
-
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.8.1 — recurring flags: ONE derivation, two render windows
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.8.1 — the two render windows over ONE recurring-fact list
-// ═══════════════════════════════════════════════════════════════════════════
-// v3.3 — round stats + machine git-motion status threading
 // ═══════════════════════════════════════════════════════════════════════════
 // L7 regression: state_file.enabled=false must disable every knob that
 // depends on the file — L2 pointer mode and L1 collapse both point prompts
@@ -518,7 +386,7 @@ describe("L7 — state file disabled cross-knob guard", () => {
       task: "Continue the migration",
       output_summary: "Round 1 done",
       // v4.1.2: a continuing round cannot claim success.
-      outcome: "partial",
+      decision: "continue",
       loop_lineage: {
         loop_id: loopId,
         round: 1,
@@ -806,7 +674,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
           constraints_active: [],
           committed_action: "continue",
         },
-        outcome: "failed",
+        decision: "continue",
         verification_flags: [staleFlag],
       }, "continue", noMotionEvidence())],
     };
@@ -844,7 +712,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
           constraints_active: [],
           committed_action: "continue",
         },
-        outcome: "failed",
+        decision: "continue",
       }, "continue", {
         beforeEvidence: [gitObservation("before", { "a.ts": "m:1" }, "aaa")],
         afterEvidence: [gitObservation("after", { "a.ts": "m:2" }, "bbb")],
@@ -874,7 +742,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
             constraints_active: [],
             committed_action: "continue",
           },
-          outcome: "partial",
+          decision: "continue",
           loop_objective: makeLoopObjective({
             loop_id: loopId,
             objective: "ABANDONED branch",

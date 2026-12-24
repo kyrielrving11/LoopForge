@@ -26,7 +26,7 @@ describe("Policy — Defaults", () => {
   it("v4.1.4: the engine carries no stall window and no escalation switch", () => {
     assert.deepEqual(
       Object.keys(DEFAULT_POLICY.engine).sort(),
-      ["agent_recovery_enabled", "max_rounds"],
+      ["agent_recovery_enabled"],
       "the stall lookback and the escalation switch are removed",
     );
   });
@@ -144,7 +144,7 @@ describe("Policy — the schema version is a boundary", () => {
   });
 
   it("REJECTS a file with no schema version at all", () => {
-    withPolicyFile({ engine: { max_rounds: 5 } }, (path) => {
+    withPolicyFile({ engine: { } }, (path) => {
       assert.throws(() => loadPolicy(path), /does not match the current schema version/);
     });
   });
@@ -169,7 +169,7 @@ describe("Policy — the schema version is a boundary", () => {
     // A typo used to be announced and then ignored, so the loop ran on a value
     // the operator never set.
     withPolicyFile(
-      { version: POLICY_SCHEMA_VERSION, engin: { max_rounds: 5 } },
+      { version: POLICY_SCHEMA_VERSION, engin: { } },
       (path) => {
         assert.throws(() => loadPolicy(path), /unknown policy key "engin"/);
       },
@@ -243,7 +243,7 @@ describe("Policy — a file that exists is a declaration", () => {
     // Running with no policy file is normal and must stay silent.
     const policy = loadPolicy(join(tmpdir(), "lf-absent", "loop_policy.json"));
     assert.equal(policy.version, POLICY_SCHEMA_VERSION);
-    assert.equal(policy.engine.max_rounds, DEFAULT_POLICY.engine.max_rounds);
+    assert.ok(!("max_rounds" in policy.engine));
   });
 
   it("REJECTS a file that is present but cannot be read", () => {
@@ -295,7 +295,7 @@ it("rejects invalid policy values before normalization or command registration",
     {evidence: {commands: [cmd, {...cmd, name: " verify " }]}},
     {evidence: {commands: [{...cmd, args: [42]}]}},
     {evidence: {providers: ["git", "git"]}},
-    {engine: {max_rounds: 0}}, {mcp: {session_lease_ms: 10000}}, {prompt: null},
+    {engine: {max_rounds: 200}}, {mcp: {session_lease_ms: 10000}}, {prompt: null},
   ]) withPolicyFile({version: POLICY_SCHEMA_VERSION, ...override}, path =>
     assert.throws(() => loadPolicy(path), {code: POLICY_INVALID_CODE}));
 });

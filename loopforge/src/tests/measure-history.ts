@@ -34,7 +34,7 @@ store.listEntries = (...args) => {
 };
 const manager = new SessionManager(store);
 try {
-  let held = await manager.create({ task, loopId, maxRounds: count + 1 });
+  let held = await manager.create({ task, loopId, });
   const started = performance.now();
   let times: number[] = [];
   let bytes = 0;
@@ -44,7 +44,7 @@ try {
     assert.ok(held.prompt?.includes(task));
     const start = performance.now();
     held = await manager.advance(held.submissionHandle!, "", {
-      outcome: "partial", should_continue: true, output_summary: "fixed workload",
+      decision: "continue", output_summary: "fixed workload",
       next_context: i % 25 ? "same_invocation" : "fresh_invocation",
       memory_patch: { upsert: [{ id: "position", text: "Iteration " + i }] },
     });

@@ -40,7 +40,7 @@ try {
       fixtures.push(entry);
     }
     store.appendEntries(fixtures.slice(offset));
-    const req = makeLoopCompileRequest({ loop_id: loopId, task, round: n + 1, max_rounds: n + 2 });
+    const req = makeLoopCompileRequest({ loop_id: loopId, task, round: n + 1, });
     for (let sample = 0; sample <= 5; sample++) {
       tally = {};
       const measure = <T>(key: string, work: () => T) => {

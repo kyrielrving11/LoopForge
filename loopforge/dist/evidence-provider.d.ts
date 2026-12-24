@@ -136,6 +136,9 @@ export declare function capabilityWarnings(configured: ConfiguredCapability, pol
  *  and reported by `doctor`, never hashed. The hashed half stays
  *  `deriveConfiguredCapability(policy)` inside the canonical state. */
 export declare function deriveEvidenceCapability(policy: LoopPolicy, observations?: ReadonlyArray<MachineObservation>): EvidenceCapability;
+/** An absent result is a broken collection, even for an optional command.
+ * A real unavailable, failed or timed-out observation remains valid evidence. */
+export declare function assertCommandCoverage(observations: readonly MachineObservation[]): void;
 /** v3.9.9: THE per-kind base observation schema table. Custom observations
  *  keep base 1; only their nested progress snapshot moved to inner 2. */
 export declare function expectedObservationSchemaVersion(kind: "git" | "command" | "custom"): 1 | 3;

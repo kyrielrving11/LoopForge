@@ -55,7 +55,7 @@ from what LoopForge committed, not from an informal summary of the previous
 conversation.
 
 Replay and `view="explain"` accept an exact `filter` on `transactionId`,
-`checkpointId`, `memoryId`, `criterionId`, `commandId`, or `filePath`. All
+`checkpointId`, `memoryId`, `commandId`, or `filePath`. All
 fields must match the same committed record on the active branch. Replay
 filters before paging and lists rollback directives separately. Path queries
 preserve unknown Git coverage. Legacy envelopes remain a separate report.
@@ -67,16 +67,16 @@ request Explain with a specific `round` to limit the returned detail.
 
 ### Agent claims stay separate from machine observations
 
-The agent can report an outcome, a summary, criterion claims, or a blocker.
-Those are claims. Git observations and explicitly configured commands are
+The agent chooses whether to continue, complete the task or stop with a blocker.
+A summary and worker reports are optional. Git and configured commands supply
 machine observations. The persisted `EvidencePosture` records facts such as
 command status, exit code, requiredness, entrypoint changes, workspace deltas,
 and inter-round drift.
 
-The round gate requests a retry in exactly two cases. A required after-phase
-command failed despite a success claim, or the agent paired `partial` or
-`failed` with `should_continue=false`. Both retry the same round. The agent
-judges completion. `completed` records its success stop after the gate.
+Only `complete` can trigger a retry. If a required after-command fails to
+pass, the same round gets a new attempt. Prior Dreams survive and the rejected
+patch has no effect. A missing collection result is an infrastructure failure.
+A `completed` stop records the agent's declaration.
 
 Verification commands should be safe to repeat. An interruption can cause
 the same attempt to run again. Use `LOOPFORGE_VERIFICATION_KEY` to isolate
@@ -161,11 +161,12 @@ checkpoint, or advance the round.
 
 ## Keeping the original task and recovering work
 
-After a refinement, a fresh conversation sees the original operator task
-alongside the working objective. Continuing rounds can retrieve it from
-the state file. With that file disabled, both texts stay inline.
+The operator task, success criteria, bindings and hard constraints remain
+stable. Use Loop Memory to revise a working hypothesis. The agent can work
+within the current round, save a Dream or submit progress at a useful boundary.
+There is no round cap.
 
-Start a new loop with policy schema 15. Invalid policy values and excess
+Start a new loop with policy schema 16. Invalid policy values and excess
 distinct criteria (default limit 12) fail before the loop starts. Earlier
 transaction schemas are legacy and are never migrated. Version 4.2.0 uses
 Loop Store schema 3. Schema-1 and schema-2 directories report `legacy_store` and stay
@@ -191,11 +192,11 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
 2. Execute the returned prompt and make one coherent change in the workspace.
 3. Inspect the actual workspace and configured command observations.
 4. Submit one evaluation with the current handle, or submit one explicit
-   recovery request. Every evaluation includes `outcome`, `should_continue`,
-   and `memory_patch`; continuing rounds also include `next_context`.
-5. Follow the returned prompt. A rejection keeps the logical round and gives a
-   repair attempt; an accepted continuation prepares the next round; a success
-   stop returns `completed` after the round gate.
+   recovery request. Each evaluation needs `decision` and `memory_patch`.
+   Choose `continue` with `next_context`, `complete`, or `blocked` with
+   a concrete `blocker`. Only `continue` can request `show_next`.
+5. Check the receipt and use the next handle only if one was issued.
+   A stalled successor can be resumed without submitting the same work twice.
 
 The MCP schema is the authoritative field interface. Optional fields are
 event-driven, and `guidanceId` identifies the shared field-meaning table used

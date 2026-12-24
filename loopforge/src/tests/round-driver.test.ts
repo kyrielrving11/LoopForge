@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoopForgeEngine } from "../engine.js";
@@ -11,7 +11,7 @@ import {
 } from "../protocol.js";
 import type { LoopCompileRequest } from "../protocol.js";
 import { MemoryLoopStore, installTestCommandProvider, evaluationFor, queryLoopEntries } from "./_helpers.js";
-import { deriveEvidenceCapability } from "../evidence-provider.js";
+import { deriveEvidenceCapability, EvidenceCollector } from "../evidence-provider.js";
 import { loadCommittedHistory } from "../history.js";
 import { getPolicy } from "../policy.js";
 
@@ -22,11 +22,43 @@ function request(loopId: string): LoopCompileRequest {
   return makeLoopCompileRequest({
     loop_id: loopId,
     round: 1,
-    max_rounds: 4,
   });
 }
 
 describe("RoundDriver", () => {
+  it("rejects structural and memory defects before evidence, and missing results before commit", async t => {
+    const loopId = "driver-preflight";
+    const store = new MemoryLoopStore();
+    const driver = new RoundDriver(new LoopForgeEngine(store), store);
+    const policy = getPolicy().evidence;
+    const saved = policy.providers;
+    t.after(() => { policy.providers = saved; });
+    policy.providers = [];
+    const { snapshot } = (await driver.prepare(request(loopId), loopId, 1))!;
+    const collect = t.mock.method(EvidenceCollector.prototype, "collectAsync", async () => []);
+    const complete = (raw: unknown) => driver.complete({ snapshot, loopId,
+      selfEval: raw as import("../protocol.js").SelfEvaluation,
+      lease: { ownerId: "driver-test", leaseEpoch: 0 } });
+    for (const raw of [
+      { decision: "complete", memory_patch: {}, next_context: null },
+      { decision: "blocked", memory_patch: {}, blocker: " " },
+      { decision: "continue", next_context: "same_invocation", memory_patch: { remove: ["missing"] } },
+    ]) await assert.rejects(complete(raw), { code: "evaluation_contract_invalid" });
+    assert.equal(collect.mock.callCount(), 0);
+    await assert.rejects(complete(evaluationFor()), /Missing after observation for enabled command/);
+    policy.providers = ["git"];
+    await assert.rejects(complete(evaluationFor()), /Missing after observation for enabled provider/);
+    assert.equal(store.readRound(loopId, 1), null);
+    assert.equal(snapshot.phase, "prompted");
+    collect.mock.restore();
+    policy.providers = [];
+    const result = await complete({ decision: "complete", memory_patch: {}, claims: ["discard"] });
+    assert.equal(result.outcome.result.stopReason, "completed");
+    assert.equal(result.outcome.snapshot.normalizationDiagnostics?.[0]?.path, "claims");
+    assert.deepEqual(result.outcome.snapshot.evaluation, { decision: "complete", memory_patch: {} });
+    assert.equal(result.actualEvidence.filter(o => o.kind === "command").length, 1);
+  });
+
   it("produces the same prompt artifact for Runtime and MCP-equivalent state", async () => {
     const left = await new RoundDriver(
       new LoopForgeEngine(new MemoryLoopStore()),
@@ -134,15 +166,12 @@ describe("RoundDriver", () => {
       1,
     );
     const eval1 = evaluationFor({
-      outcome: "partial",
+      decision: "continue",
       outputSummary: "Implemented the parser.",
-      discoveredConstraints: ["Never log secrets"],
-      met: ["cr-11111111", "Parser handles edge cases"],
     });
     const c1 = await driver.complete({
       snapshot: p1!.snapshot,
       loopId: "driver-cross-round",
-      maxRounds: 4,
       selfEval: eval1,
       lease: { ownerId: "driver-test", leaseEpoch: 0 },
     });
@@ -153,8 +182,7 @@ describe("RoundDriver", () => {
     assert.equal(history.rounds.length, 1);
     const view = history.rounds[0]!;
     assert.equal(view.evaluation?.output_summary, "Implemented the parser.");
-    assert.deepEqual(view.claims, eval1.claims);
-    assert.deepEqual(view.evaluation?.discovered_constraints, ["Never log secrets"]);
+    assert.equal(view.evaluation?.decision, "continue");
   });
 
   it("compiling is pure: prepare returns the state-file content and writes no file", async () => {

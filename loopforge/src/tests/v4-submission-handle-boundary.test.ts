@@ -5,7 +5,7 @@ import { TOOL_HANDLERS } from "../mcp/tools.js";
 import { VaultSessionStateStore } from "../storage.js";
 import type { SessionSaveOptions } from "../storage.js";
 import type { VaultEntry } from "../loop-store.js";
-import { makeSelfEvaluation } from "../protocol.js";
+import { buildSelfEvaluation } from "../self-eval.js";
 import { RoundTransactionCoordinator } from "../round-transaction.js";
 import { evaluationContractIssues } from "../self-eval.js";
 import { policyMetrics } from "../policy-metrics.js";
@@ -39,11 +39,9 @@ class CountingSessionStore extends VaultSessionStateStore {
   }
 }
 
-const partialEval = () => makeSelfEvaluation({
-  outcome: "failed",
+const partialEval = () => buildSelfEvaluation({
+  decision: "continue", memory_patch: {}, next_context: "same_invocation",
   output_summary: "partial",
-  should_continue: true,
-  next_context: "same_invocation",
 });
 
 describe("v4.0.0 submission-handle boundary", () => {
@@ -73,9 +71,9 @@ describe("v4.0.0 submission-handle boundary", () => {
     const process = t.mock.method(RoundTransactionCoordinator.prototype, "process");
     sessionStore.saves = 0;
     for (const evaluation of [
-      { outcome: "partial", should_continue: true },
-      { outcome: "success", should_continue: false, next_context: "same_invocation", memory_patch: {} },
-      { outcome: "partial", should_continue: true, memory_patch: { upsert: [{ id: "x", text: "" }] } },
+      { decision: "continue" },
+      { decision: "complete", next_context: "same_invocation", memory_patch: {} },
+      { decision: "continue", memory_patch: { upsert: [{ id: "x", text: "" }] } },
     ]) {
       const result = await TOOL_HANDLERS.loopforge_next(mgr, { submissionHandle, evaluation });
       assert.equal(result.error, "evaluation_invalid");
@@ -368,9 +366,8 @@ describe("v4.0.0 submission-handle boundary", () => {
     // is the rejection fixture.
     installFailingRequiredCommand();
     const rejected = await mgr.advance(current, "", evaluationFor({
-      outcome: "success",
+      decision: "complete",
       outputSummary: "Claimed success while admitting a violation.",
-      shouldContinue: false,
     }));
 
     assert.equal(rejected.enforcementAction, "reject");

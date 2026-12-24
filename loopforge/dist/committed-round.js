@@ -9,7 +9,7 @@ import { observationVersionIssue } from "./evidence-provider.js";
 import { promptContextPairIssue } from "./context-boundary.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION, isPromptContextMode, isPromptContextReason, makeLoopRoundResult, } from "./protocol.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION, deriveRoundObservationDelta, isProcessResult, isRecoveryDirective, parseRoundTransactionSnapshot, rootBranchId, transactionSchemaVersionOf, } from "./round-transaction.js";
-import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
+import { isStoredEvaluation } from "./self-eval.js";
 import { isDreamPatch, } from "./loop-memory.js";
 import { entryRound, isRecord } from "./token-utils.js";
 import { transactionIdentityIssue } from "./transaction-identity.js";
@@ -21,13 +21,6 @@ function committedAction(value) {
 function snapshots(value) {
     return Array.isArray(value) ? value : [];
 }
-function strings(value) {
-    return Array.isArray(value)
-        ? value.filter((item) => typeof item === "string")
-        : [];
-}
-/** Decode a durable :feedback entry. Reject/terminate/in-flight envelopes are
- * not committed history and therefore do not produce a view. */
 /** v3.9.1: a round is evidence-incomplete when it has no after evidence at
  *  all, or when Git was configured/appeared but either boundary is not
  *  observable. A command-only round is not incomplete merely because it has
@@ -87,7 +80,8 @@ function viewFromSnapshot(input) {
     if (round < 1 || !loopId)
         return null;
     const evaluation = snapshot.evaluation ?? null;
-    const outcome = evaluation ? effectiveOutcome(evaluation) : null;
+    if (result.agentDecision !== (evaluation?.decision ?? null))
+        return null;
     const beforeEvidence = snapshots(snapshot.beforeEvidence);
     const afterEvidence = snapshots(snapshot.afterEvidence);
     const view = {
@@ -109,7 +103,6 @@ function viewFromSnapshot(input) {
         attempt: snapshot.attempt,
         promptArtifact: snapshot.promptArtifact ?? null,
         evaluation,
-        claims: evaluation?.claims ?? null,
         // v4.1.4 (P4): this object is built from an explicit field list and cast,
         // so a missing `dreams` would NOT be a type error — and committed dreams
         // would silently disappear from every later fold.
@@ -117,24 +110,12 @@ function viewFromSnapshot(input) {
         result,
         evidencePosture: result.evidencePosture ?? null,
         action,
-        agentOutcome: result.agentOutcome ?? outcome,
-        ...(evaluation && typeof evaluation.objective_refinement === "string" &&
-            evaluation.objective_refinement.trim().length > 0
-            ? { objectiveRefinement: evaluation.objective_refinement }
-            : {}),
+        agentDecision: result.agentDecision,
         beforeEvidence,
         afterEvidence,
         normalizationDiagnostics: snapshot.normalizationDiagnostics ?? [],
         submittedFields: snapshot.submittedFields ?? [],
         outputSummary: evaluation?.output_summary,
-        discoveredConstraints: strings(evaluation?.discovered_constraints),
-        activeConstraints: snapshot.compiled
-            ? [...snapshot.compiled.constraintsActive]
-            : [],
-        compiledRetirements: snapshot.compiled
-            ? [...snapshot.compiled.constraintsRetired]
-            : [],
-        retractedConstraints: strings(evaluation?.retracted_constraints),
     };
     Object.defineProperties(view, evidenceAccessors);
     return view;
@@ -161,9 +142,7 @@ export function decodeCommittedRound(entry, resolver) {
     const resultValue = isRecord(transaction.result)
         ? transaction.result
         : snapshot.result;
-    // v4.0.3/v4.0.6: a current-schema (9) committed result must carry a
-    // well-formed Evidence Posture and a well-formed Agent outcome. A missing or
-    // corrupt posture/result is a HARD break, never re-derived at read time.
+    // Neither the decision nor the evidence posture can be inferred on read.
     if (!isRecord(resultValue) || !isProcessResult(resultValue))
         return null;
     return viewFromSnapshot({
@@ -223,16 +202,13 @@ export function decodeCommittedRecord(entry, resolver) {
  *  decoded view where it exposes them. */
 export function roundResultFromCommittedRound(view) {
     const evaluation = view.evaluation;
+    if (!evaluation)
+        throw new Error("A recovery directive has no evaluation");
     return makeLoopRoundResult({
         round: view.round,
         output_summary: evaluation?.output_summary ?? "",
-        discovered_constraints: [...(view.discoveredConstraints ?? [])],
-        claims: view.claims ?? undefined,
-        retracted_constraints: [...(view.retractedConstraints ?? [])],
         worker_results: [...(evaluation?.worker_results ?? [])],
-        agentOutcome: evaluation
-            ? effectiveOutcome(evaluation)
-            : view.agentOutcome ?? undefined,
+        agentDecision: evaluation.decision,
         blocker: evaluation?.blocker,
     });
 }
@@ -396,6 +372,7 @@ export function legacyTransactionRound(entry) {
     // version would let an artifact-version break delete committed history
     // silently, which is the one thing this function exists to prevent.
     const snapshot = envelope.snapshot;
+    const result = envelope.result ?? snapshot.result;
     if (isRecord(snapshot.promptArtifact)) {
         const artifact = snapshot.promptArtifact;
         const artifactVersion = artifact.schemaVersion;
@@ -480,7 +457,7 @@ export function legacyTransactionRound(entry) {
     // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
     // a current-version round cannot silently vanish from history.
     if (snapshot.kind === "rollback") {
-        if (!isRecoveryDirective(snapshot.recovery)) {
+        if (!isRecoveryDirective(snapshot.recovery) || snapshot.evaluation !== undefined) {
             return {
                 round,
                 schemaVersion: version ?? -1,
@@ -488,9 +465,9 @@ export function legacyTransactionRound(entry) {
             };
         }
     }
-    else if (snapshot.evaluation !== undefined &&
-        (!isRecord(snapshot.evaluation) ||
-            evaluationContractIssues(snapshot.evaluation).length > 0)) {
+    else if ((snapshot.phase === "committed" || snapshot.evaluation !== undefined) &&
+        (!isStoredEvaluation(snapshot.evaluation) ||
+            !isProcessResult(result) || snapshot.evaluation.decision !== result.agentDecision)) {
         return {
             round,
             schemaVersion: version ?? -1,

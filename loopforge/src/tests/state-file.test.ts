@@ -127,7 +127,7 @@ describe("v4.1.7 — the state file is published after the save and repaired on 
   }
 
   function continuing() {
-    return evaluationFor({ outcome: "failed", shouldContinue: true });
+    return evaluationFor({ decision: "continue" });
   }
 
   it("start publishes the state file after the save, and a deleted file is republished with the same handle", async () => {

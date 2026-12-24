@@ -15,7 +15,6 @@ import {
 import { resetPolicy } from "../policy.js";
 import {
   installTestCommandProvider,
-  criterionClaims,
   committedBacktrackRound,
   committedFeedbackRound,
   MemoryLoopStore,
@@ -202,7 +201,7 @@ describe("Engine — P0-P5 Cognitive Evolution (v1.7 E2E)", () => {
       "a retry states its findings once, inside the rejected-attempt section");
     assert.ok(prompt.includes("🚫"), "Error flag icon missing");
     assert.ok(prompt.includes("required_command_failed"), "Error flag check name missing");
-    assert.ok(prompt.includes("→ Fix: Re-run the required verification command"),
+    assert.ok(prompt.includes("→ Fix: Resolve the required command failure"),
       "the one surviving check carries an actionable continuation line");
   });
 });

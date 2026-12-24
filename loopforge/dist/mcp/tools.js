@@ -16,7 +16,7 @@ import { isRecord } from "../token-utils.js";
 import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
-import { CORE_SELF_EVALUATION_FIELDS, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, NEXT_ACTIONS, claimsSchemaHint, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
+import { CORE_SELF_EVALUATION_FIELDS, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { COMPRESSED_PROMPT_ROUTING, CONTEXT_MODE_DESCRIPTION, OPERATOR_ASSISTANCE_GUIDANCE, ROUND_BOUNDARY_INVOCATION_LOST, } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
@@ -82,7 +82,6 @@ const SUBMISSION_HANDLE_OUTPUT_SCHEMA = {
 export const START_INPUT_KEYS = [
     "task",
     "loopId",
-    "maxRounds",
     "constraints",
     "criteria",
     "criterionBindings",
@@ -108,11 +107,6 @@ const TOOL_BASE_SCHEMAS = [
                         "with the first prompt. Keep it: loopforge_resume and every " +
                         "loopforge_status view use loopId after a restart, and a live " +
                         "session can re-anchor a lost handle with loopId.",
-                },
-                maxRounds: {
-                    type: "integer",
-                    minimum: 1,
-                    description: "Maximum rounds before auto-stop. Default: 200 from policy.",
                 },
                 constraints: {
                     type: "array",
@@ -154,7 +148,7 @@ const TOOL_BASE_SCHEMAS = [
                         "the criterion. LoopForge does not label criteria, reject or " +
                         "terminate on these bindings, and never derives the stop reason " +
                         "from them; strictness comes only from a bound command's " +
-                        "`required: true` flag. Unbound criteria stay Agent claims.",
+                        "`required: true` flag. Unbound criteria have no command binding.",
                 },
             },
             required: ["task"],
@@ -217,37 +211,16 @@ const TOOL_BASE_SCHEMAS = [
                 evaluation: {
                     type: "object",
                     description: "Structured round report. Omit for recovery or instruction-only recompilation. No embedded evaluation blocks.",
-                    required: ["outcome", "should_continue", "memory_patch"],
+                    required: ["decision", "memory_patch"],
                     properties: {
-                        outcome: {
+                        decision: {
                             type: "string",
-                            enum: ["success", "partial", "failed", "blocked"],
-                            description: fieldGuideDescription("outcome"),
+                            enum: ["continue", "complete", "blocked"],
+                            description: fieldGuideDescription("decision"),
                         },
                         output_summary: {
                             type: "string",
                             description: fieldGuideDescription("output_summary"),
-                        },
-                        should_continue: {
-                            type: "boolean",
-                            description: fieldGuideDescription("should_continue"),
-                        },
-                        discovered_constraints: {
-                            type: "array",
-                            items: { type: "string" },
-                            description: fieldGuideDescription("discovered_constraints"),
-                        },
-                        // The advertised schema replaces this with the shared
-                        // claimsSchemaHint(); dispatch never descends into the evaluation
-                        // payload.
-                        claims: {
-                            type: "array",
-                            description: fieldGuideDescription("claims"),
-                        },
-                        retracted_constraints: {
-                            type: "array",
-                            items: { type: "string" },
-                            description: fieldGuideDescription("retracted_constraints"),
                         },
                         worker_results: {
                             type: "array",
@@ -266,14 +239,8 @@ const TOOL_BASE_SCHEMAS = [
                                 required: ["agentId", "subTask", "resultSummary", "outcome"],
                             },
                         },
-                        objective_refinement: {
-                            type: "string",
-                            maxLength: 1000,
-                            description: fieldGuideDescription("objective_refinement"),
-                        },
                         blocker: {
                             type: "string",
-                            maxLength: 500,
                             description: fieldGuideDescription("blocker"),
                         },
                         // v4.1.2: the ONE cognitive channel, required every round. The
@@ -436,7 +403,7 @@ const TOOL_BASE_SCHEMAS = [
             "live session, or loopId to replay straight from the vault (works after " +
             "a process restart). Returns the last 10 committed rounds by default; " +
             "pass start/end for an explicit window (at most 50 rounds). An exact filter searches the whole branch before paging. Read-only: " +
-            "context boundary, next_context, report, retractions, blocker, machine " +
+            "context boundary, next_context, report, blocker, machine " +
             "observations and explicit memory IDs (including dreams and display targets). An upsert " +
             "need not change text. For patch text use loopforge_status(loopId, " +
             "view=explain, round=N).",
@@ -625,10 +592,10 @@ function advanceOutputSchema(contextModeDescription) {
             stopReason: {
                 type: ["string", "null"],
                 enum: [
-                    "completed", "blocked", "cancelled", "max_rounds",
+                    "completed", "blocked", "cancelled",
                     "stalled", "paused", null,
                 ],
-                description: "Loop terminal reason, distinct from session status, tool error and Agent outcome.",
+                description: "Loop terminal reason, distinct from session status, tool error and Agent decision.",
             },
             sessionStatus: {
                 enum: ["running", "stopped", "paused", "stalled"],
@@ -857,7 +824,6 @@ export const TOOL_OUTPUT_SCHEMAS = {
             submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
             checkpoints: { type: ["array", "null"], items: { type: "object", additionalProperties: true } },
             beforeCheckpointError: { type: ["object", "null"], additionalProperties: true },
-            maxRounds: { type: "number" },
             status: { enum: ["running", "stopped", "stalled", "paused"] },
             pauseReason: {
                 type: ["string", "null"],
@@ -878,14 +844,13 @@ export const TOOL_OUTPUT_SCHEMAS = {
             loopStopReason: {
                 type: ["string", "null"],
                 enum: [
-                    "completed", "blocked", "cancelled", "max_rounds",
+                    "completed", "blocked", "cancelled",
                     "stalled", "paused", null,
                 ],
             },
-            agentShouldContinue: { type: ["boolean", "null"] },
             stopDetail: { type: ["string", "null"] },
             evidencePosture: { type: ["object", "null"], additionalProperties: true },
-            agentOutcome: { type: ["string", "null"] },
+            agentDecision: { type: ["string", "null"] },
             lease: { type: ["object", "null"], additionalProperties: true },
             metrics: { type: "object", additionalProperties: true },
             last_submission: { type: ["object", "null"], additionalProperties: true },
@@ -986,9 +951,6 @@ function advertisedInputSchema(name, schema) {
             return [field, value];
         if (field === "memory_patch") {
             return [field, memoryPatchSchemaHint("evaluation")];
-        }
-        if (field === "claims") {
-            return [field, claimsSchemaHint()];
         }
         return [field, isRecord(value) && typeof value.description === "string"
                 ? { description: value.description }
@@ -1164,7 +1126,7 @@ function capabilityWarningList(existing, observations) {
  *  echoed back, and a checkpoint keeps what a recovery target needs.
  *  `loopforge_status` returns the full posture and receipt on demand. */
 function advanceOutput(result) {
-    const { evidencePosture: _evidencePosture, agentOutcome: _agentOutcome, agentShouldContinue: _agentShouldContinue, submission_receipt: receipt, checkpoints, warnings, ...rest } = result;
+    const { evidencePosture: _evidencePosture, agentDecision: _agentDecision, submission_receipt: receipt, checkpoints, warnings, ...rest } = result;
     return {
         ...rest,
         ...(checkpoints
@@ -1273,17 +1235,6 @@ export const TOOL_HANDLERS = {
             return {
                 error: "invalid_argument",
                 errorMessage: "task is required and must be non-empty",
-            };
-        }
-        // v2.14: entry-point validation — a bad maxRounds previously passed
-        // through and stopped the loop on the first round; an invalid loopId
-        // exploded later as an internal storage error instead of a clean
-        // argument error.
-        if (startInput.maxRounds !== undefined &&
-            (!Number.isInteger(startInput.maxRounds) || startInput.maxRounds < 1)) {
-            return {
-                error: "invalid_argument",
-                errorMessage: "maxRounds must be a positive integer",
             };
         }
         if (startInput.loopId !== undefined) {
@@ -1691,8 +1642,7 @@ export const TOOL_HANDLERS = {
                         operatorAssistance: [],
                         operatorAssistanceDiagnostics: [],
                         loopStopReason: stopped.stopReason ?? null,
-                        agentOutcome: stopped.agentOutcome ?? null,
-                        agentShouldContinue: stopped.agentShouldContinue ?? null,
+                        agentDecision: stopped.agentDecision ?? null,
                         stopDetail: stopped.stopDetail ?? null,
                         last_submission: stopped.submission_receipt ?? null,
                     };
@@ -1725,7 +1675,7 @@ export const TOOL_HANDLERS = {
         const policyMetricsView = mgr.getPolicyMetrics(session.loopId, context);
         // v4.0.3: a live held prompt has no result yet; the last committed
         // receipt is the correct current machine posture then.
-        const lastReceipt = mgr.getLastSubmissionReceiptByLoopId(session.loopId, context);
+        const lastReceipt = mgr.getLastSubmissionReceiptByLoopId(session.loopId, context, session.roundSnapshot);
         const posture = session.roundSnapshot?.result?.evidencePosture ??
             lastReceipt?.verification.evidence_posture ??
             null;
@@ -1756,7 +1706,6 @@ export const TOOL_HANDLERS = {
                 ]
                 : [],
             beforeCheckpointError: session.roundSnapshot?.beforeCheckpointError ?? null,
-            maxRounds: session.maxRounds,
             status: projectedStatus,
             // v4.1.5: the operator-assistance state. The full answer text is the
             // derived state file's job; this read view is the recovery path when
@@ -1771,8 +1720,8 @@ export const TOOL_HANDLERS = {
                 }
                 : {}),
             evidencePosture: posture,
-            agentOutcome: session.roundSnapshot?.result?.agentOutcome ??
-                lastReceipt?.agent_outcome ?? null,
+            agentDecision: session.roundSnapshot?.result?.agentDecision ??
+                lastReceipt?.decision ?? null,
             lease: mgr.getLeaseStatus(session.loopId),
             last_submission: lastReceipt,
             last_rollback: mgr.replayRollbacks(session.loopId, context).at(-1) ?? null,

@@ -20,7 +20,7 @@ import { type OperatorAssistanceFact } from "./operator-assistance.js";
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export declare const CANONICAL_STATE_SCHEMA_VERSION: 16;
+export declare const CANONICAL_STATE_SCHEMA_VERSION: 17;
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
 export interface RejectionFact {
@@ -50,9 +50,7 @@ export declare function partitionActiveConstraints(state: {
     hardConstraints: ReadonlyArray<string>;
     activeConstraints: ReadonlyArray<string>;
 }): ActiveConstraintPartition;
-/** v4.1.4: the ONE criterion row renderer. It states the Operator's declared
- *  `verify_with` relation and the latest Agent claim; no machine labels or
- *  status icons exist. */
+/** Render the operator’s declared criterion and verify_with relation. */
 export declare function formatCriterionRows(statuses: ReadonlyArray<CriterionStatus>, successCriteria: ReadonlyArray<string>): {
     lines: string[];
     ids: string[];
@@ -61,7 +59,6 @@ export interface CanonicalLoopState {
     schemaVersion: typeof CANONICAL_STATE_SCHEMA_VERSION;
     loopId: string;
     round: number;
-    maxRounds: number;
     goalId: string;
     objective: string;
     operatorTask: string;
@@ -75,7 +72,6 @@ export interface CanonicalLoopState {
     successCriteria: string[];
     hardConstraints: string[];
     activeConstraints: string[];
-    retiredConstraints: string[];
     /** v2.3: Per-constraint lifecycle metadata. */
     constraintMetadata: ConstraintMeta[];
     /** v4.1.1: the committed Loop Memory projection. ALWAYS present (an empty
@@ -123,7 +119,7 @@ export interface CanonicalLoopState {
     /** v4.1.4: the committed governance rejection events, in event order — the
      *  state file's finding history. Present only when one exists. */
     rejectionHistory?: RejectionFact[];
-    /** v4.1.4: Derived per-criterion rows (verify_with metadata + claim). */
+    /** Criterion rows with the operator’s verification bindings. */
     criterionStatuses: CriterionStatus[];
     /** v4.1.4: the latest committed round whose observation saw a workspace
      *  change; null when none is visible. A fact, never a stall verdict. */
@@ -154,9 +150,7 @@ export declare function hashCanonicalState(state: CanonicalLoopState): string;
  *  before its preamble). This is display metadata, never proof that the
  *  body is current. */
 export declare function declaredStateHash(markdown: string): string | null;
-/** v3.9.7: the ONE constraint provenance label shared by the state file and
- *  the prompt. A discovered constraint is an Agent report, never a
- *  machine-verified fact. */
+/** The operator plan is the only additional source of requirements. */
 export declare function constraintProvenanceLabel(meta: ConstraintMeta | undefined): string;
 /** Options that vary per render: the retry attempt (single version of the
  *  file across attempts is impossible — the attempt IS part of the derived

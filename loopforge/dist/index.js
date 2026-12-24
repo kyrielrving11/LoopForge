@@ -16,7 +16,7 @@
  *   server.start();
  */
 // Protocol types
-export { AgentStatus, makeSelfEvaluation, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
+export { AgentStatus, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
 // Evidence posture (v4.0.3)
 export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, } from "./evidence-posture.js";
 // Policy

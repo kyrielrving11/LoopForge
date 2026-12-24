@@ -88,7 +88,7 @@ type ReadPage<T> = {
 | invalid_payload / invalid_relation | 未执行本次非法补丁 | 给精确字段和原因。接收原件合法但效力未决时按未决保存，不能当作整个请求结构错误 |
 | source_conflict | 不覆盖已有同键记录 | 由来源澄清版本和范围 |
 | storage_unconfirmed | 不确定 | 先查主文档和已发布事务，不重复执行命令 |
-| committed_without_successor | 旧轮已提交 | 区分正常停止、上限和后继准备故障。仅最后一种恢复缺失部分 |
+| committed_without_successor | 旧轮已提交 | 区分终轮停止与后继准备故障。只有后继准备故障才恢复缺失部分 |
 | delivery_incomplete | 可能已确认保存 | 提供遗漏和同版补读，必要内容未达就报告影响 |
 | cursor_expired / view_unavailable | 纯读无变化 | 重新定位可见版本，旧端明确拒绝未支持视图 |
 | unavailable | 纯读无变化 | 不能透露对象存在性时统一不可取得。避免在错误字段列出内部来源 |

@@ -647,7 +647,7 @@ export function assemblePromptArtifact(input) {
                 "See the `loopforge_next` tool schema.",
             `   ${LOST_HANDLE_ROUTING}`,
             "",
-            `${renderSelfEvalBlock(input.submission)}\n`,
+            `${renderSelfEvalBlock()}\n`,
         ].join("\n");
         const roundBoundary = [
             "## Round Boundary",
@@ -658,7 +658,7 @@ export function assemblePromptArtifact(input) {
         footer = `${howToRespond}\n${roundBoundary}`;
     }
     else {
-        footer = section("Submit", renderSubmitLine(input.submission));
+        footer = section("Submit", renderSubmitLine());
     }
     const sections = selectSections(input);
     const fixedText = header;

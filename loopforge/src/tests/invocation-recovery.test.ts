@@ -23,7 +23,6 @@ import {
   MemoryLoopStore,
   advanceWithHeld,
   committedFeedbackRound,
-  criterionClaims,
   evaluationFor,
   fixtureEvidencePosture,
   historyOf,
@@ -67,15 +66,14 @@ function rejectedEvaluation(): SelfEvaluation {
   // v4.1.4: a success declaration contradicted by a failed required command
   // reaches the gate, which rejects the round before the stop decision.
   return evaluationFor({
-    outcome: "success",
+    decision: "complete",
     outputSummary: "claimed completion",
-    shouldContinue: false,
   });
 }
 
 function continuingEvaluation(): SelfEvaluation {
   return evaluationFor({
-    outcome: "failed",
+    decision: "continue",
     outputSummary: "partial progress",
   });
 }
@@ -1390,8 +1388,7 @@ describe("v4.0.5 — rebindHeldPrompt keeps the retry identity", () => {
       compiled: {
         task: "Task",
         goalId: "goal",
-        constraintsActive: [],
-        constraintsRetired: [],
+        planConstraints: [],
       },
       retryContext: {
         attempt: 2,

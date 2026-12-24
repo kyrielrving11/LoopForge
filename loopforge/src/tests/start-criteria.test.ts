@@ -21,7 +21,6 @@ import { compileLoop } from "../loop-compiler.js";
 import {
   makeLoopCompileRequest,
   makeLoopObjective,
-  makeLoopRoundResult,
 } from "../protocol.js";
 
 const AUTH = "The login flow rejects bad credentials";
@@ -108,9 +107,8 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
         sessionId,
         roundId,
         evaluation: evaluationFor({
-          outcome: "success",
+          decision: "complete",
           outputSummary: "Claimed success while the required command failed.",
-          shouldContinue: false,
         }),
       });
       assert.equal(rejected.enforcementAction, "reject");
@@ -169,7 +167,7 @@ it("excess acceptance and malformed start fields leave the loop id unused", asyn
   const loopId = "criteria-boundary";
   const criteria = Array.from({length:13}, (_, i) => "criterion " + i);
   try {
-    for (const invalid of [{criteria}, {task:42}, {constraints:"x"}, {maxRounds:"5"}, {criterionBindings:{}}]) {
+    for (const invalid of [{criteria}, {task:42}, {constraints:"x"}, {loopId:42}, {criterionBindings:{}}]) {
       const result = await TOOL_HANDLERS.loopforge_start(mgr, {loopId, task:AUTH, ...invalid});
       assert.equal(result.error, "invalid_argument");
       assert.deepEqual(store.listEntries(loopId), []);

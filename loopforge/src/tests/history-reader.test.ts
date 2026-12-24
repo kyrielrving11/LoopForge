@@ -25,9 +25,9 @@ const CHILD_BRANCH = "tx-rollback-hist-2";
 
 function sampleEntries(): VaultEntry[] {
   return [
-    committedFeedbackRound(1, { loopId: "hist", outcome: "success" }),
+    committedFeedbackRound(1, { loopId: "hist", decision: "complete" }),
     committedBacktrackRound(2, "hist", 1),
-    committedFeedbackRound(3, { loopId: "hist", branchId: CHILD_BRANCH, outcome: "failed" }),
+    committedFeedbackRound(3, { loopId: "hist", branchId: CHILD_BRANCH, decision: "continue" }),
   ];
 }
 

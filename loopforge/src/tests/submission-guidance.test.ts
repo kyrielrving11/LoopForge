@@ -10,12 +10,9 @@ import {
   NEXT_CONTEXT_PROMPT_GUIDANCE,
   allFieldGuidePaths,
   computeGuidanceId,
-  fieldExample,
   fieldGuide,
   fieldGuideDescription,
   guidanceIdFacts,
-  isFieldApplicable,
-  isFieldPrompted,
   promptedFieldPaths,
   renderSelfEvalBlock,
   renderSubmitLine,
@@ -23,17 +20,10 @@ import {
   unknownTopLevelFields,
 } from "../submission-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "../loop-memory.js";
-import type {
-  SelfEvalPromptContext,
-} from "../submission-guidance.js";
 import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
 import { TOOL_SCHEMAS } from "../mcp/tools.js";
 import { buildLoopRequest } from "../mcp/round-lifecycle.js";
 import type { McpSession } from "../mcp/round-lifecycle.js";
-import type { CriterionStatus } from "../protocol.js";
-import { deriveCriterionId } from "../token-utils.js";
-import { committedFeedbackRound } from "./_helpers.js";
-import { decodeCommittedRound } from "../committed-round.js";
 import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
 
 
@@ -64,7 +54,6 @@ function sessionView(overrides: Partial<McpSession> = {}): McpSession {
     task: "Build the thing",
     engine: {} as McpSession["engine"],
     currentRound: 2,
-    maxRounds: 20,
     status: "running",
     createdAt: 0,
     roundSnapshot: {
@@ -108,12 +97,11 @@ describe("v3.9.1 — FIELD_GUIDES and tool schema", () => {
     assert.ok(!("next_action" in properties));
   });
 
-  it("publishes the same terminal outcome rule in the field guide and tool schema", () => {
-    const outcome = fieldGuideDescription("outcome");
-    const shouldContinue = fieldGuideDescription("should_continue");
-    assert.match(outcome, /partial\/failed require should_continue=true/);
-    assert.match(shouldContinue, /outcome=blocked with a non-empty blocker/);
-    assert.doesNotMatch(outcome, /partial\/failed may continue or stop/);
+  it("describes conditional decision fields", () => {
+    const decision = fieldGuideDescription("decision");
+    assert.match(decision, /continue records progress with next_context/);
+    assert.match(decision, /blocked requires blocker/);
+    assert.match(decision, /rejects only complete/);
   });
 
   it("v4.0.9: current guidance copy names no removed outcome token", () => {
@@ -222,18 +210,6 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.patchBytes)));
   });
 
-  it("publishes the claims shape from the field guides", () => {
-    const claims = (nextEvaluation().properties as SchemaNode)
-      .claims as SchemaNode;
-    assert.equal(claims.type, undefined);
-    assert.equal(claims.description, fieldGuideDescription("claims"));
-    assert.deepEqual(
-      Object.keys((claims.items as SchemaNode).properties as SchemaNode).sort(),
-      ["id", "outcome"],
-    );
-    assert.equal(Array.isArray(claims.examples), true);
-  });
-
   it("covers both rendered hints in GUIDANCE_ID", () => {
     const facts = guidanceIdFacts();
     assert.equal(computeGuidanceId(facts), GUIDANCE_ID);
@@ -243,16 +219,11 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     ((memoryHint.properties as SchemaNode).upsert as SchemaNode).description =
       "changed";
     assert.notEqual(computeGuidanceId(memoryChanged), GUIDANCE_ID);
-    const claimsChanged = guidanceIdFacts();
-    const claimsHint = (claimsChanged.claims as SchemaNode).hint as SchemaNode;
-    (((claimsHint.items as SchemaNode).properties as SchemaNode).id as SchemaNode)
-      .description = "changed";
-    assert.notEqual(computeGuidanceId(claimsChanged), GUIDANCE_ID);
   });
 
   it("does not render the schema tree into the prompt submission block", () => {
-    const block = renderSelfEvalBlock({ round: 1, commands: [] });
-    const line = renderSubmitLine({ round: 1, commands: [] });
+    const block = renderSelfEvalBlock();
+    const line = renderSubmitLine();
     for (const text of [block, line]) {
       assert.doesNotMatch(text, /"upsert"/);
       assert.doesNotMatch(text, /"remove"/);
@@ -277,8 +248,8 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
   it("teaches that Loop Memory spans rounds independently of conversation choice", () => {
     const memory = fieldGuideDescription("memory_patch");
     const nextContext = fieldGuideDescription("next_context");
-    const l2 = renderSelfEvalBlock({ round: 1, commands: [] });
-    const l1 = renderSubmitLine({ round: 2, commands: [] });
+    const l2 = renderSelfEvalBlock();
+    const l1 = renderSubmitLine();
 
     assert.ok(memory.includes(LOOP_MEMORY_CROSS_ROUND_GUIDANCE));
     assert.ok(nextContext.includes(NEXT_CONTEXT_DECISION_GUIDANCE.same));
@@ -314,23 +285,21 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
 describe("v3.9.1 — submitted-field manifest", () => {
   it("lists known present paths and excludes unknown fields", () => {
     const paths = submittedFieldPaths({
-      outcome: "success",
+      decision: "complete",
       output_summary: "done",
-      should_continue: false,
-      claims: [{ id: "cr-12345678", outcome: "met" }],
       progress_estimate: 0.5,
     });
-    assert.ok(paths.includes("claims"));
-    assert.ok(paths.includes("outcome"));
+    assert.ok(paths.includes("decision"));
+    assert.ok(!paths.includes("claims"));
     assert.ok(!paths.includes("progress_estimate"));
   });
 
   it("reports unknown top-level fields, including the removed report", () => {
     assert.deepEqual(
       unknownTopLevelFields({
-        outcome: "success",
+        decision: "complete",
         progress_estimate: 1,
-        execution_report: { claims: [] },
+        execution_report: { },
       }),
       ["execution_report", "progress_estimate"],
     );
@@ -366,63 +335,21 @@ describe("3.9.3 — MCP requests carry current-round context only", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v3.9.2 — compact trigger guidance", () => {
-  const criterion: CriterionStatus = {
-    id: "cr-12345678",
-    text: "All tests pass",
-    verify_with: [],
-    agent_claim: { outcome: "remaining", round: 1 },
-  };
-  const facts = (
-    overrides: Partial<SelfEvalPromptContext> = {},
-  ): SelfEvalPromptContext => ({
-    round: 1,
-    commands: ["verify"],
-    criteria: [],
-    ...overrides,
-  });
-
-  it("applies the semantic applicability rules", () => {
-    assert.equal(isFieldApplicable("claims", facts()), false);
-    assert.equal(isFieldApplicable("claims", facts({ criteria: [criterion] })), true);
-  });
-
   it("keeps one level-independent optional-field set in FIELD_ORDER", () => {
-    const compact = promptedFieldPaths(facts({ criteria: [criterion] }));
+    const compact = promptedFieldPaths();
     assert.deepEqual(compact, [
       "output_summary",
-      "claims",
-      "objective_refinement",
-      "discovered_constraints",
-      "retracted_constraints",
       "worker_results",
-      "blocker",
     ]);
   });
 
-  it("uses a real criterion id and text, never the old placeholder", () => {
-    const ctx = {
-      commands: [],
-      criteria: [criterion],
-    };
-    assert.deepEqual(
-      fieldExample("claims", ctx),
-      [{ id: "cr-12345678", outcome: "met" }],
-    );
-    assert.equal(fieldExample("claims", { ...ctx, criteria: [] }), null);
-  });
-
-  it("renders both minimal shapes, optional names and a schema pointer", () => {
-    const ctx: SelfEvalPromptContext = {
-      round: 2,
-      commands: ["verify"],
-      criteria: [criterion],
-    };
-    const block = renderSelfEvalBlock(ctx);
+  it("renders all three minimal shapes, optional names and a schema pointer", () => {
+    const block = renderSelfEvalBlock();
     assert.match(block,
-      /Continuing: \{"outcome":"partial","should_continue":true,"next_context":"same_invocation","memory_patch":\{\}\}/);
+      /Continuing: .*"decision":"continue".*"next_context":"same_invocation"/);
     assert.match(block,
-      /Stopping: \{"outcome":"success","should_continue":false,"memory_patch":\{\}\}/);
-    assert.match(block, /Optional: claims, objective_refinement/);
+      /Complete: .*"decision":"complete"/);
+    assert.match(block, /Blocked: .*"decision":"blocked"/);
     assert.match(block, /memory_patch` is required every round/);
     assert.match(block, /next_context` appears only while continuing/);
     assert.doesNotMatch(block, /partial\/failed may continue or stop/);
@@ -433,16 +360,10 @@ describe("v3.9.2 — compact trigger guidance", () => {
   });
 
   it("names the applicable optional fields without their prose", () => {
-    const ctx: SelfEvalPromptContext = {
-      round: 2,
-      commands: ["verify"],
-      criteria: [criterion],
-    };
-    const block = renderSelfEvalBlock(ctx);
+    const block = renderSelfEvalBlock();
     for (const path of [
-      "discovered_constraints",
+      "output_summary",
       "worker_results",
-      "retracted_constraints",
     ]) {
       assert.match(block, new RegExp(path.replace(/\./g, "\\.")),
         `the prompt must name the applicable field ${path}`);
@@ -453,28 +374,13 @@ describe("v3.9.2 — compact trigger guidance", () => {
   });
 
   it("does not repeat finding fields or actions in the submission contract", () => {
-    const ctx: SelfEvalPromptContext = {
-      round: 2,
-      commands: ["verify"],
-      criteria: [criterion],
-    };
-    const block = renderSelfEvalBlock(ctx);
+    const block = renderSelfEvalBlock();
     assert.doesNotMatch(block, /Previous machine findings name these fields/);
     assert.doesNotMatch(block, /→ (Fix|Action):/);
   });
 
   it("never lists criteria or criterion ids in the submission contract", () => {
-    const criteria = Array.from({ length: 5 }, (_, index) => ({
-      ...criterion,
-      id: `cr-0000000${index}`,
-      text: `Criterion ${index}`,
-    }));
-    const ctx: SelfEvalPromptContext = {
-      round: 2,
-      commands: ["verify"],
-      criteria,
-    };
-    const block = renderSelfEvalBlock(ctx);
+    const block = renderSelfEvalBlock();
     assert.doesNotMatch(block, /cr-0000000/);
     assert.doesNotMatch(block, /Criterion [0-9]/);
   });

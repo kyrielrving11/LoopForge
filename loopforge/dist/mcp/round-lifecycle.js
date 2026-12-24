@@ -15,7 +15,6 @@ import { LoopForgeEngine } from "../engine.js";
 import { makeLoopObjective, } from "../protocol.js";
 import { captureEntrypointTrust } from "../evidence-provider.js";
 import { deriveRoundObservationDelta, deriveTransactionId, parseRoundTransactionSnapshot, rootBranchId, } from "../round-transaction.js";
-import { effectiveOutcome } from "../round-outcome.js";
 import { deriveCommittedSubmissionView, deriveSubmissionReceipt, } from "../submission-receipt.js";
 import { rollbackEvidencePosture } from "../evidence-posture.js";
 import { RoundDriver } from "../round-driver.js";
@@ -280,7 +279,6 @@ roundOverride) {
             })
             : null,
         constraints_from_plan: [],
-        max_rounds: session.maxRounds,
         verification_flags: retry ? [...retry.verificationFlags] : [],
         attempt: heldAttempt,
         rejection_notice: retry?.rejectionNotice ?? "",
@@ -438,7 +436,7 @@ export class RoundLifecycle {
         // the committed round permanently unreadable.
         const memoryEffect = committed
             ? loopMemoryEffect(memoryFrame(history, { until: base.snapshot.round,
-                heldDreams: base.snapshot.dreams, held: base.snapshot }), base.selfEval.memory_patch)
+                heldDreams: base.snapshot.dreams, held: base.snapshot }), base.selfEval?.memory_patch)
             : opts.disposition === "recovery" && base.pr.recovery
                 ? recoveryMemoryEffect(history, base.pr.recovery)
                 : null;
@@ -454,10 +452,6 @@ export class RoundLifecycle {
             ...(opts.restoreVerified !== undefined
                 ? { recoveryRestoreVerified: opts.restoreVerified }
                 : {}),
-            facts: {
-                constraintsActiveAfter: opts.constraintsActiveAfter ?? null,
-                constraintsRetiredAfter: opts.constraintsRetiredAfter ?? null,
-            },
             nextArtifact: opts.nextArtifact ?? null,
             evidenceDeltas: roundDeltas,
         });
@@ -481,7 +475,6 @@ export class RoundLifecycle {
             loop_lineage: {
                 session_id: session.sessionId,
                 current_round: session.currentRound,
-                max_rounds: session.maxRounds,
                 status: session.status,
                 created_at: session.createdAt,
                 // v4.1.5: why the session is paused and which operator request it is
@@ -562,7 +555,6 @@ export class RoundLifecycle {
         const loopId = entry.loop_id;
         const currentRound = lineage.current_round ?? 1;
         const task = entry.task ?? "";
-        const maxRounds = lineage.max_rounds ?? getPolicy().engine.max_rounds;
         const rawSnapshot = lineage.round_snapshot;
         const parsedSnapshot = parseRoundTransactionSnapshot(rawSnapshot, boundaryResolverFor(this.store, loopId));
         // v4.0.4: a held snapshot written by an unsupported schema must fail
@@ -609,7 +601,7 @@ export class RoundLifecycle {
                 ? lineage.session_id
                 : randomUUID(),
             loopId, task, engine,
-            currentRound, maxRounds,
+            currentRound,
             status: status,
             createdAt: lineage.created_at ?? Date.now(),
             // v4.1.5: the durable control reason and its request reference. Both
@@ -841,7 +833,7 @@ export class RoundLifecycle {
             ...this.contextFacts(effective.snapshot.promptArtifact),
             prompt: effective.prompt,
             level: effective.level,
-            agentOutcome: session.roundSnapshot?.result?.agentOutcome ?? null,
+            agentDecision: session.roundSnapshot?.result?.agentDecision ?? null,
             // v4.0.3: the posture of the round that just committed — read from the
             // transaction's committed result, never recomputed here.
             evidencePosture: session.roundSnapshot?.result?.evidencePosture,
@@ -971,8 +963,7 @@ export class RoundLifecycle {
                 stopReason: reason,
                 sessionStatus: session.status,
                 stopDetail: renderResultFacts(this.terminalFacts(pr, reason, recovered.snapshot.evaluation ?? null, pr.action === "stop"), "terminal").join("\n"),
-                agentOutcome: pr.agentOutcome,
-                agentShouldContinue: recovered.snapshot.evaluation?.should_continue,
+                agentDecision: pr.agentDecision,
                 ...(receipt ? { submission_receipt: receipt } : {}),
             };
         }
@@ -1063,7 +1054,7 @@ export class RoundLifecycle {
             action: "recovery",
             reason: directive.reason,
             recovery: directive,
-            agentOutcome: null,
+            agentDecision: null,
             evidencePosture: rollbackEvidencePosture(directive.target.redo_round),
         };
         // The receipt base is the committed directive's own snapshot, not a
@@ -1092,12 +1083,7 @@ export class RoundLifecycle {
         }
         return this.buildRecoveryResult(session.sessionId, session, pr, {
             snapshot,
-            selfEval: {
-                outcome: "failed",
-                output_summary: "",
-                should_continue: true,
-                memory_patch: { upsert: [], remove: [] },
-            },
+            selfEval: null,
             pr,
             actualEvidence: [],
             diagnostics: [],
@@ -1888,7 +1874,6 @@ export class RoundLifecycle {
         const completed = await this.driver(session.engine, session.loopId).complete({
             snapshot,
             loopId: session.loopId,
-            maxRounds: session.maxRounds,
             lease: this.requireLease(session),
             ...(history ? { history } : {}),
             selfEval,
@@ -2018,7 +2003,7 @@ export class RoundLifecycle {
             ...this.contextFacts(retryArtifact),
             prompt: effective.prompt,
             level: effective.level,
-            agentOutcome: pr.agentOutcome,
+            agentDecision: pr.agentDecision,
             enforcementAction: "reject",
             evidencePosture: pr.evidencePosture,
             enforcementReason: pr.enforcementReason,
@@ -2029,7 +2014,6 @@ export class RoundLifecycle {
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "rejected",
                 nextArtifact: retryArtifact,
-                constraintsActiveAfter: null,
             }, context),
         };
     }
@@ -2292,7 +2276,7 @@ export class RoundLifecycle {
         if (!outcome.ok) {
             return {
                 ...outcome.result,
-                agentOutcome: pr.agentOutcome,
+                agentDecision: pr.agentDecision,
                 enforcementAction: "recovery",
                 evidencePosture: pr.evidencePosture,
                 enforcementReason: pr.reason ?? pr.enforcementReason,
@@ -2317,7 +2301,7 @@ export class RoundLifecycle {
             ...this.contextFacts(nextArtifact),
             prompt: effective.prompt,
             level: effective.level,
-            agentOutcome: pr.agentOutcome,
+            agentDecision: pr.agentDecision,
             enforcementAction: "recovery",
             evidencePosture: pr.evidencePosture,
             enforcementReason: pr.reason ?? pr.enforcementReason,
@@ -2344,7 +2328,6 @@ export class RoundLifecycle {
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "recovery",
                 nextArtifact,
-                constraintsActiveAfter: null,
                 // The SAME verified-restore fact the top-level recovery reports.
                 restoreVerified: true,
             }, context),
@@ -2382,8 +2365,7 @@ export class RoundLifecycle {
         return {
             agent: selfEval
                 ? {
-                    outcome: effectiveOutcome(selfEval),
-                    shouldContinue: selfEval.should_continue,
+                    decision: selfEval.decision,
                     blocker: selfEval.blocker?.trim() || null,
                 }
                 : null,
@@ -2445,8 +2427,7 @@ export class RoundLifecycle {
             stopReason: reason,
             sessionStatus: "stopped",
             stopDetail: renderResultFacts(this.terminalFacts(terminal.result, reason, terminal.evaluation ?? null, true), "terminal").join("\n"),
-            agentOutcome: terminal.agentOutcome,
-            agentShouldContinue: terminal.evaluation?.should_continue,
+            agentDecision: terminal.agentDecision,
             submission_receipt: deriveCommittedSubmissionView(terminal, history.rounds, history.directives),
         };
     }
@@ -2468,8 +2449,7 @@ export class RoundLifecycle {
             sessionId, round: session.currentRound,
             prompt: null, stopReason: reason,
             sessionStatus: session.status,
-            agentOutcome: pr.agentOutcome,
-            agentShouldContinue: receiptBase.selfEval.should_continue,
+            agentDecision: pr.agentDecision,
             // v4.0.6: the Agent's outcome/blocker are the report; LoopForge's
             // terminal reason is `stopReason`.
             // v4.0.4: `completed` no longer implies machine success; the three
@@ -2480,7 +2460,6 @@ export class RoundLifecycle {
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "stopped",
                 nextArtifact: null,
-                constraintsActiveAfter: null,
             }, context),
         };
     }
@@ -2579,7 +2558,6 @@ export class RoundLifecycle {
         const publication = await this.publishPreparedStateFile(session, this.stateFileFacts(prepared), operation, context?.history);
         const effective = publication.prepared;
         policyMetrics.recordStrategy(session.loopId, effective.level);
-        const compiled = effective.compileResponse;
         const nextArtifact = effective.artifact ??
             effective.compileResponse?.prompt_artifact ?? null;
         return {
@@ -2590,7 +2568,7 @@ export class RoundLifecycle {
             ...this.contextFacts(nextArtifact),
             prompt: effective.prompt,
             level: effective.level,
-            agentOutcome: pr.agentOutcome,
+            agentDecision: pr.agentDecision,
             warnings: [
                 ...(effective.warnings ?? []),
                 ...(publication.warning ? [publication.warning] : []),
@@ -2598,8 +2576,6 @@ export class RoundLifecycle {
             submission_receipt: this.buildReceipt(receiptBase, {
                 disposition: "accepted",
                 nextArtifact,
-                constraintsActiveAfter: compiled?.constraints_active ?? null,
-                constraintsRetiredAfter: compiled?.constraints_retired ?? null,
             }, context),
         };
     }
@@ -2768,7 +2744,7 @@ export class RoundLifecycle {
                     },
                 },
                 stopDetail: "A structured evaluation object is required. Resubmit the same " +
-                    "submissionHandle with outcome and should_continue.",
+                    "submissionHandle with decision and memory_patch.",
             };
         }
         const selfEval = extracted;
@@ -2848,7 +2824,11 @@ export class RoundLifecycle {
         // compile and terminal projection.
         const postContext = refreshHistoryContext(this.store, context ?? loadHistoryContext(this.store, session.loopId));
         if (tx.pr.action === "reject") {
-            return this.buildRejectionResult(sessionId, session, tx.pr, tx.verificationFlags, receiptBase, inputs, operation, postContext);
+            const retry = await this.buildRejectionResult(sessionId, session, tx.pr, tx.verificationFlags, receiptBase, inputs, operation, postContext);
+            if (retry.stopReason === "stalled" && !retry.submission_receipt) {
+                retry.submission_receipt = this.buildReceipt(receiptBase, { disposition: "rejected" }, postContext);
+            }
+            return retry;
         }
         // ── v2.10/v3.9.6: recovery directive (machine or agent) ───────────────
         if (tx.pr.action === "recovery") {
@@ -2863,7 +2843,16 @@ export class RoundLifecycle {
             return this.buildStopResult(sessionId, session, tx.pr, finalizedReason, receiptBase, operation, postContext);
         }
         // ── 5. Continue — compile next round ─────────────────────────────────
-        return this.advanceToNextRound(sessionId, session, tx.pr, receiptBase, inputs, operation, postContext);
+        const next = await this.advanceToNextRound(sessionId, session, tx.pr, receiptBase, inputs, operation, postContext);
+        if (next.stopReason === "stalled" && !next.submission_receipt) {
+            const receipt = this.buildReceipt(receiptBase, { disposition: "accepted" }, postContext);
+            if (receipt.context) {
+                receipt.context.status = "not_applied";
+                receipt.context.reason = "successor_stalled";
+            }
+            return { ...next, agentDecision: tx.pr.agentDecision, submission_receipt: receipt };
+        }
+        return next;
     }
     /** v3.9.6: Agent-initiated recovery. The Agent selects the target; this
      *  method only validates it against committed facts, records the rollback

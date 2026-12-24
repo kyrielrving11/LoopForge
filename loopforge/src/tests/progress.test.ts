@@ -161,9 +161,8 @@ describe("Git workspace progress", () => {
 
   it("does not let an Agent report create progress", () => {
     const normalized = normalizeSelfEvaluation({
-      outcome: "failed",
+      decision: "continue",
       output_summary: "nothing",
-      should_continue: true,
       next_context: "same_invocation",
       memory_patch: {},
       progress: "changed",

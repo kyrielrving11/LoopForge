@@ -13,9 +13,8 @@ import { validateSubmission } from "../mcp/submission-boundary.js";
 import { MemoryLoopStore } from "./_helpers.js";
 
 const base = {
-  outcome: "failed",
+  decision: "continue",
   output_summary: "made progress",
-  should_continue: true,
   next_context: "same_invocation",
   memory_patch: {},
 };
@@ -27,11 +26,6 @@ interface Opportunity {
 }
 
 const OPPORTUNITIES: Opportunity[] = [
-  {
-    name: "a new constraint was discovered",
-    payload: { discovered_constraints: ["commands must not touch prod"] },
-    field: "discovered_constraints",
-  },
   {
     name: "a worker returned a result",
     payload: {
@@ -45,11 +39,6 @@ const OPPORTUNITIES: Opportunity[] = [
     field: "worker_results",
   },
   {
-    name: "the overall objective evolved",
-    payload: { objective_refinement: "the migration is now in scope" },
-    field: "objective_refinement",
-  },
-  {
     name: "a durable Loop Memory entry was recorded",
     payload: { memory_patch: { upsert: [{ id: "plan", text: "keep the parser first" }] } },
     field: "memory_patch",
@@ -57,19 +46,18 @@ const OPPORTUNITIES: Opportunity[] = [
   {
     name: "the round is blocked",
     payload: {
-      outcome: "blocked",
+      decision: "blocked",
       blocker: "missing credentials",
-      should_continue: false,
-      next_context: undefined,
     },
-    field: "outcome",
+    field: "blocker",
   },
 ];
 
 describe("v3.9.1 — labeled field opportunities", () => {
   for (const opportunity of OPPORTUNITIES) {
     it(`accepts and preserves: ${opportunity.name}`, () => {
-      const submission = { ...base, ...opportunity.payload };
+      const submission = opportunity.payload.decision === "blocked"
+        ? { ...opportunity.payload, memory_patch: {} } : { ...base, ...opportunity.payload };
       const boundary = validateSubmission(
         new MemoryLoopStore(),
         undefined,
@@ -93,7 +81,7 @@ describe("v3.9.1 — labeled field opportunities", () => {
     const normalized = normalizeSelfEvaluation({ ...base });
     assert.deepEqual(normalized.diagnostics, []);
     assert.deepEqual(normalized.submittedFields, [
-      "outcome", "should_continue", "output_summary", "memory_patch",
+      "decision", "output_summary", "memory_patch",
       "next_context",
     ]);
   });

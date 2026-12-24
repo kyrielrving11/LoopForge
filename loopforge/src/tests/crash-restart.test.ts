@@ -1,7 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, renameSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, renameSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface, Interface } from "node:readline";
@@ -146,9 +146,8 @@ async function initialize(client: McpProcess): Promise<void> {
 }
 
 const evaluation = {
-  outcome: "partial",
+  decision: "continue",
   output_summary: "Crash-recovery experiment round.",
-  should_continue: true,
   next_context: "same_invocation",
   memory_patch: { upsert: [], remove: [] },
 };
@@ -172,7 +171,6 @@ async function crashAt(mode: "before-round-rename" | "after-round-rename" | "bef
     const started = await crashing.tool("loopforge_start", {
       task: "Validate process crash recovery.",
       loopId,
-      maxRounds: 3,
     });
     assert.ok(started.submissionHandle, JSON.stringify(started));
     const originalPrompt = started.prompt;
@@ -271,7 +269,7 @@ describe("committed recovery survives process exit", () => {
       const child = new McpProcess(root, mode);
       try {
         await initialize(child);
-        const start = await child.tool("loopforge_start", { loopId, task: "restore", maxRounds: 3 });
+        const start = await child.tool("loopforge_start", { loopId, task: "restore", });
         const point = await child.tool("loopforge_checkpoint", { submissionHandle: start.submissionHandle });
         assert.ok(point.checkpointId, JSON.stringify(point));
         writeFileSync(a, "staged");
@@ -364,7 +362,7 @@ describe("segment, state-file and dream crash windows", () => {
     try {
       await initialize(crashing);
       const started = await crashing.tool("loopforge_start", {
-        task: "Segment crash.", loopId, maxRounds: 3,
+        task: "Segment crash.", loopId,
       });
       originalPrompt = started.prompt;
       originalHandle = started.submissionHandle;
@@ -403,7 +401,7 @@ describe("segment, state-file and dream crash windows", () => {
     try {
       await initialize(crashing);
       const started = await crashing.tool("loopforge_start", {
-        task: "Segment orphan.", loopId, maxRounds: 3,
+        task: "Segment orphan.", loopId,
       });
       await assert.rejects(crashing.tool("loopforge_next", {
         submissionHandle: started.submissionHandle, evaluation,
@@ -441,7 +439,7 @@ describe("segment, state-file and dream crash windows", () => {
     try {
       await initialize(crashing);
       const started = await crashing.tool("loopforge_start", {
-        task: "State file crash.", loopId, maxRounds: 3,
+        task: "State file crash.", loopId,
       });
       await assert.rejects(crashing.tool("loopforge_next", {
         submissionHandle: started.submissionHandle, evaluation,
@@ -481,7 +479,7 @@ describe("segment, state-file and dream crash windows", () => {
     try {
       await initialize(crashing);
       const started = await crashing.tool("loopforge_start", {
-        task: "GC crash.", loopId, maxRounds: 3,
+        task: "GC crash.", loopId,
       });
       // Seed an unreferenced segment AFTER start: the next process's first
       // publish sweeps it and the hook exits before the unlink.
@@ -524,7 +522,7 @@ describe("segment, state-file and dream crash windows", () => {
     try {
       await initialize(crashing);
       const started = await crashing.tool("loopforge_start", {
-        task: "Dream crash.", loopId, maxRounds: 3,
+        task: "Dream crash.", loopId,
       });
       await assert.rejects(crashing.tool("loopforge_dream", {
         submissionHandle: started.submissionHandle,

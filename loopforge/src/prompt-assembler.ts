@@ -35,7 +35,6 @@ import {
   GUIDANCE_ID,
   renderSelfEvalBlock,
   renderSubmitLine,
-  type SelfEvalPromptContext,
 } from "./submission-guidance.js";
 import type { PromptLevel } from "./prompt-policy.js";
 import {
@@ -87,10 +86,6 @@ export interface PromptAssemblyInput {
   level: PromptLevel;
   budgets?: Partial<PromptBudgets>;
   attempt?: number;
-  /** The facts that decide which optional fields the submission contract
-   *  names. The level decides its form: L2 renders the full contract with the
-   *  completion steps; L1/L0 render one submit line. */
-  submission: SelfEvalPromptContext;
   /** v3.9.4: the committed Agent-recovery facts, from the SAME
    *  `committedRecoveryBrief` the state file renders. Present only while a
    *  committed rollback directive is the current redo boundary. */
@@ -815,7 +810,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
         "See the `loopforge_next` tool schema.",
       `   ${LOST_HANDLE_ROUTING}`,
       "",
-      `${renderSelfEvalBlock(input.submission)}\n`,
+      `${renderSelfEvalBlock()}\n`,
     ].join("\n");
     const roundBoundary = [
       "## Round Boundary",
@@ -825,7 +820,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     ].join("\n");
     footer = `${howToRespond}\n${roundBoundary}`;
   } else {
-    footer = section("Submit", renderSubmitLine(input.submission));
+    footer = section("Submit", renderSubmitLine());
   }
 
   const sections = selectSections(input);

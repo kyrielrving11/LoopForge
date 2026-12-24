@@ -39,7 +39,6 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
     loopId: "coverage-loop",
     round: 3,
-    maxRounds: 20,
     goalId: "goal",
     objective: "Ship auth",
     rejectionNotice: null,
@@ -47,20 +46,19 @@ function state(overrides: Partial<CanonicalLoopState> = {}): CanonicalLoopState 
     currentTask: "Ship auth",
     successCriteria: [AUTH, API],
     hardConstraints: ["no runtime deps"],
-    activeConstraints: [AUTH, API, "no runtime deps", "discovered rule"],
-    retiredConstraints: [],
+    activeConstraints: [AUTH, API, "no runtime deps", "plan rule"],
     constraintMetadata: [
       meta(AUTH, "criteria", AUTH_ID),
       meta(API, "criteria", API_ID),
       meta("no runtime deps", "hard", "c-11111111"),
-      meta("discovered rule", "discovered", "c-22222222"),
+      meta("plan rule", "plan", "c-22222222"),
     ],
     warnings: [],
     lastWorkspaceChangeRound: null,
     verificationFlags: [],
     criterionStatuses: [
-      { id: AUTH_ID, text: AUTH, verify_with: [], agent_claim: { outcome: "remaining" as const, round: 2 } },
-      { id: API_ID, text: API, verify_with: [], agent_claim: null },
+      { id: AUTH_ID, text: AUTH, verify_with: [], },
+      { id: API_ID, text: API, verify_with: [], },
     ],
     stateFilePath: ".loopforge/state/coverage-state.md",
     loopMemory: emptyLoopMemoryView(),
@@ -78,7 +76,6 @@ function artifact(level: "l0" | "l1" | "l2", value = state()) {
     state: value,
     level,
     attempt: level === "l0" ? 2 : 1,
-    submission: { round: value.round, commands: [] },
     contextMode: level === "l2"
       ? "fresh_invocation"
       : level === "l1" ? "same_invocation" : "same_round_retry",
@@ -130,8 +127,8 @@ describe("v3.9.4 — PromptCoverage", () => {
     const rebuilt = state({
       currentTask: "Ship auth",
       criterionStatuses: [
-        { id: AUTH_ID, text: AUTH, verify_with: ["verify"], agent_claim: null },
-        { id: API_ID, text: API, verify_with: [], agent_claim: null },
+        { id: AUTH_ID, text: AUTH, verify_with: ["verify"], },
+        { id: API_ID, text: API, verify_with: [], },
       ],
     });
     const l2 = artifact("l2", rebuilt);
@@ -151,20 +148,19 @@ describe("v3.9.4 — PromptCoverage", () => {
     const many = Array.from({ length: 80 }, (_, index) => `constraint ${index}`);
     const value = state({
       hardConstraints: many,
-      activeConstraints: [...many, AUTH, API, "no runtime deps", "discovered rule"],
+      activeConstraints: [...many, AUTH, API, "no runtime deps", "plan rule"],
       constraintMetadata: [
         ...many.map((text, index) => meta(text, "hard", `c-${String(index).padStart(8, "0")}`)),
         meta(AUTH, "criteria", AUTH_ID),
         meta(API, "criteria", API_ID),
         meta("no runtime deps", "hard", "c-11111111"),
-        meta("discovered rule", "discovered", "c-22222222"),
+        meta("plan rule", "plan", "c-22222222"),
       ],
     });
     const current = assemblePromptArtifact({
       state: value,
       level: "l0",
       attempt: 2,
-      submission: { round: value.round, commands: [] },
       contextMode: "same_round_retry",
       contextReason: "enforcement_retry",
       budgets: { l0: 1 },
@@ -217,7 +213,6 @@ describe("v3.9.4 — PromptCoverage", () => {
       state: state(),
       level: "l2",
       attempt: 1,
-      submission: { round: 1, commands: [] },
       contextMode: "fresh_invocation",
       contextReason: "recovery_redo",
       recoveryBrief: [

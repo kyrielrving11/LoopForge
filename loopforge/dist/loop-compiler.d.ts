@@ -3,7 +3,7 @@
  * The compiler evolves structured state and renders one prompt artifact.
  * L0/L1/L2 control state density only; the external Agent owns reasoning.
  */
-import { type CriterionStatus, type LoopCompileRequest, type LoopCompileResponse, type LoopObjective, type LoopRoundResult, type OperatorAcceptance, type VerificationFlag } from "./protocol.js";
+import { type LoopCompileRequest, type LoopCompileResponse, type LoopObjective, type LoopRoundResult, type OperatorAcceptance, type VerificationFlag } from "./protocol.js";
 import { type CommittedRoundView } from "./committed-round.js";
 import { type CommittedHistory } from "./history.js";
 export interface PreviousRound {
@@ -27,44 +27,11 @@ export interface PreviousRoundFacts {
     recoveryBoundary: boolean;
 }
 export declare function computeGoalTextHash(text: string): string;
-/** v4.0.6: goal identity derives from the WORKING objective (the latest
- *  committed objective_refinement, else Operator Acceptance). There is no
- *  caller-supplied goal_id override. */
+/** Goal identity follows the immutable task. */
 export declare function deriveGoalId(loopId: string, task: string): string;
 export declare function getPreviousRound(round: number, context: Record<string, unknown> | null, history?: CommittedHistory): PreviousRound | null;
-/** v4.0.6: THE working objective.
- *
- *  - The immutable operator surface is the committed `OperatorAcceptance`.
- *    Acceptance is byte-identical across copies (enforced by the history
- *    loader), so it does not need a round or branch window.
- *  - The objective TEXT is the latest committed `objective_refinement` on the
- *    CURRENT BRANCH, else the acceptance task. A refinement from a branch
- *    that was rolled back never applies.
- *  - Success criteria and hard constraints ALWAYS come from the acceptance; a
- *    refinement can never rewrite them.
- *
- *  Read-only callers that only need criteria/hard constraints read those
- *  fields; they must not treat `objective` as the operator acceptance text. */
+/** Reports cannot rewrite the operator task or its bindings. */
 export declare function latestObjective(loopId: string, context: Record<string, unknown> | null, decodedHistory?: CommittedHistory): LoopObjective | null;
-/** v3.2: Derive per-criterion status — the "goal → criteria" vertical view.
- *  Each objective criterion gets the Agent's latest claim (`met`/`remaining`)
- *  from the top-level `claims` channel (ID-first or normalized-exact
- *  matching) and the round it was first reported. Zero persistence —
- *  re-derived from committed rounds every compile.
- *
- *  v3.9.6: the derivation lives in `criterion-status.ts` so the submission
- *  boundary and guidance can read the same rows without importing this module
- *  (which would close the `loop-compiler → submission-guidance` cycle). */
-export declare function deriveCriterionStatuses(context: Record<string, unknown> | null, objective: LoopObjective | null, currentRound: number,
-/** v4.1.0: an already-decoded history, so the compile's one decode is
- *  shared with this derivation. */
-decodedHistory?: CommittedHistory, bindings?: import("./protocol.js").CriterionVerificationBinding[]): CriterionStatus[];
-/** v3.8: Rank item statuses so the strongest machine fact wins when several
- *  items reference the same criterion. */
-/** Match two criterion references. If either is a criterion id
- *  (cr-XXXXXXXX), compares ids; otherwise requires the two texts to be
- *  EXACTLY equal after normalization (v3.8.1 — the similarity fallback is
- *  gone, so a paraphrase is a different criterion). */
 export declare function criteriaMatch(a: string, b: string): boolean;
 export { deriveConstraintId, deriveCriterionId, isCriterionId, } from "./token-utils.js";
 export declare function compileLoop(request: LoopCompileRequest, context: Record<string, unknown> | null, options?: {

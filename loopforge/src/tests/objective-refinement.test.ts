@@ -1,32 +1,21 @@
-/** v4.0.6 — objective_refinement evolves the OVERALL working objective.
- *
- *  It never rewrites Operator Acceptance, criteria or hard constraints, and
- *  it is not the round task.
- */
+/** The original task remains stable across decisions, Dream and host input. */
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { SessionManager } from "../mcp/session.js";
-import {
-  MemoryLoopStore,
-  committedBacktrackRound,
-  committedFeedbackRound,
-} from "./_helpers.js";
+import { MemoryLoopStore } from "./_helpers.js";
 import { getPolicy, resetPolicy } from "../policy.js";
-import { latestObjective } from "../loop-compiler.js";
-import { deriveCriterionId } from "../token-utils.js";
 
 function continuing(refinement?: string): Record<string, unknown> {
   return {
-    outcome: "failed",
+    decision: "continue",
     output_summary: "made progress",
-    should_continue: true,
     next_context: "same_invocation",
     memory_patch: {},
     ...(refinement !== undefined ? { objective_refinement: refinement } : {}),
   };
 }
 
-describe("v4.0.6 — objective_refinement", () => {
+describe("B3 immutable task", () => {
   let store: MemoryLoopStore;
   let mgr: SessionManager;
 
@@ -37,153 +26,33 @@ describe("v4.0.6 — objective_refinement", () => {
   });
   afterEach(() => mgr.close());
 
-  it("rejects malformed refinements with zero side effects", async () => {
-    for (const invalid of ["", "   ", 42, "x".repeat(1001)]) {
-      const started = await mgr.create({
-        task: "Refinement validation",
-        loopId: `refine-invalid-${String(invalid).length}`,
-      });
-      const handle = started.submissionHandle!;
-      const entriesBefore = store.listEntries(started.loopId!).length;
-      const result = await mgr.advance(handle, "", {
-        ...continuing(),
-        objective_refinement: invalid,
-      });
-      assert.equal(result.submissionError?.code, "evaluation_invalid");
-      assert.deepEqual(result.submissionHandle, handle);
-      assert.equal(mgr.get(started.sessionId)?.currentRound, 1);
-      assert.equal(store.listEntries(started.loopId!).length, entriesBefore);
-    }
-  });
-
-  it("commits the refinement and changes the working objective, not the density", async () => {
-    const loopId = "refine-working";
-    const criterion = "Ship the customer portal";
-    const constraint = "Do not break the public API";
-    const started = await mgr.create({
-      task: "Original operator task",
-      loopId,
-      criteria: [criterion],
-      constraints: [constraint],
+  it("diagnoses old authority fields without mutating requirements or goal identity", async () => {
+    const loopId = "original";
+    const task = "Ship the portal";
+    const held = await mgr.create({ task, loopId, constraints: ["Stay offline"], criteria: ["Pass tests"] });
+    const goalId = mgr.get(held.sessionId)?.roundSnapshot?.compiled?.goalId;
+    const next = await mgr.advance(held.submissionHandle!, "", {
+      ...continuing("Replace task"), discovered_constraints: ["Invented"], retracted_constraints: ["Stay offline"],
+      claims: [{ id: "cr-12345678", outcome: "met" }], next_context: "fresh_invocation",
     });
-
-    const accepted = await mgr.advance(started.submissionHandle!, "", continuing(
-      "Deliver the customer portal and its migration tooling",
-    ));
-    assert.equal(accepted.round, 2);
-    assert.equal(accepted.level, "l1",
-      "a working-objective change is not a context boundary");
-    assert.equal(accepted.contextMode, "same_invocation");
-    const prompt = String(accepted.prompt);
-    assert.ok(prompt.includes("Deliver the customer portal and its migration tooling"));
-    assert.ok(prompt.includes(deriveCriterionId(criterion)),
-      "criteria still come from acceptance (ids at L1)");
-    assert.ok(prompt.includes("#governance"),
-      "the continuing prompt points at the full governance body");
-    assert.ok(prompt.includes(constraint), "hard constraints are unchanged");
-  });
-
-  it("the latest committed refinement wins", async () => {
-    const loopId = "refine-latest";
-    const started = await mgr.create({ task: "Latest objective", loopId });
-    const r2 = await mgr.advance(started.submissionHandle!, "", continuing(
-      "First overall objective",
-    ));
-    const r3 = await mgr.advance(r2.submissionHandle!, "", continuing(
-      "Second overall objective",
-    ));
-    assert.ok(String(r3.prompt).includes("Second overall objective"));
-    assert.ok(!String(r3.prompt).includes("First overall objective"));
-
-    const objective = latestObjective(loopId, {
-      results: store.listEntries(loopId),
-    });
-    assert.equal(objective?.objective, "Second overall objective");
-
-    const audit = mgr.getAudit(loopId) as {
-      rounds: Array<{ round: number; objectiveRefinement: string | null }>;
-    } | null;
-    assert.equal(
-      audit?.rounds.find((round) => round.round === 1)?.objectiveRefinement,
-      "First overall objective",
-      "audit exposes the committed refinement as an Agent report",
-    );
-  });
-
-  it("only refinements on the CURRENT branch apply", () => {
-    const loopId = "refine-branch";
-    const entries = [
-      committedFeedbackRound(1, {
-        loopId,
-        task: "Test task",
-        objectiveRefinement: "Root objective",
-      }),
-      committedFeedbackRound(2, {
-        loopId,
-        task: "Test task",
-        objectiveRefinement: "Abandoned objective",
-      }),
-      committedBacktrackRound(2, loopId, 1),
-    ];
-    const objective = latestObjective(loopId, { results: entries });
-    assert.equal(objective?.objective, "Root objective",
-      "the refinement committed on the abandoned branch must not apply");
-    assert.deepEqual(objective?.success_criteria, []);
-  });
-
-  it("a refined objective still carries the Operator bindings and frozen hashes", () => {
-    // The refinement rewrites only the objective TEXT; the committed
-    // acceptance's bindings and start-time hashes are the same fact on every
-    // projection, never dropped by the history-only path.
-    const loopId = "refine-bindings";
-    const bindings = [{ criterion: "tests pass", verify_with: ["verify"] }];
-    const entries = [
-      committedFeedbackRound(1, {
-        loopId,
-        task: "Test task",
-        criteria: ["tests pass"],
-        criterionBindings: bindings,
-        objectiveRefinement: "Refined objective",
-      }),
-    ];
-    const objective = latestObjective(loopId, { results: entries });
-    assert.equal(objective?.objective, "Refined objective");
-    assert.deepEqual(objective?.criterion_bindings, bindings);
-  });
-
-  it("current_user_instruction never changes the working objective", async () => {
-    const loopId = "refine-instruction";
-    const started = await mgr.create({ task: "Instruction task", loopId });
-    const r2 = await mgr.advance(started.submissionHandle!, "", continuing(
-      "Working objective from the Agent",
-    ));
+    const snapshot = mgr.get(held.sessionId)?.roundSnapshot;
+    assert.ok(goalId);
+    assert.equal(snapshot?.compiled?.goalId, goalId);
+    assert.equal(snapshot?.compiled?.task, task);
+    assert.ok(next.prompt?.includes("Stay offline"));
+    assert.ok(next.prompt?.includes("Pass tests"));
+    assert.doesNotMatch(next.prompt!, /Replace task|Invented/);
+    assert.deepEqual(next.submission_receipt?.diagnostics.map(d => d.path).sort(),
+      ["claims", "discovered_constraints", "objective_refinement", "retracted_constraints"]);
     const { TOOL_HANDLERS } = await import("../mcp/tools.js");
-    const recompiled = await TOOL_HANDLERS.loopforge_next(mgr, {
-      submissionHandle: r2.submissionHandle,
-      currentUserInstruction: "A separate host instruction for this invocation",
+    const updated = await TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: next.submissionHandle, currentUserInstruction: "Check schema first",
     });
-    assert.equal(recompiled.error, undefined);
-    const prompt = String(recompiled.prompt);
-    assert.ok(prompt.includes("Working objective from the Agent"));
-    assert.ok(prompt.includes("A separate host instruction for this invocation"));
-    assert.equal(mgr.get(r2.sessionId)?.task, "Instruction task",
-      "the loop task is invocation-independent");
-    const objective = latestObjective(loopId, {
-      results: store.listEntries(loopId),
-    });
-    assert.equal(objective?.objective, "Working objective from the Agent");
+    assert.ok(String(updated.prompt).includes("Check schema first"));
+    assert.equal(mgr.get(held.sessionId)?.roundSnapshot?.compiled?.goalId, goalId);
   });
 
-  it("a fresh invocation keeps the original operator task after refinement", async () => {
-    const start = await mgr.create({task: "Round-trip CSV", loopId: "original-task"});
-    const next = await mgr.advance(start.submissionHandle!, "", {
-      ...continuing("Convert CSV to JSON"), next_context: "fresh_invocation",
-    });
-    assert.match(next.prompt!, /Original Operator Task[\s\S]*Round-trip CSV/);
-    assert.match(next.prompt!, /Convert CSV to JSON/);
-  });
-
-  it("100 rounds retain original requirements across fresh prompts, dreams, retries and restarts", async () => {
+  it("crosses 200 rounds with restarts, corrections and no scheduled stop", async () => {
     const policy = getPolicy();
     policy.evidence = { ...policy.evidence, providers: [], commands: [] };
     policy.state_file.enabled = false;
@@ -191,7 +60,7 @@ describe("v4.0.6 — objective_refinement", () => {
     const loopId = "original-long";
     const { TOOL_HANDLERS } = await import("../mcp/tools.js");
     let held = await mgr.create({task, loopId, criteria:["Round trip"], constraints:["Round trip"]});
-    for (let n = 1; n <= 100; n++) {
+    for (let n = 1; n <= 201; n++) {
       assert.equal(held.round, n);
       assert.ok(held.prompt?.includes(task));
       assert.ok(held.prompt?.includes("Round trip"));
@@ -215,9 +84,9 @@ describe("v4.0.6 — objective_refinement", () => {
         handle = answer.submissionHandle as typeof handle;
       }
       if (n === 30) {
-        const rejected = await mgr.advance(handle, "", {outcome:"partial", should_continue:false, memory_patch:{}});
-        assert.equal(rejected.enforcementAction, "reject");
-        handle = rejected.submissionHandle;
+        const invalid = await mgr.advance(handle, "", { decision: "continue", memory_patch: {} });
+        assert.equal(invalid.submissionError?.code, "evaluation_invalid");
+        assert.deepEqual(mgr.getSubmissionHandle(held.sessionId), handle);
       }
       if (n % 20 === 0) {
         const dream = await TOOL_HANDLERS.loopforge_dream(mgr, {
@@ -231,21 +100,8 @@ describe("v4.0.6 — objective_refinement", () => {
         next_context: n % 3 ? "same_invocation" : "fresh_invocation",
       });
     }
-    assert.equal(held.round, 101);
+    assert.equal(held.round, 202);
     assert.equal(mgr.get(held.sessionId)?.operatorAcceptance?.task, task);
   });
 
-  it("the Current Task falls back to the working objective", async () => {
-    const loopId = "refine-current-task";
-    const started = await mgr.create({ task: "Fallback task", loopId });
-    const accepted = await mgr.advance(started.submissionHandle!, "", continuing(
-      "The revised overall objective",
-    ));
-    const prompt = String(accepted.prompt);
-    const marker = prompt.includes("### Objective / Current Task")
-      ? "### Objective / Current Task"
-      : "## Current Task";
-    const currentTask = prompt.split(marker)[1] ?? "";
-    assert.ok(currentTask.includes("The revised overall objective"));
-  });
 });

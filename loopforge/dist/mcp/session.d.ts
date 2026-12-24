@@ -22,6 +22,7 @@ import type { SessionStateStore } from "../storage.js";
 import type { McpSession, McpSessionSummary, StartInput, AdvanceResult, InvocationInputs, ResumeInputs, SessionRegistry } from "./round-lifecycle.js";
 import { type HistoryContext } from "../history-context.js";
 import type { HeldHandleState } from "./submission-handle.js";
+import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { type OperatorAssistanceDiagnostic, type OperatorAssistanceFact, type PendingOperatorRequestView } from "../operator-assistance.js";
 export type { McpSession, McpSessionSummary, StartInput, AdvanceResult, DreamOutcome, } from "./round-lifecycle.js";
 /** Thrown when the server is shutting down and a request tries to register
@@ -126,8 +127,8 @@ export declare class SessionManager implements SessionRegistry {
     /** v3.9.1: the most recent committed round's receipt for a loop, rebuilt
      *  from committed history. Rejected/terminated attempts are not history;
      *  their receipt exists only on their own response. This intentionally takes
-     *  the durable loopId: it never reads live-session state. */
-    getLastSubmissionReceiptByLoopId(loopId: string, context?: HistoryContext): SubmissionReceipt | null;
+     *  a known successor artifact only to report its actual preparation. */
+    getLastSubmissionReceiptByLoopId(loopId: string, context?: HistoryContext, held?: RoundTransactionSnapshot | null): SubmissionReceipt | null;
     /** v4.1.0: ONE request-phase history snapshot for a read-only projection
      *  composed from several views (status, replay, stop). */
     historyContext(loopId: string): HistoryContext;

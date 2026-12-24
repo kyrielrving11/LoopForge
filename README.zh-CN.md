@@ -38,15 +38,15 @@ Vault 中的类型化轮次文档和治理事件是事实来源。prompt、recei
 
 因此，重启后可以从 LoopForge 已提交的内容继续准备下一轮，而不必依赖上一段对话中的非正式摘要。
 
-Replay 和 `view="explain"` 支持按 `transactionId`、`checkpointId`、`memoryId`、`criterionId`、`commandId` 或 `filePath` 精确查询。所有条件必须同时匹配当前分支上的同一条已提交记录。Replay 先筛选再分页，回滚指令单独列出。路径查询保留 Git 观察中覆盖范围未知的情况。旧格式记录仍会单独报告。
+Replay 和 `view="explain"` 支持按 `transactionId`、`checkpointId`、`memoryId`、`commandId` 或 `filePath` 精确查询。所有条件必须同时匹配当前分支上的同一条已提交记录。Replay 先筛选再分页，回滚指令单独列出。路径查询保留 Git 观察中覆盖范围未知的情况。旧格式记录仍会单独报告。
 
 提供 `filter` 时至少指定一个已知字段，值必须是非空白字符串。匹配保留原始空格。`checkpointId` 也可以反查保存恢复备份的已提交指令。Replay 用 `backupCheckpointId` 标明备份，用 `targetCheckpointId` 标明实际恢复目标。查询不会赋予备份恢复权限。命中较多时，可先分页读取 Replay，再用 `round` 获取单轮 Explain。省略轮次会返回全部匹配详情。
 
 ### Agent 声明与机器观察分开
 
-Agent 可以报告结果、工作摘要、对成功标准的判断或阻塞原因，这些内容都属于声明。Git 观察和明确配置的命令则提供机器观察。持久化的 `EvidencePosture` 会记录命令状态、退出码、是否为必需命令、入口文件变化、工作区差异和轮次间漂移等事实。
+Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告。Git 和配置的命令提供机器观察。`EvidencePosture` 单独保存命令状态、退出码、是否必需、入口变化、工作区差异和轮次间漂移。
 
-轮次门禁只在两种情况下要求重试。一种是 Agent 声明成功，但必需的 after 阶段命令失败。另一种是 Agent 声明 `partial` 或 `failed`，同时提交 `should_continue=false`。两者都在同一轮次重试。是否完成任务由 Agent 判断，`completed` 表示其成功停止声明通过了门禁。
+只有在提交 `complete` 且必需的后置命令有未通过结果时，轮门才要求同轮重试。已暂存的 Dream 保留，本次评估及补丁不提交。应采集的结果缺失属于采集异常。`completed` 记录作者的完成声明，验收覆盖范围由实际观察说明。
 
 验证命令应能安全地重复执行。正常采集在每个适用阶段执行一次命令，中断恢复后同一次尝试可能再次运行。命令可使用 `LOOPFORGE_VERIFICATION_KEY` 按尝试、阶段和命令配置隔离临时文件。
 
@@ -82,9 +82,9 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 ## 原始任务与恢复保护
 
-工作目标细化后，新会话同时展示操作者的原始任务和当前工作目标。继续轮次可以通过状态文件的原始任务锚点取得全文。禁用状态文件时，两个不同的目标都在提示中展示。
+作者报告不能改写原始任务、验收标准、命令绑定和硬约束。阶段性判断可写入 Loop Memory。模型可以留在原轮继续工作，也可随时 Dream 或提交阶段成果。运行时不再设置轮数上限。
 
-使用版本 15 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
+使用版本 16 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
 
 4.2.0 通过 `loopforge_status` 的 current、inputs、memory、history 四个视图区分当前持有工作、原始输入、作者记忆与已提交历史。普通 MCP 指令按原样保存为转述。可信应用可调用 `SessionManager.receiveInput` 登记精确来源和局部撤回。详见[原件接收与回查](loopforge/README.md#received-inputs-and-current-work-in-420)。
 
@@ -101,7 +101,7 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
 1. 调用 `loopforge_status(view=all)`。如果已有对应目标，就恢复现有 loop；只有新目标才启动新 loop。
 2. 按返回的 prompt 工作，在工作区完成一个连贯的改动。
 3. 检查实际工作区和已配置命令的观察结果。
-4. 使用当前 handle 提交一次评估，或明确请求恢复。每次评估都包含 `outcome`、`should_continue` 和 `memory_patch`；继续中的轮次还要包含 `next_context`。
+4. 用当前句柄提交评估，或明确请求恢复。每次评估都包含 `decision` 和 `memory_patch`。继续时选择 `continue` 并填写 `next_context`，整体完成选 `complete`，受阻选 `blocked` 并说明 `blocker`。只有继续时可以指定 `memory_patch.show_next`。
 5. 按返回的 prompt 继续。被拒绝的提交保留原逻辑轮次并进入修复尝试；通过的继续提交会准备下一轮；成功停止则在通过 round gate 后返回 `completed`。
 
 MCP schema 是字段接口的准确信息来源。可选字段按具体事件使用，`guidanceId` 用来标识 schema、prompt 和响应共同使用的字段说明表。

@@ -55,9 +55,8 @@ function useProvider(provider: EvidenceProvider): void {
 }
 
 const STOP_EVALUATION = {
-  outcome: "success",
+  decision: "complete",
   output_summary: "no more work",
-  should_continue: false,
   memory_patch: { upsert: [], remove: [] },
 };
 

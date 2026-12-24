@@ -4,7 +4,7 @@
  *
  *    round gate → evidence posture → stop declaration mapping
  *
- *  The gate has exactly two narrow vetoes (`evaluateRoundGate`). The posture
+ *  Only a required after-command can contradict completion. The posture
  *  is a pure observation projection, derived once here and persisted with the
  *  accepted transaction. The stop reason is a pure mapping of the Agent's
  *  declaration — `completed` means the success stop passed the gate, never a
@@ -26,7 +26,7 @@ import type { ObservationDelta } from "./evidence-provider.js";
 import type {
   EnforcementResult,
   EvidencePosture,
-  RoundOutcome,
+  RoundDecision,
   SelfEvaluation,
   StopReason,
   VerificationFlag,
@@ -37,7 +37,6 @@ import {
   driftedEntrypoints,
 } from "./evidence-provider.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
-import { declaresBlocked, effectiveOutcome } from "./round-outcome.js";
 import { buildRejectionPrompt, evaluateRoundGate } from "./round-gate.js";
 import { logEvent } from "./observability.js";
 import { deriveEvidencePosture } from "./evidence-posture.js";
@@ -49,7 +48,6 @@ import { getPolicy } from "./policy.js";
 export interface RoundProcessInput {
   loopId: string;
   currentRound: number;
-  maxRounds: number;
   /** The pre-commit history loaded once by the advance path. When absent,
    *  this coordinator loads it itself (direct/library callers). */
   history?: CommittedHistory;
@@ -91,8 +89,8 @@ export interface RoundProcessResult {
   verificationFlags?: VerificationFlag[];
   /** Enforcement reason (set when rejected or terminated). */
   enforcementReason?: string;
-  /** The Agent-declared outcome; null only for a rollback directive. */
-  agentOutcome: RoundOutcome | null;
+  /** Author decision. Rollback directives have no decision. */
+  agentDecision: RoundDecision | null;
   /** The ONE evidence posture, derived once per attempt and persisted with
    *  the accepted transaction. */
   evidencePosture: EvidencePosture;
@@ -115,13 +113,13 @@ export class RoundCoordinator {
     input: RoundProcessInput,
   ): RoundProcessResult {
     const {
-      loopId, currentRound, maxRounds,
+      loopId, currentRound,
       selfEval,
       attempt,
       evidenceDeltas,
     } = input;
 
-    const agentOutcome = effectiveOutcome(selfEval);
+    const agentDecision = selfEval.decision;
 
     // ── 1. Load committed history once ──────────────────────────────────
     const history = input.history ?? (this.store
@@ -167,11 +165,11 @@ export class RoundCoordinator {
       interRoundDrift,
     });
     const evaluationResult = (
-      result: Omit<RoundProcessResult, "evidencePosture" | "agentOutcome">,
+      result: Omit<RoundProcessResult, "evidencePosture" | "agentDecision">,
     ): RoundProcessResult => ({
       ...result,
       evidencePosture: evaluationPosture,
-      agentOutcome,
+      agentDecision,
     });
 
     if (roundGate.decision.action === "reject") {
@@ -195,26 +193,11 @@ export class RoundCoordinator {
       });
     }
 
-    // ── 4. Stop declaration mapping ─────────────────────────────────────
-    // The gate has already rejected partial/failed stop declarations, so
-    // only success and a declared blocked state can reach this mapping.
-    // The mapping is correct by construction; `completed` is the Agent's
-    // success stop having passed the gate, never a machine verdict.
-    if (!selfEval.should_continue) {
-      const reason: StopReason = declaresBlocked(selfEval)
-        ? "blocked"
-        : "completed";
+    if (selfEval.decision !== "continue") {
+      const reason = selfEval.decision === "blocked" ? "blocked" : "completed";
       return evaluationResult({
         action: "stop",
         stopReason: reason,
-      });
-    }
-
-    // Max rounds is an independent hard boundary.
-    if (currentRound >= maxRounds) {
-      return evaluationResult({
-        action: "stop",
-        stopReason: "max_rounds",
       });
     }
 

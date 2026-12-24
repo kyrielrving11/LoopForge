@@ -78,7 +78,6 @@ export interface PreparedRound {
 export interface CompleteRoundInput {
   snapshot: RoundTransactionSnapshot;
   loopId: string;
-  maxRounds: number;
   /** The owner+epoch allowed to commit this round. */
   lease: import("./lease.js").LeaseToken;
   /** v4.0.1: the pre-commit history the advance path already loaded. */
@@ -170,7 +169,6 @@ export class RoundDriver {
       // Recovery Brief never hard-codes `restore verified`.
       response = this.compile(
         opts.restore ? { ...freshRequest, restore_verified: true } : freshRequest,
-        loopId,
         opts.operatorAcceptance,
         opts.history,
       );
@@ -193,7 +191,7 @@ export class RoundDriver {
       // stays outside the mutex and remains parallel.
       const [compiled, workspaceFacts] = await Promise.all([
         Promise.resolve().then(() =>
-          this.compile(freshRequest, loopId, opts.operatorAcceptance, opts.history)),
+          this.compile(freshRequest, opts.operatorAcceptance, opts.history)),
         this.withWorkspace(opts.operation, async () => {
           const evidence = await this.collectEvidence(
             loopId,
@@ -234,7 +232,6 @@ export class RoundDriver {
 
   private compile(
     request: LoopCompileRequest,
-    loopId: string,
     operatorAcceptance?: OperatorAcceptance,
     history?: CommittedHistory,
   ): LoopCompileResponse {
@@ -295,6 +292,7 @@ export class RoundDriver {
       // The retry prompt renders the held round's dreams unchanged; the
       // request is the only carrier (never `session.roundSnapshot`).
       held_dreams: rejected.dreams,
+      constraints_from_plan: rejected.compiled?.planConstraints ?? [],
       held_sources: rejected.sources,
       held_before_count: rejected.beforeEvidence.length,
       // v4.1.5: the same round's answered operator exchanges ride the retry.
@@ -305,7 +303,6 @@ export class RoundDriver {
     delete retryRequest.pending_operator_assistance_request_id;
     const response = this.compile(
       retryRequest,
-      rejected.loopId,
       rejected.operatorAcceptance,
       opts.history,
     );
@@ -383,6 +380,7 @@ export class RoundDriver {
       // dream path is about to install (and would leak the OLD prompt's
       // dreams into the new compile).
       held_dreams: held.dreams,
+      constraints_from_plan: held.compiled?.planConstraints ?? [],
       held_sources: held.sources,
       held_before_count: held.beforeEvidence.length,
       // v4.1.5: the held snapshot is also the operator-exchange carrier. A
@@ -394,7 +392,6 @@ export class RoundDriver {
     } as LoopCompileRequest;
     const response = this.compile(
       compileRequest,
-      held.loopId,
       held.operatorAcceptance,
       history,
     );
@@ -534,6 +531,11 @@ export class RoundDriver {
   }
 
   async complete(input: CompleteRoundInput): Promise<CompletedRound> {
+    const transaction = this.coordinator();
+    const recovered = transaction.recover(input.snapshot);
+    if (recovered) return { outcome: recovered, actualEvidence: recovered.snapshot.afterEvidence ?? [] };
+    const history = input.history ?? loadCommittedHistory(this.store, input.loopId);
+    const normalized = transaction.validate({ ...input, history });
     // v4.1.4: the round-start entrypoint baseline lets a command observation
     // keep an entrypoint deleted during the round (a recorded change).
     const { branchId, round, attempt } = input.snapshot;
@@ -544,20 +546,17 @@ export class RoundDriver {
     // the evidence await and immediately before the transaction runs.
     input.preCommitGuard?.();
     input.operation?.guard();
-    const transaction = this.coordinator();
     const outcome = transaction.process({
       snapshot: input.snapshot,
-      maxRounds: input.maxRounds,
       lease: input.lease,
       // v4.1.2: the commit path always sees the committed branch so the
       // transaction can validate the memory patch against its real base.
-      history: input.history ??
-        loadCommittedHistory(this.store, input.loopId),
-      selfEval: input.selfEval,
+      history,
+      selfEval: normalized.evaluation,
       actualEvidence,
       entrypointTrust: input.entrypointTrust,
-      normalizationDiagnostics: input.normalizationDiagnostics,
-      submittedFields: input.submittedFields,
+      normalizationDiagnostics: [...(input.normalizationDiagnostics ?? []), ...normalized.diagnostics],
+      submittedFields: input.submittedFields ?? normalized.submittedFields,
     });
     return { outcome, actualEvidence };
   }
@@ -593,7 +592,7 @@ export class RoundDriver {
     return operation ? operation.withWorkspace(fn) : fn();
   }
 
-  private collectEvidence(
+  private async collectEvidence(
     loopId: string,
     phase: "before" | "after",
     verificationScope: VerificationScope,
@@ -605,7 +604,8 @@ export class RoundDriver {
       entrypointTrust?: Record<string, string>;
     },
   ): Promise<MachineObservation[]> {
-    return EvidenceCollector.fromPolicy().collectAsync({
+    const providers = [...getPolicy().evidence.providers];
+    const evidence = await EvidenceCollector.fromPolicy().collectAsync({
       loopId,
       phase,
       verificationScope,
@@ -616,5 +616,11 @@ export class RoundDriver {
       ...(opts?.maxPaths !== undefined ? { maxPaths: opts.maxPaths } : {}),
       ...(opts?.entrypointTrust ? { entrypointTrust: opts.entrypointTrust } : {}),
     });
+    for (const name of providers) {
+      if (!evidence.some(o => o.phase === phase && o.providerId === name)) {
+        throw new Error(`Missing ${phase} observation for enabled provider: ${name}`);
+      }
+    }
+    return evidence;
   }
 }

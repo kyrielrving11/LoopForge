@@ -64,6 +64,8 @@ function convertEnum(node) {
 // Type node conversion (core recursive dispatcher)
 // ═══════════════════════════════════════════════════════════════════════════
 function convertTypeNode(typeNode, checker) {
+    if (typeNode.kind === ts.SyntaxKind.NeverKeyword)
+        return { not: {} };
     // Primitives
     if (typeNode.kind === ts.SyntaxKind.StringKeyword)
         return { type: "string" };
@@ -184,7 +186,7 @@ function convertTypeNode(typeNode, checker) {
             if (!ts.isPropertySignature(member))
                 continue;
             const name = member.name.getText();
-            if (!member.questionToken && !typeIncludesNull(member.type))
+            if (!member.questionToken)
                 required.push(name);
             properties[name] = member.type
                 ? convertTypeNode(member.type, checker)
@@ -309,21 +311,13 @@ function unrepresentable(kind) {
 function collectRefNames(node, out) {
     if (!node || typeof node !== "object")
         return;
-    if (typeof node.$ref === "string") {
+    if ("$ref" in node && typeof node.$ref === "string") {
         const match = /^#\/\$defs\/(.+)$/.exec(node.$ref);
         if (match)
             out.add(match[1]);
     }
-    if (node.properties) {
-        for (const child of Object.values(node.properties))
-            collectRefNames(child, out);
-    }
-    if (node.items)
-        collectRefNames(node.items, out);
-    if (Array.isArray(node.anyOf)) {
-        for (const child of node.anyOf)
-            collectRefNames(child, out);
-    }
+    for (const child of Object.values(node))
+        collectRefNames(child, out);
 }
 /** Convert one top-level statement into a $defs entry, when possible.
  *  Returns true when a definition was added. Mirrors the main pass so the
@@ -376,23 +370,6 @@ function addStatementDef(stmt, checker, defs) {
         return false;
     }
 }
-/** Check if a type node includes null (T | null). */
-function typeIncludesNull(typeNode) {
-    if (!typeNode)
-        return false;
-    if (typeNode.kind === ts.SyntaxKind.NullKeyword ||
-        typeNode.kind === ts.SyntaxKind.UndefinedKeyword) {
-        return true;
-    }
-    if (ts.isUnionTypeNode(typeNode)) {
-        return typeNode.types.some((t) => t.kind === ts.SyntaxKind.NullKeyword ||
-            t.kind === ts.SyntaxKind.UndefinedKeyword ||
-            (ts.isLiteralTypeNode(t) &&
-                (t.literal.kind === ts.SyntaxKind.NullKeyword ||
-                    t.literal.kind === ts.SyntaxKind.UndefinedKeyword)));
-    }
-    return false;
-}
 // ═══════════════════════════════════════════════════════════════════════════
 // Interface conversion
 // ═══════════════════════════════════════════════════════════════════════════
@@ -409,10 +386,8 @@ function convertInterface(node, checker) {
         if (!ts.isPropertySignature(member))
             continue;
         const propName = member.name.getText();
-        // Optional properties (marked with ?) are NOT required.
-        // Properties with T | null type are also treated as optional (JSON
-        // has no distinction between absent and null in wire format).
-        const isOptional = !!member.questionToken || typeIncludesNull(member.type);
+        // A required key may be nullable. Only a question mark allows omission.
+        const isOptional = !!member.questionToken;
         if (!isOptional) {
             required.push(propName);
         }
@@ -495,12 +470,12 @@ function generateSchema() {
     // Schema validators. Sweep the whole program to a fixpoint: for every
     // referenced-but-missing def, locate its declaration in any
     // non-declaration source file and convert it.
-    for (let guard = 0; guard < 20; guard++) {
+    for (;;) {
         const referenced = new Set();
         for (const name of Object.keys(defs)) {
             collectRefNames(defs[name], referenced);
         }
-        const missing = [...referenced].filter((name) => !(name in defs));
+        const missing = [...referenced].filter((name) => !Object.hasOwn(defs, name));
         if (missing.length === 0)
             break;
         let added = false;
@@ -520,8 +495,9 @@ function generateSchema() {
                 }
             }
         }
-        if (!added)
-            break; // nothing more resolvable — stop
+        if (!added) {
+            throw new Error("Unresolved protocol definitions: " + missing.join(", "));
+        }
     }
     const schema = {
         $schema: "https://json-schema.org/draft/2020-12/schema",

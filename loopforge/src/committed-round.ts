@@ -21,14 +21,13 @@ import type { VaultEntry } from "./loop-store.js";
 import type {
   CheckpointRef,
   CompiledRoundFacts,
-  CriterionClaim,
   EvidencePosture,
   LoopMemoryPatch,
   LoopRoundResult,
   OperatorAcceptance,
   PromptArtifact,
   RecoveryDirective,
-  RoundOutcome,
+  RoundDecision,
   SelfEvaluation,
   SubmissionDiagnostic,
 } from "./protocol.js";
@@ -43,7 +42,7 @@ import {
   transactionSchemaVersionOf,
 } from "./round-transaction.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
-import { effectiveOutcome, evaluationContractIssues } from "./self-eval.js";
+import { isStoredEvaluation } from "./self-eval.js";
 import {
   isDreamPatch,
 } from "./loop-memory.js";
@@ -82,8 +81,6 @@ export interface CommittedRoundView {
   readonly attempt: number;
   readonly promptArtifact: PromptArtifact | null;
   readonly evaluation: SelfEvaluation | null;
-  /** v4.1.4: the Agent's committed advisory criterion claims. */
-  readonly claims: CriterionClaim[] | null;
   /** v4.1.4: the dreams committed with this round, in submission order. A
    *  rollback directive carries none. They fold at `(round, 1, k)`, before
    *  the evaluation patch at `(round, 2)`. */
@@ -94,12 +91,8 @@ export interface CommittedRoundView {
    *  only on a hand-built/library view. */
   readonly evidencePosture: EvidencePosture | null;
   readonly action: CommittedAction;
-  /** v4.0.6: the Agent-declared outcome. */
-  readonly agentOutcome: RoundOutcome | null;
-  /** v4.0.6: the Agent's committed overall-objective refinement, if this
-   *  round carried one. The latest such value on the current branch is the
-   *  working objective text. */
-  readonly objectiveRefinement?: string;
+  /** Author decision, absent for a rollback directive. */
+  readonly agentDecision: RoundDecision | null;
   readonly beforeEvidence: MachineObservation[];
   readonly afterEvidence: MachineObservation[];
   /** v3.8: derived before→after delta — never persisted (the transaction
@@ -114,11 +107,6 @@ export interface CommittedRoundView {
   readonly evidenceIncomplete: boolean;
   /** Normalized round-level declarations used by compiler projections. */
   readonly outputSummary?: string;
-  readonly discoveredConstraints?: string[];
-  readonly activeConstraints?: string[];
-  /** Effective retirements from the compile that produced this round. */
-  readonly compiledRetirements?: string[];
-  readonly retractedConstraints?: string[];
 }
 
 function committedAction(value: unknown): CommittedAction | null {
@@ -131,14 +119,6 @@ function snapshots(value: unknown): MachineObservation[] {
   return Array.isArray(value) ? value as MachineObservation[] : [];
 }
 
-function strings(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
-/** Decode a durable :feedback entry. Reject/terminate/in-flight envelopes are
- * not committed history and therefore do not produce a view. */
 /** v3.9.1: a round is evidence-incomplete when it has no after evidence at
  *  all, or when Git was configured/appeared but either boundary is not
  *  observable. A command-only round is not incomplete merely because it has
@@ -203,7 +183,7 @@ function viewFromSnapshot(input: {
   const loopId = snapshot.loopId;
   if (round < 1 || !loopId) return null;
   const evaluation = snapshot.evaluation ?? null;
-  const outcome = evaluation ? effectiveOutcome(evaluation) : null;
+  if (result.agentDecision !== (evaluation?.decision ?? null)) return null;
   const beforeEvidence = snapshots(snapshot.beforeEvidence);
   const afterEvidence = snapshots(snapshot.afterEvidence);
   const view = {
@@ -225,7 +205,6 @@ function viewFromSnapshot(input: {
     attempt: snapshot.attempt,
     promptArtifact: snapshot.promptArtifact ?? null,
     evaluation,
-    claims: evaluation?.claims ?? null,
     // v4.1.4 (P4): this object is built from an explicit field list and cast,
     // so a missing `dreams` would NOT be a type error — and committed dreams
     // would silently disappear from every later fold.
@@ -233,24 +212,12 @@ function viewFromSnapshot(input: {
     result,
     evidencePosture: result.evidencePosture ?? null,
     action,
-    agentOutcome: result.agentOutcome ?? outcome,
-    ...(evaluation && typeof evaluation.objective_refinement === "string" &&
-        evaluation.objective_refinement.trim().length > 0
-      ? { objectiveRefinement: evaluation.objective_refinement }
-      : {}),
+    agentDecision: result.agentDecision,
     beforeEvidence,
     afterEvidence,
     normalizationDiagnostics: snapshot.normalizationDiagnostics ?? [],
     submittedFields: snapshot.submittedFields ?? [],
     outputSummary: evaluation?.output_summary,
-    discoveredConstraints: strings(evaluation?.discovered_constraints),
-    activeConstraints: snapshot.compiled
-      ? [...snapshot.compiled.constraintsActive]
-      : [],
-    compiledRetirements: snapshot.compiled
-      ? [...snapshot.compiled.constraintsRetired]
-      : [],
-    retractedConstraints: strings(evaluation?.retracted_constraints),
   };
   Object.defineProperties(view, evidenceAccessors);
   return view as unknown as CommittedRoundView;
@@ -277,9 +244,7 @@ export function decodeCommittedRound(
   const resultValue = isRecord(transaction.result)
     ? transaction.result
     : snapshot.result;
-  // v4.0.3/v4.0.6: a current-schema (9) committed result must carry a
-  // well-formed Evidence Posture and a well-formed Agent outcome. A missing or
-  // corrupt posture/result is a HARD break, never re-derived at read time.
+  // Neither the decision nor the evidence posture can be inferred on read.
   if (!isRecord(resultValue) || !isProcessResult(resultValue)) return null;
   return viewFromSnapshot({
     source: "feedback",
@@ -343,16 +308,12 @@ export function roundResultFromCommittedRound(
   view: CommittedRoundView,
 ): LoopRoundResult {
   const evaluation = view.evaluation;
+  if (!evaluation) throw new Error("A recovery directive has no evaluation");
   return makeLoopRoundResult({
     round: view.round,
     output_summary: evaluation?.output_summary ?? "",
-    discovered_constraints: [...(view.discoveredConstraints ?? [])],
-    claims: view.claims ?? undefined,
-    retracted_constraints: [...(view.retractedConstraints ?? [])],
     worker_results: [...(evaluation?.worker_results ?? [])],
-    agentOutcome: evaluation
-      ? effectiveOutcome(evaluation)
-      : view.agentOutcome ?? undefined,
+    agentDecision: evaluation.decision,
     blocker: evaluation?.blocker,
   });
 }
@@ -591,6 +552,7 @@ export function legacyTransactionRound(entry: unknown): LegacyRound | null {
   // version would let an artifact-version break delete committed history
   // silently, which is the one thing this function exists to prevent.
   const snapshot = envelope.snapshot as Record<string, unknown>;
+  const result = envelope.result ?? snapshot.result;
   if (isRecord(snapshot.promptArtifact)) {
     const artifact = snapshot.promptArtifact;
     const artifactVersion = artifact.schemaVersion;
@@ -680,16 +642,16 @@ export function legacyTransactionRound(entry: unknown): LegacyRound | null {
   // v4.1.2: the decoder's evaluation/recovery shape checks. Report them so
   // a current-version round cannot silently vanish from history.
   if (snapshot.kind === "rollback") {
-    if (!isRecoveryDirective(snapshot.recovery)) {
+    if (!isRecoveryDirective(snapshot.recovery) || snapshot.evaluation !== undefined) {
       return {
         round,
         schemaVersion: version ?? -1,
         envelope: "recovery",
       };
     }
-  } else if (snapshot.evaluation !== undefined &&
-      (!isRecord(snapshot.evaluation) ||
-       evaluationContractIssues(snapshot.evaluation).length > 0)) {
+  } else if ((snapshot.phase === "committed" || snapshot.evaluation !== undefined) &&
+      (!isStoredEvaluation(snapshot.evaluation) ||
+       !isProcessResult(result) || snapshot.evaluation.decision !== result.agentDecision)) {
     return {
       round,
       schemaVersion: version ?? -1,

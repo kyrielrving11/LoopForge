@@ -180,7 +180,7 @@
         }
       ]
     },
-    "LoopMemoryPatch": {
+    "MemoryChanges": {
       "type": "object",
       "properties": {
         "upsert": {
@@ -212,15 +212,27 @@
           "items": {
             "$ref": "#/$defs/MemoryWatchOp"
           }
-        },
-        "show_next": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         }
       },
       "description": "One atomic patch. Recovery accepts only upsert. show_next requires a\ncontinuing evaluation and applies to the direct successor only."
+    },
+    "LoopMemoryPatch": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/MemoryChanges"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "show_next": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
     },
     "LoopMemoryViewEntry": {
       "type": "object",
@@ -310,6 +322,7 @@
         "lifetime",
         "versionRef",
         "textRef",
+        "title",
         "titleRef",
         "sources",
         "sourcesRef",
@@ -557,59 +570,124 @@
       ],
       "description": "Author changes are separate from entry counts and delivery coverage."
     },
-    "SelfEvaluation": {
-      "type": "object",
-      "properties": {
-        "outcome": {
-          "$ref": "#/$defs/RoundOutcome"
+    "TerminalPatch": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/MemoryChanges"
         },
-        "output_summary": {
-          "type": "string"
-        },
-        "should_continue": {
-          "type": "boolean"
-        },
-        "discovered_constraints": {
-          "type": "array",
-          "items": {
-            "type": "string"
+        {
+          "type": "object",
+          "properties": {
+            "show_next": {
+              "not": {}
+            }
           }
-        },
-        "claims": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CriterionClaim"
-          }
-        },
-        "retracted_constraints": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "worker_results": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/WorkerResult"
-          }
-        },
-        "objective_refinement": {
-          "type": "string"
-        },
-        "blocker": {
-          "type": "string"
-        },
-        "next_context": {
-          "$ref": "#/$defs/NextContext"
-        },
-        "memory_patch": {
-          "$ref": "#/$defs/LoopMemoryPatch"
         }
-      },
-      "required": [
-        "outcome",
-        "should_continue",
-        "memory_patch"
+      ],
+      "description": "A terminal submission has no successor to receive a display request."
+    },
+    "SelfEvaluation": {
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "output_summary": {
+              "type": "string"
+            },
+            "worker_results": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WorkerResult"
+              }
+            }
+          }
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "decision": {
+                  "type": "string",
+                  "enum": [
+                    "continue"
+                  ]
+                },
+                "next_context": {
+                  "$ref": "#/$defs/NextContext"
+                },
+                "memory_patch": {
+                  "$ref": "#/$defs/LoopMemoryPatch"
+                },
+                "blocker": {
+                  "not": {}
+                }
+              },
+              "required": [
+                "decision",
+                "next_context",
+                "memory_patch"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "decision": {
+                  "type": "string",
+                  "enum": [
+                    "complete"
+                  ]
+                },
+                "memory_patch": {
+                  "$ref": "#/$defs/TerminalPatch"
+                },
+                "next_context": {
+                  "not": {}
+                },
+                "blocker": {
+                  "not": {}
+                }
+              },
+              "required": [
+                "decision",
+                "memory_patch"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "decision": {
+                  "type": "string",
+                  "enum": [
+                    "blocked"
+                  ]
+                },
+                "blocker": {
+                  "type": "string"
+                },
+                "memory_patch": {
+                  "$ref": "#/$defs/TerminalPatch"
+                },
+                "next_context": {
+                  "not": {}
+                }
+              },
+              "required": [
+                "decision",
+                "blocker",
+                "memory_patch"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "RoundDecision": {
+      "type": "string",
+      "enum": [
+        "continue",
+        "complete",
+        "blocked"
       ]
     },
     "RecoveryBackupRef": {
@@ -669,6 +747,7 @@
       },
       "required": [
         "schemaVersion",
+        "branch",
         "entries"
       ],
       "description": "Git stage-zero entries in Git path order. Blob bytes live in the checkpoint store."
@@ -934,7 +1013,7 @@
         "reason",
         "memory_patch"
       ],
-      "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries outcome/output_summary/should_continue and never fabricates a\nSelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
+      "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries an author decision or report and never fabricates a\nSelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
     },
     "CriterionVerificationBinding": {
       "type": "object",
@@ -1032,13 +1111,7 @@
         "goalId": {
           "type": "string"
         },
-        "constraintsActive": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "constraintsRetired": {
+        "planConstraints": {
           "type": "array",
           "items": {
             "type": "string"
@@ -1048,10 +1121,9 @@
       "required": [
         "task",
         "goalId",
-        "constraintsActive",
-        "constraintsRetired"
+        "planConstraints"
       ],
-      "description": "v4.0.1: the compile facts stamped into an evaluation transaction at commit.\nThey are the machine-computed state the next compile carries forward, not\nAgent input. `task`/`goalId` serve level and replay; the constraint sets\nare the effective compile result."
+      "description": "Retain the original plan separately from immutable operator requirements."
     },
     "RecoveryDirective": {
       "type": "object",
@@ -1094,15 +1166,6 @@
         "transaction_id"
       ],
       "description": "v3.9.7: A committed rollback directive. It is a typed event in the same\nround document as the abandoned/triggering transaction, not a normal\nround. `transaction_id` also names the child branch; the redo and all\nlater transactions on that branch carry it as `branchId`.\n\nThe directive deliberately does NOT duplicate the target's HEAD or\nfingerprints: the checkpoint manifest is the one copy, bound by\n`target.content_hash`. `skipped_files` is a report fact derived from the\ntarget manifest vs. the abandoned boundaries; it is never a restore gate."
-    },
-    "RoundOutcome": {
-      "type": "string",
-      "enum": [
-        "success",
-        "partial",
-        "failed",
-        "blocked"
-      ]
     },
     "SubmissionDiagnosticHandling": {
       "type": "string",
@@ -1147,7 +1210,7 @@
         "not_applied"
       ]
     },
-    "SubmissionReceipt": {
+    "SubmissionReceiptBase": {
       "type": "object",
       "properties": {
         "round_id": {
@@ -1215,30 +1278,63 @@
         "entered_history": {
           "type": "boolean"
         },
-        "agent_outcome": {
+        "decision": {
           "anyOf": [
             {
-              "$ref": "#/$defs/RoundOutcome"
+              "$ref": "#/$defs/RoundDecision"
             },
             {
               "type": "null"
             }
           ]
         },
-        "objective_refinement": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "transaction_id": {
+          "type": "string"
         },
-        "loop_stop_reason": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StopReason"
+        "rejection_check": {
+          "type": "string"
+        },
+        "context": {
+          "type": "object",
+          "properties": {
+            "requested": {
+              "$ref": "#/$defs/NextContext"
             },
-            {
-              "type": "null"
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "prepared"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "not_applied"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "pending"
+                  ]
+                }
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "show_next": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
+          },
+          "required": [
+            "requested",
+            "status"
           ]
         },
         "recovery_checkpoint": {
@@ -1263,267 +1359,6 @@
             "reason",
             "restore_verified"
           ]
-        },
-        "reports": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "handling": {
-                "$ref": "#/$defs/SubmissionReportHandling"
-              },
-              "detail": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path",
-              "handling"
-            ]
-          }
-        },
-        "effects": {
-          "type": "object",
-          "properties": {
-            "constraints_declared": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "constraints_retracted": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "constraints_retraction": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "observed"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "not_observed"
-                  ]
-                }
-              ]
-            },
-            "constraints_not_retracted": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "constraints_activation": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "observed"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "not_observed"
-                  ]
-                }
-              ]
-            },
-            "constraints_active_after": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "constraints_not_expanded": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "memory": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/LoopMemoryEffect"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "rollback": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "redo_round": {
-                      "type": "number"
-                    },
-                    "target_checkpoint_id": {
-                      "type": "string"
-                    },
-                    "backup": {
-                      "$ref": "#/$defs/RecoveryBackupRef"
-                    },
-                    "directive_transaction_id": {
-                      "type": "string"
-                    },
-                    "skipped_files": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "abandoned_rounds": {
-                      "type": "array",
-                      "items": {
-                        "type": "number"
-                      }
-                    },
-                    "reason": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "redo_round",
-                    "target_checkpoint_id",
-                    "skipped_files",
-                    "abandoned_rounds"
-                  ]
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "constraints_declared",
-            "constraints_retracted",
-            "constraints_retraction",
-            "constraints_not_retracted",
-            "constraints_activation",
-            "constraints_not_expanded"
-          ]
-        },
-        "verification": {
-          "type": "object",
-          "properties": {
-            "evidence_posture": {
-              "$ref": "#/$defs/EvidencePosture"
-            },
-            "checks": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "field": {
-                    "type": "string"
-                  },
-                  "check": {
-                    "type": "string"
-                  },
-                  "severity": {
-                    "type": "string"
-                  },
-                  "detail": {
-                    "type": "string"
-                  },
-                  "ref": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "field",
-                  "check",
-                  "severity",
-                  "detail"
-                ]
-              }
-            }
-          },
-          "required": [
-            "evidence_posture",
-            "checks"
-          ]
-        },
-        "prompt": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "level": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "l0"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "l1"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "l2"
-                      ]
-                    }
-                  ]
-                },
-                "dropped_sections": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "context_mode": {
-                  "$ref": "#/$defs/PromptContextMode"
-                },
-                "context_reason": {
-                  "$ref": "#/$defs/PromptContextReason"
-                },
-                "current_user_instruction": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "level",
-                "dropped_sections"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "diagnostics": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SubmissionDiagnostic"
-          }
         }
       },
       "required": [
@@ -1532,74 +1367,271 @@
         "disposition",
         "record",
         "entered_history",
-        "reports",
-        "effects",
-        "verification",
-        "diagnostics"
+        "decision"
       ],
-      "description": "v3.9.1: The machine's report of what one submission DID. It is derived\nfrom the transaction + the shared read model; it is never a second ledger."
+      "description": "Shared record identity and disposition for both receipt views."
     },
-    "SubmissionReceiptSummary": {
+    "SubmissionReport": {
       "type": "object",
       "properties": {
-        "round_id": {
+        "path": {
           "type": "string"
         },
-        "attempt": {
-          "type": "number"
+        "handling": {
+          "$ref": "#/$defs/SubmissionReportHandling"
         },
-        "disposition": {
-          "description": "Not representable in JSON Schema: IndexedAccessType"
-        },
-        "loop_stop_reason": {
-          "$ref": "#/$defs/StopReason"
-        },
-        "recovery_checkpoint": {
-          "$ref": "#/$defs/NonNullable"
-        },
-        "reports": {
-          "description": "Not representable in JSON Schema: IndexedAccessType"
-        },
-        "effects": {
-          "type": "object",
-          "properties": {
-            "constraints_declared": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "constraints_retracted": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "constraints_not_retracted": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "constraints_not_expanded": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "memory": {
-              "$ref": "#/$defs/NonNullable"
-            },
-            "rollback": {
-              "$ref": "#/$defs/NonNullable"
-            }
-          }
+        "detail": {
+          "type": "string"
         }
       },
       "required": [
-        "round_id",
-        "attempt",
-        "disposition"
+        "path",
+        "handling"
+      ]
+    },
+    "SubmissionRollback": {
+      "type": "object",
+      "properties": {
+        "redo_round": {
+          "type": "number"
+        },
+        "target_checkpoint_id": {
+          "type": "string"
+        },
+        "backup": {
+          "$ref": "#/$defs/RecoveryBackupRef"
+        },
+        "directive_transaction_id": {
+          "type": "string"
+        },
+        "skipped_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "abandoned_rounds": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "redo_round",
+        "target_checkpoint_id",
+        "skipped_files",
+        "abandoned_rounds"
+      ]
+    },
+    "SubmissionReceipt": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/SubmissionReceiptBase"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "loop_stop_reason": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StopReason"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reports": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SubmissionReport"
+              }
+            },
+            "effects": {
+              "type": "object",
+              "properties": {
+                "held_dreams": {
+                  "type": "number"
+                },
+                "memory": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/LoopMemoryEffect"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rollback": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/SubmissionRollback"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "memory",
+                "rollback"
+              ]
+            },
+            "verification": {
+              "type": "object",
+              "properties": {
+                "evidence_posture": {
+                  "$ref": "#/$defs/EvidencePosture"
+                },
+                "checks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "check": {
+                        "type": "string"
+                      },
+                      "severity": {
+                        "type": "string"
+                      },
+                      "detail": {
+                        "type": "string"
+                      },
+                      "ref": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "check",
+                      "severity",
+                      "detail"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "evidence_posture",
+                "checks"
+              ]
+            },
+            "prompt": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "level": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "l0"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "l1"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "l2"
+                          ]
+                        }
+                      ]
+                    },
+                    "dropped_sections": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "context_mode": {
+                      "$ref": "#/$defs/PromptContextMode"
+                    },
+                    "context_reason": {
+                      "$ref": "#/$defs/PromptContextReason"
+                    },
+                    "current_user_instruction": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "level",
+                    "dropped_sections"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "diagnostics": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SubmissionDiagnostic"
+              }
+            }
+          },
+          "required": [
+            "loop_stop_reason",
+            "reports",
+            "effects",
+            "verification",
+            "prompt",
+            "diagnostics"
+          ]
+        }
+      ],
+      "description": "Derived from the transaction and read model. No separate receipt ledger."
+    },
+    "SubmissionReceiptSummary": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/SubmissionReceiptBase"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "loop_stop_reason": {
+              "$ref": "#/$defs/StopReason"
+            },
+            "reports": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SubmissionReport"
+              }
+            },
+            "effects": {
+              "type": "object",
+              "properties": {
+                "held_dreams": {
+                  "type": "number"
+                },
+                "memory": {
+                  "$ref": "#/$defs/LoopMemoryEffect"
+                },
+                "rollback": {
+                  "$ref": "#/$defs/SubmissionRollback"
+                }
+              }
+            }
+          }
+        }
       ],
       "description": "v4.1.1: the model-facing summary of a `SubmissionReceipt`, returned by\n`loopforge_start` / `loopforge_next` / `loopforge_resume`.\n\nThe model reads it beside the next prompt every round, so it keeps only\nwhat the submission did that the prompt does not already show: the\ndisposition, the reports that were not simply saved, and the derived state\nit changed. Machine evidence and findings are in the next prompt (or a\nterminal `stopDetail`); the Agent's own report is not echoed back. The full\nreceipt stays available through `loopforge_status` (`last_submission`) and\nexplain/replay. Optional keys are present only when they carry something."
     },
@@ -1699,41 +1731,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "agent_claim": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "outcome": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "met"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "enum": [
-                        "remaining"
-                      ]
-                    }
-                  ]
-                },
-                "round": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "outcome",
-                "round"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
       "required": [
@@ -1741,7 +1738,7 @@
         "text",
         "verify_with"
       ],
-      "description": "v4.1.4: Derived per-criterion status. The Operator's declared `verify_with`\nrelation is rendered beside the criterion; the only other axis is the\nlatest Agent claim. Zero persistence: derived from committed rounds."
+      "description": "Immutable criterion and its declared command bindings."
     },
     "ConstraintMeta": {
       "type": "object",
@@ -1771,23 +1768,8 @@
               "enum": [
                 "criteria"
               ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "discovered"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "unrecorded"
-              ]
             }
           ]
-        },
-        "source_round": {
-          "type": "number"
         }
       },
       "required": [
@@ -1795,7 +1777,7 @@
         "text",
         "source"
       ],
-      "description": "v2.3: Per-constraint lifecycle metadata for the active constraint set.\nReconstructed each round from vault entries — no new persistence.\nv3.7: the time-aware decay arm (status inactive / discovered_at_round)\nwas removed — active constraints never auto-demote."
+      "description": "Requirements originate from the operator or the initial plan."
     },
     "LoopRoundResult": {
       "type": "object",
@@ -1803,29 +1785,11 @@
         "round": {
           "type": "number"
         },
-        "agentOutcome": {
-          "$ref": "#/$defs/RoundOutcome"
+        "agentDecision": {
+          "$ref": "#/$defs/RoundDecision"
         },
         "output_summary": {
           "type": "string"
-        },
-        "discovered_constraints": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "claims": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/CriterionClaim"
-          }
-        },
-        "retracted_constraints": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         },
         "worker_results": {
           "type": "array",
@@ -1839,7 +1803,7 @@
       },
       "required": [
         "round",
-        "agentOutcome"
+        "agentDecision"
       ]
     },
     "LoopCompileRequest": {
@@ -1878,9 +1842,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "max_rounds": {
-          "type": "number"
         },
         "verification_flags": {
           "type": "array",
@@ -1929,6 +1890,7 @@
         "loop_id",
         "round",
         "task",
+        "loop_objective",
         "constraints_from_plan",
         "attempt",
         "rejection_notice"
@@ -2348,7 +2310,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 17
+          "const": 18
         },
         "inputDigest": {
           "type": "string"
@@ -2494,12 +2456,6 @@
             "type": "string"
           }
         },
-        "constraints_retired": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "loop_id": {
           "type": "string"
         },
@@ -2564,10 +2520,10 @@
         "prompt",
         "recompile_level",
         "constraints_active",
-        "constraints_retired",
         "loop_id",
         "round",
         "goal_id",
+        "loop_objective",
         "warnings",
         "error"
       ]
@@ -2578,7 +2534,6 @@
         "completed",
         "blocked",
         "cancelled",
-        "max_rounds",
         "stalled",
         "paused"
       ]
@@ -2652,6 +2607,7 @@
         }
       },
       "required": [
+        "evidencePosture",
         "stopReason",
         "roundCursor",
         "committedRounds",
@@ -2716,6 +2672,7 @@
         "branchId",
         "round",
         "attempt",
+        "transactionId",
         "createdAt",
         "payloadHash"
       ]
@@ -2839,6 +2796,7 @@
       "required": [
         "kind",
         "stopReason",
+        "checkId",
         "reason",
         "eventId",
         "eventSequence",
@@ -2911,11 +2869,6 @@
           "pattern": "\\S",
           "description": "Explicit entry, display or watch target, including Dream"
         },
-        "criterionId": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "Agent claim"
-        },
         "commandId": {
           "type": "string",
           "pattern": "\\S",
@@ -2930,35 +2883,6 @@
       "description": "Read-only replay/explain query. Supply at least one known key with a\nnonblank string. All fields match the same committed record exactly,\nwithout trimming, before paging. Never persisted.",
       "minProperties": 1,
       "additionalProperties": false
-    },
-    "CriterionClaim": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "outcome": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "met"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "remaining"
-              ]
-            }
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "outcome"
-      ],
-      "description": "v4.1.4: ONE claim entry — an advisory `cr-` criterion claim. A claim NEVER\nverifies anything; only machine observation can. It is a declaration and\nis stored in the committed evaluation, never re-derived."
     },
     "EvidencePosture": {
       "type": "object",
@@ -3019,7 +2943,8 @@
           },
           "required": [
             "status",
-            "changedPathCount"
+            "changedPathCount",
+            "headMoved"
           ]
         },
         "providers": {
@@ -3087,7 +3012,9 @@
             "required": [
               "commandId",
               "status",
-              "required"
+              "required",
+              "exitCode",
+              "entrypointChanged"
             ]
           }
         },
@@ -3150,6 +3077,7 @@
           },
           "required": [
             "status",
+            "previousRound",
             "changedFiles",
             "changedFileCount"
           ]
@@ -3468,6 +3396,8 @@
         "cwd",
         "configHash",
         "required",
+        "exitCode",
+        "signal",
         "durationMs",
         "stdoutSha256",
         "stderrSha256",
@@ -3667,7 +3597,8 @@
               }
             },
             "required": [
-              "providerId"
+              "providerId",
+              "status"
             ]
           }
         },
@@ -3695,6 +3626,7 @@
             },
             "required": [
               "commandId",
+              "status",
               "configHash"
             ]
           }
@@ -3736,7 +3668,8 @@
             },
             "required": [
               "providerId",
-              "available"
+              "available",
+              "status"
             ]
           }
         },

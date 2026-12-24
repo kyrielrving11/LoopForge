@@ -31,12 +31,12 @@ function committedFeedback(
   afterEvidence?: unknown[],
 ): VaultEntry {
   const fields = submittedFields ?? [
-    "outcome", "output_summary", "should_continue",
+    "decision", "output_summary",
   ];
   // v4.0.3: every committed result carries a posture; a metrics fixture that
   // is not about posture uses the neutral not_applicable one.
   const committedResult = {
-    agentOutcome: "failed",
+    agentDecision: "continue",
     ...result,
     evidencePosture: result.evidencePosture ?? fixtureEvidencePosture(round),
   };
@@ -75,11 +75,12 @@ function committedFeedback(
           compiled: {
             task: "Metrics task",
             goalId: "metrics-loop:metrics-task",
-            constraintsActive: [],
-            constraintsRetired: [],
+            planConstraints: [],
           },
+          evaluation: evaluation ?? (result.action === "stop"
+            ? { decision: "complete", memory_patch: {} }
+            : { decision: "continue", memory_patch: {}, next_context: "same_invocation" }),
           result: committedResult,
-          ...(evaluation ? { evaluation } : {}),
           ...(normalizationDiagnostics ? { normalizationDiagnostics } : {}),
           submittedFields: fields,
           promptArtifact: level
@@ -113,9 +114,9 @@ function committedFeedback(
 describe("derivePolicyMetrics", () => {
   it("replays committed rounds from vault entries", () => {
     const entries = [
-      committedFeedback(1, { action: "continue", agentOutcome: "failed" }, "l2"),
-      committedFeedback(2, { action: "continue", agentOutcome: "success" }, "l1"),
-      committedFeedback(3, { action: "stop", stopReason: "completed", agentOutcome: "success" }, "l1"),
+      committedFeedback(1, { action: "continue", agentDecision: "continue" }, "l2"),
+      committedFeedback(2, { action: "continue", agentDecision: "continue" }, "l1"),
+      committedFeedback(3, { action: "stop", stopReason: "completed", agentDecision: "complete" }, "l1"),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
     assert.equal(metrics.committedRounds, 3);
@@ -130,37 +131,29 @@ describe("derivePolicyMetrics", () => {
     const entries = [
       committedFeedback(1, {
         action: "continue",
-        agentOutcome: "success",
+      agentDecision: "continue",
       }, "l2", [
-        "outcome", "output_summary", "should_continue",
-        "discovered_constraints", "claims",
+        "decision", "output_summary",
         "worker_results",
       ], {
-        outcome: "failed",
+        decision: "continue",
         output_summary: "made progress",
-        should_continue: true,
         next_context: "same_invocation",
         memory_patch: { upsert: [], remove: [] },
-        discovered_constraints: ["commands must not touch prod"],
-        claims: [{ id: "cr-12345678", outcome: "met" }],
         worker_results: [{
           agentId: "w1",
-          subAgentType: "general-purpose",
           subTask: "scan",
           resultSummary: "found the seam",
           outcome: "success",
-          discoveredConstraints: [],
         }],
       }),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
-    assert.equal(metrics.attemptedFieldUsage.discovered_constraints, 1);
-    assert.equal(metrics.attemptedFieldUsage.claims, 1);
+    assert.equal(metrics.attemptedFieldUsage.output_summary, 1);
     assert.equal(metrics.attemptedFieldUsage.worker_results, 1);
-    assert.equal(metrics.attemptedFieldUsage.outcome, undefined,
+    assert.equal(metrics.attemptedFieldUsage.decision, undefined,
       "core fields are not field-usage counts");
-    assert.equal(metrics.retainedFieldUsage.discovered_constraints, 1);
-    assert.equal(metrics.retainedFieldUsage.claims, 1);
+    assert.equal(metrics.retainedFieldUsage.output_summary, 1);
     assert.equal(metrics.retainedFieldUsage.worker_results, 1);
     assert.equal(metrics.fieldAccountingRounds, 1);
     assert.equal(metrics.fieldAccountingIncompleteRounds, 0);
@@ -170,26 +163,25 @@ describe("derivePolicyMetrics", () => {
     const entries = [
       committedFeedback(1, {
         action: "continue",
-        agentOutcome: "success",
+        agentDecision: "continue",
       }, "l2", [
-        "outcome", "output_summary", "should_continue",
-        "blocker",
+        "decision", "output_summary",
+        "worker_results",
       ], {
-        outcome: "failed",
+        decision: "continue",
         output_summary: "made progress",
-        should_continue: true,
         next_context: "same_invocation",
         memory_patch: { upsert: [], remove: [] },
       }, [{
-        path: "blocker",
-        code: "invalid_value",
+        path: "worker_results",
+        code: "not_array",
         handling: "dropped",
-        detail: "expected a string; the value was dropped",
+        detail: "expected an array",
       }]),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
-    assert.equal(metrics.attemptedFieldUsage.blocker, 1);
-    assert.equal(metrics.retainedFieldUsage.blocker, undefined);
+    assert.equal(metrics.attemptedFieldUsage.worker_results, 1);
+    assert.equal(metrics.retainedFieldUsage.worker_results, undefined);
     assert.equal(metrics.fieldAccountingRounds, 1);
     assert.equal(metrics.fieldAccountingIncompleteRounds, 0);
   });
@@ -210,11 +202,11 @@ describe("mergePolicyMetrics", () => {
 
   it("keeps vault-derived round counts and overlays live-only fields", () => {
     const derived = derivePolicyMetrics("metrics-loop", historyOf([
-      committedFeedback(1, { action: "continue", agentOutcome: "success" }),
+      committedFeedback(1, { action: "continue", agentDecision: "continue" }),
     ]));
     policyMetrics.recordRound("metrics-loop", {
       action: "continue",
-      agentOutcome: "success",
+      agentDecision: "complete",
     } as never);
     const live = policyMetrics.snapshot("metrics-loop");
     const merged = mergePolicyMetrics(derived, live);
@@ -226,7 +218,7 @@ describe("mergePolicyMetrics", () => {
 
   it("excludes rolled-back rounds from committed statistics", () => {
     const entries = [
-      committedFeedback(1, { action: "continue", agentOutcome: "success" }, "l2"),
+      committedFeedback(1, { action: "continue", agentDecision: "continue" }, "l2"),
       committedBacktrackRound(2, "metrics-loop", 1, { task: "Metrics task" }),
     ];
     const metrics = derivePolicyMetrics("metrics-loop", historyOf(entries));
@@ -236,22 +228,22 @@ describe("mergePolicyMetrics", () => {
 
   it("does not promote live-only decisions into committed metrics", () => {
     const derived = derivePolicyMetrics("metrics-loop", historyOf([
-      committedFeedback(1, { action: "continue", agentOutcome: "success" }),
+      committedFeedback(1, { action: "continue", agentDecision: "continue" }),
     ]));
     policyMetrics.recordRound("metrics-loop", {
       action: "reject",
       verificationFlags: [],
-      agentOutcome: "failed",
+      agentDecision: "continue",
     } as never);
     policyMetrics.recordRound("metrics-loop", {
       action: "reject",
       verificationFlags: [],
-      agentOutcome: "failed",
+      agentDecision: "continue",
     } as never);
     policyMetrics.recordRound("metrics-loop", {
       action: "terminate",
       verificationFlags: [],
-      agentOutcome: "failed",
+      agentDecision: "continue",
     } as never);
     const live = policyMetrics.snapshot("metrics-loop");
     const merged = mergePolicyMetrics(derived, live);
@@ -270,7 +262,7 @@ describe("live collector — commit semantics (v3.3.1)", () => {
     // acceptanceRate for loops that terminated pre-commit.
     resetPolicyMetrics();
     const decision = (action: string): never => ({
-      action, agentOutcome: "failed",
+      action, agentDecision: "continue",
     } as never);
     policyMetrics.recordRound("metrics-live-bucket", decision("terminate"));
     policyMetrics.recordRound("metrics-live-bucket", decision("recovery"));
@@ -310,17 +302,16 @@ describe("v3.9.2 — files reconciliation metrics", () => {
       coverage: "tracked_and_non_ignored_untracked" as const,
     },
   });
-  const fields = ["outcome", "output_summary", "should_continue", "claims"];
+  const fields = ["decision", "output_summary", "memory_patch"];
   const evaluation = () => ({
-    outcome: "failed",
+    decision: "continue",
     output_summary: "made progress",
-    should_continue: true,
     next_context: "same_invocation",
     memory_patch: { upsert: [], remove: [] },
   });
   const result = {
     action: "continue",
-    agentOutcome: "success",
+    agentDecision: "continue",
   };
 
   it("counts workspace facts from the persisted posture", () => {
@@ -542,12 +533,12 @@ describe("v4.1.3 — Loop Memory mechanical metrics", () => {
     policyMetrics.recordRound(loopId, {
       action: "reject",
       verificationFlags: [],
-      agentOutcome: "failed",
+      agentDecision: "continue",
     } as never);
     policyMetrics.recordRound(loopId, {
       action: "terminate",
       verificationFlags: [],
-      agentOutcome: "failed",
+      agentDecision: "continue",
     } as never);
     const merged = mergePolicyMetrics(derived, policyMetrics.snapshot(loopId));
     assert.deepEqual(merged.loopMemory, derived.loopMemory);
@@ -587,7 +578,7 @@ describe("v4.1.3 — Loop Memory mechanical metrics", () => {
       missing,
     ]));
     assert.equal(missingMetrics.loopMemory?.projectionIncomplete, true);
-    assert.match(String(missingMetrics.loopMemory?.projectionError), /round 3/);
+    assert.match(String(missingMetrics.loopMemory?.projectionError), /legacy/);
     assert.equal(missingMetrics.projectionIncomplete, false);
 
     const corrupt = committedFeedbackRound(1, {

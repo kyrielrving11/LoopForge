@@ -8,15 +8,10 @@
 
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import {
-  DEFAULT_POLICY,
   getPolicy,
   resetPolicy,
-  setPolicyForTest,
 } from "../policy.js";
 import {
   makeVerificationFlag,
@@ -35,7 +30,6 @@ import {
   boundaryFixture,
   committedBacktrackRound,
   committedFeedbackRound,
-  criterionClaims,
   evaluationFor,
   fixtureEvidencePosture,
   historyOf,
@@ -61,15 +55,14 @@ function rejectedEvaluation(): SelfEvaluation {
   // reaches the enforcement gate, which rejects the round before the stop
   // decision.
   return evaluationFor({
-    outcome: "success",
+    decision: "complete",
     outputSummary: "claimed completion",
-    shouldContinue: false,
   });
 }
 
 function continuingEvaluation(): SelfEvaluation {
   return evaluationFor({
-    outcome: "failed",
+    decision: "continue",
     outputSummary: "partial progress",
   });
 }
@@ -292,7 +285,6 @@ describe("v4.0.3 — RetryContext survives resume", () => {
       task: "task",
       engine: {} as never,
       currentRound: 1,
-      maxRounds: 10,
       status: "running" as const,
       createdAt: 1,
       roundSnapshot: snapshot,

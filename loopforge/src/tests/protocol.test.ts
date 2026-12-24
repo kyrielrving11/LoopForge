@@ -1,3 +1,4 @@
+import { buildSelfEvaluation } from "../self-eval.js";
 /** Tests for protocol type factories and serialisation. */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -6,11 +7,8 @@ import {
   NEXT_CONTEXTS,
   PROMPT_CONTEXT_MODES,
   isNextContext,
-  makeLoopObjective,
-  makeLoopRoundResult,
   makeLoopCompileRequest,
   makeLoopCompileResponse,
-  makeSelfEvaluation,
 } from "../protocol.js";
 
 describe("Protocol — Enums", () => {
@@ -52,17 +50,10 @@ describe("Protocol — Factory functions", () => {
     assert.deepEqual(resp.warnings, []);
   });
 
-  it("makeSelfEvaluation includes worker_results and empty-memory defaults", () => {
-    const se = makeSelfEvaluation();
-    assert.deepEqual(se.worker_results, []);
-    assert.deepEqual(se.memory_patch, { upsert: [], remove: [] });
-    assert.equal(se.next_context, undefined);
-  });
-
-  it("makeSelfEvaluation accepts worker_results override", () => {
+  it("buildSelfEvaluation accepts worker_results override", () => {
     const wr: import("../protocol.js").WorkerResult[] =
       [{ agentId: "abc", subTask: "search", resultSummary: "found 3 bugs", outcome: "success" }];
-    const se = makeSelfEvaluation({ worker_results: wr });
+    const se = buildSelfEvaluation({ decision: "complete", memory_patch: {}, worker_results: wr });
     assert.equal(se.worker_results!.length, 1);
     assert.equal(se.worker_results![0].agentId, "abc");
     assert.equal(se.worker_results![0].outcome, "success");

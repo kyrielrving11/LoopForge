@@ -46,7 +46,7 @@ export class RoundDriver {
         if (opts.baseline) {
             // v4.0.3: the redo compile carries the verified-restore fact so the
             // Recovery Brief never hard-codes `restore verified`.
-            response = this.compile(opts.restore ? { ...freshRequest, restore_verified: true } : freshRequest, loopId, opts.operatorAcceptance, opts.history);
+            response = this.compile(opts.restore ? { ...freshRequest, restore_verified: true } : freshRequest, opts.operatorAcceptance, opts.history);
             evidenceBaseline = opts.baseline.observations;
             boundary = opts.baseline.boundary;
             entrypointTrust = opts.baseline.entrypointTrust;
@@ -64,7 +64,7 @@ export class RoundDriver {
             // v4.1.0: the evidence phase is serialized workspace-wide; compile
             // stays outside the mutex and remains parallel.
             const [compiled, workspaceFacts] = await Promise.all([
-                Promise.resolve().then(() => this.compile(freshRequest, loopId, opts.operatorAcceptance, opts.history)),
+                Promise.resolve().then(() => this.compile(freshRequest, opts.operatorAcceptance, opts.history)),
                 this.withWorkspace(opts.operation, async () => {
                     const evidence = await this.collectEvidence(loopId, "before", { branchId: opts.branchId ?? rootBranchId(loopId), round, attempt: 1 }, opts.operation, this.checkpointStore
                         ? {
@@ -88,7 +88,7 @@ export class RoundDriver {
         }
         return this.finishPrepare(response, loopId, round, evidenceBaseline, { ...opts, sources }, boundary, entrypointTrust);
     }
-    compile(request, loopId, operatorAcceptance, history) {
+    compile(request, operatorAcceptance, history) {
         const response = this.engine.invokeLoopCompile(request, {
             ...(operatorAcceptance ? { operatorAcceptance } : {}),
             ...(history ? { history } : {}),
@@ -131,6 +131,7 @@ export class RoundDriver {
             // The retry prompt renders the held round's dreams unchanged; the
             // request is the only carrier (never `session.roundSnapshot`).
             held_dreams: rejected.dreams,
+            constraints_from_plan: rejected.compiled?.planConstraints ?? [],
             held_sources: rejected.sources,
             held_before_count: rejected.beforeEvidence.length,
             // v4.1.5: the same round's answered operator exchanges ride the retry.
@@ -139,7 +140,7 @@ export class RoundDriver {
             ],
         };
         delete retryRequest.pending_operator_assistance_request_id;
-        const response = this.compile(retryRequest, rejected.loopId, rejected.operatorAcceptance, opts.history);
+        const response = this.compile(retryRequest, rejected.operatorAcceptance, opts.history);
         if (!response.prompt_artifact) {
             throw new CompileFailureError("the retry compiler produced no prompt artifact");
         }
@@ -199,6 +200,7 @@ export class RoundDriver {
             // dream path is about to install (and would leak the OLD prompt's
             // dreams into the new compile).
             held_dreams: held.dreams,
+            constraints_from_plan: held.compiled?.planConstraints ?? [],
             held_sources: held.sources,
             held_before_count: held.beforeEvidence.length,
             // v4.1.5: the held snapshot is also the operator-exchange carrier. A
@@ -208,7 +210,7 @@ export class RoundDriver {
                 ...(held.operatorAssistanceRequestIds ?? []),
             ],
         };
-        const response = this.compile(compileRequest, held.loopId, held.operatorAcceptance, history);
+        const response = this.compile(compileRequest, held.operatorAcceptance, history);
         if (!response.prompt_artifact) {
             throw new CompileFailureError("the recompile produced no prompt artifact");
         }
@@ -315,6 +317,12 @@ export class RoundDriver {
         return new RoundTransactionCoordinator(this.store);
     }
     async complete(input) {
+        const transaction = this.coordinator();
+        const recovered = transaction.recover(input.snapshot);
+        if (recovered)
+            return { outcome: recovered, actualEvidence: recovered.snapshot.afterEvidence ?? [] };
+        const history = input.history ?? loadCommittedHistory(this.store, input.loopId);
+        const normalized = transaction.validate({ ...input, history });
         // v4.1.4: the round-start entrypoint baseline lets a command observation
         // keep an entrypoint deleted during the round (a recorded change).
         const { branchId, round, attempt } = input.snapshot;
@@ -323,20 +331,17 @@ export class RoundDriver {
         // the evidence await and immediately before the transaction runs.
         input.preCommitGuard?.();
         input.operation?.guard();
-        const transaction = this.coordinator();
         const outcome = transaction.process({
             snapshot: input.snapshot,
-            maxRounds: input.maxRounds,
             lease: input.lease,
             // v4.1.2: the commit path always sees the committed branch so the
             // transaction can validate the memory patch against its real base.
-            history: input.history ??
-                loadCommittedHistory(this.store, input.loopId),
-            selfEval: input.selfEval,
+            history,
+            selfEval: normalized.evaluation,
             actualEvidence,
             entrypointTrust: input.entrypointTrust,
-            normalizationDiagnostics: input.normalizationDiagnostics,
-            submittedFields: input.submittedFields,
+            normalizationDiagnostics: [...(input.normalizationDiagnostics ?? []), ...normalized.diagnostics],
+            submittedFields: input.submittedFields ?? normalized.submittedFields,
         });
         return { outcome, actualEvidence };
     }
@@ -365,8 +370,9 @@ export class RoundDriver {
     withWorkspace(operation, fn) {
         return operation ? operation.withWorkspace(fn) : fn();
     }
-    collectEvidence(loopId, phase, verificationScope, operation, opts) {
-        return EvidenceCollector.fromPolicy().collectAsync({
+    async collectEvidence(loopId, phase, verificationScope, operation, opts) {
+        const providers = [...getPolicy().evidence.providers];
+        const evidence = await EvidenceCollector.fromPolicy().collectAsync({
             loopId,
             phase,
             verificationScope,
@@ -377,6 +383,12 @@ export class RoundDriver {
             ...(opts?.maxPaths !== undefined ? { maxPaths: opts.maxPaths } : {}),
             ...(opts?.entrypointTrust ? { entrypointTrust: opts.entrypointTrust } : {}),
         });
+        for (const name of providers) {
+            if (!evidence.some(o => o.phase === phase && o.providerId === name)) {
+                throw new Error(`Missing ${phase} observation for enabled provider: ${name}`);
+            }
+        }
+        return evidence;
     }
 }
 //# sourceMappingURL=round-driver.js.map

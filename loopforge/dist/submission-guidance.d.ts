@@ -9,8 +9,7 @@
  * nothing, and makes no business decision. The runtime's submission boundary
  * remains the only validator.
  */
-import type { CriterionStatus } from "./protocol.js";
-export type FieldNature = "report" | "claim" | "proposal" | "transition" | "control";
+export type FieldNature = "report" | "transition" | "control";
 export interface FieldGuide {
     /** Dotted path, e.g. `memory_patch.upsert[0].id`. */
     path: string;
@@ -46,7 +45,7 @@ export interface FieldGuide {
  *  required while continuing; those are delivered as descriptions so the
  *  runtime validates them and answers with `evaluation_invalid`. */
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
-export declare const FIELD_ORDER: readonly ["outcome", "should_continue", "output_summary", "claims", "objective_refinement", "discovered_constraints", "retracted_constraints", "memory_patch", "next_context", "worker_results", "blocker"];
+export declare const FIELD_ORDER: readonly ["decision", "output_summary", "memory_patch", "next_context", "worker_results", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 export declare const NEXT_ACTIONS: string;
 export declare const MEMORY_ID_GUIDANCE = "Choose a stable ID for a new Loop Memory entry; reuse the exact ID to revise it.";
@@ -98,39 +97,21 @@ export declare const DREAM_TOOL_DESCRIPTION: string;
  *  response onward; the old prompt header's `State:` line is stale by
  *  construction (the dream changed the cognition). */
 export declare const DREAM_DELIVERY_GUIDANCE: string;
-/** v4.1.2: every field the submission contract requires. `next_context` is
- *  conditionally required (continuing rounds only); it is still listed here
- *  so prompt templates and metrics never treat it as an optional opportunity. */
+/** Includes decision-dependent requirements (next_context and blocker). */
 export declare const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
-/** v4.1.2: the two minimal legal evaluation shapes. They are the base
- *  templates the L2 submission contract publishes; the L1/L0 one-line
- *  contract names the required fields without re-printing both objects. */
+/** Minimal continuing and completed submissions. */
 export declare const SUBMISSION_CONTINUE_BASE: string;
-export declare const SUBMISSION_STOP_BASE = "{\"outcome\":\"success\",\"should_continue\":false,\"memory_patch\":{}}";
+export declare const SUBMISSION_STOP_BASE = "{\"decision\":\"complete\",\"memory_patch\":{}}";
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
 export declare const ARRAY_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare function fieldGuide(path: string): FieldGuide | undefined;
 export declare function fieldGuideDescription(path: string): string;
-/** The claims structure hint. Its child descriptions come from the same field
- *  guide the prompt and receipts use. Like the memory hint it is
- *  annotation-only below the root: the runtime normalizes advisory claims, so
- *  the advertised schema must not pre-reject them. */
-export declare const CLAIMS_GUIDANCE: {
-    readonly description: string;
-    readonly example: readonly [{
-        readonly id: "cr-12345678";
-        readonly outcome: "met";
-    }];
-};
 /** The model-facing memory_patch tree. The root is typed only so the field is
  *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
  *  no nested assertion here can become a transport rejection. */
 export declare function memoryPatchSchemaHint(variant: "evaluation" | "recovery" | "dream"): Record<string, unknown>;
-/** The model-facing claims tree. Child descriptions are the field guide's own
- *  text; no nested type/required/enum assertion is published. */
-export declare function claimsSchemaHint(): Record<string, unknown>;
 /** Hash the exact stable field-meaning facts. Kept pure so a test can prove
  *  that a hint/limit change moves GUIDANCE_ID. */
 export declare function computeGuidanceId(payload: unknown): string;
@@ -145,39 +126,15 @@ export declare function guidanceIdFacts(): Record<string, unknown>;
 export declare const GUIDANCE_ID: string;
 /** The current SelfEvaluation + ExecutionReport paths, for a schema-sync test. */
 export declare function allFieldGuidePaths(): string[];
-export interface FieldExampleContext {
-    commands: ReadonlyArray<string>;
-    criteria?: ReadonlyArray<CriterionStatus>;
-}
-/** A legal minimal example for a field, or null when the current facts make the
- *  field unusable (no real id/command to cite). The renderer omits nulls; it
- *  never invents an id. */
-export declare function fieldExample(path: string, ctx: FieldExampleContext): unknown | null;
-/** Semantic applicability — the ONE rule, deliberately independent of prompt
- *  level. Core fields and the two baseline execution-report fields are always
- *  applicable; the rest depend on facts the runtime can actually observe.
- *  Future events (delegation, a subtask boundary, a falsified assumption)
- *  remain conditional opportunities, not render-time facts. */
-export declare function isFieldApplicable(path: string, facts: SelfEvalPromptContext): boolean;
-/** Optional-field membership: a non-core, non-required, applicable field.
- *  The level is deliberately absent — L0/L1/L2 offer the same fields; only
- *  state density changes. */
-export declare function isFieldPrompted(path: string, facts: SelfEvalPromptContext): boolean;
-/** Deterministic optional-field order, shared by the renderer and tests. */
-export declare function promptedFieldPaths(facts: SelfEvalPromptContext): string[];
-export interface SelfEvalPromptContext {
-    round: number;
-    maxRounds?: number;
-    commands: ReadonlyArray<string>;
-    criteria?: ReadonlyArray<CriterionStatus>;
-}
+/** Optional fields have the same order at every prompt level. */
+export declare function promptedFieldPaths(): string[];
 /** The fresh-conversation (L2) submission contract: the minimal legal shapes,
  *  the optional field NAMES, and one sentence for the context decision. */
-export declare function renderSelfEvalBlock(ctx: SelfEvalPromptContext): string;
+export declare function renderSelfEvalBlock(): string;
 /** The continuing-invocation (L1/L0) submission contract: ONE line. The
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
-export declare function renderSubmitLine(_ctx: SelfEvalPromptContext): string;
+export declare function renderSubmitLine(): string;
 /** The ATTEMPTED manifest: known paths present in the raw payload, in
  *  FIELD_ORDER. Presence means the key is an own property with a defined
  *  value; an explicit `null` is still an attempt (the normalizer diagnoses

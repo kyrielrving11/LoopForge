@@ -12,7 +12,6 @@ import {
 } from "../progress.js";
 import type { MachineObservation } from "../protocol.js";
 import { committedBacktrackRound, committedFeedbackRound, withTransaction } from "./_helpers.js";
-import { deriveCriterionId } from "../token-utils.js";
 
 /** The durable session document — the frontier a read-only view reads. */
 function sessionEntry(loopId: string, currentRound: number): Record<string, unknown> {
@@ -28,17 +27,13 @@ describe("CommittedRoundView", () => {
   it("decodes the durable committed envelope", () => {
     const raw = committedFeedbackRound(2, {
       loopId: "view",
-      outcome: "partial",
-      met: [deriveCriterionId("criterion")],
+      decision: "continue",
       attempt: 3,
     });
     const durable = decodeCommittedRound(raw)!;
     assert.equal(durable.round, 2);
     assert.equal(durable.attempt, 3);
-    assert.equal(durable.agentOutcome, "partial");
-    assert.deepEqual(durable.claims, [
-      { id: deriveCriterionId("criterion"), outcome: "met" },
-    ]);
+    assert.equal(durable.agentDecision, "continue");
   });
 
   it("excludes in-flight and rejected snapshots", () => {
@@ -82,7 +77,7 @@ describe("CommittedRoundView", () => {
     const entries = [
       committedFeedbackRound(1, { loopId: "ro" }),
       committedFeedbackRound(2, { loopId: "ro" }),
-      committedFeedbackRound(3, { loopId: "ro", outcome: "success" }),
+      committedFeedbackRound(3, { loopId: "ro", decision: "complete" }),
       sessionEntry("ro", 4),
     ];
     assert.deepEqual(
@@ -92,12 +87,12 @@ describe("CommittedRoundView", () => {
   });
 
   it("v3.8.1: a stopped loop keeps its final round", () => {
-    // A stop / terminate / max_rounds leaves currentRound ON the round it just
+    // A stop or termination leaves currentRound ON the round it just
     // committed. Bounding there — which is what a naive read-only bound would
     // do — silently drops the loop's last round. No directive is in effect, so
     // the window stays unbounded and the final round survives.
     const entries = [
-      committedFeedbackRound(1, { loopId: "ro", outcome: "success" }),
+      committedFeedbackRound(1, { loopId: "ro", decision: "complete" }),
       sessionEntry("ro", 1),
     ];
     assert.deepEqual(readOnlyRounds(entries).map((view) => view.round), [1]);
@@ -122,17 +117,13 @@ describe("CommittedRoundView", () => {
   it("projects a committed view to the compiler's previous-round shape", () => {
     const view = decodeCommittedRound(committedFeedbackRound(2, {
       loopId: "parity",
-      outcome: "partial",
-      discoveredConstraints: ["a limit"],
-      met: [deriveCriterionId("criterion")],
+      decision: "continue",
     }));
     assert.ok(view);
     const result = roundResultFromCommittedRound(view);
     assert.equal(result.round, 2);
     assert.equal(result.output_summary, "Committed round 2.");
-    assert.deepEqual(result.discovered_constraints, ["a limit"]);
-    assert.equal(result.agentOutcome, "partial");
-    assert.deepEqual(result.claims, view.claims);
+    assert.equal(result.agentDecision, "continue");
   });
 
   it("finds a deep-restore backtrack by target + 1", () => {
@@ -175,7 +166,7 @@ describe("CommittedRoundView", () => {
         constraints_active: [],
         committed_action: "continue",
       },
-      outcome: "failed",
+      decision: "continue",
     }, "continue", {
       beforeEvidence: [
         git("git", "before", "aaa"),

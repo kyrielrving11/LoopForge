@@ -1,12 +1,14 @@
 # 下一代 LoopForge 核心机制架构方案 · 第三版
 
-**2026-12-23　工程设计基准**　｜　[核心 4.1.8](../../../loopforge/package.json) `7079fd5`　｜　[适配器原型](../../../../../LoopForgeAdapter/experiments/HELD-REOPEN.md) `d42ca88`
+**2026-12-23　工程设计基准**　｜　[核心 4.1.8](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/package.json) `7079fd5`　｜　[适配器原型](../ARCHIVE.md#local-loopforgeadapter-experiments-held-reopen-md) `d42ca88`
 
 **2026-12-24　工程进度**　[查看 B0 存储修复与资料归档](B0.md)　·　[B1 原件保存、同轮修订、四个读取视图与验收](B1.md)　·　[B2 记忆修订、展示与统一读取](B2.md)　·　[B3 工作轮、自评与交接回执](B3.md)　·　[B4 统一编译、独立开场与投递解释](B4.md)。开发分支使用 4.2.0，[B5 受控接管与压缩恢复](B5.md)已接入核心及 Claude Code 适配器。[B6 联合验收](B6.md)记录了多机制并发、回退和回执丢失时的行为、复测结果及尚未验证的范围。
 
 **工程审查**　[七个模块、统一编译和适配器的代码复核、接口调整及 1,459 项测试结果](REVIEW.md)。其中 Replay 与 Explain 的返回结构及可信输入的批量接收语义以本次审查为准。
 
 **实验前优化**　[有效修订、提醒与正文、压缩恢复、分页和连接复用的调整与 1,468 项测试结果](OPTIMIZATION.md)。`current` 和 `inputs(select=active)` 的工作视图及投递规则以此记录为准。
+
+**使用文档**　[当前版本的安装与连接](../../../README.zh-CN.md#安装) · [模型使用的 Forge 技能](../../../loopforge/skills/forge/SKILL.md) · [适配器中文说明书](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.zh-CN.md) · [本地研究资料索引](../ARCHIVE.md)
 
 第三版是设计编号。设计起点为 4.1.8。本文统合前两版、七个模块的逐项讨论、联合审查和[最后三项决定](../v2.1/COMPILER.md#agreed)。历史文档保留当时的备选与证据。下一代工程按本目录解释已确认的选择。已实现接口和限制以各批工程记录、源码及测试为准。
 

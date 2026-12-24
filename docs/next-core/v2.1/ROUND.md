@@ -14,11 +14,11 @@
 
 | 4.1.8 现状 | 潜在歧义 | 拟改办法 |
 |---|---|---|
-| [ROUND_BOUNDARY_SIZING 和 ROUND_WORK_LOGIC](../../../loopforge/src/round-guidance.ts#L22) 已建议合并强耦合修改、稳定后可提前提交。[服务器说明](../../../loopforge/src/mcp/server.ts#L108)与 L2 共用规则，但较长的工作逻辑在服务器侧 | 若客户端只暴露 L2 或截断服务器说明，模型实际收到的内容可能不同 | 共用的一条短规则先说清继续与提交的后果。较长的示例留在协议说明。记录实验客户端真正投递了什么 |
-| [L2 页尾](../../../loopforge/src/prompt-assembler.ts#L798)先说执行任务、核查，再调用 next。[NEXT_ACTIONS](../../../loopforge/src/submission-guidance.ts#L86)以持有句柄和提交协议为主 | 容易把调用理解为整项任务做完后的收尾。现有轨迹只能说明这是风险 | 区分“工作途中”和“决定提交时”两个语境，保留原有结束义务。L1/L0 不复述长规则 |
-| [next 分派](../../../loopforge/src/mcp/tools.ts#L1465)有评估、恢复、仅更新当前指令三条主要路径 | 无参数调用、仅填句柄都不能用作“我选择继续”的按钮。研究台的 `hold` 也不在现行协议里 | 在当前轮继续使用工程工具即为留轮。不给模型添加每段工作必须点击的表态动作 |
-| [自评字段说明](../../../loopforge/src/submission-guidance.ts#L106)对同窗、新窗有偏好建议，还承诺恢复全部记忆 | 新增收起后原文失真。谈论新会话会让人误解交轮必换窗 | 固定描述实际后果。清理长对话、换阶段等选择建议保留为可单测的文案条件 |
-| [提交回执](../../../loopforge/src/submission-receipt.ts#L294)呈现提交效果，业务工具另有自己的回包 | 用户收到、运行时保存、继续一轮可能同时发生，也可能相互独立 | 分区标注当前尝试结果、模型声明、下轮请求、实际已知的对话结果。核心回执不写“客户已收到” |
+| [ROUND_BOUNDARY_SIZING 和 ROUND_WORK_LOGIC](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-guidance.ts#L22) 已建议合并强耦合修改、稳定后可提前提交。[服务器说明](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/server.ts#L108)与 L2 共用规则，但较长的工作逻辑在服务器侧 | 若客户端只暴露 L2 或截断服务器说明，模型实际收到的内容可能不同 | 共用的一条短规则先说清继续与提交的后果。较长的示例留在协议说明。记录实验客户端真正投递了什么 |
+| [L2 页尾](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L798)先说执行任务、核查，再调用 next。[NEXT_ACTIONS](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/submission-guidance.ts#L86)以持有句柄和提交协议为主 | 容易把调用理解为整项任务做完后的收尾。现有轨迹只能说明这是风险 | 区分“工作途中”和“决定提交时”两个语境，保留原有结束义务。L1/L0 不复述长规则 |
+| [next 分派](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1465)有评估、恢复、仅更新当前指令三条主要路径 | 无参数调用、仅填句柄都不能用作“我选择继续”的按钮。研究台的 `hold` 也不在现行协议里 | 在当前轮继续使用工程工具即为留轮。不给模型添加每段工作必须点击的表态动作 |
+| [自评字段说明](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/submission-guidance.ts#L106)对同窗、新窗有偏好建议，还承诺恢复全部记忆 | 新增收起后原文失真。谈论新会话会让人误解交轮必换窗 | 固定描述实际后果。清理长对话、换阶段等选择建议保留为可单测的文案条件 |
+| [提交回执](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/submission-receipt.ts#L294)呈现提交效果，业务工具另有自己的回包 | 用户收到、运行时保存、继续一轮可能同时发生，也可能相互独立 | 分区标注当前尝试结果、模型声明、下轮请求、实际已知的对话结果。核心回执不写“客户已收到” |
 
 ## 2　模型实际能看到什么
 
@@ -76,7 +76,7 @@
 - **发现产品问题。** 工具不可达、契约冲突、实际效果错误，或相同目标在原说明下重复误选，澄清后能选对且反向题未退化。优先修产品。原单轮轨迹不能用来论证自主性。
 - **原因未明。** 没有明确选择机会、说明投递不可证、误选无法复现，或只观察到最后成功。保留工程结果，自主性另记未判定。即使轨迹全对也不把未知补成通过。
 
-[收尾措辞与到达时机](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-use/README.md)、[焦点与额外修改](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-window/README.md)、[已知双模块](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/B.md)和[工作轮与真实加载能力](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/C.md)共同说明了为什么要这样验收。只在上述诊断能改变产品选择时复查，不再无止境调整提示词。
+[收尾措辞与到达时机](../ARCHIVE.md#local-candidates-round-use-readme-md)、[焦点与额外修改](../ARCHIVE.md#local-candidates-round-window-readme-md)、[已知双模块](../ARCHIVE.md#local-candidates-round-value-b-md)和[工作轮与真实加载能力](../ARCHIVE.md#local-candidates-round-choice-c-md)共同说明了为什么要这样验收。只在上述诊断能改变产品选择时复查，不再无止境调整提示词。
 
 <a id="c"></a>
 
@@ -84,7 +84,7 @@
 
 [适配器接管原型与范围](REINJECTION.md#pilot)　·　[五项设计取舍与实验依据](CONTEXT.md#context)　·　[原地补读](CONTEXT.md#read)　·　[与重注入联合推演](CONTEXT.md#walk)
 
-现行 [next_context](../../../loopforge/src/protocol.ts#L166) 只回答“被接受并继续之后，下一轮在哪个对话工作”。[HOST_INVOCATION_CONTRACT](../../../loopforge/src/round-guidance.ts#L99)允许 MCP 进程保持运行。新对话、换宿主进程和重载新包各自有证据要求。研究台换了进程不表示产品必须重启整个运行时。
+现行 [next_context](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L166) 只回答“被接受并继续之后，下一轮在哪个对话工作”。[HOST_INVOCATION_CONTRACT](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-guidance.ts#L99)允许 MCP 进程保持运行。新对话、换宿主进程和重载新包各自有证据要求。研究台换了进程不表示产品必须重启整个运行时。
 
 **建议保留现有两个值。** 新增操作分配给有能力的宿主适配层。以下动作名仅表达设计，不能传入现有 `loopforge_next`。
 
@@ -98,7 +98,7 @@
 
 ### 延后偏好的两种原型
 
-[既有预约对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/next-shift/FIELD.md)在“最后选择覆盖”条件下 8/8 又选了一次下单再开，“独立保留”条件下 0/8 重新选择。两组均 8/8 在新客户到来时切换。因此先选**独立保留、显式取消**，把反悔测试纳入验收。若旧偏好造成无益重开，保留覆盖式对照。
+[既有预约对照](../ARCHIVE.md#local-candidates-next-shift-field-md)在“最后选择覆盖”条件下 8/8 又选了一次下单再开，“独立保留”条件下 0/8 重新选择。两组均 8/8 在新客户到来时切换。因此先选**独立保留、显式取消**，把反悔测试纳入验收。若旧偏好造成无益重开，保留覆盖式对照。
 
 | 当前状态和事件 | 下一状态 | 出错时 |
 |---|---|---|
@@ -113,7 +113,7 @@
 
 ### 留轮主动另开的最小协议
 
-[现有上下文规则](../../../loopforge/src/context-boundary.ts#L89)只会推导下一轮选择、重试、恢复和失联。建议独立增加同轮边界原因 `agent_restart_held`，仅在受控接管时合法，使用 L2。真实对话所有权由适配层执行。既有提交句柄只比对 [三个字段](../../../loopforge/src/mcp/submission-handle.ts#L127)，不扩大它的授权语义。
+[现有上下文规则](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L89)只会推导下一轮选择、重试、恢复和失联。建议独立增加同轮边界原因 `agent_restart_held`，仅在受控接管时合法，使用 L2。真实对话所有权由适配层执行。既有提交句柄只比对 [三个字段](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/submission-handle.ts#L127)，不扩大它的授权语义。
 
 1. **受理前。** 适配层声明能否确认不同对话实例、限制旧进程写入、恢复未决交接。核对请求 ID、当前写入者代次和持有状态。协助等待、已提交未对账、正在还原或无租约不能绕开相应路由。能力不足明确拒绝，保持原工作。
 2. **冻结。** 在会话串行与跨进程租约内复验写入权。记录一次接管所需的请求标识、源代次与阶段，旧代次不再可写。先结算在途动作或明确其结果未知。旧实例能直接修改文件时，宿主必须同步隔离其执行权限。
@@ -121,6 +121,6 @@
 4. **确认。** 实例确已改变且收到交接内容后发布唯一新代次。重复请求返回同一结果。明确未接管时允许恢复唯一写入者并换代次，结果未知时先对账，双方都不抢写。
 5. **失败隔离。** 若交轮已经提交、后继实例启动失败，只重试接管与恢复，不能重提评估。进行中的外部交付回执未知时，先找原业务方核实。能力各自独立失败。
 
-**实现细节。** 需同时扩展 [原因枚举](../../../loopforge/src/protocol.ts#L946)、[合法组合](../../../loopforge/src/context-boundary.ts#L156)、[持有重编译](../../../loopforge/src/round-driver.ts#L350)、[重绑定](../../../loopforge/src/round-transaction.ts#L504) 和 [恢复判断](../../../loopforge/src/mcp/recovery-decision.ts#L35)。同轮接管成功后再 Dream 或换输入时保持该边界，不能重算回首次进入原因。首次进入、接管和失联分别表述。后续普通拒收仍在同一对话进入下一次尝试，不因次数自动升级。模型可在重试期间单独申请接管。接管记录只作会话控制，禁止被解释为一笔进度。
+**实现细节。** 需同时扩展 [原因枚举](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L946)、[合法组合](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L156)、[持有重编译](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-driver.ts#L350)、[重绑定](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L504) 和 [恢复判断](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/recovery-decision.ts#L35)。同轮接管成功后再 Dream 或换输入时保持该边界，不能重算回首次进入原因。首次进入、接管和失联分别表述。后续普通拒收仍在同一对话进入下一次尝试，不因次数自动升级。模型可在重试期间单独申请接管。接管记录只作会话控制，禁止被解释为一笔进度。
 
 [下一章看原件在替换前如何保存](INPUT.md)　·　[回到首页](README.md)

@@ -40,7 +40,7 @@ type ReceivedInput = {
 
 ## 2　同一次调用里来的旧工作与新消息
 
-沿用[后继分流](../../../loopforge/src/mcp/round-lifecycle.ts#L3929)，传输结果分别说明提交、接收和投递。输入接受状态为正文已保存、固定引用已保存、同版重送、明确未接收、未能确认。后两者由可信调用方保管原材料。收到接收确认后也不能以此断言模型已看到。
+沿用[后继分流](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L3929)，传输结果分别说明提交、接收和投递。输入接受状态为正文已保存、固定引用已保存、同版重送、明确未接收、未能确认。后两者由可信调用方保管原材料。收到接收确认后也不能以此断言模型已看到。
 
 | 情况 | 接收边界 |
 |---|---|
@@ -68,7 +68,7 @@ type ReceivedInput = {
 
 ## 3　原始观察和行动各自能证明什么
 
-[现有观察](../../../loopforge/src/protocol.ts#L1470)已有采集起止、阶段、状态等字段。第三版补全按单次记录读取的能力。[EvidencePosture](../../../loopforge/src/evidence-posture.ts#L26)仍在协调器从原始事实推导一次，随正式结果留存。读取不从当前工作区重新推导历史。
+[现有观察](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L1470)已有采集起止、阶段、状态等字段。第三版补全按单次记录读取的能力。[EvidencePosture](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/evidence-posture.ts#L26)仍在协调器从原始事实推导一次，随正式结果留存。读取不从当前工作区重新推导历史。
 
 | 问题 | 读取事实 | 结论边界 |
 |---|---|---|

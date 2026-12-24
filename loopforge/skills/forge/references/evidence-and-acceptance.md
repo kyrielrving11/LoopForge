@@ -29,7 +29,8 @@ replay, and explain; they never become machine evidence.
 
 ## Operator criterion bindings
 
-The Operator declares immutable `criterion_bindings` once at loop start. Each
+At startup the operator may supply `criterionBindings` on `loopforge_start`.
+The stored acceptance uses `criterion_bindings`. Each
 binding names one success criterion and configured, enabled, after-capable
 command ids. The Agent cannot add, change or remove a binding.
 
@@ -54,8 +55,9 @@ scripts to invent one.
 
 The live policy and tool schema own the executable/argument form, workspace
 confinement, phase, timeout, output cap, success exit codes, and configuration
-hash. `loopforge doctor` statically checks configured commands and never
-executes one. A command disabled or reconfigured after loop start does not
+hash. Plain `loopforge doctor` checks configured commands without running them.
+The explicit `--repeat-command NAME` diagnostic can execute a command twice.
+Use it only when repeating that command is safe. A command disabled or reconfigured after loop start does not
 rewrite a historical observation; it appears as a current capability fact.
 
 A command's **entrypoint** is the file it names plus `package.json` when a
@@ -68,6 +70,15 @@ inside the round you expect it to verify if you want a clean entrypoint fact.
 To keep a script that must survive a rollback, make it part of the committed
 workspace before the round that depends on it. Restoring to an earlier
 checkpoint discards work the target boundary did not already carry.
+
+## Reading a submission
+
+Use the returned `submission_receipt` and the full `last_submission` from
+`loopforge_status(loopId, view="session")`. Check `record`, `disposition` and
+`entered_history`. A rollback directive has its own record. If a successor
+could not be prepared, check whether the previous evaluation already committed
+before asking the lifecycle owner to resume. Never repeat an external effect
+solely because a reply was lost.
 
 ## IDs and Agent judgment
 

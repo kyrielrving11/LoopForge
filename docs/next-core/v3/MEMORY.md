@@ -6,7 +6,7 @@
 
 ## 1　一个补丁入口，一套折叠规则
 
-模型只保存自己认为值得延续的认识。一次 Dream 至少可以做到“我有点怀疑之前的解释，但尚不知道原因”。不要求根因、置信度、计划、任务 ID 或证明。旧版[工具](../../../loopforge/src/mcp/tools.ts#L354)保留 `loopforge_dream`、`memory_patch`、`delivery=full / effect`。评估复用同一套补丁。
+模型只保存自己认为值得延续的认识。一次 Dream 至少可以做到“我有点怀疑之前的解释，但尚不知道原因”。不要求根因、置信度、计划、任务 ID 或证明。旧版[工具](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L354)保留 `loopforge_dream`、`memory_patch`、`delivery=full / effect`。评估复用同一套补丁。
 
 ```ts
 type Entry = { id: string, text: string, title?: string | null, sources?: string[] }
@@ -57,12 +57,12 @@ type RecoveryPatch = { upsert?: Entry[] }
 
 ### 应用与重放顺序
 
-1. 核对实例、句柄和可见快照。保持[原有稳定 ID 格式](../../../loopforge/src/loop-memory.ts#L37)。逐数组拒绝重复 ID。remove 不与同 ID 写入或展示操作共存，expand 与 shelve 互斥。新增允许同包指定展示。不存在且未新建的目标不能操作。
+1. 核对实例、句柄和可见快照。保持[原有稳定 ID 格式](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L37)。逐数组拒绝重复 ID。remove 不与同 ID 写入或展示操作共存，expand 与 shelve 互斥。新增允许同包指定展示。不存在且未新建的目标不能操作。
 2. 对候选视图先处理正文、标题、来源和长期显示偏好。新条目默认收起，修改继承原偏好。省略 title 或 sources 沿用，null 清标题，空数组清出处。正文变化与来源变化分别计。撤回后重建同名项产生新的使用期。
 3. watch 按数组顺序作用于候选关系，可转给同包新项。先完成显式转交，再让已撤回条目剩余关系失效。验证每个最终目标。任一引用越权、类型冲突或位置非法，整包不生效。
 4. 解析最后的 show_next 和 opening，绑定到最终有效版本。临时展示中再次显式收起即使长期偏好未变也属有效操作。先比较全部有效字段再判断是否无变化。
 5. 有变化的 Dream 持久化持有态，重新绑定，分开报告实际保存、关系、展示偏好和本次未显示项。无变化不落盘、不续租、不换句柄。交轮空补丁不阻止评估。失败要区分整包拒绝、存储未确认、已存但未展示。
-6. [可见分支折叠](../../../loopforge/src/loop-memory.ts#L571)按恢复指令、轮内 Dream 序号、已接受评估处理。先判定有效分支。当前持有操作只叠一次。索引、正文、当前计数和回查来自同一解释。每次恢复均可与从零重放结果核对。
+6. [可见分支折叠](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L571)按恢复指令、轮内 Dream 序号、已接受评估处理。先判定有效分支。当前持有操作只叠一次。索引、正文、当前计数和回查来自同一解释。每次恢复均可与从零重放结果核对。
 
 <a id="history"></a>
 

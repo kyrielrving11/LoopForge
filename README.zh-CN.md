@@ -8,6 +8,16 @@ LoopForge 是一个本地 TypeScript runtime 和 MCP server，用来管理跨越
 
 [English](./README.md) · [安装与集成手册](./loopforge/README.md)
 
+## 4.2.0 使用入口
+
+| 使用方式 | 从哪里开始 |
+| --- | --- |
+| Claude Code，自动重开对话、处理接管和压缩恢复 | 先读[适配器中文说明书](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.zh-CN.md)。适配器会建立专用的 LoopForge 连接。 |
+| 已能管理 MCP 的客户端 | 按[安装](#安装)连接核心，再读 [Forge 技能](loopforge/skills/forge/SKILL.md)。由客户端落实新对话边界。 |
+| 将运行时嵌入自己的应用 | 查看 [TypeScript API](loopforge/README.md#typescript-api) 和[可信输入规则](loopforge/README.md#received-inputs-and-current-work-in-420)。 |
+
+当前接口以[集成手册](loopforge/README.md)为准。设计取舍与验证范围见[第三版架构](docs/next-core/v3/README.md)。
+
 ## 基本思路
 
 长期编码任务由多个工作切片组成，不是一段不间断的对话。对话历史可能包含未完成的修改、被拒绝的尝试、过时的声明，或后来已经放弃的改动。LoopForge 会把每个轮次的边界记录下来：
@@ -84,7 +94,7 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 作者报告不能改写原始任务、验收标准、命令绑定和硬约束。阶段性判断可写入 Loop Memory。模型可以留在原轮继续工作，也可随时 Dream 或提交阶段成果。运行时不再设置轮数上限。
 
-使用版本 17 的策略文件启动新 Loop。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
+4.2.0 策略文件中的 `version` 必须为字符串 `"18"`。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
 
 [独立开场与投递解释](docs/next-core/v3/B4.md)支持按顺序选取记忆、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
 
@@ -100,7 +110,7 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
 
 ## 一次典型的工作循环
 
-1. 调用 `loopforge_status(view=all)`。如果已有对应目标，就恢复现有 loop；只有新目标才启动新 loop。
+1. 适配器已提供当前工作提示时，直接接手。自行管理 MCP 生命周期时，先用 `loopforge_status(view="all")` 查找并恢复已有任务，只有新目标才新建 loop。
 2. 按返回的 prompt 工作，在工作区完成一个连贯的改动。
 3. 检查实际工作区和已配置命令的观察结果。
 4. 用当前句柄提交评估，或明确请求恢复。每次评估都包含 `decision` 和 `memory_patch`。继续时选择 `continue` 并填写 `next_context`，整体完成选 `complete`，受阻选 `blocked` 并说明 `blocker`。只有继续时可以指定 `memory_patch.show_next`。
@@ -110,15 +120,30 @@ MCP schema 是字段接口的准确信息来源。可选字段按具体事件使
 
 ## 安装
 
-```bash
-npm install -g loopforge
-loopforge init --client claude
-claude mcp add loopforge -- npx loopforge mcp
+使用 Node.js 18 或更高版本。从存放工具的目录打开 PowerShell，将示例项目路径替换为实际存在的工作区。以下命令直接使用刚构建的核心。
+
+```powershell
+git clone https://github.com/kyrielrving11/LoopForge.git
+Set-Location LoopForge/loopforge
+npm ci
+npm run build
+$Core = (Resolve-Path ./dist/cli.js).Path
+node $Core --version
+Set-Location 'C:\work\my-project'
+$Project = (Get-Location).Path
+node $Core init --client claude --workspace $Project
+node $Core doctor --json
 ```
 
-`loopforge init` 支持 `claude`、`codex` 和 `generic` 客户端。运行时要求 Node.js 18 或更高版本，且没有运行时依赖。这个 package 也可以作为 TypeScript 库使用。
+**直接连接 Claude MCP** 时，在目标项目中执行一次注册。
 
-CLI 参数、MCP 工具、policy、存储、恢复和 TypeScript 导出说明见[安装与集成手册](./loopforge/README.md)。
+```powershell
+claude mcp add loopforge -- node "$Core" mcp --workspace "$Project"
+```
+
+使用 Codex 时，把初始化参数换成 `--client codex`，注册命令换成 `codex mcp add`。使用适配器时跳过手动注册，在启动和恢复时都传入 `--loopforge-cli "$Core"`。
+
+`init` 保留已有策略和技能。看到 `Stale:` 时先备份自行修改的技能文件，再按需使用 `--force` 更新。旧策略需要按[当前模板](loopforge/loop_policy.json)核对，不能仅改版本号。详细路径、CLI 和存储说明见[集成手册](loopforge/README.md)。
 
 ## LoopForge 不负责什么
 

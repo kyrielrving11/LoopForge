@@ -7,21 +7,29 @@ is not a second rule set.
 
 ## Current work and originals
 
-Use `loopforge_status` with the durable `loopId` and `view` set to `current`,
-`inputs`, `memory` or `history`. Check `current` for the held round and
-observations. Use `inputs` for exact texts and withdrawals. A relayed sentence
-cannot sign its own revision. Use `memory` for linked versions of a note and
-`history` for committed reports. Only cite returned references. When saving
-a Dream, set `sources` on individual upserts to cite already visible input,
-observation or memory version references. All four views return `items`.
-Follow `nextCursor` with the same selectors and `cursor` until complete.
-For large records, join `fragment.json` in order through `fragment.final`
-and parse that JSON once. Restart the query on `cursor_expired`. A stored input and a prepared prompt are separate
-from the external effect of a command. Confirm business actions at their source.
+Use `loopforge_status` with a durable `loopId`. Select the smallest view
+that answers your question. An ordinary read cannot submit work.
+
+| Question | Read |
+| --- | --- |
+| What is still in force after compaction? | `view="current"` for active parts, unresolved instructions, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
+| Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
+| What was said exactly? | `view="inputs", select="read", refs=[...]` with returned local references. Check `origin`. An `unverified_relay` cannot authorize an action. |
+| What actually ran? | `view="history", refs=[...]` for exact observation, report or transaction references. Inspect command output and any truncation. |
+| Did the last submission commit? | `view="session"` exposes `last_submission`. Compare the round and attempt, then check the committed record. A prepared prompt cannot confirm an external delivery. |
+
+Follow `nextCursor` using the same selectors and `cursor`. Join each
+`fragment.json` in offset order through `fragment.final`, then parse once.
+On `cursor_expired`, discard the partial result and start again. Check
+`gaps` even on the final page.
 
 ## Agent recovery
 
-The original operator task remains available at `#original-operator-task` in the state file. A recovery directive identifies a pre-restore backup. See the package manual under “Recovery backup and limits” for local export and drift handling.
+Recovery changes files. For a missing transcript or handle, use the
+[context routes](#context-boundary-and-prompt-density) instead.
+Check the held acceptance in `view="current"` and inspect checkpoint IDs
+before selecting a target. A recovery directive identifies a pre-restore
+backup. See the package manual under “Recovery backup and limits”.
 
 The Agent may deliberately abandon the current branch by submitting a
 top-level `recovery` instead of an `evaluation`, using the current
@@ -53,8 +61,9 @@ redo prompt is compiled from the verified post-restore baseline; submit its
 work and evidence with the new `submissionHandle` returned with it. Do not
 repeat a failed approach without addressing its cause. If a lesson from the
 abandoned branch still matters, write it into Loop Memory with `memory_patch`
-in the redo round; declared constraints can be stated again in that round's
-evaluation. Operator criterion bindings are unchanged by recovery.
+in the redo round. Operator requirements and criterion bindings remain
+unchanged. Recheck external state because a workspace restore cannot undo
+an action already performed outside the workspace.
 
 ## Workspace checkpoints
 
@@ -66,71 +75,68 @@ and blobs hold only what HEAD cannot reproduce.
 - `loopforge_checkpoint` creates an explicit mid-round savepoint. The call is
   the Agent's decision that this state is worth restoring to.
 - A checkpoint creates no round, no commit, and no progress. It is visible as a
-  recovery target only through the held transaction's ref list.
+  recovery target through transaction references on the visible branch.
 - A successful checkpoint leaves the `submissionHandle` unchanged.
 - Checkpoints never feed Canonical State, prompts, progress, or any decision.
 
-The live tool schema and migration rules own idempotence, caps, and manifest
-validation. Do not infer them from this concept page.
+Use a returned `checkpointId` as `recovery.target_checkpoint_id`. A round
+number or a backup reference alone cannot select a recovery target.
 
 ## Context boundary and prompt density
 
-Every prompt's header declares `contextMode`, `contextReason`, and a strategy
-label. The context boundary decides density; density never decides the boundary.
-Read the live values; do not infer them from prompt size or an older transcript.
+Read `contextMode` and `contextReason` from the result when available.
+The host applies the requested boundary. A full prompt redelivery can keep
+an earlier L2 label without starting a new conversation.
 
-- Every continuing round states `next_context`; a stopping round omits it.
-- `fresh_invocation` (L2) starts a new model conversation. The Agent chooses it
-  with `next_context: "fresh_invocation"`; the first round, a committed recovery
-  redo and a host-declared lost
-  invocation are fresh regardless. It receives the current L2 action prompt;
-  prior transcript and uncommitted reasoning do not carry.
-- `same_invocation` (L1) continues the current conversation for the next
-  round. Governance renders as the complete set of active ids plus a pointer to
-  the state file; hard constraints stay inline.
-- `same_round_retry` (L0) is in-context repair after a rejection. It carries the
-  rejection notice and findings; governance stays id-and-pointer.
+| Situation | How to continue |
+| --- | --- |
+| Conversation was compressed | Read `current` and `handle` in the same conversation. No resume or new round is required. |
+| Conversation actually disappeared | The lifecycle owner uses `loopforge_resume(loopId, invocationLost: true)` to rebuild the held work. |
+| Current approach needs a new conversation now | If offered, call `loopforge_restart_held` with the latest handle. The round and attempt stay the same. |
+| Next round should start fresh | Choose `next_context="fresh_invocation"` in a continuing evaluation. Choose `same_invocation` to retain the conversation. |
+| A required check rejected completion | Read the findings, inspect files and repair the same round with its updated attempt. Previously applied Dreams survive. |
 
-`next_context` controls transcript continuity, not Loop Memory. Loop Memory is
-the Agent's selective cognition for every later round, whether the conversation
-continues or starts clean. Before choosing a fresh invocation, preserve useful
-judgment that cannot be recovered from the workspace or committed facts in
-`memory_patch`. A continuing invocation may be compressed by its host/provider;
-LoopForge cannot observe what transcript details remain.
+A clean conversation keeps the workspace. Earlier tool outputs and the
+prior transcript are outside that new conversation. If the live session has
+ended, the lifecycle owner must resume by durable `loopId`.
 
-LoopForge never reads token counts, compression events, provider summaries, or
-cache state. A fresh invocation is not a host-runtime restart and not a
-workspace reset. If the invocation that received an in-context prompt is gone,
-the lifecycle owner calls `loopforge_resume(loopId, invocationLost: true)`.
-LoopForge recompiles the
-SAME round and attempt as a cold-context prompt. After compaction, read the current work with
-`loopforge_status(loopId, view="current")` and recover the handle with
-`view="handle"`. Repeated rejections keep the same conversation. When offered,
-`loopforge_restart_held` opens a new one for this same held attempt.
+## Memory selection
 
-New memory starts shelved. Use `view="memory"` for the directory, then
-`memoryId` for a body or `section="revisions"` with that ID to inspect
-earlier versions. Use `expand` for persistent display or `shelve` to hide.
-A continuing evaluation can use `show_next` for the direct successor.
-For an independent opening only, choose `opening.scope` of `held` in a Dream
-or `successor` in a continuing evaluation. Both can use `request` when the
-current source provides trusted request identity. Select ordered `items`
-with a memory ID, an existing observation ref or a pending change checkpoint.
-Use `view="current"` to recover work without a write. Use `view="explain"`
-with `section="delivery"` and `deliveryRef` for the work prompt's actual
-choices. A compiled prompt carries no proof of host receipt.
-Check `section="links"` with a memory ID for exact watch registrations.
-Only a `through` value returned by `section="changes"` for a given watch
-can advance its `seen` position. Reading does not acknowledge changes.
-The derived state file carries only its summary, alongside governance,
-claim and binding metadata, evidence, recovery, invocation, capabilities,
-findings and current operator assistance.
+New entries start shelved. Use `loopforge_status` with `view="memory"`.
+Read the directory first or filter by `literal` or `idPrefix`. Use `memoryId`
+for one body, `memoryIds` for an ordered batch, or `section="revisions"`
+with an ID for earlier versions. Compare a claim to its cited input or
+observation. The round on an entry dates the edit, not the event described.
 
-The optional `currentUserInstruction` on `loopforge_next` / `loopforge_resume`
-is invocation input: it is rendered in the prompt and recorded in that prompt's
-artifact, and never rewrites the task, objective, criteria, constraints, or
-goal identity. Omitting it makes the prompt say it was not provided; never
-infer it from an old task or transcript.
+Use `loopforge_dream` with the current handle to save a provisional finding
+during a long attempt. For example, the following `memory_patch` records
+a question and selects it for an independent start in this attempt.
+
+```json
+{
+  "upsert": [{"id":"import-order","text":"The second import path still duplicates rows. Check whether the callback fires twice."}],
+  "opening": {"scope":"held","items":[{"kind":"memory","memoryId":"import-order"}]}
+}
+```
+
+- Add `sources` to an upsert to cite known input, observation or memory
+  version references. Use `delivery="effect"` on Dream when only the change
+  receipt is needed. A full prompt can still be returned. Adopt the new
+  handle for an applied change. A `no_effect` result keeps the prior one.
+- Use `show_next` in a continuing evaluation for the direct successor even
+  when the conversation continues. Use `expand` for persistent display,
+  `shelve` for storage without display and `remove` for intentional removal.
+- Choose an `opening` only for an independent start. Use scope `held` in
+  Dream, `successor` in a continuing evaluation, or `request` in either when
+  a trusted request is active. The selection itself never starts a session.
+- An object watch signals a matching input. Read `section="matches"`.
+  Revision and addition watches track pending changes. Read `section="changes"`
+  with `watchId`. After checking a change, use its returned `through` for
+  that watch's `seen` operation. Reading alone does not acknowledge it.
+- A notice can fit even when its selected body is omitted. Check
+  `view="explain", section="delivery"` with the returned `deliveryRef` and
+  optional `memoryId` or `sourceRef`. A compiled plan records what was
+  rendered. Only a trusted host can confirm the opening.
 
 ## Read-only views
 
@@ -163,10 +169,8 @@ Use these to inspect, never to advance:
   `section="revisions"` for memory text.
 
 Replay and Explain return `items`. Distinguish evaluations, rollbacks,
-legacy rows and loop-wide facts by `kind`. Keep the original query and
-pass `nextCursor` as `cursor` while present. For large items, join each
-`fragment.json` through `final=true` before parsing. If the cursor expires,
-start again on the new snapshot. Check `gaps` even on the final page.
+legacy rows and loop-wide facts by `kind`. Use the same cursor and fragment
+procedure as for [current work](#current-work-and-originals).
 
 For a targeted read, see the `filter` fields in the live schemas for replay
 and explain. Both query the same committed branch before paging.
@@ -181,20 +185,16 @@ republish the held state. Status is read-only.
 
 ## Operator assistance and delegation
 
-`loopforge_operator_assist` is always available. Use `operation="request"` when
-you are blocked by information, a decision, or an external fact the workspace
-and committed history cannot resolve: it records the question and pauses the
-held round. Ask that question in conversation, then call
-`operation="respond"` with the operator's actual answer. Respond recompiles the
-SAME round/attempt and returns a new handle. The answer is operator-provided
-guidance (relayed by you; not machine-verified), not a permission, not machine
-evidence and not Loop Memory; you decide whether to use it. The state file
-renders the full exchange with provenance. The work prompt includes the answer.
-A later round does not carry the answer; save a durable lesson with
-`memory_patch` if needed.
+If a missing decision can be supplied now, call `loopforge_operator_assist`
+with `operation="request"`, `submissionHandle`, `question` and `blocker`.
+This pauses the held attempt. Ask the operator and relay the actual answer
+using `operation="respond"`, the current handle, `requestId` and `response`.
+Follow the newly compiled prompt and handle. The exchange is recorded as
+relayed guidance for this round. It cannot grant permission, change
+acceptance or establish a machine observation.
 
 Delegation does not create another LoopForge mode. Give each worker a
 self-contained subtask and hard constraints, then place the result in the
-evaluation's worker-results field. The result is saved with the committed
+evaluation's `worker_results` field. The result is saved with the committed
 transaction as an audit report. Record durable findings in Loop Memory.
 Worker outcomes cannot edit the global requirements.

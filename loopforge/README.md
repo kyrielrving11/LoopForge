@@ -11,23 +11,45 @@ Node.js 18 or newer and has zero runtime dependencies. The version in
 `package.json` is the package version source.
 
 For the product rationale and responsibility boundary, see the
-[project README](../README.md) or [Chinese overview](../README.zh-CN.md).
+[project README](https://github.com/kyrielrving11/LoopForge#readme) or [Chinese overview](https://github.com/kyrielrving11/LoopForge/blob/main/README.zh-CN.md).
 
 ## Install and connect
 
-```bash
-npm install -g loopforge
-loopforge init --client claude
-claude mcp add loopforge -- npx loopforge mcp
+Use the same core build for setup, diagnosis and the MCP server. In a
+[source checkout](https://github.com/kyrielrving11/LoopForge) run `npm ci` and
+`npm run build` from the `loopforge/` package directory. The examples below
+use PowerShell and an existing project. Run diagnostics in that project.
+
+```powershell
+$Core = (Resolve-Path ./dist/cli.js).Path
+node $Core --version
+Set-Location 'C:\work\my-project'
+$Project = (Get-Location).Path
+node $Core init --client claude --workspace $Project
+node $Core doctor --json
 ```
 
-`loopforge init` supports `claude`, `codex`, and `generic` clients. The CLI
-entry points are:
+Choose one owner for this workspace's LoopForge connection.
+
+| Owner | Connection |
+| --- | --- |
+| [Claude Code adapter](https://github.com/kyrielrving11/LoopForgeAdapter#quick-start-from-source) | Pass `--loopforge-cli "$Core" --workspace "$Project"` to the adapter. Skip the manual MCP registration printed by init. |
+| Direct Claude client | `claude mcp add loopforge -- node "$Core" mcp --workspace "$Project"` |
+| Direct Codex client | Use `init --client codex` above and `codex mcp add loopforge -- node "$Core" mcp --workspace "$Project"`. |
+| Other stdio client | Run `node` with the absolute CLI file, `mcp`, `--workspace` and the project directory as separate arguments. |
+
+`init` prints registration suggestions. It does not register a server.
+The printed `npx` example may resolve a different package. Prefer the absolute
+entrypoint above for this checkout. In later examples, substitute `node $Core`
+for `loopforge` unless the matching CLI is already installed on PATH.
+
+### CLI commands
 
 ```text
 loopforge mcp [--workspace DIR]
 loopforge init --client claude|codex|generic [--target DIR] [--workspace DIR] [--force]
 loopforge doctor [--json] [--repeat-command NAME]
+loopforge recovery export --loop ID --transaction ID --output DIR [--json]
 loopforge inspect LOOP_ID [--round N] [--prompt] [--json]
 loopforge explain LOOP_ID [--round N] [--memory-id ID] [--command-id ID]
     [--criterion-id ID] [--checkpoint-id ID] [--transaction-id ID] [--file-path PATH] [--json]
@@ -51,32 +73,43 @@ stays stable for the same loop, branch, round, attempt, phase and command
 configuration. Use it to isolate temporary files. A diagnostic pair shares
 its own key. LoopForge always collects a new observation.
 
-`--target` selects where the Forge skill directory is installed. `--workspace`
-selects the runtime boundary for policy, storage, evidence commands, and
-workspace checks. If omitted, the current directory is used. A normal `init`
-leaves an existing Forge skill untouched; if the installed files differ from
-the packaged skill (for example after an upgrade), `init` reports `Stale:` and
-`loopforge doctor` warns, but neither overwrites your tree. `--force` replaces
-the package-owned skill tree (including its `references/` files). All forms
-of `init` preserve an existing `loop_policy.json` byte for byte.
+### Where files go
+
+| Option | Default location of the installed skill |
+| --- | --- |
+| `--client claude` | `~/.claude/skills/forge/` |
+| `--client codex` | `~/.codex/skills/forge/` |
+| `--client generic` | `.loopforge/skills/forge/` under the current directory |
+| Explicit `--target DIR` | `DIR/forge/` for any client |
+
+`--workspace` sets the project for `init` and `mcp`. It does not relocate the
+skills root. Run `doctor`, `inspect`, `explain` and `recovery export` from the
+project directory. Plain `init` preserves an existing skill and reports
+`Stale:` if packaged files differ. `doctor` checks the generic skill in this
+workspace. Back up local edits before using `init --force` to replace the
+entire installed Forge directory. Even with `--force`, an existing
+`loop_policy.json` is preserved. Compare older policies to the
+[4.2.0 template](https://github.com/kyrielrving11/LoopForge/blob/main/loopforge/loop_policy.json).
 
 ## MCP workflow
 
-The core loop is `loopforge_start` followed by `loopforge_next` for each held
-round. Every response that holds a round returns a `submissionHandle` and the
-durable `loopId`; keep both. Pass the handle unchanged to `loopforge_next`,
-`loopforge_dream`, `loopforge_checkpoint`, and `loopforge_operator_assist`.
-Never edit or reconstruct it. A rejection keeps the logical round but returns
-a new handle; an invalid
-evaluation keeps the same handle. A stale handle never submits work: if only the
-handle was lost while the current prompt is still in context, re-anchor it with
-`loopforge_status(view="handle")` using the live `sessionId` or durable `loopId`. If the prompt
-was also lost, or status reports no live session or no current handle, use
-`loopforge_resume` with the `loopId`. After a process restart,
-`loopforge_resume` requires the `loopId` (not `sessionId`).
-A submission is either an evaluation or an Agent-requested recovery, never
-both. Invalid core fields can be corrected for the same round without
-committing that attempt.
+For direct MCP, use `loopforge_status(view="all")` to locate an existing loop.
+Resume it by durable `loopId` or use `loopforge_start` for a new objective.
+With a supervisor, start from the supplied prompt. Lifecycle operations stay
+with the host. The host may deliver the prompt without a submission handle.
+
+Use the latest `submissionHandle` unchanged for `loopforge_next`,
+`loopforge_dream`, `loopforge_checkpoint` and `loopforge_operator_assist`.
+Supply exactly one evaluation or recovery for a submission. A redelivery or
+an instruction-only recompile can occur without a submission.
+
+| Situation | Action |
+| --- | --- |
+| Missing handle | Read `loopforge_status(loopId, view="handle")`. |
+| Compressed conversation | Recover current work with `view="current"` and fetch the live handle. |
+| Stale handle | Read current work for changed inputs and fetch the new handle before deciding whether the intended write still applies. |
+| No live session | The lifecycle owner resumes by durable loop ID. Only declare `invocationLost` if the original conversation is gone. |
+| Missing reply after submission | Read `view="session"` and compare `last_submission` to the attempted round. Check `history` before repeating work. |
 
 Every returned prompt declares its derived context strategy in the header.
 `fresh_invocation` is clean context: the host starts a new model conversation,
@@ -96,7 +129,7 @@ A capable supervisor also exposes `loopforge_restart_held`. It confirms a new
 native conversation and the exact L2 prompt before releasing execution at the
 same round and attempt. Ordinary rejections never force a conversation reset.
 `same_round_retry` (in-context repair) continues the original invocation with
-the failure lessons injected. If that invocation is gone, call
+the failure lessons injected. If that invocation is gone, the lifecycle owner calls
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
 round and attempt as `fresh_invocation` / `invocation_recovery` at L2, with
 Machine Evidence, the rejection lessons and selected Loop Memory and its lookup route. After each
@@ -270,8 +303,11 @@ what was rendered. A trusted application can call
 `SessionManager.confirmOpening(handle, deliveryRef, instanceId)` after
 verifying receipt in the intended instance. This saves the confirmed plan
 without duplicating the prompt and issues the updated handle. MCP clients
-cannot write acknowledgements. Host fencing and automated takeover remain
-outside this release.
+cannot write acknowledgements through agent tools. The supervised adapter
+uses private host control to confirm the instance and fence earlier writers.
+The standard CLI exposes `loopforge_restart_held` for a same-attempt restart.
+Only a host that supplies trusted request identities and answer receipts
+can also offer `loopforge_defer_restart`.
 
 Check `capabilities.experimental["loopforge/context"]` at initialization.
 Embedded servers may set the second `McpServer` constructor argument to the
@@ -355,8 +391,8 @@ invocation (L1/L0) already holds those, so it ends with one submit line. Field m
 usable commands stay in the stable `initialize`/`tools/list` surface, tagged by
 `guidanceId`; they are not repeated every round.
 
-Keep working in the same round without a call. Use Dream to save a question
-or submit a useful piece of progress. There is no fixed cadence or round cap.
+Keep working in the same round without a call. Use Dream to save a question.
+Submit an evaluation to close a useful piece of work. There is no fixed cadence or round cap.
 An evaluation has one of three shapes.
 
 ```json
@@ -516,7 +552,7 @@ Use the generated declarations for exact signatures and input types.
 
 ## Policy and storage
 
-Policy schema 17 requires strict JSON types and distinct command names.
+Policy requires the string `"18"` in `version`, strict JSON types and distinct command names.
 Explicit booleans must be true or false. Invalid values fail with
 `policy_invalid`. More than `evolution.max_start_criteria` distinct criteria
 (default 12) fails with `invalid_argument`. Adjust the limit before starting.

@@ -19,7 +19,7 @@
 
 ## M4　模型忘了 ID，先让它能够认出来
 
-[现有工具](../../../loopforge/src/mcp/tools.ts#L398)能从 Replay 定位已提交操作，Explain 可以查看某轮补丁。[按 memoryId 过滤](../../../loopforge/src/history-query.ts#L55)要求先有编号。拟议的 `loopforge_status(view="memory")` 面向当前可见分支和有效暂存，按需再查历史。
+[现有工具](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L398)能从 Replay 定位已提交操作，Explain 可以查看某轮补丁。[按 memoryId 过滤](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L55)要求先有编号。拟议的 `loopforge_status(view="memory")` 面向当前可见分支和有效暂存，按需再查历史。
 
 **第一层，平时。** 开场只给收起量和真实可调用的读取入口。不重复全量标题、全部主题或最近若干条。若当前入口失效，必须显式说明，不要给出不能执行的语法。
 
@@ -40,7 +40,7 @@ legacy-utc                                         正文 R4 · 收起
 
 **第四层，没有主动查询。** M10 可以带来一个小入口。作者既没登记、又没有可核对象，仍可能完全没想到查。此时保留“作者自选主题概览”和“作者列举字面触发词”两种独立候选。不要把没有发生查阅归为模型拒绝使用。
 
-[D08–D10](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/recall/README.md#L19)的九个短任务都取过完整主题。给出点读语法后，有读者第一步便直达目标，也有人再取全文。业务改名能让自选词全部失效。实验没有证明每轮应该重发全部标题。Flash 的[小档案 E 组](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md#L74)也显示目录和细分选项不能保证少读。
+[D08–D10](../ARCHIVE.md#local-candidates-recall-readme-md-l19)的九个短任务都取过完整主题。给出点读语法后，有读者第一步便直达目标，也有人再取全文。业务改名能让自选词全部失效。实验没有证明每轮应该重发全部标题。Flash 的[小档案 E 组](../ARCHIVE.md#local-candidates-round-choice-readme-md-l74)也显示目录和细分选项不能保证少读。
 
 <a id="m9"></a>
 
@@ -69,7 +69,7 @@ legacy-utc                                         正文 R4 · 收起
 
 **能说到什么程度。** 有序事件齐全时，A → B → A 也要列出中间改动。只有两个端点时只说“当前正文与上次相同，中间过程未知”。已明确撤回、没有权限、无法重取、版本不可比、范围不全和确定没有新增不能混用。交叉分支、旧 ID 再用、过期位置要报无法比较。缺口不清除旧出处，也不把正文自动改成错误或过期。
 
-[同号 A2 改版与另号 A7 补充](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/integration/README.md#L17)说明两条路线都需要。[D112](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/choice/attention.md#L21)给出了原出处与最近核对位置不一致的反例。[D15](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/change/README.md#L32)在隔离版验证了位置、分支和重做的处理，生产接口仍需实现。
+[同号 A2 改版与另号 A7 补充](../ARCHIVE.md#local-candidates-integration-readme-md-l17)说明两条路线都需要。[D112](../ARCHIVE.md#local-candidates-choice-attention-md-l21)给出了原出处与最近核对位置不一致的反例。[D15](../ARCHIVE.md#local-candidates-change-readme-md-l32)在隔离版验证了位置、分支和重做的处理，生产接口仍需实现。
 
 <a id="m10"></a>
 
@@ -93,14 +93,14 @@ legacy-utc                                         正文 R4 · 收起
 |---|---|---|
 | 当前分支的另一条记忆 | 作者明确引用某一正文版本，改写或撤回后可按修订提示。改标题、收起、核对位置推进均不制造正文变化 | 作者声明不因此升级为业务证据。禁止提醒自身触发正文写入，避免循环 |
 | 有受信身份的用户材料 | 按对象、签发版本或已声明的附件集合比较。普通文本只有本地引用时仍可点读 | 不能靠同标题或模型转述推定同号、替换或完整范围 |
-| 已提交 Git 观测 | [现有按路径过滤](../../../loopforge/src/history-query.ts#L71)可识别一次已观测到的工作区相对路径变化。可以将该记录作为显式范围内的新增事件 | [未观测时](../../../loopforge/src/evidence-provider.ts#L1559)不知是否变化。路径不等于固定版文件，轮末观测无法提醒第一次编辑之前的模型 |
+| 已提交 Git 观测 | [现有按路径过滤](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L71)可识别一次已观测到的工作区相对路径变化。可以将该记录作为显式范围内的新增事件 | [未观测时](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/evidence-provider.ts#L1559)不知是否变化。路径不等于固定版文件，轮末观测无法提醒第一次编辑之前的模型 |
 | 业务来源的精确对象 | 仅在已有输入或工具合法返回稳定对象时匹配，命名空间不同的同名对象绝不串用 | 普通部署无法监听任意工具调用。没有接入能力时不能向作者承诺自动触发 |
 
 **哪些情况不该重复。** 同一份输出内按可见记忆的实际身份合并，已有正文不重发。重发同一输入只重建已有提示，不新建登记。跨回包的同版抑制仍是候选。新会话允许依据当前有效对象和未核对差异重建。对象早已离场时不重播历次遇见。持续未核对的差异可从变化入口查全，小提示给出数量，不反复塞入旧正文。暂静不清除差异。
 
 若后续启用跨回包去重，至少区分会话、有效分支、当前单据或输入、对象、记忆使用期及内容版本、关联修订、来源版本和原因。只看“这个 ID 提醒过”会漏掉同名改写。无法确定会话连续性时不能永久抑制。投递去重不得成为已读标记。
 
-[101 条收起记忆的对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/signal/README.md#L7)三组都正确。给编号一组在该批收到的相关字节较少，宽泛登记却也命中了无关单。另一次[按原轨迹检查送达时机](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/renew/README.md#L32)表明只在写后给提示会错过第一笔操作。这些结果支持保留选择，未测出固定最优的提醒策略。
+[101 条收起记忆的对照](../ARCHIVE.md#local-candidates-signal-readme-md-l7)三组都正确。给编号一组在该批收到的相关字节较少，宽泛登记却也命中了无关单。另一次[按原轨迹检查送达时机](../ARCHIVE.md#local-candidates-workshop-renew-readme-md-l32)表明只在写后给提示会错过第一笔操作。这些结果支持保留选择，未测出固定最优的提醒策略。
 
 <a id="m11"></a>
 
@@ -120,7 +120,7 @@ legacy-utc                                         正文 R4 · 收起
 
 每次写入只回显本次触及的记忆和关联，另给查全入口。至少能看到保存阶段、正文版本、实际展示、作用对象、目前指向、是否静默、核对位置和可观测范围。即使选用 `delivery="effect"`，这些差异也须可见。若内容只写进文字，明确显示“本次新增登记 0”。不扫描正文推测作者意图。无法登记的精确请求明确拒绝并指出原因，不返回似是而非的成功。
 
-[D184–D194](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/signal/README.md#L5)的 12 份正确交付之后，用原索引再查全都仍命中旧基准和旧疑点。[三对回执实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/agency/receipts.md#L5)中，给出生效信息的三位作者都主动转交，另三份在接手时才修好。六份均交对，能说明修正时机发生了变化，尚不能声称正确率提高。
+[D184–D194](../ARCHIVE.md#local-candidates-signal-readme-md-l5)的 12 份正确交付之后，用原索引再查全都仍命中旧基准和旧疑点。[三对回执实验](../ARCHIVE.md#local-candidates-agency-receipts-md-l5)中，给出生效信息的三位作者都主动转交，另三份在接手时才修好。六份均交对，能说明修正时机发生了变化，尚不能声称正确率提高。
 
 <a id="protocol"></a>
 
@@ -141,7 +141,7 @@ type MemoryWatchOperation =
 - **三种引用。** `object` 指向具备命名空间、作用域和稳定编号的对象。可在多次出现时命中。`revision` 指向可核实版本的原件，`addition` 指向能完整枚举的集合及其位置。后两者从指定位置开始比较。引用须由已授权接口提供或可复核解析，不能把自由填写的文件路径、消息文字或版本号当成已接入的对象。单条作者记忆可关联任意多个来源，未登记仍可按授权查阅。
 - **关联身份。** `watch[].id` 是这项关系的稳定编号，和记忆 ID 分开。作用域限定在当前 loop 的可见分支。内部记录具体使用期和修改位置。登记号已经存在时不同定义拒绝。两个来源可同时指向同一条，处理其中一项不挪动另一项。重复完全相同的绑定是无变化，不能重置核对位置。
 - **顺序与原子性。** 先查当前写句柄和分支，再在候选状态应用正文与展示，按给出的操作顺序处理关联，最后退出被撤回条目的剩余登记。允许同包转交再核对，指向可为同包新建的项。新登记或转交的目标必须最终存在。跨权限引用、错误的来源类型、向后或越过已知位置的核对、对对象型登记调用 `seen` 都拒绝整包。完全重复的核对无变化。无法获知版本次序时不虚构先后。
-- **唯一持久来源。** 一切关联操作随 Dream 暂存或随评估原子提交。[旧重放逻辑](../../../loopforge/src/loop-memory.ts#L571)扩展同一套顺序。反向索引和变化视图可以从头重建，不能另写一份“待办状态”。拒收不应用被拒评估，保留此前已确认的 Dream。回退丢弃放弃分支的关系和暂存。重连重建当前视图。仅关联变化也进入状态校验和句柄更新。读取不写入、不续租、不改变核对位置。
+- **唯一持久来源。** 一切关联操作随 Dream 暂存或随评估原子提交。[旧重放逻辑](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L571)扩展同一套顺序。反向索引和变化视图可以从头重建，不能另写一份“待办状态”。拒收不应用被拒评估，保留此前已确认的 Dream。回退丢弃放弃分支的关系和暂存。重连重建当前视图。仅关联变化也进入状态校验和句柄更新。读取不写入、不续租、不改变核对位置。
 
 | 拟议读取方式，共用 `loopforge_status(loopId, view="memory")` | 回答的问题 |
 |---|---|

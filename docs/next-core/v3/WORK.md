@@ -28,7 +28,7 @@
 
 ## 2　采用 C 方案，模型只填所需信息
 
-下列为新协议形状。复用原 [WorkerResult](../../../loopforge/src/protocol.ts#L605) 与 NextContext 的含义，MemoryPatch 见[定义](MEMORY.md#patch)。示例只给 evaluation，工具外层仍需合法提交句柄。
+下列为新协议形状。复用原 [WorkerResult](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L605) 与 NextContext 的含义，MemoryPatch 见[定义](MEMORY.md#patch)。示例只给 evaluation，工具外层仍需合法提交句柄。
 
 ```ts
 type NextContext = "same_invocation" | "fresh_invocation"
@@ -76,7 +76,7 @@ type Evaluation = {
 
 ## 3　从提交到后继
 
-沿用 [RoundDriver](../../../loopforge/src/round-driver.ts#L525) 先收决定再观察的时序。结构校验、存储错误、模型声明与必需命令冲突、用户停止分开处理。[B3](B3.md) 移除旧轮数上限。第三版一个轮门只保留 `required_command_failed`，仅当 decision 为 complete 且 after 中存在 required 命令的非 passed 结果时生效。
+沿用 [RoundDriver](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-driver.ts#L525) 先收决定再观察的时序。结构校验、存储错误、模型声明与必需命令冲突、用户停止分开处理。[B3](B3.md) 移除旧轮数上限。第三版一个轮门只保留 `required_command_failed`，仅当 decision 为 complete 且 after 中存在 required 命令的非 passed 结果时生效。
 
 | 请求或事实 | 正式记录 | 下一状态及展示 |
 |---|---|---|
@@ -94,7 +94,7 @@ type Evaluation = {
 
 ## 4　回执不再重复发布任务
 
-回执由同一事务和结果派生。保持[当前回执](../../../loopforge/src/protocol.ts#L467)对处置、记录种类和真实停因的区分。旧的 agent_outcome 和目标改写回显改为作者 decision 与必要诊断。建议外层分块如下，每块只在实际涉及该操作时出现。
+回执由同一事务和结果派生。保持[当前回执](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L467)对处置、记录种类和真实停因的区分。旧的 agent_outcome 和目标改写回显改为作者 decision 与必要诊断。建议外层分块如下，每块只在实际涉及该操作时出现。
 
 | 回执块 | 最少可辨信息 |
 |---|---|

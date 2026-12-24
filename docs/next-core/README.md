@@ -1,10 +1,14 @@
 # 下一代 LoopForge 核心机制架构方案
 
+**使用入口**　[当前版本的安装与连接](../../README.zh-CN.md#安装) · [集成手册](../../loopforge/README.md) · [本地研究资料索引](ARCHIVE.md)
+
+本目录保留各阶段的设计讨论。历史稿中带行号的源码引用指向相应版本，讨论时使用的本机实验文件可通过索引查找原位置。当前使用流程以集成手册和运行时工具为准。
+
 **最新设计**　[第三版工程设计基准](v3/README.md)　·　[七模块与编译器](v3/README.md#structure)　·　[第一批实施](v3/ENGINEERING.md#first)　·　[验收规格](v3/ACCEPTANCE.md)
 
 **讨论稿 0.1　·　源码基线 4.1.8 / 7079fd5　·　研究范围截至 decision-point**
 
-后续补充见[工作轮专项研究](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-use/README.md)。六组短程诊断发现，交轮常跟随答复时机，模型即使没有中途交轮也能主动分段工作。保留本稿原有机制，将“模型怎样组织工作”和“模型何时正式提交”分开验证。[下一步设计](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-use/NEXT.md)
+后续补充见[工作轮专项研究](ARCHIVE.md#local-candidates-round-use-readme-md)。六组短程诊断发现，交轮常跟随答复时机，模型即使没有中途交轮也能主动分段工作。保留本稿原有机制，将“模型怎样组织工作”和“模型何时正式提交”分开验证。[下一步设计](ARCHIVE.md#local-candidates-round-use-next-md)
 
 建议下一步做一件可以验收的事。**让模型在交轮、换会话、丢失部分上下文之后，仍能接着处理自己发现但尚未解决的问题，并且分清哪些事已经做过、哪些事现在有权做。** 先让这一条路径贯通，再决定在哪些位置多给模型一点提示。
 
@@ -114,11 +118,11 @@
 
 | 可据此做的设计决定 | 实验或源码支持 | 还不能据此决定 |
 |---|---|---|
-| 交轮、另开、重发分别建模 | [空交接](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/pairing/README.md)、[31 对开场对照](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/README.md)、[4.1.8 边界](../../loopforge/src/context-boundary.ts#L89) | 多少轮必须重发，何时默认另开 |
-| 允许轮中随时记录，允许收起与取回 | [Dream 限额与隔离补丁](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/README.md)、[同轮三次手动压缩](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/compression/README.md) | 收起后怎样提醒最优，取消所有容量边界是否合理 |
-| 认知可以短，来源须可核对 | [同一数值的不同来源](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/edition/README.md)、[相同查询无法区分两种答案](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/sources/README.md) | 什么自评长度最佳，某个模型是否可以永远不写 |
-| 看见变化、读过、采信和办完分开记录 | [旧判断续用](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/coverage-lab/README.md)、[工程插入](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/RETURN.md) | 每次变化都应提醒、点读后可以永久静默 |
-| 将动作的真实影响纳入接口 | [回执与重复交付](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/prior-action/README.md)、[查齐后仍改错](../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/README.md) | 默认加一道必经确认，或认定某种排版已胜出 |
+| 交轮、另开、重发分别建模 | [空交接](ARCHIVE.md#local-candidates-pairing-readme-md)、[31 对开场对照](ARCHIVE.md#local-candidates-round-opening-readme-md)、[4.1.8 边界](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L89) | 多少轮必须重发，何时默认另开 |
+| 允许轮中随时记录，允许收起与取回 | [Dream 限额与隔离补丁](ARCHIVE.md#local-candidates-focus-readme-md)、[同轮三次手动压缩](ARCHIVE.md#local-candidates-compression-readme-md) | 收起后怎样提醒最优，取消所有容量边界是否合理 |
+| 认知可以短，来源须可核对 | [同一数值的不同来源](ARCHIVE.md#local-candidates-edition-readme-md)、[相同查询无法区分两种答案](ARCHIVE.md#local-candidates-sources-readme-md) | 什么自评长度最佳，某个模型是否可以永远不写 |
+| 看见变化、读过、采信和办完分开记录 | [旧判断续用](ARCHIVE.md#local-candidates-coverage-lab-readme-md)、[工程插入](ARCHIVE.md#local-candidates-decision-point-return-md) | 每次变化都应提醒、点读后可以永久静默 |
+| 将动作的真实影响纳入接口 | [回执与重复交付](ARCHIVE.md#local-candidates-prior-action-readme-md)、[查齐后仍改错](ARCHIVE.md#local-candidates-decision-point-readme-md) | 默认加一道必经确认，或认定某种排版已胜出 |
 
 最有价值的收敛在于**把可恢复性和主动提醒拆开验收**。如果材料本来就丢了，再聪明的模型也不可能可靠恢复。如果材料完整、模型看过却做反了，继续给开场增加背景就未必有用。两种失败要能从同一条记录中区分。
 

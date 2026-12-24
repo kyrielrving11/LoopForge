@@ -56,12 +56,12 @@
 
 ### 两组现有测试
 
-- 核心从当前源码在临时副本按包内构建步骤生成产物，串行运行 98 个测试文件，**1,323 / 1,324 通过**。仅[分段存储并发测试](../../../loopforge/src/tests/segment-concurrency.test.ts#L38)失败，见下。
-- 适配器按[原型说明](../../../../../LoopForgeAdapter/experiments/HELD-REOPEN.md)编译后，运行 held-reopen、supervisor、bridge、claude-runtime、claude-execution、e2e/lifecycle 六组，**79 / 79 通过**。其中有脚本宿主和真实本地 MCP。未验证真实 Claude 会话的跨进程接管。
+- 核心从当前源码在临时副本按包内构建步骤生成产物，串行运行 98 个测试文件，**1,323 / 1,324 通过**。仅[分段存储并发测试](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/segment-concurrency.test.ts#L38)失败，见下。
+- 适配器按[原型说明](../ARCHIVE.md#local-loopforgeadapter-experiments-held-reopen-md)编译后，运行 held-reopen、supervisor、bridge、claude-runtime、claude-execution、e2e/lifecycle 六组，**79 / 79 通过**。其中有脚本宿主和真实本地 MCP。未验证真实 Claude 会话的跨进程接管。
 
 ### 组合复核
 
-使用 [MemoryLoopStore 与测试评估](../../../loopforge/src/tests/_helpers.ts#L309)、[SessionManager](../../../loopforge/src/mcp/session.ts) 及 [MCP 工具处理器](../../../loopforge/src/mcp/tools.ts)。同一进程、全新 loop、关闭状态文件及默认采集，只在需要拒收时启用固定失败的必需后置命令。A、B、M、X 为不同标记。对比实际提示、会话持有快照、存储记录及回执字段。
+使用 [MemoryLoopStore 与测试评估](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/_helpers.ts#L309)、[SessionManager](../../../loopforge/src/mcp/session.ts) 及 [MCP 工具处理器](../../../loopforge/src/mcp/tools.ts)。同一进程、全新 loop、关闭状态文件及默认采集，只在需要拒收时启用固定失败的必需后置命令。A、B、M、X 为不同标记。对比实际提示、会话持有快照、存储记录及回执字段。
 
 | 交轮前本轮持有指令 A，提交时另带 B | 提交结果 | 可见的 A | B 去哪里了 |
 |---|---|---|---|
@@ -70,21 +70,21 @@
 | 继续但上限为 1 | stopped / max_rounds | R1 提交记录含 A | 与成功结束相同 |
 | 声明成功，必需命令失败 | rejected | 尚未提交 R1 | R1 第 2 次尝试提示与会话有 B，未形成正式提交 |
 
-[当前分流](../../../loopforge/src/mcp/round-lifecycle.ts#L3929)中，停止路径不向后继传入 inputs。调用者能判断 loop 已停，无法仅凭旧工作的回执确认另一条消息已接收。此处只描述检查过的核心路径，无法推出宿主本身丢了用户聊天。
+[当前分流](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L3929)中，停止路径不向后继传入 inputs。调用者能判断 loop 已停，无法仅凭旧工作的回执确认另一条消息已接收。此处只描述检查过的核心路径，无法推出宿主本身丢了用户聊天。
 
 | 额外的交叉路径 | 观测与限制 |
 |---|---|
 | 上表拒收前先成功 Dream M，提交内附 X。拒收后报告失联，随后正常提交 | R1 第 2 次尝试由 L0 转为 invocation_recovery，句柄更新。重开提示和之后检查的记录包含 M、B，不含 X、A。拒收补丁没有应用。较早的 A 在这条路径中没有独立原件，支持 U1 与 U2 |
-| 首轮 L2 更新 A，Dream 仅返回 effect，调用带失联标志的 resume | 能重取 M，原因仍为 first_round，句柄相同。向同一个 manager 直接用恢复前的句柄提交另一条 Dream 成功。这验证的是[原有重送语义](../../../loopforge/src/tests/invocation-recovery.test.ts#L643)。没有模拟旧宿主绕过 Supervisor，也没有发现双写事实 |
-| A 和 M 已持有，发起人工求助，再用普通 next 传撤回标记 B，然后使用原问题编号答复 | 普通更新返回 paused，B 未进入该持有状态。答复后提示含 A、M 和答复，不含 B，下一轮不自动带答复。[现有入口](../../../loopforge/src/mcp/session.ts#L3051)正确阻止等待期间的普通写。未来对可信撤回需要单独说明接收结果与作用时机 |
+| 首轮 L2 更新 A，Dream 仅返回 effect，调用带失联标志的 resume | 能重取 M，原因仍为 first_round，句柄相同。向同一个 manager 直接用恢复前的句柄提交另一条 Dream 成功。这验证的是[原有重送语义](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/invocation-recovery.test.ts#L643)。没有模拟旧宿主绕过 Supervisor，也没有发现双写事实 |
+| A 和 M 已持有，发起人工求助，再用普通 next 传撤回标记 B，然后使用原问题编号答复 | 普通更新返回 paused，B 未进入该持有状态。答复后提示含 A、M 和答复，不含 B，下一轮不自动带答复。[现有入口](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/session.ts#L3051)正确阻止等待期间的普通写。未来对可信撤回需要单独说明接收结果与作用时机 |
 
-**新旧接口交叉复核。** 直接调用 4.1.8 [状态处理器](../../../loopforge/src/mcp/tools.ts#L1611)，在已持有指令和 Dream 的任务上分别尝试 session、拟议的 current、inputs 和 memory。四次均返回 running、同组字段且无视图标识，都没有测试用的指令和记忆正文。handle 明确标注其视图。这里直接检查内部处理器。后续复核了[正式分发校验](COMPILER-CHECKS.md#history)，旧版 MCP 会在进入处理器前拒绝这些未知视图。不能用请求未报错推断取回完整状态。
+**新旧接口交叉复核。** 直接调用 4.1.8 [状态处理器](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1611)，在已持有指令和 Dream 的任务上分别尝试 session、拟议的 current、inputs 和 memory。四次均返回 running、同组字段且无视图标识，都没有测试用的指令和记忆正文。handle 明确标注其视图。这里直接检查内部处理器。后续复核了[正式分发校验](COMPILER-CHECKS.md#history)，旧版 MCP 会在进入处理器前拒绝这些未知视图。不能用请求未报错推断取回完整状态。
 
 <a id="publication"></a>
 
 ### Windows 并发发布复核
 
-[测试原文](../../../loopforge/src/tests/segment-concurrency.test.ts#L38)启动子进程连续追加 30 轮，父进程每 5 毫秒尝试读取历史并核对前缀。首次完整测试失败于写者替换 metadata.json，错误 EPERM。[发布实现](../../../loopforge/src/durable-file.ts#L11)已经针对 Windows 的短期占用做了有限重试。没有证据支持把增加轮次重试次数当作修复。
+[测试原文](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/segment-concurrency.test.ts#L38)启动子进程连续追加 30 轮，父进程每 5 毫秒尝试读取历史并核对前缀。首次完整测试失败于写者替换 metadata.json，错误 EPERM。[发布实现](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/durable-file.ts#L11)已经针对 Windows 的短期占用做了有限重试。没有证据支持把增加轮次重试次数当作修复。
 
 | 条件 | 写入完成并通过末次读取核对 | 替换 metadata.json 返回 EPERM |
 |---|---:|---:|
@@ -95,6 +95,6 @@
 
 交错对照轮换三个条件的先后顺序，仅在临时构建中变更测试读取频率。无并发读组仍对比写完后的热读、冷读和全部轮号。未出现其他类型的失败。结果支持优先排查本环境高频读与目录替换之间的竞争，无法断定是哪一个系统组件持有句柄。30 毫秒仅是诊断条件，不建议写成产品常数或放宽原测试。
 
-**独立故障注入。** 真实临时 FileLoopStore 写入 R1，写入 R2 时在 [publishDirectory](../../../loopforge/src/loop-store.ts#L1502) 调用的目录原子写入口模拟一次 EPERM。当前实例和新建实例均只读到 R1。恢复正常存储后仅重试测试夹具的 R2 记录，两者都读取 R1、R2 各一次。这只覆盖替换前失败。替换成功但响应丢失、真实断电、外部动作已执行须另测。不能把试验中的记录重试推广为自动重放整个工作轮。
+**独立故障注入。** 真实临时 FileLoopStore 写入 R1，写入 R2 时在 [publishDirectory](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-store.ts#L1502) 调用的目录原子写入口模拟一次 EPERM。当前实例和新建实例均只读到 R1。恢复正常存储后仅重试测试夹具的 R2 记录，两者都读取 R1、R2 各一次。这只覆盖替换前失败。替换成功但响应丢失、真实断电、外部动作已执行须另测。不能把试验中的记录重试推广为自动重放整个工作轮。
 
 **工程验收。** 原强度并发和多进程压力下同时核对写入最终可完成、读者只见一致前缀、失败后能按实际发布状态恢复。只读查询不能保持文件打开等待模型。验证不能靠放慢测试、跳过断言或重新执行命令。

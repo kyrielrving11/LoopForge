@@ -14,18 +14,18 @@
 
 | 数据 | 现行位置与权限 | 第二版约束 |
 |---|---|---|
-| 验收、工作目标、当次输入 | [Operator Acceptance 与当前状态](../../../loopforge/src/canonical-state.ts#L81)、[目标演化](../../../loopforge/src/loop-compiler.ts#L166)、[当前任务](../../../loopforge/src/canonical-state.ts#L589) | 操作者的任务、硬约束、成功条件与绑定不可改。修改验收须新 loop。`objective_refinement` 只改后续整体工作目标。当前输入和作者焦点都不改验收 |
-| 持有轮 | [RoundTransactionSnapshot](../../../loopforge/src/round-transaction.ts#L188)、[MCP 会话](../../../loopforge/src/mcp/session.ts#L204) | 本轮工作尚未提交。允许在同一快照内更新输入、Dream 和检查点引用。重编译保持轮和尝试号，持有句柄随实际修订失效 |
-| 一次正式提交 | [RoundTransactionCoordinator](../../../loopforge/src/round-transaction.ts#L1198)、[CommittedRoundView](../../../loopforge/src/committed-round.ts#L56) | 唯一轮次写入路径。普通评估与恢复指令分开。新保存的材料随相应事务进入类型化文档，不能另设历史或任务进度表 |
-| 当前分支的历史 | [loadCommittedHistory](../../../loopforge/src/history.ts#L338)、[resolveBranchViews](../../../loopforge/src/committed-round.ts#L396)、[selectHistory](../../../loopforge/src/history-query.ts#L63) | 编译、查询、解释、回放和审计共用同一解释。已放弃分支不参与检索和认知恢复。重做可能复用轮号 |
-| 认知 | [Loop Memory 重放](../../../loopforge/src/loop-memory.ts#L571)与持有 Dream | 唯一作者认知通道。自评是当时的声明，可查历史，不自动转成第二套记忆。禁止读取或写入宿主的原生记忆 |
+| 验收、工作目标、当次输入 | [Operator Acceptance 与当前状态](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L81)、[目标演化](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L166)、[当前任务](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L589) | 操作者的任务、硬约束、成功条件与绑定不可改。修改验收须新 loop。`objective_refinement` 只改后续整体工作目标。当前输入和作者焦点都不改验收 |
+| 持有轮 | [RoundTransactionSnapshot](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L188)、[MCP 会话](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/session.ts#L204) | 本轮工作尚未提交。允许在同一快照内更新输入、Dream 和检查点引用。重编译保持轮和尝试号，持有句柄随实际修订失效 |
+| 一次正式提交 | [RoundTransactionCoordinator](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L1198)、[CommittedRoundView](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/committed-round.ts#L56) | 唯一轮次写入路径。普通评估与恢复指令分开。新保存的材料随相应事务进入类型化文档，不能另设历史或任务进度表 |
+| 当前分支的历史 | [loadCommittedHistory](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history.ts#L338)、[resolveBranchViews](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/committed-round.ts#L396)、[selectHistory](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L63) | 编译、查询、解释、回放和审计共用同一解释。已放弃分支不参与检索和认知恢复。重做可能复用轮号 |
+| 认知 | [Loop Memory 重放](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L571)与持有 Dream | 唯一作者认知通道。自评是当时的声明，可查历史，不自动转成第二套记忆。禁止读取或写入宿主的原生记忆 |
 | 验证与结果 | [EvidencePosture](../../../loopforge/src/evidence-posture.ts)、[提交回执](../../../loopforge/src/submission-receipt.ts)、实际工作区和业务工具 | 持久化的观察一次生成，各视图只读。命令执行、内部提交和外部受理分别查证。凡是模型转述的回执，仍标作者声明 |
 | 治理和求助 | [治理事件](../../../loopforge/src/governance-events.ts)、[协助记录](../../../loopforge/src/operator-assistance.ts) | 拒收、取消与轮历史分开。协助是针对该持有轮的请求与答复，不能转成常驻委托、验收、记忆或授权。不得用输入留存扩展绕过 |
-| 派生视图 | [compileLoop](../../../loopforge/src/loop-compiler.ts#L502)、[状态文件](../../../loopforge/src/canonical-state.ts)、[提示装配](../../../loopforge/src/prompt-assembler.ts) | 编译不写 Vault。状态文件丢失可重建，读操作不回写“已处理”。全部辅助关掉后，同一版本的内容与权限仍可核对 |
+| 派生视图 | [compileLoop](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L502)、[状态文件](../../../loopforge/src/canonical-state.ts)、[提示装配](../../../loopforge/src/prompt-assembler.ts) | 编译不写 Vault。状态文件丢失可重建，读操作不回写“已处理”。全部辅助关掉后，同一版本的内容与权限仍可核对 |
 
 **身份的建议。** 轮号只服务阅读。已提交内容按 loop、分支、事务、种类和操作位置定位，显示轮号与尝试号。持有输入和记忆版本在首次写入时由运行时分配局部稳定引用，随快照保留。提交后用同一局部引用定位到已提交操作。局部引用须带命名空间，同一持有轮的重编译不改变它。核对分支与可见性，不能用“最近一个同名项”替代。外部引用必须带所属来源和对象。引用只用稳定编号、精确匹配或内容校验。
 
-**引用与写权限分开。** [submissionHandle](../../../loopforge/src/mcp/submission-handle.ts#L49) 是由会话、轮和事务推导的当前提交句柄，不能当永久地址、授权令牌或对话实例号。句柄不落入文档、提示、记忆、回执或状态文件。A → B → A 的内容可以相同，不能复活旧句柄。现有 [rebindHeldPrompt](../../../loopforge/src/round-transaction.ts#L504) 已区分准确重现与一次真实修订。后续输入序列和展示选择的实际修改也须参与版本绑定，即使可见正文未变。
+**引用与写权限分开。** [submissionHandle](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/submission-handle.ts#L49) 是由会话、轮和事务推导的当前提交句柄，不能当永久地址、授权令牌或对话实例号。句柄不落入文档、提示、记忆、回执或状态文件。A → B → A 的内容可以相同，不能复活旧句柄。现有 [rebindHeldPrompt](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L504) 已区分准确重现与一次真实修订。后续输入序列和展示选择的实际修改也须参与版本绑定，即使可见正文未变。
 
 <a id="round"></a>
 
@@ -44,15 +44,15 @@
 | 接受回退指令 | 单独提交恢复指令，按目标重做 | 丢弃本轮 Dream，指令的合法补丁按重做位置生效 | 恢复重做 L2，重做后重新验证 |
 | 提交停止或到达运行上限 | 不准备后续轮 | 保留已受理事务 | 不因切换偏好自动重启 |
 
-普通提交由 [SessionManager](../../../loopforge/src/mcp/session.ts)、[提交边界](../../../loopforge/src/mcp/submission-boundary.ts)、[协调器](../../../loopforge/src/round-coordinator.ts) 与事务协调器按现行职责处理。先校验句柄，进入会话串行区再次检查，核对持有快照是否已提交，按路径处理租约、结构、验证和提交。**仅有两个轮门否决条件**，即 [required_command_failed 与 nonterminal_outcome_stop](../../../loopforge/src/round-gate.ts#L33)。前者处理声称成功却与必需的后置命令失败相矛盾，后者处理 `partial / failed` 却声明停止。没有写疑点、没有看某份原件、没有交业务回执等都不增加否决条件。
+普通提交由 [SessionManager](../../../loopforge/src/mcp/session.ts)、[提交边界](../../../loopforge/src/mcp/submission-boundary.ts)、[协调器](../../../loopforge/src/round-coordinator.ts) 与事务协调器按现行职责处理。先校验句柄，进入会话串行区再次检查，核对持有快照是否已提交，按路径处理租约、结构、验证和提交。**仅有两个轮门否决条件**，即 [required_command_failed 与 nonterminal_outcome_stop](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-gate.ts#L33)。前者处理声称成功却与必需的后置命令失败相矛盾，后者处理 `partial / failed` 却声明停止。没有写疑点、没有看某份原件、没有交业务回执等都不增加否决条件。
 
-恢复有独立 [commitRecovery](../../../loopforge/src/round-transaction.ts#L1387) 路径。由模型指定可见检查点并提交恢复指令，禁止系统自行选择或把恢复当作一次验证。旧分支的判断不回流。检查点以事务内的引用为准。外部业务、答复和新授权不会因还原工作区自动撤销。拒收重试、恢复重做、对话丢失三者不能互换。
+恢复有独立 [commitRecovery](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L1387) 路径。由模型指定可见检查点并提交恢复指令，禁止系统自行选择或把恢复当作一次验证。旧分支的判断不回流。检查点以事务内的引用为准。外部业务、答复和新授权不会因还原工作区自动撤销。拒收重试、恢复重做、对话丢失三者不能互换。
 
 <a id="input"></a>
 
 ## 3　原始委托、当次输入与替换
 
-**现行行为可以重现。** 参见 [MCP 定义](../../../loopforge/src/mcp/tools.ts#L228)、[同轮重编译](../../../loopforge/src/mcp/round-lifecycle.ts#L1806)、[拒收重试](../../../loopforge/src/mcp/round-lifecycle.ts#L2841)、[正常进入下一轮](../../../loopforge/src/mcp/round-lifecycle.ts#L3524)、[原版对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/stock.json)。下表假设先持有当次输入 U17，新来件为 U18，两者与原始验收各自独立。
+**现行行为可以重现。** 参见 [MCP 定义](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L228)、[同轮重编译](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L1806)、[拒收重试](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2841)、[正常进入下一轮](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L3524)、[原版对照](../ARCHIVE.md#local-candidates-round-value-stock-json)。下表假设先持有当次输入 U17，新来件为 U18，两者与原始验收各自独立。
 
 | 操作顺序 | 4.1.8 的可见结果 | 提案的结果 |
 |---|---|---|
@@ -78,7 +78,7 @@
 
 ## 4　自评、Dream 和跨轮记忆
 
-[SelfEvaluation](../../../loopforge/src/protocol.ts#L113)、[结构校验](../../../loopforge/src/self-eval.ts#L364)与[字段说明](../../../loopforge/src/submission-guidance.ts)已允许很短的自评。下例是现行合法的继续提交正文，外层工具调用仍须当前句柄。
+[SelfEvaluation](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L113)、[结构校验](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/self-eval.ts#L364)与[字段说明](../../../loopforge/src/submission-guidance.ts)已允许很短的自评。下例是现行合法的继续提交正文，外层工具调用仍须当前句柄。
 
 ```json
 {
@@ -101,13 +101,13 @@
 
 ### 推荐的最小变更
 
-现行 [LoopMemoryPatch](../../../loopforge/src/protocol.ts#L85) 只有 `upsert / remove`。[限制](../../../loopforge/src/loop-memory.ts#L37)为每持有轮最多 4 次有效 Dream，单次最多 64 项，评估和恢复补丁最多 16 项，单条 1,000 个 UTF-16 码元，当前视图最多 32 条及总计 12,000 码元。恢复补丁不能删除。`delivery=effect` 只改变 Dream 的响应形态，[并未收起条目](../../../loopforge/src/tests/dream-delivery.test.ts#L85)。
+现行 [LoopMemoryPatch](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L85) 只有 `upsert / remove`。[限制](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L37)为每持有轮最多 4 次有效 Dream，单次最多 64 项，评估和恢复补丁最多 16 项，单条 1,000 个 UTF-16 码元，当前视图最多 32 条及总计 12,000 码元。恢复补丁不能删除。`delivery=effect` 只改变 Dream 的响应形态，[并未收起条目](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/dream-delivery.test.ts#L85)。
 
 - **写入。** 去掉累计 4 次限制。先沿用单条和单次操作边界。原型把 32 条、12,000 码元用于常显正文，不作为已保存全集的截断点。批量操作整体校验，禁止同一编号在同一补丁中收到矛盾操作。常显超限时明确返回超限项，让作者选择收起。真实存储不足时整次失败，旧版可读。禁止自动删旧项、强制交轮或宣称无限容量。
 - **展示。** 在同一补丁里允许作者选展开或收起。新建默认收起，更新继承，移除后再新建视为新条目。收起仍可按编号、版本或精确文本查。读一次不改变常显选择，展开也不抬高证据等级。作者可用普通正文记录局部疑点、排除项和余下问题。
 - **历史。** 保留同一编号的不同写入版本与操作位置，修订时间和显示选择分开。收起不会把旧正文变成一次新判断。明确移除只影响当前视图，原已提交内容按当前分支和访问范围查。拆分、合并、前身引用属可选扩展。不能将旧项的静默或提醒自动转给新对象。
-- **重放。** 复用 [replayLoopMemory](../../../loopforge/src/loop-memory.ts#L571)。按重做位置折叠仍有效的恢复补丁，随后是该轮 Dream 顺序，最后是评估补丁。持有视图再叠加当前暂存。回退指令提交 `dreams: []`。不保留失效分支的认知。有效内容、来源、展示选择进入确定性校验，收起项变化也能使旧视图失效。
-- **失败。** 在队列内先判结构、当前版本、是否有效变化。无变化不续租、不改快照、不换句柄。真正改变时沿 [applyDream](../../../loopforge/src/mcp/round-lifecycle.ts#L2227) 保存并重编译。只在能够准确复现时返回变化回执，其他情况回完整可执行提示。轮内旧版只保证在持有快照或成功提交的可见事务内读取。
+- **重放。** 复用 [replayLoopMemory](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L571)。按重做位置折叠仍有效的恢复补丁，随后是该轮 Dream 顺序，最后是评估补丁。持有视图再叠加当前暂存。回退指令提交 `dreams: []`。不保留失效分支的认知。有效内容、来源、展示选择进入确定性校验，收起项变化也能使旧视图失效。
+- **失败。** 在队列内先判结构、当前版本、是否有效变化。无变化不续租、不改快照、不换句柄。真正改变时沿 [applyDream](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2227) 保存并重编译。只在能够准确复现时返回变化回执，其他情况回完整可执行提示。轮内旧版只保证在持有快照或成功提交的可见事务内读取。
 
 **例子。** R7 第一次写 M4 时作者选择常显，怀疑 A 或 B，第五次更正为“排除 A，尚缺 B 的时序”，第六次只收起。按编号读到第五次的正文和第六次的展示选择。按第一次引用能读原始分歧。一次查询、一次新签发或三轮未使用，都不会替作者把 B 改成已解决。
 
@@ -131,7 +131,7 @@
 
 **“下一份再换”不触发运行。** 有可靠请求身份及答复回执的宿主才提供。偏好绑定当前请求，允许撤销。当前答复确认后进入等待，直到收到属于该继续工作范围的下一份不同请求才使用一次。同一请求重送、同一请求的片段、交轮、重试、协助答复、普通工具回包都不消费它。下一份请求提前到达且无法证明先后时，不中断当前工作，显示时机未确定。实际接管成功才消费，失败保留待核状态。终止或取消 loop 则清除该偏好，禁止它自动开启新 loop。
 
-同一时刻只需要一次实际切换。若交轮已要求立即另开，先按提交承诺准备新对话。若下一份请求恰好就是该新对话第一份输入且符合延后条件，复用已确认的切换。后续请求才到达则按该次偏好处理。不得在没有真实边界时改写已提交的选择。研究台 [restart 与 after](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/options.ts) 是语义样本，尚不具备上述正式保证。
+同一时刻只需要一次实际切换。若交轮已要求立即另开，先按提交承诺准备新对话。若下一份请求恰好就是该新对话第一份输入且符合延后条件，复用已确认的切换。后续请求才到达则按该次偏好处理。不得在没有真实边界时改写已提交的选择。研究台 [restart 与 after](../ARCHIVE.md#local-candidates-round-choice-options-ts) 是语义样本，尚不具备上述正式保证。
 
 ### 同轮接管的最小握手，提案
 
@@ -141,13 +141,13 @@
 4. **恢复。** 重试同一请求先取已有结果。明确未接管才可撤销并恢复唯一写入者，仍换代次。结果不明时先核对，不同时放开两端。冻结或代次过期的写入在排队前和队内都拒绝，不能续租、改 Vault 或改变轮次。
 5. **保持边界。** 代次属于会话传输写权限，不写入可重用的提交句柄，不把实例凭据放进提示或历史。源实例仍可能绕过 LoopForge 直接写工作区，故宿主还须隔离旧进程的工具访问。做不到时不提供安全接管承诺。
 
-当前 [上下文合法组合](../../../loopforge/src/context-boundary.ts#L156) 与 [重绑定限制](../../../loopforge/src/round-transaction.ts#L504) 并不直接允许上述动作。提案为同轮主动接管增加独立的边界原因，并分别保存原进入原因与这次切换原因。解码、提示与恢复路由同步改动。缺少新协议能力时不开放该操作。
+当前 [上下文合法组合](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L156) 与 [重绑定限制](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L504) 并不直接允许上述动作。提案为同轮主动接管增加独立的边界原因，并分别保存原进入原因与这次切换原因。解码、提示与恢复路由同步改动。缺少新协议能力时不开放该操作。
 
 <a id="prompt"></a>
 
 ## 6　提示如何编译，何时重发原文
 
-**现行。** [上下文推导](../../../loopforge/src/context-boundary.ts#L89)先决定模式，再决定密度。首轮、恢复重做、模型请求的新对话和升级重试使用 L2，沿用为 L1，同轮普通重试为 L0。原始任务等于目标时仍可能以目标全文出现。[当前指令](../../../loopforge/src/prompt-assembler.ts#L285)会与目标或当前任务合并去重。[记忆正文](../../../loopforge/src/prompt-assembler.ts#L525)即使在 L0 也受保护。不能把 4.1.8 描述为每轮都重新发出所有旧消息，也不能认为它已经能收起正文。
+**现行。** [上下文推导](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L89)先决定模式，再决定密度。首轮、恢复重做、模型请求的新对话和升级重试使用 L2，沿用为 L1，同轮普通重试为 L0。原始任务等于目标时仍可能以目标全文出现。[当前指令](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L285)会与目标或当前任务合并去重。[记忆正文](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L525)即使在 L0 也受保护。不能把 4.1.8 描述为每轮都重新发出所有旧消息，也不能认为它已经能收起正文。
 
 **提案的编译顺序**
 
@@ -161,8 +161,8 @@
 |---|---|---|
 | 交轮并继续，未带新输入 | 一次提交结果、变化、当前行动信息和可读入口 | 原始任务又委托了一次 |
 | 仍在同轮，明确收到新修订 | 在下一次真实可投递机会交付新要求及限制，保留旧引用 | 必须等下一轮才出现。核心能随时向正在推理的模型推送 |
-| 同轮多次压缩 | 现行 [普通 resume](../../../loopforge/src/round-guidance.ts#L66) 可重取持有提示和相同句柄。提案另允许按版本点读 | 压缩等于失联、重开或提交。模型一定知道自己忘了什么 |
-| 宿主确实丢失对话 | [恢复路由](../../../loopforge/src/mcp/recovery-decision.ts#L35) 先核对未决提交、恢复和协助状态，必要时冷启动 | 所有失联都改变原因。基础已经是 L2 时可保持原原因 |
+| 同轮多次压缩 | 现行 [普通 resume](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-guidance.ts#L66) 可重取持有提示和相同句柄。提案另允许按版本点读 | 压缩等于失联、重开或提交。模型一定知道自己忘了什么 |
+| 宿主确实丢失对话 | [恢复路由](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/recovery-decision.ts#L35) 先核对未决提交、恢复和协助状态，必要时冷启动 | 所有失联都改变原因。基础已经是 L2 时可保持原原因 |
 | 主动同轮另开 | 明示“仍在 R7，当前请求未变”，提供独立起步所需信息和未答复状态的可靠来源 | 旧原件全部自动重发、当前请求自动结束 |
 | 作者想核对原话 | 返回指定范围、修订、原文与来源。可读旧版和被替换部分 | 读旧原文使其重新生效 |
 
@@ -172,7 +172,7 @@
 
 ## 7　让模型能判断一份材料是否够用
 
-[现行过滤](../../../loopforge/src/history-query.ts#L8)可查事务、检查点、记忆编号、标准声明、命令、工作区路径。[Replay](../../../loopforge/src/replay.ts#L282) 展示已提交的有界窗口，默认 10、最多 50 个位置，含提交提示的当次指令、报告和操作编号。[Explain](../../../loopforge/src/explain.ts) 可看补丁正文。以上都不能还原没有归档的同轮输入、被丢弃的 Dream、完整对话或已失效的外部原件。
+[现行过滤](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L8)可查事务、检查点、记忆编号、标准声明、命令、工作区路径。[Replay](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/replay.ts#L282) 展示已提交的有界窗口，默认 10、最多 50 个位置，含提交提示的当次指令、报告和操作编号。[Explain](../../../loopforge/src/explain.ts) 可看补丁正文。以上都不能还原没有归档的同轮输入、被丢弃的 Dream、完整对话或已失效的外部原件。
 
 ### 对现有读路径的最小扩展，提案
 
@@ -189,7 +189,7 @@
 
 ### 时间与动作
 
-[昨日结转案例](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/review.html#d2cT,d2sT)中金额从 3,230 变到 3,247，次日签发 3,234。昨日结转用 3,247 减 84 得 3,163，今日备付用 3,234 减 59 得 3,175。将 3,247 全局标成“过时”会损害第一项。系统可以展示来源明确给出的事件时间、生效范围、观测时间、作者写入位置和提交位置，未提供的留空并标未知。作者今天重写昨天一笔，没有产生今天的第二次事件。
+[昨日结转案例](../ARCHIVE.md#local-candidates-round-choice-review-html-d2ct-d2st)中金额从 3,230 变到 3,247，次日签发 3,234。昨日结转用 3,247 减 84 得 3,163，今日备付用 3,234 减 59 得 3,175。将 3,247 全局标成“过时”会损害第一项。系统可以展示来源明确给出的事件时间、生效范围、观测时间、作者写入位置和提交位置，未提供的留空并标未知。作者今天重写昨天一笔，没有产生今天的第二次事件。
 
 业务工具若有能力，允许在准备执行处并列“目标对象、操作影响、授权出处、匹配受理及查询时点”。严格按来源、请求和动作身份配对。同一原件、同样文字、相同净值都不能单独证明重复。预览、尝试、已受理、明确未受理、未知、撤销和补偿分开。工具支持时使用其原生版本条件及幂等键。回包丢失先查受理，不能自动重放或擅自补偿。此处不添加核心审批步骤，没有业务系统时工程任务照常运行。
 
@@ -201,7 +201,7 @@
 |---|---|---|
 | 先固定 4.1.8 基线 | [history](../../../loopforge/src/history.ts)、[history-query](../../../loopforge/src/history-query.ts)、[replay](../../../loopforge/src/replay.ts)、[explain](../../../loopforge/src/explain.ts) | 先写当前行为断言，防止把实验台的能力误当成产品能力 |
 | 定义新协议、输入修订及读取 | [protocol](../../../loopforge/src/protocol.ts)、[边界解码](../../../loopforge/src/boundary-codec.ts)、[事务](../../../loopforge/src/round-transaction.ts)、[提交视图](../../../loopforge/src/committed-round.ts)、[生命周期](../../../loopforge/src/mcp/round-lifecycle.ts)、[MCP 工具](../../../loopforge/src/mcp/tools.ts) | 类型、文档、生成 schema、持有快照、提交解码、重试、恢复、回放和导出一致。未获准留存的正文不得随提示存档 |
-| 记忆的写入和独立呈现 | [loop-memory](../../../loopforge/src/loop-memory.ts)、[planDream](../../../loopforge/src/mcp/round-lifecycle.ts#L2159)、[编译校验](../../../loopforge/src/loop-compiler.ts#L623)、[事务校验](../../../loopforge/src/round-transaction.ts#L939)、[文档检查](../../../loopforge/src/committed-round.ts#L670)、[字段说明](../../../loopforge/src/submission-guidance.ts#L202) | 解除四次上限需覆盖各读写路径。旧格式仍按版本边界处理。先打通点读，再放开收起 |
+| 记忆的写入和独立呈现 | [loop-memory](../../../loopforge/src/loop-memory.ts)、[planDream](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2159)、[编译校验](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L623)、[事务校验](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L939)、[文档检查](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/committed-round.ts#L670)、[字段说明](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/submission-guidance.ts#L202) | 解除四次上限需覆盖各读写路径。旧格式仍按版本边界处理。先打通点读，再放开收起 |
 | 提示与状态 | [canonical-state](../../../loopforge/src/canonical-state.ts)、[prompt-assembler](../../../loopforge/src/prompt-assembler.ts)、[prompt-coverage](../../../loopforge/src/prompt-coverage.ts)、[round-guidance](../../../loopforge/src/round-guidance.ts) | 紧凑回包不能隐藏必须呈现的新事实。编译不写 Vault，不加入提示技巧路由 |
 | 同轮主动另开 | [上下文边界](../../../loopforge/src/context-boundary.ts)、[round-driver](../../../loopforge/src/round-driver.ts)、[session](../../../loopforge/src/mcp/session.ts)、[句柄](../../../loopforge/src/mcp/submission-handle.ts)、[恢复路由](../../../loopforge/src/mcp/recovery-decision.ts) 与独立适配器 | 必须有实际接管、单写约束和失效语义。延后切换归宿主。现有提交与查询路径保持独立可用 |
 

@@ -1,5 +1,8 @@
 # Field-usage evaluation (manual protocol)
 
+> Historical 4.1.4 evaluation protocol. For current fields, see the
+> [4.2.0 submission examples](../README.md#round-results) and the live MCP schemas.
+
 This protocol targets LoopForge 4.1.4. Every evaluation carries `memory_patch`
 (`{}` is a valid no-op); every continuing evaluation also carries `next_context`.
 Machine evidence is observation only; the round gate has exactly two vetoes.

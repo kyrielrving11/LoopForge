@@ -8,7 +8,7 @@
 
 ## 1　切换提示档位是否能减少自动展开的记忆
 
-在隔离临时目录用 [MemoryLoopStore](../../../loopforge/src/tests/_helpers.ts#L1059)、SessionManager 和工具处理器构造四个独立 loop。指定一个目标、一项硬约束和一项验收。关闭默认采集，配置[固定失败的必需后置命令](../../../loopforge/src/tests/_helpers.ts#L1005)。状态文件开关和有无八条等长笔记交叉。每条正文 500 个 UTF-16 码元，均含唯一标记和 490 个汉字。
+在隔离临时目录用 [MemoryLoopStore](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/_helpers.ts#L1059)、SessionManager 和工具处理器构造四个独立 loop。指定一个目标、一项硬约束和一项验收。关闭默认采集，配置[固定失败的必需后置命令](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/_helpers.ts#L1005)。状态文件开关和有无八条等长笔记交叉。每条正文 500 个 UTF-16 码元，均含唯一标记和 490 个汉字。
 
 首轮用一次 Dream 写入，选仅回效果，再读取持有提示。使用旧协议继续到 R2，同对话声明完成触发拒收，再报告会话丢失，恢复同一尝试。空记忆组使用相同路径但跳过 Dream。下表只量实际提示字符串的 UTF-16 码元，不含工具说明和传输封装。
 
@@ -19,7 +19,7 @@
 | R2 拒收重试 L0 | 1,726 → 5,834 | 1,846 → 5,954 | 4,108 |
 | R2 失联后恢复 L2 | 4,338 → 8,446 | 4,526 → 8,634 | 4,108 |
 
-八个非空提示全部含八条标记。代码依据见[所有档位必展记忆](../../../loopforge/src/prompt-assembler.ts#L525)。启用状态文件时 L1 和 L0 中能找到硬约束，验收文字移到文件，覆盖仍为 complete。禁用文件则能看到验收正文。这符合[已有编号覆盖契约](../../../loopforge/src/prompt-coverage.ts#L70)，没有证明宿主真的能读到那个文件。建议单测入口可达与版本吻合。
+八个非空提示全部含八条标记。代码依据见[所有档位必展记忆](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L525)。启用状态文件时 L1 和 L0 中能找到硬约束，验收文字移到文件，覆盖仍为 complete。禁用文件则能看到验收正文。这符合[已有编号覆盖契约](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-coverage.ts#L70)，没有证明宿主真的能读到那个文件。建议单测入口可达与版本吻合。
 
 <a id="history"></a>
 
@@ -37,11 +37,11 @@
 | 普通 session 和轻量 handle | 4,092 / 382 | 用于运行状态和恢复句柄，两者均非当前工作全文 |
 | Audit | 18,505 | 此例未取回报告尾部与记忆正文，用于审计 |
 
-确认底层存储含原始末尾标记，查询前后当前句柄不变。所有列出的已提交检索均没有 R13 暂存记忆正文，R13 恢复提示中能看到。不能拿历史查询零条证明当前没有记忆。两个旧入口的字符边界分别见 [Replay](../../../loopforge/src/replay.ts#L39) 和 [Explain](../../../loopforge/src/explain.ts#L269)。只比较已测接口，不推断从未留存的命令输出也能恢复。
+确认底层存储含原始末尾标记，查询前后当前句柄不变。所有列出的已提交检索均没有 R13 暂存记忆正文，R13 恢复提示中能看到。不能拿历史查询零条证明当前没有记忆。两个旧入口的字符边界分别见 [Replay](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/replay.ts#L39) 和 [Explain](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/explain.ts#L269)。只比较已测接口，不推断从未留存的命令输出也能恢复。
 
 ### 复核上一次的兼容性判断
 
-内部[状态处理器](../../../loopforge/src/mcp/tools.ts#L1611)直接收到未知 view 时会走 session。实际 [MCP 入口](../../../loopforge/src/mcp/server.ts#L347)先执行 [validateToolDispatchInput](../../../loopforge/src/mcp/tools.ts#L1204)。调用该验证函数，session、explain、handle 通过，current、inputs、memory、history 全部被旧版枚举拒绝。应区分两个层次，不能声称旧 MCP 会静默返回新视图。新适配器先看能力声明，再核对返回类型和版本，拒绝与降级均可明确检测。
+内部[状态处理器](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1611)直接收到未知 view 时会走 session。实际 [MCP 入口](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/server.ts#L347)先执行 [validateToolDispatchInput](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1204)。调用该验证函数，session、explain、handle 通过，current、inputs、memory、history 全部被旧版枚举拒绝。应区分两个层次，不能声称旧 MCP 会静默返回新视图。新适配器先看能力声明，再核对返回类型和版本，拒绝与降级均可明确检测。
 
 <a id="evidence"></a>
 
@@ -49,13 +49,13 @@
 
 | 原始证据 | 对统一编译的启发 | 不能据此声称 |
 |---|---|---|
-| [同一轮三次压缩](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/compression/README.md#L13)中，三批各压一次的一组，正式 R2 追溯 4/4，本轮临时追溯 0/4 | 当前已收的临时材料应在尚未交轮时也有可靠恢复路径 | 手动压缩等于自然压缩，或压缩必然丢失所有信息 |
-| [交轮回包与开场对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/FACTOR.md#L24)固定开场，31 对两侧都获得回包。20 对只在附全文时额外交轮，反向 0 对 | 把确认与重发委托分开。独立接手有自己的开场策略 | 额外交轮必然有害，或独立开场也应一律省原文 |
-| [原件修订与新增](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/integration/README.md#L19)中同号 A2 有修订，另号 A7 补充，最新同名 A8 只改月报 | 同时匹配精确修订和范围新增，不能用“最新一条”代替当前适用内容 | 编译器能从自然语言自动发现所有依赖 |
-| [128 人读取实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/consult/README.md#L9)中有统一地址的 64 人里 23 人使用。同源配对 8 对从错到对、7 对相反，总回包字节中位变化 +1,738.5 | 保留不同问题的明确入口，底层共用引用、版本和内容。按实际取得判断是否节省 | 一个万能地址总会更省，或者时间线和专项读取可以取消 |
-| [原来报告长度的反例](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/maintenance/README.md#L80)中历史保留 4,984 码元，Replay 展示 4,000，撤回原记忆后看不见末尾 | 已合法留存的内容必须能按版本续读。保存、当前展示、未来可取要分别验证 | 可以从没保存的输出中恢复全文 |
-| [展示容量实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/shelf/README.md#L7)中，134 次写入尝试有 42 次被展示长度挡住。逐个还原失败现场并同包收起后 42 次都能写 | 存储、读取、提醒和自动展开分别处理，不能由提示剩余空间决定能否更正认识 | 不再需要真实的存储和通道边界 |
-| [真实操作旁并列](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L74)两处困难现场，原拟单 4/16，附已有受理 16/16 | 在有精确映射的原工具返回处保留候选，避免把受理簿复制进每一轮 | 任意业务都必须附受理，或可以按正文自动阻止合法追加 |
+| [同一轮三次压缩](../ARCHIVE.md#local-candidates-compression-readme-md-l13)中，三批各压一次的一组，正式 R2 追溯 4/4，本轮临时追溯 0/4 | 当前已收的临时材料应在尚未交轮时也有可靠恢复路径 | 手动压缩等于自然压缩，或压缩必然丢失所有信息 |
+| [交轮回包与开场对照](../ARCHIVE.md#local-candidates-round-opening-factor-md-l24)固定开场，31 对两侧都获得回包。20 对只在附全文时额外交轮，反向 0 对 | 把确认与重发委托分开。独立接手有自己的开场策略 | 额外交轮必然有害，或独立开场也应一律省原文 |
+| [原件修订与新增](../ARCHIVE.md#local-candidates-integration-readme-md-l19)中同号 A2 有修订，另号 A7 补充，最新同名 A8 只改月报 | 同时匹配精确修订和范围新增，不能用“最新一条”代替当前适用内容 | 编译器能从自然语言自动发现所有依赖 |
+| [128 人读取实验](../ARCHIVE.md#local-candidates-consult-readme-md-l9)中有统一地址的 64 人里 23 人使用。同源配对 8 对从错到对、7 对相反，总回包字节中位变化 +1,738.5 | 保留不同问题的明确入口，底层共用引用、版本和内容。按实际取得判断是否节省 | 一个万能地址总会更省，或者时间线和专项读取可以取消 |
+| [原来报告长度的反例](../ARCHIVE.md#local-candidates-maintenance-readme-md-l80)中历史保留 4,984 码元，Replay 展示 4,000，撤回原记忆后看不见末尾 | 已合法留存的内容必须能按版本续读。保存、当前展示、未来可取要分别验证 | 可以从没保存的输出中恢复全文 |
+| [展示容量实验](../ARCHIVE.md#local-candidates-workshop-shelf-readme-md-l7)中，134 次写入尝试有 42 次被展示长度挡住。逐个还原失败现场并同包收起后 42 次都能写 | 存储、读取、提醒和自动展开分别处理，不能由提示剩余空间决定能否更正认识 | 不再需要真实的存储和通道边界 |
+| [真实操作旁并列](../ARCHIVE.md#local-candidates-decision-point-action-md-l74)两处困难现场，原拟单 4/16，附已有受理 16/16 | 在有精确映射的原工具返回处保留候选，避免把受理簿复制进每一轮 | 任意业务都必须附受理，或可以按正文自动阻止合法追加 |
 
 <a id="accept"></a>
 

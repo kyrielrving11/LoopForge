@@ -303,9 +303,10 @@ worktree, run the inventory with `--ignore-scripts` and run the scripted prepack
 in a clean mirror.
 
 Add or rename a test so its name states the invariant. For stale handles,
-invalid payloads, rejected/terminated attempts and pause/lease conflicts, assert
-zero side effects: no Vault entry, session save, gate/checkpoint, metric or
-round advance.
+invalid submissions and lease conflicts, verify that no work was submitted.
+For a required-check rejection, verify that the same logical round receives
+a new attempt and handle, earlier Dreams survive, the rejection is recorded,
+and the rejected evaluation and its patch stay out of committed history.
 
 Put type and field meaning in `protocol.ts` comments. If a rule can be enforced
 by a test, enforce it there instead of adding prose here.

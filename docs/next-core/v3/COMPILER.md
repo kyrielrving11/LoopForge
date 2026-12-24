@@ -8,7 +8,7 @@
 
 编译器只决定在一次具体交互中，哪些**已有内容**可以且应当出现、用正文或入口、还有哪些内容取不到。它不解释模型内心，不鉴定某个猜测是否正确，不自动组织工作清单。由同一个底层把事实解释给提示、回执、压缩恢复、主动读取、时间线和诊断使用。可保留多入口。
 
-沿用 [compileLoop](../../../loopforge/src/loop-compiler.ts#L502) → [CanonicalLoopState](../../../loopforge/src/canonical-state.ts#L497) → [PromptArtifact](../../../loopforge/src/protocol.ts#L1019)。把选择和渲染独立出来。建议的内部契约如下，字段仅表述运行时职责。
+沿用 [compileLoop](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L502) → [CanonicalLoopState](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L497) → [PromptArtifact](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L1019)。把选择和渲染独立出来。建议的内部契约如下，字段仅表述运行时职责。
 
 ```ts
 type ViewRef = {
@@ -100,7 +100,7 @@ type Opening<S extends "held" | "successor" | "request"> = {
 
 ## 3　事件决定此刻给什么
 
-三档沿用[原有名称](../../../loopforge/src/context-boundary.ts#L68)。L0 指同轮拒收后的修正，L1 指同一会话进入新一轮，L2 指需要独立开工的开场。它们不决定会话边界，不构成按轮计数的重注入计划。没有单一等级能代表真实连续性、材料多少和是否已交付。
+三档沿用[原有名称](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L68)。L0 指同轮拒收后的修正，L1 指同一会话进入新一轮，L2 指需要独立开工的开场。它们不决定会话边界，不构成按轮计数的重注入计划。没有单一等级能代表真实连续性、材料多少和是否已交付。
 
 | 时刻 | 当次给什么 | 应避免的错误 |
 |---|---|---|
@@ -118,7 +118,7 @@ type Opening<S extends "held" | "successor" | "request"> = {
 1. 对实际传输保留协议封装、缺口与续读信息。必须保护目标、有效限制、真实新输入、动作所需条件、有效入口、必要的拒收与恢复信息。选择标准是能否在缺少它时误认当前授权或任务。无法从可信结构分开的长委托不能随意摘句。
 2. 在保护内容之后，先保留提醒的可见数量及入口。正文顺序建议为本轮 show_next、适用于该接管的 opening、常显，随后为可选补充。各组遵循作者顺序，跨组重复合并。每组只放能完整显示的前缀。压缩提示时可先去非必要标题、重复操作教学和可取回的扩展信息。
 3. 软目标允许被必要正文突破，记录超出量。通道硬边界必须满足。大材料有可核验的同版分段时给范围和入口。必要限制无法完整传到时明确未交付，阻止依赖该限制的自动派发，允许无关工作。纯入口不能替代必需的当前禁令。不得因展示失败重交工作。
-4. [旧覆盖检查](../../../loopforge/src/prompt-coverage.ts#L70)继续核验规范编号。新增实际载荷检查，逐项确认正文存在、入口可达且为同版、不应展示的内容未被回包或状态页带出、传输能力足够。分别报告必要项完整度、所选正文未展开量和实际传递状态。
+4. [旧覆盖检查](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-coverage.ts#L70)继续核验规范编号。新增实际载荷检查，逐项确认正文存在、入口可达且为同版、不应展示的内容未被回包或状态页带出、传输能力足够。分别报告必要项完整度、所选正文未展开量和实际传递状态。
 
 <a id="explain"></a>
 

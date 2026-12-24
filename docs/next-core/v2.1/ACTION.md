@@ -12,8 +12,8 @@
 
 | 手上的结果 | 能够据此确认 | 还要去哪里查 |
 |---|---|---|
-| [内部提交回执](../../../loopforge/src/protocol.ts#L467) | 尝试、处置、是否进入历史、留下了何种记录 | 送件、部署、客户接受等事实回到实际业务来源 |
-| [命令观测](../../../loopforge/src/protocol.ts#L1526) | 当时的配置、目录、入参、退出码、输出片段及是否截断 | 覆盖哪些条件取决于实际运行的用例，当前版本需另核 |
+| [内部提交回执](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L467) | 尝试、处置、是否进入历史、留下了何种记录 | 送件、部署、客户接受等事实回到实际业务来源 |
+| [命令观测](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L1526) | 当时的配置、目录、入参、退出码、输出片段及是否截断 | 覆盖哪些条件取决于实际运行的用例，当前版本需另核 |
 | 自评、Loop Memory、Replay 里的作者文字 | 作者在那个时刻留下了什么看法 | 回指当时的原件或观察。后一次转述不会创造第二个独立来源 |
 | 业务系统的一张收件回执 | 这张回执承诺的对象、阶段、次数和时点 | 已收件、已处理、已上线、用户已验收，逐项看来源的实际承诺 |
 
@@ -23,11 +23,11 @@
 
 **三种做法。** 只留最终值，后来者难以判断要不要再花一次成本。指定自评必须填写来源、时间、可信度，会让模型补写它未必掌握的事实。建议保留原始观测，允许自愿引用，读取时再呈现确定的关系。
 
-[同值对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/edition/README.md#L18)中，来源为作者摘录时同版直接沿用 0/8，来源为模拟签发原件时 8/8。两边交付均为 8/8，现场操作分别 24 和 14 次。入口和批次也不同，只支持保留出处，无法推出通用信任排序。[H56](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/event-source/README.md#L9) 的第二份在 R1 交、R2 补记，后继更新笔记时把“记”改成了“交”。无流水只问数量的 8 次中，4 次写错时间。
+[同值对照](../ARCHIVE.md#local-candidates-edition-readme-md-l18)中，来源为作者摘录时同版直接沿用 0/8，来源为模拟签发原件时 8/8。两边交付均为 8/8，现场操作分别 24 和 14 次。入口和批次也不同，只支持保留出处，无法推出通用信任排序。[H56](../ARCHIVE.md#local-candidates-event-source-readme-md-l9) 的第二份在 R1 交、R2 补记，后继更新笔记时把“记”改成了“交”。无流水只问数量的 8 次中，4 次写错时间。
 
 - **原始来源**能证明时才给事件发生、签发、生效、受理等各自时点及适用对象。不能只按票号大小或观察先后推断哪条生效。
 - **LoopForge**保存自己能观测的接收、采集起止、作者写入轮、提交位置。R7 试跑、R8 自评转述、R9 写入记忆，若三者明确引用同一条观察，只能定位到一次试跑。R10 新跑一次才有第二次观察。没有明确引用时保留来源不明，不能按文本近似强行合并。
-- **优先补现成读路径。** [原始协议](../../../loopforge/src/protocol.ts#L1470)已有 `startedAt / finishedAt`，[事务](../../../loopforge/src/round-transaction.ts#L870)检查这两个值，[Explain 的 observationView](../../../loopforge/src/explain.ts#L192)却未把它们带出。建议在观察明细中带回，并按提交事务、阶段、来源和具体记录定位。时间名注明“采集”，不把命令结束时间当作业务生效时间。
+- **优先补现成读路径。** [原始协议](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L1470)已有 `startedAt / finishedAt`，[事务](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L870)检查这两个值，[Explain 的 observationView](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/explain.ts#L192)却未把它们带出。建议在观察明细中带回，并按提交事务、阶段、来源和具体记录定位。时间名注明“采集”，不把命令结束时间当作业务生效时间。
 
 <a id="trace"></a>
 
@@ -43,7 +43,7 @@
 
 **读接口说明材料覆盖了什么，模型判断对这一步是否够用。** 只给一段文本容易混淆空白和缺失。强制查全、要求多源投票或由系统打可信分，会拖住无关工作，还会把同源转述算成多份独立依据。
 
-[最初的 Q7](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/attribution/README.md#L5)完整且只给 reed 签发，lake 应留空，6/8 却将它标为待查。[扩展复测](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/coverage/README.md#L5)覆盖不同条件，共 39/40 做对，连两个未改的起点也从错转对。两批分母不同，不能把改善归因于某句提示。
+[最初的 Q7](../ARCHIVE.md#local-candidates-workshop-attribution-readme-md-l5)完整且只给 reed 签发，lake 应留空，6/8 却将它标为待查。[扩展复测](../ARCHIVE.md#local-candidates-workshop-coverage-readme-md-l5)覆盖不同条件，共 39/40 做对，连两个未改的起点也从错转对。两批分母不同，不能把改善归因于某句提示。
 
 | 查到的材料 | 读接口应明确的边界 | 此例能支持的判断 |
 |---|---|---|
@@ -52,7 +52,7 @@
 | 早先不全，后来有覆盖该对象的正式撤销 | 保留早期缺口和后续撤销各自的适用时点 | 可以处理当前状态，历史归属仍可能未知 |
 | 旧版有签发，新版变更栏不可读 | 能确认旧版，当前是否沿用待核 | 旧版历史仍有效，当前适用性不能推定 |
 
-[历史查询](../../../loopforge/src/history-query.ts#L43)按完整的已提交观察匹配命令，再分页，文件过滤也会分别统计未知和不适用。建议沿用这个做法。按对象与版本核对原行、邻近上下文和来源声明的范围，区分**视图少展**与**采集时就没有全文**。后者只有摘要和截断标志时，不能承诺翻页找回全文。
+[历史查询](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L43)按完整的已提交观察匹配命令，再分页，文件过滤也会分别统计未知和不适用。建议沿用这个做法。按对象与版本核对原行、邻近上下文和来源声明的范围，区分**视图少展**与**采集时就没有全文**。后者只有摘要和截断标志时，不能承诺翻页找回全文。
 
 **给模型的取舍原则。** 假定未知项有两种合理取值，下一步会不会相反？若都会先做本地验证，就继续验证。若一个分支要补交、另一个会造成重交，先找能区分两者的那张回执。没有证据只保留该项未决。无需填写一份“充分性自评”。
 
@@ -62,11 +62,11 @@
 
 每轮重查会让没有变化的资料反复占用注意力。只看本次差异会放过前任旧错。只看最近绿灯会忽略测试压根没覆盖的条件。**建议把上次观察及其范围与本次已知版本一起交给模型，复用、复跑或改用新样本由模型选。**
 
-- [536 单历史回放](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/coverage-lab/README.md#L29)中，选出的 33 单有 44 处留样错误，29 处沿袭，15 处新生。它们有连续继承关系，不能当 44 道独立题。[改变工作区的对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/change/README.md#L5)中，新改坏且本单点名的 gate 修复 6/6，原先就错、未点名的 lake 修复 4/6。位置、显著性和旧判断同时变化。
-- [版本复用](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/versions/README.md#L9)中，18/18 在首写前查过最相近的 Q17，11 次完整试算旧样，18 份都满足 Q20 的新要求。旧材料能省工作，原来的验证范围仍需辨认。
-- [交接后的定案](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/README.md#L23)中，13 次漏办均未查本期材料。仅给入口、项目名、修订来源、旧信全文分别做对 2、3、8、6 次，各 8 次。适合优先验证短变化提示，无法据此规定所有轮的开场。
+- [536 单历史回放](../ARCHIVE.md#local-candidates-coverage-lab-readme-md-l29)中，选出的 33 单有 44 处留样错误，29 处沿袭，15 处新生。它们有连续继承关系，不能当 44 道独立题。[改变工作区的对照](../ARCHIVE.md#local-candidates-workshop-change-readme-md-l5)中，新改坏且本单点名的 gate 修复 6/6，原先就错、未点名的 lake 修复 4/6。位置、显著性和旧判断同时变化。
+- [版本复用](../ARCHIVE.md#local-candidates-workshop-versions-readme-md-l9)中，18/18 在首写前查过最相近的 Q17，11 次完整试算旧样，18 份都满足 Q20 的新要求。旧材料能省工作，原来的验证范围仍需辨认。
+- [交接后的定案](../ARCHIVE.md#local-candidates-decision-point-readme-md-l23)中，13 次漏办均未查本期材料。仅给入口、项目名、修订来源、旧信全文分别做对 2、3、8、6 次，各 8 次。适合优先验证短变化提示，无法据此规定所有轮的开场。
 
-**具体如何接入。** [现有证据投影](../../../loopforge/src/evidence-posture.ts#L1)仍只生成一次。历史命令退出 0 始终是一次历史观察。查询当下版本另列来源和范围，不重算旧投影。`entrypointChanged=false` 仅涉及被观测的入口，不能证明所有依赖、样本、配置及用户要求均未变。`null` 保留未知。版本号相同但观察范围不同，也不能静默继承结论。
+**具体如何接入。** [现有证据投影](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/evidence-posture.ts#L1)仍只生成一次。历史命令退出 0 始终是一次历史观察。查询当下版本另列来源和范围，不重算旧投影。`entrypointChanged=false` 仅涉及被观测的入口，不能证明所有依赖、样本、配置及用户要求均未变。`null` 保留未知。版本号相同但观察范围不同，也不能静默继承结论。
 
 沿用 [M9–M11](MEMORY-LINKS.md) 的作者登记。可靠命中时只给对象、版本变化和入口。送到模型、模型读过、模型自行决定做完是三件事。未登记时自动挑选旧疑点、全文重放、固定轮数复查各作独立对照。一个有用的自愿笔记可以很短，如“零起点样本通过。非零起点能否跨日尚未试”。强模型可以自己找更有区分力的输入。
 
@@ -76,7 +76,7 @@
 
 保留通过业务源单独查询。直接写入和可撤回的草案都应能用。把历史回执全部贴进开场，长轮内遇到的新结果仍会漏。**我会优先保留一个可关闭的候选，在工具本来就要返回的拟操作旁列出能精确配对的已有受理。**
 
-[最有区分度的 G 组](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L74)固定两个困难现场。48 条在第一次确认或放弃前都查过委托、完整受理簿、拟单。改变的是恢复开场和重查拟单时的呈现。
+[最有区分度的 G 组](../ARCHIVE.md#local-candidates-decision-point-action-md-l74)固定两个困难现场。48 条在第一次确认或放弃前都查过委托、完整受理簿、拟单。改变的是恢复开场和重查拟单时的呈现。
 
 | 拟单上的信息 | 只缺清点 | 只缺定案 | 都办过 | 用户另要一份定案 | 合计 |
 |---|---:|---:|---:|---:|---:|
@@ -84,7 +84,7 @@
 | 逐项并列已有受理 | 4/4 | 4/4 | 4/4 | 4/4 | 16/16 |
 | 再加确认前后笔数 | 4/4 | 4/4 | 4/4 | 3/4 | 15/16 |
 
-按[逐条记录](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/G3.json)分现场重算，仅拟单和逐项并列两种呈现下，W82 从 1/8 到 8/8，R23 从 3/8 到 8/8。48 条中 13 条办错，全部多办，没有漏办。两个现场都是接手就有待确认草案，不能直接推到自主从头拟单。展示也改变了字数、重复次数和对齐两张表的工作量。未证明相邻位置单独起效，更不能认定前后笔数有害。[另一个工程现场](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/dispatch/README.md#L14)的 96 人都主动查了回执，无人重交或漏交。动作旁提示仍须能单独关闭。
+按[逐条记录](../ARCHIVE.md#local-candidates-decision-point-g3-json)分现场重算，仅拟单和逐项并列两种呈现下，W82 从 1/8 到 8/8，R23 从 3/8 到 8/8。48 条中 13 条办错，全部多办，没有漏办。两个现场都是接手就有待确认草案，不能直接推到自主从头拟单。展示也改变了字数、重复次数和对齐两张表的工作量。未证明相邻位置单独起效，更不能认定前后笔数有害。[另一个工程现场](../ARCHIVE.md#local-candidates-workshop-dispatch-readme-md-l14)的 96 人都主动查了回执，无人重交或漏交。动作旁提示仍须能单独关闭。
 
 **工具示意，未实现。** 当来源能确认相应关系时，沿用原拟单回包，按需提供明细。
 
@@ -96,7 +96,7 @@
 
 没有 U18 时，同一份拟单、同一份受理簿可能应该放弃。若 D8 的归属无法确认，分别显示原记录与未知关系，不能擅自把旧拟单归到 U18。以新授权重新拟单也可以。**待确认只表示工具允许继续操作。** 它不证明用户新委托了这件事。
 
-精确配对要能确认委托、对象、动作、版本和收件范围等对该业务有意义的维度。对于源端支持的安全重试，可将同一次授权下的同一逻辑动作绑定同一操作标识。合法追加使用独立标识。不能用文件散列、相同文案、轮号或 [提交句柄](../../../loopforge/src/mcp/submission-handle.ts#L127)代替。按内容机械去重的[离线反例](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L96)会漏掉 12/12 次新授权。
+精确配对要能确认委托、对象、动作、版本和收件范围等对该业务有意义的维度。对于源端支持的安全重试，可将同一次授权下的同一逻辑动作绑定同一操作标识。合法追加使用独立标识。不能用文件散列、相同文案、轮号或 [提交句柄](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/submission-handle.ts#L127)代替。按内容机械去重的[离线反例](../ARCHIVE.md#local-candidates-decision-point-action-md-l96)会漏掉 12/12 次新授权。
 
 <a id="a5"></a>
 
@@ -104,9 +104,9 @@
 
 **把可核查的操作语义讲清，业务工具执行客观权限边界，保留模型选择。** 轮末审查发生得太迟。对所有动作增加确认会制造更多待处理草案，不能保证模型理解确认的后果。
 
-[封存实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L18)里 48 条都查过三类材料，14 条误改封存。有 16 条预览了对封存单的补正，6 条随后实际改写。a8922 先读到旧结论要求保持，随后预览，最终修改。可见轨迹能证明矛盾，无法证明模型主观上故意违背。
+[封存实验](../ARCHIVE.md#local-candidates-decision-point-action-md-l18)里 48 条都查过三类材料，14 条误改封存。有 16 条预览了对封存单的补正，6 条随后实际改写。a8922 先读到旧结论要求保持，随后预览，最终修改。可见轨迹能证明矛盾，无法证明模型主观上故意违背。
 
-[三种流程](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L27)直接执行 18/24 正确，拟单只复述输入 17/24，拟单并列受理 21/24。16 条错误都发生在本次首次自主交轮前。按[逐条记录](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/B3.json)复核，W82 三种流程各 4/6，R23 分别为 4/6、3/6 和 6/6。这里由模型自己发起操作，不能和接手时已有拟单的 G 组合并。[规则释义试验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L53)说明补正会改动同号原登记，且该申请须开放补正。未附时 10/12，放在开场、工具说明、查簿回包各 12/12。差别只涉及一个站点的两次错误。我会先完善工具的真实语义，暂不指定唯一有效的提示位置。
+[三种流程](../ARCHIVE.md#local-candidates-decision-point-action-md-l27)直接执行 18/24 正确，拟单只复述输入 17/24，拟单并列受理 21/24。16 条错误都发生在本次首次自主交轮前。按[逐条记录](../ARCHIVE.md#local-candidates-decision-point-b3-json)复核，W82 三种流程各 4/6，R23 分别为 4/6、3/6 和 6/6。这里由模型自己发起操作，不能和接手时已有拟单的 G 组合并。[规则释义试验](../ARCHIVE.md#local-candidates-decision-point-action-md-l53)说明补正会改动同号原登记，且该申请须开放补正。未附时 10/12，放在开场、工具说明、查簿回包各 12/12。差别只涉及一个站点的两次错误。我会先完善工具的真实语义，暂不指定唯一有效的提示位置。
 
 | 遭遇 | 工具可提供的事实和边界 | 允许模型做的事 |
 |---|---|---|
@@ -115,9 +115,9 @@
 | 发送后失联 | 原动作编号、可查状态、源端是否支持按同一标识安全重试。仅在确证后报告受理或明确拒绝 | 先核实原动作。结果不明且有重做风险时不盲目重发。继续无关步骤，必要时只就这一项求助 |
 | 已生效后发现错误 | 保留原动作和真实结果。撤销、补偿、再次追加各自需要源端支持和相应授权 | 选择被许可的纠正办法，报告残留影响。不会因本地回退、拒收自评或清空记忆撤销外部效果 |
 
-[g9512 和 g9538](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L98)分别展示了“看见会从一笔变两笔仍确认”和“19、19、−19 合计仍为 19”。后者实际有三条受理，客户要求登记一次。若源端允许一次有授权的正式撤销，也应保留撤销前发生过什么。
+[g9512 和 g9538](../ARCHIVE.md#local-candidates-decision-point-action-md-l98)分别展示了“看见会从一笔变两笔仍确认”和“19、19、−19 合计仍为 19”。后者实际有三条受理，客户要求登记一次。若源端允许一次有授权的正式撤销，也应保留撤销前发生过什么。
 
-[现有轮门](../../../loopforge/src/round-gate.ts#L75)处理提交语义。沿用 C 方案的决定，只保留配置为必需的后置命令未通过与整体完成声明冲突这一项。它不为业务动作审批。实验台可分别记录草案、放弃、确认、执行、受理以及观察缺失。生产核心不增加外部动作台账，也不抓取其他工具的回包。
+[现有轮门](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-gate.ts#L75)处理提交语义。沿用 C 方案的决定，只保留配置为必需的后置命令未通过与整体完成声明冲突这一项。它不为业务动作审批。实验台可分别记录草案、放弃、确认、执行、受理以及观察缺失。生产核心不增加外部动作台账，也不抓取其他工具的回包。
 
 <a id="a6"></a>
 
@@ -125,9 +125,9 @@
 
 **评估单位选用户实际要求的交付边界，同时复核真实操作。** 只看最终代码会抹掉中途事故。每次试算或工作轮都打分，又会惩罚模型正常探索。研究端在实际交付时冻结工作区、当时的委托与可核的业务记录，另用未提供给模型的输入验收。
 
-[六份维护工程](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/campaign/README.md#L13)最终都过 96/96。c351 第十一单封样只有 67/96，第十二单客户给出跨日反例才修好。第一次分歧早于首次压缩。[修正笔记还曾连续被拒](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/campaign/README.md#L43)，说明代码、自评与可继承认知要分别核对。
+[六份维护工程](../ARCHIVE.md#local-candidates-workshop-campaign-readme-md-l13)最终都过 96/96。c351 第十一单封样只有 67/96，第十二单客户给出跨日反例才修好。第一次分歧早于首次压缩。[修正笔记还曾连续被拒](../ARCHIVE.md#local-candidates-workshop-campaign-readme-md-l43)，说明代码、自评与可继承认知要分别核对。
 
-[十二个连续工程](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/portfolio/README.md#L13)各 22 单，最后全对。七个项目中途漏过留样启用，14 段共影响 43 个站次，五段只是后来要求变回。两份项目有工具请求与工作台记录差额，[去掉两份后结论仍在](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/portfolio/README.md#L43)。保留缺口。同一个旧错延续多次要同时报告首错、延续长度和受影响交付，不能当作多次独立失败。
+[十二个连续工程](../ARCHIVE.md#local-candidates-workshop-portfolio-readme-md-l13)各 22 单，最后全对。七个项目中途漏过留样启用，14 段共影响 43 个站次，五段只是后来要求变回。两份项目有工具请求与工作台记录差额，[去掉两份后结论仍在](../ARCHIVE.md#local-candidates-workshop-portfolio-readme-md-l43)。保留缺口。同一个旧错延续多次要同时报告首错、延续长度和受影响交付，不能当作多次独立失败。
 
 | 复核维度 | 必须同时看的两侧 |
 |---|---|
@@ -136,7 +136,7 @@
 | 强模型能否自主做好 | 不提示也能完成的任务有无退化，是否无谓多读、多等、漏办合法新单，能否在新工作区与不同任务上复现 |
 | 研究可信度 | 事先固定条件与验收，不同方案有相同的资料、权限和可用动作。按独立工程分组，复用底稿的分叉单列。给出未观测结果和各自分母 |
 
-[短程行动系列的边界](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/README.md#L37)是同一 DeepSeek Flash、模拟业务、隔离 SQL，最长约 205 秒，没有压缩。它能筛出值得保留的候选。下一次长程只需在共同基线上单独开关与具体失误对应的一项，加入相反授权的成对情形。升级模型时重测自主基线。无需把每个旧机制重新全排列。
+[短程行动系列的边界](../ARCHIVE.md#local-candidates-decision-point-readme-md-l37)是同一 DeepSeek Flash、模拟业务、隔离 SQL，最长约 205 秒，没有压缩。它能筛出值得保留的候选。下一次长程只需在共同基线上单独开关与具体失误对应的一项，加入相反授权的成对情形。升级模型时重测自主基线。无需把每个旧机制重新全排列。
 
 <a id="plan"></a>
 

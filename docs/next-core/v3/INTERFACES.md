@@ -10,15 +10,15 @@
 
 | 入口 | 调用者提供 | 运行时与宿主提供 |
 |---|---|---|
-| [loopforge_start](../../../loopforge/src/mcp/tools.ts#L140) | 任务和现有初始化参数 | 按真实入口固化验收来源。获准交付的原始文本单独保留，不以任务规范化结果倒推原话 |
-| [loopforge_next](../../../loopforge/src/mcp/tools.ts#L214) | 当前 submissionHandle，加 evaluation 或 recovery 两者之一，也可单独更新当前传入信息 | [提交判定](WORK.md#gate)、实际观察、接收与后继投递各自确认。不得从 output 重建作者报告 |
-| [loopforge_dream](../../../loopforge/src/mcp/tools.ts#L354) | 句柄、DreamPatch 和可选 delivery | 持有态、实际变动、真实登记、独立开场选择及本次展示范围。effect 只精简回包 |
-| [loopforge_checkpoint](../../../loopforge/src/mcp/tools.ts#L380) | 当前句柄和原检查点参数 | 在当前边界留工作区还原点。不能生成记忆版本、交轮或外部受理 |
-| [loopforge_status](../../../loopforge/src/mcp/tools.ts#L398) | loopId、具体问题及可选查询范围 | 新版 current、inputs、memory、history 共用可见窗口。explain 可展开投递依据。保留审计、管理、会话与句柄用途 |
-| [loopforge_replay](../../../loopforge/src/mcp/tools.ts#L480) | 轮次区间、精确条件或同版续读 | 按时间定位可见材料，过滤在分页前。读完一页不能称检索结果已展示完 |
-| [loopforge_resume](../../../loopforge/src/mcp/tools.ts#L520) | 持久 loopId 等恢复参数 | 恢复会话可能重新取得租约，不作为普通只读替代。失联须有真实依据，不能用作主动重开发令 |
-| [loopforge_operator_assist](../../../loopforge/src/mcp/tools.ts#L573) | 依原权限提问或答复并定位原请求 | 关联原轮、保存协作事实、暂停和恢复。不授予新增业务权限 |
-| [pause / stop](../../../loopforge/src/mcp/tools.ts#L445) | 对应控制请求 | 仅当前获准主体或独立可信控制可执行。取消不编造提交，已保存原件按[封存规则](STATE.md#facts)处理 |
+| [loopforge_start](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L140) | 任务和现有初始化参数 | 按真实入口固化验收来源。获准交付的原始文本单独保留，不以任务规范化结果倒推原话 |
+| [loopforge_next](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L214) | 当前 submissionHandle，加 evaluation 或 recovery 两者之一，也可单独更新当前传入信息 | [提交判定](WORK.md#gate)、实际观察、接收与后继投递各自确认。不得从 output 重建作者报告 |
+| [loopforge_dream](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L354) | 句柄、DreamPatch 和可选 delivery | 持有态、实际变动、真实登记、独立开场选择及本次展示范围。effect 只精简回包 |
+| [loopforge_checkpoint](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L380) | 当前句柄和原检查点参数 | 在当前边界留工作区还原点。不能生成记忆版本、交轮或外部受理 |
+| [loopforge_status](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L398) | loopId、具体问题及可选查询范围 | 新版 current、inputs、memory、history 共用可见窗口。explain 可展开投递依据。保留审计、管理、会话与句柄用途 |
+| [loopforge_replay](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L480) | 轮次区间、精确条件或同版续读 | 按时间定位可见材料，过滤在分页前。读完一页不能称检索结果已展示完 |
+| [loopforge_resume](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L520) | 持久 loopId 等恢复参数 | 恢复会话可能重新取得租约，不作为普通只读替代。失联须有真实依据，不能用作主动重开发令 |
+| [loopforge_operator_assist](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L573) | 依原权限提问或答复并定位原请求 | 关联原轮、保存协作事实、暂停和恢复。不授予新增业务权限 |
+| [pause / stop](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L445) | 对应控制请求 | 仅当前获准主体或独立可信控制可执行。取消不编造提交，已保存原件按[封存规则](STATE.md#facts)处理 |
 | 宿主声明的会话操作 | 申请同轮重开、登记答复后另开、显式取消预约 | 验证真实实例与交接结果，缺能力不公布。核心工具的声明不保证外部对话已经切换 |
 
 模型经普通 next 传入的 currentUserInstruction 仅证明该入口收到这段内容。被转述的文字可以明确标出来源，不能靠传入 origin、签发时间或授权文本变成可信用户操作。若宿主已用可信方式接收同一输入，模型侧只能指向该有效引用，不重复创建第二份收到的原件。可信来件先在独立入口封装再参与相同的会话串行处理。立即限制在可拦截处先行生效。

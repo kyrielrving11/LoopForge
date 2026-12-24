@@ -1,6 +1,6 @@
 # C　会话连续性、重开与宿主接管
 
-[总览](README.md)　·　[编译事件表](COMPILER.md#events)　·　[宿主原型及限制](../../../../../LoopForgeAdapter/experiments/HELD-REOPEN.md)
+[总览](README.md)　·　[编译事件表](COMPILER.md#events)　·　[宿主原型及限制](../ARCHIVE.md#local-loopforgeadapter-experiments-held-reopen-md)
 
 <a id="events"></a>
 
@@ -17,13 +17,13 @@
 | 正常交轮后续聊或新开 | 新逻辑轮，尝试从 1 开始 | 依据已接受选择，能力不足时明确报告 | L1 或 L2。旧工作已提交不可复交 |
 | 工作区恢复重做 | 新分支与目标轮，使用新持有身份 | 依实际还原结果进入 | 核实恢复指令和检查点后 L2。不把旧授权一同还原 |
 
-**四种正常工作组合都要可达。** 留轮续聊无需工具调用。交轮续聊或新开由 next_context 表达。留轮立即另开由有能力的宿主提供独立操作。旧版的[按第三次尝试强制另开](../../../loopforge/src/context-boundary.ts#L106)只作历史对照。模型要求干净对话时，运行时不能虚构已失联来满足它。
+**四种正常工作组合都要可达。** 留轮续聊无需工具调用。交轮续聊或新开由 next_context 表达。留轮立即另开由有能力的宿主提供独立操作。旧版的[按第三次尝试强制另开](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L106)只作历史对照。模型要求干净对话时，运行时不能虚构已失联来满足它。
 
 <a id="switch"></a>
 
 ## 2　一次受控接管
 
-已有 [Supervisor](../../../../../LoopForgeAdapter/src/supervisor.ts#L138) 串行处理调用，[ClaudeExecutionBoundary](../../../../../LoopForgeAdapter/src/hosts/claude-execution.ts#L117) 能判断能否替换。当前原型只在单个 Supervisor 中核对持有 L2。正式工程先验证该路径，再扩到原 L0 和 L1。进程替换、对话替换、核心进程重启互不推导。
+已有 [Supervisor](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/supervisor.ts#L138) 串行处理调用，[ClaudeExecutionBoundary](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude-execution.ts#L117) 能判断能否替换。当前原型只在单个 Supervisor 中核对持有 L2。正式工程先验证该路径，再扩到原 L0 和 L1。进程替换、对话替换、核心进程重启互不推导。
 
 | 阶段 | 核心与适配器必须交换的事实 | 可执行者 |
 |---|---|---|
@@ -53,7 +53,7 @@
 
 ## 4　压缩、重连与协助
 
-当前 [Claude compact](../../../../../LoopForgeAdapter/src/hosts/claude-runtime.ts#L339) 使用持有提示，必要时经 [bridge](../../../../../LoopForgeAdapter/src/mcp/bridge.ts#L65) 取回。新版由确认过的适配器发起基于同一合法持有版本的恢复编译。检查实际工作区、会话、状态版本和可见范围，重取后再次核实。即使原提示是 L0/L1，恢复也应包含当前必要要求及工作入口。连续多次压缩逐次执行同一规则，不按次数叠加历史。
+当前 [Claude compact](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude-runtime.ts#L339) 使用持有提示，必要时经 [bridge](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/mcp/bridge.ts#L65) 取回。新版由确认过的适配器发起基于同一合法持有版本的恢复编译。检查实际工作区、会话、状态版本和可见范围，重取后再次核实。即使原提示是 L0/L1，恢复也应包含当前必要要求及工作入口。连续多次压缩逐次执行同一规则，不按次数叠加历史。
 
 如果取回时已换端或权限变化，作废旧内容并重取。失去写句柄走专门恢复，失去会话才走失联接管。无法感知压缩的宿主通过工具说明、独立开场和原地读取提供恢复，不以累计时长或上下文长度猜测遗忘。旧核心沿用旧版路径，拒绝把错误的 view 当成完整当前状态。
 

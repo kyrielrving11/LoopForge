@@ -14,6 +14,17 @@ validation, context transitions, and verified restores.
 
 [中文说明](./README.zh-CN.md) · [Package and integration guide](./loopforge/README.md)
 
+## Start with 4.2.0
+
+| How you run the agent | First step |
+| --- | --- |
+| Claude Code with automatic session changes | Use the [adapter quick start](https://github.com/kyrielrving11/LoopForgeAdapter#quick-start-from-source). The adapter supplies its own LoopForge connection. |
+| A client that manages its own MCP tools | [Build and connect the core](#install), then follow the [Forge skill](loopforge/skills/forge/SKILL.md). The client must implement any requested conversation change. |
+| An application embedding the runtime | Start with the [TypeScript API](loopforge/README.md#typescript-api) and [trusted input rules](loopforge/README.md#received-inputs-and-current-work-in-420). |
+
+See the [4.2.0 package guide](loopforge/README.md) for the current interface and
+the [architecture notes](docs/next-core/v3/README.md) for design and verification.
+
 ## The core idea
 
 A long coding task is a sequence of work slices, not one uninterrupted chat.
@@ -172,7 +183,7 @@ stable. Use Loop Memory to revise a working hypothesis. The agent can work
 within the current round, save a Dream or submit progress at a useful boundary.
 There is no round cap.
 
-Start a new loop with policy schema 17. Invalid policy values and excess
+Use policy version `"18"` for a new loop. Invalid policy values and excess
 distinct criteria (default limit 12) fail before the loop starts. Earlier
 transaction schemas are legacy and are never migrated. Version 4.2.0 uses
 Loop Store schema 3. Schema-1 and schema-2 directories report `legacy_store` and stay
@@ -193,8 +204,9 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
 
 ## A typical loop
 
-1. Call `loopforge_status(view=all)` and resume an existing objective when one
-   already exists. Start a new loop only for a new objective.
+1. With a supervisor, use its held prompt. For direct MCP, check
+   `loopforge_status(view="all")`, then resume the existing loop or start a
+   new objective.
 2. Execute the returned prompt and make one coherent change in the workspace.
 3. Inspect the actual workspace and configured command observations.
 4. Submit one evaluation with the current handle, or submit one explicit
@@ -210,18 +222,33 @@ by the schema, prompt, and responses.
 
 ## Install
 
-```bash
-npm install -g loopforge
-loopforge init --client claude
-claude mcp add loopforge -- npx loopforge mcp
+Use Node.js 18 or later. To run this checkout, start in a directory for tools
+and replace the example project path with an existing workspace. These
+PowerShell commands keep the core entrypoint absolute when changing directories.
+
+```powershell
+git clone https://github.com/kyrielrving11/LoopForge.git
+Set-Location LoopForge/loopforge
+npm ci
+npm run build
+$Core = (Resolve-Path ./dist/cli.js).Path
+node $Core --version
+Set-Location 'C:\work\my-project'
+$Project = (Get-Location).Path
+node $Core init --client claude --workspace $Project
+node $Core doctor --json
 ```
 
-`loopforge init` supports `claude`, `codex`, and `generic` clients. The runtime
-requires Node.js 18 or newer and has zero runtime dependencies. The package
-also works as a TypeScript library.
+For **direct Claude MCP** only, register this build once in the project.
 
-For CLI options, MCP tools, policy, storage, recovery, and TypeScript exports,
-see the [package and integration guide](./loopforge/README.md).
+```powershell
+claude mcp add loopforge -- node "$Core" mcp --workspace "$Project"
+```
+
+Use `--client codex` and the corresponding `codex mcp add` command for Codex.
+For a supervised run, skip manual registration. The adapter starts the core
+with `--loopforge-cli "$Core"`. The [integration guide](loopforge/README.md)
+covers installation paths, existing policies, CLI commands and recovery.
 
 ## What LoopForge does not do
 

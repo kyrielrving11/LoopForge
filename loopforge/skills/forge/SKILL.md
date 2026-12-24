@@ -1,133 +1,74 @@
 ---
 name: forge
-description: "LoopForge user manual: drive multi-round coding tasks through LoopForge MCP so objectives, constraints, evidence, and decisions survive context loss and restarts. The external Agent remains responsible for planning, file changes, tools, and execution. Not for one-pass edits."
-when_to_use: "多轮任务, 长任务, 上下文压缩, 上下文丢失, 断点续跑, 会话恢复, 可审计过程, 机器验证, 漂移, 回滚, LoopForge, long-running coding task, multi-round, context loss, resume, machine-verified, auditable evidence, backtrack, drift"
-dispatch_intent: "Drive long-running coding work through LoopForge so it survives restarts and is machine-observed round by round"
+description: "Use LoopForge MCP to run or resume multi-round coding tasks, preserve requirements and working memory across context changes, inspect evidence, or recover a checkpoint. 适用于 LoopForge 长程编码、跨轮交接、上下文恢复与取证。"
 ---
 
 # Forge
 
-Use Forge for work that needs multiple verified slices, durable constraints or
-acceptance criteria, context recovery, or an auditable record. The live MCP
-server instructions from `initialize`, the prompt, `tools/list` schemas, and
-`guidanceId` are authoritative; this skill is a workflow guide, not a second
-rule set.
+Use the MCP server instructions from `initialize`, the current work prompt and
+the live `tools/list` schemas. Refresh the schemas if `guidanceId` changes.
+You choose the work, run the tools and judge the result. LoopForge records
+submissions and observations in the workspace Vault.
 
-LoopForge's factual source is committed typed rounds in the Vault. Its only
-cognitive source is the Agent's committed `memory_patch`, replayed on the
-current branch. The Agent owns planning, meaning, edits, tools, tests, and any
-recovery decision.
+## Enter the right loop
 
-## Start or Resume
+- **A supervisor supplied the prompt.** Work from it. The supervisor owns
+  startup, pause, resume and stop. Use only the tools exposed to this session.
+- **You manage the lifecycle.** Check `loopforge_status(view="all")` in the
+  target workspace. Use `loopforge_resume` with the durable `loopId` for an
+  existing resumable objective. Use `loopforge_start` for a new objective.
 
-When a supervisor has already supplied a held prompt, work from that prompt.
-The supervisor manages startup and resume. The steps below apply only when
-you own the lifecycle and the corresponding tools are available.
-
-1. Call `loopforge_status` with `view: "all"`.
-2. Resume an existing loop for the objective; do not start a duplicate.
-3. Otherwise call `loopforge_start` with the task, initial criteria, hard
-   constraints, and applicable `criterionBindings` or `loopId`.
-
-Keep the returned identifiers:
-
-| ID | Use |
-| --- | --- |
-| `loopId` | Durable identity for resume and loop views. |
-| `sessionId` | Live session controls such as pause or stop. |
-| `submissionHandle` | Exact held round/attempt for next, dream, checkpoint, or operator-assist calls. |
-
-Pass the handle unchanged. Fetch a missing handle with `loopforge_status`
-`view="handle"`. After compression read `view="current"`. If the live session
-is gone, ask the lifecycle owner to resume. A stopped or legacy loop is read-only.
-`currentUserInstruction` is an unverified relay and cannot grant permission
-or change the task, criteria, constraints or loop identity.
+Keep the `loopId`. Pass the latest `submissionHandle` unchanged on writes.
+A prompt can arrive without it. Fetch it with
+`loopforge_status(loopId, view="handle")`. A stale handle cannot submit work.
+Check for revised instructions before retrying.
 
 ## Round Boundary
 
-A round is one reviewable work slice that produces a coherent, checkable result.
-The MCP server instructions define when to submit and how continuation works.
-A retry is another attempt, not a new round; a checkpoint is recovery material,
-not progress.
+Stay in the round while its work continues. Choose a boundary when there is a
+coherent result to assess. A test run, a message or a compact event alone
+does not require a submission. Check the workspace and observations.
 
-## Work and Submit
+Use `loopforge_next` with the handle and an `evaluation`. Include
+`memory_patch` (use `{}` for no change) and one decision.
 
-Execute the returned prompt in the workspace. Check the actual workspace and
-configured command observations before reporting success. Submit one
-evaluation or one Agent-requested recovery through `loopforge_next`; they are
-mutually exclusive. Always include `submissionHandle`. With only that handle
-and `currentUserInstruction`, the held prompt recompiles without advancing.
+| Decision | When to use it | Additional field |
+| --- | --- | --- |
+| `continue` | More work remains | `next_context` set to `same_invocation` or `fresh_invocation` |
+| `complete` | You judge the entire task complete | Omit `next_context` and `blocker` |
+| `blocked` | You intend to end the loop with an unresolved obstacle | `blocker` describing the obstacle |
 
-Every evaluation includes `memory_patch` (`{}` means checked, no durable change).
-Continuing rounds include `next_context` (`same_invocation` or
-`fresh_invocation`); stopping rounds omit it. Include optional fields only when
-their event occurred. The prompt contract, its `guidanceId`, and the live tool
-schema define field meaning and legal shapes. Use supplied IDs for existing
-references. You name new Loop Memory entries. Agent claims are not evidence.
+For a question that can be answered while holding this round, use
+`loopforge_operator_assist` to request assistance and relay the actual answer.
+For a deliberate workspace rollback, read the
+[recovery procedure](references/recovery-and-views.md#agent-recovery)
+before requesting `recovery` in place of an evaluation.
 
-A recovery is an explicit action, not an evaluation: LoopForge restores and
-verifies its target before issuing the redo prompt. Never restore the workspace
-yourself. Read the recovery reference before requesting one.
+Read `submission_receipt` for what actually committed. Repair a rejection
+in the same round with the returned handle. If a reply is missing or delivery
+failed, inspect the latest session receipt and history before retrying.
+Check an external action at its destination before repeating it.
 
-## Continuity and Memory
+## Keep the next conversation useful
 
-Use each prompt's `contextMode`, `contextReason`, and strategy label; do not
-infer a boundary from prompt size, token counts, or an old transcript. A fresh
-invocation starts a new model conversation while the loop and modified
-workspace continue; it is not a host-runtime restart requirement. Every
-continuing round states `next_context`; the first round, recovery redo,
-and declared lost invocation are fresh regardless. Rejection count never
-forces a switch. When offered, `loopforge_restart_held` opens a clean
-conversation at this round and attempt without submitting. If
-an in-context invocation is gone, the lifecycle owner calls
-`loopforge_resume(loopId, invocationLost: true)` for the same round and attempt.
-The host/provider may compress a continuing transcript; LoopForge cannot
-observe which details remain. A compressed transcript is still the same
-invocation. Read `loopforge_status(loopId, view="current")` to recover the
-work and `view="handle"` for the current handle.
+- **During work**, use `loopforge_dream` for a judgment worth keeping now.
+  An effective change renews the handle without ending the round. New memory
+  starts shelved. List `view="memory"` and read selected IDs with `memoryId`.
+- **For a handoff**, use `show_next` for the direct successor or
+  `opening` for selected material at an independent start. Read the
+  [selection and watch guide](references/recovery-and-views.md#memory-selection)
+  when choosing scope, tracking changed evidence or checking omissions.
+- **After compression**, keep the same conversation. Read
+  `loopforge_status(loopId, view="current")`, then `view="handle"`.
+  Trace requirements back to `view="inputs"`. A `currentUserInstruction`
+  relay cannot grant permission or change acceptance.
+- **For a fresh start**, follow `contextMode` and `contextReason`. A fresh
+  model conversation keeps the workspace and has no host-runtime restart requirement.
+  If available, `loopforge_restart_held` reopens this attempt without submitting.
+  Report a genuinely lost conversation to the lifecycle owner.
 
-`next_context` chooses transcript continuity; `memory_patch` chooses which
-selective Agent cognition enters later rounds. Loop Memory is branch-scoped,
-durable cognition for every later round, whether the next invocation continues
-this conversation or starts clean. Before choosing `fresh_invocation`, write
-any useful judgment that the workspace and committed facts cannot recover into
-`memory_patch`. It is not a transcript, instruction, evidence, or governance
-source.
-LoopForge never reads, imports, exports, or writes host-native memory
-(`CLAUDE.md`, `AGENTS.md`, or provider memory). `loopforge_dream` rewrites the
-same memory inside the held round; it adds no round or command. `{}` or a
-patch with no effective changes keeps the handle and returns `no_effect`.
-New entries start shelved. Use `loopforge_status(loopId, view="memory")`
-for the directory, then add `memoryId` for an exact read. Use `expand`
-for persistent display or `show_next` in a continuing evaluation for one round.
-Use `memory_patch.opening` for an ordered selection at an independent opening.
-Dream can target this held round. A continuing evaluation can target its
-successor. Read `view="current"` after compression, and check display
-choices with `view="explain", section="delivery"`. Applied dreams survive
-compression, retry and restart but recovery discards them.
-`delivery: "effect"` asks for the new handle, the
-applied change and the current stateHash instead of the recompiled prompt;
-LoopForge falls back to the full prompt when the recompile changes anything
-outside Loop Memory. Dream limits and patch shape are in the live schema.
-
-Operator criterion bindings are immutable declaration metadata rendered beside
-criteria. They do not label criteria or set a stop reason; strictness comes
-from a bound command's own `required: true` setting. Read the evidence
-reference for the acceptance boundary.
-
-## Read Results
-
-- A non-null `prompt` is the next held slice; use its returned handle.
-- Branch on structured `error.code`, not message prose.
-- `submission_receipt` reports disposition, submitted reports not simply
-  saved, and derived-state changes; it does not echo the Agent's report.
-- Machine observations are facts about executions, not a verdict on the work.
-  `completed` records a completion request accepted by the round gate.
-
-Read [`references/evidence-and-acceptance.md`](references/evidence-and-acceptance.md)
-for Operator bindings, evidence, and claim boundaries. Read
-[`references/recovery-and-views.md`](references/recovery-and-views.md) for
-recovery, checkpoints, context density, status views, operator assistance, and
-delegation.
-Refresh `tools/list` when the prompt or response reports a different
-`guidanceId`.
+Operator criterion bindings are immutable declaration metadata. Keep
+author reports separate from machine observations. See
+[evidence and acceptance](references/evidence-and-acceptance.md) for required
+checks and [status views](references/recovery-and-views.md#read-only-views)
+for exact reads, receipts and pagination.

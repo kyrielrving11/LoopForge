@@ -8,7 +8,7 @@
 
 **新增默认收起。** 没有展示选择和相关提醒时，开场只给数量和读取入口。作者可以常显、[仅向下一轮展示](#next)，或在精确对象重现、明确来源变化时收到短提示。更新同一项保持原展示偏好。取消每轮累计四次 Dream 的限制，按[实际资源](#capacity)重做单次边界。
 
-这里有一处值得讲清楚的差别。[D04–D06 的原型](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/README.md)是**新增默认展开**、可立即收起。D05 控制的是接手者实际看到多少。它对三种呈现方式各测了一位读者、两类任务，没有直接测作者长期面对不同新增默认值时会怎么写。新默认值来自本次设计选择。它有直接的首屏收益，仍需验证后续总读取和任务结果。
+这里有一处值得讲清楚的差别。[D04–D06 的原型](../ARCHIVE.md#local-candidates-focus-readme-md)是**新增默认展开**、可立即收起。D05 控制的是接手者实际看到多少。它对三种呈现方式各测了一位读者、两类任务，没有直接测作者长期面对不同新增默认值时会怎么写。新默认值来自本次设计选择。它有直接的首屏收益，仍需验证后续总读取和任务结果。
 
 | D05 已知入藏 / 临时退还 | 开场记忆段字节 | 交付包与全部查询回包字节 | 额外查询数 |
 |---|---:|---:|---:|
@@ -20,7 +20,7 @@
 
 ## 2　写入接口与单一来源
 
-沿用 [LoopMemoryPatch](../../../loopforge/src/protocol.ts#L85)、`loopforge_dream` 和评估上的 `memory_patch`，不新建记忆服务、待办表或独立怀疑队列。以下为**拟议扩展**。已有条目形状只含 `id / text`，时间与展示属性由运行时折叠，不由作者伪造轮次。
+沿用 [LoopMemoryPatch](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L85)、`loopforge_dream` 和评估上的 `memory_patch`，不新建记忆服务、待办表或独立怀疑队列。以下为**拟议扩展**。已有条目形状只含 `id / text`，时间与展示属性由运行时折叠，不由作者伪造轮次。
 
 ```ts
 interface LoopMemoryEntry {
@@ -57,11 +57,11 @@ interface ContinuingMemoryPatch extends LoopMemoryPatch {
 
 `MemoryWatchOperation` 与标题、来源引用的细节见[关联操作](MEMORY-LINKS.md#protocol)。它们都是可省略的操作。同一条记忆可以只写 ID 和正文。
 
-**位置如何表示。** 当前 [LoopMemoryViewEntry](../../../loopforge/src/protocol.ts#L95) 的 `round` 只能定位正文最后改变的轮。提案给同一个派生条目增加 `visibility`、`textRef` 和 `visibilityRef`。正文引用指到最后一次真正改写，展示引用只指到最后一次展示变更。[联合审查建议](REVIEW.md#why)再区分来源关系的变更位置和正文改写位置。只换出处时不能把旧正文误记为刚刚改写。保留来源轮，不能把今天收起或重述记成原事件刚发生。
+**位置如何表示。** 当前 [LoopMemoryViewEntry](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L95) 的 `round` 只能定位正文最后改变的轮。提案给同一个派生条目增加 `visibility`、`textRef` 和 `visibilityRef`。正文引用指到最后一次真正改写，展示引用只指到最后一次展示变更。[联合审查建议](REVIEW.md#why)再区分来源关系的变更位置和正文改写位置。只换出处时不能把旧正文误记为刚刚改写。保留来源轮，不能把今天收起或重述记成原事件刚发生。
 
 - 已提交引用定位到 loop、可见分支、事务、操作类型、补丁顺序和 ID。恢复指令、Dream、评估分别定位。查询时再次核对当前可见性。
 - 持有引用使用本次持有轮的稳定标识、Dream 序号与 ID。重试或重编译后仍可解析。正常提交时在同一事务保留该标识及顺序，让旧引用能解析为已提交位置。不得用随内容改变的提交句柄代替它。
-- 补丁顺序沿用 [重放内核](../../../loopforge/src/loop-memory.ts#L571)。先处理仍生效的恢复指令，再按轮内 Dream、该轮评估的先后折叠。展示偏好进入同一视图及其校验值。当前条目、历史读取和收起数量都由这一套操作派生。
+- 补丁顺序沿用 [重放内核](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L571)。先处理仍生效的恢复指令，再按轮内 Dream、该轮评估的先后折叠。展示偏好进入同一视图及其校验值。当前条目、历史读取和收起数量都由这一套操作派生。
 
 ### 原子补丁的可测试规则
 
@@ -90,9 +90,9 @@ interface ContinuingMemoryPatch extends LoopMemoryPatch {
 
 ### M3　根据要保护的资源重做边界
 
-**设计选择。** 撤销把旧的 1,000 码元、64 / 16 次操作、32 条和 12,000 码元直接移作新协议默认值的建议。[现有常量](../../../loopforge/src/loop-memory.ts#L37)保留在旧版解释和回归里。有效 Dream 没有每轮次数额度。标识符仍用稳定、可精确匹配的格式。这里讨论的取舍不改变用户原件、授权和分支边界。
+**设计选择。** 撤销把旧的 1,000 码元、64 / 16 次操作、32 条和 12,000 码元直接移作新协议默认值的建议。[现有常量](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L37)保留在旧版解释和回归里。有效 Dream 没有每轮次数额度。标识符仍用稳定、可精确匹配的格式。这里讨论的取舍不改变用户原件、授权和分支边界。
 
-[容量复测](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/shelf/README.md#L5)中，134 次尝试里 42 次被展示长度挡住。把每个失败点单独重放，同包收起新条目便能保存全部 42 次。实验说明了哪两件事应分开。新上限的数值还需要实际通道和压力数据。
+[容量复测](../ARCHIVE.md#local-candidates-workshop-shelf-readme-md-l5)中，134 次尝试里 42 次被展示长度挡住。把每个失败点单独重放，同包收起新条目便能保存全部 42 次。实验说明了哪两件事应分开。新上限的数值还需要实际通道和压力数据。
 
 | 边界 | 按什么算 | 超出时的行为 |
 |---|---|---|
@@ -107,7 +107,7 @@ interface ContinuingMemoryPatch extends LoopMemoryPatch {
 
 **一个可手算的例子。** 假设扣完以上保留项后还剩 900 个码元，作者指定的下一轮正文连同标识需 640，另一条常显需 410。两条都保存在记忆里。只自动交付前一条，后一条明确显示未展开及读取入口。再次编译时仍按实际可用空间重算，常显偏好不变。相同文字用不同编码会有不同长度，900 只是假设余量。
 
-**与旧编译器的差别。** 现行[提示组装](../../../loopforge/src/prompt-assembler.ts#L525)把全部记忆列为必显。[保护段](../../../loopforge/src/prompt-assembler.ts#L646)本身可超出软预算。新设计把最小目录入口、点名未交付数量和提醒命中数纳入受保护的说明，作者点名与常显正文按完整条目排列，不能沿用可选段的行尾截断。同层按作者指定的顺序取能完整放入的前缀，常显按首次展开顺序，收起后重新展开排到末尾，不按长度或语义偷偷重排。硬通道连受保护内容都放不下时，给出明确投递失败和恢复入口，不能报告已交付或重提已提交的工作轮。
+**与旧编译器的差别。** 现行[提示组装](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L525)把全部记忆列为必显。[保护段](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L646)本身可超出软预算。新设计把最小目录入口、点名未交付数量和提醒命中数纳入受保护的说明，作者点名与常显正文按完整条目排列，不能沿用可选段的行尾截断。同层按作者指定的顺序取能完整放入的前缀，常显按首次展开顺序，收起后重新展开排到末尾，不按长度或语义偷偷重排。硬通道连受保护内容都放不下时，给出明确投递失败和恢复入口，不能报告已交付或重提已提交的工作轮。
 
 **评审已确认。** 分开记录展示偏好与实际交付。若某一轮空间不足，点名或常显正文可以只带定位，但必须告诉模型。仅下一轮的偏好不会因此偷偷顺延，也不能将“保存成功”标为“已展示”。严格拒绝仅留作对照。不得为了展示删除已有记忆。
 
@@ -138,7 +138,7 @@ interface ContinuingMemoryPatch extends LoopMemoryPatch {
 
 **校验顺序。** 仅 `continue` 可以提供 `show_next`。先按本轮 Dream 和最终补丁得到候选视图，再解析唯一 ID。只允许指向最终收起的条目。长期常显项要改成只显示下一轮，可以同包 `shelve` 加 `show_next`。同 ID 重复、已移除、未知或与 `expand` 冲突时指出错误，整包不提交。合并常显与临时展示后按[实际提示空间](#capacity)生成交付清单。停止和恢复指令不能携带预约。
 
-**为什么把能力列入核心。** 手动展开再收起要靠下一轮记得清理。[D105](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/choice/window.md) 的选择在随后五轮仍有效。[D111](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/choice/attention.md) 证实临时选择可只影响目标轮，普通正文 887 字节，点名后 1,156 字节。D111 是脚本原型，跨进程会丢请求，未验证模型自发使用或长期收益。因此本版将选择写进来源提交，不依赖宿主进程记住它。**自动替模型选条目、每轮催填、默认勾选和自动续期都不进入核心。**
+**为什么把能力列入核心。** 手动展开再收起要靠下一轮记得清理。[D105](../ARCHIVE.md#local-candidates-choice-window-md) 的选择在随后五轮仍有效。[D111](../ARCHIVE.md#local-candidates-choice-attention-md) 证实临时选择可只影响目标轮，普通正文 887 字节，点名后 1,156 字节。D111 是脚本原型，跨进程会丢请求，未验证模型自发使用或长期收益。因此本版将选择写进来源提交，不依赖宿主进程记住它。**自动替模型选条目、每轮催填、默认勾选和自动续期都不进入核心。**
 
 **怎样判断频繁使用是否有问题。** 一连几轮主动交接不同的未完工作可以很合理。若模型反复点名同一旧版，先检查它是否知道可以省略、点读或改为常显。与普通按需读取对比后，看实际补漏、重复动作、错误沿用、无关正文及总读取量。只有同一类损害能稳定复现，才考虑弱化提示或把这项操作退回可选入口。使用频率本身不触发限制。
 
@@ -175,12 +175,12 @@ loopforge_status(loopId, view="memory")
 
 | 现场 | 预期行为 | 必经代码 |
 |---|---|---|
-| 持有轮第 5 次更正 | 可接受、重连取回、提交后能重放 | [planDream](../../../loopforge/src/mcp/round-lifecycle.ts#L2165)、[编译](../../../loopforge/src/loop-compiler.ts#L623)、[事务解析](../../../loopforge/src/round-transaction.ts#L939)、[提交检查](../../../loopforge/src/committed-round.ts#L670)。旧格式检查随版本保留 |
-| 正文未变，只收起 | `shelved` 或 `expanded` 效果可见，正文位置不变。重复同样动作无变化 | [分类和应用](../../../loopforge/src/loop-memory.ts#L424)、[效果返回](../../../loopforge/src/loop-memory.ts#L758)、[提交回执结构](../../../loopforge/src/protocol.ts#L518)。空效果判断不能只看正文增删 |
-| 当前只看目录 | schema、分派、输出校验和帮助均认识 memory，不能掉回 session | [工具输入](../../../loopforge/src/mcp/tools.ts#L430)、[工具输出](../../../loopforge/src/mcp/tools.ts#L907)、[分派](../../../loopforge/src/mcp/tools.ts#L1611)。现有 [history-query](../../../loopforge/src/history-query.ts#L43) 查询已提交操作，与当前视图分开 |
-| 精简回执与重编译 | `effect` 只影响本次回复，`full` 是完整的当前行动提示，仍不得泄露收起正文。非记忆区域或原件引用变化时回退 full | [dreamDeliveryFacts](../../../loopforge/src/mcp/round-lifecycle.ts#L2335)、[交付说明](../../../loopforge/src/submission-guidance.ts#L188)、[状态文件说明](../../../loopforge/src/canonical-state.ts#L341) |
-| 拒收、回退与同号重做 | 保留已成功暂存的 Dream 过拒收，排除被拒评估。回退时丢弃本轮 Dream。按可见分支从头重算应与快速路径相同 | [重试](../../../loopforge/src/round-driver.ts#L289)、[恢复](../../../loopforge/src/round-transaction.ts#L1454)、[分支重放](../../../loopforge/src/loop-memory.ts#L558) |
+| 持有轮第 5 次更正 | 可接受、重连取回、提交后能重放 | [planDream](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2165)、[编译](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L623)、[事务解析](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L939)、[提交检查](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/committed-round.ts#L670)。旧格式检查随版本保留 |
+| 正文未变，只收起 | `shelved` 或 `expanded` 效果可见，正文位置不变。重复同样动作无变化 | [分类和应用](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L424)、[效果返回](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L758)、[提交回执结构](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L518)。空效果判断不能只看正文增删 |
+| 当前只看目录 | schema、分派、输出校验和帮助均认识 memory，不能掉回 session | [工具输入](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L430)、[工具输出](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L907)、[分派](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1611)。现有 [history-query](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L43) 查询已提交操作，与当前视图分开 |
+| 精简回执与重编译 | `effect` 只影响本次回复，`full` 是完整的当前行动提示，仍不得泄露收起正文。非记忆区域或原件引用变化时回退 full | [dreamDeliveryFacts](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2335)、[交付说明](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/submission-guidance.ts#L188)、[状态文件说明](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L341) |
+| 拒收、回退与同号重做 | 保留已成功暂存的 Dream 过拒收，排除被拒评估。回退时丢弃本轮 Dream。按可见分支从头重算应与快速路径相同 | [重试](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-driver.ts#L289)、[恢复](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L1454)、[分支重放](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L558) |
 
-研究依据可从[实际补丁](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/isolation.patch)、[容量改动](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/capacity.patch)、[重新发现](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/recall/README.md)、[关联与提醒](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/agency/README.md)、[自主整理](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/shelf/README.md)追溯。历史补丁只供比对，不能原样套用新默认值。
+研究依据可从[实际补丁](../ARCHIVE.md#local-candidates-focus-isolation-patch)、[容量改动](../ARCHIVE.md#local-candidates-focus-capacity-patch)、[重新发现](../ARCHIVE.md#local-candidates-recall-readme-md)、[关联与提醒](../ARCHIVE.md#local-candidates-agency-readme-md)、[自主整理](../ARCHIVE.md#local-candidates-workshop-shelf-readme-md)追溯。历史补丁只供比对，不能原样套用新默认值。
 
 [继续查看自评与提示设计](DELIVERY.md)　·　[改造顺序](CHANGES.md)

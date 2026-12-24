@@ -46,7 +46,7 @@
 | U 原始委托 | 可信接收的原件、接收顺序、作用对象、明确修订、授权范围和未知项 | 最新一句替换全部前文，模型的释义自动变成用户命令 |
 | A 取证与行动 | 指定观察、按时点和对象核实的范围、真实工具结果与可读缺口 | 本地测试通过等于线上交付，被列入提示等于模型已理解 |
 
-**只保留一个事实解释过程。** 现有 [compileLoop](../../../loopforge/src/loop-compiler.ts#L502)已经读取提交历史、处理前轮和恢复，再构造 [CanonicalLoopState](../../../loopforge/src/canonical-state.ts#L526)。[PromptArtifact](../../../loopforge/src/prompt-assembler.ts#L695)负责输出本次实际提示。沿用此结构，新增选择和读取规则。不要把七个模块各自生成的七段字符串最后拼起来。
+**只保留一个事实解释过程。** 现有 [compileLoop](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L502)已经读取提交历史、处理前轮和恢复，再构造 [CanonicalLoopState](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L526)。[PromptArtifact](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L695)负责输出本次实际提示。沿用此结构，新增选择和读取规则。不要把七个模块各自生成的七段字符串最后拼起来。
 
 ### 建议的内部边界
 
@@ -77,7 +77,7 @@ type ContextPlan = {
 
 ### 第一步　固定这次可以读到的版本
 
-从正在处理的同一份历史上下文取得当前可见分支、提交头、持有事务及已暂存的变动。新请求到达先核实来源与持久接收结果。若编译服务于候选写入，先对候选快照试编译，保存成功才允许投递。已接收但投递失败与从未接收分别返回。沿用[先保存持有状态，再发布派生物](../../../loopforge/src/mcp/round-lifecycle.ts#L1293)。
+从正在处理的同一份历史上下文取得当前可见分支、提交头、持有事务及已暂存的变动。新请求到达先核实来源与持久接收结果。若编译服务于候选写入，先对候选快照试编译，保存成功才允许投递。已接收但投递失败与从未接收分别返回。沿用[先保存持有状态，再发布派生物](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L1293)。
 
 当前状态重读和历史查询只使用已有快照，不创建轮次、重跑命令、申请写权或刷新作者核对位置。工作区和外部来源只能写明最后实际取得的观察，无法承诺所有系统共享一个时点。
 
@@ -109,7 +109,7 @@ type ContextPlan = {
 
 ### 第五步　用真实容量安排正文和入口
 
-先区分内部想控制的长度和宿主不能突破的上限。[现行预算函数](../../../loopforge/src/prompt-assembler.ts#L645)确保保护段不因软预算被剪断。新方案保留这一点，还要测协议封装后的字节、模型侧已知可用窗口和精确读取能否工作。字符、UTF-8 字节和模型 token 独立报告。不能计算时写未知。
+先区分内部想控制的长度和宿主不能突破的上限。[现行预算函数](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L645)确保保护段不因软预算被剪断。新方案保留这一点，还要测协议封装后的字节、模型侧已知可用窗口和精确读取能否工作。字符、UTF-8 字节和模型 token 独立报告。不能计算时写未知。
 
 1. 先为必要内容、缺口说明和可操作的读取方法留空间。先合并重复正文，移走重复的大段工具说明和非必要元数据。
 2. 在可用空间给出作者点名、常显和命中线索。同等条件按明确选择和稳定顺序排列，避免每次编译换序。展示压力下优先本轮点名，未展开部分明确标出，长期偏好不变。
@@ -118,7 +118,7 @@ type ContextPlan = {
 
 ### 第六步　验证投递的内容和动作
 
-现有 [PromptCoverage](../../../loopforge/src/prompt-coverage.ts#L70)能检查声明的规范 ID 是否由实际渲染段落覆盖。保留这层硬检查，再独立检查四件事。
+现有 [PromptCoverage](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-coverage.ts#L70)能检查声明的规范 ID 是否由实际渲染段落覆盖。保留这层硬检查，再独立检查四件事。
 
 | 检查 | 反例 |
 |---|---|
@@ -133,7 +133,7 @@ type ContextPlan = {
 
 ## 4　保留 L0、L1、L2，缩小它们的职责
 
-4.1.8 [由会话模式决定密度](../../../loopforge/src/context-boundary.ts#L68)。建议保留原来的三种工作边界作为简短标签。把投递用途单列，避免每出现一种新情况就增加一种等级。压缩后的恢复、主动查询和交轮确认都可以发生在同一工作轮里。
+4.1.8 [由会话模式决定密度](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L68)。建议保留原来的三种工作边界作为简短标签。把投递用途单列，避免每出现一种新情况就增加一种等级。压缩后的恢复、主动查询和交轮确认都可以发生在同一工作轮里。
 
 | 发生的事件 | 默认内容 | 特别处理 |
 |---|---|---|
@@ -146,7 +146,7 @@ type ContextPlan = {
 | 主动读取完整当前状态 | 足以独立开工的内容，可分段。声明当前工作身份与最新观察时间 | 仍停留在原轮、原尝试、原会话。无持有工作就返回实际状态 |
 | 已经终止或暂停 | 实际处置、是否保存、未处理输入、可用恢复路径 | 无后继不展示未来任务，不制造可写句柄，不把旧成功误当成新件已接收 |
 
-**与宿主对接。** [Claude 当前压缩路径](../../../../../LoopForgeAdapter/src/hosts/claude-runtime.ts#L339)优先使用持有的完整提示，必要时重取。下一代由核心根据同一合法版本生成恢复内容，宿主核对实例、版本和真实送达结果。旧核心只支持原提示时沿用旧路径。无法确认压缩的宿主提供常驻的读取说明。不能从轮数、token 估值或模型忘事猜测发生了压缩。
+**与宿主对接。** [Claude 当前压缩路径](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude-runtime.ts#L339)优先使用持有的完整提示，必要时重取。下一代由核心根据同一合法版本生成恢复内容，宿主核对实例、版本和真实送达结果。旧核心只支持原提示时沿用旧路径。无法确认压缩的宿主提供常驻的读取说明。不能从轮数、token 估值或模型忘事猜测发生了压缩。
 
 <a id="read"></a>
 
@@ -188,7 +188,7 @@ loopforge_status(loopId, view="inputs", select="read", refs=["U17@1","U18@1"])
 ```
 
 - **知道编号时直接取。** 无需先调 Replay 定位 R7，再调 Explain 才能取到补丁。同类引用可以合读。返回版本、覆盖和续读位置。来源不允许读时不暴露内容。
-- **忘记编号仍能找。** 保留 Replay 时间线，用统一的历史读取规则定位，默认给紧凑位置、事件类型、作者可选标题与关联对象。能按事务、检查点、记忆、来源、命令和文件筛选。沿用[先全分支精确筛选再分页](../../../loopforge/src/history-query.ts#L43)的做法。轮号可辅助定位，回退同号必须核对分支与事务。只搜当前有权看见的材料。
+- **忘记编号仍能找。** 保留 Replay 时间线，用统一的历史读取规则定位，默认给紧凑位置、事件类型、作者可选标题与关联对象。能按事务、检查点、记忆、来源、命令和文件筛选。沿用[先全分支精确筛选再分页](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L43)的做法。轮号可辅助定位，回退同号必须核对分支与事务。只搜当前有权看见的材料。
 - **想追究为什么时沿引用展开。** 先取作者当时真正留下的理由与引用。正文改写、关系变更、后来的独立实跑分开。只有时间相邻不得补成因果。R7 自评后才运行的验收只能列在事后验证中。若两次引用同一个测试，原始观察只呈现一份。
 - **想自己翻全部记录时可以翻完。** 不默认塞进最近十整轮，也不默认无上限返回所有明细。按请求与真实通道容量分页，按同版继续。可定位原始报告全文和合法 Dream 版本，已在采集阶段丢失的命令输出只能提供留存内容和截断事实。
 - **持有与已提交分开。** 当前轮暂存中的 Dream 可由 memory 取，持有输入由 inputs 取。history 的已提交检索无结果，不能据此声称当前材料不存在。查询可明确指向另一类可用位置。被拒收的评估不能升级为正式交接。
@@ -197,11 +197,11 @@ loopforge_status(loopId, view="inputs", select="read", refs=["U17@1","U18@1"])
 
 | 4.1.8 机制 | 下一代建议 | 不能丢的价值 |
 |---|---|---|
-| [Replay](../../../loopforge/src/replay.ts#L194) 默认十轮逐轮返回完整字段 | 替换固定的大回包。保留时间线，允许直接展开已定位记录或读取原有范围 | 时间邻接、轮次顺序、精确筛选、恢复指令和查询范围 |
-| [Explain](../../../loopforge/src/explain.ts#L245) 不指定轮次时全量返回，长报告仅展示前段 | 保留模型与 CLI 明细。替换无界返回和没有同版续读的裁剪 | 真实提交、命令详情、补丁正文、拒收与治理事实的区别 |
-| [Audit](../../../loopforge/src/audit.ts#L119)、全任务列表、策略统计、机器进展字段 | 移出常规认知路径。保留管理和完整性诊断，必要时显式查 | 损坏、版本不支持、异常时可追查。不能用统计替模型决定任务成败 |
+| [Replay](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/replay.ts#L194) 默认十轮逐轮返回完整字段 | 替换固定的大回包。保留时间线，允许直接展开已定位记录或读取原有范围 | 时间邻接、轮次顺序、精确筛选、恢复指令和查询范围 |
+| [Explain](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/explain.ts#L245) 不指定轮次时全量返回，长报告仅展示前段 | 保留模型与 CLI 明细。替换无界返回和没有同版续读的裁剪 | 真实提交、命令详情、补丁正文、拒收与治理事实的区别 |
+| [Audit](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/audit.ts#L119)、全任务列表、策略统计、机器进展字段 | 移出常规认知路径。保留管理和完整性诊断，必要时显式查 | 损坏、版本不支持、异常时可追查。不能用统计替模型决定任务成败 |
 | 普通状态中的完整上次回执 | 常规工作只给处置、必要变化和可查引用。显式对账仍可取原件 | 区分已提交、曾被拒、未投递、已停止，防止再提交 |
-| [状态文件](../../../loopforge/src/canonical-state.ts#L332)及其最近若干轮资料 | 退为可关闭的派生阅读页与旧版支持。新模型默认不依赖本地路径定位 | 方便人工检查、文件可用的宿主长读。失效、关闭或无法读文件时有其他合法路径 |
+| [状态文件](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L332)及其最近若干轮资料 | 退为可关闭的派生阅读页与旧版支持。新模型默认不依赖本地路径定位 | 方便人工检查、文件可用的宿主长读。失效、关闭或无法读文件时有其他合法路径 |
 | 工具定义、宿主说明与提示内重复的交轮长教程 | 以工具声明为详细规范。独立开场给最小动作说明，拒收时给实际修正信息 | 必要字段、合法选择、丢句柄恢复能力和当前能否继续 |
 | 旧目标修订、声明式验收和自动第 3 次重开 | 按已确认的跨模块取舍退出，连同相关提示和无效筛选一起删除 | 用户原件、固定验收、真实命令、主动重开和实际失联恢复 |
 
@@ -254,10 +254,10 @@ R8 · 尝试 2 · 当前评估未接受
 
 | 批次 | 沿用与具体改动 | 合入前要证明的事 |
 |---|---|---|
-| A　先保证可读 | [协议](../../../loopforge/src/protocol.ts)、[可见历史](../../../loopforge/src/history.ts#L338)、[筛选](../../../loopforge/src/history-query.ts)、[提交视图](../../../loopforge/src/committed-round.ts)、[记忆重放](../../../loopforge/src/loop-memory.ts#L571) | 原件和观察能按授权精确定位。当前、某版、来源反查、时间线与明细共用同一记录。正文变化和来源关系变化能分别重建 |
-| B　拆开推导与选择 | [编译入口](../../../loopforge/src/loop-compiler.ts#L502)、[规范状态](../../../loopforge/src/canonical-state.ts#L526)、[装配](../../../loopforge/src/prompt-assembler.ts#L271)、[覆盖检查](../../../loopforge/src/prompt-coverage.ts) | 先以旧规则验证内容一致，再换默认选择。固定输入与相同能力下结果确定。相同正文的新消息身份不被误消重。已收起正文不能绕道出现 |
-| C　统一回包和补读 | [状态及历史工具](../../../loopforge/src/mcp/tools.ts#L398)、[传输内容](../../../loopforge/src/mcp/server.ts#L380)、[回执](../../../loopforge/src/submission-receipt.ts)、[临时重编译](../../../loopforge/src/mcp/round-lifecycle.ts#L2335) | 模型能直接回到完整依据，结果过长能续读。写入和投递分别确认，查询无写入副作用。真实通道验证时间线、明细和直接引用三种读法指回同一版记录 |
-| D　压缩与接管 | [工作边界](../../../loopforge/src/context-boundary.ts)、[重试](../../../loopforge/src/round-driver.ts#L260)、[恢复路由](../../../loopforge/src/mcp/recovery-decision.ts#L35)、[独立宿主](../../../../../LoopForgeAdapter/src/hosts/claude-runtime.ts#L339) | 压缩不改变工作身份，换端核实写权。失去持有提示可恢复，过期提示不可误用。不能从内容密度推断切换 |
+| A　先保证可读 | [协议](../../../loopforge/src/protocol.ts)、[可见历史](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history.ts#L338)、[筛选](../../../loopforge/src/history-query.ts)、[提交视图](../../../loopforge/src/committed-round.ts)、[记忆重放](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L571) | 原件和观察能按授权精确定位。当前、某版、来源反查、时间线与明细共用同一记录。正文变化和来源关系变化能分别重建 |
+| B　拆开推导与选择 | [编译入口](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L502)、[规范状态](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L526)、[装配](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L271)、[覆盖检查](../../../loopforge/src/prompt-coverage.ts) | 先以旧规则验证内容一致，再换默认选择。固定输入与相同能力下结果确定。相同正文的新消息身份不被误消重。已收起正文不能绕道出现 |
+| C　统一回包和补读 | [状态及历史工具](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L398)、[传输内容](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/server.ts#L380)、[回执](../../../loopforge/src/submission-receipt.ts)、[临时重编译](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2335) | 模型能直接回到完整依据，结果过长能续读。写入和投递分别确认，查询无写入副作用。真实通道验证时间线、明细和直接引用三种读法指回同一版记录 |
+| D　压缩与接管 | [工作边界](../../../loopforge/src/context-boundary.ts)、[重试](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-driver.ts#L260)、[恢复路由](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/recovery-decision.ts#L35)、[独立宿主](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude-runtime.ts#L339) | 压缩不改变工作身份，换端核实写权。失去持有提示可恢复，过期提示不可误用。不能从内容密度推断切换 |
 | E　候选单测 | 不改事实权限，沿用[原有实验设计](REVIEW.md#order) | 只比较一项辅助，额外计入工具声明、查询回包、已交付后的多余动作和反向条件。避免通过增加分轮或读取次数定义成功 |
 
 **实现顺序有依赖。** 先在隔离版本上做 A 和 B，确保普通读入口与不可读时的降级行为都可用，再切换默认收起、精简回执和替换旧版重复投递逻辑。工作区当前的[并发发布故障](REVIEW-CASES.md#publication)需在扩大高频读取前修复与复测。新旧协议和 Vault 隔离，旧历史使用对应旧版解释，不能就地静默转写。

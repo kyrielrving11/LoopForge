@@ -8,7 +8,7 @@
 
 | 次序 | 可评审的增量 | 通过条件与暂缓项 |
 |---|---|---|
-| 0　固定基线 | 保存 4.1.8 与隔离原型的版本、协议、样本和已知差异。重用[当前输入探针](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/product.json)和[原始分叉](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/boundary.json) | 复现先替换再交轮与先交轮再替换的区别。不得把旧版“恰好没有旧原文”误写成新设计要求 |
+| 0　固定基线 | 保存 4.1.8 与隔离原型的版本、协议、样本和已知差异。重用[当前输入探针](../ARCHIVE.md#local-candidates-round-opening-product-json)和[原始分叉](../ARCHIVE.md#local-candidates-round-link-boundary-json) | 复现先替换再交轮与先交轮再替换的区别。不得把旧版“恰好没有旧原文”误写成新设计要求 |
 | 1　原件可查 | 在独立 Vault 打通接收、替换、同轮读取、随轮提交、正常进入下一轮及异常恢复 | 不增加自评正文，不需要提前交轮。旧原件保住且不被重新派发。部分保留、失效和无权各有明确结果 |
 | 2　记忆可用 | 去除累计四次限制，打通同轮多版本、收起、点读、作者指定展开、提交和回退 | 能读作者第五次更正。隐藏入口以外的辅助后仍可查。既有 `next_context` 能让接手者继续工作 |
 | 3　真实接管 | 先确认交轮后真实换对话，再做留轮立即接管。延后偏好单独交给能证明答复状态的宿主 | 旧实例不能继续写，未知结果能核实。没有合适宿主就将该能力标作未实现，不用失联模拟替代 |
@@ -24,14 +24,14 @@
 
 | 断点或故障 | 必须可复核的期望 | 复用的测试或记录 |
 |---|---|---|
-| U17 → U18 同轮替换，未提交、未写 Dream | U17 可按原版找回，未新增工作轮。若只获准保留引用，旧来源失效时报告不可得 | [持有轮重编译](../../../loopforge/src/tests/invocation-recovery.test.ts#L712) |
+| U17 → U18 同轮替换，未提交、未写 Dream | U17 可按原版找回，未新增工作轮。若只获准保留引用，旧来源失效时报告不可得 | [持有轮重编译](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/invocation-recovery.test.ts#L712) |
 | 同文不同请求、同身份重送、同修订冲突、局部撤回 | 分开保留、幂等、显式冲突、只影响有明确关系的部分。不可变验收不受影响 | [身份与回放](../../../loopforge/src/tests/replay.test.ts)、[求助](../../../loopforge/src/tests/operator-assistance.test.ts) |
 | 提交旧轮并带 U18，旧轮已提交但新轮保存失败 | 旧轮只出现一次。U18 独立确认，缺失时只重送 U18。已提交的轮不能被旧句柄再次改写 | [事务](../../../loopforge/src/tests/round-transaction.test.ts)、[句柄](../../../loopforge/src/tests/v4-submission-handle-boundary.test.ts) |
 | 第五次 Dream 更正，收起再改，无变化，批内一项非法 | 最新版、旧版、展示状态可分别核实。无变化或非法不改快照、续租、计数或推进。压力复用 320 次样本 | [写入](../../../loopforge/src/tests/dream-tool.test.ts)、[重放](../../../loopforge/src/tests/dreaming-core.test.ts)、[紧凑回执](../../../loopforge/src/tests/dream-delivery.test.ts) |
 | 轮内压缩、普通重取、重试、失联、主动另开 | 只有拒收重试改变尝试号。已是 L2 的失联不会凭空增加一笔提交。确实另开要有独立实例证明 | [边界](../../../loopforge/src/tests/context-boundary.test.ts)、[恢复](../../../loopforge/src/tests/invocation-recovery.test.ts) |
 | 两端并发写、接管超时、旧代次回包晚到 | 任一时刻最多一方可写。接管未知时两端均不能抢写。过期请求拒绝且无副作用，已确认动作不重放 | [并发](../../../loopforge/src/tests/mcp-concurrency.test.ts)、[租约](../../../loopforge/src/tests/session-lease.test.ts) |
-| 还原到曾用轮号，旧分支恰有同名记忆 | 不暴露废弃分支，恢复指令和重做分开。旧分支的外部交付在原受理方核实 | [历史过滤](../../../loopforge/src/tests/history-query.test.ts#L82)、[记忆](../../../loopforge/src/tests/loop-memory.test.ts) |
-| 空页、来源失效、资料册跨页变更、相同数值换版 | 未知和空集合不同，不能由局部页声称查齐，不能偷偷替换所查版本 | [历史差分](../../../loopforge/src/tests/history-differential.test.ts)、[同值异源](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/edition/README.md) |
+| 还原到曾用轮号，旧分支恰有同名记忆 | 不暴露废弃分支，恢复指令和重做分开。旧分支的外部交付在原受理方核实 | [历史过滤](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/history-query.test.ts#L82)、[记忆](../../../loopforge/src/tests/loop-memory.test.ts) |
+| 空页、来源失效、资料册跨页变更、相同数值换版 | 未知和空集合不同，不能由局部页声称查齐，不能偷偷替换所查版本 | [历史差分](../../../loopforge/src/tests/history-differential.test.ts)、[同值异源](../ARCHIVE.md#local-candidates-edition-readme-md) |
 | 所有辅助关掉、状态文件不可读、保护内容溢出 | 硬约束、新输入、合法提交方式仍可见。必要内容内联或明确失败。记忆正文与历史仍可读 | [密度](../../../loopforge/src/tests/prompt-density.test.ts)、[覆盖](../../../loopforge/src/tests/prompt-coverage.test.ts)、[状态文件](../../../loopforge/src/tests/state-file.test.ts) |
 | 必需命令失败、模型声称成功、恢复后旧测试仍绿 | 保留现有两项否决和真实观察。复原并不验证重做，不增加成败裁定逻辑 | [轮门](../../../loopforge/src/tests/round-gate.test.ts)、[证据](../../../loopforge/src/tests/evidence-posture.test.ts) |
 
@@ -50,7 +50,7 @@
 | 第二版最小实现 | 原件保护、可查询的单一记忆、模型自主分轮、必要信息和受支持的会话操作。附加提醒全部关闭 | 保留能力时能否让模型自主完成 |
 | 第二版加一项辅助 | 材料、可查范围与最小实现相同，按失败类型只打开一种额外呈现 | 哪个干预解决了具体错误，是否妨碍原本正确的路径 |
 
-正式长程若沿用 [H02 的 A/B 组织](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/horizon/H02.md)，每一对仍固定 A 为原生、B 为一个明确版本的接入组。比较两个接入版本时另作同题配对，版本、模型、题面、工具、运行约束和样本来源分别登记。先用已批准的模型范围，不因写方案扩大运行授权。四行描述比较逻辑，不要求一次同时启动四套运行。
+正式长程若沿用 [H02 的 A/B 组织](../ARCHIVE.md#local-horizon-h02-md)，每一对仍固定 A 为原生、B 为一个明确版本的接入组。比较两个接入版本时另作同题配对，版本、模型、题面、工具、运行约束和样本来源分别登记。先用已批准的模型范围，不因写方案扩大运行授权。四行描述比较逻辑，不要求一次同时启动四套运行。
 
 ### 必须保留两面都可能出错的情形
 

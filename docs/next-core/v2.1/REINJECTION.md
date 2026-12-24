@@ -8,11 +8,11 @@
 
 ## 1　有三条实际投递路径
 
-1. [核心生成提示](../../../loopforge/src/prompt-assembler.ts#L283)。当目标就是长任务时，三个档位都可能含完整任务。原文和当前目标去重，只解决一份提示内的重复。
-2. [适配器决定交给哪个对话](../../../../../LoopForgeAdapter/src/supervisor.ts#L294)。同一 L2 也可出现在 Dream、指令刷新和协助答复里。[桥接逻辑](../../../../../LoopForgeAdapter/src/mcp/bridge.ts#L98)会把这些更新留在原对话。真正另开走宿主的 [replaceInvocation](../../../../../LoopForgeAdapter/src/hosts/claude.ts#L277)，支持重启或在复用进程时确认原会话结束与新会话建立。
-3. [Claude 收到 compact 事件](../../../../../LoopForgeAdapter/src/hosts/claude-runtime.ts#L339)。当前适配器会把持有提示整体放进 `additionalContext`。若上一次 Dream 只返回效果，会先[验证句柄并重取持有提示](../../../../../LoopForgeAdapter/src/mcp/bridge.ts#L65)。核心没有看到压缩事件，宿主已经有实际的投递动作。其他宿主需要各自声明能力。
+1. [核心生成提示](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L283)。当目标就是长任务时，三个档位都可能含完整任务。原文和当前目标去重，只解决一份提示内的重复。
+2. [适配器决定交给哪个对话](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/supervisor.ts#L294)。同一 L2 也可出现在 Dream、指令刷新和协助答复里。[桥接逻辑](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/mcp/bridge.ts#L98)会把这些更新留在原对话。真正另开走宿主的 [replaceInvocation](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude.ts#L277)，支持重启或在复用进程时确认原会话结束与新会话建立。
+3. [Claude 收到 compact 事件](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude-runtime.ts#L339)。当前适配器会把持有提示整体放进 `additionalContext`。若上一次 Dream 只返回效果，会先[验证句柄并重取持有提示](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/mcp/bridge.ts#L65)。核心没有看到压缩事件，宿主已经有实际的投递动作。其他宿主需要各自声明能力。
 
-[本地可复现的合成检查](../../../../../LoopForgeAdapter/experiments/held-reopen.test.ts)使用 4.1.8 MCP、一段 4,037 字节的 ASCII 任务和脚本宿主。未要求额外重播，未调用模型。
+[本地可复现的合成检查](../ARCHIVE.md#local-loopforgeadapter-experiments-held-reopen-test-ts)使用 4.1.8 MCP、一段 4,037 字节的 ASCII 任务和脚本宿主。未要求额外重播，未调用模型。
 
 | 实际获取的提示 | 一次观测的 UTF-8 字节 | 完整任务出现次数 |
 |---|---:|---:|
@@ -21,7 +21,7 @@
 | R2 第 2 次尝试 L0 | 5,875 | 1 |
 | 普通恢复重取该 L0 | 5,875 | 1 |
 
-最后一行通过普通 resume 对照，逐字等于原 L0。这里没有触发真实模型压缩。字节随路径、任务和版本变化，上表只定位重复来源。不能以该比例推断 token、注意力或正确率。此前[交轮回包对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/FACTOR.md#L20)提示应先去掉多余的回包正文，[同轮压缩](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/compression/README.md#L13)和[半成品接手](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/resume-gap/README.md#L21)说明保住原件和提供可用查询同样重要。
+最后一行通过普通 resume 对照，逐字等于原 L0。这里没有触发真实模型压缩。字节随路径、任务和版本变化，上表只定位重复来源。不能以该比例推断 token、注意力或正确率。此前[交轮回包对照](../ARCHIVE.md#local-candidates-round-opening-factor-md-l20)提示应先去掉多余的回包正文，[同轮压缩](../ARCHIVE.md#local-candidates-compression-readme-md-l13)和[半成品接手](../ARCHIVE.md#local-candidates-resume-gap-readme-md-l21)说明保住原件和提供可用查询同样重要。
 
 <a id="selection"></a>
 
@@ -65,7 +65,7 @@
 
 ## 4　P6 原地补读
 
-在现有 [status 的只读视图](../../../loopforge/src/mcp/tools.ts#L398)上扩展[原件读取](INPUT.md#u)。先做四种读取，均为拟议语义，目前的工具没有这些参数。
+在现有 [status 的只读视图](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L398)上扩展[原件读取](INPUT.md#u)。先做四种读取，均为拟议语义，目前的工具没有这些参数。
 
 ```text
 loopforge_status(loopId, view="inputs", select="active")
@@ -145,7 +145,7 @@ R8  模型交轮续聊并点名 X，未收到新要求
 
 ## 7　C1 在现有适配器上先做到哪里
 
-[实验入口](../../../../../LoopForgeAdapter/experiments/held-reopen.ts)、[七项检查](../../../../../LoopForgeAdapter/experiments/held-reopen.test.ts)和[复现说明](../../../../../LoopForgeAdapter/experiments/HELD-REOPEN.md)位于同一工作区的独立适配器仓库。基于 `d42ca88`，使用真实的 Supervisor、MCP、4.1.8 核心和脚本宿主。未接入 CLI、模型工具或默认策略。工作区的两个仓库分开管理。
+[实验入口](../ARCHIVE.md#local-loopforgeadapter-experiments-held-reopen-ts)、[七项检查](../ARCHIVE.md#local-loopforgeadapter-experiments-held-reopen-test-ts)和[复现说明](../ARCHIVE.md#local-loopforgeadapter-experiments-held-reopen-md)位于同一工作区的独立适配器仓库。基于 `d42ca88`，使用真实的 Supervisor、MCP、4.1.8 核心和脚本宿主。未接入 CLI、模型工具或默认策略。工作区的两个仓库分开管理。
 
 - 只对原本已经是独立开场的持有 L2 验证换手。先校验发起实例和预期句柄，用只读状态确认在运行，再普通重送，核实前后身份、轮、尝试、版本一致。全程无 `invocationLost`，不提交评估。复用 Supervisor 的串行控制和失败暂停。
 - R1 的效果回执 Dream 可找回，同一个切换计划再次调用共享结果。旧计划、旧句柄、错误轮号不启动新端。R2 已有前轮回执也不会重交。L0/L1 直接拒绝且不调用 resume。脚本新端启动失败时验证条件暂停。
@@ -153,7 +153,7 @@ R8  模型交轮续聊并点名 X，未收到新要求
 
 ### 下一步的工程顺序
 
-1. **去掉 C2 的固定升级。** 新协议清除普通拒收的次数分支、预告与原因，保留同轮诊断、重试上下文、Dream、真实失联与独立恢复。同步修改[边界](../../../loopforge/src/context-boundary.ts#L105)、[驱动](../../../loopforge/src/round-driver.ts#L282)、[恢复路由](../../../loopforge/src/mcp/recovery-decision.ts#L40)、[装配](../../../loopforge/src/prompt-assembler.ts#L455)、协议解码及测试。旧版本隔离。第 2、3、更多次普通拒收同样留轮，任意一次真实丢失仍可独立接管。
+1. **去掉 C2 的固定升级。** 新协议清除普通拒收的次数分支、预告与原因，保留同轮诊断、重试上下文、Dream、真实失联与独立恢复。同步修改[边界](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/context-boundary.ts#L105)、[驱动](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-driver.ts#L282)、[恢复路由](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/recovery-decision.ts#L40)、[装配](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L455)、协议解码及测试。旧版本隔离。第 2、3、更多次普通拒收同样留轮，任意一次真实丢失仍可独立接管。
 2. **同一持有状态提供不同用途的内容。** 接入原件保全、原地补读、压缩恢复和独立开场。L0/L1 可按显式接管意图重编译 L2，保持工作轮与尝试，按新绑定返回合法句柄。独立记录进入原因，不将新实例当作新单。切换前后验同一有效依据，重编译不运行验收。
-3. **打通真实宿主。** 扩展[执行准入](../../../../../LoopForgeAdapter/src/hosts/claude-execution.ts#L88)，保证只由当前主实例发起，停止旧端产生新工作，处理在途任务。确认新会话及准确输入，投递未知先对账。增加断线、重试、旧端晚写和失败恢复测试。独立预约在能确认答复与新请求时另行交付。
+3. **打通真实宿主。** 扩展[执行准入](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude-execution.ts#L88)，保证只由当前主实例发起，停止旧端产生新工作，处理在途任务。确认新会话及准确输入，投递未知先对账。增加断线、重试、旧端晚写和失败恢复测试。独立预约在能确认答复与新请求时另行交付。
 4. **再判定辅助机制收益。** 同一长任务、同一原件权限下，比较全回放、部分展示加查询、再加作者点名。观察旧限制遵守、修订使用、重复业务、错误回退、遗漏与终局验收。另报首屏和全部查询开销。假如任务办对且无需额外提示，这条路径也算成功。

@@ -8,7 +8,7 @@
 
 **本轮有成果和整项委托可以结束，是两个独立判断。** 交轮时，模型只需决定是否继续整个 loop、继续时下一轮用什么上下文、此刻还有哪些记忆变更。阶段成功、失败的试验、排除了什么解释，都可以写进本轮报告。焦点与未决疑问可以早在工作途中就写入 Dream。
 
-这是下一代协议的评审结论。下列字段和示例尚未接入 [4.1.8 的 SelfEvaluation](../../../loopforge/src/protocol.ts#L113)。例子只展示 `evaluation` 的内容。工具外层仍需当前有效的 `submissionHandle`。恢复指令、仅更新当前输入和继续在本轮工作分别沿用自己的路径。
+这是下一代协议的评审结论。下列字段和示例尚未接入 [4.1.8 的 SelfEvaluation](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L113)。例子只展示 `evaluation` 的内容。工具外层仍需当前有效的 `submissionHandle`。恢复指令、仅更新当前输入和继续在本轮工作分别沿用自己的路径。
 
 | 模型决定 | 必须提交 | 必须省略 | 接受后的实际效果 |
 |---|---|---|---|
@@ -25,9 +25,9 @@
 | 旧字段 | 4.1.8 中的实际作用 | 下一代处理 |
 |---|---|---|
 | `outcome`、`should_continue` | 同时声明尝试结论与停止选择，部分组合被拒收 | 由一个 `decision` 取代。一次试验失败但仍可推进，照样选 `continue`。不根据决定反推局部成败 |
-| `objective_refinement` | 最新声明会改变[工作目标及 goalId](../../../loopforge/src/loop-compiler.ts#L143)，不会改写原始验收 | 从自评移除。目标身份源于获确认的原任务。模型的阶段计划与理解留在 Loop Memory。真实用户补充走[原始输入及效力处理](INPUT.md)，不能靠模型转述改变授权 |
-| `discovered_constraints`、`retracted_constraints` | 声明可能进入或退出之后的[活动约束集合](../../../loopforge/src/loop-compiler.ts#L242) | 从自评移除。模型发现的限制可随时记下依据、版本和适用条件，获得反例时修订。用户硬约束、验收标准和已有合法计划约束仍受保护，记忆的改写、收起或撤回均无权改变它们 |
-| `claims` | 最新的 `met / remaining` 与轮次会[跟随标准展示](../../../loopforge/src/canonical-state.ts#L119)。支持按标准查声明，并检查同次成功声明是否自相矛盾 | 建议退出核心协议。保留标准原文、稳定 ID、操作者声明的命令关联和真实观察。需要时在报告说明哪些项目尚缺依据。历史声明对照保留在旧版实验中 |
+| `objective_refinement` | 最新声明会改变[工作目标及 goalId](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L143)，不会改写原始验收 | 从自评移除。目标身份源于获确认的原任务。模型的阶段计划与理解留在 Loop Memory。真实用户补充走[原始输入及效力处理](INPUT.md)，不能靠模型转述改变授权 |
+| `discovered_constraints`、`retracted_constraints` | 声明可能进入或退出之后的[活动约束集合](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-compiler.ts#L242) | 从自评移除。模型发现的限制可随时记下依据、版本和适用条件，获得反例时修订。用户硬约束、验收标准和已有合法计划约束仍受保护，记忆的改写、收起或撤回均无权改变它们 |
+| `claims` | 最新的 `met / remaining` 与轮次会[跟随标准展示](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L119)。支持按标准查声明，并检查同次成功声明是否自相矛盾 | 建议退出核心协议。保留标准原文、稳定 ID、操作者声明的命令关联和真实观察。需要时在报告说明哪些项目尚缺依据。历史声明对照保留在旧版实验中 |
 
 例如，“本地样本必须按 UTC 解析”可能是一次测试的发现。作者可以记下版本和反例，之后更正。若“必须按 UTC 解析”来自用户的硬约束，原件和约束仍受保护。两句话即使逐字相同，来源和修改权限也不同。
 
@@ -35,7 +35,7 @@
 
 ### 删去 claims 后，验收仍然能回答什么
 
-[仓库策略](../../../loopforge/loop_policy.json)和[代码默认值](../../../loopforge/src/policy.ts#L108)启用 Git，命令列表为空。具体项目可另配。普通提交由 [RoundDriver](../../../loopforge/src/round-driver.ts#L525) 采集后置观察，配置的命令还可指定前后都运行。[标准绑定](../../../loopforge/src/acceptance.ts#L54)说明哪些命令与某项标准有关，不触发第二次执行，也不会把标准自动判为达标。
+[仓库策略](../../../loopforge/loop_policy.json)和[代码默认值](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/policy.ts#L108)启用 Git，命令列表为空。具体项目可另配。普通提交由 [RoundDriver](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-driver.ts#L525) 采集后置观察，配置的命令还可指定前后都运行。[标准绑定](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/acceptance.ts#L54)说明哪些命令与某项标准有关，不触发第二次执行，也不会把标准自动判为达标。
 
 | 以后接手者想知道什么 | 应该读什么 |
 |---|---|
@@ -46,7 +46,7 @@
 
 **取舍依据。** 假设一项要求同时涉及退款数额与旧格式兼容。R7 跑过金额用例，R8 改动序列化逻辑。保留 R7 的观察很有用。持续在整条标准旁显示 R7 的“已达成”却容易让接手者忽略未测的兼容性。移除后会失去按标准汇总作者进度和检出同次 `success + remaining` 的能力。接受这项代价，不从自由正文推断状态，也不把命令通过转写为 `met`。
 
-[正式工具实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/verdict/README.md)中 36 次接手均实查后正确办结。预检中故意破坏的 18 份工作区没有相应的必需命令，直接报成功也能取得 `completed`。这说明必须说明验证覆盖面。该实验没有比较删除 `claims` 前后的质量，字段取舍属于架构判断。
+[正式工具实验](../ARCHIVE.md#local-candidates-workshop-verdict-readme-md)中 36 次接手均实查后正确办结。预检中故意破坏的 18 份工作区没有相应的必需命令，直接报成功也能取得 `completed`。这说明必须说明验证覆盖面。该实验没有比较删除 `claims` 前后的质量，字段取舍属于架构判断。
 
 ### 同一项工作，允许三种交接深度
 
@@ -60,7 +60,7 @@
 }
 ```
 
-**短报告。** 可增加 `output_summary`，例如“本轮已排除缓存。旧样例仍无法区分重试和迟到回包。”允许作者描述有信息价值的失败。报告按需查询，不自动变成本轮任务。[D32](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/maintenance/README.md) 中的 4,984 码元报告在 Replay 只能显示前 4,000。新接口应在截断处给出同一已提交版本的续读入口，不能因报告已入库就撤回原记忆。
+**短报告。** 可增加 `output_summary`，例如“本轮已排除缓存。旧样例仍无法区分重试和迟到回包。”允许作者描述有信息价值的失败。报告按需查询，不自动变成本轮任务。[D32](../ARCHIVE.md#local-candidates-maintenance-readme-md) 中的 4,984 码元报告在 Replay 只能显示前 4,000。新接口应在截断处给出同一已提交版本的续读入口，不能因报告已入库就撤回原记忆。
 
 **只给下一轮的提醒。** R7 已有一条收起的记忆也可只给 ID。以下例子在同一提交里新建一条，并指定它只在 R8 自动展开。R9 仍可查。使用规则见[仅下一轮展示](MEMORY.md#next)。
 
@@ -78,12 +78,12 @@
 }
 ```
 
-[改了一半的工程](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/resume-gap/README.md)中，新签发有时要求继续补另一处，有时恰好要撤回刚做的修改。提醒是上次作者的建议，实际行动取决于仍然有效的来源。需要保留[尚未证实的疑点](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/open-test/README.md)时，优先保存已知反例、可区分解释的条件或材料位置。
+[改了一半的工程](../ARCHIVE.md#local-candidates-resume-gap-readme-md)中，新签发有时要求继续补另一处，有时恰好要撤回刚做的修改。提醒是上次作者的建议，实际行动取决于仍然有效的来源。需要保留[尚未证实的疑点](../ARCHIVE.md#local-candidates-open-test-readme-md)时，优先保存已知反例、可区分解释的条件或材料位置。
 
 ### 三种失败要给不同反馈
 
 - **结构不合法。** 继续时漏填 `next_context`，或结束时仍申请下一轮展示，指出具体字段并沿用当前有效句柄。整笔未提交，不能替模型代选。
-- **提交被否决。** `complete` 与必需后置命令未通过相冲突时，按[现有命令检查](../../../loopforge/src/round-gate.ts#L75)进入同轮重试，换新句柄。被拒评估里的修改不生效，原 Dream 仍在。没有提交记录，也没有安排一次性交接。
+- **提交被否决。** `complete` 与必需后置命令未通过相冲突时，按[现有命令检查](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-gate.ts#L75)进入同轮重试，换新句柄。被拒评估里的修改不生效，原 Dream 仍在。没有提交记录，也没有安排一次性交接。
 - **将来需要的材料没留下。** 可以按需预览已保存的内容、可读范围和可能失去的来源。系统无法预知未来需要哪条判断，不添加交接清单。
 
 <a id="p"></a>
@@ -106,7 +106,7 @@
 | [作者登记的提醒](MEMORY-LINKS.md#m10) | 依当前对象和已知差异重建短入口 | 相关输入或工具回包有新命中时给原因和入口 | 保留仍有效的命中，重送不推进核对位置 |
 | 上次自评、旧建议、额外摘要及其他提醒 | 默认不自动附 | 默认不自动附 | 默认不自动附 |
 
-[装配器](../../../loopforge/src/prompt-assembler.ts#L283)已处理目标、硬约束和文件后备。[上轮观察](../../../loopforge/src/prompt-assembler.ts#L472)已有不同密度。新工作集中在**有效输入的范围、记忆呈现、回执与开场的分工**。沿用 [prompt-coverage](../../../loopforge/src/prompt-coverage.ts) 检查规范项。它不检查每条记忆，必须另测目录与版本可读性，不能把记忆注册成规范项。
+[装配器](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L283)已处理目标、硬约束和文件后备。[上轮观察](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/prompt-assembler.ts#L472)已有不同密度。新工作集中在**有效输入的范围、记忆呈现、回执与开场的分工**。沿用 [prompt-coverage](../../../loopforge/src/prompt-coverage.ts) 检查规范项。它不检查每条记忆，必须另测目录与版本可读性，不能把记忆注册成规范项。
 
 ### 三个时刻的可见内容
 
@@ -143,7 +143,7 @@ R7 提交时作者点名了这条记忆。第三段在 R8 内接手，仍可看�
 | 业务工具自己的写入或测试回包 | 可确认的原生结果和作用对象，已接入时给作者登记的关联线索 | 自动附带关联正文 | 需要相应工具真实支持。核心不会监听外部写入 |
 | 操作前的预览 | 具体作用对象及效果，工具原来支持的确认流程 | 同项既有受理、当前版本、影响对照 | 没有预览的工具不能凭空给出“已预览” |
 
-[31 对回包对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/FACTOR.md)给了减少旧全文重复的理由，[轮内到达](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/notice-load/README.md)则暴露了只挂交轮回包会漏掉一部分更新。为区分“新增了有效材料”和“换了展示位置”，各条件须具备相同原件读取权。没有实现投递渠道时直接标能力缺失。
+[31 对回包对照](../ARCHIVE.md#local-candidates-round-opening-factor-md)给了减少旧全文重复的理由，[轮内到达](../ARCHIVE.md#local-candidates-notice-load-readme-md)则暴露了只挂交轮回包会漏掉一部分更新。为区分“新增了有效材料”和“换了展示位置”，各条件须具备相同原件读取权。没有实现投递渠道时直接标能力缺失。
 
 <a id="a"></a>
 
@@ -151,7 +151,7 @@ R7 提交时作者点名了这条记忆。第三段在 R8 内接手，仍可看�
 
 [六项设计评审及实验依据](ACTION.md#review)　·　[发送后失联、换版与追加授权](ACTION.md#plan)
 
-**拟议分工。** [提交回执](../../../loopforge/src/submission-receipt.ts#L121)只说明 LoopForge 的处理结果。[证据投影](../../../loopforge/src/protocol.ts#L1376)只描述本次可观测命令和工作区。业务方是否受理，查具体工具返还的对象记录。模型选哪一种操作，仍受用户授权和工具权限约束。项目不新增外部连接器、通用“已交付”字段或审批门。
+**拟议分工。** [提交回执](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/submission-receipt.ts#L121)只说明 LoopForge 的处理结果。[证据投影](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L1376)只描述本次可观测命令和工作区。业务方是否受理，查具体工具返还的对象记录。模型选哪一种操作，仍受用户授权和工具权限约束。项目不新增外部连接器、通用“已交付”字段或审批门。
 
 | 面对同一个文件 F | 已有依据 | 期望的行为与反向检查 |
 |---|---|---|

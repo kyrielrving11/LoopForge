@@ -10,21 +10,21 @@
 
 | 原始研究或本地复核 | 具体发现 | 第三版据此选择及局限 |
 |---|---|---|
-| [工作组织与答复](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-use/README.md#L5) | 第二项随首项送件回包到达，8 次都直接续做。等答复后再到，5/8 在中间交轮。两边均交对 | R 保留正式提交和自主分段。不能用轮数读取内部动机 |
-| [四条路径预览](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/turning/README.md#L7) | 32 位均预览与交轮，30 位另开。没有人选择同轮路线 | 先证明功能可达和后果对等。高使用率没有验证全部路径都被理解 |
-| [新证据与旧认知](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md#L17) | 旧判断在自评、笔记中的四种放置条件各有 16 次应改和 16 次应保留，均正确 | 不按重复次数删除记忆。该组用 Flash 且无自然压缩，不能断言认知惯性已解决 |
-| [同轮换单](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/terms/README.md#L5) | 未提交换单并换对话的 8 位接手者，要求改的表 18/24 对，需保留的表 0/24 两栏都对 | U 首次接收时保护原件。不能把交轮变成保存材料的先决条件 |
-| [三次压缩](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/compression/README.md#L13) | 三批各压一次的一组正式 R2 追溯 4/4，轮内临时追溯 0/4。总计 64 次为宿主确认的手动压缩 | C、P 必须覆盖未交轮工作。不能当作自然压缩频率或全量遗忘概率 |
-| [自主排错](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/open-test/README.md#L7) | 一条路径在 Dream 留下四种解释，留轮另开，第三批才排除站点，改用车线 | 支持在未形成定论时保留反例和原读数。个案不能确定默认展示策略 |
-| [收起与点读](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/focus/README.md#L5) | 模型可自己收起、换会话点读、读到期间的修订 | M 默认收起是已选产品方向。试验未证明它对长期质量一律占优 |
-| [容量失败重放](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/shelf/README.md#L7) | 134 次尝试中 42 次因展示容量失败，逐个在原现场同包收起后均可写入 | 写入与展示分开。42 次重放共享原有任务背景，未给出生产上限 |
-| [登记回执](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/agency/receipts.md#L5) | 三对从同一轮分叉的试验中，给回执的一侧更早修正，六份均交对 | 回显实际登记和转交。不能宣称交付正确率提高 |
-| [字面命中反例](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/notice-load/README.md#L72) | 人工改写不提旧号时 0/120 命中，借格式使用旧号时 118/120 命中无关项 | 精确关系与语义线索分开。未向模型展示这些结果，未测语义算法收益 |
-| [确认和开场分离](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/FACTOR.md#L31) | 固定开场且两侧都触发回包的 31 对中，20 对只在回包附全文时再次交轮，反向 0 对 | P 回执不默认重播。独立开场和交轮回包各有目的，额外交轮本身不计错误 |
-| [统一地址](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/consult/README.md#L9) | 有此入口的 64 人中 23 人使用。8 对从错到对，7 对相反 | 统一读取解释，仍保留时间线、明细与直接引用。无法推出万能菜单更好 |
+| [工作组织与答复](../ARCHIVE.md#local-candidates-round-use-readme-md-l5) | 第二项随首项送件回包到达，8 次都直接续做。等答复后再到，5/8 在中间交轮。两边均交对 | R 保留正式提交和自主分段。不能用轮数读取内部动机 |
+| [四条路径预览](../ARCHIVE.md#local-candidates-workshop-turning-readme-md-l7) | 32 位均预览与交轮，30 位另开。没有人选择同轮路线 | 先证明功能可达和后果对等。高使用率没有验证全部路径都被理解 |
+| [新证据与旧认知](../ARCHIVE.md#local-candidates-round-choice-readme-md-l17) | 旧判断在自评、笔记中的四种放置条件各有 16 次应改和 16 次应保留，均正确 | 不按重复次数删除记忆。该组用 Flash 且无自然压缩，不能断言认知惯性已解决 |
+| [同轮换单](../ARCHIVE.md#local-candidates-workshop-terms-readme-md-l5) | 未提交换单并换对话的 8 位接手者，要求改的表 18/24 对，需保留的表 0/24 两栏都对 | U 首次接收时保护原件。不能把交轮变成保存材料的先决条件 |
+| [三次压缩](../ARCHIVE.md#local-candidates-compression-readme-md-l13) | 三批各压一次的一组正式 R2 追溯 4/4，轮内临时追溯 0/4。总计 64 次为宿主确认的手动压缩 | C、P 必须覆盖未交轮工作。不能当作自然压缩频率或全量遗忘概率 |
+| [自主排错](../ARCHIVE.md#local-candidates-open-test-readme-md-l7) | 一条路径在 Dream 留下四种解释，留轮另开，第三批才排除站点，改用车线 | 支持在未形成定论时保留反例和原读数。个案不能确定默认展示策略 |
+| [收起与点读](../ARCHIVE.md#local-candidates-focus-readme-md-l5) | 模型可自己收起、换会话点读、读到期间的修订 | M 默认收起是已选产品方向。试验未证明它对长期质量一律占优 |
+| [容量失败重放](../ARCHIVE.md#local-candidates-workshop-shelf-readme-md-l7) | 134 次尝试中 42 次因展示容量失败，逐个在原现场同包收起后均可写入 | 写入与展示分开。42 次重放共享原有任务背景，未给出生产上限 |
+| [登记回执](../ARCHIVE.md#local-candidates-agency-receipts-md-l5) | 三对从同一轮分叉的试验中，给回执的一侧更早修正，六份均交对 | 回显实际登记和转交。不能宣称交付正确率提高 |
+| [字面命中反例](../ARCHIVE.md#local-candidates-notice-load-readme-md-l72) | 人工改写不提旧号时 0/120 命中，借格式使用旧号时 118/120 命中无关项 | 精确关系与语义线索分开。未向模型展示这些结果，未测语义算法收益 |
+| [确认和开场分离](../ARCHIVE.md#local-candidates-round-opening-factor-md-l31) | 固定开场且两侧都触发回包的 31 对中，20 对只在回包附全文时再次交轮，反向 0 对 | P 回执不默认重播。独立开场和交轮回包各有目的，额外交轮本身不计错误 |
+| [统一地址](../ARCHIVE.md#local-candidates-consult-readme-md-l9) | 有此入口的 64 人中 23 人使用。8 对从错到对，7 对相反 | 统一读取解释，仍保留时间线、明细与直接引用。无法推出万能菜单更好 |
 | [四档实际投递及长报告](../v2.1/COMPILER-CHECKS.md#density) | 旧版三档与失联恢复，8 条等长记忆均增加 4,108 个 UTF-16 码元。4,567 码元报告只展示前 4,000 | 更改档位解决不了全量注入。对已留存原件需能按版本续读。字节和码元不当成 token |
-| [实际行动旁并列](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/decision-point/ACTION.md#L74)与[另一工程](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/dispatch/README.md#L14) | 两处困难现场原拟单 4/16，逐项并列 16/16，再加笔数 15/16。另一组 96 人均无漏交或重交 | A 保留就地并列为优先候选，避免默认增加审批。不同任务对辅助依赖不同 |
-| [每次交付复核](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/portfolio/README.md#L30) | 12 项工程中 7 项中途出错，14 段错误影响 43 次交付，其中 5 段因要求变回而消失 | 独立检查首次与后续效果，不能用终态替代真实修复 |
+| [实际行动旁并列](../ARCHIVE.md#local-candidates-decision-point-action-md-l74)与[另一工程](../ARCHIVE.md#local-candidates-workshop-dispatch-readme-md-l14) | 两处困难现场原拟单 4/16，逐项并列 16/16，再加笔数 15/16。另一组 96 人均无漏交或重交 | A 保留就地并列为优先候选，避免默认增加审批。不同任务对辅助依赖不同 |
+| [每次交付复核](../ARCHIVE.md#local-candidates-workshop-portfolio-readme-md-l30) | 12 项工程中 7 项中途出错，14 段错误影响 43 次交付，其中 5 段因要求变回而消失 | 独立检查首次与后续效果，不能用终态替代真实修复 |
 
 可信原件、写入互斥、权限隔离和对未知诚实，是产品正确性要求。简化自评、默认收起、作者开场编排、按需解释和取消次数升级是已选设计。是否让强模型在真实长程工作中做得更好，仍要实测。
 

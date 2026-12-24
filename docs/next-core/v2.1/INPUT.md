@@ -13,7 +13,7 @@
 | 对象 | 今天的做法与缺口 | 2.1 拟议规则 |
 |---|---|---|
 | 初始用户任务 | 现有不可变 `OperatorAcceptance` 是执行与验收基准。它不能替代用户尚未交给运行时的附件 | 启动时保留原有验收。若另有明确传入的精确原件，作为首轮接收材料保存。只有规范化文本时明示范围 |
-| 当前追加指令 | [输入归一化](../../../loopforge/src/mcp/round-lifecycle.ts#L310)做 trim。[同轮更新](../../../loopforge/src/mcp/round-lifecycle.ts#L1828)以文字判相同。先换指令再提交可能只保存最后一份 | 保存批准的原始正文与结构化身份。给当前提示用的呈现值可单独推导，禁止反过来把提示当原件 |
+| 当前追加指令 | [输入归一化](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L310)做 trim。[同轮更新](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L1828)以文字判相同。先换指令再提交可能只保存最后一份 | 保存批准的原始正文与结构化身份。给当前提示用的呈现值可单独推导，禁止反过来把提示当原件 |
 | 作者摘要、Dream、手工转录 | 作者能摘录，可能漏掉未来意外追问所需的值 | 仍标注作者与写入位置。模型不能自行把摘录升为原始用户输入 |
 | 协助答复 | 求助协作事实，在持有轮内使用 | 保留现行[独立协助路径](../../../loopforge/src/operator-assistance.ts)。不自动升级为跨轮指令或写入记忆 |
 | 业务单、附件与受理 | 授权来自相应业务接口，核心无法自行证明有效性 | 只处理明确提供且获准的材料。只有地址时记录固定版定位与缺口。第一期只保存可无损表达的文本，二进制文件保留由来源支持的版本引用 |
@@ -67,20 +67,20 @@ type ReceivedInput = Readonly<{
 | `relation / partIds` | 只有来源明示的关系可折叠。省略部分编号只在明确整份替换或撤回时允许。分项需原件存在明确编号 | 不允许空分项假装整份撤回。未知目标、循环关系、对同一部分并发改签时保留未决关系，不自行挑最新一条 |
 | `issuedAt / effectiveFrom` | 来源确有提供才记录。事后接收不改变签发与生效时间 | 时区或顺序未知时不以提交时间补空，不能用 `receivedOrder` 裁决同级冲突 |
 
-**信任边界的关键取舍。** 现有 [MCP 入口](../../../loopforge/src/mcp/tools.ts#L1465)可以由模型调用。不能让它传一个 `origin=operator` 就获得权限。新输入的来源与允许保留方式必须由调用边界决定，模型只可转述。没有可信区分能力的部署只对“本入口确实收到这些内容”负责。模型可写的声明仍无权修改原始验收和权限。新增来源能力与身份验证在适配层明确协商，核心不主动接入外部系统。
+**信任边界的关键取舍。** 现有 [MCP 入口](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1465)可以由模型调用。不能让它传一个 `origin=operator` 就获得权限。新输入的来源与允许保留方式必须由调用边界决定，模型只可转述。没有可信区分能力的部署只对“本入口确实收到这些内容”负责。模型可写的声明仍无权修改原始验收和权限。新增来源能力与身份验证在适配层明确协商，核心不主动接入外部系统。
 
 ### 建议落在哪一处
 
-- **持有时。** 在 [RoundTransactionSnapshot](../../../loopforge/src/round-transaction.ts#L188) 追加本轮有序接收项和当前选中引用。`PromptArtifact` 只带本次使用的引用、作用范围与校验所需的版本信息。精确原件不由提示反向生成。提示可能包含可见正文的副本，必须遵守同一保留范围。
-- **提交时。** 随同一笔事务进入已有类型化文档，由 [CommittedRoundView](../../../loopforge/src/committed-round.ts#L56) 解出。新轮只引用仍适用的旧材料，不复制完整历史。查询复用 [loadCommittedHistory](../../../loopforge/src/history.ts#L338) 的可见分支。故障时先对账同一笔提交，不在 Vault 另开输入日志。
-- **编译时。** 把本轮明确接收项、已提交可见原件和来源明确的人类修订关系投影到当前视图。编译器不写 Vault。当前输入、引用集和保留状态参与 [状态校验](../../../loopforge/src/canonical-state.ts#L253)，仅身份变化也可能是有效更新。状态文件只给必要说明与受控入口，不能当作原件库。
+- **持有时。** 在 [RoundTransactionSnapshot](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L188) 追加本轮有序接收项和当前选中引用。`PromptArtifact` 只带本次使用的引用、作用范围与校验所需的版本信息。精确原件不由提示反向生成。提示可能包含可见正文的副本，必须遵守同一保留范围。
+- **提交时。** 随同一笔事务进入已有类型化文档，由 [CommittedRoundView](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/committed-round.ts#L56) 解出。新轮只引用仍适用的旧材料，不复制完整历史。查询复用 [loadCommittedHistory](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history.ts#L338) 的可见分支。故障时先对账同一笔提交，不在 Vault 另开输入日志。
+- **编译时。** 把本轮明确接收项、已提交可见原件和来源明确的人类修订关系投影到当前视图。编译器不写 Vault。当前输入、引用集和保留状态参与 [状态校验](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/canonical-state.ts#L253)，仅身份变化也可能是有效更新。状态文件只给必要说明与受控入口，不能当作原件库。
 - **读取时。** 在拟议 `loopforge_status(view="inputs")` 只读入口返回授权范围内的目录、某一版本原文或不可得原因。已提交历史按来源、事务或本地引用精确定位。目录和分页绑定同一可见快照。没有新增外部自动查询。既有 Replay 仅作有界时间线，不以截短显示替代原件。
 
 <a id="receipt"></a>
 
 ## 3　写入顺序与失败回执
 
-**一次接收。** 先核写入者、句柄和版本，进入串行区后复验当前持有快照和已有提交。核实保留方式与身份，生成候选快照，再编译、持久化、投递。保留 [先保存主状态再发布派生文件](../../../loopforge/src/mcp/round-lifecycle.ts#L1307) 的顺序。若有一份新材料将在未来被替换，则在**首次接收**时保存它。不能等到实际覆盖时才指望外部原件仍在线。
+**一次接收。** 先核写入者、句柄和版本，进入串行区后复验当前持有快照和已有提交。核实保留方式与身份，生成候选快照，再编译、持久化、投递。保留 [先保存主状态再发布派生文件](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L1307) 的顺序。若有一份新材料将在未来被替换，则在**首次接收**时保存它。不能等到实际覆盖时才指望外部原件仍在线。
 
 | 调用与故障 | 应当可验证的状态 | 下一步 |
 |---|---|---|
@@ -122,7 +122,7 @@ type ReceivedInput = Readonly<{
 | R8 又收 U17@1 | 原通知重送 | 可以复查旧时依据。不能把已撤回的 Y 自动恢复 |
 | R8 只有作者补记“已允许上线” | 缺少有效的新验收 | 仍按线上只读处理。作者声明没有修改验收的权限 |
 
-第一期建议先完成有权保存的文本、按引用读取、同轮替换及崩溃对账。分项修订只在来源有明确编号时开放。无结构的原文先保全，由模型解释，不上线自动抽取器。源于[同轮覆盖 h69](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/pairing/README.md)、[正常换班与突发追问](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/F.md)、[11 处离线断点](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md)及[同文重现](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/identity/README.md)。
+第一期建议先完成有权保存的文本、按引用读取、同轮替换及崩溃对账。分项修订只在来源有明确编号时开放。无结构的原文先保全，由模型解释，不上线自动抽取器。源于[同轮覆盖 h69](../ARCHIVE.md#local-candidates-pairing-readme-md)、[正常换班与突发追问](../ARCHIVE.md#local-candidates-round-value-f-md)、[11 处离线断点](../ARCHIVE.md#local-candidates-round-link-readme-md)及[同文重现](../ARCHIVE.md#local-candidates-workshop-identity-readme-md)。
 
 <a id="review"></a>
 
@@ -138,7 +138,7 @@ type ReceivedInput = Readonly<{
 
 ### U1　原件由谁保住，保到哪一步
 
-**建议由接收入口和核心共同负责。** 入口说明自己真正收到了什么、可以保存什么。核心在首次确认接收时保住有权保存的版本。在现有 LoopForge 里，[启动](../../../loopforge/src/mcp/session.ts#L811)已将传入的 task 放进不可变验收，首轮另取去掉首尾空白的文字作当次指令。后来的[当次指令](../../../loopforge/src/protocol.ts#L772)不会改写初始任务、验收或硬约束。需要新增保护的是后续输入的历史版本和确实被交给运行时的材料。
+**建议由接收入口和核心共同负责。** 入口说明自己真正收到了什么、可以保存什么。核心在首次确认接收时保住有权保存的版本。在现有 LoopForge 里，[启动](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/session.ts#L811)已将传入的 task 放进不可变验收，首轮另取去掉首尾空白的文字作当次指令。后来的[当次指令](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/protocol.ts#L772)不会改写初始任务、验收或硬约束。需要新增保护的是后续输入的历史版本和确实被交给运行时的材料。
 
 | 做法 | 能解决什么 | 取舍 |
 |---|---|---|
@@ -149,15 +149,15 @@ type ReceivedInput = Readonly<{
 | 第一次正式接收就保存 | 未交轮也能读，交轮后可以追溯 | 默认用于明确交给 LoopForge 且获准保存的文本 |
 | 外部只给固定版本定位 | 避免不允许的本地复制 | 标明正文未保存。地址失效或权限收回后如实显示缺口 |
 
-[11 个缺件断点的离线分叉](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md#L95)中，覆盖前单存和交轮各 11/11 能查到旧单，覆盖后两种做法各 0/11。这个检查只测可得性。[正常收班的 23 对独立接手](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/README.md#L63)保留同样的作者记录，追加复核成功从 14/23 到提供原件后的 23/23。原本预告的补差在两侧都做对。留存的价值尤其体现在**后来才知道要追问的事实**。
+[11 个缺件断点的离线分叉](../ARCHIVE.md#local-candidates-round-link-readme-md-l95)中，覆盖前单存和交轮各 11/11 能查到旧单，覆盖后两种做法各 0/11。这个检查只测可得性。[正常收班的 23 对独立接手](../ARCHIVE.md#local-candidates-round-value-readme-md-l63)保留同样的作者记录，追加复核成功从 14/23 到提供原件后的 23/23。原本预告的补差在两侧都做对。留存的价值尤其体现在**后来才知道要追问的事实**。
 
-**适配器必须先能传递原文。** 当前适配器的[启动与恢复参数](../../../../../LoopForgeAdapter/src/cli.ts#L196)可以显式传入任务或当前指令。[Claude 钩子](../../../../../LoopForgeAdapter/src/hosts/claude-hook-input.ts#L65)仅将提交文本的摘要值交给生命周期控制，用来核对待投递的提示。不能从中还原聊天原文，更不能把适配器自己发送的 LoopForge 开场当成用户下一次输入。建议先覆盖显式传入的输入，再给能区分真实用户消息、工具结果和系统重送的宿主增加接收通道。用户正常说话，无须填写结构化表单。普通模型转述标明来源，不能自证为用户原件。附件只存了文件名或可变路径时，不能报告已保存附件内容。
+**适配器必须先能传递原文。** 当前适配器的[启动与恢复参数](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/cli.ts#L196)可以显式传入任务或当前指令。[Claude 钩子](https://github.com/kyrielrving11/LoopForgeAdapter/blob/d42ca8885db064f0555b2f54482fe9e342efa945/src/hosts/claude-hook-input.ts#L65)仅将提交文本的摘要值交给生命周期控制，用来核对待投递的提示。不能从中还原聊天原文，更不能把适配器自己发送的 LoopForge 开场当成用户下一次输入。建议先覆盖显式传入的输入，再给能区分真实用户消息、工具结果和系统重送的宿主增加接收通道。用户正常说话，无须填写结构化表单。普通模型转述标明来源，不能自证为用户原件。附件只存了文件名或可变路径时，不能报告已保存附件内容。
 
 <a id="u2"></a>
 
 ### U2　同一轮可以换几次指令，交轮和接收如何配合
 
-[现有工具分派](../../../loopforge/src/mcp/tools.ts#L1465)已有只更新输入和同时提交两条路径。先保留这两条路径。输入到达可以是补充、临时插单、修订、撤回或关系未知。单独切换当前关注对象不会取消此前所有要求。
+[现有工具分派](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1465)已有只更新输入和同时提交两条路径。先保留这两条路径。输入到达可以是补充、临时插单、修订、撤回或关系未知。单独切换当前关注对象不会取消此前所有要求。
 
 **本地复核。** 用 4.1.8 MCP 在两个独立临时工作区注入不同标记。初始任务另给，未写自评正文或 Dream。表中 A、B、C 只表示三条后续输入。检索范围为所列提示、当前句柄和指定轮的 Replay、Explain。该检查没有调用模型。
 
@@ -169,7 +169,7 @@ type ReceivedInput = Readonly<{
 | 提交 R2 不再带新指令，另开 R3 | R2 历史能找到 C，R3 的 L2 没有 A、B、C | 新开依据明确的作用范围决定哪些要求仍在场，全部合法原件可按版本重读 |
 | 另一工作区先 A→B→A，再提交被拒并带入 C | 第二个 A 的事务 ID 与第一个不同。C 在 R1 第 2 次尝试出现，恢复后仍在。最终提交后 R1 两个历史视图只找到 C | 保留 A、B 的接收关系和重试时的 C。失败的自评补丁仍不生效 |
 
-[同轮重编译](../../../loopforge/src/mcp/round-lifecycle.ts#L1802)只更新当前提示。[重新绑定](../../../loopforge/src/round-transaction.ts#L551)已避免 A→B→A 复用第一次事务身份，源码也明确没有保留此前每版提示。[重试继承](../../../loopforge/src/mcp/round-lifecycle.ts#L2839)优先使用这次新传入的输入。[h69](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/pairing/README.md#L3)中的接手者懂得先查历史仍不能取得 X、Z，丢失发生在同轮覆盖时。
+[同轮重编译](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L1802)只更新当前提示。[重新绑定](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L551)已避免 A→B→A 复用第一次事务身份，源码也明确没有保留此前每版提示。[重试继承](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2839)优先使用这次新传入的输入。[h69](../ARCHIVE.md#local-candidates-pairing-readme-md-l3)中的接手者懂得先查历史仍不能取得 X、Z，丢失发生在同轮覆盖时。
 
 **建议为后续输入单独确认接收结果。** 正常收到就更新该轮持有快照，原件、当前引用和版本一并持久化后确认。同一调用可提交旧工作并携带新输入，但必须分别交代两件事的结果。若旧轮已提交、后继未建成，先对账，再只补未确认的输入。若已停止且无后继，返回新输入未接收的事实。接收端不为补存输入制造空工作轮。详见[失败与恢复矩阵](#receipt)。
 
@@ -185,7 +185,7 @@ type ReceivedInput = Readonly<{
 | 请求或业务对象 | 这次要求办理的事是否与旧单相同 | 可靠来源给出的请求号、对象和实际受理记录。新消息可能只是旧请求的补充 |
 | 回复所指的材料 | “第二项”“刚才那版”具体回应了哪个方案 | 可信回复关系、确切消息或固定版本段落。缺失时保留指代不明，不用最新列表补全 |
 
-文本相等只能帮助比对内容。没有稳定身份时可给不同到达分配本地引用，保留“是否重送未知”。不自动认定另有一份任务，也不沿用旧单的完成状态。[同文重现实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/identity/README.md#L5)中 48 次均报告成功，44 次有依据。旧簿有记录且本单号不可见时只有 4/8 处理有据，旧簿无记录且单号不可见时 8/8 都能办理。后一种情形下两种身份都要求相同动作。**仅当缺失的信息会改变当前决定时，才需要针对该决定核实。** 其他独立工作可以继续。
+文本相等只能帮助比对内容。没有稳定身份时可给不同到达分配本地引用，保留“是否重送未知”。不自动认定另有一份任务，也不沿用旧单的完成状态。[同文重现实验](../ARCHIVE.md#local-candidates-workshop-identity-readme-md-l5)中 48 次均报告成功，44 次有依据。旧簿有记录且本单号不可见时只有 4/8 处理有据，旧簿无记录且单号不可见时 8/8 都能办理。后一种情形下两种身份都要求相同动作。**仅当缺失的信息会改变当前决定时，才需要针对该决定核实。** 其他独立工作可以继续。
 
 **新增候选，保存回复所指的最小上下文。** 例如用户说“第二个先保留为候选”，若适配器能确认回复所指的是方案 V3，可在同等授权范围内保存 V3 的固定选项或可验证引用。V4 调换顺序后，回看仍定位 V3。展示时分别注明用户原话、当时的模型提案和当前解释。被引用的提案没有因此整份变成用户指令。当前适配器没有提供这项完整能力，普通模型转述只能作线索。
 
@@ -204,7 +204,7 @@ type ReceivedInput = Readonly<{
 | 延后生效或期限届满 | 在能确认适用条件的时点再调整。没有可信时间或完成事实时说明未决 |
 | 冲突、目标缺失或顺序不明 | 并列相关依据和缺口，模型可继续无关工作。不要按收到先后、标题相似或记忆出现次数裁决 |
 
-[同一批八份旧交付](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/terms/README.md#L5)中，未提交就换单再恢复时，应修改的 24 张表有 18 张两栏都对，应保持原状的 24 张表却是 0 张两栏都对。能读回旧单的提交后新开组八份全对。缺少的是客户签条和工单之间的对应关系。此比较同时改变了交接条件，不能据此要求每条来件先交轮。[另一组](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/reach/README.md#L7)有一句决定停印范围的要求藏在送货单正文里。46 份首次交付全对，其中 45 份已取得全部六轮原文。只看标题或只提供差异能否做到同样结果仍然未知。
+[同一批八份旧交付](../ARCHIVE.md#local-candidates-workshop-terms-readme-md-l5)中，未提交就换单再恢复时，应修改的 24 张表有 18 张两栏都对，应保持原状的 24 张表却是 0 张两栏都对。能读回旧单的提交后新开组八份全对。缺少的是客户签条和工单之间的对应关系。此比较同时改变了交接条件，不能据此要求每条来件先交轮。[另一组](../ARCHIVE.md#local-candidates-reach-readme-md-l7)有一句决定停印范围的要求藏在送货单正文里。46 份首次交付全对，其中 45 份已取得全部六轮原文。只看标题或只提供差异能否做到同样结果仍然未知。
 
 **两条边界。** 对自然语言“先做报表，其他照旧”，模型可以按语义理解并行动。运行时只有得到明确且可校验的结构关系才自动更新对应分项。没有明示关系时保留当前原话、原引用和仍需核实的范围，避免把模型的解释永久登记为用户授权。用户明确更改了与初始验收冲突的条件时，保存其新原话、显式指出冲突，由可信入口决定新的验收范围。现有不可变验收不能在原 loop 中被静默改写。
 
@@ -214,7 +214,7 @@ type ReceivedInput = Readonly<{
 
 ### U5　替换前是否需要提示模型可能丢失什么
 
-[非预告追问的 36 条覆盖路径](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md#L81)中，无预览补登 8/12，主动可查 9/12，风险回执附提示 8/12。已经提示的路径仍有四条缺件。[预览与摘录组合](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/switchboard/README.md#L24)的新对话整单正确 8/8，通常回包 7/8，单开预览 6/8，单开摘录 5/8。小样本支持保留组合，不能证明持续强提醒有益。
+[非预告追问的 36 条覆盖路径](../ARCHIVE.md#local-candidates-round-link-readme-md-l81)中，无预览补登 8/12，主动可查 9/12，风险回执附提示 8/12。已经提示的路径仍有四条缺件。[预览与摘录组合](../ARCHIVE.md#local-candidates-switchboard-readme-md-l24)的新对话整单正确 8/8，通常回包 7/8，单开预览 6/8，单开摘录 5/8。小样本支持保留组合，不能证明持续强提醒有益。
 
 | 处理 | 推荐位置与时机 |
 |---|---|

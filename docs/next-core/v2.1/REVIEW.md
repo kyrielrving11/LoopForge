@@ -27,13 +27,13 @@
 | U 原始委托 | 可信入口已接收的版本、明确修订范围和可用原文 | 同文就算新请求、晚到就覆盖全部、模型转述获得用户权限 |
 | A 取证与行动 | 观察对应的来源、范围、时点以及工具能证实的效果 | 任务整体成功、应该执行的下一步 |
 
-**共同约定。** 一次读取至少能辨认它基于哪份可见历史、哪次持有状态，是否还有后续未读内容。一次修改应当核对它准备修改的那份状态与发起者当前写入权。工作区、业务系统和新来件有各自的时点，不能宣称它们与 LoopForge 存在跨系统原子快照。沿用[现有提交历史](../../../loopforge/src/history.ts#L338)、[持有事务](../../../loopforge/src/round-transaction.ts#L188)及各自有权来源，查询结果可重建。
+**共同约定。** 一次读取至少能辨认它基于哪份可见历史、哪次持有状态，是否还有后续未读内容。一次修改应当核对它准备修改的那份状态与发起者当前写入权。工作区、业务系统和新来件有各自的时点，不能宣称它们与 LoopForge 存在跨系统原子快照。沿用[现有提交历史](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history.ts#L338)、[持有事务](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L188)及各自有权来源，查询结果可重建。
 
 <a id="input"></a>
 
 ## 2　同一条调用里，提交旧工作与接收新要求可能分别成败
 
-**涉及 U、R、E、C、P、A。** [当前代码](../../../loopforge/src/mcp/round-lifecycle.ts#L3929)在提交后按拒收、恢复、停止、继续分流。若同时携带新指令，拒收会带进当前重试，继续会带进后继，停止路径没有新提示。[本次四路复核](REVIEW-CASES.md#measured)还验证了上限停止与等待人工协助。此前[局部修订实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/terms/README.md#L5)里，未交轮就换掉原单和对话，要求继续保留的 24 张表没有一张两栏都对。让模型每次先交轮才能保住原件，会改变它本来想采取的工作方式。
+**涉及 U、R、E、C、P、A。** [当前代码](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L3929)在提交后按拒收、恢复、停止、继续分流。若同时携带新指令，拒收会带进当前重试，继续会带进后继，停止路径没有新提示。[本次四路复核](REVIEW-CASES.md#measured)还验证了上限停止与等待人工协助。此前[局部修订实验](../ARCHIVE.md#local-candidates-workshop-terms-readme-md-l5)里，未交轮就换掉原单和对话，要求继续保留的 24 张表没有一张两栏都对。让模型每次先交轮才能保住原件，会改变它本来想采取的工作方式。
 
 **建议保留组合调用，分别确认两个结果。** 强制绑定会让终轮的新件无处落，完全分两次则多一道中断窗口。旧轮返回内部提交结果。输入返回已持久接收及版本、明确未接收及调用方仍需保留、或状态未明及对账位置。只保存定位时也要写清楚。续接失败先查同一输入是否已经保存，禁止重新提交旧工作。
 
@@ -44,15 +44,15 @@
 
 **新委托与最初验收相反时。** 固定验收记录保留当时的原约定。局部调整能与其同时满足时，在原任务内继续。真正改变验收目标时，保留新消息及明确冲突，由可信调用方确认新任务边界，必要时关联到新 loop。旧测试全绿也不能当成新目标已完成。模型可继续与冲突无关的工作，无权自行重写验收。禁止用静默丢弃新要求、恢复旧许可或自动判定任务成功来消除冲突。
 
-**协助暂停是一个特殊反例。** [求助记录](../../../loopforge/src/operator-assistance.ts#L647)绑定原尝试与事务。[普通更新](../../../loopforge/src/mcp/session.ts#L3051)会在暂停状态返回。若为接收新要求直接换掉事务身份，迟到的合法答复也可能失去对应问题。建议保留原协助锚点。受信调用方先持有待送消息，未收到接收回执前不声称核心已保存。恢复时在允许执行新动作前统一处理待送限制和原答复，必要时重编译。答复只处理原问题，不能取消独立撤回。若宿主无法保管未接收内容，必须明确退回或暂停相关动作，不能假装具备实时投递能力。
+**协助暂停是一个特殊反例。** [求助记录](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/operator-assistance.ts#L647)绑定原尝试与事务。[普通更新](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/session.ts#L3051)会在暂停状态返回。若为接收新要求直接换掉事务身份，迟到的合法答复也可能失去对应问题。建议保留原协助锚点。受信调用方先持有待送消息，未收到接收回执前不声称核心已保存。恢复时在允许执行新动作前统一处理待送限制和原答复，必要时重编译。答复只处理原问题，不能取消独立撤回。若宿主无法保管未接收内容，必须明确退回或暂停相关动作，不能假装具备实时投递能力。
 
 <a id="owner"></a>
 
 ## 3　接手同一轮，要继承工作，也要交清写入权
 
-**涉及 R、C、U、M、P。** 当前[提交句柄](../../../loopforge/src/mcp/submission-handle.ts#L49)绑定 session、round、transaction。[重编译](../../../loopforge/src/round-transaction.ts#L551)已防止 A → B → A 复活旧句柄。另一种情况是全新会话接手完全相同的状态。当前原生 L2 重送可以保持句柄，首轮原因仍为 first_round，见[原始接手实验](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/arrival/README.md#L5)。原型已在同一 Supervisor 内限制旧实例，不能由此推出跨重启也成立。
+**涉及 R、C、U、M、P。** 当前[提交句柄](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/submission-handle.ts#L49)绑定 session、round、transaction。[重编译](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L551)已防止 A → B → A 复活旧句柄。另一种情况是全新会话接手完全相同的状态。当前原生 L2 重送可以保持句柄，首轮原因仍为 first_round，见[原始接手实验](../ARCHIVE.md#local-candidates-workshop-arrival-readme-md-l5)。原型已在同一 Supervisor 内限制旧实例，不能由此推出跨重启也成立。
 
-**不建议每次重读都换句柄，也不建议只凭相同句柄就授予写入。** 工作内容的版本与当前有权执行的宿主实例要分别核对。优先复用[现有适配器执行准入](../../../../../LoopForgeAdapter/src/hosts/claude-execution.ts#L87)和核心会话租约。跨进程时需能识别一次新的接管，旧实例即使收到最新句柄也不能获得写入资格。只持有可转发凭据的入口不能宣称已实现这个隔离。
+**不建议每次重读都换句柄，也不建议只凭相同句柄就授予写入。** 工作内容的版本与当前有权执行的宿主实例要分别核对。优先复用[现有适配器执行准入](https://github.com/kyrielrving11/LoopForgeAdapter/blob/625c0a501bd66b74ec17a4acfc3147349eacd784/src/hosts/claude-execution.ts#L87)和核心会话租约。跨进程时需能识别一次新的接管，旧实例即使收到最新句柄也不能获得写入资格。只持有可转发凭据的入口不能宣称已实现这个隔离。
 
 1. 确定当前发起者与预期的持有版本，冻结旧实例发起新工作。已发出的动作分别等待或按真实结果对账。
 2. 根据新到的受信输入重新校验版本。若内容变化，作废旧投递计划。生成新端可独立开工的提示，保留原尝试、已成功 Dream、当前限制和真实拒收原因。
@@ -65,9 +65,9 @@
 
 ## 4　追溯判断要能分清当时的依据与事后的验证
 
-**涉及 M、E、A、U。** [实际排错案例](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/open-test/README.md#L7)中模型主动留下四种解释，另开同轮后重试，直到第三批才区分站点和车线。整段记录若只呈现最终答案，未来的模型就难以复用那个反例。另一方面，[一次补记](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/event-source/README.md#L9)就能把 R1 交付写成 R2 交付。系统需要同时保住当时原话和实际观察。
+**涉及 M、E、A、U。** [实际排错案例](../ARCHIVE.md#local-candidates-open-test-readme-md-l7)中模型主动留下四种解释，另开同轮后重试，直到第三批才区分站点和车线。整段记录若只呈现最终答案，未来的模型就难以复用那个反例。另一方面，[一次补记](../ARCHIVE.md#local-candidates-event-source-readme-md-l9)就能把 R1 交付写成 R2 交付。系统需要同时保住当时原话和实际观察。
 
-[现行记忆折叠](../../../loopforge/src/loop-memory.ts#L394)可将同正文视为无变化。[新草案](MEMORY-LINKS.md#protocol)允许省略来源时继承。两者组合后有两个容易漏掉的边界。
+[现行记忆折叠](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L394)可将同正文视为无变化。[新草案](MEMORY-LINKS.md#protocol)允许省略来源时继承。两者组合后有两个容易漏掉的边界。
 
 | 情境 | 建议的读写语义 |
 |---|---|
@@ -76,7 +76,7 @@
 | 将 X 的提醒转交给 Y，后来撤回 X、再建 X | 转交只改变登记指向。新 X 另起使用期，既不继承旧证据也不接回已转出的提醒。原关联仍按当时的可见历史查询 |
 | 旧记录无来源、来源受限、或材料从未保存 | 只返回能确认的原话和覆盖范围。无权知道是否存在的对象连标题与命中数都不泄露。不按文字相似配成因果链 |
 
-**一个关键的时序限制。** 当前[驱动](../../../loopforge/src/round-driver.ts#L525)先收到评估，再采集 after 观察，[提交](../../../loopforge/src/round-transaction.ts#L1290)将两者写进同一事务。它们在同一轮，不能推出作者写结论时已经知道后置结果。将后置结果列为随后发生的观察，下一次写入才可引用其确切记录。若此前模型已经手动测试，必须定位当时那一次。不能把两次同名实跑合并。被拒收的尝试即使有回执也不伪造已提交历史，临时上下文不可用时说明缺口。
+**一个关键的时序限制。** 当前[驱动](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-driver.ts#L525)先收到评估，再采集 after 观察，[提交](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L1290)将两者写进同一事务。它们在同一轮，不能推出作者写结论时已经知道后置结果。将后置结果列为随后发生的观察，下一次写入才可引用其确切记录。若此前模型已经手动测试，必须定位当时那一次。不能把两次同名实跑合并。被拒收的尝试即使有回执也不伪造已提交历史，临时上下文不可用时说明缺口。
 
 **回查入口建议。** 复用记忆的按号、按版本和按来源查询，增加回查变更的只读视图。按当前可见快照依次列出作者当时记录、当时的明确关联与继承关系、可查实跑、其后的修订及缺口。展开旧版由模型决定。可以反查同一次原始观察被哪些记录明确引用。已转述三次仍只定位到一次原始观察。普通写入仍只需 ID 和正文。不自动生成模型当时的理由、不要求填写思维过程、不建立另一套认知库。
 
@@ -84,7 +84,7 @@
 
 ## 5　收起、压缩、当前状态重读和提醒共享一套内容选择
 
-**涉及 P、C、M、U、E。** [42 次更正被展示容量挡住](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/shelf/README.md#L7)支持将存储与展示分开。[四种开场与交轮回包组合](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-opening/FACTOR.md#L9)各自都能正确交付，无法据此要求每次都重播。只保留目录同样有代价，模型可能忘记有哪条信息需要查。
+**涉及 P、C、M、U、E。** [42 次更正被展示容量挡住](../ARCHIVE.md#local-candidates-workshop-shelf-readme-md-l7)支持将存储与展示分开。[四种开场与交轮回包组合](../ARCHIVE.md#local-candidates-round-opening-factor-md-l9)各自都能正确交付，无法据此要求每次都重播。只保留目录同样有代价，模型可能忘记有哪条信息需要查。
 
 **我建议只维护一套当前事实，按用途生成不同阅读范围。** “完整当前状态”指当前要求、限制、未决变化、真实边界、拒收和暂存事实、当前选择及可用入口足以让接手者开工。全部历史、全部收起记忆和旧自评仍需按需取。工作区未重新采集时注明上一次实际观察，不将历史状态包装成实时结果。
 
@@ -98,16 +98,16 @@
 
 **四个实现细节需要优先处理。**
 
-1. 4.1.8 的 [Dream 效果回包](../../../loopforge/src/mcp/round-lifecycle.ts#L2383)比较提示结构和部分字段。以后收起正文仍可能改变某个提醒、点名项或授权依据。比较必须覆盖实际应交付的非本次补丁内容、各自身份及可读位置。无法证明等价就给完整当前提示。不能将未展示的正文变更误当作整个状态无变化。
-2. [适配器压缩路径](../../../../../LoopForgeAdapter/src/hosts/claude-runtime.ts#L339)会重送持有提示。已过期的提示、状态文件或旧分页结果不能覆盖新撤回。翻页期间快照变化时显式重取，不拼接不同版本。已进入宿主聊天的旧文字无法靠收起或新指令抹除。
+1. 4.1.8 的 [Dream 效果回包](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/round-lifecycle.ts#L2383)比较提示结构和部分字段。以后收起正文仍可能改变某个提醒、点名项或授权依据。比较必须覆盖实际应交付的非本次补丁内容、各自身份及可读位置。无法证明等价就给完整当前提示。不能将未展示的正文变更误当作整个状态无变化。
+2. [适配器压缩路径](https://github.com/kyrielrving11/LoopForgeAdapter/blob/625c0a501bd66b74ec17a4acfc3147349eacd784/src/hosts/claude-runtime.ts#L339)会重送持有提示。已过期的提示、状态文件或旧分页结果不能覆盖新撤回。翻页期间快照变化时显式重取，不拼接不同版本。已进入宿主聊天的旧文字无法靠收起或新指令抹除。
 3. 在限制内优先保证必要指令和可工作的读取入口。空间不足时先省重复内容、参考正文、非必要标题，说明遗漏。若必要内容本身仍超出通道且无可靠补读，明确交付不全，暂停依赖缺失条件的动作。禁止截断例外条款后仍称完整。实际大输入还要验证持有快照能够保存、重启、修订和结束，不能只测单次 Dream 大小。
-4. 直接调用[4.1.8 的内部处理器](../../../loopforge/src/mcp/tools.ts#L1611)对不认识的视图名可退回 session。[正式 MCP 入口](../../../loopforge/src/mcp/server.ts#L347)先拒绝不在枚举内的名称。两条路径已[分别核实](COMPILER-CHECKS.md#history)。新端需先核对声明的能力，再验证返回的实际视图、版本、必需内容和缺口。普通运行中状态不能当作完整工作快照。若旧核心不支持新视图，保持已有完整提示和原有协议。
+4. 直接调用[4.1.8 的内部处理器](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/tools.ts#L1611)对不认识的视图名可退回 session。[正式 MCP 入口](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/mcp/server.ts#L347)先拒绝不在枚举内的名称。两条路径已[分别核实](COMPILER-CHECKS.md#history)。新端需先核对声明的能力，再验证返回的实际视图、版本、必需内容和缺口。普通运行中状态不能当作完整工作快照。若旧核心不支持新视图，保持已有完整提示和原有协议。
 
 <a id="round"></a>
 
 ## 6　“下一轮”“下一次重开”“下一份委托”分别到期
 
-**涉及 R、E、M、C、P。** [32 次显式选择](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/turning/README.md#L7)中 32 次都交轮、30 次新开，却没有一次选择同轮路线。它提醒我们要验证真实可达性，不能把高使用量直接解释为偏好。
+**涉及 R、E、M、C、P。** [32 次显式选择](../ARCHIVE.md#local-candidates-workshop-turning-readme-md-l7)中 32 次都交轮、30 次新开，却没有一次选择同轮路线。它提醒我们要验证真实可达性，不能把高使用量直接解释为偏好。
 
 | 选择 | 何时有效 | 哪些事件不能消费它 |
 |---|---|---|
@@ -125,7 +125,7 @@
 
 ## 7　回退时分别恢复工作、认知、权限和业务结果
 
-**涉及 U、M、R、C、A。** [当前恢复指令](../../../loopforge/src/round-transaction.ts#L1439)保留固定验收，显式丢弃被放弃轮的 Dream 和协助引用。[记忆重放](../../../loopforge/src/loop-memory.ts#L558)只折叠仍然生效的指令。继续保留这条分支边界。
+**涉及 U、M、R、C、A。** [当前恢复指令](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-transaction.ts#L1439)保留固定验收，显式丢弃被放弃轮的 Dream 和协助引用。[记忆重放](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/loop-memory.ts#L558)只折叠仍然生效的指令。继续保留这条分支边界。
 
 | 要恢复的部分 | R8 撤权后回到 R7 文件的处理 |
 |---|---|
@@ -140,15 +140,15 @@
 
 ## 8　任务完成、验证通过和用户真正收到要能分别回答
 
-**涉及 A、U、R、E、C。** [现有提交回执](../../../loopforge/src/submission-receipt.ts#L121)只证明 LoopForge 的处理。[取证实验](ACTION.md#a4)中 48 条都查了完整受理簿，拟操作只列草案为 4/16，逐项并列已有受理为 16/16。另一项有真实回执的[工程对照](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/dispatch/README.md#L14)里 96 人都没有漏交或重交。两类结果支持保留可关闭的候选。
+**涉及 A、U、R、E、C。** [现有提交回执](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/submission-receipt.ts#L121)只证明 LoopForge 的处理。[取证实验](ACTION.md#a4)中 48 条都查了完整受理簿，拟操作只列草案为 4/16，逐项并列已有受理为 16/16。另一项有真实回执的[工程对照](../ARCHIVE.md#local-candidates-workshop-dispatch-readme-md-l14)里 96 人都没有漏交或重交。两类结果支持保留可关闭的候选。
 
 **最小实现保留三条边界。**
 
-- C 方案允许模型声明整体完成，继续保留必需后置命令未通过时的冲突检查。不根据记忆里有疑问、没有点读某份原件或缺少外部记录自动否决。无配置命令就按实际声明报告。当前[两项否决](../../../loopforge/src/round-gate.ts#L120)与拟改规则须分版处理。
+- C 方案允许模型声明整体完成，继续保留必需后置命令未通过时的冲突检查。不根据记忆里有疑问、没有点读某份原件或缺少外部记录自动否决。无配置命令就按实际声明报告。当前[两项否决](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/round-gate.ts#L120)与拟改规则须分版处理。
 - 模型只有查明实际交付时，才有依据把它说成已交付。原工具能确认版本、许可和受理时，尽量在操作处给可核事实。未知、拒绝、接收、处理完成各有含义。重启不得无条件重发。合法的新授权单独处理。仅支持提交、没有查询能力的工具必须如实说明。
 - 若任务还要求核对某项终轮后才产生的结果，优先提供可先查的原生验证方式，或让模型自行选择继续一轮。最终回执仍明确哪些检查后来才完成。避免为解决这个特例强制所有任务增加一轮或重复执行有副作用的命令。
 
-**研究端**在真实交付时独立冻结并验收，另记误操作、授权合规、首次结果、是否主动修复和终态。一个旧错跨多单影响与一次新错分别统计。[十二个连续工程](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/workshop/portfolio/README.md#L30)里七个中途出错，五段错误只因要求变回而结束。只看终态或轮数无法判断机制价值。
+**研究端**在真实交付时独立冻结并验收，另记误操作、授权合规、首次结果、是否主动修复和终态。一个旧错跨多单影响与一次新错分别统计。[十二个连续工程](../ARCHIVE.md#local-candidates-workshop-portfolio-readme-md-l30)里七个中途出错，五段错误只因要求变回而结束。只看终态或轮数无法判断机制价值。
 
 <a id="publish"></a>
 

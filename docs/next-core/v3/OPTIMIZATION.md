@@ -1,6 +1,6 @@
 # LoopForge 4.2.0 实验前优化记录
 
-核心对照版本为 `e629b61`，配套 [LoopForgeAdapter](../../../../../LoopForgeAdapter/docs/ARCHITECTURE.md) 提交为 `1995476`。本批沿用第三版的分工。模型决定何时交轮、如何自评、记住什么、何时开启新对话。运行时保证当下看见的材料有明确来源，缺失部分可以查回，宿主的实际操作与指引一致。
+核心对照版本为 `e629b61`，配套 [LoopForgeAdapter](https://github.com/kyrielrving11/LoopForgeAdapter/blob/1995476a7f7e0cdb073025ac904dcf5db05e74ae/docs/ARCHITECTURE.md) 提交为 `1995476`。本批沿用第三版的分工。模型决定何时交轮、如何自评、记住什么、何时开启新对话。运行时保证当下看见的材料有明确来源，缺失部分可以查回，宿主的实际操作与指引一致。
 
 ## 进入模型上下文的内容
 
@@ -18,7 +18,7 @@
 - [记忆查询](../../../loopforge/src/memory-query.ts)仍按可见分支顺序重放。目录和当前版本只保留各 ID 的最新位置，单项历史只保留命中版本。查询提醒和关联时跳过版本结果收集。
 - 按引用点读历史、记忆来源或独立开场材料时，按需定位对应轮和观察，保留请求顺序、重复项与不可用结果。未提交的轮只能引用已取得的前置观察。
 - [分页](../../../loopforge/src/read-page.ts)按两层 JSON 编码、注解和游标的实际字节计费，尽量装满每页。最后一页少了游标，单独检查能否放下余项。大记录仍按 Unicode 码点分片。
-- [适配器](../../../../../LoopForgeAdapter/src/mcp/stdio-client.ts)只在核心明确声明固定工具表时复用同一连接的定义。并发请求合并，返回独立副本。收到工具变更通知便停止复用。连接退出后清除指引和工具表，立即拒绝未完成和后续调用，避免挂起或自动重放写入。恢复正文、提交句柄和权限始终实时读取。
+- [适配器](https://github.com/kyrielrving11/LoopForgeAdapter/blob/1995476a7f7e0cdb073025ac904dcf5db05e74ae/src/mcp/stdio-client.ts)只在核心明确声明固定工具表时复用同一连接的定义。并发请求合并，返回独立副本。收到工具变更通知便停止复用。连接退出后清除指引和工具表，立即拒绝未完成和后续调用，避免挂起或自动重放写入。恢复正文、提交句柄和权限始终实时读取。
 
 ## 可复核的工程结果
 
@@ -33,7 +33,7 @@
 | 1,200 | 31、31、38 | 53、47 |
 | 2,048 | 31、31、31、7 | 31、31、31、7 |
 
-另用固定种子在隔离副本做了两组差分检查。1,800 个输入快照与上次提交的解析结果及生效片段一致。200 组含转义和 Unicode 字符的数据共读取 3,074 页，全部在字节上限内，按序拼回与原始记录相同。可持续回归的边界用例见[输入](../../../loopforge/src/tests/b1-inputs.test.ts)、[记忆展示与引用](../../../loopforge/src/tests/b4-delivery.test.ts)、[分页](../../../loopforge/src/tests/read-page.test.ts)及[连接退出](../../../../../LoopForgeAdapter/test/stdio-client.test.ts)。
+另用固定种子在隔离副本做了两组差分检查。1,800 个输入快照与上次提交的解析结果及生效片段一致。200 组含转义和 Unicode 字符的数据共读取 3,074 页，全部在字节上限内，按序拼回与原始记录相同。可持续回归的边界用例见[输入](../../../loopforge/src/tests/b1-inputs.test.ts)、[记忆展示与引用](../../../loopforge/src/tests/b4-delivery.test.ts)、[分页](../../../loopforge/src/tests/read-page.test.ts)及[连接退出](https://github.com/kyrielrving11/LoopForgeAdapter/blob/1995476a7f7e0cdb073025ac904dcf5db05e74ae/test/stdio-client.test.ts)。
 
 ## 验证范围
 

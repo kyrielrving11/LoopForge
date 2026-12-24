@@ -1,6 +1,6 @@
 # 下一代 LoopForge 核心机制架构方案 · 第二版
 
-**2026-12-22　讨论稿　｜　源码基线 [4.1.8](../../../loopforge/package.json) · 7079fd5　｜　研究截至 [round-choice](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-choice/README.md)**
+**2026-12-22　讨论稿　｜　源码基线 [4.1.8](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/package.json) · 7079fd5　｜　研究截至 [round-choice](../ARCHIVE.md#local-candidates-round-choice-readme-md)**
 
 **保留工作轮，把轮内的注意力和交轮时机交给模型。LoopForge 负责让它换一段对话后，仍能核对当时收到什么、实际做过什么、自己还在怀疑什么。** 三者各有出处。下一次采用哪条解释，仍由模型根据当下的任务判断。
 
@@ -16,9 +16,9 @@
 
 有三个现场决定了这版取舍。
 
-- [两模块工程](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/B.md)中，48 条路径都交付正确，草案送出到继续编辑之间有 0 条主动交轮。模型已经能按工作依赖组织步骤。
-- [相同材料的接手](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-link/README.md)中，五种安排共 80 次全过。73 条自主交轮的路径在首次交轮前已通过隐藏验收。**可以确定提交有记录价值。资料齐备后，它还会不会提升长程推理质量，仍然未知。**
-- [突然追加的追问](../../../../../LoopForge-experiments/B0-7079fd5/measurements/4.1.8/lab/candidates/round-value/E.md)中，同样的笔记能完成预告补差，却在原单消失后有 0/8 算出折让。通过交轮保住原件或由原来源保留，两组都是 8/8。更强的模型也无法从完全相同的可见信息中唯一推出两个不同的正确答案。
+- [两模块工程](../ARCHIVE.md#local-candidates-round-value-b-md)中，48 条路径都交付正确，草案送出到继续编辑之间有 0 条主动交轮。模型已经能按工作依赖组织步骤。
+- [相同材料的接手](../ARCHIVE.md#local-candidates-round-link-readme-md)中，五种安排共 80 次全过。73 条自主交轮的路径在首次交轮前已通过隐藏验收。**可以确定提交有记录价值。资料齐备后，它还会不会提升长程推理质量，仍然未知。**
+- [突然追加的追问](../ARCHIVE.md#local-candidates-round-value-e-md)中，同样的笔记能完成预告补差，却在原单消失后有 0/8 算出折让。通过交轮保住原件或由原来源保留，两组都是 8/8。更强的模型也无法从完全相同的可见信息中唯一推出两个不同的正确答案。
 
 因此第一项工程应当允许模型**不为保存一条原文而被迫提前交轮**。它可以在真正想结束一次尝试时再交轮。
 
@@ -33,7 +33,7 @@
 | 应该提醒哪些过时认知 | 提供原始事件、所涉对象、版本和覆盖范围。允许同一旧事实对一个用途有效，对另一个用途失效 | 是否需要主动展示变化、复述与同源关系 |
 | 目录能否提高信息密度 | 保留点读、合读与全文。核算从开场到行动的总阅读量和遗漏，包含重读 | 在真实大工程中，哪些范围说明足以让模型放心跳过旧档 |
 
-第一版中“历史查询可跨分支取证”的表述需要纠正。4.1.8 的 [selectHistory](../../../loopforge/src/history-query.ts#L63) 只查询当前分支的轮和相应指令链，[测试](../../../loopforge/src/tests/history-query.test.ts#L82)明确排除已放弃的评估。第二版沿用这条边界。工作区回退后，业务系统中已经发生的交付仍须在原来源核实。
+第一版中“历史查询可跨分支取证”的表述需要纠正。4.1.8 的 [selectHistory](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/history-query.ts#L63) 只查询当前分支的轮和相应指令链，[测试](https://github.com/kyrielrving11/LoopForge/blob/7079fd53240c012c2d5eb801ecf072bcf6a5d6a1/loopforge/src/tests/history-query.test.ts#L82)明确排除已放弃的评估。第二版沿用这条边界。工作区回退后，业务系统中已经发生的交付仍须在原来源核实。
 
 ## 3　架构与职责
 

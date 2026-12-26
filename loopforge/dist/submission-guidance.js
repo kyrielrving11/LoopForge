@@ -264,13 +264,15 @@ export function memoryPatchSchemaHint(variant) {
                     description: "Optional ordered refs for one independent opening. " +
                         (variant === "dream" ? "held: this round." : "Continue only. successor: direct next round.") +
                         " request: same trusted request until the first confirmed opening. Null cancels. Does not switch context. " +
-                        "Use {kind:memory,memoryId}, {kind:observation,ref} or {kind:change,ref} with through from view=memory section=changes.",
+                        "Use {kind:memory,memoryId}, {kind:observation,ref}, {kind:change,ref} with through from view=memory section=changes, " +
+                        "or {kind:input,ref,partId} with a surviving localRef and named part from view=inputs select=active. " +
+                        "An input opens in place for review within budget and retains its original scope.",
                     type: ["object", "null"],
                     properties: {
                         scope: { enum: [variant === "dream" ? "held" : "successor", "request"] },
                         items: { type: "array", minItems: 1, items: { type: "object", properties: {
-                                    kind: { enum: ["memory", "observation", "change"] },
-                                    memoryId: { type: "string" }, ref: { type: "string" },
+                                    kind: { enum: ["memory", "observation", "change", "input"] },
+                                    memoryId: { type: "string" }, ref: { type: "string" }, partId: { type: "string" },
                                 }, required: ["kind"], additionalProperties: false } },
                     },
                     required: ["scope", "items"], additionalProperties: false,

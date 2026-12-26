@@ -40,12 +40,16 @@ function relation(v: unknown): v is InputRelation {
     new Set(range.partIds).size === range.partIds.length;
 }
 
-const trustedFields = ["sourceKey", "requestId", "original", "parts", "relation", "focusRequestIds"];
+const trustedFields = ["sourceKey", "requestId", "original", "parts", "relation", "focusRequestIds", "inactiveRequestIds"];
+function requestList(value: unknown) {
+  return Array.isArray(value) && value.every(name) && new Set(value).size === value.length;
+}
 export function validTrustedInput(v: unknown): v is TrustedInput {
   if (!record(v, trustedFields) || !sourceKey(v.sourceKey) || !name(v.requestId) ||
       typeof v.original !== "string" || !v.original.trim() || !relation(v.relation)) return false;
-  if ("focusRequestIds" in v && (!Array.isArray(v.focusRequestIds) || !v.focusRequestIds.every(name) ||
-      new Set(v.focusRequestIds).size !== v.focusRequestIds.length)) return false;
+  if ("focusRequestIds" in v && !requestList(v.focusRequestIds)) return false;
+  if ("inactiveRequestIds" in v && (!requestList(v.inactiveRequestIds) ||
+      v.relation.kind === "withdraw" || v.relation.kind === "unspecified")) return false;
   if (!("parts" in v)) return true;
   if (!Array.isArray(v.parts) || !v.parts.length) return false;
   const ids = new Set<string>();
@@ -54,8 +58,9 @@ export function validTrustedInput(v: unknown): v is TrustedInput {
   const splitsPair = (i: number) => /[\uD800-\uDBFF]/.test(text.charAt(i - 1)) &&
     /[\uDC00-\uDFFF]/.test(text.charAt(i));
   for (const p of v.parts) {
-    if (!record(p, ["id", "start", "end", "shareKey"]) || !name(p.id) || ids.has(p.id) ||
+    if (!record(p, ["id", "start", "end", "shareKey", "scope"]) || !name(p.id) || ids.has(p.id) ||
         ("shareKey" in p && !name(p.shareKey)) ||
+        ("scope" in p && p.scope !== "persistent" && p.scope !== "request" && p.scope !== "reference") ||
         typeof p.start !== "number" || typeof p.end !== "number" ||
         !Number.isSafeInteger(p.start) || !Number.isSafeInteger(p.end) ||
         p.start < end || p.end <= p.start || p.end > text.length ||
@@ -88,15 +93,19 @@ export function priorInput(inputs: ReceivedInput[], next: TrustedInput): Receive
   return isDeepStrictEqual(body, next) ? prior : "conflict";
 }
 
-/** A display selection cannot name a future request or another issuer's request. */
-export function knownFocusRequests(inputs: ReceivedInput[], next: TrustedInput): boolean {
-  if (!next.focusRequestIds?.length) return true;
-  const known = new Set([next.requestId]);
+/** Focus may include the incoming request. An exclusion needs a prior,
+ * explicitly scoped original from the same issuer. */
+export function requestSelectionIssue(inputs: ReceivedInput[], next: TrustedInput) {
+  if (!next.focusRequestIds?.length && !next.inactiveRequestIds?.length) return;
+  const known = new Set([next.requestId]), scoped = new Set<string>();
   for (const input of inputs) {
-    if (input.origin === "operator" && input.sourceKey?.source === next.sourceKey.source && input.requestId)
-      known.add(input.requestId);
+    if (input.origin !== "operator" || input.sourceKey?.source !== next.sourceKey.source || !input.requestId) continue;
+    known.add(input.requestId);
+    if (input.parts?.some(p => p.scope === "request")) scoped.add(input.requestId);
   }
-  return next.focusRequestIds.every(id => known.has(id));
+  if (next.focusRequestIds?.some(id => !known.has(id))) return "unknown_focus_request";
+  if (next.inactiveRequestIds?.some(id => !scoped.has(id))) return "unknown_scoped_request";
+  return undefined;
 }
 
 export function beforeRef(s: RoundSources, index: number): string {
@@ -211,7 +220,9 @@ export function inputResolver() {
       };
       for (const p of item.parts) {
         gap(p.start);
-        active.push({ localRef, partId: p.id, text: original.slice(p.start, p.end) });
+        active.push({ localRef, partId: p.id, text: original.slice(p.start, p.end),
+          ...(p.scope ? { scope: p.scope } : {}),
+          ...(p.scope === "request" ? { request: { source: item.sourceKey.source, requestId: item.requestId! } } : {}) });
         start = p.end;
       }
       gap(original.length);
@@ -223,7 +234,24 @@ export function inputResolver() {
 
 export function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlySet<string>) {
   const { add, active, retired, unresolved } = inputResolver();
-  for (const input of inputs) add(input);
+  const exclusions = new Map<string, { index: number; requests: Set<string> }>();
+  for (const [index, input] of inputs.entries()) {
+    if (add(input) && input.inactiveRequestIds && !prior?.has(input.localRef))
+      exclusions.set(input.sourceKey!.source, { index, requests: new Set(input.inactiveRequestIds) });
+  }
+  if (exclusions.size) {
+    // A later use of the same request ID cannot inherit a past exclusion.
+    // Editing the declaration itself restores the conservative default.
+    const positions = new Map(inputs.map((i, index) => [i.localRef, index]));
+    const edited = new Set(retired.map(p => p.localRef));
+    for (const p of active) {
+      if (!p.request || prior?.has(p.localRef)) continue;
+      const index = positions.get(p.localRef)!;
+      const rule = exclusions.get(p.request.source);
+      if (rule && index < rule.index && rule.requests.has(p.request.requestId) &&
+          !edited.has(inputs[rule.index]!.localRef)) p.inactiveBy = inputs[rule.index]!.localRef;
+    }
+  }
   if (!prior?.size) return { active, retired, unresolved };
   const priorBranch = active.filter(p => prior.has(p.localRef))
     .map(p => ({ ...p, requiresRevalidation: true as const }));

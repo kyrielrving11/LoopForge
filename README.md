@@ -132,6 +132,10 @@ Use `loopforge_status(loopId, view="current", select="focus")` to locate
 selected requests and other updates. This can omit continuing obligations.
 Use `view="current"` without a selector for full recovery. The initial operator
 acceptance remains available via `view="inputs", select="initial"`.
+Trusted issuers can [declare exact part scopes and reusable text](loopforge/README.md#received-inputs-and-current-work-in-420).
+Focus alone leaves earlier requirements in force. With one input reference,
+add `partId` to `view="inputs", select="read"` to check the exact original
+and its current status.
 
 ### Recovery is explicit and verified
 
@@ -171,7 +175,7 @@ Choose a stable ID for a new judgment and reuse it to revise that judgment.
 Detailed Replay and Explain list memory operations by ID. To read an actual revision,
 use `loopforge_status(loopId, view="memory", memoryId, section="revisions")`.
 An [independent opening](loopforge/README.md#independent-openings-and-delivery)
-can select entries, observations or pending changes. Inspect the reasons with
+can select entries, named input parts, observations or pending changes. Inspect the reasons with
 `view="explain", section="delivery", deliveryRef`.
 Check the current workspace before relying on an old conclusion.
 

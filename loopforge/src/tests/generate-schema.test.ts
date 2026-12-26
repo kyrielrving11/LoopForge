@@ -128,7 +128,11 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 97);
+    assert.equal(names.length, 98);
+    assert.ok(props("InputPartSpec").scope);
+    assert.ok(props("InputPart").inactiveBy);
+    const opening = def("OpeningItem").anyOf as { required: string[] }[];
+    assert.deepEqual(opening.find(o => o.required.includes("partId"))?.required, ["kind", "ref", "partId"]);
     assert.equal(props("InputPartSpec").shareKey.type, "string");
     assert.ok(props("DeliveryItem").sharedWith);
     assert.ok(props("DeliveryItem").bodyRange);
@@ -136,6 +140,8 @@ describe("Generated JSON Schema — top-level", () => {
     for (const name of ["TrustedInput", "ReceivedInput"]) {
       assert.equal(props(name).focusRequestIds.type, "array");
       assert.ok(!required(name).includes("focusRequestIds"));
+      assert.equal(props(name).inactiveRequestIds.type, "array");
+      assert.ok(!required(name).includes("inactiveRequestIds"));
     }
     const example = props("MemoryDirectoryHint").readCurrentExample;
     assert.deepEqual(example.required, ["loopId", "view", "memoryId"]);

@@ -11,15 +11,27 @@ function address(p) {
     return p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) :
         p.span ? "[" + p.span.start + "," + p.span.end + ")" : "");
 }
-/** Keep originals and positions structured until the prompt is rendered. */
-export function renderInputLine(line) {
+function scopeLabel(p) {
+    if (p.request)
+        return (p.inactiveBy ? "Outside request scope (review only) " : "Active only for ") +
+            JSON.stringify(p.request);
+    if (p.scope === "reference")
+        return "Reference only";
+    return p.scope === "persistent" ? "Persistent" : "Active";
+}
+/** Opening a pointer changes only the representation, never its label. */
+export function renderInputLine(line, expand = false) {
     switch (line.reason) {
         case "active":
-            return "Active " + address(line.part) + " " + (line.sharedWith
-                ? "[Same text as " + address(line.sharedWith) + " above. Applies independently here.]"
-                : JSON.stringify(line.part.text));
+            return scopeLabel(line.part) + " " + address(line.part) + " " +
+                (!expand && line.indexed ? "[view=inputs select=read with refs=[localRef] and partId]"
+                    : !expand && line.sharedWith
+                        ? "[Same text as " + address(line.sharedWith) + " above. Applies independently here.]"
+                        : JSON.stringify(line.part.text));
         case "requires_revalidation":
-            return "Prior " + address(line.part) + " " + JSON.stringify(line.part.text);
+            return (line.part.scope === "reference" ? "Prior reference only " :
+                line.part.request ? "Prior request " + JSON.stringify(line.part.request) + " " : "Prior ") +
+                address(line.part) + " " + JSON.stringify(line.part.text);
         case "revision":
             return "Revision " + line.ref + " " + line.relation + " of " + address(line.target);
         case "withdrawal":
@@ -28,12 +40,15 @@ export function renderInputLine(line) {
                 line.ref + " " + JSON.stringify(line.original);
     }
 }
-/** A trusted template role is only a candidate. Require one unambiguous
+function smaller(original, pointer) {
+    return pointer.length < original.length && Buffer.byteLength(pointer) < Buffer.byteLength(original);
+}
+/** Only explicitly optional historical text may become a read route.
+ * A trusted template role is only a candidate. Require one unambiguous
  * foreground body and exact equality across the whole candidate group.
  * Never use the latest arrival, a textual heading or a past delivery as a key. */
 function selectDisplay(groups, byRef) {
-    if (!groups.operator_inputs || !(groups.input_focus || groups.input_arrivals) ||
-        groups.input_unresolved || groups.input_prior)
+    if (!groups.operator_inputs || groups.input_unresolved || groups.input_prior)
         return;
     const templates = new Map();
     const edited = new Set();
@@ -50,9 +65,16 @@ function selectDisplay(groups, byRef) {
                 continue;
             const spec = specs.get(line.ref)?.get(line.part.partId);
             const i = byRef.get(line.ref);
-            if (!spec?.shareKey || edited.has(family(i)))
+            if (!spec || edited.has(family(i)))
                 continue;
-            const key = JSON.stringify([i.sourceKey.source, spec.id, spec.shareKey]);
+            if (line.part.inactiveBy || spec.scope === "reference") {
+                if (group === "operator_inputs" && smaller(renderInputLine(line), renderInputLine({ ...line, indexed: true })))
+                    line.indexed = true;
+                continue;
+            }
+            if (!spec.shareKey)
+                continue;
+            const key = JSON.stringify([i.sourceKey.source, spec.id, spec.shareKey, spec.scope]);
             const set = templates.get(key) ?? { foreground: [], continuing: [] };
             (group === "operator_inputs" ? set.continuing : set.foreground).push(line);
             templates.set(key, set);
@@ -68,7 +90,7 @@ function selectDisplay(groups, byRef) {
         for (const line of continuing) {
             const original = renderInputLine(line);
             const pointer = renderInputLine({ ...line, sharedWith });
-            if (pointer.length < original.length && Buffer.byteLength(pointer) < Buffer.byteLength(original))
+            if (smaller(original, pointer))
                 line.sharedWith = sharedWith;
         }
     }

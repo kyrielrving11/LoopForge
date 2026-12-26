@@ -18,10 +18,11 @@ export class MemoryState {
         if (!opening || opening.request !== this.catalog.epoch ||
             (opening.scope !== "request" && opening.round !== round))
             return;
-        if (!opening.items.some(i => i.kind === "change"))
-            return opening;
-        const refs = new Set((changes ?? this.changes()).map(c => c.through));
-        const items = opening.items.filter(item => item.kind !== "change" || refs.has(item.ref));
+        const refs = opening.items.some(i => i.kind === "change")
+            ? new Set((changes ?? this.changes()).map(c => c.through)) : undefined;
+        const items = opening.items.filter(item => item.kind === "input"
+            ? this.catalog.hasInputPart(item.ref, item.partId)
+            : item.kind !== "change" || refs.has(item.ref));
         return items.length ? { ...opening, items } : undefined;
     }
     consume(source) {
@@ -250,6 +251,11 @@ export class MemoryState {
             const changes = new Set(this.changes().map(c => c.through));
             const items = patch.opening.items.map((i, index) => {
                 const ref = i.kind === "memory" ? i.memoryId : i.ref;
+                if (i.kind === "input") {
+                    if (!this.catalog.hasInputPart(ref, i.partId))
+                        issue("opening.items[" + index + "]", "unavailable", "Use a surviving localRef and partId from view=inputs select=active on this branch");
+                    return { kind: i.kind, ref, partId: i.partId, version: ref };
+                }
                 const version = i.kind === "memory" ? this.versions.get(ref)?.versionRef
                     : i.kind === "change" ? changes.has(ref) && ref
                         : ["before", "after"].includes(this.catalog.refs.get(ref) ?? "") && ref;

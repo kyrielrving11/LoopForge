@@ -15,7 +15,7 @@
 import { parseHostControl } from "./host-control.js";
 import { verifiedDelivery } from "../context-delivery.js";
 import { readSourceView } from "../source-views.js";
-import { knownFocusRequests, priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
+import { requestSelectionIssue, priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
@@ -2715,9 +2715,10 @@ export class SessionManager {
                     return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
                         submissionHandle: parsed, incoming: { status: "duplicate", localRef: prior.localRef },
                         inputDelivery: "none" };
-                if (!knownFocusRequests(visible, instruction)) {
+                const issue = requestSelectionIssue(visible, instruction);
+                if (issue) {
                     return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
-                        submissionError: { code: "invalid_argument", details: { reason_code: "unknown_focus_request" } },
+                        submissionError: { code: "invalid_argument", details: { reason_code: issue } },
                         incoming: { status: "not_received" }, inputDelivery: "none" };
                 }
             }

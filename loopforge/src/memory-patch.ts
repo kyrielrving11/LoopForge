@@ -75,13 +75,14 @@ export function parseMemoryPatch(raw: unknown): LoopMemoryValidation {
       }
       const seen = new Set<string>();
       for (const [i, item] of items.items.entries()) {
-        if (!object(item) || Object.keys(item).length !== 2 ||
+        if (!object(item) || Object.keys(item).length !== (item.kind === "input" ? 3 : 2) ||
             !(item.kind === "memory" ? id(item.memoryId)
+              : item.kind === "input" ? nonempty(item.ref) && nonempty(item.partId)
               : (item.kind === "observation" || item.kind === "change") && nonempty(item.ref))) {
-          issue(".opening.items[" + i + "]", "invalid_value", "expected one exact reference");
+          issue(".opening.items[" + i + "]", "invalid_value", "expected one exact reference. Input requires ref and partId");
           continue;
         }
-        const key = item.kind + ":" + (item.memoryId ?? item.ref);
+        const key = JSON.stringify([item.kind, item.memoryId ?? item.ref, item.partId]);
         if (seen.has(key)) issue(".opening.items[" + i + "]", "duplicate_id", "duplicate opening item");
         seen.add(key);
       }

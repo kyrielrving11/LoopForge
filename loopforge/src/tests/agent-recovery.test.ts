@@ -313,6 +313,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
     let manager = fresh();
     const sourceKey = { source: "desk", messageId: "U17", revision: "1" };
     const order = { sourceKey, original: "AUTHORIZE_A1", requestId: "import", focusRequestIds: ["import"],
+      parts: [{ id: "permission", start: 0, end: "AUTHORIZE_A1".length, scope: "request" as const }],
       relation: { kind: "new" as const } };
     const external = join(storeRoot, "accepted");
     const advance = (handle: unknown) => manager.advance(handle, "", { decision: "continue",
@@ -320,10 +321,12 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
     try {
       const start = await manager.create({ task: "Verify the local importer", loopId });
       const received = await manager.receiveInput(start.submissionHandle, order);
+      const ref = received.incoming!.localRef!;
+      const permission = { kind: "input", ref, partId: "permission" };
       const r2 = await manager.advance(received.submissionHandle, "", { decision: "continue",
         next_context: "same_invocation", memory_patch: {
           upsert: [{ id: "intent", text: "OLD_DELIVERY_PLAN" }], show_next: ["intent"],
-          opening: { scope: "request", items: [{ kind: "memory", memoryId: "intent" }] },
+          opening: { scope: "request", items: [{ kind: "memory", memoryId: "intent" }, permission] },
         } });
       assert.ok(r2.prompt?.includes("OLD_DELIVERY_PLAN"));
       const target = r2.checkpoints?.find(c => c.role === "before");
@@ -364,6 +367,11 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       const stale = await manager.dream(cold.submissionHandle, { opening: {
         scope: "request", items: [{ kind: "memory", memoryId: "intent" }] } });
       assert.ok(stale.submissionError);
+      const part = manager.getSourceView(loopId, "inputs", { select: "read", refs: [ref], partId: "permission" });
+      assert.match(JSON.stringify(part.items), /"status":"requires_revalidation"/);
+      assert.match(JSON.stringify(part.items), /"requiresRevalidation":true/);
+      const refused = await manager.dream(cold.submissionHandle, { opening: { scope: "held", items: [permission] } });
+      assert.equal(refused.submissionError?.code, "dream_invalid");
       const continued = await advance(cold.submissionHandle);
       assert.match(continued.prompt!, /Recheck.*permission/i);
       const renewed = await manager.receiveInput(continued.submissionHandle, {

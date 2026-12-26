@@ -18,6 +18,7 @@ that answers your question. An ordinary read cannot submit work.
 | Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
 | What was said exactly? | `view="inputs", select="read", refs=[...]` with returned local references. Check `origin`. An `unverified_relay` cannot authorize an action. |
 | Which original supplied this text? | Add `partId` with one input ref. Use the top-level `snapshotRef` from current to pin the read. Refresh current on expiry. A shared body applies independently to each occurrence. |
+| Is a surviving part still binding? | Check `scope`, `inactiveBy` and `requiresRevalidation`. Reference material and parts outside their request scope are for review only. Focus and age never revoke a requirement. |
 | What actually ran? | `view="history", refs=[...]` for exact observation, report or transaction references. Inspect command output and any truncation. |
 | Did the last submission commit? | `view="session"` exposes `last_submission`. Compare the round and attempt, then check the committed record. A prepared prompt cannot confirm an external delivery. |
 
@@ -135,6 +136,10 @@ a question and selects it for an independent start in this attempt.
 - Choose an `opening` only for an independent start. Use scope `held` in
   Dream, `successor` in a continuing evaluation, or `request` in either when
   a trusted request is active. The selection itself never starts a session.
+- To reopen an original, put `{"kind":"input","ref":"<localRef>","partId":"<partId>"}`
+  in `opening.items`. Copy both values from one surviving named part in
+  `view="inputs", select="active"`. The text opens in place with its scope
+  intact. If deferred by budget, use the exact read route above.
 - An object watch signals a matching input. Read `section="matches"`.
   Revision and addition watches track pending changes. Read `section="changes"`
   with `watchId`. After checking a change, use its returned `through` for

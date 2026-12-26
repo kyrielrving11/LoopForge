@@ -7,9 +7,10 @@ export interface MemoryScope {
 /** An ephemeral index of already encountered, branch-visible positions.
  * Never includes future inputs, future command results or external stores. */
 export declare class MemorySources {
-    readonly refs: Map<string, "memory" | "before" | "input" | "after">;
+    readonly refs: Map<string, "memory" | "input" | "before" | "after">;
     readonly trusted: Map<string, ReceivedInput>;
     private readonly resolution;
+    private named?;
     private readonly offsets;
     latest?: string;
     /** A request epoch never revives after a switch, even when IDs recur. */
@@ -21,6 +22,8 @@ export declare class MemorySources {
     /** A same-number redo has no current request until a new trusted
      * input is anchored. Old identities remain available for exact edits. */
     resetRequest(): void;
+    /** Index only surviving named parts at the current fold position. */
+    hasInputPart(ref: string, partId: string): boolean;
     /** A reservation and a request-scoped opening require the same identity. */
     currentRequest(): {
         source: string;

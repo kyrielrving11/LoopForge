@@ -1,9 +1,11 @@
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";
-export declare const DELIVERY_RULES = "4.2/U3";
+export declare const DELIVERY_RULES = "4.2/U4";
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & {
     expectedText?: string;
 };
+export type InputChoices = Map<string, "expand" | "display_budget">;
+export declare const inputKey: (ref: string, partId: string) => string;
 export declare function digest(value: unknown): string;
 export declare function observation(ref: string, o: MachineObservation, detail?: boolean): {
     head?: string | undefined;
@@ -54,11 +56,12 @@ export interface DeliveryContext {
 }
 /** Rank complete bodies within each group, preserving author order. The
  * mandatory count and read route survive even when the soft target is zero. */
-export declare function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, chars?: number): {
+export declare function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, chars?: number, inputCosts?: ReadonlyMap<string, number>): {
     text: string;
     items: DeliveryItem[];
     shown: string[];
     omitted: string[];
+    inputChoices: InputChoices;
     openingSource: string | undefined;
 };
 export declare function planDelivery(artifact: PromptArtifact, context: DeliveryContext, sections: {

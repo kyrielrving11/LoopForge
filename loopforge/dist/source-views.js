@@ -211,10 +211,15 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                 const resolved = resolveInputs(inputs, prior);
                 const matches = (p) => p.localRef === i.localRef && p.partId === spec.id;
                 const edit = resolved.retired.find(matches);
+                const active = resolved.active.find(matches);
                 const status = edit ? "retired" : resolved.priorBranch?.some(matches) ? "requires_revalidation"
-                    : resolved.active.some(matches) ? "active" : "unresolved";
-                return page([{ localRef: i.localRef, sourceKey: i.sourceKey, requestId: i.requestId,
+                    : !active ? (i.relation.kind === "withdraw" && !resolved.unresolved.includes(i.localRef)
+                        ? "withdrawal" : "unresolved") : active.inactiveBy ? "inactive_request"
+                        : active.scope === "reference" ? "reference" : "active";
+                return page([{ localRef: i.localRef, origin: i.origin, sourceKey: i.sourceKey, requestId: i.requestId,
                         relation: i.relation, part: spec, text: i.original.slice(spec.start, spec.end),
+                        ...(active?.inactiveBy ? { inactiveBy: active.inactiveBy } : {}),
+                        ...(prior.has(i.localRef) ? { requiresRevalidation: true } : {}),
                         status, ...(edit ? { changedBy: edit.changedBy } : {}), sealed: !!sealed }]);
             }
             return page(refs.map(ref => prior.has(ref)

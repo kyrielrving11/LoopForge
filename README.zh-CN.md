@@ -96,11 +96,13 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 4.2.0 策略文件中的 `version` 必须为字符串 `"18"`。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
 
-[独立开场与投递解释](loopforge/README.md#independent-openings-and-delivery)支持按顺序选取记忆、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
+[独立开场与投递解释](loopforge/README.md#independent-openings-and-delivery)支持按顺序选取记忆、原文片段、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
 
 使用 `loopforge_status(loopId, view="current", select="focus")` 快速定位明确选定的请求和本轮更新。轻量结果可能省略仍生效的旧要求。压缩后用不带选择器的 `view="current"` 完整恢复。用 `view="inputs", select="initial"` 单独读取初始委托与验收。
 
 普通 MCP 指令按原样保存为转述。可信应用可调用 `SessionManager.receiveInput` 登记精确来源和局部撤回，也可通过 `focusRequestIds` 在自身来源范围内指定一组工作重点。展示顺序不改变其他委托的效力。详见[原件接收与回查](loopforge/README.md#received-inputs-and-current-work-in-420)。
+
+可信来源可用 `parts[].shareKey` 声明可共用展示的模板，用 `parts[].scope` 区分持续要求、请求限定和参考资料。只有该来源显式提供的 `inactiveRequestIds` 能将先前标为请求限定的片段转为仅供复核。未标注的要求和分段间的原话继续保留。用 `view="inputs", select="read", refs=[localRef], partId` 查原文与当前状态。模型可在 `opening.items` 选入指定片段，展开后原有范围仍然有效。
 
 检查点区分 Git 分支、暂存内容和工作区内容。Agent 请求恢复时，LoopForge 先保存当前状态的本地副本，再提交恢复指令。可从 Explain 找到指令事务 ID，导出到仓库外的独立空目录。
 

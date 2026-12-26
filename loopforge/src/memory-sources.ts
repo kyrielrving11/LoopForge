@@ -23,6 +23,7 @@ export class MemorySources {
   readonly refs = new Map<string, "input" | "before" | "after" | "memory">();
   readonly trusted = new Map<string, ReceivedInput>();
   private readonly resolution = inputResolver();
+  private named?: Map<string, Set<string>>;
   private readonly offsets = new Map<string, number>();
   latest?: string;
   /** A request epoch never revives after a switch, even when IDs recur. */
@@ -37,6 +38,21 @@ export class MemorySources {
   resetRequest(): void {
     this.latest = this.request = this.requestKey = this.epoch = undefined;
     this.prior = new Set(this.trusted.keys());
+    this.named = undefined;
+  }
+
+  /** Index only surviving named parts at the current fold position. */
+  hasInputPart(ref: string, partId: string) {
+    if (!this.named) {
+      this.named = new Map();
+      for (const p of this.resolution.active) {
+        if (!p.partId || this.prior?.has(p.localRef)) continue;
+        const names = this.named.get(p.localRef) ?? new Set<string>();
+        names.add(p.partId);
+        this.named.set(p.localRef, names);
+      }
+    }
+    return this.named.get(ref)?.has(partId) === true;
   }
 
   /** A reservation and a request-scoped opening require the same identity. */
@@ -57,6 +73,7 @@ export class MemorySources {
     const offset = this.offsets.get(s.heldId) ?? 0;
     if (!Number.isSafeInteger(count) || count < offset || count > s.inputs.length)
       throw new Error("loop_memory_invalid: invalid input position");
+    if (count > offset) this.named = undefined;
     for (let i = offset; i < count; i++) {
       const input = s.inputs[i]!;
       this.refs.set(input.localRef, "input");

@@ -14,6 +14,7 @@ type Active = {
     reason: "active";
     part: InputPart;
     sharedWith?: DeliveryItem["sharedWith"];
+    indexed?: true;
 };
 type InputContent = Active | {
     reason: "requires_revalidation";
@@ -38,8 +39,8 @@ export interface InputPlan {
     }[];
     earlierRetiredParts: number;
 }
-/** Keep originals and positions structured until the prompt is rendered. */
-export declare function renderInputLine(line: InputLine): string;
+/** Opening a pointer changes only the representation, never its label. */
+export declare function renderInputLine(line: InputLine, expand?: boolean): string;
 export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<string>, held?: RoundSources): {
     current: {
         earlierRetiredParts?: number | undefined;
@@ -50,6 +51,12 @@ export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<s
                 end: number;
             };
             partId?: string;
+            scope?: import("./protocol.js").InputScope;
+            request?: {
+                source: string;
+                requestId: string;
+            };
+            inactiveBy?: string;
             changedBy?: string;
             requiresRevalidation?: true;
         }[];
@@ -61,6 +68,12 @@ export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<s
                 end: number;
             };
             partId?: string;
+            scope?: import("./protocol.js").InputScope;
+            request?: {
+                source: string;
+                requestId: string;
+            };
+            inactiveBy?: string;
             text: string;
             changedBy?: string;
         }[] | undefined;
@@ -75,12 +88,18 @@ export declare function orientation(plan?: InputPlan): {
     active: InputPart[];
     editsThisRound: {
         kind: "new" | "unspecified" | "supplement" | "replace" | "withdraw";
+        request?: {
+            source: string;
+            requestId: string;
+        } | undefined;
+        scope?: import("./protocol.js").InputScope | undefined;
         partId?: string | undefined;
         localRef: string;
         span?: {
             start: number;
             end: number;
         } | undefined;
+        inactiveBy?: string | undefined;
         changedBy?: string | undefined;
         requiresRevalidation?: true | undefined;
     }[];

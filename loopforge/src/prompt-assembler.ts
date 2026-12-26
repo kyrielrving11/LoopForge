@@ -25,7 +25,7 @@ import type {
   PromptContextReason,
 } from "./protocol.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
-import { memoryDisplay, planDelivery, type DeliveryContext, type RenderedInput } from "./context-delivery.js";
+import { inputKey, memoryDisplay, planDelivery, type DeliveryContext, type InputChoices, type RenderedInput } from "./context-delivery.js";
 import { inputHeadings, renderInputLine, type InputPlan } from "./input-plan.js";
 import {
   MACHINE_EVIDENCE_AUTHORITY,
@@ -262,7 +262,20 @@ function idsInline(ids: ReadonlyArray<string>): string {
   return ids.map((id) => `\`${id}\``).join(", ");
 }
 
-function operatorSections(plan: InputPlan): Section[] {
+function inputExpansionCosts(plan?: InputPlan) {
+  const costs = new Map<string, number>();
+  for (const lines of Object.values(plan?.groups ?? {})) {
+    for (const line of lines) {
+      if (line.reason !== "active" || !line.part.partId) continue;
+      const extra = line.indexed || line.sharedWith
+        ? renderInputLine(line, true).length - renderInputLine(line).length : 0;
+      costs.set(inputKey(line.ref, line.part.partId), extra);
+    }
+  }
+  return costs;
+}
+
+function operatorSections(plan: InputPlan, choices?: InputChoices): Section[] {
   const sections: Section[] = [];
   for (const id of Object.keys(inputHeadings) as (keyof typeof inputHeadings)[]) {
     const lines = plan.groups[id];
@@ -272,14 +285,24 @@ function operatorSections(plan: InputPlan): Section[] {
     const inputItems: RenderedInput[] = [];
     for (const line of lines) {
       const start = text.length;
-      text += renderInputLine(line);
-      const sharedWith = line.reason === "active" && line.sharedWith;
+      const part = "part" in line ? line.part : undefined;
+      const choice = part?.partId && choices?.get(inputKey(line.ref, part.partId));
+      const expand = choice === "expand";
+      text += renderInputLine(line, expand);
+      const sharedWith = !expand && line.reason === "active" && line.sharedWith;
+      const indexed = !expand && line.reason === "active" && line.indexed;
+      const reasons = line.reason !== "active" ? [line.reason]
+        : part?.inactiveBy ? ["inactive_request", "by:" + part.inactiveBy]
+        : part?.scope === "reference" ? ["reference"] : ["active", ...(part?.scope ? [part.scope] : [])];
       inputItems.push({ role: "input", ref: line.ref, version: line.ref,
-        ...("part" in line && line.part.partId ? { partId: line.part.partId, expectedText: line.part.text } : {}),
+        ...(part?.partId ? { partId: part.partId, ...(!indexed ? { expectedText: part.text } : {}) } : {}),
         ...(sharedWith ? { sharedWith } : {}),
-        reasons: [line.reason, line.relation, id, ...(line.received ? ["received_this_round"] : []),
-          ...(sharedWith ? ["shared_verbatim"] : [])],
-        form: sharedWith ? "pointer" : line.reason === "revision" ? "notice" : "body", range: [start, text.length] });
+        ...(choice === "display_budget" ? { gap: choice } : {}),
+        reasons: [...reasons, line.relation, id, ...(line.received ? ["received_this_round"] : []),
+          ...(choice ? ["opening"] : []), ...(sharedWith ? ["shared_verbatim"] : []),
+          ...(indexed ? ["read_on_demand"] : [])],
+        form: sharedWith || indexed ? "pointer" : line.reason === "revision" ? "notice" : "body",
+        range: [start, text.length] });
       text += "\n";
     }
     if (id === "input_changes") {
@@ -831,7 +854,17 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   const heading = "### Loop Memory — yours · loop `" + input.state.loopId + "` · current branch\n";
   const mandatory = sections.reduce((size, s) => size + (s.mandatory ? s.text.length : 0), 0);
   const room = budget - header.length - footer.length - mandatory - heading.length - 2;
-  const display = memoryDisplay(input.state.loopMemory, context, room);
+  const costs = context.independent && input.state.loopMemory.opening?.items.some(i => i.kind === "input")
+    ? inputExpansionCosts(input.state.inputPlan) : undefined;
+  const display = memoryDisplay(input.state.loopMemory, context, room, costs);
+  if (display.inputChoices.size) {
+    const updated = operatorSections(input.state.inputPlan!, display.inputChoices);
+    for (const section of updated) {
+      const index = sections.findIndex(s => s.id === section.id);
+      if (index < 0) throw new Error("Missing original input section for opening");
+      sections[index] = section;
+    }
+  }
   sections.push({ id: "loop_memory", mandatory: true, coverageIds: [],
     text: heading + display.text + "\n\n" });
   const fixedText = header;

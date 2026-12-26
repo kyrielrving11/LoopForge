@@ -197,13 +197,57 @@ inputs cannot change focus. This affects presentation only.
 
 An issuer may give a named part a nonempty `shareKey` for a specific
 template role. One foreground copy can then supply the exact text of
-continuing occurrences with the same issuer, part ID and key. Each retains
+continuing occurrences with the same issuer, part ID, scope and key. Each retains
 its own address, obligations and receipt. Unresolved links, prior branches,
 edits to that request, ambiguous targets or a single changed character
 prevent sharing. The root task is always independent. In a delivery
 explanation, `range` locates this occurrence and `bodyRange` the quoted
 original in the same prompt. Both are half-open UTF-16 ranges. The
 `sharedWith` reference identifies the occurrence providing that body.
+
+Use optional `parts[].scope` only when the issuer knows the exact boundary.
+
+| Scope | How the compiler treats the part |
+|---|---|
+| omitted | Keep the text in force. Never infer expiry from a later message or round. |
+| `persistent` | Retain the requirement until an explicit edit or withdrawal. |
+| `request` | Keep the requirement with its source and request ID. It can become review-only through an explicit declaration. |
+| `reference` | Background only. Older copies can appear as exact read routes. |
+
+For example, a trusted application can supply the following two inputs in
+order. Here the time window belongs only to request A.
+
+```json
+[
+  {
+    "sourceKey": {"source":"desk","messageId":"m1","revision":"1"},
+    "requestId":"A", "relation":{"kind":"new"},
+    "original":"Use window A. Keep all tests.",
+    "parts":[{"id":"window","start":0,"end":13,"scope":"request"}]
+  },
+  {
+    "sourceKey": {"source":"desk","messageId":"m2","revision":"1"},
+    "requestId":"B", "relation":{"kind":"new"}, "original":"Prepare B.",
+    "focusRequestIds":["B"], "inactiveRequestIds":["A"]
+  }
+]
+```
+
+The uncovered instruction to keep tests still applies. A short part can
+stay inline with a review-only label when a pointer would be longer.
+`inactiveRequestIds` replaces the issuer's list of inactive requests. Omit
+it to leave that list alone or pass `[]` to clear it. It only affects earlier
+explicitly request-scoped parts from that issuer. An unresolved declaration
+has no effect. Editing or withdrawing the declaration removes its exclusion.
+New text under a reused ID inherits no exclusion. Selection by
+`focusRequestIds` alone never narrows scope.
+
+Only continuing background and review-only parts may be reduced to read
+routes. A focus, arrival, edit to the request, unresolved relation or prior
+branch keeps the affected text visible. Full recovery and active reads
+retain the text of every surviving part. Check `scope`, `inactiveBy` and
+`requiresRevalidation` before acting. A surviving record can be historical
+or for reference only.
 
 A successful save returns `incoming.status=stored` and a local reference.
 A duplicate source key with identical content returns the original reference.
@@ -311,6 +355,15 @@ this Dream patch creates a shelved entry and selects it at once.
   "opening": {"scope": "held", "items": [{"kind": "memory", "memoryId": "order"}]}
 }
 ```
+
+To revisit an original, add `{"kind":"input","ref":"<localRef>","partId":"<partId>"}`
+to the same list. Copy both fields from one surviving named part in
+`view="inputs", select="active"`. A revision, withdrawal or rollback can
+invalidate a selection. Reopening a part grants no new authority. A selected
+pointer expands in its own position even if another request already displays
+the same text. Only the extra space counts against the work prompt budget.
+If it cannot fit, the read route remains with `gap="display_budget"` in
+the delivery explanation. Use `view="inputs", select="read"` to read it.
 
 Other item forms are `{"kind":"observation","ref":"<observation ref>"}` and
 `{"kind":"change","ref":"<pending through>"}`. Read the recorded observation

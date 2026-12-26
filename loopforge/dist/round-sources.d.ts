@@ -7,8 +7,9 @@ export declare function validTrustedInput(v: unknown): v is TrustedInput;
 export declare function appendInput(sources: RoundSources, input: TrustedInput | string): RoundSources;
 export declare function visibleInputs(history: CommittedHistory, held?: RoundSources): ReceivedInput[];
 export declare function priorInput(inputs: ReceivedInput[], next: TrustedInput): ReceivedInput | "conflict" | undefined;
-/** A display selection cannot name a future request or another issuer's request. */
-export declare function knownFocusRequests(inputs: ReceivedInput[], next: TrustedInput): boolean;
+/** Focus may include the incoming request. An exclusion needs a prior,
+ * explicitly scoped original from the same issuer. */
+export declare function requestSelectionIssue(inputs: ReceivedInput[], next: TrustedInput): "unknown_focus_request" | "unknown_scoped_request" | undefined;
 export declare function beforeRef(s: RoundSources, index: number): string;
 export declare function validSources(t: RoundTransactionSnapshot): boolean;
 /** Read only the surviving chain. Never reopen a discarded branch to
@@ -31,6 +32,12 @@ export declare function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlyS
             end: number;
         };
         partId?: string;
+        scope?: import("./protocol.js").InputScope;
+        request?: {
+            source: string;
+            requestId: string;
+        };
+        inactiveBy?: string;
         text: string;
         changedBy?: string;
     }[] | undefined;
@@ -50,6 +57,12 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
                 end: number;
             };
             partId?: string;
+            scope?: import("./protocol.js").InputScope;
+            request?: {
+                source: string;
+                requestId: string;
+            };
+            inactiveBy?: string;
             changedBy?: string;
             requiresRevalidation?: true;
         }[];
@@ -61,6 +74,12 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
                 end: number;
             };
             partId?: string;
+            scope?: import("./protocol.js").InputScope;
+            request?: {
+                source: string;
+                requestId: string;
+            };
+            inactiveBy?: string;
             text: string;
             changedBy?: string;
         }[] | undefined;

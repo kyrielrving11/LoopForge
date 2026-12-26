@@ -240,6 +240,28 @@
           "type": "object",
           "properties": {
             "kind": {
+              "type": "string",
+              "enum": [
+                "input"
+              ]
+            },
+            "ref": {
+              "type": "string"
+            },
+            "partId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "ref",
+            "partId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
               "anyOf": [
                 {
                   "type": "string",
@@ -340,41 +362,71 @@
         "items": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "memory"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "memory"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "observation"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "change"
+                        ]
+                      }
                     ]
                   },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "observation"
-                    ]
+                  "ref": {
+                    "type": "string"
                   },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "change"
-                    ]
+                  "version": {
+                    "type": "string"
                   }
+                },
+                "required": [
+                  "kind",
+                  "ref",
+                  "version"
                 ]
               },
-              "ref": {
-                "type": "string"
-              },
-              "version": {
-                "type": "string"
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "input"
+                    ]
+                  },
+                  "ref": {
+                    "type": "string"
+                  },
+                  "partId": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "ref",
+                  "partId",
+                  "version"
+                ]
               }
-            },
-            "required": [
-              "kind",
-              "ref",
-              "version"
             ]
           }
         }
@@ -2432,6 +2484,14 @@
         }
       ]
     },
+    "InputScope": {
+      "type": "string",
+      "enum": [
+        "persistent",
+        "request",
+        "reference"
+      ]
+    },
     "InputPartSpec": {
       "type": "object",
       "properties": {
@@ -2446,6 +2506,9 @@
         },
         "shareKey": {
           "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/InputScope"
         }
       },
       "required": [
@@ -2476,6 +2539,12 @@
           "$ref": "#/$defs/InputRelation"
         },
         "focusRequestIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inactiveRequestIds": {
           "type": "array",
           "items": {
             "type": "string"
@@ -2538,6 +2607,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "inactiveRequestIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -2570,6 +2645,27 @@
           ]
         },
         "partId": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/InputScope"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "requestId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "requestId"
+          ]
+        },
+        "inactiveBy": {
           "type": "string"
         },
         "text": {

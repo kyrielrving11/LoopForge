@@ -13,7 +13,7 @@ export const inputHeadings = {
 } as const;
 
 type Group = keyof typeof inputHeadings;
-type Active = { reason: "active"; part: InputPart; sharedWith?: DeliveryItem["sharedWith"] };
+type Active = { reason: "active"; part: InputPart; sharedWith?: DeliveryItem["sharedWith"]; indexed?: true };
 type InputContent =
   | Active
   | { reason: "requires_revalidation"; part: InputPart }
@@ -37,15 +37,26 @@ function address(p: Omit<InputPart, "text">) {
     p.span ? "[" + p.span.start + "," + p.span.end + ")" : "");
 }
 
-/** Keep originals and positions structured until the prompt is rendered. */
-export function renderInputLine(line: InputLine): string {
+function scopeLabel(p: InputPart) {
+  if (p.request) return (p.inactiveBy ? "Outside request scope (review only) " : "Active only for ") +
+    JSON.stringify(p.request);
+  if (p.scope === "reference") return "Reference only";
+  return p.scope === "persistent" ? "Persistent" : "Active";
+}
+
+/** Opening a pointer changes only the representation, never its label. */
+export function renderInputLine(line: InputLine, expand = false): string {
   switch (line.reason) {
     case "active":
-      return "Active " + address(line.part) + " " + (line.sharedWith
-        ? "[Same text as " + address(line.sharedWith) + " above. Applies independently here.]"
-        : JSON.stringify(line.part.text));
+      return scopeLabel(line.part) + " " + address(line.part) + " " +
+        (!expand && line.indexed ? "[view=inputs select=read with refs=[localRef] and partId]"
+          : !expand && line.sharedWith
+            ? "[Same text as " + address(line.sharedWith) + " above. Applies independently here.]"
+            : JSON.stringify(line.part.text));
     case "requires_revalidation":
-      return "Prior " + address(line.part) + " " + JSON.stringify(line.part.text);
+      return (line.part.scope === "reference" ? "Prior reference only " :
+        line.part.request ? "Prior request " + JSON.stringify(line.part.request) + " " : "Prior ") +
+        address(line.part) + " " + JSON.stringify(line.part.text);
     case "revision":
       return "Revision " + line.ref + " " + line.relation + " of " + address(line.target);
     case "withdrawal": case "unresolved":
@@ -54,12 +65,16 @@ export function renderInputLine(line: InputLine): string {
   }
 }
 
-/** A trusted template role is only a candidate. Require one unambiguous
+function smaller(original: string, pointer: string) {
+  return pointer.length < original.length && Buffer.byteLength(pointer) < Buffer.byteLength(original);
+}
+
+/** Only explicitly optional historical text may become a read route.
+ * A trusted template role is only a candidate. Require one unambiguous
  * foreground body and exact equality across the whole candidate group.
  * Never use the latest arrival, a textual heading or a past delivery as a key. */
 function selectDisplay(groups: InputPlan["groups"], byRef: ReadonlyMap<string, ReceivedInput>) {
-  if (!groups.operator_inputs || !(groups.input_focus || groups.input_arrivals) ||
-      groups.input_unresolved || groups.input_prior) return;
+  if (!groups.operator_inputs || groups.input_unresolved || groups.input_prior) return;
   type Row = InputLine & Active;
   const templates = new Map<string, { foreground: Row[]; continuing: Row[] }>();
   const edited = new Set<string>();
@@ -74,8 +89,14 @@ function selectDisplay(groups: InputPlan["groups"], byRef: ReadonlyMap<string, R
       if (line.reason !== "active" || !line.part.partId) continue;
       const spec = specs.get(line.ref)?.get(line.part.partId);
       const i = byRef.get(line.ref)!;
-      if (!spec?.shareKey || edited.has(family(i))) continue;
-      const key = JSON.stringify([i.sourceKey!.source, spec.id, spec.shareKey]);
+      if (!spec || edited.has(family(i))) continue;
+      if (line.part.inactiveBy || spec.scope === "reference") {
+        if (group === "operator_inputs" && smaller(renderInputLine(line), renderInputLine({ ...line, indexed: true })))
+          line.indexed = true;
+        continue;
+      }
+      if (!spec.shareKey) continue;
+      const key = JSON.stringify([i.sourceKey!.source, spec.id, spec.shareKey, spec.scope]);
       const set = templates.get(key) ?? { foreground: [], continuing: [] };
       (group === "operator_inputs" ? set.continuing : set.foreground).push(line);
       templates.set(key, set);
@@ -89,8 +110,7 @@ function selectDisplay(groups: InputPlan["groups"], byRef: ReadonlyMap<string, R
     for (const line of continuing) {
       const original = renderInputLine(line);
       const pointer = renderInputLine({ ...line, sharedWith });
-      if (pointer.length < original.length && Buffer.byteLength(pointer) < Buffer.byteLength(original))
-        line.sharedWith = sharedWith;
+      if (smaller(original, pointer)) line.sharedWith = sharedWith;
     }
   }
 }

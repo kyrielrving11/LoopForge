@@ -72,6 +72,7 @@ export interface MemoryChanges {
 
 export type OpeningItem =
   | { kind: "memory"; memoryId: string }
+  | { kind: "input"; ref: string; partId: string }
   | { kind: "observation" | "change"; ref: string };
 
 export interface OpeningSelection {
@@ -85,7 +86,10 @@ export interface PendingOpening {
   scope: "held" | "successor" | "request";
   round: number;
   request?: string;
-  items: { kind: "memory" | "observation" | "change"; ref: string; version: string }[];
+  items: (
+    | { kind: "memory" | "observation" | "change"; ref: string; version: string }
+    | { kind: "input"; ref: string; partId: string; version: string }
+  )[];
 }
 
 export interface LoopMemoryPatch extends MemoryChanges {
@@ -924,6 +928,8 @@ export type InputRelation =
   | { kind: "replace" | "withdraw"; target: SourceKey;
       range: { whole: true } | { partIds: string[] } };
 
+export type InputScope = "persistent" | "request" | "reference";
+
 export interface InputPartSpec {
   id: string;
   start: number;
@@ -931,6 +937,9 @@ export interface InputPartSpec {
   /** The issuer permits this template role to share a verbatim display
    * within a prompt. Each occurrence retains its own obligations. */
   shareKey?: string;
+  /** An issuer's explicit scope. Absence is unknown and stays in force.
+   * A reference is background only. Request scope never expires by age. */
+  scope?: InputScope;
 }
 
 /** B1 accepts text retained in this Vault. Part offsets are UTF-16 code
@@ -947,6 +956,10 @@ export interface TrustedInput {
    * source's selection. [] clears it. At least one part of the selected
    * request from that point must survive. Never edits authority or acceptance. */
   focusRequestIds?: string[];
+  /** The issuer's complete list of requests currently outside their scope.
+   * Only previously received, explicitly request-scoped parts are affected.
+   * [] clears the list. Independent of focus, withdrawal and completion. */
+  inactiveRequestIds?: string[];
 }
 
 export interface ReceivedInput {
@@ -960,6 +973,7 @@ export interface ReceivedInput {
   relation: InputRelation;
   /** Present only on trusted input. Applied after resolving the relation. */
   focusRequestIds?: string[];
+  inactiveRequestIds?: string[];
 }
 
 /** A read projection. A restore retains surviving originals, but a
@@ -969,6 +983,11 @@ export interface InputPart {
   /** Unlabelled text between named parts. Only a whole edit can target it. */
   span?: { start: number; end: number };
   partId?: string;
+  scope?: InputScope;
+  /** Explicit subject and source of a request-scoped part. */
+  request?: { source: string; requestId: string };
+  /** Exact visible declaration putting this part outside its request scope. */
+  inactiveBy?: string;
   text: string;
   changedBy?: string;
   requiresRevalidation?: true;

@@ -3,7 +3,8 @@
 import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
-export const DELIVERY_RULES = "4.2/U3";
+export const DELIVERY_RULES = "4.2/U4";
+export const inputKey = (ref, partId) => JSON.stringify([ref, partId]);
 export function digest(value) {
     return createHash("sha256").update(stableStringify(value)).digest("hex");
 }
@@ -54,7 +55,7 @@ export function boundaryChanges(held, previous) {
 }
 /** Rank complete bodies within each group, preserving author order. The
  * mandatory count and read route survive even when the soft target is zero. */
-export function memoryDisplay(view, context, chars = Infinity) {
+export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
     const entries = new Map(view.entries.map(e => [e.id, e]));
     const versions = new Map(view.versions.map(v => [v.id, v]));
     const groups = new Map();
@@ -80,9 +81,16 @@ export function memoryDisplay(view, context, chars = Infinity) {
     }
     for (const id of view.showNext)
         memory(id, 1, "show_next");
-    for (const { kind, ref, version } of opening?.items ?? []) {
+    for (const choice of opening?.items ?? []) {
+        const { kind, ref, version } = choice;
         if (kind === "memory") {
             memory(ref, 2, "opening");
+            continue;
+        }
+        if (choice.kind === "input") {
+            groups.set(inputKey(ref, choice.partId), { priority: 2, item: {
+                    ref, role: kind, partId: choice.partId, version, form: "body", reasons: ["opening"],
+                } });
             continue;
         }
         let line;
@@ -111,19 +119,24 @@ export function memoryDisplay(view, context, chars = Infinity) {
     }
     const candidates = [...groups.values()].sort((a, b) => a.priority - b.priority);
     const bodies = candidates.filter(c => c.priority && c.item.role === "memory");
-    const header = (remaining) => [
+    const selectedInputs = candidates.filter(c => c.item.role === "input").length;
+    const header = (remaining, deferred) => [
         view.entries.length + " entries · " + (view.entries.length - bodies.length) +
             " shelved · " + remaining + " omitted · " + view.pendingChanges + " pending changes",
         "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryId for text" : ""),
         ...(view.pendingChanges || matched.size ? ["Watch details: section=changes or matches"] : []),
         ...(matched.size ? [matched.size + " object matches"] : []),
         ...(opening ? ["Independent opening · recorded facts and author selections. Read current or history for observation refs."] : []),
+        ...(selectedInputs ? [selectedInputs + " input selections in place · " + deferred +
+                " deferred by budget. Read pointers via view=inputs."] : []),
     ].join("\n");
-    const base = header(candidates.length);
+    const base = header(candidates.length - selectedInputs, selectedInputs);
     let bytes = Buffer.byteLength(base), length = base.length;
     const blocked = new Set();
     const lines = [], items = [];
     const shown = [], omitted = [];
+    const inputChoices = new Map();
+    let deferredInputs = 0;
     function show(item, line) {
         const size = Buffer.byteLength(line) + 1;
         if (bytes + size > LOOP_MEMORY_LIMITS.displayBytes || length + line.length + 1 > chars)
@@ -135,6 +148,24 @@ export function memoryDisplay(view, context, chars = Infinity) {
         return true;
     }
     for (const { priority, item, line } of candidates) {
+        // Reserve only the additional prompt space in author order. Input
+        // bodies stay in their source section, outside the memory byte cap.
+        if (item.role === "input") {
+            const key = inputKey(item.ref, item.partId);
+            const extra = inputCosts?.get(key);
+            if (extra === undefined)
+                throw new Error("Opening input is not in the visible work plan");
+            if (!extra || (!blocked.has(priority) && length + extra <= chars)) {
+                chars -= extra;
+                inputChoices.set(key, "expand");
+            }
+            else {
+                blocked.add(priority);
+                deferredInputs++;
+                inputChoices.set(key, "display_budget");
+            }
+            continue;
+        }
         const body = item.role === "memory" && item.form === "body";
         if (line && !blocked.has(priority) && show(item, line)) {
             if (body)
@@ -158,18 +189,18 @@ export function memoryDisplay(view, context, chars = Infinity) {
         }
         items.push(item);
     }
-    const top = header(items.filter(i => i.gap).length);
+    const top = header(items.filter(i => i.gap).length, deferredInputs);
     for (const item of items)
         if (item.range)
             item.range = item.range.map(n => n + top.length - base.length);
-    return { text: [top, ...lines].join("\n"), items, shown, omitted, openingSource: opening?.source };
+    return { text: [top, ...lines].join("\n"), items, shown, omitted, inputChoices, openingSource: opening?.source };
 }
 export function planDelivery(artifact, context, sections, display, budget) {
     const { renderedPrompt: prompt, promptHash, stateHash } = artifact;
     const items = [];
     const requiredGaps = [];
     const bodies = new Map();
-    const address = (ref, partId) => JSON.stringify([ref, partId]);
+    const pending = new Map(display.inputChoices);
     let cursor = 0;
     for (const id of artifact.sections) {
         const section = sections.find(s => s.id === id);
@@ -196,13 +227,21 @@ export function planDelivery(artifact, context, sections, display, budget) {
                     // Resolve by identity and actual offsets, never by finding a label.
                     const json = JSON.stringify(expectedText);
                     const link = item.sharedWith;
-                    const body = link ? bodies.get(address(link.localRef, link.partId))
+                    const body = link ? bodies.get(inputKey(link.localRef, link.partId))
                         : [range[1] - json.length, range[1]];
                     if (!body || (!link && body[0] < range[0]) || prompt.slice(...body) !== json)
                         throw new Error("Unverified input body for " + item.ref);
                     item.bodyRange = body;
                     if (!link)
-                        bodies.set(address(item.ref, item.partId), body);
+                        bodies.set(inputKey(item.ref, item.partId), body);
+                }
+                if (item.partId && item.reasons.includes("opening")) {
+                    const key = inputKey(item.ref, item.partId);
+                    const choice = pending.get(key);
+                    if (!choice || !range || (choice === "expand"
+                        ? item.form !== "body" || !item.bodyRange : item.gap !== choice))
+                        requiredGaps.push(item.ref);
+                    pending.delete(key);
                 }
                 items.push({ ...item, ...(range ? { range } : {}) });
             }
@@ -225,6 +264,8 @@ export function planDelivery(artifact, context, sections, display, budget) {
     for (const ref of artifact.droppedSections)
         items.push({ ref, role: "section", version: stateHash,
             reasons: ["optional"], form: "omit", gap: "soft_budget" });
+    if (pending.size)
+        throw new Error("Missing selected input from delivery");
     if (requiredGaps.length)
         throw new Error("Missing mandatory payload section: " + requiredGaps.join(", "));
     const snapshotRef = digest([context.scope, context.head, stateHash, artifact.roundId, artifact.attempt]);

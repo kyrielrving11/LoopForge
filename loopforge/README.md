@@ -195,6 +195,12 @@ alone or send `[]` to clear it for that issuer. A selection lasts only while
 at least one of its original parts survives on the current branch. Unresolved
 inputs cannot change focus. This affects presentation only.
 
+A supplement needs an earlier resolved target from the same issuer and
+request with surviving text at arrival. Unnamed spans count. A supplement
+pointing to a withdrawal, an unresolved link or a fully retired original
+stays available for review. It cannot change focus, apply an exclusion or
+establish a request-scoped opening.
+
 An issuer may give a named part a nonempty `shareKey` for a specific
 template role. One foreground copy can then supply the exact text of
 continuing occurrences with the same issuer, part ID, scope and key. Each retains
@@ -204,6 +210,9 @@ prevent sharing. The root task is always independent. In a delivery
 explanation, `range` locates this occurrence and `bodyRange` the quoted
 original in the same prompt. Both are half-open UTF-16 ranges. The
 `sharedWith` reference identifies the occurrence providing that body.
+Retired items keep their original `partId` or, for unnamed spans, the
+half-open UTF-16 `sourceSpan` in the original input. An omitted item has
+no rendered range.
 
 Use optional `parts[].scope` only when the issuer knows the exact boundary.
 
@@ -421,6 +430,10 @@ in Explain. For a shortened prompt, `continuation` gives the preceding
 in the prompt. Ranges describe the specific rendition selected by the ref.
 The shortened rendition is available only while that work and owner are
 live. On expiry, refresh `view="current"` for the durable work and its ref.
+For recovery, compare the round, attempt and `work.deliveryRef` with
+`round`, `attempt` and `workDeliveryRef` in the live `view="handle"`
+responses before and after reading all pages. A transient shortened
+delivery has its own ref and cannot serve as that recovery anchor.
 
 A private MCP peer with `continuation="native_receipt_v1"` can supply
 `retainedPrompt` beside `arguments` on the next submission. For the initial
@@ -431,6 +444,10 @@ observed delivery in the same instance. Omit it on any uncertainty, including
 compaction. The field is never an agent tool argument. Reads and opening
 acknowledgements cannot establish continuity. Independent starts, recovery,
 changed held work and missing evidence use the regular full compilation.
+
+Optional `LOOPFORGE_MCP_TRACE` diagnostics record direction and byte count,
+plus recognised method and tool names on requests. The trace excludes
+payloads, RPC IDs, private host credentials and continuation proofs.
 
 ### Round results
 

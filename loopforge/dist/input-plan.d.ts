@@ -35,6 +35,8 @@ export interface InputPlan {
     retired: {
         ref: string;
         by: string;
+        partId?: string;
+        span?: InputPart["span"];
     }[];
     earlierRetiredParts: number;
 }

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { McpServer } from "../mcp/server.js";
 import type { SessionManager } from "../mcp/session.js";
@@ -98,6 +99,31 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("U5 / only exact host receipts enable a live continuation", () => {
+  it("keeps credentials, digests, tool arguments and responses out of optional transport traces", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "lf-u5-trace-"));
+    const trace = join(cwd, "events.jsonl");
+    const calls = [
+      { method: "loopforge/host", params: { action: "inspect", loopId, channel: "private-channel" } },
+      { method: "tools/call", params: { name: "loopforge_status", retainedPrompt: "native-proof",
+        arguments: { loopId: "private-loop", view: "handle" } } },
+      { method: "private-method", params: { name: "private-tool" } },
+    ].map(c => JSON.stringify({ jsonrpc: "2.0", id: "private-id", ...c }));
+    try {
+      execFileSync(process.execPath, [fileURLToPath(new URL("../cli.js", import.meta.url)), "mcp", "--workspace", cwd], {
+        cwd, input: calls.join("\n") + "\n", timeout: 10000,
+        env: { ...process.env, LOOPFORGE_HOST_CHANNEL: "private-channel", LOOPFORGE_MCP_TRACE: trace },
+      });
+      const log = readFileSync(trace, "utf8");
+      assert.doesNotMatch(log, /private-|native-proof|payload|channel|arguments/);
+      const rows = log.trim().split("\n").map(s => JSON.parse(s));
+      assert.deepEqual(rows.filter(r => r.direction === "request"), calls.map((call, i) => ({
+        direction: "request", bytes: Buffer.byteLength(call), ...(i === 0 ? { method: "loopforge/host" }
+          : i === 1 ? { method: "tools/call", tool: "loopforge_status" } : {}),
+      })));
+      assert.ok(rows.some(r => r.direction === "response" && r.bytes > 0));
+    } finally { rmSync(cwd, { recursive: true, force: true, maxRetries: 5 }); }
+  });
+
   it("reuses a verified L2 body through consecutive L1 receipts and keeps every other range and recovery source exact", async () => {
     const a = await add(named());
     const b = await add(template("B", "KEEP_UNSCOPED".repeat(30)));
@@ -125,6 +151,11 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       } else assert.equal(delivered, full().renderedPrompt.slice(...original.range!));
     }
     const before = capture();
+    const anchor = await call("loopforge_status", { loopId, view: "handle" });
+    const work = JSON.parse(body(anchor));
+    assert.deepEqual(work.submissionHandle, handle());
+    assert.equal(work.workDeliveryRef, plan.continuation!.fullDeliveryRef);
+    assert.notEqual(work.workDeliveryRef, plan.deliveryRef);
     const exact = { select: "read" as const, refs: [a], partId: "common", deliveryRef: plan.deliveryRef };
     const read = manager.getSourceView(loopId, "inputs", exact);
     assert.equal((read.items as { text: string }[])[0]!.text, note);

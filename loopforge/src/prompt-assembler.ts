@@ -295,6 +295,7 @@ function operatorSections(plan: InputPlan, choices?: InputChoices): Section[] {
         : part?.inactiveBy ? ["inactive_request", "by:" + part.inactiveBy]
         : part?.scope === "reference" ? ["reference"] : ["active", ...(part?.scope ? [part.scope] : [])];
       inputItems.push({ role: "input", ref: line.ref, version: line.ref,
+        ...(part?.span ? { sourceSpan: part.span } : {}),
         ...(part?.partId ? { partId: part.partId, ...(!indexed ? { expectedText: part.text } : {}) } : {}),
         ...(sharedWith ? { sharedWith } : {}),
         ...(line.reason === "active" && line.backgroundRef && !choice ? { backgroundRef: line.backgroundRef } : {}),
@@ -307,7 +308,8 @@ function operatorSections(plan: InputPlan, choices?: InputChoices): Section[] {
       text += "\n";
     }
     if (id === "input_changes") {
-      for (const { ref, by } of plan.retired) inputItems.push({ role: "input", ref,
+      for (const { ref, by, partId, span } of plan.retired) inputItems.push({ role: "input", ref,
+        ...(partId ? { partId } : {}), ...(span ? { sourceSpan: span } : {}),
         version: ref, form: "omit", reasons: ["retired", "by:" + by] });
       if (plan.earlierRetiredParts)
         text += plan.earlierRetiredParts + " earlier retired parts: see view=inputs.\n";

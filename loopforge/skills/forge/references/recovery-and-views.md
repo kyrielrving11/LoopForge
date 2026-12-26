@@ -154,6 +154,10 @@ a question and selects it for an independent start in this attempt.
   `deliveryRef` can pin that read or explain the shorter display. Refresh
   `view="current"` if it expires or after a compact. The host manages
   receipts automatically. Do not copy them into tool arguments.
+- After a compact, use the complete `current` view. Its `work.deliveryRef`
+  matches the live handle view's `workDeliveryRef`. A shortened prompt may
+  carry a different ref. If the recovered work is stale, refresh it and
+  check the latest inputs before acting.
 
 ## Read-only views
 

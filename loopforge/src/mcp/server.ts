@@ -279,15 +279,16 @@ export class McpServer {
   }
 
   private async handleLine(line: string): Promise<void> {
-    this.trace("request", line);
     if (this.closing) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
     } catch {
+      this.trace("request", line);
       this.emitResponse(errorResponse(undefined, -32700, "Parse error"));
       return;
     }
+    this.trace("request", line, parsed);
     if (!isJsonRpcRequest(parsed)) {
       this.emitResponse(errorResponse(undefined, -32600, "Invalid Request"));
       return;
@@ -304,11 +305,20 @@ export class McpServer {
     }
   }
 
-  private trace(direction: "request" | "response", payload: string): void {
+  private trace(direction: "request" | "response", payload: string, request?: unknown): void {
     const path = process.env.LOOPFORGE_MCP_TRACE;
     if (!path || !payload) return;
     try {
-      appendFileSync(path, `${JSON.stringify({ direction, payload })}\n`, "utf8");
+      // The raw envelopes can carry a private host credential, confirmation
+      // digests, user material and handles. Even RPC IDs are caller supplied.
+      const rpc = isJsonRpcRequest(request) ? request : undefined;
+      const method = rpc && ["initialize", "notifications/initialized",
+        "ping", "tools/list", "tools/call", "loopforge/host"].includes(rpc.method)
+        ? rpc.method : undefined;
+      const name = method === "tools/call" ? rpc?.params?.name : undefined;
+      const tool = typeof name === "string" && Object.hasOwn(TOOL_HANDLERS, name) ? name : undefined;
+      const event = { direction, bytes: Buffer.byteLength(payload), method, tool };
+      appendFileSync(path, JSON.stringify(event) + "\n", "utf8");
     } catch {
       // Diagnostics must never change MCP behavior.
     }

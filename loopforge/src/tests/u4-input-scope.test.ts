@@ -23,6 +23,55 @@ function status(ref: string) {
 }
 
 describe("U4 / only the issuer defines the scope of its explicit parts", () => {
+  it("keeps supplements of unresolved, withdrawn and fully replaced targets out of scope, focus and openings", async () => {
+    const limit = await f.receive(scoped("limit", "request"));
+    const source = statement("base");
+    await f.receive(source);
+    const withdrawal = { ...statement("withdrawn"), requestId: "base", relation: {
+      kind: "withdraw" as const, target: source.sourceKey, range: { whole: true as const } } };
+    await f.receive(withdrawal);
+    const invalid = { ...statement("unknown"), requestId: "base", relation: { kind: "unspecified" as const } };
+    await f.receive(invalid);
+    const older = { ...statement("earlier"), requestId: "base" };
+    await f.receive(older);
+    await f.receive({ ...statement("replacement"), requestId: "base", relation: {
+      kind: "replace", target: older.sourceKey, range: { whole: true } } });
+    const unresolved: string[] = [];
+    const targets = [source, withdrawal, invalid, older];
+    for (const target of targets) {
+      const extra = { ...template("child-" + target.sourceKey.messageId), requestId: "base",
+        focusRequestIds: ["base"], inactiveRequestIds: ["limit"],
+        relation: { kind: "supplement" as const, target: target.sourceKey } };
+      const ref = await f.receive(extra);
+      unresolved.push(ref);
+      assert.equal(status(ref), "unresolved");
+      assert.equal(status(limit), "active");
+      const catalog = new MemorySources();
+      catalog.expose({ sources: f.held().sources }, f.held().sources.inputs.length);
+      assert.equal(catalog.hasInputPart(ref, "common"), false);
+      assert.equal(catalog.currentRequest(), null);
+    }
+    await f.next();
+    await f.restart();
+    for (const ref of unresolved) {
+      assert.equal(status(ref), "unresolved");
+      assert.ok(f.items().some(i => i.ref === ref && i.reasons.includes("unresolved")));
+    }
+    assert.ok(!f.items().some(i => i.reasons.includes("input_focus")));
+    assert.equal(status(limit), "active");
+  });
+
+  it("keeps a supplement anchored to a partially surviving original, including its unnamed text", async () => {
+    const source = template("parent");
+    await f.receive(source);
+    await f.receive({ ...statement("edited"), requestId: "parent", relation: {
+      kind: "withdraw", target: source.sourceKey, range: { partIds: ["common"] } } });
+    const ref = await f.receive({ ...template("child"), requestId: "parent", focusRequestIds: ["parent"],
+      relation: { kind: "supplement", target: source.sourceKey } });
+    assert.equal(status(ref), "active");
+    assert.ok(f.named(ref).reasons.includes("input_focus"));
+  });
+
   it("keeps limits, unclassified text and gaps. Only explicit historical background and ended scopes become read routes", async () => {
     const root = structuredClone(f.held().operatorAcceptance);
     const a = await f.receive(scoped("A", "request"));

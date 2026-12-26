@@ -175,16 +175,19 @@ export function priorBranchRefs(history: CommittedHistory): ReadonlySet<string> 
 /** Apply only a precise earlier target in the same source and request. A
  * missing or conflicting target cannot silently withdraw an active part. */
 export function inputResolver() {
-  const known = new Map<string, ReceivedInput>();
+  // Keep every identity for duplicate detection. Only a resolved original
+  // with surviving text can anchor a subsequent relation.
+  const known = new Map<string, ReceivedInput | null>();
   const active: InputPart[] = [], retired: InputPart[] = [];
   const retiredRefs = new Set<string>();
   const unresolved: string[] = [];
   function add(item: ReceivedInput): boolean {
     if (item.origin !== "operator" || !item.sourceKey) return false;
     const { localRef, original, relation: r } = item;
-    if (known.has(key(item.sourceKey))) throw new Error("Duplicate visible source identity");
+    const identity = key(item.sourceKey);
+    if (known.has(identity)) throw new Error("Duplicate visible source identity");
     const target = "target" in r ? known.get(key(r.target)) : undefined;
-    known.set(key(item.sourceKey), item);
+    known.set(identity, null);
     if (r.kind === "unspecified" || ("target" in r && (!target ||
         target.requestId !== item.requestId || target.sourceKey?.source !== item.sourceKey.source))) {
       unresolved.push(localRef);
@@ -203,12 +206,16 @@ export function inputResolver() {
       }
       retiredRefs.add(targetRef);
       const removed = new Set(selected);
-      let kept = 0;
+      let kept = 0, survives = false;
       for (const p of active) {
         if (removed.has(p)) retired.push({ ...p, changedBy: localRef });
-        else active[kept++] = p;
+        else {
+          if (p.localRef === targetRef) survives = true;
+          active[kept++] = p;
+        }
       }
       active.length = kept;
+      if (!survives) known.set(key(r.target), null);
       if (r.kind === "withdraw") return true;
     }
     if (item.parts) {
@@ -228,6 +235,7 @@ export function inputResolver() {
       }
       gap(original.length);
     } else active.push({ localRef, text: original });
+    known.set(identity, item);
     return true;
   }
   return { add, active, retired, unresolved };

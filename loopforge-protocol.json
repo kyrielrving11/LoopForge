@@ -2879,6 +2879,21 @@
             "type": "number"
           }
         },
+        "sourceSpan": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "number"
+            },
+            "end": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ]
+        },
         "partId": {
           "type": "string"
         },

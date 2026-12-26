@@ -105,6 +105,8 @@ describe("v4.1.7 — status view=handle", () => {
       });
       assert.equal(handleView.view, "handle");
       assert.deepEqual(handleView.submissionHandle, sessionView.submissionHandle);
+      assert.equal(handleView.workDeliveryRef, started.deliveryRef);
+      assert.match(String(handleView.workDeliveryRef), /^[0-9a-f]{64}$/);
       assert.equal(handleView.round, 1);
       assert.equal(handleView.attempt, 1);
       assert.equal(handleView.status, "running");

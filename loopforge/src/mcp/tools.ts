@@ -896,6 +896,7 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
     properties: {
       view: { type: "string" }, viewRef: { type: "string" },
       heldId: { type: ["string", "null"] },
+      workDeliveryRef: { type: "string", description: "Canonical held delivery for verifying a current restore." },
       inputs: { type: "array", items: { type: "object", additionalProperties: true } },
       linkedVersions: { type: "array", items: { type: "object", additionalProperties: true } },
       ok: { type: "boolean" },
@@ -1676,6 +1677,8 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
           ? { guidanceId: held.promptArtifact.guidanceId }
           : {}),
         submissionHandle: state.handle,
+        ...(state.handle && held?.promptArtifact?.delivery
+          ? { workDeliveryRef: held.promptArtifact.delivery.deliveryRef } : {}),
         ...(state.reason ? { reason: state.reason } : {}),
         next: state.next,
       };

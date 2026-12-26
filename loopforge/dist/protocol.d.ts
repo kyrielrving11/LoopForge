@@ -816,7 +816,10 @@ export interface SourceKey {
 }
 export type InputRelation = {
     kind: "new" | "unspecified";
-} | {
+}
+/** The target must have a surviving part at arrival. A known identity
+ * alone cannot anchor a new instruction or change another request's scope. */
+ | {
     kind: "supplement";
     target: SourceKey;
 } | {
@@ -934,6 +937,12 @@ export interface DeliveryItem {
     form: "body" | "pointer" | "notice" | "omit";
     /** Half-open UTF-16 range of this occurrence in the actual work prompt. */
     range?: number[];
+    /** Original input coordinates of an unnamed span, including after it
+     * is retired. Independent of the range in the rendered prompt. */
+    sourceSpan?: {
+        start: number;
+        end: number;
+    };
     partId?: string;
     /** Exact JSON string of a named original, possibly at another occurrence. */
     bodyRange?: number[];
@@ -949,6 +958,9 @@ export interface DeliveryItem {
 /** Receipt for rendering only. No host delivery is implied by compilation. */
 export interface DeliveryPlan {
     rules: string;
+    /** The canonical plan's ref is exposed as workDeliveryRef on a live
+     * handle read and work.deliveryRef on the matching restore row. It
+     * stays independent of any shorter, transient continuation display. */
     deliveryRef: string;
     snapshotRef: string;
     event: DeliveryEvent;

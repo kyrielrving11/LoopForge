@@ -30,7 +30,7 @@ type InputLine = InputContent & {
 
 export interface InputPlan {
   groups: Partial<Record<Group, InputLine[]>>;
-  retired: { ref: string; by: string }[];
+  retired: { ref: string; by: string; partId?: string; span?: InputPart["span"] }[];
   earlierRetiredParts: number;
 }
 
@@ -185,7 +185,8 @@ export function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<string>, 
   if (held) selectDisplay(groups, byRef);
   const plan: InputPlan | undefined = Object.keys(groups).length ? {
     groups, earlierRetiredParts: current.earlierRetiredParts ?? 0,
-    retired: retired.map(p => ({ ref: p.localRef, by: p.changedBy! })),
+    retired: retired.map(p => ({ ref: p.localRef, by: p.changedBy!,
+      ...(p.partId ? { partId: p.partId } : {}), ...(p.span ? { span: p.span } : {}) })),
   } : undefined;
   return { current, plan };
 }

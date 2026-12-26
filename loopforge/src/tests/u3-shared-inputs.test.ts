@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { verifiedDelivery } from "../context-delivery.js";
 import { planInputs } from "../input-plan.js";
 import { appendInput, newSources, validTrustedInput } from "../round-sources.js";
+import type { DeliveryItem } from "../protocol.js";
 import type { SourceQuery } from "../source-views.js";
 import { inputFixture, tail, template } from "./_input-fixture.js";
 
@@ -71,8 +72,31 @@ describe("U3 / verbatim display in a single prompt", () => {
     assert.equal(old!.status, "retired");
     assert.equal(old!.changedBy, change);
     assert.equal(old!.text, tail);
-    assert.equal(f.named(a), undefined);
+    const notice = f.named(a);
+    assert.equal(notice.form, "omit");
+    assert.equal(notice.range, undefined);
+    assert.deepEqual(notice.reasons, ["retired", "by:" + change]);
     assert.ok(f.artifact().renderedPrompt.includes("Work A"));
+  });
+
+  it("distinguishes retired parts and unnamed spans from the same original in Explain", async () => {
+    const input = template("A");
+    const part = input.parts![0]!;
+    const ref = await f.receive(input);
+    const change = await f.receive({ ...template("withdraw"), requestId: "A",
+      relation: { kind: "withdraw", target: input.sourceKey, range: { whole: true } } });
+    await f.next();
+    await f.restart();
+    const why = f.manager.getSourceView(f.loopId, "delivery", { sourceRef: ref });
+    const rows = (why.items as { item: DeliveryItem }[]).map(row => row.item);
+    assert.deepEqual(rows.map(r => r.partId ?? r.sourceSpan), [
+      { start: 0, end: part.start }, part.id, { start: part.end, end: input.original.length },
+    ]);
+    for (const r of rows) {
+      assert.equal(r.form, "omit");
+      assert.equal(r.range, undefined);
+      assert.deepEqual(r.reasons, ["retired", "by:" + change]);
+    }
   });
 
   it("keeps ambiguous, unmarked, short, mutated, edited and cross-issuer candidates in full", async () => {

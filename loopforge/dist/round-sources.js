@@ -188,6 +188,8 @@ export function priorBranchRefs(history) {
 /** Apply only a precise earlier target in the same source and request. A
  * missing or conflicting target cannot silently withdraw an active part. */
 export function inputResolver() {
+    // Keep every identity for duplicate detection. Only a resolved original
+    // with surviving text can anchor a subsequent relation.
     const known = new Map();
     const active = [], retired = [];
     const retiredRefs = new Set();
@@ -196,10 +198,11 @@ export function inputResolver() {
         if (item.origin !== "operator" || !item.sourceKey)
             return false;
         const { localRef, original, relation: r } = item;
-        if (known.has(key(item.sourceKey)))
+        const identity = key(item.sourceKey);
+        if (known.has(identity))
             throw new Error("Duplicate visible source identity");
         const target = "target" in r ? known.get(key(r.target)) : undefined;
-        known.set(key(item.sourceKey), item);
+        known.set(identity, null);
         if (r.kind === "unspecified" || ("target" in r && (!target ||
             target.requestId !== item.requestId || target.sourceKey?.source !== item.sourceKey.source))) {
             unresolved.push(localRef);
@@ -218,14 +221,19 @@ export function inputResolver() {
             }
             retiredRefs.add(targetRef);
             const removed = new Set(selected);
-            let kept = 0;
+            let kept = 0, survives = false;
             for (const p of active) {
                 if (removed.has(p))
                     retired.push({ ...p, changedBy: localRef });
-                else
+                else {
+                    if (p.localRef === targetRef)
+                        survives = true;
                     active[kept++] = p;
+                }
             }
             active.length = kept;
+            if (!survives)
+                known.set(key(r.target), null);
             if (r.kind === "withdraw")
                 return true;
         }
@@ -249,6 +257,7 @@ export function inputResolver() {
         }
         else
             active.push({ localRef, text: original });
+        known.set(identity, item);
         return true;
     }
     return { add, active, retired, unresolved };

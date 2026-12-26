@@ -165,7 +165,8 @@ export function planInputs(inputs, prior, held) {
         selectDisplay(groups, byRef);
     const plan = Object.keys(groups).length ? {
         groups, earlierRetiredParts: current.earlierRetiredParts ?? 0,
-        retired: retired.map(p => ({ ref: p.localRef, by: p.changedBy })),
+        retired: retired.map(p => ({ ref: p.localRef, by: p.changedBy,
+            ...(p.partId ? { partId: p.partId } : {}), ...(p.span ? { span: p.span } : {}) })),
     } : undefined;
     return { current, plan };
 }

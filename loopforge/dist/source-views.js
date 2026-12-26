@@ -19,13 +19,15 @@ function observations(s, before, after = [], detail = false) {
 }
 const invalid = { error: "invalid_argument", errorMessage: "Invalid source query for this view." };
 const unavailable = { error: "source_unavailable", errorMessage: "Requested material is unavailable." };
+const isDigest = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 export function readSourceView(store, loopId, view, query = {}, maxToolResultBytes) {
     if (!loopId || !["current", "inputs", "memory", "history", "delivery"].includes(view) ||
         !query || typeof query !== "object" || Array.isArray(query))
         return invalid;
     const { select, refs, round, filter, pageSize } = query;
-    const keys = view === "delivery" ? ["round", "memoryId", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors : view === "inputs" ? ["select", "refs"]
-        : view === "history" ? ["round", "filter", "refs"] : ["select"];
+    const keys = view === "delivery" ? ["round", "memoryId", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
+        : view === "inputs" ? ["select", "refs", "partId", "snapshotRef", "deliveryRef"]
+            : view === "history" ? ["round", "filter", "refs"] : ["select"];
     if (Object.keys(query).some(k => !["cursor", "pageSize", ...keys].includes(k)) ||
         (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) ||
         (view === "delivery" && ((!!query.memoryId && !!query.sourceRef) ||
@@ -36,6 +38,10 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
             !refs.every(r => typeof r === "string" && r.length))) ||
         (view === "inputs" && (select === "read") !== !!refs) ||
+        (view === "inputs" && (("snapshotRef" in query && !isDigest(query.snapshotRef)) ||
+            ("deliveryRef" in query && !isDigest(query.deliveryRef)))) ||
+        ("partId" in query && (select !== "read" || refs?.length !== 1 ||
+            typeof query.partId !== "string" || !query.partId.trim())) ||
         (view === "history" && refs && (filter || round !== undefined)) ||
         (round !== undefined && (!Number.isSafeInteger(round) || round < 1)))
         return invalid;
@@ -84,8 +90,11 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
     const held = terminal ? null : pending;
     const snapshotRef = createHash("sha256").update(JSON.stringify([loopId, branchId,
         last?.transactionId, pending?.transactionId, lineage?.status, history.governanceEvents.at(-1)?.eventId,
-        pending?.promptArtifact?.stateHash, pending?.attempt, pending?.phase,
+        pending?.promptArtifact?.stateHash, pending?.promptArtifact?.inputDigest, pending?.attempt, pending?.phase,
     ])).digest("hex");
+    if (view === "inputs" && ((query.snapshotRef && query.snapshotRef !== snapshotRef) ||
+        (query.deliveryRef && query.deliveryRef !== verifiedDelivery(held?.promptArtifact ?? undefined)?.deliveryRef)))
+        return { error: "cursor_expired", errorMessage: "Read current again before requesting inputs from this snapshot." };
     const common = { ...(view === "delivery" ? { view: "explain", section: "delivery" } : { view }),
         loopId, branchId, snapshotRef, version: 3, scope: "visible_branch", rules: DELIVERY_RULES,
         ...(select ? { select } : {}),
@@ -194,6 +203,20 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             const byRef = new Map(inputs.map(i => [i.localRef, i]));
             if (!refs.every(ref => byRef.has(ref)))
                 return unavailable;
+            if (query.partId) {
+                const i = byRef.get(refs[0]);
+                const spec = i.parts?.find(p => p.id === query.partId);
+                if (!spec)
+                    return unavailable;
+                const resolved = resolveInputs(inputs, prior);
+                const matches = (p) => p.localRef === i.localRef && p.partId === spec.id;
+                const edit = resolved.retired.find(matches);
+                const status = edit ? "retired" : resolved.priorBranch?.some(matches) ? "requires_revalidation"
+                    : resolved.active.some(matches) ? "active" : "unresolved";
+                return page([{ localRef: i.localRef, sourceKey: i.sourceKey, requestId: i.requestId,
+                        relation: i.relation, part: spec, text: i.original.slice(spec.start, spec.end),
+                        status, ...(edit ? { changedBy: edit.changedBy } : {}), sealed: !!sealed }]);
+            }
             return page(refs.map(ref => prior.has(ref)
                 ? { ...byRef.get(ref), requiresRevalidation: true } : byRef.get(ref)));
         }

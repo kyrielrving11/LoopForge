@@ -1,5 +1,9 @@
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";
-export declare const DELIVERY_RULES = "4.2/U2";
+export declare const DELIVERY_RULES = "4.2/U3";
+/** Transient verification material. Never persisted in receipts. */
+export type RenderedInput = DeliveryItem & {
+    expectedText?: string;
+};
 export declare function digest(value: unknown): string;
 export declare function observation(ref: string, o: MachineObservation, detail?: boolean): {
     head?: string | undefined;
@@ -61,7 +65,7 @@ export declare function planDelivery(artifact: PromptArtifact, context: Delivery
     id: string;
     text: string;
     mandatory: boolean;
-    inputItems?: DeliveryItem[];
+    inputItems?: RenderedInput[];
 }[], display: ReturnType<typeof memoryDisplay>, budget: number): DeliveryPlan;
 /** Confirmed handoffs retain the plan and hash, without storing another
  * prompt. Digest comparisons cover the choices and their original offsets. */

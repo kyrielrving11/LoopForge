@@ -3,7 +3,7 @@
 import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
-export const DELIVERY_RULES = "4.2/U2";
+export const DELIVERY_RULES = "4.2/U3";
 export function digest(value) {
     return createHash("sha256").update(stableStringify(value)).digest("hex");
 }
@@ -168,6 +168,8 @@ export function planDelivery(artifact, context, sections, display, budget) {
     const { renderedPrompt: prompt, promptHash, stateHash } = artifact;
     const items = [];
     const requiredGaps = [];
+    const bodies = new Map();
+    const address = (ref, partId) => JSON.stringify([ref, partId]);
     let cursor = 0;
     for (const id of artifact.sections) {
         const section = sections.find(s => s.id === id);
@@ -184,11 +186,24 @@ export function planDelivery(artifact, context, sections, display, budget) {
         items.push({ role: "section", ref: id, version: stateHash, range: [start, cursor],
             reasons: [section.mandatory ? "required" : "optional"], form: "body" });
         if (section.inputItems) {
-            for (const item of section.inputItems) {
+            for (const { expectedText, ...item } of section.inputItems) {
                 const range = item.range?.map(n => start + n);
                 if (range && (range[0] < start || range[1] > cursor ||
                     prompt.slice(...range) !== section.text.slice(...item.range)))
                     requiredGaps.push(item.ref);
+                if (expectedText !== undefined && item.partId && range) {
+                    // The primary must already have rendered in this very prompt.
+                    // Resolve by identity and actual offsets, never by finding a label.
+                    const json = JSON.stringify(expectedText);
+                    const link = item.sharedWith;
+                    const body = link ? bodies.get(address(link.localRef, link.partId))
+                        : [range[1] - json.length, range[1]];
+                    if (!body || (!link && body[0] < range[0]) || prompt.slice(...body) !== json)
+                        throw new Error("Unverified input body for " + item.ref);
+                    item.bodyRange = body;
+                    if (!link)
+                        bodies.set(address(item.ref, item.partId), body);
+                }
                 items.push({ ...item, ...(range ? { range } : {}) });
             }
         }

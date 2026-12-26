@@ -1,6 +1,6 @@
 /** One projection for the work prompt and read-only orientation. Authority
- * belongs to workingInputs. Presentation may only move surviving parts. */
-import type { InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
+ * belongs to workingInputs. Display decisions never edit the originals. */
+import type { DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
 export declare const inputHeadings: {
     readonly input_focus: "Current work · source-selected requests";
     readonly input_arrivals: "Operator requests updated this round";
@@ -10,8 +10,13 @@ export declare const inputHeadings: {
     readonly input_prior: "Prior branch after restore. Recheck external permissions and effects before acting. Keep existing limits.";
 };
 type Group = keyof typeof inputHeadings;
-type InputContent = {
-    reason: "active" | "requires_revalidation";
+type Active = {
+    reason: "active";
+    part: InputPart;
+    sharedWith?: DeliveryItem["sharedWith"];
+};
+type InputContent = Active | {
+    reason: "requires_revalidation";
     part: InputPart;
 } | {
     reason: "revision";
@@ -70,12 +75,12 @@ export declare function orientation(plan?: InputPlan): {
     active: InputPart[];
     editsThisRound: {
         kind: "new" | "unspecified" | "supplement" | "replace" | "withdraw";
+        partId?: string | undefined;
         localRef: string;
         span?: {
             start: number;
             end: number;
         } | undefined;
-        partId?: string | undefined;
         changedBy?: string | undefined;
         requiresRevalidation?: true | undefined;
     }[];

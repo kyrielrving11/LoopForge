@@ -17,6 +17,7 @@ that answers your question. An ordinary read cannot submit work.
 | What is still in force after compaction? | `view="current"` for active parts, unresolved instructions, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
 | Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
 | What was said exactly? | `view="inputs", select="read", refs=[...]` with returned local references. Check `origin`. An `unverified_relay` cannot authorize an action. |
+| Which original supplied this text? | Add `partId` with one input ref. Use the top-level `snapshotRef` from current to pin the read. Refresh current on expiry. A shared body applies independently to each occurrence. |
 | What actually ran? | `view="history", refs=[...]` for exact observation, report or transaction references. Inspect command output and any truncation. |
 | Did the last submission commit? | `view="session"` exposes `last_submission`. Compare the round and attempt, then check the committed record. A prepared prompt cannot confirm an external delivery. |
 

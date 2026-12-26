@@ -924,6 +924,15 @@ export type InputRelation =
   | { kind: "replace" | "withdraw"; target: SourceKey;
       range: { whole: true } | { partIds: string[] } };
 
+export interface InputPartSpec {
+  id: string;
+  start: number;
+  end: number;
+  /** The issuer permits this template role to share a verbatim display
+   * within a prompt. Each occurrence retains its own obligations. */
+  shareKey?: string;
+}
+
 /** B1 accepts text retained in this Vault. Part offsets are UTF-16 code
  * units in the unmodified original, end exclusive. Named parts define
  * revision targets. Nonblank text outside them remains in force. */
@@ -931,7 +940,7 @@ export interface TrustedInput {
   sourceKey: SourceKey;
   requestId: string;
   original: string;
-  parts?: { id: string; start: number; end: number }[];
+  parts?: InputPartSpec[];
   relation: InputRelation;
   /** Optional display selection issued by this source. Lists its own known
    * request IDs, including the incoming one if desired. Replaces only this
@@ -947,7 +956,7 @@ export interface ReceivedInput {
   sourceKey?: SourceKey;
   requestId?: string;
   original: string;
-  parts?: { id: string; start: number; end: number }[];
+  parts?: InputPartSpec[];
   relation: InputRelation;
   /** Present only on trusted input. Applied after resolving the relation. */
   focusRequestIds?: string[];
@@ -1008,8 +1017,12 @@ export interface DeliveryItem {
   role: string;
   reasons: string[];
   form: "body" | "pointer" | "notice" | "omit";
-  /** Half-open UTF-16 range in the actual work prompt. */
+  /** Half-open UTF-16 range of this occurrence in the actual work prompt. */
   range?: number[];
+  partId?: string;
+  /** Exact JSON string of a named original, possibly at another occurrence. */
+  bodyRange?: number[];
+  sharedWith?: { localRef: string; partId: string };
   gap?: string;
 }
 

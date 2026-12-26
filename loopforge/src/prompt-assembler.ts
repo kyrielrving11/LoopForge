@@ -20,13 +20,12 @@ import {
   partitionActiveConstraints,
 } from "./canonical-state.js";
 import type {
-  DeliveryItem,
   PromptArtifact,
   PromptContextMode,
   PromptContextReason,
 } from "./protocol.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
-import { memoryDisplay, planDelivery, type DeliveryContext } from "./context-delivery.js";
+import { memoryDisplay, planDelivery, type DeliveryContext, type RenderedInput } from "./context-delivery.js";
 import { inputHeadings, renderInputLine, type InputPlan } from "./input-plan.js";
 import {
   MACHINE_EVIDENCE_AUTHORITY,
@@ -107,7 +106,7 @@ interface Section {
   id: string;
   text: string;
   /** Input ranges relative to this exact section, before priority ordering. */
-  inputItems?: DeliveryItem[];
+  inputItems?: RenderedInput[];
   mandatory: boolean;
   /** v3.9.4: the active normative ids this section actually rendered. A
    *  narrative section declares `[]`; coverage is computed from these
@@ -270,13 +269,17 @@ function operatorSections(plan: InputPlan): Section[] {
     if (!lines?.length) continue;
     const route = sections.length ? "" : " · view=inputs for originals";
     let text = "### " + inputHeadings[id] + route + "\n";
-    const inputItems: DeliveryItem[] = [];
+    const inputItems: RenderedInput[] = [];
     for (const line of lines) {
       const start = text.length;
       text += renderInputLine(line);
+      const sharedWith = line.reason === "active" && line.sharedWith;
       inputItems.push({ role: "input", ref: line.ref, version: line.ref,
-        reasons: [line.reason, line.relation, id, ...(line.received ? ["received_this_round"] : [])],
-        form: line.reason === "revision" ? "notice" : "body", range: [start, text.length] });
+        ...("part" in line && line.part.partId ? { partId: line.part.partId, expectedText: line.part.text } : {}),
+        ...(sharedWith ? { sharedWith } : {}),
+        reasons: [line.reason, line.relation, id, ...(line.received ? ["received_this_round"] : []),
+          ...(sharedWith ? ["shared_verbatim"] : [])],
+        form: sharedWith ? "pointer" : line.reason === "revision" ? "notice" : "body", range: [start, text.length] });
       text += "\n";
     }
     if (id === "input_changes") {

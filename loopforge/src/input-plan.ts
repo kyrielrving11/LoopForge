@@ -1,6 +1,6 @@
 /** One projection for the work prompt and read-only orientation. Authority
- * belongs to workingInputs. Presentation may only move surviving parts. */
-import type { InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
+ * belongs to workingInputs. Display decisions never edit the originals. */
+import type { DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
 import { workingInputs } from "./round-sources.js";
 
 export const inputHeadings = {
@@ -13,8 +13,10 @@ export const inputHeadings = {
 } as const;
 
 type Group = keyof typeof inputHeadings;
+type Active = { reason: "active"; part: InputPart; sharedWith?: DeliveryItem["sharedWith"] };
 type InputContent =
-  | { reason: "active" | "requires_revalidation"; part: InputPart }
+  | Active
+  | { reason: "requires_revalidation"; part: InputPart }
   | { reason: "revision"; target: Omit<InputPart, "text"> }
   | { reason: "withdrawal" | "unresolved"; original: string };
 
@@ -38,14 +40,58 @@ function address(p: Omit<InputPart, "text">) {
 /** Keep originals and positions structured until the prompt is rendered. */
 export function renderInputLine(line: InputLine): string {
   switch (line.reason) {
-    case "active": case "requires_revalidation":
-      return (line.reason === "active" ? "Active " : "Prior ") +
-        address(line.part) + " " + JSON.stringify(line.part.text);
+    case "active":
+      return "Active " + address(line.part) + " " + (line.sharedWith
+        ? "[Same text as " + address(line.sharedWith) + " above. Applies independently here.]"
+        : JSON.stringify(line.part.text));
+    case "requires_revalidation":
+      return "Prior " + address(line.part) + " " + JSON.stringify(line.part.text);
     case "revision":
       return "Revision " + line.ref + " " + line.relation + " of " + address(line.target);
     case "withdrawal": case "unresolved":
       return (line.reason === "withdrawal" ? "Withdrawal " : "Unresolved ") +
         line.ref + " " + JSON.stringify(line.original);
+  }
+}
+
+/** A trusted template role is only a candidate. Require one unambiguous
+ * foreground body and exact equality across the whole candidate group.
+ * Never use the latest arrival, a textual heading or a past delivery as a key. */
+function selectDisplay(groups: InputPlan["groups"], byRef: ReadonlyMap<string, ReceivedInput>) {
+  if (!groups.operator_inputs || !(groups.input_focus || groups.input_arrivals) ||
+      groups.input_unresolved || groups.input_prior) return;
+  type Row = InputLine & Active;
+  const templates = new Map<string, { foreground: Row[]; continuing: Row[] }>();
+  const edited = new Set<string>();
+  const family = (i: ReceivedInput) => JSON.stringify([i.sourceKey?.source, i.requestId]);
+  for (const i of byRef.values()) {
+    if (i.origin === "operator" && i.relation.kind !== "new") edited.add(family(i));
+  }
+  const specs = new Map([...byRef.values()].flatMap(i => i.parts
+    ? [[i.localRef, new Map(i.parts.map(p => [p.id, p]))] as const] : []));
+  for (const group of ["input_focus", "input_arrivals", "operator_inputs"] as const) {
+    for (const line of groups[group] ?? []) {
+      if (line.reason !== "active" || !line.part.partId) continue;
+      const spec = specs.get(line.ref)?.get(line.part.partId);
+      const i = byRef.get(line.ref)!;
+      if (!spec?.shareKey || edited.has(family(i))) continue;
+      const key = JSON.stringify([i.sourceKey!.source, spec.id, spec.shareKey]);
+      const set = templates.get(key) ?? { foreground: [], continuing: [] };
+      (group === "operator_inputs" ? set.continuing : set.foreground).push(line);
+      templates.set(key, set);
+    }
+  }
+  for (const { foreground, continuing } of templates.values()) {
+    if (foreground.length !== 1 || !continuing.length) continue;
+    const { part } = foreground[0]!;
+    if (continuing.some(line => line.part.text !== part.text)) continue;
+    const sharedWith = { localRef: part.localRef, partId: part.partId! };
+    for (const line of continuing) {
+      const original = renderInputLine(line);
+      const pointer = renderInputLine({ ...line, sharedWith });
+      if (pointer.length < original.length && Buffer.byteLength(pointer) < Buffer.byteLength(original))
+        line.sharedWith = sharedWith;
+    }
   }
 }
 
@@ -107,6 +153,7 @@ export function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<string>, 
   for (const ref of unresolved)
     append("input_unresolved", ref, { reason: "unresolved", original: byRef.get(ref)!.original });
 
+  if (held) selectDisplay(groups, byRef);
   const plan: InputPlan | undefined = Object.keys(groups).length ? {
     groups, earlierRetiredParts: current.earlierRetiredParts ?? 0,
     retired: retired.map(p => ({ ref: p.localRef, by: p.changedBy! })),

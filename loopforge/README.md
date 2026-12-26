@@ -188,12 +188,22 @@ file is automatically imported.
 
 The work prompt separates the initial operator task, explicitly selected
 requests, requests updated in this round and other continuing inputs. Active
-parts remain inline. Arrival order never cancels a request. A trusted application
+parts default to full text. Arrival order never cancels a request. A trusted application
 can include `focusRequestIds` in an input to select known requests from the
 same issuer, including the incoming request. Omit the field to leave selection
 alone or send `[]` to clear it for that issuer. A selection lasts only while
 at least one of its original parts survives on the current branch. Unresolved
 inputs cannot change focus. This affects presentation only.
+
+An issuer may give a named part a nonempty `shareKey` for a specific
+template role. One foreground copy can then supply the exact text of
+continuing occurrences with the same issuer, part ID and key. Each retains
+its own address, obligations and receipt. Unresolved links, prior branches,
+edits to that request, ambiguous targets or a single changed character
+prevent sharing. The root task is always independent. In a delivery
+explanation, `range` locates this occurrence and `bodyRange` the quoted
+original in the same prompt. Both are half-open UTF-16 ranges. The
+`sharedWith` reference identifies the occurrence providing that body.
 
 A successful save returns `incoming.status=stored` and a local reference.
 A duplicate source key with identical content returns the original reference.
@@ -215,7 +225,11 @@ With a durable loop ID, use `loopforge_status` and these views.
   including its task, without requiring a later message reference.
 - `inputs` returns original texts, changes and unresolved links. Use
   `select="active"` for the same working resolution as `current`, or
-  `select="read"` with `refs` for exact originals. Working views show the
+  `select="read"` with `refs` for exact originals. Add `partId` with one
+  reference for the named text, original bounds and resolution status.
+  Optionally pin inputs to the top-level `snapshotRef` from a source read
+  and/or `work.deliveryRef` from current. Refresh current on expiry.
+  Working views show the
   direct edits behind surviving parts, retain all withdrawals and count
   earlier superseded parts in `earlierRetiredParts`. Omit the selector for
   all originals, retired text and intermediate changes.

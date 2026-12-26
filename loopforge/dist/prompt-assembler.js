@@ -170,9 +170,13 @@ function operatorSections(plan) {
         for (const line of lines) {
             const start = text.length;
             text += renderInputLine(line);
+            const sharedWith = line.reason === "active" && line.sharedWith;
             inputItems.push({ role: "input", ref: line.ref, version: line.ref,
-                reasons: [line.reason, line.relation, id, ...(line.received ? ["received_this_round"] : [])],
-                form: line.reason === "revision" ? "notice" : "body", range: [start, text.length] });
+                ...("part" in line && line.part.partId ? { partId: line.part.partId, expectedText: line.part.text } : {}),
+                ...(sharedWith ? { sharedWith } : {}),
+                reasons: [line.reason, line.relation, id, ...(line.received ? ["received_this_round"] : []),
+                    ...(sharedWith ? ["shared_verbatim"] : [])],
+                form: sharedWith ? "pointer" : line.reason === "revision" ? "notice" : "body", range: [start, text.length] });
             text += "\n";
         }
         if (id === "input_changes") {

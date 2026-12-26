@@ -6,6 +6,8 @@ export interface SourceQuery extends MemoryQuery {
     deliveryRef?: string;
     select?: "active" | "read" | "initial" | "focus";
     refs?: string[];
+    partId?: string;
+    snapshotRef?: string;
     round?: number;
     filter?: HistoryFilter;
     pageSize?: number;

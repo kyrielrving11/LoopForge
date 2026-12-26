@@ -2432,6 +2432,28 @@
         }
       ]
     },
+    "InputPartSpec": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "end": {
+          "type": "number"
+        },
+        "shareKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "end"
+      ]
+    },
     "TrustedInput": {
       "type": "object",
       "properties": {
@@ -2447,23 +2469,7 @@
         "parts": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "start": {
-                "type": "number"
-              },
-              "end": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "id",
-              "start",
-              "end"
-            ]
+            "$ref": "#/$defs/InputPartSpec"
           }
         },
         "relation": {
@@ -2521,23 +2527,7 @@
         "parts": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "start": {
-                "type": "number"
-              },
-              "end": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "id",
-              "start",
-              "end"
-            ]
+            "$ref": "#/$defs/InputPartSpec"
           }
         },
         "relation": {
@@ -2792,6 +2782,30 @@
           "items": {
             "type": "number"
           }
+        },
+        "partId": {
+          "type": "string"
+        },
+        "bodyRange": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "sharedWith": {
+          "type": "object",
+          "properties": {
+            "localRef": {
+              "type": "string"
+            },
+            "partId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "localRef",
+            "partId"
+          ]
         },
         "gap": {
           "type": "string"

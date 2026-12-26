@@ -113,6 +113,7 @@ export function beforeRef(s: RoundSources, index: number): string {
 }
 
 export function validSources(t: RoundTransactionSnapshot): boolean {
+  if (t.promptArtifact?.delivery?.continuation) return false;
   const s = t.sources;
   if (!Array.isArray(t.beforeEvidence) || !Array.isArray(t.dreams) ||
       !record(s, ["heldId", "inputs", "dreamInputCounts", "openingAcks"]) ||

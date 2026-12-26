@@ -1042,6 +1042,9 @@ export interface DeliveryItem {
   /** Exact JSON string of a named original, possibly at another occurrence. */
   bodyRange?: number[];
   sharedWith?: { localRef: string; partId: string };
+  /** Exact issuer, version, range, scope and text of independently readable
+   * background. Absent on requirements, uncertain relations and prior branches. */
+  backgroundRef?: string;
   gap?: string;
 }
 
@@ -1055,6 +1058,13 @@ export interface DeliveryPlan {
   scope: string;
   capabilityRef: string;
   openingSource?: string;
+  /** Live controlled-host response only. The held work artifact remains
+   * complete and independently readable after a transport or context loss. */
+  continuation?: {
+    baseDeliveryRef: string;
+    fullDeliveryRef: string;
+    savedBytes: number;
+  };
   items: DeliveryItem[];
   coverage: "complete" | "partial" | "unavailable";
   requiredGaps: string[];

@@ -1,3 +1,6 @@
+/** One projection for the work prompt and read-only orientation. Authority
+ * belongs to workingInputs. Display decisions never edit the originals. */
+import { createHash } from "node:crypto";
 import { workingInputs } from "./round-sources.js";
 export const inputHeadings = {
     input_focus: "Current work · source-selected requests",
@@ -19,12 +22,13 @@ function scopeLabel(p) {
         return "Reference only";
     return p.scope === "persistent" ? "Persistent" : "Active";
 }
+export const INPUT_READ_ROUTE = "[view=inputs select=read with refs=[localRef] and partId]";
 /** Opening a pointer changes only the representation, never its label. */
 export function renderInputLine(line, expand = false) {
     switch (line.reason) {
         case "active":
             return scopeLabel(line.part) + " " + address(line.part) + " " +
-                (!expand && line.indexed ? "[view=inputs select=read with refs=[localRef] and partId]"
+                (!expand && line.indexed ? INPUT_READ_ROUTE
                     : !expand && line.sharedWith
                         ? "[Same text as " + address(line.sharedWith) + " above. Applies independently here.]"
                         : JSON.stringify(line.part.text));
@@ -48,7 +52,7 @@ function smaller(original, pointer) {
  * foreground body and exact equality across the whole candidate group.
  * Never use the latest arrival, a textual heading or a past delivery as a key. */
 function selectDisplay(groups, byRef) {
-    if (!groups.operator_inputs || groups.input_unresolved || groups.input_prior)
+    if (groups.input_unresolved || groups.input_prior)
         return;
     const templates = new Map();
     const edited = new Set();
@@ -68,6 +72,11 @@ function selectDisplay(groups, byRef) {
             if (!spec || edited.has(family(i)))
                 continue;
             if (line.part.inactiveBy || spec.scope === "reference") {
+                const { source, messageId, revision } = i.sourceKey;
+                line.backgroundRef = createHash("sha256").update(JSON.stringify([
+                    line.ref, source, messageId, revision, i.requestId, spec.id, spec.start, spec.end,
+                    spec.scope, line.part.inactiveBy, line.part.text,
+                ])).digest("hex");
                 if (group === "operator_inputs" && smaller(renderInputLine(line), renderInputLine({ ...line, indexed: true })))
                     line.indexed = true;
                 continue;

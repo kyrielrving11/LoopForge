@@ -403,6 +403,35 @@ UTF-8 byte limit of a serialized MCP tool result. If a response cannot fit,
 status and the saved receipt before resuming. A write may already have
 succeeded. Paged reads account for the same limit.
 
+### Verified continuations
+
+On a same-invocation continuation (L1) or same-round retry (L0), a trusted
+host can confirm receipt of the preceding delivery. Only unchanged named
+references or material from an explicitly inactive request can then shrink
+to `[unchanged · view=inputs select=read]`. The line keeps its label, local
+reference and part ID. A previous read route alone cannot replace a body.
+Unknown scope, unresolved edits, required constraints, rejection details and
+explicitly selected material retain their normal display rules.
+
+To retrieve the exact original, call `loopforge_status` with `loopId`,
+`view="inputs"`, `select="read"`, `refs=[localRef]` and `partId`. Pass the
+returned `deliveryRef` to pin the read or to inspect `section="delivery"`
+in Explain. For a shortened prompt, `continuation` gives the preceding
+`baseDeliveryRef`, the current `fullDeliveryRef` and the UTF-8 `savedBytes`
+in the prompt. Ranges describe the specific rendition selected by the ref.
+The shortened rendition is available only while that work and owner are
+live. On expiry, refresh `view="current"` for the durable work and its ref.
+
+A private MCP peer with `continuation="native_receipt_v1"` can supply
+`retainedPrompt` beside `arguments` on the next submission. For the initial
+activated prompt this is the exact confirmed prompt hash. For later results
+it is SHA-256 of the UTF-8 bytes of `JSON.stringify([promptText, metadataText])`
+from the two native MCP text blocks. Only send it for an uninterrupted,
+observed delivery in the same instance. Omit it on any uncertainty, including
+compaction. The field is never an agent tool argument. Reads and opening
+acknowledgements cannot establish continuity. Independent starts, recovery,
+changed held work and missing evidence use the regular full compilation.
+
 ### Round results
 
 Round results keep three kinds of facts separate: the **Agent report**

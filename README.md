@@ -179,6 +179,11 @@ can select entries, named input parts, observations or pending changes. Inspect 
 `view="explain", section="delivery", deliveryRef`.
 Check the current workspace before relying on an old conclusion.
 
+On a verified continuation or retry, an unchanged optional reference can
+appear as a short address. Use `view="inputs", select="read"` with its
+`refs` and `partId` for the original. [Delivery evidence](loopforge/README.md#verified-continuations)
+expires when the live work changes. Recovery still uses the complete current work.
+
 ### The handle protects the held round
 
 Responses that hold a round return a durable `loopId` and an exact

@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 import { appendFileSync } from "node:fs";
 import type { LoopStore } from "../loop-store.js";
 import { parseTransition } from "./host-control.js";
+import type { LiveTurn } from "./continuity.js";
 import { SessionManager } from "./session.js";
 import {
   TOOL_HANDLERS,
@@ -362,6 +363,7 @@ export class McpServer {
             selectors: { current: ["focus"], inputs: ["initial", "active", "read"] },
             explainSection: "delivery", opening: ["held", "successor", "request"],
             confirmation: this.channel ? "host_control_v1" : "trusted_library_only",
+            ...(this.channel ? { continuation: "native_receipt_v1" } : {}),
             ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),
           },
           "loopforge/memory": {
@@ -399,6 +401,7 @@ export class McpServer {
     // Ownership comes from the private peer, never the tool payload. The
     // ordinary MCP path retains per-loop scheduling and immediate control.
     const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
+    let turn: LiveTurn | undefined;
     if (!["loopforge_status", "loopforge_replay"].includes(params.name)) {
       const sessionId = isRecord(args.submissionHandle) ? args.submissionHandle.sessionId : args.sessionId;
       const loopId = typeof args.loopId === "string" ? args.loopId :
@@ -413,13 +416,19 @@ export class McpServer {
           (resume || (owner.phase === "active" && owner.instance?.instanceId === params.instanceId))
         : !this.channel || start || resume;
       if (!allowed) throw new JsonRpcError(-32602, "Inactive host generation");
+      if (controlled && owner && typeof loopId === "string" && params.name === "loopforge_next" &&
+          args.evaluation && args.currentUserInstruction === undefined && args.recovery === undefined) {
+        const session = this.mgr.getByLoopId(loopId);
+        if (session) turn = this.mgr.continuity.begin(session, owner, args.submissionHandle, params.retainedPrompt);
+      }
     }
-    return this.executeTool(params.name, args) as unknown as Record<string, unknown>;
+    return this.executeTool(params.name, args, turn) as unknown as Record<string, unknown>;
   }
 
   private async executeTool(
     name: string,
     args: Record<string, unknown>,
+    turn?: LiveTurn,
   ): Promise<McpToolResult> {
     const handler = TOOL_HANDLERS[name];
     if (!handler) throw new JsonRpcError(-32602, `Unknown tool: ${name}`);
@@ -431,7 +440,8 @@ export class McpServer {
       }
       throw error;
     }
-    const output = await handler(this.mgr, args);
+    const canonical = await handler(this.mgr, args);
+    const output = turn?.project(canonical) ?? canonical;
     // v3.8: the uniform tool result envelope — every tool answers with
     // { ok: true, ...payload } or { ok: false, error: ToolError }. Handlers
     // keep returning their in-band error string; this boundary is the single
@@ -495,9 +505,11 @@ export class McpServer {
     // isError. Newer structuredContent fields make strict older clients reject
     // otherwise valid success responses as an unknown result variant.
     const result: McpToolResult = isError ? { content, isError: true } : { content };
-    if (this.maxToolResultBytes === Infinity) return result;
-    const bytes = Buffer.byteLength(JSON.stringify(result));
-    if (bytes <= this.maxToolResultBytes) return result;
+    const bytes = this.maxToolResultBytes === Infinity ? 0 : Buffer.byteLength(JSON.stringify(result));
+    if (bytes <= this.maxToolResultBytes) {
+      if (prompt && !isError) turn?.offered(prompt, content[1]!.text);
+      return result;
+    }
 
     // A commit may already be durable. Withhold the whole work surface, in
     // particular the handle, rather than dispatching a partial instruction.

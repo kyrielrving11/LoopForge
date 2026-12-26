@@ -136,6 +136,8 @@ describe("Generated JSON Schema — top-level", () => {
     assert.equal(props("InputPartSpec").shareKey.type, "string");
     assert.ok(props("DeliveryItem").sharedWith);
     assert.ok(props("DeliveryItem").bodyRange);
+    assert.equal(props("DeliveryItem").backgroundRef.type, "string");
+    assert.deepEqual(props("DeliveryPlan").continuation.required, ["baseDeliveryRef", "fullDeliveryRef", "savedBytes"]);
     assert.deepEqual(required("OperatorFocus"), ["selected", "updated", "continuingParts", "revalidationParts"]);
     for (const name of ["TrustedInput", "ReceivedInput"]) {
       assert.equal(props(name).focusRequestIds.type, "array");

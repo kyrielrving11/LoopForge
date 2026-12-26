@@ -194,6 +194,7 @@ function operatorSections(plan, choices) {
             inputItems.push({ role: "input", ref: line.ref, version: line.ref,
                 ...(part?.partId ? { partId: part.partId, ...(!indexed ? { expectedText: part.text } : {}) } : {}),
                 ...(sharedWith ? { sharedWith } : {}),
+                ...(line.reason === "active" && line.backgroundRef && !choice ? { backgroundRef: line.backgroundRef } : {}),
                 ...(choice === "display_budget" ? { gap: choice } : {}),
                 reasons: [...reasons, line.relation, id, ...(line.received ? ["received_this_round"] : []),
                     ...(choice ? ["opening"] : []), ...(sharedWith ? ["shared_verbatim"] : []),

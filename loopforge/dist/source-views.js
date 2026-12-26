@@ -1,6 +1,7 @@
 /** 4.2.0 source reads. No lease, session reconstruction, commands or writes.
  * The caller supplies an already selected local Vault and loop. */
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { boundaryResolverFor } from "./loop-store.js";
 import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
@@ -20,7 +21,7 @@ function observations(s, before, after = [], detail = false) {
 const invalid = { error: "invalid_argument", errorMessage: "Invalid source query for this view." };
 const unavailable = { error: "source_unavailable", errorMessage: "Requested material is unavailable." };
 const isDigest = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
-export function readSourceView(store, loopId, view, query = {}, maxToolResultBytes) {
+export function readSourceView(store, loopId, view, query = {}, maxToolResultBytes, live) {
     if (!loopId || !["current", "inputs", "memory", "history", "delivery"].includes(view) ||
         !query || typeof query !== "object" || Array.isArray(query))
         return invalid;
@@ -92,8 +93,14 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         last?.transactionId, pending?.transactionId, lineage?.status, history.governanceEvents.at(-1)?.eventId,
         pending?.promptArtifact?.stateHash, pending?.promptArtifact?.inputDigest, pending?.attempt, pending?.phase,
     ])).digest("hex");
+    const delivery = query.deliveryRef && held && (live || view === "inputs") &&
+        verifiedDelivery(held.promptArtifact ?? undefined);
+    const projection = delivery && live && live.plan.deliveryRef === query.deliveryRef &&
+        lineage?.session_id === live.sessionId && lineage.status === "running" &&
+        isDeepStrictEqual(lineage.host_control, live.owner) &&
+        live.plan.continuation?.fullDeliveryRef === delivery.deliveryRef ? live.plan : undefined;
     if (view === "inputs" && ((query.snapshotRef && query.snapshotRef !== snapshotRef) ||
-        (query.deliveryRef && query.deliveryRef !== verifiedDelivery(held?.promptArtifact ?? undefined)?.deliveryRef)))
+        (query.deliveryRef && !projection && (!delivery || query.deliveryRef !== delivery.deliveryRef))))
         return { error: "cursor_expired", errorMessage: "Read current again before requesting inputs from this snapshot." };
     const common = { ...(view === "delivery" ? { view: "explain", section: "delivery" } : { view }),
         loopId, branchId, snapshotRef, version: 3, scope: "visible_branch", rules: DELIVERY_RULES,
@@ -103,10 +110,10 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
     if (view === "delivery") {
         const all = [...history.rounds, ...(held ? [held] : [])];
         const candidates = round ? all.filter(r => r.round === round) : all;
-        const target = query.deliveryRef ? candidates.find(r => r.promptArtifact?.delivery?.deliveryRef === query.deliveryRef ||
+        const target = query.deliveryRef ? candidates.find(r => (projection && r === held) || r.promptArtifact?.delivery?.deliveryRef === query.deliveryRef ||
             r.sources?.openingAcks?.some(a => a.plan.deliveryRef === query.deliveryRef)) : candidates.at(-1);
         const ack = target?.sources?.openingAcks?.find(a => a.plan.deliveryRef === query.deliveryRef);
-        const plan = ack?.plan ?? verifiedDelivery(target?.promptArtifact ?? undefined);
+        const plan = projection ?? ack?.plan ?? verifiedDelivery(target?.promptArtifact ?? undefined);
         if (!target || !plan || target.sources?.heldId !== plan.scope)
             return page([], [{ reason: "not_reconstructable" }]);
         const { items, ...metadata } = plan;

@@ -8,7 +8,7 @@ import type {
 } from "./protocol.js";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
 
-export const DELIVERY_RULES = "4.2/U4";
+export const DELIVERY_RULES = "4.2/U5";
 
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & { expectedText?: string };

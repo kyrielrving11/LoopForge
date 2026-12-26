@@ -3,7 +3,7 @@
 import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
-export const DELIVERY_RULES = "4.2/U4";
+export const DELIVERY_RULES = "4.2/U5";
 export const inputKey = (ref, partId) => JSON.stringify([ref, partId]);
 export function digest(value) {
     return createHash("sha256").update(stableStringify(value)).digest("hex");

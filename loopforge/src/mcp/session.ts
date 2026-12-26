@@ -18,6 +18,7 @@ import { parseHostControl, type HostTransition } from "./host-control.js";
 import { verifiedDelivery } from "../context-delivery.js";
 import { readSourceView, type SourceQuery, type SourceView } from "../source-views.js";
 import { requestSelectionIssue, priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
+import { WorkContinuity } from "./continuity.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
@@ -210,6 +211,7 @@ function dreamRefusalReason(result: AdvanceResult): string {
 // ── SessionManager ─────────────────────────────────────────────────────────
 
 export class SessionManager implements SessionRegistry {
+  readonly continuity = new WorkContinuity();
   private sessions = new Map<string, McpSession>();
   /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
    *  sessionId, so sessionId is not a safe serialization key. */
@@ -2741,6 +2743,7 @@ export class SessionManager implements SessionRegistry {
           throw error;
         }
       } else save(active);
+      this.continuity.activate(session, active);
       delete session.lostContextReason;
       return { control: active, submissionHandle: makeSubmissionHandle(session) };
     });
@@ -2754,7 +2757,10 @@ export class SessionManager implements SessionRegistry {
 
   getSourceView(loopId: string, view: SourceView, query?: SourceQuery): Record<string, unknown> {
     validateLoopId(loopId);
-    return readSourceView(this.loopStore, loopId, view, query, this.maxToolResultBytes);
+    const session = query?.deliveryRef ? this.getByLoopId(loopId) : undefined;
+    const plan = this.continuity.projection(session);
+    const live = plan && session?.hostControl ? { plan, owner: session.hostControl, sessionId: session.sessionId } : undefined;
+    return readSourceView(this.loopStore, loopId, view, query, this.maxToolResultBytes, live);
   }
 
   /** v3.8: Read-only per-round "why" view over committed facts. Never

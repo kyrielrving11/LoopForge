@@ -2903,6 +2903,9 @@
             "partId"
           ]
         },
+        "backgroundRef": {
+          "type": "string"
+        },
         "gap": {
           "type": "string"
         }
@@ -2966,6 +2969,25 @@
         },
         "openingSource": {
           "type": "string"
+        },
+        "continuation": {
+          "type": "object",
+          "properties": {
+            "baseDeliveryRef": {
+              "type": "string"
+            },
+            "fullDeliveryRef": {
+              "type": "string"
+            },
+            "savedBytes": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "baseDeliveryRef",
+            "fullDeliveryRef",
+            "savedBytes"
+          ]
         },
         "items": {
           "type": "array",

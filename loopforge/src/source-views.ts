@@ -1,6 +1,7 @@
 /** 4.2.0 source reads. No lease, session reconstruction, commands or writes.
  * The caller supplies an already selected local Vault and loop. */
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { boundaryResolverFor, type LoopStore } from "./loop-store.js";
 import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
@@ -13,7 +14,7 @@ import { DELIVERY_RULES, boundaryChanges, observation, observationLookup, verifi
 import { LOOP_MEMORY_LIMITS, replayLoopMemory } from "./loop-memory.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import { pageBytes, readPage } from "./read-page.js";
-import type { MachineObservation, HistoryFilter, MemoryDirectoryHint, RoundSources } from "./protocol.js";
+import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, MemoryDirectoryHint, RoundSources } from "./protocol.js";
 
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery {
@@ -38,7 +39,8 @@ const unavailable = { error: "source_unavailable", errorMessage: "Requested mate
 const isDigest = (v: unknown) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 
 export function readSourceView(store: LoopStore, loopId: string, view: SourceView,
-    query: SourceQuery = {}, maxToolResultBytes?: number): Record<string, unknown> {
+    query: SourceQuery = {}, maxToolResultBytes?: number,
+    live?: { plan: DeliveryPlan; owner: HostControl; sessionId: string }): Record<string, unknown> {
   if (!loopId || !["current", "inputs", "memory", "history", "delivery"].includes(view) ||
       !query || typeof query !== "object" || Array.isArray(query)) return invalid;
   const { select, refs, round, filter, pageSize } = query;
@@ -98,8 +100,14 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     last?.transactionId, pending?.transactionId, lineage?.status, history.governanceEvents.at(-1)?.eventId,
     pending?.promptArtifact?.stateHash, pending?.promptArtifact?.inputDigest, pending?.attempt, pending?.phase,
   ])).digest("hex");
+  const delivery = query.deliveryRef && held && (live || view === "inputs") &&
+    verifiedDelivery(held.promptArtifact ?? undefined);
+  const projection = delivery && live && live.plan.deliveryRef === query.deliveryRef &&
+    lineage?.session_id === live.sessionId && lineage.status === "running" &&
+    isDeepStrictEqual(lineage.host_control, live.owner) &&
+    live.plan.continuation?.fullDeliveryRef === delivery.deliveryRef ? live.plan : undefined;
   if (view === "inputs" && ((query.snapshotRef && query.snapshotRef !== snapshotRef) ||
-      (query.deliveryRef && query.deliveryRef !== verifiedDelivery(held?.promptArtifact ?? undefined)?.deliveryRef)))
+      (query.deliveryRef && !projection && (!delivery || query.deliveryRef !== delivery.deliveryRef))))
     return { error: "cursor_expired", errorMessage: "Read current again before requesting inputs from this snapshot." };
   const common = { ...(view === "delivery" ? { view: "explain", section: "delivery" } : { view }),
     loopId, branchId, snapshotRef, version: 3, scope: "visible_branch", rules: DELIVERY_RULES,
@@ -110,10 +118,10 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     const all = [...history.rounds, ...(held ? [held] : [])];
     const candidates = round ? all.filter(r => r.round === round) : all;
     const target = query.deliveryRef ? candidates.find(r =>
-      r.promptArtifact?.delivery?.deliveryRef === query.deliveryRef ||
+      (projection && r === held) || r.promptArtifact?.delivery?.deliveryRef === query.deliveryRef ||
       r.sources?.openingAcks?.some(a => a.plan.deliveryRef === query.deliveryRef)) : candidates.at(-1);
     const ack = target?.sources?.openingAcks?.find(a => a.plan.deliveryRef === query.deliveryRef);
-    const plan = ack?.plan ?? verifiedDelivery(target?.promptArtifact ?? undefined);
+    const plan = projection ?? ack?.plan ?? verifiedDelivery(target?.promptArtifact ?? undefined);
     if (!target || !plan || target.sources?.heldId !== plan.scope)
       return page([], [{ reason: "not_reconstructable" }]);
     const { items, ...metadata } = plan;

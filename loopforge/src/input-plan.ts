@@ -1,5 +1,6 @@
 /** One projection for the work prompt and read-only orientation. Authority
  * belongs to workingInputs. Display decisions never edit the originals. */
+import { createHash } from "node:crypto";
 import type { DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
 import { workingInputs } from "./round-sources.js";
 
@@ -13,7 +14,8 @@ export const inputHeadings = {
 } as const;
 
 type Group = keyof typeof inputHeadings;
-type Active = { reason: "active"; part: InputPart; sharedWith?: DeliveryItem["sharedWith"]; indexed?: true };
+type Active = { reason: "active"; part: InputPart; sharedWith?: DeliveryItem["sharedWith"];
+  indexed?: true; backgroundRef?: string };
 type InputContent =
   | Active
   | { reason: "requires_revalidation"; part: InputPart }
@@ -44,12 +46,14 @@ function scopeLabel(p: InputPart) {
   return p.scope === "persistent" ? "Persistent" : "Active";
 }
 
+export const INPUT_READ_ROUTE = "[view=inputs select=read with refs=[localRef] and partId]";
+
 /** Opening a pointer changes only the representation, never its label. */
 export function renderInputLine(line: InputLine, expand = false): string {
   switch (line.reason) {
     case "active":
       return scopeLabel(line.part) + " " + address(line.part) + " " +
-        (!expand && line.indexed ? "[view=inputs select=read with refs=[localRef] and partId]"
+        (!expand && line.indexed ? INPUT_READ_ROUTE
           : !expand && line.sharedWith
             ? "[Same text as " + address(line.sharedWith) + " above. Applies independently here.]"
             : JSON.stringify(line.part.text));
@@ -74,7 +78,7 @@ function smaller(original: string, pointer: string) {
  * foreground body and exact equality across the whole candidate group.
  * Never use the latest arrival, a textual heading or a past delivery as a key. */
 function selectDisplay(groups: InputPlan["groups"], byRef: ReadonlyMap<string, ReceivedInput>) {
-  if (!groups.operator_inputs || groups.input_unresolved || groups.input_prior) return;
+  if (groups.input_unresolved || groups.input_prior) return;
   type Row = InputLine & Active;
   const templates = new Map<string, { foreground: Row[]; continuing: Row[] }>();
   const edited = new Set<string>();
@@ -91,6 +95,11 @@ function selectDisplay(groups: InputPlan["groups"], byRef: ReadonlyMap<string, R
       const i = byRef.get(line.ref)!;
       if (!spec || edited.has(family(i))) continue;
       if (line.part.inactiveBy || spec.scope === "reference") {
+        const { source, messageId, revision } = i.sourceKey!;
+        line.backgroundRef = createHash("sha256").update(JSON.stringify([
+          line.ref, source, messageId, revision, i.requestId, spec.id, spec.start, spec.end,
+          spec.scope, line.part.inactiveBy, line.part.text,
+        ])).digest("hex");
         if (group === "operator_inputs" && smaller(renderInputLine(line), renderInputLine({ ...line, indexed: true })))
           line.indexed = true;
         continue;

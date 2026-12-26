@@ -1,0 +1,340 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { McpServer } from "../mcp/server.js";
+import type { SessionManager } from "../mcp/session.js";
+import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
+import type { DeliveryItem, DeliveryPlan, HostControl, TrustedInput } from "../protocol.js";
+import { MemoryLoopStore, installFailingRequiredCommand } from "./_helpers.js";
+import { tail, template } from "./_input-fixture.js";
+
+type Response = { content: { text: string }[]; isError?: boolean };
+type Peer = { mgr: SessionManager; dispatch(req: unknown): Promise<Response> };
+const channel = "local-u5", loopId = "controlled";
+const note = '🧭 READ_ONLY\\\"\r\n Keep this reference. '.repeat(80);
+const limit = "Do not deploy.";
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const receipt = (r: Response) => hash(JSON.stringify(r.content.map(c => c.text)));
+const body = (r: Response) => r.content[0]!.text;
+const meta = (r: Response) => JSON.parse(r.content[1]!.text);
+const evaluation = { decision: "continue", next_context: "same_invocation", memory_patch: {} };
+let peer: Peer, manager: SessionManager, store: MemoryLoopStore, sid: string, owner: HostControl;
+const session = () => manager.get(sid)!;
+const handle = () => manager.getSubmissionHandle(sid)!;
+const held = () => session().roundSnapshot!;
+const full = () => held().promptArtifact!;
+const capture = () => structuredClone(store.listEntries(loopId));
+const live = () => manager.continuity.projection(session());
+function call(name: string, args: object, retainedPrompt?: string) {
+  return peer.dispatch({ method: "tools/call", params: { channel, generation: owner.generation,
+    instanceId: owner.instance!.instanceId, name, arguments: args, retainedPrompt } });
+}
+const next = (retainedPrompt?: string, action: object = evaluation) =>
+  call("loopforge_next", { submissionHandle: handle(), evaluation: action }, retainedPrompt);
+
+async function add(input: TrustedInput) {
+  const r = await manager.receiveInput(handle(), input);
+  assert.equal(r.incoming?.status, "stored");
+  return r.incoming!.localRef!;
+}
+function named(id = "A", text = note, focus = true) {
+  const i = template(id, text);
+  i.parts![0]!.scope = "reference";
+  if (focus) i.focusRequestIds = [id];
+  return i;
+}
+async function activate(cause: HostControl["cause"] = "start") {
+  const generation = manager.hostState(loopId)?.generation ?? 0;
+  const operationId = "op" + generation;
+  const prepared = await manager.transitionHost(loopId, handle(), { action: "prepare", generation, operationId, cause });
+  const p = prepared.control;
+  owner = (await manager.transitionHost(loopId, handle(), { action: "activate", operationId,
+    generation: p.generation, deliveryRef: p.deliveryRef, promptHash: p.promptHash,
+    instance: { instanceId: "host" + generation, nativeId: "native" + generation, pid: 234 } })).control;
+  return owner.promptHash;
+}
+function assertFull(r: Response) {
+  assert.equal(r.isError, undefined);
+  assert.equal(body(r), full().renderedPrompt);
+  assert.equal(meta(r).deliveryRef, full().delivery!.deliveryRef);
+  assert.equal(live(), undefined);
+}
+function assertDelta(r: Response, previousRef: string) {
+  assert.equal(r.isError, undefined);
+  const projected = live();
+  assert.ok(projected?.continuation);
+  assert.equal(projected.continuation.baseDeliveryRef, previousRef);
+  assert.equal(projected.continuation.fullDeliveryRef, full().delivery!.deliveryRef);
+  assert.equal(projected.deliveryRef, meta(r).deliveryRef);
+  assert.equal(projected.promptBytes, Buffer.byteLength(body(r)));
+  assert.equal(projected.continuation.savedBytes, full().delivery!.promptBytes - projected.promptBytes);
+  assert.ok(projected.continuation.savedBytes > 0);
+  assert.match(body(r), /unchanged .*view=inputs select=read/);
+  assert.ok(body(r).includes(limit));
+  assert.equal(full().delivery!.continuation, undefined);
+  return projected;
+}
+
+async function start(backend?: MemoryLoopStore) {
+  const saved = process.env.LOOPFORGE_HOST_CHANNEL;
+  process.env.LOOPFORGE_HOST_CHANNEL = channel;
+  try { peer = new McpServer(backend) as unknown as Peer; }
+  finally { if (saved === undefined) delete process.env.LOOPFORGE_HOST_CHANNEL; else process.env.LOOPFORGE_HOST_CHANNEL = saved; }
+  manager = peer.mgr;
+  sid = (await manager.create({ loopId, task: "Initial 🔎", constraints: [limit] })).sessionId;
+}
+
+beforeEach(async () => {
+  resetPolicy();
+  setPolicyForTest({ ...DEFAULT_POLICY, state_file: { ...DEFAULT_POLICY.state_file, enabled: false },
+    evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [] } });
+  store = new MemoryLoopStore();
+  await start(store);
+});
+afterEach(() => { manager.close(); resetPolicy(); });
+
+describe("U5 / only exact host receipts enable a live continuation", () => {
+  it("reuses a verified L2 body through consecutive L1 receipts and keeps every other range and recovery source exact", async () => {
+    const a = await add(named());
+    const b = await add(template("B", "KEEP_UNSCOPED".repeat(30)));
+    const c = template("C", "KEEP_ALWAYS");
+    c.parts![0]!.scope = "persistent";
+    await add(c);
+    const digest = await activate();
+    const ref = full().delivery!.deliveryRef;
+    const first = await next(digest, { ...evaluation, memory_patch: {
+      upsert: [{ id: "review", text: "SHOW_ME" }, { id: "always", text: "KEEP_EXPANDED" }],
+      expand: ["always"], show_next: ["review"] } });
+    const plan = assertDelta(first, ref);
+    assert.ok(!body(first).includes("READ_ONLY") && full().renderedPrompt.includes("READ_ONLY"));
+    for (const value of ["Initial 🔎", "KEEP_UNSCOPED", "KEEP_ALWAYS", "SHOW_ME", "KEEP_EXPANDED", "Work A", "End A", b])
+      assert.ok(body(first).includes(value));
+    for (const [i, item] of plan.items.entries()) {
+      const original = full().delivery!.items[i]!;
+      if (!item.range || item.role === "section") continue;
+      const delivered = body(first).slice(...item.range);
+      if (item.reasons.includes("unchanged_background")) {
+        assert.equal(item.ref, a);
+        assert.equal(item.form, "pointer");
+        assert.equal(item.bodyRange, undefined);
+        assert.ok(delivered.includes(a));
+      } else assert.equal(delivered, full().renderedPrompt.slice(...original.range!));
+    }
+    const before = capture();
+    const exact = { select: "read" as const, refs: [a], partId: "common", deliveryRef: plan.deliveryRef };
+    const read = manager.getSourceView(loopId, "inputs", exact);
+    assert.equal((read.items as { text: string }[])[0]!.text, note);
+    const why = manager.getSourceView(loopId, "delivery", { deliveryRef: plan.deliveryRef, sourceRef: a });
+    const items = why.items as (DeliveryPlan & { item: DeliveryItem })[];
+    assert.ok(items.some(i => i.item.reasons.includes("unchanged_background")));
+    assert.equal(items[0]!.continuation!.baseDeliveryRef, ref);
+    for (let i = 0; i < 2; i++) assert.match(JSON.stringify(manager.getSourceView(loopId, "current")), /READ_ONLY/);
+    assert.deepEqual(capture(), before);
+    const second = await next(receipt(first));
+    assertDelta(second, plan.deliveryRef);
+    assert.equal(manager.getSourceView(loopId, "inputs", exact).error, "cursor_expired");
+    assertFull(await next(receipt(first)));
+  });
+
+  it("requires both delivered blocks, falls back on a compact or a missing receipt and resumes only from a new confirmation", async () => {
+    await add(named());
+    await activate();
+    const first = await next();
+    assertFull(first);
+    const bad = await next(hash(body(first)));
+    assertFull(bad);
+    const wrong = await next(hash(JSON.stringify([body(bad), meta(bad).deliveryRef])));
+    assertFull(wrong);
+    const compact = await next();
+    assertFull(compact);
+    const resumed = await next(receipt(compact));
+    assertDelta(resumed, meta(compact).deliveryRef);
+    const fresh = await next(receipt(resumed), { ...evaluation, next_context: "fresh_invocation" });
+    assertFull(fresh);
+    assert.equal(meta(fresh).level, "l2");
+    await activate("successor");
+    assertFull(await next(receipt(resumed)));
+  });
+
+  it("keeps the rejection, attempt, constraints and original Dream on L0 and excludes a rejected patch", async () => {
+    await add(named());
+    await manager.dream(handle(), { upsert: [{ id: "x", text: "HELD_NOTE" }], expand: ["x"] });
+    const digest = await activate();
+    installFailingRequiredCommand();
+    const ref = full().delivery!.deliveryRef;
+    const reject = { decision: "complete", memory_patch: { upsert: [{ id: "bad", text: "REJECTED_TEXT" }] } };
+    const retry = await next(digest, reject);
+    assertDelta(retry, ref);
+    assert.equal(held().round, 1);
+    assert.equal(held().attempt, 2);
+    assert.equal(meta(retry).level, "l0");
+    assert.match(body(retry), /Rejected attempt/);
+    assert.match(body(retry), /HELD_NOTE/);
+    assert.doesNotMatch(body(retry), /READ_ONLY|REJECTED_TEXT/);
+    assertFull(await next(undefined, reject));
+    assert.equal(held().attempt, 3);
+  });
+
+  it("never crosses a held version after a Dream, a new message or a stale call", async () => {
+    const a = await add(named());
+    const digest = await activate();
+    const stale = handle();
+    const dream = await call("loopforge_dream", { submissionHandle: stale, delivery: "effect",
+      memory_patch: { upsert: [{ id: "x", text: "ISSUE" }] } });
+    assert.equal(dream.isError, undefined);
+    const before = capture();
+    const refused = await call("loopforge_next", { submissionHandle: stale, evaluation }, digest);
+    assertFull(refused);
+    assert.equal(meta(refused).submission_receipt, undefined);
+    assert.deepEqual(meta(refused).submissionHandle, handle());
+    assert.deepEqual(capture(), before);
+    const changed = await next(digest);
+    assertFull(changed);
+    await add({ ...template("edit", "REPLACED"), requestId: "A", relation: {
+      kind: "replace", target: named().sourceKey, range: { partIds: ["common"] } } });
+    const revised = await next(receipt(changed));
+    assertFull(revised);
+    assert.ok(body(revised).includes("REPLACED") && !body(revised).includes("READ_ONLY"));
+    assert.ok(JSON.stringify(manager.getSourceView(loopId, "inputs", {
+      select: "read", refs: [a], partId: "common" })).includes("retired"));
+  });
+
+  it("serializes a queued input ahead of a concurrent submission and redelivers the whole updated prompt", async () => {
+    await add(named());
+    const digest = await activate();
+    const oldHandle = handle();
+    const [stored, stale] = await Promise.all([
+      peer.dispatch({ method: "loopforge/host", params: { action: "input", channel, loopId,
+        generation: owner.generation, submissionHandle: oldHandle, input: template("new", "NEW_LIMIT") } }),
+      call("loopforge_next", { submissionHandle: oldHandle, evaluation }, digest),
+    ]);
+    assert.match(JSON.stringify(stored), /NEW_LIMIT/);
+    assertFull(stale);
+    assert.ok(body(stale).includes("NEW_LIMIT") && body(stale).includes("READ_ONLY"));
+    assert.equal(held().round, 1);
+    assert.equal(held().sources.inputs.filter(i => i.requestId === "new").length, 1);
+    assertFull(await next(digest));
+  });
+
+  it("discards a projected delivery and its receipt on a real workspace checkpoint redo", async () => {
+    manager.close();
+    const cwd = process.cwd();
+    const workspace = mkdtempSync(join(tmpdir(), "lf-u5-redo-"));
+    try {
+      process.chdir(workspace);
+      const git = (...args: string[]) => execFileSync("git", args, { stdio: "pipe" });
+      git("init", "-q");
+      writeFileSync(".gitignore", ".loopforge/\n");
+      git("add", ".gitignore");
+      git("-c", "user.name=lf", "-c", "user.email=lf@example.invalid", "commit", "-qm", "baseline");
+      resetPolicy();
+      await start();
+      const ref = await add(named());
+      const reduced = await next(await activate());
+      const plan = assertDelta(reduced, owner.deliveryRef);
+      const branch = held().branchId;
+      const checkpoint = held().beforeCheckpoint!;
+      assert.ok(checkpoint, JSON.stringify(held().beforeCheckpointError));
+      const redo = await call("loopforge_next", { submissionHandle: handle(), recovery: {
+        target_checkpoint_id: checkpoint.checkpointId, reason: "recheck this attempt", memory_patch: {},
+      } }, receipt(reduced));
+      assert.ok(!redo.isError, body(redo));
+      assertFull(redo);
+      assert.notEqual(held().branchId, branch);
+      assert.ok(body(redo).includes("READ_ONLY"));
+      assert.equal(manager.getSourceView(loopId, "inputs", {
+        select: "read", refs: [ref], partId: "common", deliveryRef: plan.deliveryRef,
+      }).error, "cursor_expired");
+      assertFull(await next(receipt(reduced)));
+    } finally {
+      manager.close();
+      process.chdir(cwd);
+      rmSync(workspace, { recursive: true, force: true, maxRetries: 10 });
+    }
+  });
+
+  it("cannot apply a submission's old receipt across a concurrently accepted Dream", async () => {
+    await add(named());
+    const digest = await activate();
+    const submissionHandle = handle();
+    const [dream, stale] = await Promise.all([
+      call("loopforge_dream", { submissionHandle, delivery: "effect",
+        memory_patch: { upsert: [{ id: "x", text: "PENDING_CHECK" }], expand: ["x"] } }),
+      call("loopforge_next", { submissionHandle, evaluation }, digest),
+    ]);
+    assert.equal(dream.isError, undefined);
+    assertFull(stale);
+    assert.equal(held().round, 1);
+    assert.ok(body(stale).includes("PENDING_CHECK") && body(stale).includes("READ_ONLY"));
+    assertFull(await next(digest));
+  });
+
+  it("ignores transport claims in tool arguments and rejects the previous generation on takeover", async () => {
+    await add(named());
+    const first = await activate();
+    const former = owner;
+    await activate("agent_restart_held");
+    const before = capture();
+    await assert.rejects(peer.dispatch({ method: "tools/call", params: { channel, generation: former.generation,
+      instanceId: former.instance!.instanceId, name: "loopforge_next", retainedPrompt: first,
+      arguments: { submissionHandle: handle(), evaluation } } }), /Inactive host generation/);
+    assert.deepEqual(capture(), before);
+    assertFull(await next(first));
+    const stable = capture();
+    await assert.rejects(call("loopforge_next", { submissionHandle: handle(), evaluation, retainedPrompt: first }),
+      /retainedPrompt is not allowed/);
+    assert.equal(live(), undefined);
+    assert.deepEqual(capture(), stable);
+  });
+
+  it("recovers the complete source and expires the live presentation after a cold start", async () => {
+    const a = await add(named());
+    const delta = await next(await activate());
+    const ref = assertDelta(delta, owner.deliveryRef).deliveryRef;
+    manager.close();
+    const cold = new McpServer(store) as unknown as Peer;
+    manager = cold.mgr;
+    const resumed = await manager.resume(loopId, { invocationLost: true });
+    assert.ok(resumed?.prompt?.includes("READ_ONLY"));
+    assert.equal(resumed?.level, "l2");
+    assert.equal(manager.getSourceView(loopId, "inputs", {
+      select: "read", refs: [a], partId: "common", deliveryRef: ref,
+    }).error, "cursor_expired");
+    assert.match(JSON.stringify(manager.getSourceView(loopId, "delivery", { deliveryRef: ref })), /not_reconstructable/);
+  });
+
+  it("keeps shared anchors, independent occurrences and author-selected memory intact after a preceding edit", async () => {
+    await add(named());
+    const old = await add(template("old"));
+    await activate();
+    await next();
+    const primary = await add({ ...template("primary"), focusRequestIds: ["A", "primary"] });
+    const first = await next();
+    assertFull(first);
+    const delta = await next(receipt(first), { ...evaluation, memory_patch: {
+      upsert: [{ id: "pending", text: "MARKER" }], show_next: ["pending"] } });
+    const plan = assertDelta(delta, meta(first).deliveryRef);
+    const link = plan.items.find(i => i.ref === old && i.sharedWith)!;
+    assert.equal(link.sharedWith?.localRef, primary);
+    assert.deepEqual(link.bodyRange, plan.items.find(i => i.ref === primary && i.partId)?.bodyRange);
+    assert.equal(JSON.parse(body(delta).slice(...link.bodyRange!)), tail);
+    assert.ok(body(delta).slice(...plan.items.find(i => i.ref === "pending")!.range!).includes("MARKER"));
+  });
+
+  it("retains full mandatory bodies and an explicit independent opening", async () => {
+    const old = named("history", note, false);
+    const a = await add(old);
+    const digest = await activate();
+    const continued = await next(digest);
+    const plan = assertDelta(continued, owner.deliveryRef);
+    assert.ok(plan.items.some(i => i.ref === a && i.reasons.includes("unchanged_route")));
+    const opening = await next(receipt(continued), { ...evaluation, next_context: "fresh_invocation",
+      memory_patch: { opening: { scope: "successor", items: [{ kind: "input", ref: a, partId: "common" }] } } });
+    assertFull(opening);
+    assert.ok(body(opening).includes("READ_ONLY"));
+  });
+});

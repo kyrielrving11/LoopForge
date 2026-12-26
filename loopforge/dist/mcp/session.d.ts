@@ -15,6 +15,7 @@
 import type { HostControl } from "../protocol.js";
 import { type HostTransition } from "./host-control.js";
 import { type SourceQuery, type SourceView } from "../source-views.js";
+import { WorkContinuity } from "./continuity.js";
 import type { DreamDelivery, LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import { type HistoryPageQuery } from "../history-page.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
@@ -36,6 +37,7 @@ export declare class SessionClosedError extends Error {
 }
 export declare class SessionManager implements SessionRegistry {
     private readonly maxToolResultBytes?;
+    readonly continuity: WorkContinuity;
     private sessions;
     /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
      *  sessionId, so sessionId is not a safe serialization key. */

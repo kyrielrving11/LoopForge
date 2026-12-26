@@ -116,6 +116,8 @@ export function beforeRef(s, index) {
     return s.heldId + "/before/" + index;
 }
 export function validSources(t) {
+    if (t.promptArtifact?.delivery?.continuation)
+        return false;
     const s = t.sources;
     if (!Array.isArray(t.beforeEvidence) || !Array.isArray(t.dreams) ||
         !record(s, ["heldId", "inputs", "dreamInputCounts", "openingAcks"]) ||

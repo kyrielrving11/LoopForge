@@ -1,5 +1,3 @@
-/** One projection for the work prompt and read-only orientation. Authority
- * belongs to workingInputs. Display decisions never edit the originals. */
 import type { DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
 export declare const inputHeadings: {
     readonly input_focus: "Current work · source-selected requests";
@@ -15,6 +13,7 @@ type Active = {
     part: InputPart;
     sharedWith?: DeliveryItem["sharedWith"];
     indexed?: true;
+    backgroundRef?: string;
 };
 type InputContent = Active | {
     reason: "requires_revalidation";
@@ -39,6 +38,7 @@ export interface InputPlan {
     }[];
     earlierRetiredParts: number;
 }
+export declare const INPUT_READ_ROUTE = "[view=inputs select=read with refs=[localRef] and partId]";
 /** Opening a pointer changes only the representation, never its label. */
 export declare function renderInputLine(line: InputLine, expand?: boolean): string;
 export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<string>, held?: RoundSources): {

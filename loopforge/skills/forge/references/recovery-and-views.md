@@ -148,6 +148,12 @@ a question and selects it for an independent start in this attempt.
   `view="explain", section="delivery"` with the returned `deliveryRef` and
   optional `memoryId` or `sourceRef`. A compiled plan records what was
   rendered. Only a trusted host can confirm the opening.
+- On a continuation or retry, an `unchanged` line keeps the address of
+  optional background. Read it with `view="inputs", select="read"`, one
+  `refs=[localRef]` and its `partId` whenever the detail matters. A live
+  `deliveryRef` can pin that read or explain the shorter display. Refresh
+  `view="current"` if it expires or after a compact. The host manages
+  receipts automatically. Do not copy them into tool arguments.
 
 ## Read-only views
 

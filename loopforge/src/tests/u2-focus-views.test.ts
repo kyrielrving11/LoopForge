@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { MemoryLoopStore } from "./_helpers.js";
+import { SessionManager } from "../mcp/session.js";
+import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
+import { readSourceView, type SourceQuery } from "../source-views.js";
+import { pageBytes } from "../read-page.js";
+import type { InputPart, OperatorFocus, TrustedInput } from "../protocol.js";
+
+const loopId = "u2-views";
+const task = "  INITIAL\r\n🧭 reported later  ";
+let store: MemoryLoopStore, manager: SessionManager, sid: string;
+const handle = () => manager.getSubmissionHandle(sid)!;
+const held = () => manager.get(sid)!.roundSnapshot!;
+const location = (q: SourceQuery = {}) => manager.getSourceView(loopId, "current", { select: "focus", ...q });
+const initial = (q: SourceQuery = {}) => manager.getSourceView(loopId, "inputs", { select: "initial", ...q });
+const one = <T>(page: Record<string, unknown>) => {
+  assert.equal(page.error, undefined);
+  assert.equal(page.coverage, "complete");
+  return (page.items as T[])[0]!;
+};
+type Row = { work: { active: InputPart[]; focus: OperatorFocus;
+  editsThisRound: { changedBy: string; kind: string }[]; unresolved: string[];
+  read: { restore: object }; hardConstraints: string[] } };
+
+async function receive(id: string, options: Partial<TrustedInput> = {}) {
+  const r = await manager.receiveInput(handle(), { sourceKey: { source: "local", messageId: id, revision: "1" },
+    requestId: id, original: "Body " + id, relation: { kind: "new" }, ...options });
+  assert.equal(r.incoming?.status, "stored");
+  return r.incoming!.localRef!;
+}
+async function next() {
+  const r = await manager.advance(handle(), "", {
+    decision: "continue", next_context: "fresh_invocation", memory_patch: {},
+  });
+  assert.ok(r.submissionHandle);
+}
+
+beforeEach(async () => {
+  resetPolicy();
+  setPolicyForTest({ ...DEFAULT_POLICY, state_file: { ...DEFAULT_POLICY.state_file, enabled: false },
+    evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [] } });
+  store = new MemoryLoopStore();
+  manager = new SessionManager(store);
+  sid = (await manager.create({ loopId, task, constraints: ["No release."] })).sessionId;
+});
+afterEach(() => { manager.close(); resetPolicy(); });
+
+describe("U2 / orientation, full restore and initial acceptance", () => {
+  it("uses one placement for prompt, focus and restore without repeating old text, consuming openings or writing", async () => {
+    const acceptance = structuredClone(held().operatorAcceptance);
+    const earlier = await receive("early");
+    await receive("other", { original: "LONG_OLD".repeat(3500) });
+    await next();
+    const arrival = await receive("change", { focusRequestIds: ["early"] });
+    const d = await manager.dream(handle(), { upsert: [{ id: "secret", text: "PRIVATE_NOTE" }],
+      opening: { scope: "held", items: [{ kind: "memory", memoryId: "secret" }] } });
+    assert.equal(d.dream?.applied, true);
+    const token = handle(), before = structuredClone(store.listEntries(loopId));
+    const current = manager.getSourceView(loopId, "current");
+    const short = location();
+    const { work } = one<Row>(short);
+    assert.equal(short.snapshotRef, current.snapshotRef);
+    assert.deepEqual(work.focus, one<Row>(current).work.focus);
+    assert.deepEqual(work.focus, { selected: [earlier], updated: [arrival], continuingParts: 1, revalidationParts: 0 });
+    assert.deepEqual(work.active.map(p => p.localRef), [earlier, arrival]);
+    assert.deepEqual(work.hardConstraints, ["No release."]);
+    assert.deepEqual(work.read.restore, { loopId, view: "current" });
+    assert.doesNotMatch(JSON.stringify(short), /LONG_OLD|INITIAL|PRIVATE_NOTE/);
+    assert.match(JSON.stringify(current), /LONG_OLD/);
+    assert.ok(pageBytes(short) < pageBytes(current));
+    const bodies = held().promptArtifact!.delivery!.items.filter(i => i.role === "input" && i.form === "body");
+    assert.deepEqual(bodies.slice(0, 2).map(i => i.ref), [earlier, arrival]);
+    assert.deepEqual(one(initial()), acceptance);
+    assert.equal(initial().snapshotRef, current.snapshotRef);
+    assert.deepEqual(handle(), token);
+    assert.deepEqual(store.listEntries(loopId), before);
+  });
+
+  it("shows the change location, never a withdrawn body or an unresolved instruction as active", async () => {
+    await receive("A");
+    await next();
+    const removed = await receive("delete", { requestId: "A", relation: { kind: "withdraw",
+      target: { source: "local", messageId: "A", revision: "1" }, range: { whole: true } } });
+    const unknown = await receive("unknown", { relation: { kind: "unspecified" } });
+    const { work } = one<Row>(location());
+    assert.deepEqual(work.active, []);
+    assert.deepEqual(work.unresolved, [unknown]);
+    assert.equal(work.editsThisRound[0].changedBy, removed);
+    assert.equal(work.editsThisRound[0].kind, "withdraw");
+    assert.doesNotMatch(JSON.stringify(work), /Body A|Body unknown/);
+    await next();
+    assert.deepEqual(one<Row>(location()).work.editsThisRound, []);
+  });
+
+  it("keeps the initial original after termination and never advertises a live focus", async () => {
+    const acceptance = structuredClone(held().operatorAcceptance);
+    await manager.recompileHeld(handle(), "replacement?");
+    await manager.advance(handle(), "", { decision: "complete", memory_patch: {} });
+    assert.deepEqual(one(initial()), acceptance);
+    assert.equal(one<Row>(location()).work, null);
+  });
+
+  it("bounds and binds the orientation cursor and refuses cross-view selectors", async () => {
+    const text = '🧭"\n'.repeat(2200);
+    await receive("huge", { original: text });
+    const read = (q: SourceQuery) => readSourceView(store, loopId, "current", { select: "focus", ...q }, 1700);
+    let page = read({});
+    assert.ok(page.nextCursor);
+    const cursor = String(page.nextCursor);
+    assert.equal(readSourceView(store, loopId, "current", { cursor }, 1700).error, "cursor_expired");
+    let json = "";
+    for (;;) {
+      assert.ok(pageBytes(page) <= 1700);
+      const [{ fragment }] = page.items as { fragment: { json: string } }[];
+      json += fragment.json;
+      if (!page.nextCursor) break;
+      page = read({ cursor: String(page.nextCursor) });
+    }
+    assert.equal(JSON.parse(json).work.active[0].text, text);
+    await receive("new");
+    assert.equal(read({ cursor }).error, "cursor_expired");
+    for (const bad of [location({ select: "initial" }), initial({ select: "focus" }),
+      initial({ refs: ["other"] }), location({ refs: ["other"] })]) {
+      assert.equal(bad.error, "invalid_argument");
+    }
+  });
+});

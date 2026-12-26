@@ -128,6 +128,11 @@ at the same round and attempt. True loss uses `loopforge_resume` with
 `loopforge_status(view="current")` and checks the live handle before and
 after. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).
 
+Use `loopforge_status(loopId, view="current", select="focus")` to locate
+selected requests and other updates. This can omit continuing obligations.
+Use `view="current"` without a selector for full recovery. The initial operator
+acceptance remains available via `view="inputs", select="initial"`.
+
 ### Recovery is explicit and verified
 
 Only the agent can request recovery. It selects a checkpoint, and LoopForge
@@ -142,7 +147,9 @@ Loop Memory is the agent's one durable cognitive channel for the current
 branch. Every evaluation carries a `memory_patch`; `{}` means the agent checked
 and has no durable change. New entries start shelved. Every prompt
 includes a count and a lookup route. Read `loopforge_status` with `loopId`
-and `view="memory"`, then select `memoryId` to retrieve text. Use `expand` for
+and `view="memory"`, then select `memoryId` without `section` to retrieve
+current text. The directory may include a ready-to-use `readCurrentExample`.
+Reserve `section="all"` for listings across IDs. Use `expand` for
 persistent display or `show_next` in a continuing evaluation for one handoff.
 [Memory controls](loopforge/README.md#memory-controls-in-420) explain exact
 citations, version history, watches and snapshot pages. Author statements

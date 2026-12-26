@@ -186,6 +186,15 @@ The application must supply text authorized for retention in the local Vault.
 The MCP client cannot declare a trusted source. No transcript or external
 file is automatically imported.
 
+The work prompt separates the initial operator task, explicitly selected
+requests, requests updated in this round and other continuing inputs. Active
+parts remain inline. Arrival order never cancels a request. A trusted application
+can include `focusRequestIds` in an input to select known requests from the
+same issuer, including the incoming request. Omit the field to leave selection
+alone or send `[]` to clear it for that issuer. A selection lasts only while
+at least one of its original parts survives on the current branch. Unresolved
+inputs cannot change focus. This affects presentation only.
+
 A successful save returns `incoming.status=stored` and a local reference.
 A duplicate source key with identical content returns the original reference.
 A conflicting reuse is refused. Retain the sender's copy on `not_received`
@@ -194,18 +203,29 @@ recipient. Check the submission receipt separately.
 
 With a durable loop ID, use `loopforge_status` and these views.
 
-- `current` gives the held round, active parts and before-observation references.
+- `current` with `select="focus"` gives a read-only orientation. It includes
+  explicitly selected and other updated parts, counts of remaining parts,
+  hard constraints, direct edits this round and read routes. A quiet round
+  can have no selected parts while earlier requirements remain in force.
+  Use the full view after compaction or before relying on earlier permissions.
+- `current` without a selector gives the held round, active parts and before-observation references.
   Nonblank text outside named input parts remains active in its original
   position. Only a whole edit can address those unnamed spans.
+- `inputs` with `select="initial"` reads the immutable initial acceptance,
+  including its task, without requiring a later message reference.
 - `inputs` returns original texts, changes and unresolved links. Use
   `select="active"` for the same working resolution as `current`, or
   `select="read"` with `refs` for exact originals. Working views show the
   direct edits behind surviving parts, retain all withdrawals and count
   earlier superseded parts in `earlierRetiredParts`. Omit the selector for
   all originals, retired text and intermediate changes.
-- `memory` lists visible IDs and optional titles. Use `memoryId` for the
-  current text or `memoryIds` to read several in request order. Set
-  `section="all"` to include all bodies. Search by `literal` or `idPrefix`.
+- `memory` lists visible IDs and optional titles. When space permits, the
+  first directory page includes `readCurrentExample` with ready-to-use
+  `loopforge_status` arguments for its first complete ID. For example,
+  `{"loopId":"demo","view":"memory","memoryId":"import"}` reads the
+  current text. Omit `section`, filters and any directory cursor for an
+  exact `memoryId` or an ordered batch of `memoryIds`. Use `section="all"`
+  for current bodies across IDs. Both listings accept `literal` or `idPrefix`.
 - `history` reads committed rounds on the visible branch, including full report
   text. Select by `round`, an exact `filter`, or an ordered list of observation,
   report or transaction `refs`. Held work never creates a history entry.
@@ -375,7 +395,7 @@ finds evaluations that both touched `release` and observed `verify` in the
 after phase, including failures. A path query uses only the round's
 persisted Git observation, so unknown coverage stays unknown. Replay and
 Explain list memory operations by ID. Use `view="memory"` with `memoryId`
-and `section="revisions"` to read their text. Objective, integrity and
+and `section="revisions"` to read patch history. Omit `section` for current text. Objective, integrity and
 terminal state remain loop-wide.
 
 Explain pages through all matches when `round` is omitted. For common command IDs,

@@ -4,7 +4,7 @@ import type { HistoryFilter } from "./protocol.js";
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery {
     deliveryRef?: string;
-    select?: "active" | "read";
+    select?: "active" | "read" | "initial" | "focus";
     refs?: string[];
     round?: number;
     filter?: HistoryFilter;

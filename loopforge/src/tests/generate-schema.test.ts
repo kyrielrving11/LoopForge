@@ -128,7 +128,15 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 94);
+    assert.equal(names.length, 96);
+    assert.deepEqual(required("OperatorFocus"), ["selected", "updated", "continuingParts", "revalidationParts"]);
+    for (const name of ["TrustedInput", "ReceivedInput"]) {
+      assert.equal(props(name).focusRequestIds.type, "array");
+      assert.ok(!required(name).includes("focusRequestIds"));
+    }
+    const example = props("MemoryDirectoryHint").readCurrentExample;
+    assert.deepEqual(example.required, ["loopId", "view", "memoryId"]);
+    assert.deepEqual((example.properties as Record<string, { enum: string[] }>).view.enum, ["memory"]);
     assert.ok(props("InputPart").requiresRevalidation);
     for (const name of ["HostControl", "HostInstance", "HeldRestart"]) assert.ok(names.includes(name));
     for (const name of ["SourceKey", "InputRelation", "TrustedInput", "ReceivedInput",

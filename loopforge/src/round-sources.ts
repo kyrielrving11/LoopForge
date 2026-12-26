@@ -2,7 +2,7 @@ import { validPlan } from "./context-delivery.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
-  DeliveryItem, InputPart, InputRelation, ReceivedInput, RoundSources, SourceKey, TrustedInput,
+  InputPart, InputRelation, ReceivedInput, RoundSources, SourceKey, TrustedInput,
 } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedHistory } from "./history.js";
@@ -40,10 +40,12 @@ function relation(v: unknown): v is InputRelation {
     new Set(range.partIds).size === range.partIds.length;
 }
 
-const trustedFields = ["sourceKey", "requestId", "original", "parts", "relation"];
+const trustedFields = ["sourceKey", "requestId", "original", "parts", "relation", "focusRequestIds"];
 export function validTrustedInput(v: unknown): v is TrustedInput {
   if (!record(v, trustedFields) || !sourceKey(v.sourceKey) || !name(v.requestId) ||
       typeof v.original !== "string" || !v.original.trim() || !relation(v.relation)) return false;
+  if ("focusRequestIds" in v && (!Array.isArray(v.focusRequestIds) || !v.focusRequestIds.every(name) ||
+      new Set(v.focusRequestIds).size !== v.focusRequestIds.length)) return false;
   if (!("parts" in v)) return true;
   if (!Array.isArray(v.parts) || !v.parts.length) return false;
   const ids = new Set<string>();
@@ -83,6 +85,17 @@ export function priorInput(inputs: ReceivedInput[], next: TrustedInput): Receive
   if (!prior) return;
   const { localRef, receivedOrder, origin, ...body } = prior;
   return isDeepStrictEqual(body, next) ? prior : "conflict";
+}
+
+/** A display selection cannot name a future request or another issuer's request. */
+export function knownFocusRequests(inputs: ReceivedInput[], next: TrustedInput): boolean {
+  if (!next.focusRequestIds?.length) return true;
+  const known = new Set([next.requestId]);
+  for (const input of inputs) {
+    if (input.origin === "operator" && input.sourceKey?.source === next.sourceKey.source && input.requestId)
+      known.add(input.requestId);
+  }
+  return next.focusRequestIds.every(id => known.has(id));
 }
 
 export function beforeRef(s: RoundSources, index: number): string {
@@ -235,53 +248,4 @@ export function workingInputs(inputs: ReceivedInput[], prior?: ReadonlySet<strin
 
 export function inputDigest(inputs: ReceivedInput[]): string {
   return digest(inputs);
-}
-
-/** Materialize each visible part once. Keep the source positions as offsets,
- * so an explanation never needs to rediscover a source by matching prose. */
-export function inputProjection(inputs: ReceivedInput[], prior?: ReadonlySet<string>) {
-  const { current: resolved, retired } = workingInputs(inputs, prior);
-  const byRef = new Map(inputs.map(i => [i.localRef, i]));
-  const inputItems: DeliveryItem[] = [];
-  const active = new Set(resolved.active.map(p => p.localRef));
-  let inputNotes = "";
-  function append(ref: string, line: string, reason: string, form: DeliveryItem["form"]) {
-    if (inputNotes) inputNotes += "\n";
-    const start = inputNotes.length;
-    inputNotes += line;
-    inputItems.push({ role: "input", ref, version: ref, form,
-      reasons: [reason, byRef.get(ref)!.relation.kind], range: [start, inputNotes.length] });
-  }
-  const address = (p: Omit<InputPart, "text">) => p.localRef + (p.partId ? "#" + JSON.stringify(p.partId) :
-    p.span ? "[" + p.span.start + "," + p.span.end + ")" : "");
-  const part = (p: InputPart) => address(p) + " " + JSON.stringify(p.text);
-  for (const p of resolved.active) append(p.localRef, "Active " + part(p), "active", "body");
-  if (resolved.priorBranch) {
-    inputNotes += (inputNotes ? "\n" : "") +
-      "Prior branch after restore. Recheck external permissions and effects before acting. Keep existing limits.";
-    for (const p of resolved.priorBranch)
-      append(p.localRef, "Prior " + part(p), "requires_revalidation", "body");
-  }
-  for (const p of resolved.retired) {
-    const ref = p.changedBy!;
-    const target = address(p);
-    append(ref, "Revision " + ref + " " + byRef.get(ref)!.relation.kind + " of " + target,
-      "revision", "notice");
-  }
-  if (resolved.earlierRetiredParts) {
-    inputNotes += "\n" + resolved.earlierRetiredParts + " earlier retired parts: see view=inputs.";
-  }
-  for (const p of retired) {
-    inputItems.push({ role: "input", ref: p.localRef, version: p.localRef,
-      form: "omit", reasons: ["retired", "by:" + p.changedBy] });
-  }
-  for (const ref of new Set(resolved.retired.map(p => p.changedBy!))) {
-    const change = byRef.get(ref)!;
-    if (!active.has(ref) && change.relation.kind === "withdraw")
-      append(ref, "Withdrawal " + ref + " " + JSON.stringify(change.original), "withdrawal", "body");
-  }
-  for (const ref of resolved.unresolved) {
-    append(ref, "Unresolved " + ref + " " + JSON.stringify(byRef.get(ref)!.original), "unresolved", "body");
-  }
-  return { inputItems, inputNotes };
 }

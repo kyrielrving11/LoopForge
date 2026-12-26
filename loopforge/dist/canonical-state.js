@@ -7,6 +7,7 @@ import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, uniqueNormalized, } from "./token-utils.js";
 import { getPolicy } from "./policy.js";
+import { operatorFocus } from "./input-plan.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
 import { renderOperatorAssistanceState, } from "./operator-assistance.js";
@@ -24,7 +25,7 @@ import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guida
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 18;
+export const CANONICAL_STATE_SCHEMA_VERSION = 19;
 /** The state file lists at most this many recent rejections; explain carries
  *  every governance event. */
 const FINDING_HISTORY_CAP = 10;
@@ -116,6 +117,7 @@ export function renderCanonicalStateMarkdown(state, options) {
     const stateHash = hashCanonicalState(state);
     const hardCriteria = state.hardConstraints.filter(text => state.successCriteria.some(c => normalizeText(c) === normalizeText(text)));
     const operatorAssistance = renderOperatorAssistanceState(state.operatorAssistance, stateHash);
+    const focus = state.inputPlan && operatorFocus(state.inputPlan);
     const lines = [
         `# LoopForge State — ${state.loopId}`,
         "",
@@ -124,7 +126,9 @@ export function renderCanonicalStateMarkdown(state, options) {
             `present, is rendered below. State hash: \`${stateHash}\`.`,
         `**Round**: ${state.round} · **Goal ID**: ${state.goalId}`,
         `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
-        "Read current work with loopforge_status(view=current), original inputs with view=inputs, and shelved entries with view=memory. Use view=explain section=delivery for display decisions.",
+        ...(focus ? [`**Operator inputs**: ${focus.selected.length} selected and ${focus.updated.length} other updated sources, ` +
+                `${focus.continuingParts} continuing parts, ${focus.revalidationParts} prior-branch parts to recheck.`] : []),
+        "Locate work with loopforge_status(view=current, select=focus). Omit select for full recovery. Read the initial task with view=inputs select=initial, other originals with view=inputs, and shelved entries with view=memory. Use view=explain section=delivery for display decisions.",
         "",
         ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
         "## Governance",
@@ -291,16 +295,17 @@ derived) {
         const key = normalizeText(text);
         return criteriaKeys.has(key) || !observedCompile || activeConstraintKeys.has(key);
     });
+    const objectiveText = objective?.objective || request.task;
+    const task = currentUserInstruction ?? objectiveText;
+    const separateTask = !derived?.inputPlan || task.trim() !== objectiveText.trim();
     return {
         schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
         loopId: response.loop_id || request.loop_id,
         round: response.round || request.round,
         goalId: response.goal_id,
-        objective: objective?.objective || request.task,
-        // v4.1.1: an explicit invocation instruction wins; otherwise the working
-        // objective is the task. Machine acceptance never renames the task.
+        objective: objectiveText,
         operatorTask: response.operatorAcceptance?.task ?? request.task,
-        currentTask: currentUserInstruction ?? objective?.objective ?? request.task,
+        ...(separateTask ? { currentTask: task } : {}),
         ...(currentUserInstruction ? { currentUserInstruction } : {}),
         successCriteria,
         hardConstraints,
@@ -326,7 +331,7 @@ derived) {
             : {}),
         // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
         // fact, and every prompt renders it ("0 entries").
-        ...(derived?.inputNotes ? { inputNotes: derived.inputNotes } : {}),
+        ...(derived?.inputPlan ? { inputPlan: derived.inputPlan } : {}),
         loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
         // v4.1.5: an empty array is the normal no-assistance state. The array is
         // derived from Vault records, never from the Agent's declaration.

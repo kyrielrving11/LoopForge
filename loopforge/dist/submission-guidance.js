@@ -103,7 +103,7 @@ export const MEMORY_PATCH_GUIDANCE = {
 export const DREAM_TOOL_DESCRIPTION = "Pin sources per upsert using visible localRef, observation ref or memory versionRef. " +
     "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
     "a round or command. For committed memory operations use loopforge_replay " +
-    "for IDs, loopforge_status(loopId, view=memory, memoryId, section=revisions) for text. " +
+    "for IDs, loopforge_status(loopId, view=memory, memoryId) for current text. Add section=revisions for history. " +
     "Reports are claims, not observations. An applied dream returns a new handle " +
     "and is durable at once: it survives compression, a retry and a restart, " +
     "and commits with the round; a recovery discards it. On no_effect ({} or " +

@@ -4,6 +4,7 @@
  * consume the same value so they cannot silently drift apart.
  */
 import type { ConstraintMeta, CriterionStatus, EvidencePosture, LoopCompileRequest, LoopCompileResponse, LoopRoundResult, PromptContextMode, PromptContextReason, VerificationFlag } from "./protocol.js";
+import { type InputPlan } from "./input-plan.js";
 import type { CriterionVerificationBinding } from "./protocol.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { LoopMemoryView } from "./protocol.js";
@@ -20,7 +21,7 @@ import { type OperatorAssistanceFact } from "./operator-assistance.js";
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export declare const CANONICAL_STATE_SCHEMA_VERSION: 18;
+export declare const CANONICAL_STATE_SCHEMA_VERSION: 19;
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
 export interface RejectionFact {
@@ -61,13 +62,15 @@ export interface CanonicalLoopState {
     goalId: string;
     objective: string;
     operatorTask: string;
-    currentTask: string;
+    /** A standalone instruction or the sole objective. Multi-request work
+     * retains the initial objective separately and is located by inputPlan. */
+    currentTask?: string;
     /** v4.0.5: the trimmed host-provided user instruction for this invocation.
      *  Conditional presence keeps state hashes unchanged when none was given.
      *  It is invocation input, never loop identity: it does not rewrite the
      *  objective, criteria, constraints or goal. */
     currentUserInstruction?: string;
-    inputNotes?: string;
+    inputPlan?: InputPlan;
     successCriteria: string[];
     hardConstraints: string[];
     activeConstraints: string[];
@@ -196,7 +199,7 @@ derived?: {
     /** v4.1.1: the compiler's ONE Loop Memory derivation. This module never
      *  re-reads the Vault or re-interprets history. */
     loopMemory?: LoopMemoryView;
-    inputNotes?: string;
+    inputPlan?: InputPlan;
     /** v4.0.3: the compile context boundary (derived by the compiler). */
     context?: CanonicalLoopState["context"];
     /** v4.1.1: recent committed postures and rollback directives for the

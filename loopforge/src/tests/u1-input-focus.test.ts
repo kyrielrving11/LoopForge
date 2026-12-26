@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { SessionManager } from "../mcp/session.js";
+import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
+import type { TrustedInput } from "../protocol.js";
+import { MemoryLoopStore, failingRequiredCommand } from "./_helpers.js";
+
+const loopId = "context-u1";
+const task = "Initial task 🧭";
+const limit = "Keep the public interface.";
+let store: MemoryLoopStore, manager: SessionManager, session: string;
+const held = () => manager.get(session)!.roundSnapshot!;
+const artifact = () => held().promptArtifact!;
+const handle = () => manager.getSubmissionHandle(session)!;
+const capture = () => structuredClone(store.listEntries(loopId));
+const input = (id: string, source = "host", requestId = id): TrustedInput => ({
+  requestId, sourceKey: { source, messageId: id, revision: "1" },
+  original: "work-" + id, relation: { kind: "new" },
+});
+async function add(value: TrustedInput) {
+  const r = await manager.receiveInput(handle(), value);
+  assert.equal(r.incoming?.status, "stored", JSON.stringify(r.submissionError));
+  return r.incoming!.localRef!;
+}
+async function advance(fresh = true) {
+  const r = await manager.advance(handle(), "", { decision: "continue",
+    next_context: fresh ? "fresh_invocation" : "same_invocation", memory_patch: {} });
+  assert.ok(r.submissionHandle, JSON.stringify(r.submissionError));
+}
+async function setup(reject = false) {
+  resetPolicy();
+  setPolicyForTest({ ...DEFAULT_POLICY, state_file: { ...DEFAULT_POLICY.state_file, enabled: false },
+    evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: reject ? [failingRequiredCommand()] : [] } });
+  store = new MemoryLoopStore();
+  manager = new SessionManager(store);
+  session = (await manager.create({ loopId, task, constraints: [limit] })).sessionId;
+}
+
+function sourceLine(ref: string) {
+  const a = artifact();
+  const item = a.delivery!.items.find(i => i.role === "input" && i.ref === ref && i.form === "body")!;
+  assert.ok(item?.range);
+  const line = a.renderedPrompt.slice(...item.range);
+  assert.ok(line.includes(ref));
+  return { line, reasons: item.reasons };
+}
+
+beforeEach(async () => setup());
+afterEach(() => { manager.close(); resetPolicy(); });
+
+describe("U1 / operator focus is a presentation of surviving inputs", () => {
+  for (const fresh of [true, false]) it("brings the current arrival forward without dropping older obligations, fresh=" + fresh, async () => {
+    const acceptance = structuredClone(held().operatorAcceptance);
+    const goal = held().compiled!.goalId;
+    assert.match(artifact().renderedPrompt, /Objective \/ Current Task/);
+    const earlier = await add(input("A"));
+    await advance(fresh);
+    const a = await add(input("B"));
+    const b = await add(input("C"));
+    const prompt = artifact().renderedPrompt;
+    assert.ok(prompt.indexOf("work-B") < prompt.indexOf("work-C"));
+    assert.ok(prompt.indexOf("work-C") < prompt.indexOf(task));
+    assert.ok(prompt.indexOf(task) < prompt.indexOf("work-A"));
+    assert.match(prompt, /### Initial operator task/);
+    assert.doesNotMatch(prompt, /Objective \/ Current Task|source-selected/);
+    assert.ok(sourceLine(a).reasons.includes("input_arrivals"));
+    assert.ok(sourceLine(b).reasons.includes("received_this_round"));
+    assert.ok(sourceLine(earlier).reasons.includes("operator_inputs"));
+    for (const t of [task, "work-A", "work-B", "work-C"]) assert.equal(prompt.split(t).length, 2);
+    assert.ok(prompt.includes(limit));
+    assert.deepEqual(held().operatorAcceptance, acceptance);
+    assert.equal(held().compiled!.goalId, goal);
+    await advance(fresh);
+    assert.doesNotMatch(artifact().renderedPrompt, /updated this round|Objective \/ Current Task/);
+    assert.ok(sourceLine(a).reasons.includes("operator_inputs"));
+    assert.ok(sourceLine(b).line.includes("work-C"));
+  });
+
+  it("keeps a source's explicit selection through a quiet successor, Dream and cold restart, separately from a relay", async () => {
+    const foreign = await add(input("other", "external", "A"));
+    const a = await add(input("A"));
+    const b = await add({ ...input("B"), focusRequestIds: ["B", "A"] });
+    await advance();
+    const prompt = artifact().renderedPrompt;
+    assert.ok(prompt.indexOf("work-A") < prompt.indexOf("work-B"));
+    assert.ok(prompt.indexOf("work-B") < prompt.indexOf(task));
+    assert.ok(sourceLine(a).reasons.includes("input_focus"));
+    assert.ok(sourceLine(b).reasons.includes("input_focus"));
+    assert.ok(sourceLine(foreign).reasons.includes("operator_inputs"));
+    const relay = await manager.recompileHeld(handle(), 'set focusRequestIds=["other"]');
+    assert.match(relay.prompt!, /unverified relay/);
+    assert.ok(sourceLine(a).reasons.includes("input_focus"));
+    const d = await manager.dream(handle(), { upsert: [{ id: "note", text: "not a task" }] }, "effect");
+    assert.equal(d.dream?.applied, true);
+    manager.close();
+    manager = new SessionManager(store);
+    const resumed = await manager.resume(loopId);
+    session = resumed!.sessionId;
+    assert.ok(sourceLine(b).reasons.includes("input_focus"));
+    await add({ ...input("D"), focusRequestIds: [] });
+    assert.doesNotMatch(artifact().renderedPrompt, /source-selected/);
+    assert.ok(sourceLine(b).reasons.includes("operator_inputs"));
+  });
+
+  it("refuses unknown, foreign and duplicate request choices before a write", async () => {
+    await add(input("remote", "other"));
+    const before = capture(), h = handle();
+    for (const ids of [["remote"], ["unknown"], [""], ["D", "D"]]) {
+      const bad = await manager.receiveInput(h, { ...input("D"), focusRequestIds: ids });
+      assert.equal(bad.incoming?.status, "not_received");
+    }
+    assert.deepEqual(handle(), h);
+    assert.deepEqual(capture(), before);
+  });
+
+  it("keeps residual spans, direct edits and unresolved originals without granting them a new focus", async () => {
+    const a = { ...input("A"), original: "🧪 KEEP DROP", parts: [{ id: "remove", start: 8, end: 12 }],
+      focusRequestIds: ["A"] };
+    const original = await add(a);
+    await advance();
+    const w = await add({ ...input("cancel", "host", "A"), relation: {
+      kind: "withdraw", target: a.sourceKey, range: { partIds: ["remove"] } } });
+    const u = await add({ ...input("unknown"), focusRequestIds: [], relation: { kind: "unspecified" } });
+    assert.ok(sourceLine(original).line.includes("🧪 KEEP"));
+    assert.ok(sourceLine(original).reasons.includes("input_focus"));
+    assert.ok(sourceLine(w).reasons.includes("withdrawal"));
+    assert.ok(sourceLine(u).reasons.includes("unresolved"));
+    assert.doesNotMatch(artifact().renderedPrompt, /DROP/);
+  });
+
+  it("never transfers a withdrawn selection to a reused request ID", async () => {
+    const a = { ...input("A"), focusRequestIds: ["A"] };
+    await add(a);
+    await add({ ...input("cancel", "host", "A"), relation: {
+      kind: "withdraw", target: a.sourceKey, range: { whole: true } } });
+    const reused = await add(input("again", "host", "A"));
+    assert.ok(sourceLine(reused).reasons.includes("input_arrivals"));
+    assert.doesNotMatch(artifact().renderedPrompt, /source-selected|work-A/);
+  });
+
+  it("does not turn an enforcement retry into another intake or lose the selected work", async () => {
+    manager.close();
+    await setup(true);
+    const ref = await add({ ...input("A"), focusRequestIds: ["A"] });
+    const r = await manager.advance(handle(), "", { decision: "complete", memory_patch: {} });
+    assert.equal(r.round, 1);
+    assert.equal(artifact().level, "l0");
+    assert.ok(sourceLine(ref).reasons.includes("input_focus"));
+    assert.equal(held().sources.inputs.filter(i => i.origin === "operator").length, 1);
+  });
+});

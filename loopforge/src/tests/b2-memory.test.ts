@@ -8,6 +8,7 @@ import type { MemoryQuery } from "../memory-query.js";
 import { LOOP_MEMORY_LIMITS, replayLoopMemory, validateLoopMemoryPatch, emptyLoopMemoryView } from "../loop-memory.js";
 import { derivePolicyMetrics } from "../policy-metrics.js";
 import { pageBytes } from "../read-page.js";
+import { readSourceView } from "../source-views.js";
 import { loadCommittedHistory } from "../history.js";
 
 const loopId = "memory-b2";
@@ -199,6 +200,58 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.equal(current("other").shown, false);
   });
 
+  it("keeps exact current reads separate from listings and historical versions after an invalid selection", async () => {
+    assert.equal(read().readCurrentExample, undefined);
+    await write({ upsert: [memo, { id: "other", text: "unrelated body" }] });
+    const prior = current();
+    await write({ upsert: [{ id: memo.id, text: "latest body" }] });
+    const before = durable(), token = handle();
+    const query = { section: "directory" as const, literal: memo.title };
+    const { readCurrentExample, ...bare } = read(query);
+    assert.deepEqual(readCurrentExample, { loopId, view: "memory", memoryId: memo.id });
+    assert.doesNotMatch(JSON.stringify(bare), /latest body|Maybe a late reply|unrelated body/);
+    assert.deepEqual(readSourceView(store, loopId, "memory", query, pageBytes(bare)), bare);
+    assert.equal(read({ memoryId: "missing" }).readCurrentExample, undefined);
+    for (const section of ["all", "directory"] as const) {
+      const bad = read({ section, memoryId: memo.id });
+      assert.equal(bad.error, "invalid_argument");
+      assert.match(String(bad.errorMessage), /omit section.*current text.*section=revisions/);
+      assert.equal(bad.items, undefined);
+    }
+    const exact = read({ memoryId: memo.id });
+    assert.equal(exact.readCurrentExample, undefined);
+    assert.deepEqual((exact.items as Item[]).map(r => r.entry.text), ["latest body"]);
+    assert.deepEqual(rows({ memoryId: memo.id, section: "revisions" }).map(r => r.entry.text),
+      [memo.text, "latest body"]);
+    assert.deepEqual(rows({ memoryId: memo.id, versionRef: prior.position })[0]?.entry.text, memo.text);
+    assert.deepEqual(rows({ section: "all" }).map(r => r.entry.text).sort(), ["latest body", "unrelated body"]);
+    assert.deepEqual(handle(), token);
+    assert.deepEqual(durable(), before);
+  });
+
+  it("gives bounded corrections for incompatible memory selectors without echoing the query", () => {
+    const cases: [MemoryQuery, RegExp][] = [
+      [{ memoryIds: [] }, /array/],
+      [{ section: "directory", memoryIds: ["x"] }, /Omit section/],
+      [{ section: "all", literal: "x", idPrefix: "x" }, /literal or idPrefix/],
+      [{ section: "revisions" }, /one memoryId/],
+      [{ section: "links", memoryId: "x", objectRef: "x" }, /exactly one/],
+      [{ section: "matches", watchId: "x" }, /without filters/],
+      [{ section: "changes", sourceRef: "x" }, /sourceRef and on/],
+      [{ versionRef: "x" }, /one memoryId/],
+      [{ memoryId: "x", textRef: "x" }, /section=revisions/],
+      [{ memoryId: "x", memoryIds: ["x"] }, /Choose one/],
+    ];
+    for (const [query, fix] of cases) {
+      const result = read(query);
+      assert.equal(result.error, "invalid_argument");
+      assert.match(String(result.errorMessage), fix);
+    }
+    const invalid = read({ memoryId: "private".repeat(10000), section: "all", cursor: "private" });
+    assert.doesNotMatch(JSON.stringify(invalid), /private/);
+    assert.match(String(invalid.errorMessage), /Drop cursor/);
+  });
+
   it("paginates exact search, ordered multi-reads and huge escaped rows without side effects", async () => {
     const text = '🙂"\\\n字'.repeat(12000);
     const result = await write({ upsert: [memo, { ...memo, id: "b", text }, { id: "c", text: "tail" }],
@@ -211,7 +264,10 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.equal(page.coverage, "partial");
     const cursor = String(page.nextCursor);
     assert.equal(read({ literal: "z", pageSize: 1, cursor }).error, "cursor_expired");
-    assert.equal(read({ literal: memo.title, pageSize: 1, cursor }).coverage, "complete");
+    assert.ok(page.readCurrentExample);
+    const tail = read({ literal: memo.title, pageSize: 1, cursor });
+    assert.equal(tail.coverage, "complete");
+    assert.equal(tail.readCurrentExample, undefined);
     assert.equal(rows({ idPrefix: "c" }).length, 1);
     assert.equal(read({ memoryId: "c", literal: "tail" }).error, "invalid_argument");
     assert.equal(read({ memoryId: "b", memoryIds: ["c"] }).error, "invalid_argument");

@@ -5,19 +5,20 @@ import { boundaryResolverFor, type LoopStore } from "./loop-store.js";
 import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
 import { beforeRef, priorBranchRefs, resolveInputs, visibleInputs, workingInputs } from "./round-sources.js";
+import { operatorFocus, orientation, planInputs } from "./input-plan.js";
 import { parseHistoryFilter, selectHistory } from "./history-query.js";
-import { memorySelectors, queryMemory, validMemoryQuery, type MemoryQuery } from "./memory-query.js";
+import { memoryQueryIssue, memorySelectors, queryMemory, type MemoryQuery } from "./memory-query.js";
 import { gitRoundFacts } from "./git-facts.js";
 import { DELIVERY_RULES, boundaryChanges, observation, observationLookup, verifiedDelivery, memoryDisplay } from "./context-delivery.js";
-import { replayLoopMemory } from "./loop-memory.js";
+import { LOOP_MEMORY_LIMITS, replayLoopMemory } from "./loop-memory.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
-import { readPage } from "./read-page.js";
-import type { MachineObservation, HistoryFilter, RoundSources } from "./protocol.js";
+import { pageBytes, readPage } from "./read-page.js";
+import type { MachineObservation, HistoryFilter, MemoryDirectoryHint, RoundSources } from "./protocol.js";
 
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery {
   deliveryRef?: string;
-  select?: "active" | "read";
+  select?: "active" | "read" | "initial" | "focus";
   refs?: string[];
   round?: number;
   filter?: HistoryFilter;
@@ -39,19 +40,25 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       !query || typeof query !== "object" || Array.isArray(query)) return invalid;
   const { select, refs, round, filter, pageSize } = query;
   const keys = view === "delivery" ? ["round", "memoryId", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors : view === "inputs" ? ["select", "refs"]
-    : view === "history" ? ["round", "filter", "refs"] : [];
+    : view === "history" ? ["round", "filter", "refs"] : ["select"];
   if (Object.keys(query).some(k => !["cursor", "pageSize", ...keys].includes(k)) ||
       (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) ||
-      (view === "memory" && !validMemoryQuery(query)) ||
       (view === "delivery" && ((!!query.memoryId && !!query.sourceRef) ||
         ["deliveryRef", "memoryId", "sourceRef"].some(k => k in query &&
           (typeof query[k as keyof SourceQuery] !== "string" || !query[k as keyof SourceQuery])))) ||
-      (select !== undefined && !["active", "read"].includes(select)) ||
+      (select !== undefined && (view === "current" ? select !== "focus" :
+        view !== "inputs" || !["active", "read", "initial"].includes(select))) ||
       (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
         !refs.every(r => typeof r === "string" && r.length))) ||
       (view === "inputs" && (select === "read") !== !!refs) ||
       (view === "history" && refs && (filter || round !== undefined)) ||
       (round !== undefined && (!Number.isSafeInteger(round) || round < 1))) return invalid;
+  if (view === "memory") {
+    const issue = memoryQueryIssue(query);
+    if (issue) return { error: "invalid_argument",
+      errorMessage: issue + (query.cursor !== undefined ? " Drop cursor when changing selectors." : ""),
+      details: { retry: "change_parameters" } };
+  }
   try { parseHistoryFilter(filter); } catch { return invalid; }
   const history = loadCommittedHistory(store, loopId);
   if (history.legacyRounds.length) return { error: "legacy_history" };
@@ -85,7 +92,8 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   ])).digest("hex");
   const common = { ...(view === "delivery" ? { view: "explain", section: "delivery" } : { view }),
     loopId, branchId, snapshotRef, version: 3, scope: "visible_branch", rules: DELIVERY_RULES,
-    purpose: view === "current" ? "restore" : "read", event: "read" };
+    ...(select ? { select } : {}),
+    purpose: view === "current" && !select ? "restore" : "read", event: "read" };
   const page = (rows: unknown[], gaps?: { reason: string }[]) => readPage(common, query, rows, gaps, maxToolResultBytes);
   if (view === "delivery") {
     const all = [...history.rounds, ...(held ? [held] : [])];
@@ -150,10 +158,28 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   }
   if (view === "memory") {
     const lookup = observationLookup(history.rounds, held);
-    return page(queryMemory(history, held, query, ref => {
+    const result = page(queryMemory(history, held, query, ref => {
       const o = lookup(ref);
       return o && observation(ref, o);
     }));
+    // Add guidance only from a complete, visible directory row. Never displace
+    // data, alter pagination or copy search filters into an exact read.
+    const directory = query.section === "directory" ||
+      (query.section === undefined && !query.memoryId && !query.memoryIds);
+    const first = Array.isArray(result.items) && result.items[0];
+    if (directory && query.cursor === undefined && typeof first?.id === "string") {
+      const hint: MemoryDirectoryHint = { readCurrentExample: { loopId, view, memoryId: first.id } };
+      const guided = { ...result, ...hint };
+      if (pageBytes(guided) <= Math.min(LOOP_MEMORY_LIMITS.pageBytes, maxToolResultBytes ?? Infinity)) return guided;
+    }
+    return result;
+  }
+  if (view === "inputs" && select === "initial") {
+    // The initial acceptance has no operator localRef. Even an identical
+    // relay or a later request cannot supply a missing original.
+    const acceptance = history.views.find(v => v.operatorAcceptance)?.operatorAcceptance ??
+      (sealed ? pending : held)?.operatorAcceptance;
+    return acceptance ? page([acceptance]) : unavailable;
   }
   const inputs = visibleInputs(history, (sealed ? pending : held)?.sources);
   const prior = priorBranchRefs(history);
@@ -167,20 +193,45 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     if (select === "active") return page([{ ...workingInputs(inputs, prior).current, sealed: !!sealed }]);
     return page([{ ...resolveInputs(inputs, prior), sealed: !!sealed, inputs }]);
   }
-  const before = held ? observations(held.sources, held.beforeEvidence) : [];
-  const memory = held && replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
-  const { current: resolved } = workingInputs(inputs, prior);
+  const identity = { status: terminal ? "stopped" : lineage?.status ?? "unknown",
+    heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
+    attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
+  if (select === "focus" && !held) return page([{ ...identity, work: null }]);
+  const { current: resolved, plan } = planInputs(inputs, prior, held?.sources);
   const unresolved = new Set(resolved.unresolved);
   const instruction = held?.promptArtifact?.currentUserInstruction;
   const constraints = new Set(held?.operatorAcceptance?.hard_constraints);
-  const work = held && memory ? {
+  const focus = operatorFocus(plan);
+  const location = held && {
+    focus,
     context: { mode: held.promptArtifact?.contextMode, reason: held.promptArtifact?.contextReason,
       invocationStartRound: held.promptArtifact?.invocationStartRound },
-    restore: held.restore, changes: boundaryChanges(held.sources, last?.evidencePosture),
-    acceptance: held.operatorAcceptance,
+    changes: boundaryChanges(held.sources, last?.evidencePosture),
     planConstraints: held.compiled?.planConstraints.filter(c => !constraints.has(c)) ?? [],
     ...(instruction && instruction !== held.operatorAcceptance?.task.trim()
       ? { instruction: { origin: "unverified_relay", text: instruction } } : {}),
+    deliveryRef: held.promptArtifact?.delivery?.deliveryRef,
+  };
+  if (select === "focus" && held) {
+    // Orientation only. Never replay the memory fold or consume an opening.
+    return page([{ ...identity, work: { ...location,
+      forOrientationOnly: true,
+      hardConstraints: [...constraints],
+      ...orientation(plan),
+      unresolved: resolved.unresolved,
+      retryPending: !!held.retryContext,
+      restored: !!held.restore,
+      read: {
+        restore: { loopId, view: "current" },
+        initial: { loopId, view: "inputs", select: "initial" },
+        active: { loopId, view: "inputs", select: "active" },
+      },
+    } }]);
+  }
+  const before = held ? observations(held.sources, held.beforeEvidence) : [];
+  const memory = held && replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
+  const work = held && memory ? {
+    ...location, restore: held.restore, acceptance: held.operatorAcceptance,
     retry: held.retryContext,
     assistance: resolveOperatorAssistance(history.entries, held.operatorAssistanceRequestIds ?? [], undefined,
       { loopId, round: held.round }),
@@ -191,12 +242,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     confirmedOpenings: held.sources.openingAcks?.map(({ plan }) => ({
       deliveryRef: plan.deliveryRef, items: plan.items.filter(i => i.reasons.includes("opening")),
     })),
-    deliveryRef: held.promptArtifact?.delivery?.deliveryRef,
     read: ["inputs", "memory", "history", "explain/delivery"],
   } : undefined;
-  return page([{ work, status: terminal ? "stopped" : lineage?.status ?? "unknown",
-    heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
-    attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0,
-    inputCount: inputs.length, ...resolved,
-    observations: before }]);
+  return page([{ work, ...identity, ...resolved, observations: before }]);
 }

@@ -1,4 +1,4 @@
-import type { DeliveryItem, InputPart, ReceivedInput, RoundSources, TrustedInput } from "./protocol.js";
+import type { InputPart, ReceivedInput, RoundSources, TrustedInput } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedHistory } from "./history.js";
 /** The branch distinguishes a redo from the abandoned numeric round. */
@@ -7,6 +7,8 @@ export declare function validTrustedInput(v: unknown): v is TrustedInput;
 export declare function appendInput(sources: RoundSources, input: TrustedInput | string): RoundSources;
 export declare function visibleInputs(history: CommittedHistory, held?: RoundSources): ReceivedInput[];
 export declare function priorInput(inputs: ReceivedInput[], next: TrustedInput): ReceivedInput | "conflict" | undefined;
+/** A display selection cannot name a future request or another issuer's request. */
+export declare function knownFocusRequests(inputs: ReceivedInput[], next: TrustedInput): boolean;
 export declare function beforeRef(s: RoundSources, index: number): string;
 export declare function validSources(t: RoundTransactionSnapshot): boolean;
 /** Read only the surviving chain. Never reopen a discarded branch to
@@ -68,10 +70,4 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
     retired: InputPart[];
 };
 export declare function inputDigest(inputs: ReceivedInput[]): string;
-/** Materialize each visible part once. Keep the source positions as offsets,
- * so an explanation never needs to rediscover a source by matching prose. */
-export declare function inputProjection(inputs: ReceivedInput[], prior?: ReadonlySet<string>): {
-    inputItems: DeliveryItem[];
-    inputNotes: string;
-};
 //# sourceMappingURL=round-sources.d.ts.map

@@ -39,7 +39,8 @@ import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js
 import { deriveCriterionStatuses } from "./criterion-status.js";
 import { recoveryBriefLines } from "./recovery.js";
 import { boundaryChanges, digest, observationLookup } from "./context-delivery.js";
-import { inputProjection, inputDigest, priorBranchRefs } from "./round-sources.js";
+import { inputDigest, priorBranchRefs } from "./round-sources.js";
+import { planInputs } from "./input-plan.js";
 import { assemblePromptArtifact, truncatedSectionsOf } from "./prompt-assembler.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import {
@@ -476,8 +477,9 @@ export function compileLoop(
       ? { criterion_bindings: structuredClone(objective.criterion_bindings) }
       : {}),
   };
-  const projection = inputProjection([...windowRounds.flatMap(r =>
-    r.sources?.inputs.filter(i => i.origin === "operator") ?? []), ...request.held_sources?.inputs ?? []], priorBranchRefs(history));
+  const { plan: inputPlan } = planInputs([...windowRounds.flatMap(r =>
+    r.sources?.inputs.filter(i => i.origin === "operator") ?? []), ...request.held_sources?.inputs ?? []],
+    priorBranchRefs(history), request.held_sources);
   const state = createCanonicalLoopState(request, response, statePath, {
     lastWorkspaceChangeRound: lastObservedWorkspaceChange(windowRounds),
     // 3.9.3: the same previous-round bundle the level decision used. This is
@@ -488,7 +490,7 @@ export function compileLoop(
     previousRound: { ...previous, committed: previous.view !== null },
     recoveryBrief,
     loopMemory,
-    inputNotes: projection.inputNotes,
+    inputPlan,
     context: {
       round: request.round,
       attempt: request.attempt,
@@ -559,7 +561,7 @@ export function compileLoop(
   const independent = level === "l2" && ["continue", "lost", "takeover"].includes(event);
   const artifact = assemblePromptArtifact({
     state,
-    delivery: { event, independent, inputItems: projection.inputItems,
+    delivery: { event, independent,
       observationAt: observationLookup(windowRounds, {
         sources: request.held_sources, beforeEvidence: request.held_observations,
       }),

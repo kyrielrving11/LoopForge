@@ -1,26 +1,54 @@
 import { memoryFrame } from "./loop-memory.js";
 export const memorySelectors = ["memoryId", "memoryIds", "literal", "idPrefix", "versionRef",
     "textRef", "section", "watchId", "sourceRef", "objectRef", "on"];
-export function validMemoryQuery(q) {
+/** Validate before replay. Diagnostics describe valid selectors without
+ * echoing arbitrary input or implying that a requested ID exists. */
+export function memoryQueryIssue(q) {
     const keys = Object.keys(q).filter(k => k !== "pageSize" && k !== "cursor" && k !== "section");
     const only = (...allowed) => keys.every(k => allowed.includes(k));
-    const one = (...keys) => keys.filter(k => k in q).length === 1;
     const name = (s) => typeof s === "string" && s.length > 0;
     if (Object.entries(q).some(([k, v]) => !["cursor", "pageSize", "memoryIds"].includes(k) && !name(v)))
-        return false;
+        return "Use non-empty strings for memory selectors other than memoryIds.";
     if ("memoryIds" in q && (!Array.isArray(q.memoryIds) || !q.memoryIds.length || !q.memoryIds.every(name)))
-        return false;
+        return "Use a non-empty array of non-empty IDs for memoryIds.";
     switch (q.section) {
-        case "revisions": return !!q.memoryId && only("memoryId", "textRef");
-        case "links": return keys.length === 1 && only("memoryId", "objectRef", "sourceRef");
-        case "matches": return !keys.length;
-        case "changes": return !keys.length || only("watchId") ||
-            (only("sourceRef", "on") && !!q.sourceRef && (q.on === "revision" || q.on === "addition"));
+        case "revisions":
+            if (q.memoryId && only("memoryId", "textRef"))
+                return;
+            return "Use section=revisions with one memoryId and optional textRef. For one version use memoryId + versionRef without section.";
+        case "links":
+            if (keys.length === 1 && only("memoryId", "objectRef", "sourceRef"))
+                return;
+            return "Use section=links with exactly one of memoryId, objectRef or sourceRef.";
+        case "matches":
+            if (!keys.length)
+                return;
+            return "Use section=matches without filters.";
+        case "changes":
+            if (only("watchId") || (only("sourceRef", "on") && q.sourceRef &&
+                (q.on === "revision" || q.on === "addition")))
+                return;
+            return "Use section=changes alone, with watchId, or with sourceRef and on=revision or addition.";
         case "directory":
-        case "all": return keys.length <= 1 && only("literal", "idPrefix");
-        case undefined: return !keys.length || (one("memoryId", "memoryIds", "literal", "idPrefix") &&
-            only("memoryId", "memoryIds", "literal", "idPrefix", "versionRef") && (!q.versionRef || !!q.memoryId));
-        default: return false;
+        case "all":
+            if (q.memoryId && only("memoryId"))
+                return `section=${q.section} cannot select one memoryId. Keep memoryId and omit section for current text, or set section=revisions for its history.`;
+            if (q.memoryIds && only("memoryIds"))
+                return "Omit section to read current texts in memoryIds order.";
+            if (keys.length <= 1 && only("literal", "idPrefix"))
+                return;
+            return "Use section=directory or section=all with at most one filter, literal or idPrefix. Omit section and filters for exact IDs.";
+        case undefined:
+            if (q.memoryId && only("memoryId", "versionRef"))
+                return;
+            if (keys.length <= 1 && only("memoryIds", "literal", "idPrefix"))
+                return;
+            if (q.textRef)
+                return "Use textRef with section=revisions and one memoryId.";
+            if (q.versionRef)
+                return "Use versionRef with one memoryId and no other selectors.";
+            return "Choose one of memoryId, memoryIds, literal or idPrefix. Use section for revisions, links, changes or matches.";
+        default: return "For memory omit section or use directory, all, revisions, links, changes or matches.";
     }
 }
 /** Build every result from one fold. Citations are one-hop references,

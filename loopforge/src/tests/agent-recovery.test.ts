@@ -312,7 +312,8 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
     const fresh = () => new SessionManager(store, new VaultSessionStateStore(store), checkpoint);
     let manager = fresh();
     const sourceKey = { source: "desk", messageId: "U17", revision: "1" };
-    const order = { sourceKey, original: "AUTHORIZE_A1", requestId: "import", relation: { kind: "new" as const } };
+    const order = { sourceKey, original: "AUTHORIZE_A1", requestId: "import", focusRequestIds: ["import"],
+      relation: { kind: "new" as const } };
     const external = join(storeRoot, "accepted");
     const advance = (handle: unknown) => manager.advance(handle, "", { decision: "continue",
       next_context: "same_invocation", memory_patch: {} });
@@ -345,6 +346,11 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       assert.doesNotMatch(redo.prompt!, /OLD_DELIVERY_PLAN/);
       assert.match(redo.prompt!, /Recheck.*permission/i);
       assert.doesNotMatch(redo.prompt!, /Active .*AUTHORIZE_A1/);
+      assert.doesNotMatch(redo.prompt!, /source-selected requests/);
+      const location = manager.getSourceView(loopId, "current", { select: "focus" });
+      assert.doesNotMatch(JSON.stringify(location), /AUTHORIZE_A1|WITHDRAW_FROM_ABANDONED_BRANCH/);
+      assert.match(JSON.stringify(location), /"revalidationParts":1/);
+      assert.match(JSON.stringify(location), /"restored":true/);
       manager.close();
       manager = fresh();
       const cold = await manager.resume(loopId, { invocationLost: true });

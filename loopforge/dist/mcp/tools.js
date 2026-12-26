@@ -308,7 +308,7 @@ const TOOL_BASE_SCHEMAS = [
     },
     {
         name: "loopforge_status",
-        description: "Read-only inspection. With loopId use current for held work and observation refs, " +
+        description: "Read-only inspection. With loopId use current + select=focus for orientation, current alone for full recovery and observation refs, " +
             "inputs for originals and exact revisions, memory for a directory and exact versions, " +
             "history for committed rounds only. These four return items and snapshotRef. Repeat selectors with nextCursor as cursor. view=session (default): live session status, " +
             "round identity, the current held submissionHandle when one exists, " +
@@ -318,7 +318,7 @@ const TOOL_BASE_SCHEMAS = [
             "distribution and policy metrics. view=all: " +
             "summary of every persisted loop. view=audit: end-of-loop record " +
             "integrity audit with the observed facts listed. view=explain: " +
-            "paged evaluation, rollback and loop items. Use memory with section=revisions for patch text. " +
+            "paged evaluation, rollback and loop items. For memory text use view=memory with memoryId alone. Add section=revisions for history. " +
             "view=handle: only the " +
             "identity, status and current submissionHandle (or the recovery route) " +
             "for an agent that lost the handle; it computes no metrics, receipts, " +
@@ -347,13 +347,13 @@ const TOOL_BASE_SCHEMAS = [
                     type: "number",
                     description: "Explain one round. Omit for all matches. Follow nextCursor for remaining items. Objective and terminal state stay loop-wide.",
                 },
-                select: { type: "string", enum: ["active", "read"],
-                    description: "For inputs, active returns current parts and direct edits. Use read with refs for originals, or omit for full history." },
+                select: { type: "string", enum: ["active", "read", "initial", "focus"],
+                    description: "For current use focus to locate work only. Omit select for full recovery. For inputs use initial for the original acceptance, active for surviving parts and edits, read with refs for originals, or omit for history." },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
-                memoryId: { type: "string", description: "One exact current ID. Add versionRef for a historical position." },
-                memoryIds: { type: "array", items: { type: "string" }, description: "Read in request order." },
+                memoryId: { type: "string", description: "For current text omit section as in the directory's readCurrentExample. Add versionRef for one historical position." },
+                memoryIds: { type: "array", items: { type: "string" }, description: "Current texts in request order. Omit section and filters." },
                 section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches", "delivery"],
-                    description: "Memory defaults to directory. all includes bodies. Use memoryId for revisions, watchId for pending changes, or sourceRef + on for local input changes." },
+                    description: "Memory directory (IDs) and all (current bodies) accept only literal or idPrefix as filters. Omit section for exact current IDs. revisions requires memoryId. For changes use watchId or sourceRef + on." },
                 deliveryRef: { type: "string", description: "Use view=explain, section=delivery. Filter by round, memoryId or sourceRef." },
                 versionRef: { type: "string" }, textRef: { type: "string" },
                 literal: { type: "string" }, idPrefix: { type: "string" },
@@ -403,7 +403,7 @@ const TOOL_BASE_SCHEMAS = [
         name: "loopforge_replay",
         description: "Find committed positions in order by sessionId or loopId. Optional inclusive start/end and exact filter " +
             "apply before paging. Default items are compact. Use detail=true for retained reports, evidence and memory IDs, " +
-            "or loopforge_status(view=memory, section=revisions, memoryId=...) for memory text. " +
+            "or loopforge_status(loopId, view=memory, memoryId) for current text. Add section=revisions for history. " +
             "Repeat selectors with nextCursor as cursor. Join fragment.json through final before parsing.",
         inputSchema: {
             type: "object",

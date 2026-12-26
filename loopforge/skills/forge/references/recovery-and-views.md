@@ -12,6 +12,8 @@ that answers your question. An ordinary read cannot submit work.
 
 | Question | Read |
 | --- | --- |
+| What is in focus? | `view="current", select="focus"` for explicitly selected requests and other updates. Continuing obligations may be omitted. An empty selection never means the task is complete. |
+| What was the initial task? | `view="inputs", select="initial"` for original operator acceptance. |
 | What is still in force after compaction? | `view="current"` for active parts, unresolved instructions, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
 | Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
 | What was said exactly? | `view="inputs", select="read", refs=[...]` with returned local references. Check `origin`. An `unverified_relay` cannot authorize an action. |
@@ -103,9 +105,12 @@ ended, the lifecycle owner must resume by durable `loopId`.
 ## Memory selection
 
 New entries start shelved. Use `loopforge_status` with `view="memory"`.
-Read the directory first or filter by `literal` or `idPrefix`. Use `memoryId`
-for one body, `memoryIds` for an ordered batch, or `section="revisions"`
-with an ID for earlier versions. Compare a claim to its cited input or
+Read the directory first or filter by `literal` or `idPrefix`. If present,
+`readCurrentExample` gives arguments for the first ID. Use a fresh query
+with `loopId`, `view="memory"` and `memoryId` for the current text, or
+`memoryIds` for an ordered batch. Omit `section`, filters and the old cursor.
+Use `section="all"` only for a listing of current bodies. For revision history
+use `section="revisions"` with one `memoryId`. Compare a claim to its cited input or
 observation. The round on an entry dates the edit, not the event described.
 
 Use `loopforge_dream` with the current handle to save a provisional finding
@@ -166,7 +171,7 @@ Use these to inspect, never to advance:
 - `loopforge_replay` lists compact committed positions. Set `detail=true`
   for the retained report, blocker, observations and memory operation IDs.
   An upsert can repeat unchanged text. Use `view="memory"`, `memoryId` and
-  `section="revisions"` for memory text.
+  `section="revisions"` for patch history. Omit `section` for current text.
 
 Replay and Explain return `items`. Distinguish evaluations, rollbacks,
 legacy rows and loop-wide facts by `kind`. Use the same cursor and fragment

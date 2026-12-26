@@ -14,7 +14,9 @@ export interface MemoryQuery {
     on?: "revision" | "addition";
 }
 export declare const memorySelectors: string[];
-export declare function validMemoryQuery(q: MemoryQuery): boolean;
+/** Validate before replay. Diagnostics describe valid selectors without
+ * echoing arbitrary input or implying that a requested ID exists. */
+export declare function memoryQueryIssue(q: MemoryQuery): string | undefined;
 /** Build every result from one fold. Citations are one-hop references,
  * including citations of other author statements. No recursive expansion. */
 export declare function queryMemory(history: CommittedHistory, held: RoundTransactionSnapshot | null, q: MemoryQuery, observation: (ref: string) => unknown): unknown[];

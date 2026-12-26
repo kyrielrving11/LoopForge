@@ -435,6 +435,37 @@
       ],
       "description": "round dates the text, even if the author later edits its provenance."
     },
+    "MemoryDirectoryHint": {
+      "type": "object",
+      "properties": {
+        "readCurrentExample": {
+          "type": "object",
+          "properties": {
+            "loopId": {
+              "type": "string"
+            },
+            "view": {
+              "type": "string",
+              "enum": [
+                "memory"
+              ]
+            },
+            "memoryId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "loopId",
+            "view",
+            "memoryId"
+          ]
+        }
+      },
+      "required": [
+        "readCurrentExample"
+      ],
+      "description": "Optional on the first directory page when a complete row and the example\nfit. These are fresh loopforge_status arguments for the first visible ID.\nResolves the current text at read time regardless of the directory snapshot."
+    },
     "MemoryVersion": {
       "type": "object",
       "properties": {
@@ -2437,6 +2468,12 @@
         },
         "relation": {
           "$ref": "#/$defs/InputRelation"
+        },
+        "focusRequestIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -2505,6 +2542,12 @@
         },
         "relation": {
           "$ref": "#/$defs/InputRelation"
+        },
+        "focusRequestIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -2555,6 +2598,36 @@
         "text"
       ],
       "description": "A read projection. A restore retains surviving originals, but a\nprevious branch cannot confer current execution authority."
+    },
+    "OperatorFocus": {
+      "type": "object",
+      "properties": {
+        "selected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "continuingParts": {
+          "type": "number"
+        },
+        "revalidationParts": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "selected",
+        "updated",
+        "continuingParts",
+        "revalidationParts"
+      ],
+      "description": "Request placement on the visible branch. The lists are disjoint local\nreferences, in presentation order. Only an explicit source selection can\nplace a request in selected. Updated includes related active parts of this\nround's requests. Counts describe remaining parts, never completion."
     },
     "RoundSources": {
       "type": "object",

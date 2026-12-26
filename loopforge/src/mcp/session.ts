@@ -17,7 +17,7 @@ import type { HostControl } from "../protocol.js";
 import { parseHostControl, type HostTransition } from "./host-control.js";
 import { verifiedDelivery } from "../context-delivery.js";
 import { readSourceView, type SourceQuery, type SourceView } from "../source-views.js";
-import { priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
+import { knownFocusRequests, priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
@@ -3272,7 +3272,8 @@ export class SessionManager implements SessionRegistry {
           submissionError: { code: "invalid_argument", details: { reason_code: "opening_unavailable" } } };
       }
       if (instruction && typeof instruction !== "string") {
-        const prior = priorInput(visibleInputs(context.history, inside.snapshot.sources), instruction);
+        const visible = visibleInputs(context.history, inside.snapshot.sources);
+        const prior = priorInput(visible, instruction);
         if (prior === "conflict") {
           return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
             submissionError: { code: "invalid_argument", details: { reason_code: "source_conflict" } },
@@ -3281,6 +3282,11 @@ export class SessionManager implements SessionRegistry {
         if (prior) return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
           submissionHandle: parsed, incoming: { status: "duplicate", localRef: prior.localRef },
           inputDelivery: "none" };
+        if (!knownFocusRequests(visible, instruction)) {
+          return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+            submissionError: { code: "invalid_argument", details: { reason_code: "unknown_focus_request" } },
+            incoming: { status: "not_received" }, inputDelivery: "none" };
+        }
       }
       if (this.stalledWithoutLease(current)) return this.sessionStateResult(current);
       if (!current.leaseToken ||

@@ -1,5 +1,5 @@
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";
-export declare const DELIVERY_RULES = "4.2/B4.2";
+export declare const DELIVERY_RULES = "4.2/U2";
 export declare function digest(value: unknown): string;
 export declare function observation(ref: string, o: MachineObservation, detail?: boolean): {
     head?: string | undefined;
@@ -47,7 +47,6 @@ export interface DeliveryContext {
     head: string;
     independent: boolean;
     observationAt?: (ref: string) => MachineObservation | undefined;
-    inputItems?: DeliveryItem[];
 }
 /** Rank complete bodies within each group, preserving author order. The
  * mandatory count and read route survive even when the soft target is zero. */
@@ -62,6 +61,7 @@ export declare function planDelivery(artifact: PromptArtifact, context: Delivery
     id: string;
     text: string;
     mandatory: boolean;
+    inputItems?: DeliveryItem[];
 }[], display: ReturnType<typeof memoryDisplay>, budget: number): DeliveryPlan;
 /** Confirmed handoffs retain the plan and hash, without storing another
  * prompt. Digest comparisons cover the choices and their original offsets. */

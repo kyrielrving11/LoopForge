@@ -78,7 +78,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay(detail=true)` 和普通 Explain 按 ID 列出记忆操作。用 `loopforge_status(loopId, view="memory", memoryId, section="revisions")` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
 
-Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录，加 `memoryId` 读取正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
+Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录。首屏空间足够时，`readCurrentExample` 会给出第一条的读取参数。读取单条当前正文只需加 `memoryId`，省略 `section`、筛选条件和目录游标。用 `section="all"` 列出全部当前正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
 
 每条记忆可单独引用原件、观察或更早的记忆版本。用 `section="revisions"` 和 `memoryId` 查历史，`section="changes"` 和 `watchId` 查登记对象的变化。读取和翻页不会替作者确认。详见[版本、登记与分页](loopforge/README.md#memory-controls-in-420)。
 
@@ -98,7 +98,9 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 [独立开场与投递解释](loopforge/README.md#independent-openings-and-delivery)支持按顺序选取记忆、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
 
-4.2.0 通过 `loopforge_status` 的 current、inputs、memory、history 四个视图区分当前持有工作、原始输入、作者记忆与已提交历史。普通 MCP 指令按原样保存为转述。可信应用可调用 `SessionManager.receiveInput` 登记精确来源和局部撤回。详见[原件接收与回查](loopforge/README.md#received-inputs-and-current-work-in-420)。
+使用 `loopforge_status(loopId, view="current", select="focus")` 快速定位明确选定的请求和本轮更新。轻量结果可能省略仍生效的旧要求。压缩后用不带选择器的 `view="current"` 完整恢复。用 `view="inputs", select="initial"` 单独读取初始委托与验收。
+
+普通 MCP 指令按原样保存为转述。可信应用可调用 `SessionManager.receiveInput` 登记精确来源和局部撤回，也可通过 `focusRequestIds` 在自身来源范围内指定一组工作重点。展示顺序不改变其他委托的效力。详见[原件接收与回查](loopforge/README.md#received-inputs-and-current-work-in-420)。
 
 检查点区分 Git 分支、暂存内容和工作区内容。Agent 请求恢复时，LoopForge 先保存当前状态的本地副本，再提交恢复指令。可从 Explain 找到指令事务 ID，导出到仓库外的独立空目录。
 

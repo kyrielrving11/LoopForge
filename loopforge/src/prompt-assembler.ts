@@ -20,12 +20,14 @@ import {
   partitionActiveConstraints,
 } from "./canonical-state.js";
 import type {
+  DeliveryItem,
   PromptArtifact,
   PromptContextMode,
   PromptContextReason,
 } from "./protocol.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
 import { memoryDisplay, planDelivery, type DeliveryContext } from "./context-delivery.js";
+import { inputHeadings, renderInputLine, type InputPlan } from "./input-plan.js";
 import {
   MACHINE_EVIDENCE_AUTHORITY,
   formatEvidencePostureLines,
@@ -104,6 +106,8 @@ export interface PromptAssemblyInput {
 interface Section {
   id: string;
   text: string;
+  /** Input ranges relative to this exact section, before priority ordering. */
+  inputItems?: DeliveryItem[];
   mandatory: boolean;
   /** v3.9.4: the active normative ids this section actually rendered. A
    *  narrative section declares `[]`; coverage is computed from these
@@ -259,6 +263,33 @@ function idsInline(ids: ReadonlyArray<string>): string {
   return ids.map((id) => `\`${id}\``).join(", ");
 }
 
+function operatorSections(plan: InputPlan): Section[] {
+  const sections: Section[] = [];
+  for (const id of Object.keys(inputHeadings) as (keyof typeof inputHeadings)[]) {
+    const lines = plan.groups[id];
+    if (!lines?.length) continue;
+    const route = sections.length ? "" : " · view=inputs for originals";
+    let text = "### " + inputHeadings[id] + route + "\n";
+    const inputItems: DeliveryItem[] = [];
+    for (const line of lines) {
+      const start = text.length;
+      text += renderInputLine(line);
+      inputItems.push({ role: "input", ref: line.ref, version: line.ref,
+        reasons: [line.reason, line.relation, id, ...(line.received ? ["received_this_round"] : [])],
+        form: line.reason === "revision" ? "notice" : "body", range: [start, text.length] });
+      text += "\n";
+    }
+    if (id === "input_changes") {
+      for (const { ref, by } of plan.retired) inputItems.push({ role: "input", ref,
+        version: ref, form: "omit", reasons: ["retired", "by:" + by] });
+      if (plan.earlierRetiredParts)
+        text += plan.earlierRetiredParts + " earlier retired parts: see view=inputs.\n";
+    }
+    sections.push({ id, text: text + "\n", mandatory: true, coverageIds: [], inputItems });
+  }
+  return sections;
+}
+
 /** The normative sections. Fresh (L2) prompts inline the
  *  governance body once. A continuing invocation (L1/L0) renders the same
  *  active IDs as a list plus a pointer to the state file; hard constraints
@@ -290,40 +321,26 @@ function commonMandatorySections(
   const instruction = state.currentUserInstruction;
   const relaySection = (title: string, text: string) =>
     section(title + " · unverified relay", CURRENT_USER_INSTRUCTION_AUTHORITY + "\n" + JSON.stringify(text));
-  const mergeObjectiveAndTask =
-    state.currentTask.trim() === state.objective.trim();
-  if (mergeObjectiveAndTask) {
-    sections.push({
-      id: "objective",
-      text: section("Objective / Current Task", objectiveText),
-      mandatory: true,
-      coverageIds: [],
-    });
-  } else {
-    sections.push({
-      id: "objective",
-      text: section("Objective", objectiveText),
-      mandatory: true,
-      coverageIds: [],
-    });
+  const task = state.currentTask?.trim();
+  const objectiveTitle = state.inputPlan
+    ? (operatorTaskLine ? "Loop objective" : "Initial operator task · loop objective")
+    : task === state.objective.trim() ? "Objective / Current Task" : "Objective";
+  sections.push({ id: "objective", text: section(objectiveTitle, objectiveText),
+    mandatory: true, coverageIds: [] });
+  if (task && task !== state.objective.trim()) {
     sections.push({
       id: "current_task",
-      text: instruction === state.currentTask.trim()
+      text: instruction === task
         ? relaySection("Current Task", instruction)
-        : section("Current Task", state.currentTask),
+        : section("Current Task", task),
       mandatory: true,
       coverageIds: [],
     });
   }
 
-  if (state.inputNotes) {
-    sections.push({
-      id: "operator_inputs", mandatory: true, coverageIds: [],
-      text: section("Operator inputs · status view=inputs for originals", state.inputNotes),
-    });
-  }
+  if (state.inputPlan) sections.push(...operatorSections(state.inputPlan));
   if (instruction &&
-      instruction !== state.currentTask.trim() &&
+      instruction !== task &&
       instruction !== state.objective.trim()) {
     sections.push({
       id: "current_user_instruction",
@@ -540,13 +557,17 @@ function selectSections(input: PromptAssemblyInput): Section[] {
  */
 const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   // ── protected (every active normative id lives here) ────────────────────
-  operator_task: -1,
+  input_focus: -4,
+  input_arrivals: -3,
+  input_changes: -2,
+  input_unresolved: -1,
   objective: 0,
   current_task: 1,
   // v4.0.5: the host instruction sits immediately after Current Task; a
   // protected fact must outrank every narrative section.
   current_user_instruction: 1,
   operator_inputs: 1,
+  input_prior: 1,
   // v4.1.5: external operator input sits beside the host instruction, before
   // governance rows. It declares no normative ids.
   operator_assistance: 2,

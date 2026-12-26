@@ -8,7 +8,7 @@ import type {
 } from "./protocol.js";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
 
-export const DELIVERY_RULES = "4.2/B4.2";
+export const DELIVERY_RULES = "4.2/U2";
 export function digest(value: unknown): string {
   return createHash("sha256").update(stableStringify(value)).digest("hex");
 }
@@ -69,7 +69,6 @@ export interface DeliveryContext {
   head: string;
   independent: boolean;
   observationAt?: (ref: string) => MachineObservation | undefined;
-  inputItems?: DeliveryItem[];
 }
 
 type Candidate = { item: DeliveryItem; line?: string; priority: number };
@@ -165,7 +164,7 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
 }
 
 export function planDelivery(artifact: PromptArtifact, context: DeliveryContext,
-  sections: { id: string; text: string; mandatory: boolean }[],
+  sections: { id: string; text: string; mandatory: boolean; inputItems?: DeliveryItem[] }[],
   display: ReturnType<typeof memoryDisplay>, budget: number): DeliveryPlan {
   const { renderedPrompt: prompt, promptHash, stateHash } = artifact;
   const items: DeliveryItem[] = [];
@@ -183,11 +182,11 @@ export function planDelivery(artifact: PromptArtifact, context: DeliveryContext,
     cursor = start + section.text.length;
     items.push({ role: "section", ref: id, version: stateHash, range: [start, cursor],
       reasons: [section.mandatory ? "required" : "optional"], form: "body" });
-    if (id === "operator_inputs" && context.inputItems) {
-      const offset = start + section.text.indexOf("\n") + 1;
-      for (const item of context.inputItems) {
-        const range = item.range?.map(n => offset + n);
-        if (range && (range[0]! < offset || range[1]! > cursor)) requiredGaps.push(item.ref);
+    if (section.inputItems) {
+      for (const item of section.inputItems) {
+        const range = item.range?.map(n => start + n);
+        if (range && (range[0]! < start || range[1]! > cursor ||
+            prompt.slice(...range) !== section.text.slice(...item.range!))) requiredGaps.push(item.ref);
         items.push({ ...item, ...(range ? { range } : {}) });
       }
     }

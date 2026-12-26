@@ -26,6 +26,7 @@ import {
   uniqueNormalized,
 } from "./token-utils.js";
 import { getPolicy } from "./policy.js";
+import { operatorFocus, type InputPlan } from "./input-plan.js";
 import type { CriterionVerificationBinding } from "./protocol.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import type { ConfiguredCapability } from "./protocol.js";
@@ -59,7 +60,7 @@ import {
  *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
  *  projection. The state file is regenerated every round; an older file is a
  *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 18 as const;
+export const CANONICAL_STATE_SCHEMA_VERSION = 19 as const;
 
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
@@ -143,13 +144,15 @@ export interface CanonicalLoopState {
   goalId: string;
   objective: string;
   operatorTask: string;
-  currentTask: string;
+  /** A standalone instruction or the sole objective. Multi-request work
+   * retains the initial objective separately and is located by inputPlan. */
+  currentTask?: string;
   /** v4.0.5: the trimmed host-provided user instruction for this invocation.
    *  Conditional presence keeps state hashes unchanged when none was given.
    *  It is invocation input, never loop identity: it does not rewrite the
    *  objective, criteria, constraints or goal. */
   currentUserInstruction?: string;
-  inputNotes?: string;
+  inputPlan?: InputPlan;
   successCriteria: string[];
   hardConstraints: string[];
   activeConstraints: string[];
@@ -298,6 +301,7 @@ export function renderCanonicalStateMarkdown(
     state.operatorAssistance,
     stateHash,
   );
+  const focus = state.inputPlan && operatorFocus(state.inputPlan);
   const lines: string[] = [
     `# LoopForge State — ${state.loopId}`,
     "",
@@ -306,7 +310,9 @@ export function renderCanonicalStateMarkdown(
       `present, is rendered below. State hash: \`${stateHash}\`.`,
     `**Round**: ${state.round} · **Goal ID**: ${state.goalId}`,
     `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
-    "Read current work with loopforge_status(view=current), original inputs with view=inputs, and shelved entries with view=memory. Use view=explain section=delivery for display decisions.",
+    ...(focus ? [`**Operator inputs**: ${focus.selected.length} selected and ${focus.updated.length} other updated sources, ` +
+      `${focus.continuingParts} continuing parts, ${focus.revalidationParts} prior-branch parts to recheck.`] : []),
+    "Locate work with loopforge_status(view=current, select=focus). Omit select for full recovery. Read the initial task with view=inputs select=initial, other originals with view=inputs, and shelved entries with view=memory. Use view=explain section=delivery for display decisions.",
     "",
     ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
     "## Governance",
@@ -482,7 +488,7 @@ export function createCanonicalLoopState(
     /** v4.1.1: the compiler's ONE Loop Memory derivation. This module never
      *  re-reads the Vault or re-interprets history. */
     loopMemory?: LoopMemoryView;
-    inputNotes?: string;
+    inputPlan?: InputPlan;
     /** v4.0.3: the compile context boundary (derived by the compiler). */
     context?: CanonicalLoopState["context"];
     /** v4.1.1: recent committed postures and rollback directives for the
@@ -536,16 +542,17 @@ export function createCanonicalLoopState(
       return criteriaKeys.has(key) || !observedCompile || activeConstraintKeys.has(key);
     });
 
+  const objectiveText = objective?.objective || request.task;
+  const task = currentUserInstruction ?? objectiveText;
+  const separateTask = !derived?.inputPlan || task.trim() !== objectiveText.trim();
   return {
     schemaVersion: CANONICAL_STATE_SCHEMA_VERSION,
     loopId: response.loop_id || request.loop_id,
     round: response.round || request.round,
     goalId: response.goal_id,
-    objective: objective?.objective || request.task,
-    // v4.1.1: an explicit invocation instruction wins; otherwise the working
-    // objective is the task. Machine acceptance never renames the task.
+    objective: objectiveText,
     operatorTask: response.operatorAcceptance?.task ?? request.task,
-    currentTask: currentUserInstruction ?? objective?.objective ?? request.task,
+    ...(separateTask ? { currentTask: task } : {}),
     ...(currentUserInstruction ? { currentUserInstruction } : {}),
     successCriteria,
     hardConstraints,
@@ -571,7 +578,7 @@ export function createCanonicalLoopState(
       : {}),
     // v4.1.1: Loop Memory is unconditional. An empty view is the first-round
     // fact, and every prompt renders it ("0 entries").
-    ...(derived?.inputNotes ? { inputNotes: derived.inputNotes } : {}),
+    ...(derived?.inputPlan ? { inputPlan: derived.inputPlan } : {}),
     loopMemory: derived?.loopMemory ?? emptyLoopMemoryView(),
     // v4.1.5: an empty array is the normal no-assistance state. The array is
     // derived from Vault records, never from the Agent's declaration.

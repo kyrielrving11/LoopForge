@@ -100,6 +100,13 @@ export interface LoopMemoryViewEntry {
   round: number;
 }
 
+/** Optional on the first directory page when a complete row and the example
+ * fit. These are fresh loopforge_status arguments for the first visible ID.
+ * Resolves the current text at read time regardless of the directory snapshot. */
+export interface MemoryDirectoryHint {
+  readCurrentExample: { loopId: string; view: "memory"; memoryId: string };
+}
+
 /** Exact patch positions within one lifetime of an ID. */
 export interface MemoryVersion {
   id: string;
@@ -926,6 +933,11 @@ export interface TrustedInput {
   original: string;
   parts?: { id: string; start: number; end: number }[];
   relation: InputRelation;
+  /** Optional display selection issued by this source. Lists its own known
+   * request IDs, including the incoming one if desired. Replaces only this
+   * source's selection. [] clears it. At least one part of the selected
+   * request from that point must survive. Never edits authority or acceptance. */
+  focusRequestIds?: string[];
 }
 
 export interface ReceivedInput {
@@ -937,6 +949,8 @@ export interface ReceivedInput {
   original: string;
   parts?: { id: string; start: number; end: number }[];
   relation: InputRelation;
+  /** Present only on trusted input. Applied after resolving the relation. */
+  focusRequestIds?: string[];
 }
 
 /** A read projection. A restore retains surviving originals, but a
@@ -949,6 +963,17 @@ export interface InputPart {
   text: string;
   changedBy?: string;
   requiresRevalidation?: true;
+}
+
+/** Request placement on the visible branch. The lists are disjoint local
+ * references, in presentation order. Only an explicit source selection can
+ * place a request in selected. Updated includes related active parts of this
+ * round's requests. Counts describe remaining parts, never completion. */
+export interface OperatorFocus {
+  selected: string[];
+  updated: string[];
+  continuingParts: number;
+  revalidationParts: number;
 }
 
 export interface RoundSources {

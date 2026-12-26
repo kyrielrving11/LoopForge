@@ -315,6 +315,7 @@ export class McpServer {
                 capabilities: { tools: { listChanged: false }, experimental: {
                         "loopforge/context": {
                             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
+                            selectors: { current: ["focus"], inputs: ["initial", "active", "read"] },
                             explainSection: "delivery", opening: ["held", "successor", "request"],
                             confirmation: this.channel ? "host_control_v1" : "trusted_library_only",
                             ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),

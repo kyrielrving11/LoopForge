@@ -307,14 +307,15 @@ export class McpServer {
                 throw new JsonRpcError(-32602, "Inactive request scope");
             return { request: this.mgr.hostRequestScope(p.loopId, p.submissionHandle) };
         }
-        if (p.action === "input" || p.action === "stage_input") {
-            const staged = p.action === "stage_input";
+        if (p.action === "input") {
+            if (p.mode !== "append" && p.mode !== "initialize")
+                throw new JsonRpcError(-32602, "Invalid input admission mode");
             const session = this.mgr.getByLoopId(p.loopId);
             if (!session || !isRecord(p.submissionHandle) || p.submissionHandle.sessionId !== session.sessionId ||
                 !state || state.generation !== p.generation || state.phase === "released" ||
-                (staged && state.phase !== "prepared"))
+                (p.mode === "initialize" && state.phase !== "prepared"))
                 throw new JsonRpcError(-32602, "Inactive host input channel");
-            return { work: await this.mgr.receiveInput(p.submissionHandle, p.input, staged ? "sole" : "append") };
+            return { work: await this.mgr.receiveInput(p.submissionHandle, p.input, p.mode) };
         }
         return this.mgr.transitionHost(p.loopId, p.submissionHandle, parseTransition(p));
     }

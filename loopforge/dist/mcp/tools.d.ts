@@ -2,7 +2,7 @@
  *
  * 10 tools: start, next, dream, status, stop, pause, resume, replay,
  *           checkpoint, operator_assist.
- * status is the unified inspection tool (view=session|loop|all|audit|explain).
+ * status handles read-only inspection and static parameter help.
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
 import type { SessionManager } from "./session.js";

@@ -2,7 +2,7 @@
  *
  * 10 tools: start, next, dream, status, stop, pause, resume, replay,
  *           checkpoint, operator_assist.
- * status is the unified inspection tool (view=session|loop|all|audit|explain).
+ * status handles read-only inspection and static parameter help.
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
 import { SessionClosedError } from "./session.js";
@@ -16,7 +16,7 @@ import { isRecord } from "../token-utils.js";
 import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
-import { CORE_SELF_EVALUATION_FIELDS, INITIAL_EXCERPT_SCHEMA, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
+import { CORE_SELF_EVALUATION_FIELDS, INITIAL_EXCERPT_SCHEMA, TOOL_HELP, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { COMPRESSED_PROMPT_ROUTING, CONTEXT_MODE_DESCRIPTION, OPERATOR_ASSISTANCE_GUIDANCE, ROUND_BOUNDARY_INVOCATION_LOST, } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
@@ -30,22 +30,12 @@ import { summarizeSubmissionReceipt } from "../submission-receipt.js";
  *  smuggle separate anchor fields alongside it. */
 const SUBMISSION_HANDLE_SCHEMA = {
     type: "object",
-    description: "The submissionHandle object returned with the held prompt. Copy it " +
-        "verbatim; never edit, reconstruct, or derive it. A stale handle never " +
+    description: "Copy the held submissionHandle verbatim. A stale handle never " +
         "submits work. " + LOST_HANDLE_ROUTING,
     properties: {
-        sessionId: {
-            type: "string",
-            description: "The owning session identity.",
-        },
-        roundId: {
-            type: "string",
-            description: "The stable logical round identity.",
-        },
-        transactionId: {
-            type: "string",
-            description: "The exact held transaction attempt.",
-        },
+        sessionId: { type: "string" },
+        roundId: { type: "string" },
+        transactionId: { type: "string" },
     },
     required: ["sessionId", "roundId", "transactionId"],
     additionalProperties: false,
@@ -54,8 +44,7 @@ const SUBMISSION_HANDLE_SCHEMA = {
  *  lives once, in the `loopforge_next` input and the server instructions. */
 const SUBMISSION_HANDLE_SCHEMA_COMPACT = {
     ...SUBMISSION_HANDLE_SCHEMA,
-    description: "The submissionHandle returned with the held prompt. Copy it verbatim; " +
-        "never edit or reconstruct it. A stale handle never submits work.",
+    description: "Copy the current held handle verbatim. A stale handle never submits work.",
 };
 /** Output form: absent/null on terminal or non-held results, exact shape when
  *  present. */
@@ -170,21 +159,12 @@ const TOOL_BASE_SCHEMAS = [
                 },
                 currentUserInstruction: {
                     type: "string",
-                    description: "Unverified relay for this invocation. Preserved verbatim, trimmed for display. " +
-                        "It cannot grant authority or rewrite session.task, the Objective, Success Criteria " +
-                        "or hard constraints. With evaluation/recovery " +
-                        "it is carried into the retry/redo/next prompt compiled after the " +
-                        "submission; with only the handle it recompiles the held prompt " +
-                        "without submitting or advancing the round.",
+                    description: "Unverified relay, preserved verbatim. Cannot grant authority or change acceptance. " +
+                        "Applies to the next compiled prompt, including retry or redo.",
                 },
                 recovery: {
                     type: "object",
-                    description: "Agent-initiated recovery. Abandon the current branch and " +
-                        "restore a visible workspace checkpoint (the held before-image, a " +
-                        "mid-round savepoint, or a committed round's before-image). " +
-                        "Mutually exclusive with evaluation. LoopForge records the directive, " +
-                        "executes the restore, verifies the full Git boundary, then issues " +
-                        "the redo prompt. It never chooses a target or judges the reason.",
+                    description: "Abandon this branch, restore and verify a visible Git checkpoint, then redo. Omit evaluation.",
                     properties: {
                         target_checkpoint_id: {
                             type: "string",
@@ -291,12 +271,7 @@ const TOOL_BASE_SCHEMAS = [
     },
     {
         name: "loopforge_checkpoint",
-        description: "Create an explicit mid-round workspace checkpoint (savepoint). " +
-            "The call itself is the Agent's decision that this state is worth " +
-            "restoring to. It creates no round, no commit and no progress; the " +
-            "checkpoint becomes a visible recovery target only through the held " +
-            "transaction's ref list. Requires the same submissionHandle as " +
-            "loopforge_next; the handle is unchanged after a successful checkpoint.",
+        description: "Save the workspace for optional recovery. No submission, commit or handle change.",
         inputSchema: {
             type: "object",
             properties: {
@@ -308,51 +283,30 @@ const TOOL_BASE_SCHEMAS = [
     },
     {
         name: "loopforge_status",
-        description: "Read-only inspection. With loopId use current + select=focus for orientation, current alone for full recovery and observation refs, " +
-            "inputs for originals and exact revisions, memory for a directory and exact versions, " +
-            "history for committed rounds or exact visible observation refs, including held samples. These four return items and snapshotRef. Repeat selectors with nextCursor as cursor. view=session (default): live session status, " +
-            "round identity, the current held submissionHandle when one exists, " +
-            "the latest committed receipt and policy metrics. It never returns " +
-            "the held prompt; a paused or stalled session must resume before " +
-            "submitting. view=loop: committed round counts, workspace-observation " +
-            "distribution and policy metrics. view=all: " +
-            "summary of every persisted loop. view=audit: end-of-loop record " +
-            "integrity audit with the observed facts listed. view=explain: " +
-            "paged evaluation, rollback and loop items. For memory text use view=memory with memoryId alone. Add section=revisions for history. " +
-            "view=handle: only the " +
-            "identity, status and current submissionHandle (or the recovery route) " +
-            "for an agent that lost the handle; it computes no metrics, receipts, " +
-            "history narrative or workspace observation.",
+        description: "Read only. session (default) returns live work and latest receipt. handle recovers a lost submissionHandle. " +
+            "Use loopId with current, inputs, memory or history. Read memory text by memoryId alone. " +
+            "For syntax and examples call with view=help and an optional topic.",
         inputSchema: {
             type: "object",
             properties: {
-                sessionId: {
-                    type: "string",
-                    description: "Live session ID. " +
-                        "Resolvable only in the current process; after a restart use loopId. " +
-                        "view=session returns the current held submissionHandle.",
-                },
-                loopId: {
-                    type: "string",
-                    description: "Durable loop ID. Required for views loop/audit/explain; also " +
-                        "accepted for view=session, which resolves it to the live session " +
-                        "and returns its current held submissionHandle.",
-                },
+                sessionId: { type: "string", description: "Live session only." },
+                loopId: { type: "string", description: "Durable ID, including after restart." },
                 view: {
                     type: "string",
-                    enum: ["session", "loop", "all", "audit", "explain", "handle", "current", "inputs", "memory", "history"],
-                    description: "Which view to return. Defaults to session. handle is the minimal re-anchor for an agent that still holds the prompt but lost the submissionHandle. explain is the read-only per-round \"why\" view over committed facts.",
+                    enum: ["session", "loop", "all", "audit", "explain", "handle", "current", "inputs", "memory", "history", "help"],
+                    description: "loop for counts, all for saved loops, audit for integrity, explain for committed facts.",
                 },
+                topic: { type: "string", enum: Object.keys(TOOL_HELP), description: "Only for help. No loop needed." },
                 round: {
                     type: "number",
-                    description: "Explain one round. Omit for all matches. Follow nextCursor for remaining items. Objective and terminal state stay loop-wide.",
+                    description: "One round for explain or history.",
                 },
                 select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "compare"],
-                    description: "For history use compare with any of basis, previous or current. Only tool and machine observations can be measurements. For current use focus for orientation or handoff to inspect saved changes and pending selections without submitting. Omit select for full recovery. For inputs use directory for refs, scope and display without bodies, initial for the original acceptance or a precise task excerpt, active for surviving parts and edits, read with refs for originals and their current positions (check unresolved and retired parts), or omit for history." },
+                    description: "current defaults to full recovery, focus for orientation, handoff for a preview. inputs supports directory, initial, active and read. history compare takes any of basis, previous or current." },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
                 excerpt: INITIAL_EXCERPT_SCHEMA,
                 basis: { type: "object", required: ["kind"], additionalProperties: false,
-                    description: "history compare. initial with optional excerpt, input ref with optional partId, observation or report ref, or memoryId and versionRef. Reports and memory remain author accounts.",
+                    description: "Comparison source. Reports and memory remain author accounts. See view=help topic=compare.",
                     properties: {
                         kind: { enum: ["initial", "input", "memory", "observation", "report"] },
                         ref: { type: "string" }, partId: { type: "string" }, excerpt: INITIAL_EXCERPT_SCHEMA,
@@ -362,10 +316,10 @@ const TOOL_BASE_SCHEMAS = [
                 current: { type: "string", description: "Exact observation ref for comparison. No command will run." },
                 partId: { type: "string", description: "inputs select=read with one ref. Return the named original fragment and its current status." },
                 snapshotRef: { type: "string", description: "inputs or history compare. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
-                memoryId: { type: "string", description: "For current text omit section as in the directory's readCurrentExample. Add versionRef for one historical position." },
+                memoryId: { type: "string", description: "Omit section for current text. Add versionRef for an exact revision." },
                 memoryIds: { type: "array", items: { type: "string" }, description: "Current texts in request order. Omit section and filters." },
                 section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches", "revisit", "delivery"],
-                    description: "Use revisit alone to list marked titles and versions. Memory directory (IDs) and all (current bodies) accept only literal or idPrefix as filters. Omit section for exact current IDs. revisions requires memoryId. For changes use watchId or sourceRef + on." },
+                    description: "Memory defaults to directory. all includes bodies. Filter either by literal or idPrefix. revisions needs memoryId. revisit lists marks. delivery is for explain." },
                 deliveryRef: { type: "string", description: "Select an explained delivery, or pin inputs to the currently held work delivery." },
                 versionRef: { type: "string" }, textRef: { type: "string" },
                 literal: { type: "string" }, idPrefix: { type: "string" },
@@ -826,6 +780,8 @@ export const TOOL_OUTPUT_SCHEMAS = {
     loopforge_status: {
         type: "object",
         properties: {
+            topics: { type: "array", items: { type: "string" } },
+            topic: { type: "string" }, guide: { type: "object", additionalProperties: true },
             view: { type: "string" }, viewRef: { type: "string" },
             heldId: { type: ["string", "null"] },
             workDeliveryRef: { type: "string", description: "Canonical held delivery for verifying a current restore." },
@@ -1465,6 +1421,16 @@ export const TOOL_HANDLERS = {
         return { ok: true, ...result };
     },
     async loopforge_status(mgr, input) {
+        if (input.view === "help") {
+            const { topic } = input;
+            if (Object.keys(input).some(k => !["view", "topic", "loopId"].includes(k)) ||
+                (topic !== undefined && (typeof topic !== "string" || !Object.hasOwn(TOOL_HELP, topic))))
+                return { error: "invalid_argument", errorMessage: "Use view=help alone or with a listed topic." };
+            return topic === undefined ? { ok: true, view: "help", topics: Object.keys(TOOL_HELP) }
+                : { ok: true, view: "help", topic, guide: structuredClone(TOOL_HELP[topic]) };
+        }
+        if ("topic" in input)
+            return { error: "invalid_argument", errorMessage: "Use topic only with view=help." };
         if (input.view === "explain" && input.section === "delivery") {
             const { loopId, section, view, ...query } = input;
             if (typeof loopId !== "string" || !loopId)

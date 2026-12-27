@@ -3,7 +3,7 @@ import { inputReader } from "./input-directory.js";
 import { priorBranchRefs, visibleInputs } from "./round-sources.js";
 import { queryMemory } from "./memory-query.js";
 import { observation, observationLookup } from "./context-delivery.js";
-import { dimensions, toolLookup, toolView } from "./tool-observations.js";
+import { toolLookup, toolView } from "./tool-observations.js";
 import { isRecord } from "./token-utils.js";
 const ref = (v) => typeof v === "string" && !!v.trim();
 export function validComparison(q) {
@@ -24,16 +24,22 @@ export function validComparison(q) {
         default: return false;
     }
 }
-/** These are field comparisons, never an aggregate verdict. Two absent
- * values are unknown. Provider-specific labels are not portable. */
+/** Only report keys present on at least one side. A missing value or a
+ * different authority leaves the comparison unknown. Never derive a verdict. */
 function differences(a, b) {
-    const keys = new Set([...dimensions, ...Object.keys(a.fields), ...Object.keys(b.fields)]);
-    const sameOrigin = a.fields.providerId === b.fields.providerId && a.fields.kind === b.fields.kind;
-    return Object.fromEntries([...keys].map(k => {
-        const x = a.fields[k], y = b.fields[k];
-        return [k, x == null || y == null || (!sameOrigin && k !== "kind" && k !== "providerId") ?
-                "unknown" : x === y ? "same" : "different"];
-    }));
+    const shared = a.fields.providerId === b.fields.providerId && a.fields.kind === b.fields.kind;
+    function compare(left, right, identity) {
+        const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+        return Object.fromEntries([...keys].map(key => {
+            const x = left[key], y = right[key];
+            const comparable = shared || (identity && (key === "kind" || key === "providerId"));
+            return [key, !comparable || x == null || y == null ? "unknown" : x === y ? "same" : "different"];
+        }));
+    }
+    return {
+        fields: compare(a.fields, b.fields, true),
+        ...(a.dimensions || b.dimensions ? { dimensions: compare(a.dimensions ?? {}, b.dimensions ?? {}, false) } : {}),
+    };
 }
 export function compareSources(history, held, acceptance, q, sealed = null) {
     const machine = observationLookup(history.rounds, held);
@@ -47,7 +53,7 @@ export function compareSources(history, held, acceptance, q, sealed = null) {
         const row = tool(ref);
         if (row)
             return { facts: { ...location(ref), ...toolView(ref, row, true) },
-                fields: { providerId: row.record.providerId, kind: "tool", ...row.record.dimensions } };
+                fields: { providerId: row.record.providerId, kind: "tool" }, dimensions: row.record.dimensions };
         const o = machine(ref);
         if (!o)
             return;
@@ -109,7 +115,7 @@ export function compareSources(history, held, acceptance, q, sealed = null) {
     const prior = new Map();
     for (const [to, b] of readings) {
         for (const [from, a] of prior)
-            rows.push({ role: "fields", from, to, fields: differences(a, b) });
+            rows.push({ role: "fields", from, to, ...differences(a, b) });
         prior.set(to, b);
     }
     return { rows, gaps };

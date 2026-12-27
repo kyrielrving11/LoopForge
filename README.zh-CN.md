@@ -104,6 +104,12 @@ MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词�
 
 使用 `loopforge_status(loopId, view="current", select="focus")` 快速定位明确选定的请求和本轮更新。轻量结果可能省略仍生效的旧要求。压缩后用不带选择器的 `view="current"` 完整恢复。用 `view="inputs", select="initial"` 单独读取初始委托与验收。`view="inputs", select="directory"` 只列来源、适用范围与编译时的展示方式。用返回的 `initialRef` 和原文 UTF-16 范围按需读取初始任务片段。
 
+`loopforge_status(view="help")` 列出四类用法。按需指定 `topic="memory"`、`"opening"`、`"inputs"` 或 `"compare"` 查看对应的参数与示例。帮助不需要会话，也不读取工作内容。
+
+可信宿主可通过 `SessionManager.create(start, first)` 一起保存总目标和首份独立委托。`receiveInput(handle, input, "initialize")` 用于初始化空轮，已收到的同一原件可安全重试。之后可以在同一轮继续追加或修订要求。
+
+`view="history", select="compare"` 返回观察事实 `fields` 和提供方声明的 `dimensions`。后者可用语言、读者群等领域自己的名称。缺一侧或来源不一致的标签显示为未知，双方都没提供的标签省略。比较不执行命令，也不会据此给出验收结论。
+
 普通 MCP 指令按原样保存为转述。可信应用可调用 `SessionManager.receiveInput` 登记精确来源和局部撤回，也可通过 `focusRequestIds` 在自身来源范围内指定一组工作重点。展示顺序不改变其他委托的效力。详见[原件接收与回查](loopforge/README.md#received-inputs-and-current-work-in-420)。
 
 可信来源可用 `parts[].shareKey` 声明可共用展示的模板，用 `parts[].scope` 区分持续要求、请求限定和参考资料。只有该来源显式提供的 `inactiveRequestIds` 能将先前标为请求限定的片段转为仅供复核。未标注的要求和分段间的原话继续保留。用 `view="inputs", select="read", refs=[localRef]` 查整份原文时，先看 `unresolved` 和 `positions`，其中可能有已撤回或仅供参考的段落。加 `partId` 可只读指定片段及其状态。模型可在 `opening.items` 选入指定片段，展开后原有范围仍然有效。

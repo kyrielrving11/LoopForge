@@ -234,12 +234,25 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       select: "read", refs: [a], partId: "common" })).includes("retired"));
   });
 
+  it("does not silently turn an invalid or late initialization into an append", async () => {
+    await activate();
+    const original = capture(), before = handle();
+    for (const mode of ["initialize", "other", undefined]) {
+      await assert.rejects(peer.dispatch({ method: "loopforge/host", params: {
+        action: "input", mode, channel, loopId, generation: owner.generation,
+        submissionHandle: before, input: template("new", "NOT_RECEIVED"),
+      } }), /Inactive host input channel|Invalid input admission mode/);
+    }
+    assert.deepEqual(handle(), before);
+    assert.deepEqual(capture(), original);
+  });
+
   it("serializes a queued input ahead of a concurrent submission and redelivers the whole updated prompt", async () => {
     await add(named());
     const digest = await activate();
     const oldHandle = handle();
     const [stored, stale] = await Promise.all([
-      peer.dispatch({ method: "loopforge/host", params: { action: "input", channel, loopId,
+      peer.dispatch({ method: "loopforge/host", params: { action: "input", mode: "append", channel, loopId,
         generation: owner.generation, submissionHandle: oldHandle, input: template("new", "NEW_LIMIT") } }),
       call("loopforge_next", { submissionHandle: oldHandle, evaluation }, digest),
     ]);

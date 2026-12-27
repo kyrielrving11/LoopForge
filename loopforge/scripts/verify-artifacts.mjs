@@ -59,9 +59,7 @@ function collectFiles(dir) {
     }
   };
   if (existsSync(dir)) walk(dir);
-  // `dist/tests/` is gitignored and excluded from the published package, so a
-  // clean checkout cannot contain it. The clean build does compile tests;
-  // comparing them would make every fresh-clone verification fail.
+  // Optional local test output is outside the production build and npm package.
   return out.filter((file) => !file.startsWith("tests/")).sort();
 }
 
@@ -107,7 +105,7 @@ try {
   // 1. Clean build into the temp dir (never touches the working tree).
   built = runNode([
     join(pkgRoot, "node_modules", "typescript", "bin", "tsc"),
-    "-p", join(pkgRoot, "tsconfig.json"),
+    "-p", join(pkgRoot, "tsconfig.build.json"),
     "--outDir", tmpDist,
   ], "clean tsc build");
 

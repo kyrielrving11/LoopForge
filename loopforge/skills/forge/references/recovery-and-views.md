@@ -21,7 +21,7 @@ that answers your question. An ordinary read cannot submit work.
 | Which original supplied this text? | Add `partId` with one input ref. Use the top-level `snapshotRef` from current to pin the read. Refresh current on expiry. A shared body applies independently to each occurrence. |
 | Is a surviving part still binding? | Check `scope`, `inactiveBy` and `requiresRevalidation`. Reference material and parts outside their request scope are for review only. Focus and age never revoke a requirement. |
 | What actually ran? | `view="history", refs=[...]` for exact observation, report or transaction references. Inspect command output and any truncation. |
-| Are two samples comparable? | `view="history", select="compare"` with any of `basis`, `previous` and `current`. Use exact observation references for the latter two. A basis can be `{"kind":"input","ref":"…","partId":"…"}`, `{"kind":"initial"}` or an exact observation, memory version or report. Compare known fields and check gaps. |
+| Which recorded conditions agree? | `view="history", select="compare"` with any of `basis`, `previous` and `current`. Use exact observation references for the latter two. A basis can be `{"kind":"input","ref":"…","partId":"…"}`, `{"kind":"initial"}` or an exact observation, memory version or report. Check `fields` and the separate provider labels in `dimensions`. Missing labels and different providers cannot establish agreement. Check gaps. |
 | Did the last submission commit? | `view="session"` exposes `last_submission`. Compare the round and attempt, then check the committed record. A prepared prompt cannot confirm an external delivery. |
 
 Follow `nextCursor` using the same selectors and `cursor`. Join each

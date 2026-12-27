@@ -4,18 +4,26 @@ import type { RoundSources, ToolObservation } from "./protocol.js";
 import { isRecord } from "./token-utils.js";
 
 const fields = ["providerId", "resultId", "observedAt", "dimensions", "material"];
-export const dimensions = ["object", "version", "sample", "environment", "configuration", "unit", "coverage"] as const;
 const only = (value: Record<string, unknown>, allowed: readonly string[]) =>
   Object.keys(value).every(k => allowed.includes(k));
 const tag = (value: unknown) => typeof value === "string" && value.length > 0 &&
   value.length <= 256 && value.trim() === value && !/[\x00-\x1f]/.test(value);
 const position = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
+// Keep the open vocabulary separate from trusted identity and payload
+// fields. Bound serialized size independently of the retained excerpt.
+function validDimensions(value: unknown): boolean {
+  if (!isRecord(value) || ![null, Object.prototype].includes(Object.getPrototypeOf(value))) return false;
+  for (const [key, label] of Object.entries(value)) {
+    if (!tag(key) || key === "prototype" || Object.hasOwn(Object.prototype, key) || !tag(label)) return false;
+  }
+  return Buffer.byteLength(JSON.stringify(value)) <= 4096;
+}
+
 export function validObservation(v: unknown): v is ToolObservation {
   if (!isRecord(v) || !only(v, fields) || !tag(v.providerId) || !tag(v.resultId) ||
       !position(v.observedAt) || !isRecord(v.material)) return false;
-  if ("dimensions" in v && (!isRecord(v.dimensions) || !only(v.dimensions, dimensions) ||
-      !Object.values(v.dimensions).every(tag))) return false;
+  if ("dimensions" in v && !validDimensions(v.dimensions)) return false;
   const m = v.material;
   switch (m.kind) {
     case "metadata": return only(m, ["kind"]);

@@ -189,6 +189,21 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.ok(description.includes(String(LOOP_MEMORY_LIMITS.patchBytes)));
   });
 
+  it("keeps advanced examples opt-in and covers them in the guidance identifier", () => {
+    const facts = guidanceIdFacts();
+    const help = facts.help as Record<string, { example: unknown }>;
+    const status = TOOL_SCHEMAS.find(t => t.name === "loopforge_status")!;
+    const fields = status.inputSchema.properties as Record<string, SchemaNode>;
+    assert.deepEqual(fields.topic.enum, Object.keys(help));
+    const advertised = JSON.stringify(TOOL_SCHEMAS);
+    for (const info of Object.values(help)) {
+      assert.ok(!advertised.includes(JSON.stringify(info.example)));
+      assert.ok(!SERVER_INSTRUCTIONS.includes(JSON.stringify(info.example)));
+    }
+    help.opening.example = {};
+    assert.notEqual(computeGuidanceId(facts), GUIDANCE_ID);
+  });
+
   it("covers both rendered hints in GUIDANCE_ID", () => {
     const facts = guidanceIdFacts();
     assert.equal(computeGuidanceId(facts), GUIDANCE_ID);

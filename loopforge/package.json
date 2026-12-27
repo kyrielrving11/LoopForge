@@ -34,14 +34,15 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node scripts/sync-version.mjs && tsc && node scripts/trim-dist.mjs && node dist/generate-schema.js && node scripts/trim-dist.mjs",
+    "build": "node scripts/sync-version.mjs && tsc -p tsconfig.build.json && node scripts/trim-dist.mjs && node dist/generate-schema.js && node scripts/trim-dist.mjs",
+    "build:dev": "node scripts/sync-version.mjs && tsc && node scripts/trim-dist.mjs && node dist/generate-schema.js && node scripts/trim-dist.mjs",
     "generate-schema": "node scripts/sync-version.mjs && tsc && node scripts/trim-dist.mjs && node dist/generate-schema.js && node scripts/trim-dist.mjs",
-    "test": "node scripts/sync-version.mjs && tsc && node scripts/trim-dist.mjs && node dist/generate-schema.js && node scripts/trim-dist.mjs && node --test --test-concurrency=1 dist/tests/*.test.js",
+    "test": "npm run build:dev && node --test --test-concurrency=1 dist/tests/*.test.js",
     "test:watch": "node scripts/sync-version.mjs && tsc && node scripts/trim-dist.mjs && node --test --watch dist/tests/*.test.js",
     "check": "node scripts/sync-version.mjs && tsc --noEmit",
     "verify:artifacts": "node scripts/verify-artifacts.mjs",
     "measure:boundary": "node scripts/measure-boundary.mjs",
-    "measure:history": "node dist/tests/measure-history-query.js",
+    "measure:history": "npm run build:dev && node dist/tests/measure-history-query.js",
     "prepack": "npm run verify:artifacts && npm run build"
   },
   "repository": {

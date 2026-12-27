@@ -264,6 +264,10 @@ A conflicting reuse is refused. Retain the sender's copy on `not_received`
 or `unknown`. A prepared prompt does not confirm delivery to an external
 recipient. Check the submission receipt separately.
 
+Use `loopforge_status(view="help")` to list syntax topics. Add `topic` equal
+to `memory`, `opening`, `inputs` or `compare` for one example and the relevant
+rules. Help is static, needs no session and never returns task content.
+
 With a durable loop ID, use `loopforge_status` and these views.
 
 - `current` with `select="focus"` gives a read-only orientation. It includes
@@ -286,7 +290,10 @@ With a durable loop ID, use `loopforge_status` and these views.
   describes compilation only. For a controlled start, a trusted caller can
   pass a separate first `TrustedInput` to `SessionManager.create(start, first)`.
   Its relation must be new. Both are saved together before delivery. The
-  public start tool cannot supply this argument.
+  public start tool cannot supply this argument. A trusted caller can use
+  `receiveInput(handle, input, "initialize")` to populate an empty held round.
+  Only an exact retry of its sole original can reuse the receipt. Later
+  `receiveInput(handle, input)` calls append normally, even in the same round.
 - `inputs` returns original texts, changes and unresolved links. Use
   `select="active"` for the same working resolution as `current`, or
   `select="read"` with `refs` for exact originals. Both whole reads and
@@ -317,7 +324,10 @@ With a durable loop ID, use `loopforge_status` and these views.
   an exact memory version, an author report or a recorded observation as the
   basis. Reports and notes keep author provenance. The engine compares
   individual recorded fields only. Matching command configuration cannot
-  establish identical inputs. A missing field stays unknown.
+  establish identical inputs. A key missing on one side stays unknown.
+  Keys absent from both are omitted. `fields` holds observation facts.
+  `dimensions` compares provider-defined labels separately. Values from
+  different providers or observation kinds are incomparable, even if equal.
 
 ```json
 {
@@ -328,7 +338,14 @@ With a durable loop ID, use `loopforge_status` and these views.
 ```
 
 A trusted local provider may use `SessionManager.recordToolObservation(handle, record)`
-after a real tool response. Retain only approved fields. Each provider must
+after a real tool response. Retain only approved fields. Optional
+`dimensions` can describe a source in its own vocabulary, for example
+`{"language":"de","audience":"editors"}`. Supply a flat map of nonempty
+string labels. Names and values may use up to 256 UTF-16 units each,
+without outer whitespace or control characters. Object prototype names
+and `prototype` are reserved. The complete JSON map is limited to 4 KiB
+in UTF-8. Labels never override identity, observation time or evidence.
+Each provider must
 use a stable opaque result ID and a Unix millisecond observation time. Record
 only metadata, an opaque pointer with a declared lifetime, or an authorized
 excerpt (up to 8 KiB, UTF-16 start offset). No transcript or command is
@@ -571,7 +588,7 @@ terminal state remain loop-wide.
 
 Explain pages through all matches when `round` is omitted. For common command IDs,
 use a Replay page to locate a round, then request Explain with that round.
-In a source checkout, run `npm run build` and `npm run measure:history` to
+In a source checkout, run `npm run measure:history` to
 compare MCP response text sizes on 10, 100 and 1,000 synthetic rounds.
 
 The per-round prompt is deliberately compact: position and invocation duration,

@@ -43,31 +43,31 @@ beforeEach(() => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B1 / typed originals and admission", () => {
-  it("a sole delivery can retry its own origin but cannot borrow a committed receipt or append another", async () => {
+  it("initialization can retry its own origin but cannot borrow a committed receipt or append another", async () => {
     const a = await start();
     const b = await manager.receiveInput(a.submissionHandle, first);
     assert.equal(b.incoming?.status, "stored");
     const c = await manager.advance(b.submissionHandle, "", evaluationFor({ nextContext: "fresh_invocation" }));
     const fresh = { ...first, sourceKey: { ...first.sourceKey, messageId: "another" } };
     const before = durable();
-    for (const mode of ["sole", "append"] as const) {
+    for (const mode of ["initialize", "append"] as const) {
       const invalid = await manager.receiveInput(c.submissionHandle, "unstructured" as unknown as TrustedInput, mode);
       assert.equal(invalid.submissionError?.details?.reason_code, "invalid_source");
       assert.equal(invalid.incoming?.status, "not_received");
       assert.deepEqual(durable(), before);
     }
-    const denied = await manager.receiveInput(c.submissionHandle, first, "sole");
-    assert.equal(denied.submissionError?.details?.reason_code, "stage_input_conflict");
+    const denied = await manager.receiveInput(c.submissionHandle, first, "initialize");
+    assert.equal(denied.submissionError?.details?.reason_code, "input_initialization_conflict");
     assert.equal(denied.incoming?.status, "not_received");
     assert.deepEqual(durable(), before);
-    const d = await manager.receiveInput(c.submissionHandle, fresh, "sole");
+    const d = await manager.receiveInput(c.submissionHandle, fresh, "initialize");
     assert.equal(d.incoming?.status, "stored");
     const saved = durable();
-    const retry = await manager.receiveInput(d.submissionHandle, fresh, "sole");
+    const retry = await manager.receiveInput(d.submissionHandle, fresh, "initialize");
     assert.deepEqual(retry.incoming, { status: "duplicate", localRef: d.incoming!.localRef });
     assert.deepEqual(retry.submissionHandle, d.submissionHandle);
-    const extra = await manager.receiveInput(d.submissionHandle, withdrawal, "sole");
-    assert.equal(extra.submissionError?.details?.reason_code, "stage_input_conflict");
+    const extra = await manager.receiveInput(d.submissionHandle, withdrawal, "initialize");
+    assert.equal(extra.submissionError?.details?.reason_code, "input_initialization_conflict");
     assert.deepEqual(durable(), saved);
     assert.equal((await manager.receiveInput(d.submissionHandle, withdrawal)).incoming?.status, "stored");
   });

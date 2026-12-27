@@ -367,7 +367,7 @@ export declare class SessionManager implements SessionRegistry {
      *  renewed, so a stale handle has zero side effects. */
     recompileHeld(handle: unknown, instruction: string): Promise<AdvanceResult>;
     /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
-    receiveInput(handle: unknown, input: TrustedInput, mode?: "append" | "sole"): Promise<AdvanceResult>;
+    receiveInput(handle: unknown, input: TrustedInput, mode?: "append" | "initialize"): Promise<AdvanceResult>;
     /** Private local provider API. A caller passes only an explicitly approved
      * result, never an Agent-supplied reference or an arbitrary transcript. */
     recordToolObservation(handle: unknown, record: ToolObservation): Promise<AdvanceResult>;

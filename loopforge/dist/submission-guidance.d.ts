@@ -53,10 +53,10 @@ export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
 export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
 export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";
 export declare const NEXT_CONTEXT_DECISION_GUIDANCE: {
-    readonly same: string;
+    readonly same: "same_invocation keeps useful context with a compact L1 prompt.";
     readonly fresh: string;
-    readonly prepare: string;
-    readonly compression: string;
+    readonly prepare: "Save irreplaceable judgments in memory_patch before switching.";
+    readonly compression: "Host compression can lose detail even in the same session. Check sources when unsure and rerun checks for current behavior.";
 };
 export declare const NEXT_CONTEXT_PROMPT_GUIDANCE: string;
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
@@ -116,6 +116,64 @@ export declare const DREAM_TOOL_DESCRIPTION: string;
  *  response onward; the old prompt header's `State:` line is stale by
  *  construction (the dream changed the cognition). */
 export declare const DREAM_DELIVERY_GUIDANCE: string;
+/** Static reference material. Only an explicit help read returns a topic.
+ * Values in angle brackets stand for caller-selected references. */
+export declare const TOOL_HELP: {
+    readonly memory: {
+        readonly read: "Use view=memory and loopId. Omit section for memoryId or memoryIds. Add versionRef to memoryId for an exact prior position. Use section=revisions for history.";
+        readonly write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
+        readonly review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.";
+        readonly watch: "One operation per watch ID. Bind to a trusted localRef with on=revision, addition or object. For seen, pass id and through from section=changes. Other operations are mute, resume, unbind and transfer with to=<memoryId>.";
+        readonly example: {
+            readonly watch: readonly [{
+                readonly op: "bind";
+                readonly id: "w";
+                readonly memoryId: "plan";
+                readonly on: "revision";
+                readonly ref: "<localRef>";
+            }];
+        };
+    };
+    readonly opening: {
+        readonly scope: "held for Dream or successor for continue picks one independent opening. request applies to the same trusted request until confirmed. Null cancels. Choosing items never switches context.";
+        readonly items: "Use memory + memoryId, observation + ref, change + ref (through from section=changes), initial + excerpt, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.";
+        readonly example: {
+            readonly opening: {
+                readonly scope: "successor";
+                readonly items: readonly [{
+                    readonly kind: "memory";
+                    readonly memoryId: "plan";
+                }];
+            };
+        };
+    };
+    readonly inputs: {
+        readonly read: "Use loopId and view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.";
+        readonly excerpt: "For select=initial use the exact initialRef as excerpt.ref with UTF-16 offsets, end exclusive. For select=read with a partId provide one localRef.";
+        readonly example: {
+            readonly view: "inputs";
+            readonly loopId: "<loopId>";
+            readonly select: "read";
+            readonly refs: readonly ["<localRef>"];
+            readonly partId: "<partId>";
+        };
+    };
+    readonly compare: {
+        readonly read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from current or history. A read never runs a command.";
+        readonly basis: "Use initial with optional excerpt, input with ref and optional partId, report or observation with ref, or memory with memoryId and versionRef. Author accounts remain author accounts.";
+        readonly interpretation: "fields compares recorded facts. dimensions compares provider labels. Missing or incomparable values are unknown. Absent labels say nothing. No verdict is inferred.";
+        readonly example: {
+            readonly view: "history";
+            readonly loopId: "<loopId>";
+            readonly select: "compare";
+            readonly basis: {
+                readonly kind: "initial";
+            };
+            readonly previous: "<observationRef>";
+            readonly current: "<observationRef>";
+        };
+    };
+};
 /** Includes decision-dependent requirements (next_context and blocker). */
 export declare const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 /** Minimal continuing and completed submissions. */

@@ -18,6 +18,9 @@ submissions and observations in the workspace Vault.
   target workspace. Use `loopforge_resume` with the durable `loopId` for an
   existing resumable objective. Use `loopforge_start` for a new objective.
 
+For syntax on demand, use `loopforge_status(view="help")` or include
+`topic` for one of `memory`, `opening`, `inputs` or `compare`.
+
 Keep the `loopId`. Pass the latest `submissionHandle` unchanged on writes.
 A prompt can arrive without it. Fetch it with
 `loopforge_status(loopId, view="handle")`. A stale handle cannot submit work.

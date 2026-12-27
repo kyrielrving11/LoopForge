@@ -166,6 +166,10 @@ without adding a round, running a command, or changing the workspace. LoopForge
 does not read, import, export, or write `CLAUDE.md`, `AGENTS.md`, or provider
 memory.
 
+For advanced syntax, `loopforge_status(view="help")` lists four topics.
+Request one with `topic="memory"`, `"opening"`, `"inputs"` or `"compare"`.
+These reads return static examples without accessing loop state.
+
 A successful MCP Dream defaults to a short receipt and a new handle.
 Request `delivery: "full"` to see the entire updated prompt. If the rest of the action surface may have changed,
 LoopForge returns the full prompt and explains why. Use

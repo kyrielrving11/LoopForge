@@ -34,41 +34,20 @@ export const NEXT_ACTIONS = "Always pass the held submissionHandle. Submit eithe
     "never both. With just the handle and currentUserInstruction, recompile " +
     "without submitting or advancing.";
 export const MEMORY_ID_GUIDANCE = "Choose a stable ID for a new Loop Memory entry; reuse the exact ID to revise it.";
-export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE = "Loop Memory is your selective cognition for later rounds, whether they " +
-    "continue this conversation or start fresh. Keep judgments later action " +
-    "depends on and cannot readily recover. Old tool outputs may be unavailable. " +
-    "Revise superseded judgments without losing distinctions that still matter. " +
-    "If the next step would be unclear, you can briefly note it and why. " +
-    "Memory is your declaration, never a transcript, instruction, evidence or governance.";
+export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE = "Keep judgments or unresolved alternatives later rounds cannot readily recover. Old tool outputs may be unavailable. " +
+    "Revise superseded judgments. Memory is author text, never evidence or authority.";
 export const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
 export const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";
 export const NEXT_CONTEXT_DECISION_GUIDANCE = {
-    same: "same_invocation keeps this conversation's transcript, reasoning, and " +
-        "tool context and uses a compact L1 prompt; choose it when that context is " +
-        "still clear and useful.",
-    fresh: "fresh_invocation starts a new conversation with an L2 prompt that restores " +
-        "current governance, visible memory and a memory directory entry point, plus the previous committed " +
-        "evidence posture when available; the same workspace remains available, " +
-        "but the old transcript, tool outputs, and uncommitted reasoning do not " +
-        "carry. Prefer it as a soft choice when crossing a major implementation " +
-        "phase, when the transcript has become long or noisy, when compression may " +
-        "have made earlier details unreliable, when you are repeating searches or " +
-        "tool calls because the working thread is unclear, or when the next phase " +
-        "needs a clean plan. It is not a timer or requirement; keep " +
-        "same_invocation while the current thread remains clear and useful.",
-    prepare: "Before choosing fresh, put useful judgments not recoverable from the " +
-        "workspace or committed facts in memory_patch.",
-    compression: "same_invocation does not guarantee an intact transcript: the host/provider " +
-        "may compress it, and LoopForge cannot observe what was retained or choose " +
-        "compression. If your next step depends on an earlier conclusion whose " +
-        "basis is unclear, check the committed observations. If you need to " +
-        "verify current behavior, rerun the relevant check and report the " +
-        "result as a new observation.",
+    same: "same_invocation keeps useful context with a compact L1 prompt.",
+    fresh: "fresh_invocation keeps the workspace and restores current rules, visible memory and evidence in L2. " +
+        "The old transcript is unavailable. A major implementation phase, a long or noisy thread, repeating searches or tool calls, " +
+        "or a need for a clean plan can favor fresh. This is not a timer or requirement.",
+    prepare: "Save irreplaceable judgments in memory_patch before switching.",
+    compression: "Host compression can lose detail even in the same session. Check sources when unsure and rerun checks for current behavior.",
 };
-export const NEXT_CONTEXT_PROMPT_GUIDANCE = "same_invocation reuses context; the host may compress it. fresh_invocation " +
-    "resets transcript and restores governance + Loop Memory. Choose fresh for " +
-    "a major phase change or a long/noisy thread; save needed insight in " +
-    "memory_patch first.";
+export const NEXT_CONTEXT_PROMPT_GUIDANCE = "same_invocation reuses context subject to host compression. fresh_invocation resets the transcript. " +
+    "Save needed insight in memory_patch first.";
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
  *  no other module restates the shape or the numeric limits. */
@@ -105,42 +84,51 @@ export const MEMORY_PATCH_GUIDANCE = {
  *  what to save: an applied dream is already persisted, so a retry, a restart
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
-export const DREAM_TOOL_DESCRIPTION = "Save a fragile finding or unresolved alternative now without waiting for handoff. Pin sources per upsert using visible localRef, observation ref or memory versionRef. " +
-    "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
-    "a round or command. For committed memory operations use loopforge_replay " +
-    "for IDs, loopforge_status(loopId, view=memory, memoryId) for current text. Add section=revisions for history. " +
-    "Reports are claims, not observations. An applied dream returns a new handle " +
-    "and is durable at once: it survives compression, a retry and a restart, " +
-    "and commits with the round; a recovery discards it. On no_effect ({} or " +
-    "unchanged fields), keep the same handle; no prompt is returned.";
+export const DREAM_TOOL_DESCRIPTION = "Save Loop Memory during work without advancing or running checks. An applied dream returns a new handle, " +
+    "is durable at once, survives compression, a retry and a restart, and commits with the round. " +
+    "A recovery discards it. On no_effect keep the same handle. No prompt is returned.";
 /** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
  *  describes a capability and its cost — never a frequency rule. The
  *  `effect` stateHash is authoritative for the derived state file from that
  *  response onward; the old prompt header's `State:` line is stale by
  *  construction (the dream changed the cognition). */
-export const DREAM_DELIVERY_GUIDANCE = "Only when applied: full returns the recompiled prompt and its " +
-    "new handle; effect (default) returns the updated handle, edits and review marks, " +
-    "entry and character counts, dreams_this_round and the full stateHash — no " +
-    "prompt or memory bodies. After effect, check the state file against that " +
-    "stateHash, not the old State line. If the recompile changed anything " +
-    "outside Loop Memory, LoopForge delivers full and names the fallback. " +
-    "delivery never changes the transaction, prompt hash or cognition.";
+export const DREAM_DELIVERY_GUIDANCE = "effect (default) returns edits, a new handle and the authoritative stateHash without bodies. " +
+    "full returns the recompiled prompt and handle. Changes outside memory force full.";
 function memoryPatchDescription(variant) {
-    const limits = LOOP_MEMORY_LIMITS;
-    return [
-        "Required. {} means checked, nothing durable changed.",
-        variant === "recovery"
-            ? "Recovery is upsert-only. Delete entries in the redo round."
-            : variant === "dream"
-                ? "Only an applied dream recompiles the held prompt and changes the handle."
-                : "Applied atomically on commit. Only a continuing evaluation may show_next shelved IDs.",
-        LOOP_MEMORY_CROSS_ROUND_GUIDANCE,
-        "You can preserve a counterexample or competing interpretations before reaching a conclusion. No need to copy a saved Dream.",
-        "It cannot override Operator Acceptance, hard constraints or current user input.",
-        "New entries are shelved. Read loopforge_status(loopId, view=memory) to discover and retrieve them.",
-        `ID ${limits.idPattern.source}. Patch JSON limit ${limits.patchBytes} UTF-8 bytes. Use each ID once per array.`,
-    ].join(" ");
+    const { idPattern, patchBytes } = LOOP_MEMORY_LIMITS;
+    const purpose = variant === "recovery" ? "Recovery is upsert-only." :
+        (variant === "dream" ? "Dream updates held memory." : "Commits with the round. No need to copy saved Dreams.") +
+            " " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE;
+    return `Required. {} leaves memory unchanged. ${purpose} New entries are shelved. ` +
+        `Use each ID once per array. ID ${idPattern.source}. Max ${patchBytes} UTF-8 bytes.`;
 }
+/** Static reference material. Only an explicit help read returns a topic.
+ * Values in angle brackets stand for caller-selected references. */
+export const TOOL_HELP = {
+    memory: {
+        read: "Use view=memory and loopId. Omit section for memoryId or memoryIds. Add versionRef to memoryId for an exact prior position. Use section=revisions for history.",
+        write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
+        review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.",
+        watch: "One operation per watch ID. Bind to a trusted localRef with on=revision, addition or object. For seen, pass id and through from section=changes. Other operations are mute, resume, unbind and transfer with to=<memoryId>.",
+        example: { watch: [{ op: "bind", id: "w", memoryId: "plan", on: "revision", ref: "<localRef>" }] },
+    },
+    opening: {
+        scope: "held for Dream or successor for continue picks one independent opening. request applies to the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
+        items: "Use memory + memoryId, observation + ref, change + ref (through from section=changes), initial + excerpt, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
+        example: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
+    },
+    inputs: {
+        read: "Use loopId and view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.",
+        excerpt: "For select=initial use the exact initialRef as excerpt.ref with UTF-16 offsets, end exclusive. For select=read with a partId provide one localRef.",
+        example: { view: "inputs", loopId: "<loopId>", select: "read", refs: ["<localRef>"], partId: "<partId>" },
+    },
+    compare: {
+        read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from current or history. A read never runs a command.",
+        basis: "Use initial with optional excerpt, input with ref and optional partId, report or observation with ref, or memory with memoryId and versionRef. Author accounts remain author accounts.",
+        interpretation: "fields compares recorded facts. dimensions compares provider labels. Missing or incomparable values are unknown. Absent labels say nothing. No verdict is inferred.",
+        example: { view: "history", loopId: "<loopId>", select: "compare", basis: { kind: "initial" }, previous: "<observationRef>", current: "<observationRef>" },
+    },
+};
 const GUIDES = [
     {
         path: "decision",
@@ -181,14 +169,7 @@ const GUIDES = [
         nature: "control",
         downstream: "The next compile derives same_invocation / agent_continuation (L1) or " +
             "fresh_invocation / agent_requested (L2).",
-        toolDescription: "Required when decision=continue. Omit for complete and blocked. " +
-            NEXT_CONTEXT_DECISION_GUIDANCE.same + " " +
-            NEXT_CONTEXT_DECISION_GUIDANCE.fresh + " " +
-            NEXT_CONTEXT_DECISION_GUIDANCE.prepare + " " +
-            NEXT_CONTEXT_DECISION_GUIDANCE.compression + " The choice is " +
-            "committed. Held retries, recovery, first round and host changes have separate boundaries. " +
-            "LoopForge never reads token counts, compression events, provider " +
-            "summaries or cache state to make this boundary.",
+        toolDescription: "Only and always for continue. " + Object.values(NEXT_CONTEXT_DECISION_GUIDANCE).join(" "),
         required: true,
     },
     {
@@ -198,9 +179,7 @@ const GUIDES = [
         when: "Only when work was actually delegated.",
         nature: "report",
         downstream: "Audit report; never auto-promoted.",
-        toolDescription: "Optional. Results of sub-agent / Worker delegations this round. Each " +
-            "entry must declare an outcome. Entries without a valid outcome are " +
-            "dropped with a diagnostic. Record durable findings in memory.",
+        toolDescription: "Only for delegated work. Entries without valid outcomes are dropped with a diagnostic.",
         reportOnly: true,
     },
     {
@@ -245,9 +224,8 @@ export function memoryPatchSchemaHint(variant) {
         description,
         properties: {
             upsert: {
-                description: "Optional. Entries: { id, text, title?, sources? }. " + MEMORY_ID_GUIDANCE,
+                description: "Array of {id,text,title?,sources?}. " + MEMORY_ID_GUIDANCE,
                 items: {
-                    description: "One entry: { id, text }.",
                     properties: {
                         id: {
                             description: "Stable ID matching the patch limits.",
@@ -266,20 +244,15 @@ export function memoryPatchSchemaHint(variant) {
                 expand: { description: "IDs to keep visible, in author order." },
                 shelve: { description: "IDs to hide until requested." },
                 revisit: {
-                    description: "Optional author bookmark. Mark the current text for later review or clear the bookmark. No effect on completion or body visibility. See view=memory section=revisit.",
+                    description: "Bookmark a text version without expanding it. Read via section=revisit.",
                     type: "array", items: { type: "object", properties: {
                             memoryId: { type: "string" }, op: { enum: ["mark", "clear"] },
                         }, required: ["memoryId", "op"], additionalProperties: false },
                 },
-                watch: { description: "Ordered operations. {op:bind,id,memoryId,on:object|revision|addition,ref:trusted localRef}, {op:seen,id,through:checkpoint from changes}, {op:transfer,id,to:memoryId}, or {op:mute|resume|unbind,id}." },
+                watch: { description: "Watch a trusted input for changes. Ordered operations in loopforge_status(view=help,topic=memory)." },
                 opening: {
-                    description: "Optional ordered refs for one independent opening. " +
-                        (variant === "dream" ? "held: this round." : "Continue only. successor: direct next round.") +
-                        " request: same trusted request until the first confirmed opening. Null cancels. Does not switch context. " +
-                        "Use {kind:memory,memoryId}, {kind:observation,ref}, {kind:change,ref} with through from view=memory section=changes, " +
-                        "{kind:initial,excerpt:{ref,start,end}} for original task offsets (UTF-16, end exclusive), " +
-                        "or {kind:input,ref,partId} with a surviving localRef and named part from view=inputs select=active. " +
-                        "An input opens in place for review within budget and retains its original scope.",
+                    description: (variant === "dream" ? "held for this round" : "successor for continue") +
+                        " or request until confirmed. Ordered items for one independent opening. Null cancels. No switch. See view=help topic=opening.",
                     type: ["object", "null"],
                     properties: {
                         scope: { enum: [variant === "dream" ? "held" : "successor", "request"] },
@@ -335,6 +308,7 @@ export function guidanceIdFacts() {
         // v4.1.7: the dream tool's model-facing contract. The delivery choice is
         // part of the tool semantics, so changing it must move GUIDANCE_ID.
         nextActions: NEXT_ACTIONS,
+        help: TOOL_HELP,
         dream: {
             toolDescription: DREAM_TOOL_DESCRIPTION,
             delivery: DREAM_DELIVERY_GUIDANCE,

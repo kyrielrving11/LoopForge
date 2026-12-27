@@ -965,15 +965,10 @@ export interface ToolObservation {
     providerId: string;
     resultId: string;
     observedAt: number;
-    dimensions?: {
-        object?: string;
-        version?: string;
-        sample?: string;
-        environment?: string;
-        configuration?: string;
-        unit?: string;
-        coverage?: string;
-    };
+    /** Provider-defined labels for the observed conditions. Compare names only
+     * within this provider. Missing labels never imply equality. At most 4 KiB
+     * of JSON, with nonempty names and string values of at most 256 characters. */
+    dimensions?: Record<string, string>;
     material: {
         kind: "metadata";
     } | {

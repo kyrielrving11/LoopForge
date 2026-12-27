@@ -2958,28 +2958,8 @@
         },
         "dimensions": {
           "type": "object",
-          "properties": {
-            "object": {
-              "type": "string"
-            },
-            "version": {
-              "type": "string"
-            },
-            "sample": {
-              "type": "string"
-            },
-            "environment": {
-              "type": "string"
-            },
-            "configuration": {
-              "type": "string"
-            },
-            "unit": {
-              "type": "string"
-            },
-            "coverage": {
-              "type": "string"
-            }
+          "additionalProperties": {
+            "type": "string"
           }
         },
         "material": {

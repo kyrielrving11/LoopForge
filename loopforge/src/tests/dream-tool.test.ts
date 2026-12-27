@@ -125,7 +125,7 @@ describe("loopforge_dream — tool surface", () => {
     const tool = TOOL_SCHEMAS.find((item) => item.name === "loopforge_dream");
     assert.ok(tool, "the dream tool is published");
     assert.equal(tool!.description, DREAM_TOOL_DESCRIPTION);
-    assert.match(tool.description, /no_effect .*same handle; no prompt/);
+    assert.match(tool.description, /no_effect .*same handle\. No prompt/);
     const memoryPatch = (tool!.inputSchema.properties as Record<
       string, Record<string, unknown>>).memory_patch;
     const description = String(memoryPatch.description);
@@ -156,7 +156,7 @@ describe("loopforge_dream — tool surface", () => {
     assert.match(DREAM_TOOL_DESCRIPTION,
       /survives compression, a retry and a restart/);
     assert.match(DREAM_TOOL_DESCRIPTION, /commits with the round/);
-    assert.match(DREAM_TOOL_DESCRIPTION, /a recovery discards it/);
+    assert.match(DREAM_TOOL_DESCRIPTION, /a recovery discards it/i);
   });
 });
 

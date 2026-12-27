@@ -260,6 +260,15 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.ok(String(resumed.prompt).includes(partsById.X));
     const session = store.readSession(loopId);
     const read = (view: string, extra = {}) => client!.tool("loopforge_status", { loopId, view, ...extra });
+    const help = await client.tool("loopforge_status", { view: "help" });
+    assert.deepEqual(help.topics, ["memory", "opening", "inputs", "compare"]);
+    for (const topic of help.topics as string[]) {
+      const result = await client.tool("loopforge_status", { view: "help", topic });
+      assert.equal(result.ok, true);
+      assert.equal(result.topic, topic);
+      assert.ok((result.guide as Record<string, unknown>).example);
+      assert.doesNotMatch(JSON.stringify(result), /submissionHandle|revision-11/);
+    }
     const currentPage = await read("current");
     const current = (currentPage.items as Record<string, unknown>[])[0]!;
     assert.equal(currentPage.view, "current");

@@ -81,6 +81,32 @@ describe("exact comparisons and opt-in provider observations", () => {
     assert.match(lost!.prompt!, /retained-first-result/);
   });
 
+  it("allows domain labels without guessing missing labels or trusting them as provider identity", async () => {
+    const previous = (await save({ ...record, dimensions: { "语言": "中文", audience: "students", kind: "script" } })).toolReceipt!.ref;
+    const current = (await save({ ...record, resultId: "another", dimensions: {
+      "语言": "中文", audience: "editors", providerId: "another", kind: "notes" } })).toolReceipt!.ref;
+    const other = (await save({ ...record, providerId: "editor", dimensions: { "语言": "中文" } })).toolReceipt!.ref;
+    const diff = (a: string, b: string) => (compare({ previous: a, current: b }).items as unknown[]).at(-1) as {
+      fields: Record<string, string>; dimensions: Record<string, string> };
+    assert.deepEqual(diff(previous, current).fields, { kind: "same", providerId: "same" });
+    assert.deepEqual(diff(previous, current).dimensions,
+      { "语言": "same", audience: "different", providerId: "unknown", kind: "different" });
+    assert.equal(diff(previous, other).dimensions["语言"], "unknown");
+    assert.equal(diff(previous, other).fields.providerId, "different");
+    assert.ok(!("sample" in diff(previous, other).dimensions));
+  });
+
+  it("rejects invalid names, nested labels and oversized metadata before changing held work", async () => {
+    const before = handle(), original = durable();
+    for (const dimensions of [{ "": "value" }, { " x": "value" }, { title: "x".repeat(257) },
+        { constructor: "map" }, JSON.parse('{"__proto__":"not data"}'), { title: { value: "t" } },
+        Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i, "证".repeat(200)]))]) {
+      await assert.rejects(save({ ...record, dimensions }));
+    }
+    assert.deepEqual(handle(), before);
+    assert.deepEqual(durable(), original);
+  });
+
   it("compares only known fields, preserves a retired basis and never converts a report into an observation", async () => {
     const input = held().sources.inputs[0]!, report = held().sources.heldId + "/report";
     const previous = (await save(record)).toolReceipt!.ref;
@@ -91,7 +117,7 @@ describe("exact comparisons and opt-in provider observations", () => {
     await manager.receiveInput(handle(), { sourceKey: { ...rule.sourceKey, revision: "2" }, requestId: rule.requestId,
       original: "Count per payment day.", relation: { kind: "replace", target: rule.sourceKey, range: { whole: true } } });
     const current = (await save({ ...record, resultId: "r2", observedAt: 200,
-      dimensions: { ...record.dimensions, sample: "cross-day" },
+      dimensions: { ...record.dimensions, sample: "cross-day", environment: "local" },
       material: { kind: "pointer", lifetime: "workspace", scopeId: "original-volume" } })).toolReceipt!.ref;
     const before = durable(), token = handle();
     const preview = manager.getSourceView(loopId, "current", { select: "handoff" });
@@ -103,13 +129,13 @@ describe("exact comparisons and opt-in provider observations", () => {
     assert.equal(page.coverage, "partial");
     assert.deepEqual(page.gaps, [{ reason: "current_recheck_provider" }]);
     const rows = page.items as { item: { status: string; text: string; availability: string };
-      fields: Record<string, string> }[];
+      dimensions: Record<string, string> }[];
     assert.equal(rows[0]!.item.status, "retired");
     assert.equal(rows[0]!.item.text, rule.original);
     assert.equal(rows[2]!.item.availability, "recheck_provider");
-    assert.equal(rows[3]!.fields.sample, "different");
-    assert.equal(rows[3]!.fields.unit, "same");
-    assert.equal(rows[3]!.fields.environment, "unknown");
+    assert.equal(rows[3]!.dimensions.sample, "different");
+    assert.equal(rows[3]!.dimensions.unit, "same");
+    assert.equal(rows[3]!.dimensions.environment, "unknown");
     assert.doesNotMatch(JSON.stringify(rows), /regression|fixed|verdict/);
     const authors = compare({ basis: { kind: "report", ref: report }, previous: report,
       current: held().sources.heldId + "/after/0" });

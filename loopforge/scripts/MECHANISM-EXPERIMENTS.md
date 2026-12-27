@@ -28,7 +28,7 @@ a failed deterministic invariant.
 Run from `loopforge/`:
 
 ```bash
-npm run build
+npm run build:dev
 npm test
 ```
 

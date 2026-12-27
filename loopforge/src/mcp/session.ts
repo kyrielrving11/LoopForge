@@ -3220,7 +3220,7 @@ export class SessionManager implements SessionRegistry {
   }
 
   /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
-  async receiveInput(handle: unknown, input: TrustedInput, mode: "append" | "sole" = "append"): Promise<AdvanceResult> {
+  async receiveInput(handle: unknown, input: TrustedInput, mode: "append" | "initialize" = "append"): Promise<AdvanceResult> {
     return this.receiveHeld(handle, { instruction: structuredClone(input), mode });
   }
 
@@ -3237,7 +3237,7 @@ export class SessionManager implements SessionRegistry {
   }
 
   private async receiveHeld(handle: unknown,
-      change: { instruction: string } | { instruction: TrustedInput; mode: "append" | "sole" }
+      change: { instruction: string } | { instruction: TrustedInput; mode: "append" | "initialize" }
         | { deliveryRef: string; instanceId: string } | { observation: ToolObservation }): Promise<AdvanceResult> {
     const input = "instruction" in change;
     const instruction = input ? change.instruction : undefined;
@@ -3249,7 +3249,8 @@ export class SessionManager implements SessionRegistry {
     const { session, handle: parsed } = preflight;
     // Admission depends on the entry point. A malformed trusted payload
     // must never fall through to the separate text relay path.
-    if ("mode" in change && !validTrustedInput(instruction)) {
+    if ("mode" in change && (!validTrustedInput(instruction) ||
+        (change.mode !== "append" && change.mode !== "initialize"))) {
       return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
         submissionError: { code: "invalid_argument", details: { reason_code: "invalid_source" } },
         incoming: { status: "not_received" }, inputDelivery: "none" };
@@ -3310,14 +3311,14 @@ export class SessionManager implements SessionRegistry {
             submissionError: { code: "invalid_argument", details: { reason_code: "source_conflict" } },
             incoming: { status: "not_received" }, inputDelivery: "none" };
         }
-        // A staged delivery owns exactly one original in this held round. A
+        // Initialization requires an empty round or an exact retry. A
         // receipt from an earlier round cannot stand in for this one. Check
         // inside the mutation queue so retries cannot append a second origin.
-        if ("mode" in change && change.mode === "sole") {
+        if ("mode" in change && change.mode === "initialize") {
           const here = inside.snapshot.sources.inputs;
           if (prior ? here.length !== 1 || here[0]!.localRef !== prior.localRef : here.length !== 0)
             return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
-              submissionError: { code: "invalid_argument", details: { reason_code: "stage_input_conflict" } },
+              submissionError: { code: "invalid_argument", details: { reason_code: "input_initialization_conflict" } },
               incoming: { status: "not_received" }, inputDelivery: "none" };
         }
         if (prior) return { sessionId: current.sessionId, round: current.currentRound, prompt: null,

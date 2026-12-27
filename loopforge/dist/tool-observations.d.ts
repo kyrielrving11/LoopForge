@@ -1,5 +1,4 @@
 import type { RoundSources, ToolObservation } from "./protocol.js";
-export declare const dimensions: readonly ["object", "version", "sample", "environment", "configuration", "unit", "coverage"];
 export declare function validObservation(v: unknown): v is ToolObservation;
 type Row = NonNullable<RoundSources["toolObservations"]>[number];
 type Scope = {

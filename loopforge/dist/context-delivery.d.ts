@@ -1,5 +1,8 @@
+/** Selection is a pure projection of a visible branch. No acknowledgement
+ * or watch cursor is advanced while compiling, inspecting or redelivering. */
+import { type initialInput } from "./initial-input.js";
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";
-export declare const DELIVERY_RULES = "4.2/revisit";
+export declare const DELIVERY_RULES = "4.2/initial";
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & {
     expectedText?: string;
@@ -52,6 +55,7 @@ export interface DeliveryContext {
     scope: string;
     head: string;
     independent: boolean;
+    initial?: ReturnType<typeof initialInput>;
     observationAt?: (ref: string) => MachineObservation | undefined;
 }
 /** Rank complete bodies within each group, preserving author order. The

@@ -6,6 +6,7 @@
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
 import type { SessionManager } from "./session.js";
+import { type TrustedInput } from "../protocol.js";
 /** The closed argument set for `loopforge_start`.
  *
  *  The handler's unknown-argument guard reads this list; `schema-sync.test`
@@ -86,6 +87,7 @@ export declare function validateToolDispatchInput(name: string, input: Record<st
  *  ToolInputValidationError on mismatch. */
 export declare function validateToolOutput(name: string, output: Record<string, unknown>): void;
 export type ToolHandler = (mgr: SessionManager, input: Record<string, unknown>) => Promise<Record<string, unknown>>;
+export declare function startTool(mgr: SessionManager, input: Record<string, unknown>, first?: TrustedInput): Promise<Record<string, unknown>>;
 export declare const TOOL_HANDLERS: Record<string, ToolHandler>;
 export {};
 //# sourceMappingURL=tools.d.ts.map

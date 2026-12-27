@@ -1,9 +1,10 @@
 /** Selection is a pure projection of a visible branch. No acknowledgement
  * or watch cursor is advanced while compiling, inspecting or redelivering. */
+import { excerptText } from "./initial-input.js";
 import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
-export const DELIVERY_RULES = "4.2/revisit";
+export const DELIVERY_RULES = "4.2/initial";
 export const inputKey = (ref, partId) => JSON.stringify([ref, partId]);
 export function digest(value) {
     return createHash("sha256").update(stableStringify(value)).digest("hex");
@@ -85,6 +86,14 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
         const { kind, ref, version } = choice;
         if (kind === "memory") {
             memory(ref, 2, "opening");
+            continue;
+        }
+        if (choice.kind === "initial") {
+            const { start, end } = choice;
+            const text = excerptText(context?.initial, choice);
+            groups.set(JSON.stringify([kind, ref, start, end]), { priority: 2,
+                ...(text !== undefined && { line: "Initial task [" + start + "," + end + ") " + JSON.stringify(text) }),
+                item: { ref, role: kind, sourceSpan: { start, end }, version, form: "body", reasons: ["opening"] } });
             continue;
         }
         if (choice.kind === "input") {

@@ -135,8 +135,8 @@ export function isPromptContextReason(value) {
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 20 separates an explicit restart from a retry and a lost conversation. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 21;
+ *  Schema 22 binds initial excerpts to the immutable acceptance. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 22;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

@@ -1,5 +1,8 @@
-import type { MemoryWatch, ReceivedInput, RoundSources } from "./protocol.js";
+import { initialInput } from "./initial-input.js";
+import type { MemoryWatch, OperatorAcceptance, ReceivedInput, RoundSources } from "./protocol.js";
 export interface MemoryScope {
+    loopId?: string;
+    operatorAcceptance?: OperatorAcceptance | null;
     sources?: RoundSources;
     beforeEvidence?: readonly unknown[];
     beforeCount?: number;
@@ -7,6 +10,7 @@ export interface MemoryScope {
 /** An ephemeral index of already encountered, branch-visible positions.
  * Never includes future inputs, future command results or external stores. */
 export declare class MemorySources {
+    initial?: ReturnType<typeof initialInput>;
     readonly refs: Map<string, "memory" | "input" | "before" | "after">;
     readonly trusted: Map<string, ReceivedInput>;
     private readonly resolution;

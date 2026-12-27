@@ -247,8 +247,46 @@
       },
       "description": "One atomic patch. Recovery accepts only upsert. show_next requires a\ncontinuing evaluation and applies to the direct successor only."
     },
+    "InitialExcerpt": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "start": {
+          "type": "number"
+        },
+        "end": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ref",
+        "start",
+        "end"
+      ],
+      "description": "Immutable task text, addressed separately from operator events and relays.\nCoordinates are UTF-16 offsets in the original task, end exclusive."
+    },
     "OpeningItem": {
       "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "initial"
+              ]
+            },
+            "excerpt": {
+              "$ref": "#/$defs/InitialExcerpt"
+            }
+          },
+          "required": [
+            "kind",
+            "excerpt"
+          ]
+        },
         {
           "type": "object",
           "properties": {
@@ -429,6 +467,36 @@
                 "required": [
                   "kind",
                   "ref",
+                  "version"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "initial"
+                    ]
+                  },
+                  "ref": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "ref",
+                  "start",
+                  "end",
                   "version"
                 ]
               },
@@ -3280,7 +3348,7 @@
         },
         "schemaVersion": {
           "type": "number",
-          "const": 21
+          "const": 22
         },
         "inputDigest": {
           "type": "string"

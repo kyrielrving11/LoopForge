@@ -21,6 +21,7 @@ import {
   PROMPT_CONTEXT_MODES,
   PROMPT_CONTEXT_REASONS,
   type MachineObservation,
+  type TrustedInput,
 } from "../protocol.js";
 import { ProjectionCoverageError } from "../prompt-coverage.js";
 import {
@@ -38,6 +39,7 @@ import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import {
   CORE_SELF_EVALUATION_FIELDS,
+  INITIAL_EXCERPT_SCHEMA,
   DREAM_DELIVERY_GUIDANCE,
   DREAM_TOOL_DESCRIPTION,
   NEXT_ACTIONS,
@@ -402,9 +404,10 @@ const TOOL_BASE_SCHEMAS = [
           type: "number" as const,
           description: "Explain one round. Omit for all matches. Follow nextCursor for remaining items. Objective and terminal state stay loop-wide.",
         },
-        select: { type: "string", enum: ["active", "read", "initial", "focus", "handoff"],
-          description: "For current use focus for orientation or handoff to inspect saved changes and pending selections without submitting. Omit select for full recovery. For inputs use initial for the original acceptance, active for surviving parts and edits, read with refs for originals, or omit for history." },
+        select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff"],
+          description: "For current use focus for orientation or handoff to inspect saved changes and pending selections without submitting. Omit select for full recovery. For inputs use directory for refs, scope and display without bodies, initial for the original acceptance or a precise task excerpt, active for surviving parts and edits, read with refs for originals, or omit for history." },
         refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
+        excerpt: INITIAL_EXCERPT_SCHEMA,
         partId: { type: "string", description: "inputs select=read with one ref. Return the named original fragment and its current status." },
         snapshotRef: { type: "string", description: "inputs only. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
         memoryId: { type: "string", description: "For current text omit section as in the directory's readCurrentExample. Add versionRef for one historical position." },
@@ -1323,114 +1326,117 @@ function stateErrorResult(error: unknown): Record<string, unknown> | null {
   return null;
 }
 
-export const TOOL_HANDLERS: Record<string, ToolHandler> = {
-  async loopforge_start(mgr, input): Promise<Record<string, unknown>> {
-    // A removed or misspelled start argument must not disappear silently: the
-    // schema is permissive about extra top-level keys, and the handler used to
-    // rebuild StartInput from a whitelist. Without this guard a stale manual
-    // (for example one still naming `domain`) produces a successful start with
-    // part of the caller's intent ignored.
-    const unknownStartArgs = Object.keys(input).filter(
-      (key) => !(START_INPUT_KEYS as readonly string[]).includes(key),
-    );
-    if (unknownStartArgs.length > 0) {
-      // A removed argument is unknown like any other: no per-field history.
-      return {
-        error: "invalid_argument",
-        errorMessage:
-          `unknown loopforge_start argument(s): ${unknownStartArgs.join(", ")}. ` +
-          `Accepted: ${START_INPUT_KEYS.join(", ")}.`,
-        details: {
-          unknown: unknownStartArgs,
-          accepted: [...START_INPUT_KEYS],
-        },
-      };
-    }
-
-    const startInput: StartInput = {
-      ...(input as unknown as StartInput),
+export async function startTool(mgr: SessionManager, input: Record<string, unknown>,
+    first?: TrustedInput): Promise<Record<string, unknown>> {
+  // A removed or misspelled start argument must not disappear silently: the
+  // schema is permissive about extra top-level keys, and the handler used to
+  // rebuild StartInput from a whitelist. Without this guard a stale manual
+  // (for example one still naming `domain`) produces a successful start with
+  // part of the caller's intent ignored.
+  const unknownStartArgs = Object.keys(input).filter(
+    (key) => !(START_INPUT_KEYS as readonly string[]).includes(key),
+  );
+  if (unknownStartArgs.length > 0) {
+    // A removed argument is unknown like any other: no per-field history.
+    return {
+      error: "invalid_argument",
+      errorMessage:
+        `unknown loopforge_start argument(s): ${unknownStartArgs.join(", ")}. ` +
+        `Accepted: ${START_INPUT_KEYS.join(", ")}.`,
+      details: {
+        unknown: unknownStartArgs,
+        accepted: [...START_INPUT_KEYS],
+      },
     };
+  }
 
-    if (input.criteria !== undefined && !Array.isArray(input.criteria)) {
-      return {
-        error: "invalid_argument",
-        errorMessage: "criteria must be an array of non-empty strings",
-      };
-    }
+  const startInput: StartInput = {
+    ...(input as unknown as StartInput),
+  };
 
-    if (typeof startInput.task !== "string" || !startInput.task.trim()) {
-      return {
-        error: "invalid_argument",
-        errorMessage: "task is required and must be non-empty",
-      };
-    }
+  if (input.criteria !== undefined && !Array.isArray(input.criteria)) {
+    return {
+      error: "invalid_argument",
+      errorMessage: "criteria must be an array of non-empty strings",
+    };
+  }
 
-    if (startInput.loopId !== undefined) {
-      try {
-        validateLoopId(startInput.loopId);
-      } catch (error) {
-        return {
-          error: "invalid_argument",
-          errorMessage: `invalid loopId: ${(error as Error).message}`,
-        };
-      }
-    }
+  if (typeof startInput.task !== "string" || !startInput.task.trim()) {
+    return {
+      error: "invalid_argument",
+      errorMessage: "task is required and must be non-empty",
+    };
+  }
 
-    // A malformed loop_policy.json is a configuration defect, not a bad
-    // argument — it must not escape as an opaque JSON-RPC internal error.
-    let result: Awaited<ReturnType<SessionManager["create"]>>;
+  if (startInput.loopId !== undefined) {
     try {
-      result = await mgr.create(startInput);
+      validateLoopId(startInput.loopId);
     } catch (error) {
-      if (error instanceof StartCriteriaError) {
-        return {
-          ...(error.details ? { details: error.details } : {}),
-          error: "invalid_argument",
-          errorMessage: error.message,
-        };
-      }
-      const interrupted = interruptedResult(error);
-      if (interrupted) return interrupted;
-      const projectionFailure = projectionErrorResult(error);
-      if (projectionFailure) return projectionFailure;
-      const stateFailure = stateErrorResult(error);
-      if (stateFailure) return stateFailure;
-      if (error instanceof LoopExistsError) {
-        return {
-          error: error.code,
-          errorMessage: error.message,
-          details: { loopId: error.loopId, reason: error.reason },
-        };
-      }
-      if (error instanceof StartFailureError) {
-        return {
-          error: error.code,
-          errorMessage: error.message,
-          details: { retry: "call loopforge_start again" },
-        };
-      }
-      if (error instanceof SessionLeaseConflictError) {
-        return {
-          error: "lease_conflict",
-          errorMessage: `loop "${error.loopId}" is owned by another running LoopForge process`,
-        };
-      }
       return {
-        error: "policy_invalid",
-        errorMessage: `the runtime policy could not be loaded: ${(error as Error).message}`,
+        error: "invalid_argument",
+        errorMessage: `invalid loopId: ${(error as Error).message}`,
       };
     }
-    // v3.8: the static capability warning — a loop with no provider or no
-    // enabled command can still run; its success claims are recorded as
-    // insufficient instead of verified, and the agent is told so up front.
-    return advanceOutput({
-      ...result,
-      warnings: capabilityWarningList(
-        result.warnings,
-        mgr.get(result.sessionId)?.roundSnapshot?.beforeEvidence ?? [],
-      ),
-    });
-  },
+  }
+
+  // A malformed loop_policy.json is a configuration defect, not a bad
+  // argument — it must not escape as an opaque JSON-RPC internal error.
+  let result: Awaited<ReturnType<SessionManager["create"]>>;
+  try {
+    result = await mgr.create(startInput, first);
+  } catch (error) {
+    if (error instanceof StartCriteriaError) {
+      return {
+        ...(error.details ? { details: error.details } : {}),
+        error: "invalid_argument",
+        errorMessage: error.message,
+      };
+    }
+    const interrupted = interruptedResult(error);
+    if (interrupted) return interrupted;
+    const projectionFailure = projectionErrorResult(error);
+    if (projectionFailure) return projectionFailure;
+    const stateFailure = stateErrorResult(error);
+    if (stateFailure) return stateFailure;
+    if (error instanceof LoopExistsError) {
+      return {
+        error: error.code,
+        errorMessage: error.message,
+        details: { loopId: error.loopId, reason: error.reason },
+      };
+    }
+    if (error instanceof StartFailureError) {
+      return {
+        error: error.code,
+        errorMessage: error.message,
+        details: { retry: "call loopforge_start again" },
+      };
+    }
+    if (error instanceof SessionLeaseConflictError) {
+      return {
+        error: "lease_conflict",
+        errorMessage: `loop "${error.loopId}" is owned by another running LoopForge process`,
+      };
+    }
+    return {
+      error: "policy_invalid",
+      errorMessage: `the runtime policy could not be loaded: ${(error as Error).message}`,
+    };
+  }
+  // v3.8: the static capability warning — a loop with no provider or no
+  // enabled command can still run; its success claims are recorded as
+  // insufficient instead of verified, and the agent is told so up front.
+  return advanceOutput({
+    ...result,
+    warnings: capabilityWarningList(
+      result.warnings,
+      mgr.get(result.sessionId)?.roundSnapshot?.beforeEvidence ?? [],
+    ),
+  });
+}
+
+export const TOOL_HANDLERS: Record<string, ToolHandler> = {
+  loopforge_start: startTool,
 
   async loopforge_next(mgr, input): Promise<Record<string, unknown>> {
     const output = String(input.output ?? "");

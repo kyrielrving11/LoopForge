@@ -1,3 +1,4 @@
+import { splitsPair } from "./initial-input.js";
 import { validPlan } from "./context-delivery.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -55,8 +56,6 @@ export function validTrustedInput(v: unknown): v is TrustedInput {
   const ids = new Set<string>();
   let end = 0;
   const text = v.original;
-  const splitsPair = (i: number) => /[\uD800-\uDBFF]/.test(text.charAt(i - 1)) &&
-    /[\uDC00-\uDFFF]/.test(text.charAt(i));
   for (const p of v.parts) {
     if (!record(p, ["id", "start", "end", "shareKey", "scope"]) || !name(p.id) || ids.has(p.id) ||
         ("shareKey" in p && !name(p.shareKey)) ||
@@ -64,7 +63,7 @@ export function validTrustedInput(v: unknown): v is TrustedInput {
         typeof p.start !== "number" || typeof p.end !== "number" ||
         !Number.isSafeInteger(p.start) || !Number.isSafeInteger(p.end) ||
         p.start < end || p.end <= p.start || p.end > text.length ||
-        splitsPair(p.start) || splitsPair(p.end) || !text.slice(p.start, p.end).trim()) return false;
+        splitsPair(text, p.start) || splitsPair(text, p.end) || !text.slice(p.start, p.end).trim()) return false;
     ids.add(p.id);
     end = p.end;
   }

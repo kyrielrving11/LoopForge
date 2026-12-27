@@ -1,3 +1,4 @@
+import { excerptShape } from "./initial-input.js";
 import type { LoopMemoryPatch, MemoryWatchOp } from "./protocol.js";
 
 /** Independent budgets. The patch budget is for serialized UTF-8 JSON,
@@ -77,12 +78,15 @@ export function parseMemoryPatch(raw: unknown): LoopMemoryValidation {
       for (const [i, item] of items.items.entries()) {
         if (!object(item) || Object.keys(item).length !== (item.kind === "input" ? 3 : 2) ||
             !(item.kind === "memory" ? id(item.memoryId)
+              : item.kind === "initial" ? excerptShape(item.excerpt)
               : item.kind === "input" ? nonempty(item.ref) && nonempty(item.partId)
               : (item.kind === "observation" || item.kind === "change") && nonempty(item.ref))) {
-          issue(".opening.items[" + i + "]", "invalid_value", "expected one exact reference. Input requires ref and partId");
+          issue(".opening.items[" + i + "]", "invalid_value", "expected one exact reference. Input requires ref and partId. Initial requires excerpt {ref,start,end}");
           continue;
         }
-        const key = JSON.stringify([item.kind, item.memoryId ?? item.ref, item.partId]);
+        const key = item.kind === "initial" && excerptShape(item.excerpt)
+          ? JSON.stringify([item.kind, item.excerpt.ref, item.excerpt.start, item.excerpt.end])
+          : JSON.stringify([item.kind, item.memoryId ?? item.ref, item.partId]);
         if (seen.has(key)) issue(".opening.items[" + i + "]", "duplicate_id", "duplicate opening item");
         seen.add(key);
       }

@@ -67,7 +67,17 @@ export interface MemoryChanges {
     shelve?: string[];
     watch?: MemoryWatchOp[];
 }
+/** Immutable task text, addressed separately from operator events and relays.
+ * Coordinates are UTF-16 offsets in the original task, end exclusive. */
+export interface InitialExcerpt {
+    ref: string;
+    start: number;
+    end: number;
+}
 export type OpeningItem = {
+    kind: "initial";
+    excerpt: InitialExcerpt;
+} | {
     kind: "memory";
     memoryId: string;
 } | {
@@ -91,6 +101,12 @@ export interface PendingOpening {
     items: ({
         kind: "memory" | "observation" | "change";
         ref: string;
+        version: string;
+    } | {
+        kind: "initial";
+        ref: string;
+        start: number;
+        end: number;
         version: string;
     } | {
         kind: "input";
@@ -818,8 +834,8 @@ export declare function isPromptContextReason(value: unknown): value is PromptCo
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 20 separates an explicit restart from a retry and a lost conversation. */
-export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 21;
+ *  Schema 22 binds initial excerpts to the immutable acceptance. */
+export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 22;
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
     source: string;

@@ -131,7 +131,9 @@ after. See [host handoff and verification](https://github.com/kyrielrving11/Loop
 Use `loopforge_status(loopId, view="current", select="focus")` to locate
 selected requests and other updates. This can omit continuing obligations.
 Use `view="current"` without a selector for full recovery. The initial operator
-acceptance remains available via `view="inputs", select="initial"`.
+acceptance remains available via `view="inputs", select="initial"`. Use
+`view="inputs", select="directory"` for source identities, scope and render
+choices without repeating the originals.
 Trusted issuers can [declare exact part scopes and reusable text](loopforge/README.md#received-inputs-and-current-work-in-420).
 Focus alone leaves earlier requirements in force. With one input reference,
 add `partId` to `view="inputs", select="read"` to check the exact original

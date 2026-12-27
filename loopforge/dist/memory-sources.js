@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { initialInput } from "./initial-input.js";
 import { beforeRef, inputResolver } from "./round-sources.js";
 function key(k) {
     return JSON.stringify([k.source, k.messageId, k.revision]);
@@ -10,6 +11,7 @@ function inRequest(a, b) {
 /** An ephemeral index of already encountered, branch-visible positions.
  * Never includes future inputs, future command results or external stores. */
 export class MemorySources {
+    initial;
     refs = new Map();
     trusted = new Map();
     resolution = inputResolver();
@@ -50,6 +52,11 @@ export class MemorySources {
             ? { source: input.sourceKey.source, requestId: input.requestId } : null;
     }
     expose(scope, count) {
+        if (!this.initial) {
+            this.initial = initialInput(scope.loopId, scope.operatorAcceptance);
+            if (this.initial)
+                this.refs.set(this.initial.ref, "input");
+        }
         const s = scope.sources;
         if (!s)
             return;

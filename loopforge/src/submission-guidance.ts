@@ -126,6 +126,12 @@ export const NEXT_CONTEXT_PROMPT_GUIDANCE =
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
  *  no other module restates the shape or the numeric limits. */
+export const INITIAL_EXCERPT_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["ref", "start", "end"],
+  properties: { ref: { type: "string" }, start: { type: "integer", minimum: 0 }, end: { type: "integer", minimum: 1 } },
+  description: "Use the initialRef from inputs select=initial or directory with UTF-16 task offsets, end exclusive.",
+};
+
 export const MEMORY_PATCH_GUIDANCE = {
   shape: {
     rootFields: ["upsert", "remove", "expand", "shelve", "watch", "revisit", "show_next", "opening"] as const,
@@ -362,13 +368,15 @@ export function memoryPatchSchemaHint(
             (variant === "dream" ? "held: this round." : "Continue only. successor: direct next round.") +
             " request: same trusted request until the first confirmed opening. Null cancels. Does not switch context. " +
             "Use {kind:memory,memoryId}, {kind:observation,ref}, {kind:change,ref} with through from view=memory section=changes, " +
+            "{kind:initial,excerpt:{ref,start,end}} for original task offsets (UTF-16, end exclusive), " +
             "or {kind:input,ref,partId} with a surviving localRef and named part from view=inputs select=active. " +
             "An input opens in place for review within budget and retains its original scope.",
           type: ["object", "null"],
           properties: {
             scope: { enum: [variant === "dream" ? "held" : "successor", "request"] },
             items: { type: "array", minItems: 1, items: { type: "object", properties: {
-              kind: { enum: ["memory", "observation", "change", "input"] },
+              kind: { enum: ["memory", "observation", "change", "input", "initial"] },
+              excerpt: INITIAL_EXCERPT_SCHEMA,
               memoryId: { type: "string" }, ref: { type: "string" }, partId: { type: "string" },
             }, required: ["kind"], additionalProperties: false } },
           },

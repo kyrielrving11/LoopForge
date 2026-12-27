@@ -16,6 +16,7 @@ import type { HostControl } from "../protocol.js";
 import { type HostTransition } from "./host-control.js";
 import { type SourceQuery, type SourceView } from "../source-views.js";
 import { WorkContinuity } from "./continuity.js";
+import { type TrustedInput } from "../protocol.js";
 import type { DreamDelivery, LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import { type HistoryPageQuery } from "../history-page.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
@@ -121,7 +122,7 @@ export declare class SessionManager implements SessionRegistry {
      *  Control paths never delete a queue entry; each operation removes only its
      *  own tail. */
     private runLoopMutation;
-    create(input: StartInput): Promise<AdvanceResult>;
+    create(input: StartInput, first?: TrustedInput): Promise<AdvanceResult>;
     private createLocked;
     /** v4.1.7: the ONE deliverability projection for a held prompt. Status'
      *  session and handle views both read it, so the same held transaction can
@@ -366,7 +367,7 @@ export declare class SessionManager implements SessionRegistry {
      *  renewed, so a stale handle has zero side effects. */
     recompileHeld(handle: unknown, instruction: string): Promise<AdvanceResult>;
     /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
-    receiveInput(handle: unknown, input: import("../protocol.js").TrustedInput): Promise<AdvanceResult>;
+    receiveInput(handle: unknown, input: TrustedInput): Promise<AdvanceResult>;
     /** Trusted host boundary. Never expose acknowledgement as an Agent tool. */
     confirmOpening(handle: unknown, deliveryRef: string, instanceId: string): Promise<AdvanceResult>;
     private receiveHeld;

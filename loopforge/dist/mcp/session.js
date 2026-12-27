@@ -508,7 +508,12 @@ export class SessionManager {
         }
     }
     // ── Lifecycle entry points ───────────────────────────────────────────────
-    async create(input) {
+    async create(input, first) {
+        // The separate argument is available only to the private host or a local caller.
+        if (first !== undefined && (!validTrustedInput(first) || first.relation.kind !== "new" ||
+            requestSelectionIssue([], first))) {
+            throw new StartCriteriaError("Invalid initial trusted request or request selection");
+        }
         if (typeof input.task !== "string" || !input.task.trim() ||
             (input.loopId !== undefined && typeof input.loopId !== "string") ||
             (input.constraints !== undefined && (!Array.isArray(input.constraints) ||
@@ -523,9 +528,11 @@ export class SessionManager {
         catch (error) {
             throw new StartCriteriaError(String(error));
         }
-        return this.runLoopMutation(loopId, "start", (operation) => this.createLocked(input, loopId, operation));
+        const initial = first && structuredClone(first);
+        const start = structuredClone(input);
+        return this.runLoopMutation(loopId, "start", operation => this.createLocked(start, loopId, operation, initial));
     }
-    async createLocked(input, loopId, operation) {
+    async createLocked(input, loopId, operation, first) {
         operation.guard();
         const sessionId = randomUUID();
         // v2.14: same-process duplicate guard. Cross-process duplicates are
@@ -609,13 +616,10 @@ export class SessionManager {
             status: "running", createdAt: Date.now(),
         });
         request.constraints_from_plan = input.constraints ?? [];
-        // v4.0.5: the start task IS the initial invocation instruction. The
-        // prompt de-duplicates it against Current Task/Objective, but the round-1
-        // artifact records it. Later invocations only receive an instruction the
-        // host supplies explicitly.
-        if (input.task.trim()) {
+        // A trusted first request is distinct from acceptance. Never manufacture
+        // a second relay or allow it to replace the durable objective.
+        if (!first)
             request.current_user_instruction = input.task;
-        }
         request.loop_objective = makeLoopObjective({
             objective: operatorAcceptance.task,
             success_criteria: [...operatorAcceptance.success_criteria],
@@ -630,7 +634,7 @@ export class SessionManager {
         });
         let prepared;
         try {
-            prepared = await new RoundDriver(engine, this.loopStore, this.checkpointStoreFor?.(loopId)).prepare(request, loopId, 1, { operatorAcceptance, operation, history: context.history });
+            prepared = await new RoundDriver(engine, this.loopStore, this.checkpointStoreFor?.(loopId)).prepare(request, loopId, 1, { operatorAcceptance, operation, history: context.history, first });
         }
         catch (error) {
             if (error instanceof CompileFailureError) {

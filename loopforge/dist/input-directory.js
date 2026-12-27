@@ -1,0 +1,24 @@
+import { resolveInputs } from "./round-sources.js";
+/** Positions describe authority. Render facts describe the selected delivery
+ * only. Neither is an acknowledgement of delivery or a new instruction. */
+export function inputDirectory(inputs, prior, plan) {
+    const state = resolveInputs(inputs, prior);
+    const unresolved = new Set(state.unresolved);
+    const rows = new Map(inputs.map(({ original, ...identity }) => [identity.localRef, {
+            ...identity, length: original.length, unresolved: unresolved.has(identity.localRef),
+            requiresRevalidation: prior.has(identity.localRef),
+            positions: [],
+            display: [],
+        }]));
+    for (const { localRef, text, ...p } of [...state.active, ...state.retired, ...(state.priorBranch ?? [])]) {
+        const status = p.changedBy ? "retired" : p.requiresRevalidation ? "requires_revalidation"
+            : p.inactiveBy ? "inactive_request" : p.scope === "reference" ? "reference" : "active";
+        rows.get(localRef).positions.push({ ...p, status });
+    }
+    for (const { role, ref, partId, sourceSpan, form, sharedWith, reasons, gap } of plan?.items ?? []) {
+        if (role === "input")
+            rows.get(ref)?.display.push({ partId, sourceSpan, form, sharedWith, reasons, gap });
+    }
+    return [...rows.values()];
+}
+//# sourceMappingURL=input-directory.js.map

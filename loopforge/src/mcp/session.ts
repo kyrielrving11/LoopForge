@@ -24,7 +24,7 @@ import { isDeepStrictEqual } from "node:util";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { workspaceBoundaryHash } from "../workspace-boundary.js";
 import { LoopForgeEngine } from "../engine.js";
-import { makeLoopObjective } from "../protocol.js";
+import { makeLoopObjective, type TrustedInput } from "../protocol.js";
 import type {
   DreamDelivery,
   LoopTerminalSink,
@@ -721,7 +721,12 @@ export class SessionManager implements SessionRegistry {
 
   // ── Lifecycle entry points ───────────────────────────────────────────────
 
-  async create(input: StartInput): Promise<AdvanceResult> {
+  async create(input: StartInput, first?: TrustedInput): Promise<AdvanceResult> {
+    // The separate argument is available only to the private host or a local caller.
+    if (first !== undefined && (!validTrustedInput(first) || first.relation.kind !== "new" ||
+        requestSelectionIssue([], first))) {
+      throw new StartCriteriaError("Invalid initial trusted request or request selection");
+    }
     if (typeof input.task !== "string" || !input.task.trim() ||
         (input.loopId !== undefined && typeof input.loopId !== "string") ||
         (input.constraints !== undefined && (!Array.isArray(input.constraints) ||
@@ -731,14 +736,17 @@ export class SessionManager implements SessionRegistry {
     }
     const loopId = input.loopId ?? randomUUID();
     try { validateLoopId(loopId); } catch (error) { throw new StartCriteriaError(String(error)); }
-    return this.runLoopMutation(loopId, "start", (operation) =>
-      this.createLocked(input, loopId, operation));
+    const initial = first && structuredClone(first);
+    const start = structuredClone(input);
+    return this.runLoopMutation(loopId, "start", operation =>
+      this.createLocked(start, loopId, operation, initial));
   }
 
   private async createLocked(
     input: StartInput,
     loopId: string,
     operation: OperationContext,
+    first?: TrustedInput,
   ): Promise<AdvanceResult> {
     operation.guard();
     const sessionId = randomUUID();
@@ -835,13 +843,9 @@ export class SessionManager implements SessionRegistry {
       status: "running", createdAt: Date.now(),
     });
     request.constraints_from_plan = input.constraints ?? [];
-    // v4.0.5: the start task IS the initial invocation instruction. The
-    // prompt de-duplicates it against Current Task/Objective, but the round-1
-    // artifact records it. Later invocations only receive an instruction the
-    // host supplies explicitly.
-    if (input.task.trim()) {
-      request.current_user_instruction = input.task;
-    }
+    // A trusted first request is distinct from acceptance. Never manufacture
+    // a second relay or allow it to replace the durable objective.
+    if (!first) request.current_user_instruction = input.task;
     request.loop_objective = makeLoopObjective({
       objective: operatorAcceptance.task,
       success_criteria: [...operatorAcceptance.success_criteria],
@@ -865,7 +869,7 @@ export class SessionManager implements SessionRegistry {
         request,
         loopId,
         1,
-        { operatorAcceptance, operation, history: context.history },
+        { operatorAcceptance, operation, history: context.history, first },
       );
     } catch (error) {
       if (error instanceof CompileFailureError) {
@@ -3215,7 +3219,7 @@ export class SessionManager implements SessionRegistry {
   }
 
   /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
-  async receiveInput(handle: unknown, input: import("../protocol.js").TrustedInput): Promise<AdvanceResult> {
+  async receiveInput(handle: unknown, input: TrustedInput): Promise<AdvanceResult> {
     return this.receiveHeld(handle, structuredClone(input));
   }
 
@@ -3225,7 +3229,7 @@ export class SessionManager implements SessionRegistry {
   }
 
   private async receiveHeld(handle: unknown,
-      instruction: string | import("../protocol.js").TrustedInput | undefined,
+      instruction: string | TrustedInput | undefined,
       confirmation?: { deliveryRef: string; instanceId: string }): Promise<AdvanceResult> {
     const preflight = this.preflightNext(handle, !confirmation);
     if ("refusal" in preflight) return confirmation ? preflight.refusal : { ...preflight.refusal,

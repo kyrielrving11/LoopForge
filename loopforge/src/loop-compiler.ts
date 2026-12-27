@@ -38,6 +38,7 @@ import {
 import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js";
 import { deriveCriterionStatuses } from "./criterion-status.js";
 import { recoveryBriefLines } from "./recovery.js";
+import { initialInput } from "./initial-input.js";
 import { boundaryChanges, digest, observationLookup } from "./context-delivery.js";
 import { inputDigest, priorBranchRefs } from "./round-sources.js";
 import { planInputs } from "./input-plan.js";
@@ -423,7 +424,9 @@ export function compileLoop(
       throw new Error(`held_dreams[${index}] is not a structurally valid dream patch`);
     }
   }
+  const acceptance = operatorAcceptance ?? committedAcceptance;
   const loopMemory = evaluationMemoryBase(history, request.round, heldDreams, {
+    loopId: request.loop_id, operatorAcceptance: acceptance,
     sources: request.held_sources, beforeCount: request.held_before_count,
   });
 
@@ -562,6 +565,7 @@ export function compileLoop(
   const artifact = assemblePromptArtifact({
     state,
     delivery: { event, independent,
+      initial: initialInput(request.loop_id, acceptance),
       observationAt: observationLookup(windowRounds, {
         sources: request.held_sources, beforeEvidence: request.held_observations,
       }),

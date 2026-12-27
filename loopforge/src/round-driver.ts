@@ -133,6 +133,7 @@ export class RoundDriver {
     opts: {
       branchId?: string;
       operatorAcceptance?: OperatorAcceptance;
+      first?: import("./protocol.js").TrustedInput;
       /** Post-restore baseline: compile only, do not capture again. */
       baseline?: PreparedBaseline;
       /** Set on the redo transaction after a verified restore. */
@@ -150,7 +151,7 @@ export class RoundDriver {
     // v4.1.5: the same rule applies to operator-assistance references: a new
     // round/redo never inherits the abandoned or previous round's exchanges.
     const empty = newSources(loopId, opts.branchId ?? rootBranchId(loopId), round);
-    const sources = request.current_user_instruction?.trim()
+    const sources = opts.first ? appendInput(empty, opts.first) : request.current_user_instruction?.trim()
       ? appendInput(empty, request.current_user_instruction) : empty;
     const freshRequest: LoopCompileRequest = {
       ...request,

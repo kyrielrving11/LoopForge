@@ -62,6 +62,25 @@ export declare const NEXT_CONTEXT_PROMPT_GUIDANCE: string;
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
  *  no other module restates the shape or the numeric limits. */
+export declare const INITIAL_EXCERPT_SCHEMA: {
+    type: string;
+    additionalProperties: boolean;
+    required: string[];
+    properties: {
+        ref: {
+            type: string;
+        };
+        start: {
+            type: string;
+            minimum: number;
+        };
+        end: {
+            type: string;
+            minimum: number;
+        };
+    };
+    description: string;
+};
 export declare const MEMORY_PATCH_GUIDANCE: {
     readonly shape: {
         readonly rootFields: readonly ["upsert", "remove", "expand", "shelve", "watch", "revisit", "show_next", "opening"];

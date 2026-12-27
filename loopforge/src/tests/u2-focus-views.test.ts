@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { MemoryLoopStore } from "./_helpers.js";
+import { TOOL_HANDLERS } from "../mcp/tools.js";
 import { SessionManager } from "../mcp/session.js";
 import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
 import { readSourceView, type SourceQuery } from "../source-views.js";
@@ -47,6 +48,62 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("U2 / orientation, full restore and initial acceptance", () => {
+  it("locates the immutable task, validates UTF-16 boundaries and reopens only the chosen excerpt", async () => {
+    const ref = String(initial().initialRef), start = task.indexOf("🧭");
+    const excerpt = { ref, start, end: start + 2 };
+    assert.equal(initial().taskLength, task.length);
+    assert.deepEqual(one(initial({ excerpt })), { ...excerpt, text: "🧭" });
+    for (const part of [{ ...excerpt, end: start + 1 }, { ...excerpt, start: start + 1 },
+      { ...excerpt, end: task.length + 1 }, { ...excerpt, start: -1 }, { ...excerpt, end: start }]) {
+      assert.equal(initial({ excerpt: part }).error, "invalid_argument");
+    }
+    const wrong = { ...excerpt, ref: "initial-" + "0".repeat(64) };
+    assert.equal(initial({ excerpt: wrong }).error, "source_unavailable");
+    const before = handle();
+    const selection = (ex: typeof excerpt) => ({ scope: "held" as const, items: [{ kind: "initial" as const, excerpt: ex }] });
+    const invalid = await manager.dream(before, { opening: selection(wrong) });
+    assert.equal(invalid.dream?.applied, false);
+    assert.deepEqual(handle(), before);
+    const result = await manager.dream(before, { opening: selection(excerpt),
+      upsert: [{ id: "goal", text: "Read goal", sources: [ref] }] });
+    assert.equal(result.dream?.applied, true);
+    const reopened = await manager.resume(loopId, { invocationLost: true });
+    assert.match(reopened!.prompt!, /Initial task .*"🧭"/);
+    const item = held().promptArtifact!.delivery!.items.find(i => i.role === "initial");
+    assert.deepEqual(item?.sourceSpan, { start, end: start + 2 });
+    assert.equal(item?.ref, ref);
+    assert.equal(initial().initialRef, ref);
+    assert.equal(held().operatorAcceptance!.task, task);
+  });
+
+  it("stores the first issuer request and immutable acceptance together, never through public tool arguments", async () => {
+    const id = "start-with-input", original = "Exclude personal names";
+    const first: TrustedInput = { sourceKey: { source: "editor", messageId: "a", revision: "1" },
+      requestId: "article", original, parts: [{ id: "rule", start: 0, end: original.length, scope: "persistent" }],
+      relation: { kind: "new" } };
+    const args = { loopId: id, task: "Prepare the book" };
+    assert.equal((await TOOL_HANDLERS.loopforge_start(manager, { ...args, first })).error, "invalid_argument");
+    await assert.rejects(manager.create(args, { ...first, inactiveRequestIds: ["unknown"] }));
+    await assert.rejects(manager.create(args, { ...first, relation: { kind: "supplement", target: first.sourceKey } }));
+    assert.deepEqual(store.listEntries(id), []);
+    const start = manager.create(args, first);
+    first.original = "Altered after admission";
+    const r = await start;
+    assert.match(r.prompt!, /Prepare the book/);
+    assert.match(r.prompt!, /Exclude personal names/);
+    const round = manager.get(r.sessionId)!.roundSnapshot!;
+    assert.equal(round.operatorAcceptance!.task, args.task);
+    assert.equal(round.sources.inputs.length, 1);
+    assert.equal(round.sources.inputs[0]!.origin, "operator");
+    assert.equal(round.sources.inputs[0]!.localRef, r.incoming!.localRef);
+    const directory = manager.getSourceView(id, "inputs", { select: "directory" });
+    assert.doesNotMatch(JSON.stringify(directory), /Prepare the book|Exclude personal names|Altered/);
+    assert.match(JSON.stringify(directory), /persistent/);
+    assert.equal(directory.compiledDeliveryRef, r.deliveryRef);
+    assert.equal(one<{ text: string }>(manager.getSourceView(id, "inputs", { select: "read",
+      refs: [r.incoming!.localRef!], partId: "rule" })).text, original);
+  });
+
   it("uses one placement for prompt, focus and restore without repeating old text, consuming openings or writing", async () => {
     const acceptance = structuredClone(held().operatorAcceptance);
     const earlier = await receive("early");

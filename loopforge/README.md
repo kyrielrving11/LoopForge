@@ -275,7 +275,18 @@ With a durable loop ID, use `loopforge_status` and these views.
   Nonblank text outside named input parts remains active in its original
   position. Only a whole edit can address those unnamed spans.
 - `inputs` with `select="initial"` reads the immutable initial acceptance,
-  including its task, without requiring a later message reference.
+  including its task, without requiring a later message reference. Pass
+  `excerpt: {ref, start, end}` with the top-level `initialRef` and half-open
+  UTF-16 task offsets to read an exact slice. Never split a surrogate pair.
+  The same excerpt can be selected for review via `{kind:"initial", excerpt}`
+  in an opening. The full objective remains protected.
+- `inputs` with `select="directory"` returns identities, original bounds,
+  current positions and render decisions without source bodies. A position
+  can remain active even if the display points to a shared copy. The display
+  describes compilation only. For a controlled start, a trusted caller can
+  pass a separate first `TrustedInput` to `SessionManager.create(start, first)`.
+  Its relation must be new. Both are saved together before delivery. The
+  public start tool cannot supply this argument.
 - `inputs` returns original texts, changes and unresolved links. Use
   `select="active"` for the same working resolution as `current`, or
   `select="read"` with `refs` for exact originals. Add `partId` with one

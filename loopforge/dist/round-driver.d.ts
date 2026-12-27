@@ -83,6 +83,7 @@ export declare class RoundDriver {
     prepare(request: LoopCompileRequest, loopId: string, round: number, opts?: {
         branchId?: string;
         operatorAcceptance?: OperatorAcceptance;
+        first?: import("./protocol.js").TrustedInput;
         /** Post-restore baseline: compile only, do not capture again. */
         baseline?: PreparedBaseline;
         /** Set on the redo transaction after a verified restore. */

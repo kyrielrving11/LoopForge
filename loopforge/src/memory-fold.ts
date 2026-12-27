@@ -1,3 +1,4 @@
+import { excerptText } from "./initial-input.js";
 import { createHash } from "node:crypto";
 import type {
   LoopMemoryEffect, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, MemoryVersion, MemoryWatch, PendingOpening,
@@ -280,6 +281,11 @@ export class MemoryState {
         issue("opening.scope", "unavailable", "request requires a current trusted request identity");
       const changes = new Set(this.changes().map(c => c.through));
       const items = patch.opening.items.map((i, index): PendingOpening["items"][number] => {
+        if (i.kind === "initial") {
+          if (excerptText(this.catalog.initial, i.excerpt) === undefined)
+            issue("opening.items[" + index + "]", "unavailable", "Use a valid initial task excerpt on this loop");
+          return { kind: i.kind, ...i.excerpt, version: i.excerpt.ref };
+        }
         const ref = i.kind === "memory" ? i.memoryId : i.ref;
         if (i.kind === "input") {
           if (!this.catalog.hasInputPart(ref, i.partId))

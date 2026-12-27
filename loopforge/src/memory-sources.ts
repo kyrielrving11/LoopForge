@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { MemoryWatch, ReceivedInput, RoundSources, SourceKey } from "./protocol.js";
+import { initialInput } from "./initial-input.js";
+import type { MemoryWatch, OperatorAcceptance, ReceivedInput, RoundSources, SourceKey } from "./protocol.js";
 import { beforeRef, inputResolver } from "./round-sources.js";
 
 function key(k: SourceKey): string {
@@ -7,6 +8,8 @@ function key(k: SourceKey): string {
 }
 
 export interface MemoryScope {
+  loopId?: string;
+  operatorAcceptance?: OperatorAcceptance | null;
   sources?: RoundSources;
   beforeEvidence?: readonly unknown[];
   beforeCount?: number;
@@ -20,6 +23,7 @@ function inRequest(a: ReceivedInput, b: ReceivedInput): boolean {
 /** An ephemeral index of already encountered, branch-visible positions.
  * Never includes future inputs, future command results or external stores. */
 export class MemorySources {
+  initial?: ReturnType<typeof initialInput>;
   readonly refs = new Map<string, "input" | "before" | "after" | "memory">();
   readonly trusted = new Map<string, ReceivedInput>();
   private readonly resolution = inputResolver();
@@ -63,6 +67,10 @@ export class MemorySources {
   }
 
   expose(scope: MemoryScope, count: number): void {
+    if (!this.initial) {
+      this.initial = initialInput(scope.loopId, scope.operatorAcceptance);
+      if (this.initial) this.refs.set(this.initial.ref, "input");
+    }
     const s = scope.sources;
     if (!s) return;
     if (!this.observations.has(s.heldId)) {

@@ -4,6 +4,7 @@
  * owns long-running execution while LoopForge persists round state.
  */
 
+import { validTrustedInput } from "../round-sources.js";
 import { LOOP_MEMORY_LIMITS } from "../memory-patch.js";
 import { createInterface } from "node:readline";
 import { appendFileSync } from "node:fs";
@@ -13,6 +14,7 @@ import type { LiveTurn } from "./continuity.js";
 import { SessionManager } from "./session.js";
 import {
   TOOL_HANDLERS,
+  startTool,
   TOOL_SCHEMAS,
   ToolInputValidationError,
   validateToolDispatchInput,
@@ -24,7 +26,7 @@ import { renderRoundGuidance } from "../round-guidance.js";
 import { GUIDANCE_ID, MEMORY_ID_GUIDANCE, NEXT_ACTIONS } from "../submission-guidance.js";
 import { VERSION } from "../version.js";
 import { DELIVERY_RULES } from "../context-delivery.js";
-import type { ToolErrorCode } from "../protocol.js";
+import type { ToolErrorCode, TrustedInput } from "../protocol.js";
 
 const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
 
@@ -336,6 +338,11 @@ export class McpServer {
   private async hostCommand(p: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (!this.channel || p.channel !== this.channel || typeof p.loopId !== "string")
       throw new JsonRpcError(-32601, "Host control unavailable");
+    if (p.action === "start") {
+      if (!isRecord(p.args) || p.args.loopId !== p.loopId || !validTrustedInput(p.input))
+        throw new JsonRpcError(-32602, "Invalid host start");
+      return { ...await this.executeTool("loopforge_start", p.args, undefined, p.input) };
+    }
     const state = this.mgr.hostState(p.loopId);
     if (p.action === "inspect") return { control: state };
     if (p.action === "request_scope") {
@@ -350,7 +357,7 @@ export class McpServer {
           !state || state.generation !== p.generation || state.phase === "released")
         throw new JsonRpcError(-32602, "Inactive host input channel");
       return { work: await this.mgr.receiveInput(p.submissionHandle,
-        p.input as import("../protocol.js").TrustedInput) };
+        p.input as TrustedInput) };
     }
     return this.mgr.transitionHost(p.loopId, p.submissionHandle, parseTransition(p));
   }
@@ -370,16 +377,18 @@ export class McpServer {
         capabilities: { tools: { listChanged: false }, experimental: {
           "loopforge/context": {
             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
-            selectors: { current: ["focus"], inputs: ["initial", "active", "read"] },
+            selectors: { current: ["focus", "handoff"], inputs: ["initial", "active", "directory", "read"] },
+            initialExcerpt: "utf16_end_exclusive",
             explainSection: "delivery", opening: ["held", "successor", "request"],
             confirmation: this.channel ? "host_control_v1" : "trusted_library_only",
-            ...(this.channel ? { continuation: "native_receipt_v1" } : {}),
+            ...(this.channel ? { continuation: "native_receipt_v1", trustedStart: true } : {}),
             ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),
           },
           "loopforge/memory": {
             patchBytes: LOOP_MEMORY_LIMITS.patchBytes, pageBytes: LOOP_MEMORY_LIMITS.pageBytes,
             displayBytes: LOOP_MEMORY_LIMITS.displayBytes, unit: "UTF-8",
-            sources: ["input", "before", "committed_after", "memory_version"],
+            sources: ["initial", "input", "before", "committed_after", "memory_version"],
+            revisit: ["mark", "clear"], defaultDreamDelivery: "effect",
             watches: ["trusted_input_object", "trusted_input_revision", "trusted_request_addition"],
           },
         } },
@@ -439,6 +448,7 @@ export class McpServer {
     name: string,
     args: Record<string, unknown>,
     turn?: LiveTurn,
+    first?: TrustedInput,
   ): Promise<McpToolResult> {
     const handler = TOOL_HANDLERS[name];
     if (!handler) throw new JsonRpcError(-32602, `Unknown tool: ${name}`);
@@ -450,7 +460,7 @@ export class McpServer {
       }
       throw error;
     }
-    const canonical = await handler(this.mgr, args);
+    const canonical = first ? await startTool(this.mgr, args, first) : await handler(this.mgr, args);
     const output = turn?.project(canonical) ?? canonical;
     // v3.8: the uniform tool result envelope — every tool answers with
     // { ok: true, ...payload } or { ok: false, error: ToolError }. Handlers

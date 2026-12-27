@@ -13,13 +13,16 @@ import { gitRoundFacts } from "./git-facts.js";
 import { DELIVERY_RULES, boundaryChanges, observation, observationLookup, verifiedDelivery, memoryDisplay } from "./context-delivery.js";
 import { LOOP_MEMORY_LIMITS, replayLoopMemory } from "./loop-memory.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
+import { excerptShape, excerptText, initialInput } from "./initial-input.js";
+import { inputDirectory } from "./input-directory.js";
 import { pageBytes, readPage } from "./read-page.js";
 import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, MemoryDirectoryHint, RoundSources } from "./protocol.js";
 
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery {
   deliveryRef?: string;
-  select?: "active" | "read" | "initial" | "focus" | "handoff";
+  select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff";
+  excerpt?: import("./protocol.js").InitialExcerpt;
   refs?: string[];
   partId?: string;
   snapshotRef?: string;
@@ -45,7 +48,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       !query || typeof query !== "object" || Array.isArray(query)) return invalid;
   const { select, refs, round, filter, pageSize } = query;
   const keys = view === "delivery" ? ["round", "memoryId", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
-    : view === "inputs" ? ["select", "refs", "partId", "snapshotRef", "deliveryRef"]
+    : view === "inputs" ? ["select", "refs", "partId", "excerpt", "snapshotRef", "deliveryRef"]
     : view === "history" ? ["round", "filter", "refs"] : ["select"];
   if (Object.keys(query).some(k => !["cursor", "pageSize", ...keys].includes(k)) ||
       (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) ||
@@ -53,7 +56,8 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
         ["deliveryRef", "memoryId", "sourceRef"].some(k => k in query &&
           (typeof query[k as keyof SourceQuery] !== "string" || !query[k as keyof SourceQuery])))) ||
       (select !== undefined && (view === "current" ? !["focus", "handoff"].includes(select) :
-        view !== "inputs" || !["active", "read", "initial"].includes(select))) ||
+        view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
+      ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
       (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
         !refs.every(r => typeof r === "string" && r.length))) ||
       (view === "inputs" && (select === "read") !== !!refs) ||
@@ -109,9 +113,14 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   if (view === "inputs" && ((query.snapshotRef && query.snapshotRef !== snapshotRef) ||
       (query.deliveryRef && !projection && (!delivery || query.deliveryRef !== delivery.deliveryRef))))
     return { error: "cursor_expired", errorMessage: "Read current again before requesting inputs from this snapshot." };
+  const acceptance = history.views.find(v => v.operatorAcceptance)?.operatorAcceptance ??
+    (sealed ? pending : held)?.operatorAcceptance;
+  const initial = view === "inputs" && (select === "initial" || select === "directory")
+    ? initialInput(loopId, acceptance) : undefined;
   const common = { ...(view === "delivery" ? { view: "explain", section: "delivery" } : { view }),
     loopId, branchId, snapshotRef, version: 3, scope: "visible_branch", rules: DELIVERY_RULES,
     ...(select ? { select } : {}),
+    ...(initial && { initialRef: initial.ref, taskLength: initial.text.length }),
     purpose: view === "current" && !select ? "restore" : "read", event: "read" };
   const page = (rows: unknown[], gaps?: { reason: string }[]) => readPage(common, query, rows, gaps, maxToolResultBytes);
   if (view === "delivery") {
@@ -194,15 +203,20 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     return result;
   }
   if (view === "inputs" && select === "initial") {
-    // The initial acceptance has no operator localRef. Even an identical
-    // relay or a later request cannot supply a missing original.
-    const acceptance = history.views.find(v => v.operatorAcceptance)?.operatorAcceptance ??
-      (sealed ? pending : held)?.operatorAcceptance;
-    return acceptance ? page([acceptance]) : unavailable;
+    if (!acceptance || !initial) return unavailable;
+    if (!query.excerpt) return page([acceptance]);
+    const text = excerptText(initial, query.excerpt);
+    if (text === undefined) return initial.ref === query.excerpt.ref ? invalid : unavailable;
+    return page([{ ...query.excerpt, text }]);
   }
   const inputs = visibleInputs(history, (sealed ? pending : held)?.sources);
   const prior = priorBranchRefs(history);
   if (view === "inputs") {
+    if (select === "directory") {
+      const plan = projection ?? verifiedDelivery(held?.promptArtifact ?? undefined);
+      const directory = { ...common, sealed: !!sealed, compiledDeliveryRef: plan?.deliveryRef ?? null };
+      return readPage(directory, query, inputDirectory(inputs, prior, plan), [], maxToolResultBytes);
+    }
     if (refs) {
       const byRef = new Map(inputs.map(i => [i.localRef, i]));
       if (!refs.every(ref => byRef.has(ref))) return unavailable;

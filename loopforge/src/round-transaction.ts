@@ -67,7 +67,7 @@ import type { BoundaryResolver } from "./workspace-boundary.js";
 /** Schema 20 binds opening confirmations to held sources, records the author's decision and preserves initial plan constraints
  * separately from immutable acceptance and B2 memory revisions. Older documents
  * are reported as legacy. No decision is inferred from a retired field. */
-export const ROUND_TRANSACTION_SCHEMA_VERSION = 21 as const;
+export const ROUND_TRANSACTION_SCHEMA_VERSION = 22 as const;
 
 /** Maximum distinct mid-round checkpoints one transaction may reference. */
 export const MAX_MID_CHECKPOINTS_PER_TRANSACTION = 32;

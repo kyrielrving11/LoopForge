@@ -22,6 +22,7 @@ function memoryControls(patch?: LoopMemoryPatch) {
     ...(patch?.opening === undefined ? {} : { opening: patch.opening }),
     ...(patch?.expand?.length ? { expand: patch.expand } : {}),
     ...(patch?.shelve?.length ? { shelve: patch.shelve } : {}),
+    ...(patch?.revisit?.length ? { revisit: patch.revisit } : {}),
     ...(patch?.show_next?.length ? { show_next: patch.show_next } : {}),
     ...(patch?.watch?.length ? { watch: patch.watch.map(w => ({
       id: w.id, op: w.op, ...(w.op === "bind" ? { memoryId: w.memoryId } : {}),

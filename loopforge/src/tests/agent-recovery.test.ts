@@ -634,6 +634,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       // v4.1.4: a dream recorded in the held round is abandoned by the
       // recovery and must be reported, never leaked into the directive.
       const dreamed = await TOOL_HANDLERS.loopforge_dream(mgr, {
+        delivery: "full",
         submissionHandle: mgr.getSubmissionHandle(sessionId),
         memory_patch: {
           upsert: [{ id: "dream-only", text: "DISCARDED_DREAM_MARKER" }],

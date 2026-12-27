@@ -74,7 +74,7 @@ export const NEXT_CONTEXT_PROMPT_GUIDANCE = "same_invocation reuses context; the
  *  no other module restates the shape or the numeric limits. */
 export const MEMORY_PATCH_GUIDANCE = {
     shape: {
-        rootFields: ["upsert", "remove", "expand", "shelve", "watch", "show_next", "opening"],
+        rootFields: ["upsert", "remove", "expand", "shelve", "watch", "revisit", "show_next", "opening"],
         entryFields: ["id", "text", "title", "sources"],
     },
     limits: {
@@ -100,7 +100,7 @@ export const MEMORY_PATCH_GUIDANCE = {
  *  what to save: an applied dream is already persisted, so a retry, a restart
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
-export const DREAM_TOOL_DESCRIPTION = "Pin sources per upsert using visible localRef, observation ref or memory versionRef. " +
+export const DREAM_TOOL_DESCRIPTION = "Save a fragile finding or unresolved alternative now without waiting for handoff. Pin sources per upsert using visible localRef, observation ref or memory versionRef. " +
     "Rewrite held Loop Memory with submissionHandle and memory_patch, without " +
     "a round or command. For committed memory operations use loopforge_replay " +
     "for IDs, loopforge_status(loopId, view=memory, memoryId) for current text. Add section=revisions for history. " +
@@ -113,8 +113,8 @@ export const DREAM_TOOL_DESCRIPTION = "Pin sources per upsert using visible loca
  *  `effect` stateHash is authoritative for the derived state file from that
  *  response onward; the old prompt header's `State:` line is stale by
  *  construction (the dream changed the cognition). */
-export const DREAM_DELIVERY_GUIDANCE = "Only when applied: full (default) returns the recompiled prompt and its " +
-    "new handle; effect returns the new handle, the applied upserts/removals, " +
+export const DREAM_DELIVERY_GUIDANCE = "Only when applied: full returns the recompiled prompt and its " +
+    "new handle; effect (default) returns the updated handle, edits and review marks, " +
     "entry and character counts, dreams_this_round and the full stateHash — no " +
     "prompt or memory bodies. After effect, check the state file against that " +
     "stateHash, not the old State line. If the recompile changed anything " +
@@ -130,6 +130,7 @@ function memoryPatchDescription(variant) {
                 ? "Only an applied dream recompiles the held prompt and changes the handle."
                 : "Applied atomically on commit. Only a continuing evaluation may show_next shelved IDs.",
         LOOP_MEMORY_CROSS_ROUND_GUIDANCE,
+        "You can preserve a counterexample or competing interpretations before reaching a conclusion. No need to copy a saved Dream.",
         "It cannot override Operator Acceptance, hard constraints or current user input.",
         "New entries are shelved. Read loopforge_status(loopId, view=memory) to discover and retrieve them.",
         `ID ${limits.idPattern.source}. Patch JSON limit ${limits.patchBytes} UTF-8 bytes. Use each ID once per array.`,
@@ -154,7 +155,7 @@ const GUIDES = [
         when: "Optional; omit when there is nothing useful to report.",
         nature: "report",
         downstream: "Committed record; never machine evidence.",
-        toolDescription: "Optional. Record results, uncertainties or gaps worth carrying forward.",
+        toolDescription: "Optional historical report. Future rounds can look it up but do not automatically see it. Keep reusable findings or open doubts in Loop Memory.",
     },
     {
         path: "memory_patch",
@@ -259,6 +260,12 @@ export function memoryPatchSchemaHint(variant) {
                     items: { description: "An existing entry id." } },
                 expand: { description: "IDs to keep visible, in author order." },
                 shelve: { description: "IDs to hide until requested." },
+                revisit: {
+                    description: "Optional author bookmark. Mark the current text for later review or clear the bookmark. No effect on completion or display. See view=memory section=revisit.",
+                    type: "array", items: { type: "object", properties: {
+                            memoryId: { type: "string" }, op: { enum: ["mark", "clear"] },
+                        }, required: ["memoryId", "op"], additionalProperties: false },
+                },
                 watch: { description: "Ordered operations. {op:bind,id,memoryId,on:object|revision|addition,ref:trusted localRef}, {op:seen,id,through:checkpoint from changes}, {op:transfer,id,to:memoryId}, or {op:mute|resume|unbind,id}." },
                 opening: {
                     description: "Optional ordered refs for one independent opening. " +

@@ -90,6 +90,7 @@ describe("B3 immutable task", () => {
       }
       if (n % 20 === 0) {
         const dream = await TOOL_HANDLERS.loopforge_dream(mgr, {
+          delivery: "full",
           submissionHandle: handle, memory_patch: {upsert:[{id:"format",text:"CSV " + n}]},
         });
         assert.ok(String(dream.prompt).includes(task));

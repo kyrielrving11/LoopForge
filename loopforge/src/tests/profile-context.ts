@@ -162,7 +162,7 @@ async function scenario(label: string, total: number, count: number, unit = "x",
         const effect = label === "effect";
         const previous = handle;
         const result = await call("edit" + i, "dream", {
-          ...(effect ? { delivery: "effect" } : {}),
+          delivery: effect ? "effect" : "full",
           memory_patch: {upsert: [{id:"m0",text:"change" + i}]},
         });
         assert.notDeepEqual(handle, previous);

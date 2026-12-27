@@ -164,12 +164,16 @@ without adding a round, running a command, or changing the workspace. LoopForge
 does not read, import, export, or write `CLAUDE.md`, `AGENTS.md`, or provider
 memory.
 
-An effective Dream returns the full prompt and a new handle by default. An
-agent that still holds the context can request `delivery: "effect"` to receive
-the changes and new handle. If the rest of the action surface may have changed,
+A successful MCP Dream defaults to a short receipt and a new handle.
+Request `delivery: "full"` to see the entire updated prompt. If the rest of the action surface may have changed,
 LoopForge returns the full prompt and explains why. Use
 `loopforge_status(view="handle")` for a lost handle. For a lost conversation,
 use `loopforge_resume` with `invocationLost: true`.
+
+Bookmark an open question with `revisit: [{memoryId: "sample", op: "mark"}]`
+in the patch. Use `view="memory", section="revisit"` to find marked entries
+and `view="current", select="handoff"` for a read-only preview of saved work.
+Only an explicit clear or removal retires the mark. A report stays in history.
 
 Choose a stable ID for a new judgment and reuse it to revise that judgment.
 Detailed Replay and Explain list memory operations by ID. To read an actual revision,

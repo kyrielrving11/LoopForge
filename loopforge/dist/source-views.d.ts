@@ -4,7 +4,7 @@ import type { DeliveryPlan, HostControl, HistoryFilter } from "./protocol.js";
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery {
     deliveryRef?: string;
-    select?: "active" | "read" | "initial" | "focus";
+    select?: "active" | "read" | "initial" | "focus" | "handoff";
     refs?: string[];
     partId?: string;
     snapshotRef?: string;

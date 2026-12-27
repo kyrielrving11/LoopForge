@@ -82,6 +82,20 @@ function snapshotFacts(session: { roundSnapshot?: { promptArtifact?: { promptHas
 }
 
 describe("v4.1.7 — dream delivery modes", () => {
+  it("defaults MCP to a receipt for an ordinary marked note", async () => {
+    const { mgr, sessionId } = await start("dream-short");
+    try {
+      const saved = await TOOL_HANDLERS.loopforge_dream(mgr, {
+        submissionHandle: mgr.getSubmissionHandle(sessionId),
+        memory_patch: { upsert: [{ id: "x", text: "private doubt" }], revisit: [{ memoryId: "x", op: "mark" }] },
+      });
+      assert.equal((saved.dream as { delivery: string }).delivery, "effect");
+      assert.doesNotMatch(JSON.stringify(saved), /private doubt/);
+      assert.equal(saved.prompt, undefined);
+      assert.match(JSON.stringify(saved.dream), /"revisit":"marked"/);
+    } finally { mgr.close(); }
+  });
+
   it("full and effect produce the same held transaction; effect carries no memory body", async () => {
     const fullRun = await start("dream-parity");
     const effectRun = await start("dream-parity");

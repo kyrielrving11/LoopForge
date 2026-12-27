@@ -19,7 +19,7 @@ import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, Memo
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery {
   deliveryRef?: string;
-  select?: "active" | "read" | "initial" | "focus";
+  select?: "active" | "read" | "initial" | "focus" | "handoff";
   refs?: string[];
   partId?: string;
   snapshotRef?: string;
@@ -52,7 +52,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       (view === "delivery" && ((!!query.memoryId && !!query.sourceRef) ||
         ["deliveryRef", "memoryId", "sourceRef"].some(k => k in query &&
           (typeof query[k as keyof SourceQuery] !== "string" || !query[k as keyof SourceQuery])))) ||
-      (select !== undefined && (view === "current" ? select !== "focus" :
+      (select !== undefined && (view === "current" ? !["focus", "handoff"].includes(select) :
         view !== "inputs" || !["active", "read", "initial"].includes(select))) ||
       (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
         !refs.every(r => typeof r === "string" && r.length))) ||
@@ -234,6 +234,28 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   const identity = { status: terminal ? "stopped" : lineage?.status ?? "unknown",
     heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
     attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
+  if (select === "handoff") {
+    // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
+    if (!held) return page([{ ...identity, handoff: null }]);
+    const memory = replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
+    const touched = new Set<string>();
+    for (const patch of held.dreams) {
+      for (const e of patch.upsert ?? []) touched.add(e.id);
+      for (const id of [...(patch.remove ?? []), ...(patch.expand ?? []), ...(patch.shelve ?? [])]) touched.add(id);
+      for (const op of patch.revisit ?? []) touched.add(op.memoryId);
+    }
+    const present = new Set(memory.versions.map(v => v.id));
+    const edits = memory.versions.filter(v => touched.has(v.id) || v.revisit).map(v => ({
+      id: v.id, title: v.title, versionRef: v.versionRef, editedHere: touched.has(v.id), expanded: v.expanded,
+      ...(v.revisit && { mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef }),
+    }));
+    return page([{ ...identity, handoff: {
+      savedDreams: held.dreams.length, entries: edits, removed: [...touched].filter(id => !present.has(id)),
+      expanded: memory.expanded, pendingOpening: memory.opening, pendingChanges: memory.changes ?? [],
+      registrations: memory.watches.map(({ id, memoryId, on, muted }) => ({ id, memoryId, on, muted })),
+      displayGaps: held.promptArtifact?.delivery?.items.filter(i => i.gap).map(i => ({ ref: i.ref, gap: i.gap })),
+    } }]);
+  }
   if (select === "focus" && !held) return page([{ ...identity, work: null }]);
   const { current: resolved, plan } = planInputs(inputs, prior, held?.sources);
   const unresolved = new Set(resolved.unresolved);

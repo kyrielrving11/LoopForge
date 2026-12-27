@@ -347,15 +347,15 @@ const TOOL_BASE_SCHEMAS = [
                     type: "number",
                     description: "Explain one round. Omit for all matches. Follow nextCursor for remaining items. Objective and terminal state stay loop-wide.",
                 },
-                select: { type: "string", enum: ["active", "read", "initial", "focus"],
-                    description: "For current use focus to locate work only. Omit select for full recovery. For inputs use initial for the original acceptance, active for surviving parts and edits, read with refs for originals, or omit for history." },
+                select: { type: "string", enum: ["active", "read", "initial", "focus", "handoff"],
+                    description: "For current use focus for orientation or handoff to inspect saved changes and pending selections without submitting. Omit select for full recovery. For inputs use initial for the original acceptance, active for surviving parts and edits, read with refs for originals, or omit for history." },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
                 partId: { type: "string", description: "inputs select=read with one ref. Return the named original fragment and its current status." },
                 snapshotRef: { type: "string", description: "inputs only. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
                 memoryId: { type: "string", description: "For current text omit section as in the directory's readCurrentExample. Add versionRef for one historical position." },
                 memoryIds: { type: "array", items: { type: "string" }, description: "Current texts in request order. Omit section and filters." },
-                section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches", "delivery"],
-                    description: "Memory directory (IDs) and all (current bodies) accept only literal or idPrefix as filters. Omit section for exact current IDs. revisions requires memoryId. For changes use watchId or sourceRef + on." },
+                section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches", "revisit", "delivery"],
+                    description: "Use revisit alone to list marked titles and versions. Memory directory (IDs) and all (current bodies) accept only literal or idPrefix as filters. Omit section for exact current IDs. revisions requires memoryId. For changes use watchId or sourceRef + on." },
                 deliveryRef: { type: "string", description: "Select an explained delivery, or pin inputs to the currently held work delivery." },
                 versionRef: { type: "string" }, textRef: { type: "string" },
                 literal: { type: "string" }, idPrefix: { type: "string" },
@@ -1381,7 +1381,7 @@ export const TOOL_HANDLERS = {
         return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
     },
     async loopforge_dream(mgr, input) {
-        const delivery = input.delivery === undefined ? "full" : input.delivery;
+        const delivery = input.delivery === undefined ? "effect" : input.delivery;
         if (delivery !== "full" && delivery !== "effect") {
             return {
                 error: "invalid_argument",

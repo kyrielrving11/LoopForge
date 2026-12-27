@@ -55,6 +55,12 @@ export type MemoryWatchOp = {
 /** One atomic patch. Recovery accepts only upsert. show_next requires a
  * continuing evaluation and applies to the direct successor only. */
 export interface MemoryChanges {
+    /** Author's reading preference, independent of visibility, watches and completion.
+     * Mark the resulting text version. Clearing it makes no claim about resolution. */
+    revisit?: {
+        memoryId: string;
+        op: "mark" | "clear";
+    }[];
     upsert?: LoopMemoryEntry[];
     remove?: string[];
     expand?: string[];
@@ -119,6 +125,11 @@ export interface MemoryVersion {
     lifetime: string;
     versionRef: string;
     textRef: string;
+    /** Kept across edits within one lifetime. Different textRef means the mark predates the edit. */
+    revisit?: {
+        markedAt: string;
+        textRef: string;
+    };
     title: string | null;
     titleRef: string;
     sources: {
@@ -189,6 +200,7 @@ export interface LoopMemoryEffect {
         versionRef: string;
         expanded: boolean;
         showRound?: number;
+        revisit?: "marked" | "earlier_text" | "cleared";
     }[];
     registrations?: (MemoryWatch | {
         id: string;
@@ -807,7 +819,7 @@ export declare function isPromptContextReason(value: unknown): value is PromptCo
  *  boundary.
  *
  *  Schema 20 separates an explicit restart from a retry and a lost conversation. */
-export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 20;
+export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 21;
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
     source: string;

@@ -469,12 +469,16 @@ entry names the round that last changed its text (`(rN)`). Between evaluations,
 `loopforge_dream` rewrites Loop Memory inside the held round against the
 committed record. A Dream adds no round, runs no command and changes no
 workspace. An effective Dream recompiles the held prompt with a new handle.
-An unchanged patch returns `no_effect` and keeps the handle. The default delivery is the full prompt.
-With the current context intact, the agent may request `delivery: "effect"`
-for a change receipt and the new handle. Use the receipt's `stateHash` to
+An unchanged patch returns `no_effect` and keeps the handle. MCP defaults to `delivery: "effect"`
+for a change receipt and the new handle. Request `delivery: "full"` for the entire prompt. Use the receipt's `stateHash` to
 check the state file after an applied effect. The prior prompt header is
 out of date. LoopForge returns the full prompt and a fallback reason if
 other action information could have changed.
+Use `revisit: [{memoryId: "sample", op: "mark"}]` on an existing or newly upserted
+memory. Read `view=memory section=revisit` for marked versions. Edits retain
+the previous mark until re-marked, cleared or removed. Preview saved changes
+with `view=current select=handoff`. These reads do not acknowledge changes.
+
 A continuing invocation renders active
 governance as a complete id list plus a pointer into the state file, while hard
 constraints stay inline; L2 inlines the governance body once. With the state

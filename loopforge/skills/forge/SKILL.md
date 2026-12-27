@@ -54,7 +54,12 @@ Check an external action at its destination before repeating it.
 - **During work**, use `loopforge_dream` for a judgment worth keeping now.
   An effective change renews the handle without ending the round. New memory
   starts shelved. List `view="memory"` and read selected IDs with `memoryId`.
-- **For a handoff**, use `show_next` for the direct successor or
+- **For a doubt worth revisiting**, preserve the counterexample or missing
+  distinction in memory. Optionally add `revisit: [{memoryId: "sample", op: "mark"}]`.
+  Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to
+  withdraw a mark. An `output_summary` is a historical report.
+- **For a handoff**, preview saved changes with `view="current", select="handoff"`.
+  Use `show_next` for the direct successor or
   `opening` for selected material at an independent start. Read the
   [selection and watch guide](references/recovery-and-views.md#memory-selection)
   when choosing scope, tracking changed evidence or checking omissions.

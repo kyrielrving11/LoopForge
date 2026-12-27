@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 
 // In npm scripts, process.cwd() is the package root (loopforge/).
 // The generated schema is written to the repo root (../loopforge-protocol.json).
@@ -106,7 +107,7 @@ describe("v3.8.1 — schema fidelity", () => {
     // must read it rather than guess.
     const version = props("PromptArtifact").schemaVersion;
     assert.equal(version.type, "number", "the artifact schema version is a number");
-    assert.equal(version.const, 20);
+    assert.equal(version.const, PROMPT_ARTIFACT_SCHEMA_VERSION);
   });
 });
 

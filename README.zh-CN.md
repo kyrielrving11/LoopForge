@@ -84,7 +84,9 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 两次评估之间，`loopforge_dream` 可以改写当前持有轮次的 Loop Memory，不会新增轮次、运行命令或改变工作区。LoopForge 不读取、导入、导出或写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 
-记忆发生变更后，默认返回完整提示词和新句柄。Agent 仍持有当前上下文时，可显式选择 `delivery: "effect"`，只收变更回执和新句柄。若无法确认其他行动信息保持一致，LoopForge 会返回完整提示词并解释原因。只丢失句柄时使用 `loopforge_status(view="handle")`。丢失整个对话时使用 `loopforge_resume` 并声明 `invocationLost: true`。
+需要日后复核时可在同一补丁中加入 `revisit: [{memoryId: "sample", op: "mark"}]`，用 `view="memory", section="revisit"` 查看。修改正文保留标记并注明旧版，`clear` 撤下标记。交接前可用 `view="current", select="handoff"` 只读查看已保存的变化。轮末报告留在历史中。
+
+MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词时显式请求 `delivery: "full"`。若无法确认其他行动信息保持一致，LoopForge 会返回完整提示词并解释原因。只丢失句柄时使用 `loopforge_status(view="handle")`。丢失整个对话时使用 `loopforge_resume` 并声明 `invocationLost: true`。
 
 ### Handle 用来保护当前持有轮次
 

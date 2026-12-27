@@ -155,6 +155,7 @@ export class MemoryState {
       this.entries.set(id, { id, text, round: edited ? round : old!.round });
       this.next.delete(id);
       save({ id, lifetime: prior?.lifetime ?? ref, versionRef: ref, textRef, title,
+        ...(prior?.revisit && { revisit: prior.revisit }),
         titleRef: prior && title === prior.title ? prior.titleRef : ref,
         sources, sourcesRef: prior && !relinked ? prior.sourcesRef : ref,
         expanded: prior?.expanded ?? false, visibilityRef: prior?.visibilityRef ?? ref });
@@ -239,6 +240,21 @@ export class MemoryState {
       this.expanded.delete(id);
       this.next.delete(id);
     }
+    const cleared = new Set<string>();
+    for (const [i, { memoryId, op }] of (patch.revisit ?? []).entries()) {
+      const entry = this.versions.get(memoryId);
+      if (!entry) {
+        issue("revisit[" + i + "]", "unavailable", "mark or clear an existing entry");
+        continue;
+      }
+      const { revisit, ...rest } = entry;
+      if (op === "clear" ? !revisit : revisit?.textRef === rest.textRef) continue;
+      const versionRef = position(memoryId);
+      if (op === "clear") cleared.add(memoryId);
+      save({ ...rest, versionRef, ...(op === "mark" && {
+        revisit: { markedAt: versionRef, textRef: rest.textRef },
+      }) });
+    }
     for (const id of patch.show_next ?? []) {
       const v = this.versions.get(id);
       if (!v || v.expanded) {
@@ -250,7 +266,9 @@ export class MemoryState {
       save({ ...v, versionRef: position(id), showRound: round + 1, visibilityRef: position(id) });
     }
     if (this.opening) {
-      const items = this.opening.items.filter(i => i.kind !== "memory" || !invalidated.has(i.ref));
+      const items = this.opening.items.filter(i => i.kind !== "memory" || !invalidated.has(i.ref))
+        .map(i => i.kind === "memory" && changed.has(i.ref)
+          ? { ...i, version: this.versions.get(i.ref)!.versionRef } : i);
       this.opening = items.length ? { ...this.opening, items } : undefined;
     }
     if (patch.opening === null) this.opening = undefined;
@@ -288,16 +306,19 @@ export class MemoryState {
     }
     const openingChanged = oldOpening?.source !== this.opening?.source ||
       oldOpening?.items.length !== this.opening?.items.length;
-    const effect = !changed.size && !removed.size && !registrations.size && !openingChanged ? null : {
+    const effect: LoopMemoryEffect | null = !changed.size && !removed.size && !registrations.size && !openingChanged ? null : {
       ...(openingChanged ? { opening: this.opening
         ? { scope: this.opening.scope, count: this.opening.items.length } : null } : {}),
       upserted: classification.upsertedIds, removed: classification.removedIds,
       entries_after: this.size, chars_after: this.chars,
-      ...(changed.size && (at.held || patch.expand || patch.shelve || patch.show_next ||
+      ...(changed.size && (at.held || patch.revisit || patch.expand || patch.shelve || patch.show_next ||
           patch.upsert?.some(e => e.sources || e.title !== undefined)) ? {
         changed: [...changed].map(id => {
-          const { versionRef, expanded, showRound } = this.versions.get(id)!;
-          return { id, versionRef, expanded, ...(showRound ? { showRound } : {}) };
+          const { versionRef, expanded, showRound, revisit, textRef } = this.versions.get(id)!;
+          const mark = revisit ? (revisit.textRef === textRef ? "marked" : "earlier_text")
+            : cleared.has(id) ? "cleared" : undefined;
+          return { id, versionRef, expanded, ...(showRound ? { showRound } : {}),
+            ...(mark && { revisit: mark }) };
         }),
       } : {}),
       ...(registrations.size ? { registrations: [...registrations].map(id =>

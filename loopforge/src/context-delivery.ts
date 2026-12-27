@@ -8,7 +8,7 @@ import type {
 } from "./protocol.js";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
 
-export const DELIVERY_RULES = "4.2/U5";
+export const DELIVERY_RULES = "4.2/revisit";
 
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & { expectedText?: string };
@@ -132,10 +132,12 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
   const candidates = [...groups.values()].sort((a, b) => a.priority - b.priority);
   const bodies = candidates.filter(c => c.priority && c.item.role === "memory");
   const selectedInputs = candidates.filter(c => c.item.role === "input").length;
+  const revisit = view.versions.filter(v => v.revisit).length;
   const header = (remaining: number, deferred: number) => [
     view.entries.length + " entries · " + (view.entries.length - bodies.length) +
       " shelved · " + remaining + " omitted · " + view.pendingChanges + " pending changes",
     "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryId for text" : ""),
+    ...(revisit ? [revisit + " marked for review · view=memory section=revisit"] : []),
     ...(view.pendingChanges || matched.size ? ["Watch details: section=changes or matches"] : []),
     ...(matched.size ? [matched.size + " object matches"] : []),
     ...(opening ? ["Independent opening · recorded facts and author selections. Read current or history for observation refs."] : []),

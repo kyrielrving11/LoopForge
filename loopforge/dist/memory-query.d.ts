@@ -7,7 +7,7 @@ export interface MemoryQuery {
     idPrefix?: string;
     versionRef?: string;
     textRef?: string;
-    section?: "directory" | "all" | "revisions" | "links" | "changes" | "matches";
+    section?: "directory" | "all" | "revisions" | "links" | "changes" | "matches" | "revisit";
     watchId?: string;
     sourceRef?: string;
     objectRef?: string;

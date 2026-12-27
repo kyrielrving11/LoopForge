@@ -170,6 +170,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     const { sessionId } = start;
     const write = (text: string) => ({ upsert: [{ id: "x", text }] });
     const change = (memory_patch: object) => TOOL_HANDLERS.loopforge_dream(mgr, {
+      delivery: "full",
       submissionHandle: mgr.getSubmissionHandle(sessionId), memory_patch,
     });
     const first = await change(write("one"));

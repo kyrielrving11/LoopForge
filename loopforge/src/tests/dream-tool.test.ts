@@ -105,6 +105,7 @@ async function dream(
   memoryPatch: unknown,
 ): Promise<Record<string, unknown>> {
   return TOOL_HANDLERS.loopforge_dream(mgr, {
+    delivery: "full",
     submissionHandle: mgr.getSubmissionHandle(sessionId),
     memory_patch: memoryPatch,
   });

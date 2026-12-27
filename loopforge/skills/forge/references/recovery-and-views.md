@@ -127,8 +127,8 @@ a question and selects it for an independent start in this attempt.
 ```
 
 - Add `sources` to an upsert to cite known input, observation or memory
-  version references. Use `delivery="effect"` on Dream when only the change
-  receipt is needed. A full prompt can still be returned. Adopt the new
+  version references. Dream defaults to a short change receipt when safe.
+  Request `delivery="full"` for the full prompt. Adopt the new
   handle for an applied change. A `no_effect` result keeps the prior one.
 - Use `show_next` in a continuing evaluation for the direct successor even
   when the conversation continues. Use `expand` for persistent display,

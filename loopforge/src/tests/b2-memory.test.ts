@@ -71,6 +71,49 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B2 / versioned memory and visible sources", () => {
+  it("preserves a voluntary review mark across handoff, restarts and edits without exposing bodies", async () => {
+    const mark = { memoryId: memo.id, op: "mark" } as const;
+    const clear = { ...mark, op: "clear" } as const;
+    const list = () => rows<{ id: string; earlierText: boolean; mark: { textRef: string } }>({ section: "revisit" });
+    await refuse({ revisit: [mark] });
+    await refuse({ upsert: [memo], revisit: [mark, clear] });
+    const saved = await write({ upsert: [memo], revisit: [mark] });
+    assert.match(saved.prompt!, /1 marked for review/);
+    const first = current().version;
+    assert.equal(first.revisit?.textRef, first.textRef);
+    const before = durable(), anchor = handle();
+    const preview = manager.getSourceView(loopId, "current", { select: "handoff" });
+    assert.equal(preview.purpose, "read");
+    assert.match(JSON.stringify(preview.items), /"editedHere":true/);
+    assert.doesNotMatch(JSON.stringify([preview, list(), saved.prompt]), /Maybe a late reply/);
+    assert.equal((await manager.dream(anchor, { revisit: [mark] })).dream?.reason, "no_effect");
+    assert.deepEqual(handle(), anchor);
+    assert.deepEqual(durable(), before);
+    await refuse({ remove: [memo.id], revisit: [clear] });
+    assert.equal(read({ section: "revisit", memoryId: memo.id }).error, "invalid_argument");
+    const next = await manager.advance(handle(), "", evaluationFor({ nextContext: "fresh_invocation" }));
+    assert.match(next.prompt!, /1 marked for review/);
+    manager.close();
+    manager = new SessionManager(store);
+    session = (await manager.resume(loopId))!.sessionId;
+    assert.equal(list()[0]!.earlierText, false);
+    await write({ upsert: [{ ...memo, title: "Question" }] });
+    assert.equal(list()[0]!.earlierText, false);
+    await write({ upsert: [{ ...memo, text: "Partly answered" }] });
+    assert.equal(list()[0]!.earlierText, true);
+    assert.equal(list()[0]!.mark.textRef, first.textRef);
+    const changed = await write({ revisit: [mark] });
+    assert.equal(changed.dream!.memory?.changed?.[0]?.revisit, "marked");
+    assert.equal(list()[0]!.earlierText, false);
+    await write({ revisit: [clear] });
+    assert.deepEqual(list(), []);
+    assert.equal(current().entry.text, "Partly answered");
+    await write({ revisit: [mark] });
+    await write({ remove: [memo.id] });
+    await write({ upsert: [memo] });
+    assert.deepEqual(list(), []);
+  });
+
   it("keeps text, author selection and inheritance distinct across restart and commit", async () => {
     const a = await receive(input("trace", "1"));
     const initial = await write({ upsert: [{ ...memo, sources: [a] }] });
@@ -134,6 +177,7 @@ describe("B2 / versioned memory and visible sources", () => {
     const ref = await receive(first);
     const bind = (on: MemoryWatch["on"]) => ({ op: "bind" as const, id: on, memoryId: memo.id, on, ref });
     const initial = await write({ upsert: [{ ...memo, sources: [ref] }],
+      revisit: [{ memoryId: memo.id, op: "mark" }],
       watch: [bind("object"), bind("revision"), bind("addition")] });
     assert.equal(initial.dream!.memory!.registrations!.length, 3);
     assert.equal(links().length, 3);
@@ -142,6 +186,9 @@ describe("B2 / versioned memory and visible sources", () => {
     await refuse({ watch: [{ ...bind("revision"), on: "addition" }] });
     const revised = await receive(input("trace", "2"));
     assert.equal(rows({ section: "matches" }).length, 1);
+    const [review] = rows<{ matches: string[]; watches: { id: string; changes: { ref: string }[] }[] }>({ section: "revisit" });
+    assert.deepEqual(review!.matches, ["object"]);
+    assert.deepEqual(review!.watches.find(w => w.id === "revision")!.changes.map(c => c.ref), [revised]);
     const extra = await receive(input("other", "3"));
     await receive(input("other2", "4", "different"));
     assert.deepEqual(changes("revision").map(v => v.ref), [revised]);
@@ -153,6 +200,7 @@ describe("B2 / versioned memory and visible sources", () => {
     await write({ watch: [{ op: "seen", id: "revision", through: pos },
       { op: "mute", id: "object" }] });
     await write({ watch: [{ op: "mute", id: "revision" }] });
+    assert.equal(rows({ section: "revisit" }).length, 1, "seen and mute leave the mark intact");
     await receive(input("trace", "5"));
     await write({ watch: [{ op: "resume", id: "object" }] });
     assert.deepEqual(rows({ section: "matches" }), []);

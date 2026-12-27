@@ -11,7 +11,7 @@ export interface MemoryQuery {
   idPrefix?: string;
   versionRef?: string;
   textRef?: string;
-  section?: "directory" | "all" | "revisions" | "links" | "changes" | "matches";
+  section?: "directory" | "all" | "revisions" | "links" | "changes" | "matches" | "revisit";
   watchId?: string;
   sourceRef?: string;
   objectRef?: string;
@@ -38,9 +38,10 @@ export function memoryQueryIssue(q: MemoryQuery): string | undefined {
     case "links":
       if (keys.length === 1 && only("memoryId", "objectRef", "sourceRef")) return;
       return "Use section=links with exactly one of memoryId, objectRef or sourceRef.";
+    case "revisit":
     case "matches":
       if (!keys.length) return;
-      return "Use section=matches without filters.";
+      return "Use section=" + q.section + " without filters.";
     case "changes":
       if (only("watchId") || (only("sourceRef", "on") && q.sourceRef &&
           (q.on === "revision" || q.on === "addition"))) return;
@@ -56,8 +57,8 @@ export function memoryQueryIssue(q: MemoryQuery): string | undefined {
       if (keys.length <= 1 && only("memoryIds", "literal", "idPrefix")) return;
       if (q.textRef) return "Use textRef with section=revisions and one memoryId.";
       if (q.versionRef) return "Use versionRef with one memoryId and no other selectors.";
-      return "Choose one of memoryId, memoryIds, literal or idPrefix. Use section for revisions, links, changes or matches.";
-    default: return "For memory omit section or use directory, all, revisions, links, changes or matches.";
+      return "Choose one of memoryId, memoryIds, literal or idPrefix. Use section for revisions, links, changes, revisit or matches.";
+    default: return "For memory omit section or use directory, all, revisions, links, changes, revisit or matches.";
   }
 }
 
@@ -70,7 +71,7 @@ export function queryMemory(history: CommittedHistory, held: RoundTransactionSna
   const revisions: MemoryRevision[] = [];
   const latest = new Map<string, MemoryRevision>();
   const wanted = q.memoryIds && new Set(q.memoryIds);
-  const metadataOnly = q.section === "matches" || q.section === "changes" || q.section === "links";
+  const metadataOnly = q.section === "revisit" || q.section === "matches" || q.section === "changes" || q.section === "links";
   function collect(r: MemoryRevision) {
     const id = r.entry.id;
     if ((q.memoryId && id !== q.memoryId) || (wanted && !wanted.has(id))) return;
@@ -113,6 +114,28 @@ export function queryMemory(history: CommittedHistory, held: RoundTransactionSna
       (!q.sourceRef || w.ref === q.sourceRef) && (!q.objectRef || (w.on === "object" && w.ref === q.objectRef)));
     return [...citations, ...registrations.map(w => ({ kind: "watch", ...w }))];
   }
+  if (q.section === "revisit") {
+    const matches = new Map(view.matches.map(m => [m.memoryId, m.watchIds]));
+    const changes = new Map<string, NonNullable<typeof view.changes>>();
+    for (const c of view.changes ?? []) {
+      const rows = changes.get(c.watchId) ?? [];
+      rows.push(c);
+      changes.set(c.watchId, rows);
+    }
+    const registrations = new Map<string, string[]>();
+    for (const w of view.watches) {
+      const ids = registrations.get(w.memoryId) ?? [];
+      ids.push(w.id);
+      registrations.set(w.memoryId, ids);
+    }
+    return view.versions.flatMap(v => v.revisit ? [{
+      id: v.id, title: v.title, versionRef: v.versionRef, textRef: v.textRef,
+      mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef,
+      sources: v.sources.map(s => s.ref), matches: matches.get(v.id) ?? [],
+      watches: (registrations.get(v.id) ?? []).map(id => ({ id, muted: watches.get(id)!.muted,
+        changes: changes.get(id) ?? [] })),
+    }] : []);
+  }
   if (q.section === "matches") {
     return view.matches.map(m => ({ ...m, encounters: m.watchIds.map(id =>
       ({ watchId: id, refs: catalog.encounters(watches.get(id)!, held?.sources.heldId) })) }));
@@ -143,6 +166,6 @@ export function queryMemory(history: CommittedHistory, held: RoundTransactionSna
     const v = current.get(e.id)!;
     const r = latest.get(v.id)!;
     return q.section === "all" ? item(r) :
-      { id: v.id, title: v.title, round: e.round, expanded: v.expanded, versionRef: v.versionRef, held: r.held };
+      { id: v.id, title: v.title, round: e.round, ...(v.revisit && { revisit: v.revisit }), expanded: v.expanded, versionRef: v.versionRef, held: r.held };
   });
 }

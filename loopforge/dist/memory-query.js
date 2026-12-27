@@ -20,10 +20,11 @@ export function memoryQueryIssue(q) {
             if (keys.length === 1 && only("memoryId", "objectRef", "sourceRef"))
                 return;
             return "Use section=links with exactly one of memoryId, objectRef or sourceRef.";
+        case "revisit":
         case "matches":
             if (!keys.length)
                 return;
-            return "Use section=matches without filters.";
+            return "Use section=" + q.section + " without filters.";
         case "changes":
             if (only("watchId") || (only("sourceRef", "on") && q.sourceRef &&
                 (q.on === "revision" || q.on === "addition")))
@@ -47,8 +48,8 @@ export function memoryQueryIssue(q) {
                 return "Use textRef with section=revisions and one memoryId.";
             if (q.versionRef)
                 return "Use versionRef with one memoryId and no other selectors.";
-            return "Choose one of memoryId, memoryIds, literal or idPrefix. Use section for revisions, links, changes or matches.";
-        default: return "For memory omit section or use directory, all, revisions, links, changes or matches.";
+            return "Choose one of memoryId, memoryIds, literal or idPrefix. Use section for revisions, links, changes, revisit or matches.";
+        default: return "For memory omit section or use directory, all, revisions, links, changes, revisit or matches.";
     }
 }
 /** Build every result from one fold. Citations are one-hop references,
@@ -59,7 +60,7 @@ export function queryMemory(history, held, q, observation) {
     const revisions = [];
     const latest = new Map();
     const wanted = q.memoryIds && new Set(q.memoryIds);
-    const metadataOnly = q.section === "matches" || q.section === "changes" || q.section === "links";
+    const metadataOnly = q.section === "revisit" || q.section === "matches" || q.section === "changes" || q.section === "links";
     function collect(r) {
         const id = r.entry.id;
         if ((q.memoryId && id !== q.memoryId) || (wanted && !wanted.has(id)))
@@ -108,6 +109,28 @@ export function queryMemory(history, held, q, observation) {
             (!q.sourceRef || w.ref === q.sourceRef) && (!q.objectRef || (w.on === "object" && w.ref === q.objectRef)));
         return [...citations, ...registrations.map(w => ({ kind: "watch", ...w }))];
     }
+    if (q.section === "revisit") {
+        const matches = new Map(view.matches.map(m => [m.memoryId, m.watchIds]));
+        const changes = new Map();
+        for (const c of view.changes ?? []) {
+            const rows = changes.get(c.watchId) ?? [];
+            rows.push(c);
+            changes.set(c.watchId, rows);
+        }
+        const registrations = new Map();
+        for (const w of view.watches) {
+            const ids = registrations.get(w.memoryId) ?? [];
+            ids.push(w.id);
+            registrations.set(w.memoryId, ids);
+        }
+        return view.versions.flatMap(v => v.revisit ? [{
+                id: v.id, title: v.title, versionRef: v.versionRef, textRef: v.textRef,
+                mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef,
+                sources: v.sources.map(s => s.ref), matches: matches.get(v.id) ?? [],
+                watches: (registrations.get(v.id) ?? []).map(id => ({ id, muted: watches.get(id).muted,
+                    changes: changes.get(id) ?? [] })),
+            }] : []);
+    }
     if (q.section === "matches") {
         return view.matches.map(m => ({ ...m, encounters: m.watchIds.map(id => ({ watchId: id, refs: catalog.encounters(watches.get(id), held?.sources.heldId) })) }));
     }
@@ -139,7 +162,7 @@ export function queryMemory(history, held, q, observation) {
         const v = current.get(e.id);
         const r = latest.get(v.id);
         return q.section === "all" ? item(r) :
-            { id: v.id, title: v.title, round: e.round, expanded: v.expanded, versionRef: v.versionRef, held: r.held };
+            { id: v.id, title: v.title, round: e.round, ...(v.revisit && { revisit: v.revisit }), expanded: v.expanded, versionRef: v.versionRef, held: r.held };
     });
 }
 //# sourceMappingURL=memory-query.js.map

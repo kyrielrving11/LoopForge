@@ -183,6 +183,37 @@
     "MemoryChanges": {
       "type": "object",
       "properties": {
+        "revisit": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "memoryId": {
+                "type": "string"
+              },
+              "op": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "mark"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "clear"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "memoryId",
+              "op"
+            ]
+          }
+        },
         "upsert": {
           "type": "array",
           "items": {
@@ -533,6 +564,21 @@
         "textRef": {
           "type": "string"
         },
+        "revisit": {
+          "type": "object",
+          "properties": {
+            "markedAt": {
+              "type": "string"
+            },
+            "textRef": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "markedAt",
+            "textRef"
+          ]
+        },
         "title": {
           "type": [
             "string",
@@ -868,6 +914,28 @@
               },
               "showRound": {
                 "type": "number"
+              },
+              "revisit": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "marked"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "earlier_text"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "cleared"
+                    ]
+                  }
+                ]
               }
             },
             "required": [
@@ -3212,7 +3280,7 @@
         },
         "schemaVersion": {
           "type": "number",
-          "const": 20
+          "const": 21
         },
         "inputDigest": {
           "type": "string"

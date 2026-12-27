@@ -136,7 +136,7 @@ export function isPromptContextReason(value) {
  *  boundary.
  *
  *  Schema 20 separates an explicit restart from a retry and a lost conversation. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 20;
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 21;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

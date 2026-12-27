@@ -52,6 +52,11 @@ export function memoryQueryIssue(q) {
         default: return "For memory omit section or use directory, all, revisions, links, changes, revisit or matches.";
     }
 }
+/** Reference selection and review marks can age independently. */
+export function inheritedLinks(v) {
+    const inheritedSources = v.sources.filter(s => s.selectedFor !== v.textRef).map(s => s.ref);
+    return inheritedSources.length ? { inheritedSources } : {};
+}
 /** Build every result from one fold. Citations are one-hop references,
  * including citations of other author statements. No recursive expansion. */
 export function queryMemory(history, held, q, observation) {
@@ -96,9 +101,10 @@ export function queryMemory(history, held, q, observation) {
             ...(isCurrent ? { shown: shown.has(v.id), showNext: showNext.has(v.id) } : {}),
             basis: v.sources.map(link => {
                 const kind = catalog.refs.get(link.ref);
-                if (kind === "initial")
-                    return { ref: link.ref, kind, read: { view: "inputs", select: "initial" } };
-                return kind === "memory" || kind === "input" ? { ref: link.ref, kind } : observation(link.ref);
+                const source = kind === "initial" ? { ref: link.ref, kind, read: { view: "inputs", select: "initial" } }
+                    : kind === "memory" || kind === "input" ? { ref: link.ref, kind }
+                        : observation(link.ref) ?? { ref: link.ref, available: false };
+                return link.selectedFor === v.textRef ? source : { ...source, selectedForEarlierText: true };
             }) };
     }
     if (q.section === "revisions") {
@@ -106,7 +112,8 @@ export function queryMemory(history, held, q, observation) {
     }
     if (q.section === "links") {
         const citations = view.versions.flatMap(v => v.sources.filter(s => !q.objectRef && (!q.memoryId || v.id === q.memoryId) && (!q.sourceRef || s.ref === q.sourceRef))
-            .map(s => ({ kind: "citation", memoryId: v.id, ...s })));
+            .map(s => ({ kind: "citation", memoryId: v.id, ...s,
+            ...(s.selectedFor !== v.textRef && { selectedForEarlierText: true }) })));
         const registrations = view.watches.filter(w => (!q.memoryId || w.memoryId === q.memoryId) &&
             (!q.sourceRef || w.ref === q.sourceRef) && (!q.objectRef || (w.on === "object" && w.ref === q.objectRef)));
         return [...citations, ...registrations.map(w => ({ kind: "watch", ...w }))];
@@ -128,7 +135,7 @@ export function queryMemory(history, held, q, observation) {
         return view.versions.flatMap(v => v.revisit ? [{
                 id: v.id, title: v.title, versionRef: v.versionRef, textRef: v.textRef,
                 mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef,
-                sources: v.sources.map(s => s.ref), matches: matches.get(v.id) ?? [],
+                sources: v.sources.map(s => s.ref), ...inheritedLinks(v), matches: matches.get(v.id) ?? [],
                 watches: (registrations.get(v.id) ?? []).map(id => ({ id, muted: watches.get(id).muted,
                     changes: changes.get(id) ?? [] })),
             }] : []);

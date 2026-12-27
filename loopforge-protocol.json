@@ -2757,7 +2757,8 @@
         "origin",
         "original",
         "relation"
-      ]
+      ],
+      "description": "Immutable original. Exact reads and comparison bases also expose resolved\npositions and unresolved relations for the selected visible snapshot.\nThese read-time facts do not change the stored input or its identity."
     },
     "InputPart": {
       "type": "object",

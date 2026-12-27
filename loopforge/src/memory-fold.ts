@@ -312,14 +312,18 @@ export class MemoryState {
     }
     const openingChanged = oldOpening?.source !== this.opening?.source ||
       oldOpening?.items.length !== this.opening?.items.length;
+    const detailed = at.held || patch.revisit || patch.expand || patch.shelve || patch.show_next ||
+      patch.upsert?.some(e => e.sources || e.title !== undefined);
+    // A submission can move a review mark onto earlier text without
+    // explicitly touching revisit. Keep unrelated bare edits compact.
+    const reported = [...changed].filter(id => detailed || this.versions.get(id)!.revisit);
     const effect: LoopMemoryEffect | null = !changed.size && !removed.size && !registrations.size && !openingChanged ? null : {
       ...(openingChanged ? { opening: this.opening
         ? { scope: this.opening.scope, count: this.opening.items.length } : null } : {}),
       upserted: classification.upsertedIds, removed: classification.removedIds,
       entries_after: this.size, chars_after: this.chars,
-      ...(changed.size && (at.held || patch.revisit || patch.expand || patch.shelve || patch.show_next ||
-          patch.upsert?.some(e => e.sources || e.title !== undefined)) ? {
-        changed: [...changed].map(id => {
+      ...(reported.length ? {
+        changed: reported.map(id => {
           const { versionRef, expanded, showRound, revisit, textRef } = this.versions.get(id)!;
           const mark = revisit ? (revisit.textRef === textRef ? "marked" : "earlier_text")
             : cleared.has(id) ? "cleared" : undefined;

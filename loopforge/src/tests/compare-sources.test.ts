@@ -125,6 +125,22 @@ describe("exact comparisons and opt-in provider observations", () => {
     assert.equal((await manager.advance(handle(), "", evaluationFor({ decision: "complete" }))).submissionError, undefined);
   });
 
+  it("a sealed input remains comparable without publishing held tool material or draft memory", async () => {
+    const ref = held().sources.inputs[0]!.localRef;
+    const current = (await save(record)).toolReceipt!.ref;
+    await manager.dream(handle(), { upsert: [{ id: "draft", text: "unpublished note", sources: [current] }] });
+    const [note] = manager.getSourceView(loopId, "memory", { memoryId: "draft" }).items as { position: string }[];
+    manager.delete(session);
+    const before = durable();
+    const source = compare({ basis: { kind: "input", ref }, current });
+    assert.match(JSON.stringify(source.items), /"sealed":true/);
+    assert.deepEqual(source.gaps, [{ reason: "current_unavailable" }]);
+    const draft = compare({ basis: { kind: "memory", memoryId: "draft", versionRef: note!.position } });
+    assert.deepEqual(draft.gaps, [{ reason: "basis_unavailable" }]);
+    assert.doesNotMatch(JSON.stringify([source, draft]), /unpublished note|retained-first-result/);
+    assert.deepEqual(durable(), before);
+  });
+
   it("keeps author versions distinct and paginates exact samples without accepting foreign cursors", async () => {
     await manager.dream(handle(), { upsert: [{ id: "reading", text: "unverified transcription" }] });
     const [note] = manager.getSourceView(loopId, "memory", { memoryId: "reading" }).items as { position: string }[];

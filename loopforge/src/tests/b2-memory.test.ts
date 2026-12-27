@@ -114,6 +114,31 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.deepEqual(list(), []);
   });
 
+  it("a bare text edit on submission reports a review of earlier text in live and reconstructed receipts", async () => {
+    const ref = await receive(input("sample", "1"));
+    await write({ upsert: [{ ...memo, sources: [ref] }], revisit: [{ memoryId: memo.id, op: "mark" }] });
+    const old = current().version.textRef;
+    const next = await manager.advance(handle(), "", evaluationFor({ memoryPatch: {
+      upsert: [{ id: memo.id, text: "Revised interpretation" }],
+    } }));
+    const effect = next.submission_receipt?.effects.memory;
+    assert.equal(effect?.changed?.[0]?.revisit, "earlier_text");
+    manager.close();
+    manager = new SessionManager(store);
+    session = (await manager.resume(loopId))!.sessionId;
+    assert.deepEqual(manager.getLastSubmissionReceiptByLoopId(loopId)?.effects.memory, effect);
+    const [review] = rows<{ earlierText: boolean; mark: { textRef: string }; inheritedSources: string[] }>({ section: "revisit" });
+    assert.equal(review!.earlierText, true);
+    assert.equal(review!.mark.textRef, old);
+    assert.deepEqual(review!.inheritedSources, [ref]);
+    const [note] = rows<{ basis: { selectedForEarlierText?: boolean }[] }>({ memoryId: memo.id });
+    assert.equal(note!.basis[0]!.selectedForEarlierText, true);
+    await write({ upsert: [{ id: memo.id, text: "Revised interpretation", sources: [ref] }] });
+    const [reselected] = rows<{ earlierText: boolean; inheritedSources?: string[] }>({ section: "revisit" });
+    assert.equal(reselected!.earlierText, true);
+    assert.equal(reselected!.inheritedSources, undefined);
+  });
+
   it("keeps text, author selection and inheritance distinct across restart and commit", async () => {
     const a = await receive(input("trace", "1"));
     const initial = await write({ upsert: [{ ...memo, sources: [a] }] });
@@ -170,6 +195,33 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.notEqual(current().version.lifetime, first.version.lifetime);
     assert.deepEqual(current().version.sources, []);
     assert.equal(rows({ memoryId: memo.id, versionRef: first.position })[0]!.current, false);
+  });
+
+  it("previews effective changes only and distinguishes retained, transferred and dropped watches", async () => {
+    const ref = await receive(input("trace", "1"));
+    const other = { id: "other", text: "Second private body" };
+    await write({ upsert: [memo, other], watch: ["move", "remove", "keep"].map(id => ({
+      id, op: "bind", on: "revision", memoryId: memo.id, ref,
+    })) });
+    await manager.advance(handle(), "", evaluationFor());
+    await write({ upsert: [memo], watch: [{ op: "transfer", id: "move", to: other.id },
+      { op: "unbind", id: "remove" }] });
+    const preview = () => (manager.getSourceView(loopId, "current", { select: "handoff" }).items as {
+      handoff: { entries: unknown[]; registrations: { id: string; memoryId: string; changedHere?: boolean }[];
+        unbound?: string[] }
+    }[])[0]!.handoff;
+    const before = durable();
+    const review = preview();
+    assert.deepEqual(review.entries, [], "the submitted upsert made no change");
+    assert.deepEqual(review.registrations.map(w => [w.id, w.memoryId, w.changedHere]),
+      [["move", other.id, true], ["keep", memo.id, undefined]]);
+    assert.deepEqual(review.unbound, ["remove"]);
+    assert.doesNotMatch(JSON.stringify(review), /private body|late reply/);
+    assert.deepEqual(durable(), before);
+    await write({ remove: [other.id] });
+    assert.deepEqual(preview().unbound?.sort(), ["move", "remove"]);
+    await manager.advance(handle(), "", evaluationFor());
+    assert.equal(preview().unbound, undefined);
   });
 
   it("binds only trusted identities, matches exact objects and transfers only the requested watch", async () => {

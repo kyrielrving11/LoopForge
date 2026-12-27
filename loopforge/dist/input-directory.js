@@ -1,43 +1,52 @@
 import { resolveInputs } from "./round-sources.js";
 /** Positions describe authority. Render facts describe the selected delivery
  * only. Neither is an acknowledgement of delivery or a new instruction. */
-export function inputDirectory(inputs, prior, plan) {
+function indexInputs(inputs, prior) {
     const state = resolveInputs(inputs, prior);
     const unresolved = new Set(state.unresolved);
-    const rows = new Map(inputs.map(({ original, ...identity }) => [identity.localRef, {
-            ...identity, length: original.length, unresolved: unresolved.has(identity.localRef),
-            requiresRevalidation: prior.has(identity.localRef),
+    const rows = new Map(inputs.map(input => [input.localRef, {
+            input, unresolved: unresolved.has(input.localRef), requiresRevalidation: prior.has(input.localRef),
             positions: [],
-            display: [],
         }]));
     for (const { localRef, text, ...p } of [...state.active, ...state.retired, ...(state.priorBranch ?? [])]) {
         const status = p.changedBy ? "retired" : p.requiresRevalidation ? "requires_revalidation"
             : p.inactiveBy ? "inactive_request" : p.scope === "reference" ? "reference" : "active";
         rows.get(localRef).positions.push({ ...p, status });
     }
+    return rows;
+}
+export function inputDirectory(inputs, prior, plan) {
+    const displays = new Map();
     for (const { role, ref, partId, sourceSpan, form, sharedWith, reasons, gap } of plan?.items ?? []) {
-        if (role === "input")
-            rows.get(ref)?.display.push({ partId, sourceSpan, form, sharedWith, reasons, gap });
+        if (role !== "input")
+            continue;
+        const display = displays.get(ref) ?? [];
+        display.push({ partId, sourceSpan, form, sharedWith, reasons, gap });
+        displays.set(ref, display);
     }
-    return [...rows.values()];
+    return [...indexInputs(inputs, prior).values()].map(({ input: { original, ...identity }, ...state }) => ({ ...identity, length: original.length, ...state, display: displays.get(identity.localRef) ?? [] }));
 }
 /** Share the same resolution between an exact read and a comparison. */
-export function inputPartView(i, partId, inputs, prior, sealed) {
-    const spec = i.parts?.find(p => p.id === partId);
-    if (!spec)
-        return;
-    const resolved = resolveInputs(inputs, prior);
-    const matches = (p) => p.localRef === i.localRef && p.partId === spec.id;
-    const edit = resolved.retired.find(matches);
-    const active = resolved.active.find(matches);
-    const status = edit ? "retired" : resolved.priorBranch?.some(matches) ? "requires_revalidation"
-        : !active ? (i.relation.kind === "withdraw" && !resolved.unresolved.includes(i.localRef)
-            ? "withdrawal" : "unresolved") : active.inactiveBy ? "inactive_request"
-            : active.scope === "reference" ? "reference" : "active";
-    return { localRef: i.localRef, origin: i.origin, sourceKey: i.sourceKey, requestId: i.requestId,
-        relation: i.relation, part: spec, text: i.original.slice(spec.start, spec.end),
-        ...(active?.inactiveBy ? { inactiveBy: active.inactiveBy } : {}),
-        ...(prior.has(i.localRef) ? { requiresRevalidation: true } : {}),
-        status, ...(edit ? { changedBy: edit.changedBy } : {}), sealed };
+export function inputReader(inputs, prior, sealed) {
+    const index = indexInputs(inputs, prior);
+    return (ref, partId) => {
+        const row = index.get(ref);
+        if (!row)
+            return;
+        const { input: i, ...state } = row;
+        if (partId === undefined)
+            return { ...i, ...state, sealed };
+        const spec = i.parts?.find(p => p.id === partId);
+        if (!spec)
+            return;
+        const position = state.positions.find(p => p.partId === partId);
+        const status = position?.status ??
+            (i.relation.kind === "withdraw" && !state.unresolved ? "withdrawal" : "unresolved");
+        return { localRef: i.localRef, origin: i.origin, sourceKey: i.sourceKey, requestId: i.requestId,
+            relation: i.relation, part: spec, text: i.original.slice(spec.start, spec.end),
+            ...(position?.inactiveBy && { inactiveBy: position.inactiveBy }),
+            ...(state.requiresRevalidation && { requiresRevalidation: true }),
+            status, ...(position?.changedBy && { changedBy: position.changedBy }), sealed };
+    };
 }
 //# sourceMappingURL=input-directory.js.map

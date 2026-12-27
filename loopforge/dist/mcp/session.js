@@ -2648,38 +2648,42 @@ export class SessionManager {
     async recompileHeld(handle, instruction) {
         if (typeof instruction !== "string")
             throw new InvocationInputError("Expected instruction text");
-        return this.receiveHeld(handle, instruction);
+        return this.receiveHeld(handle, { instruction });
     }
     /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
-    async receiveInput(handle, input) {
-        return this.receiveHeld(handle, structuredClone(input));
+    async receiveInput(handle, input, mode = "append") {
+        return this.receiveHeld(handle, { instruction: structuredClone(input), mode });
     }
     /** Private local provider API. A caller passes only an explicitly approved
      * result, never an Agent-supplied reference or an arbitrary transcript. */
     async recordToolObservation(handle, record) {
         if (!validObservation(record))
             throw new InvocationInputError("Invalid retained tool observation");
-        return this.receiveHeld(handle, undefined, { observation: structuredClone(record) });
+        return this.receiveHeld(handle, { observation: structuredClone(record) });
     }
     /** Trusted host boundary. Never expose acknowledgement as an Agent tool. */
     async confirmOpening(handle, deliveryRef, instanceId) {
-        return this.receiveHeld(handle, undefined, { deliveryRef, instanceId });
+        return this.receiveHeld(handle, { deliveryRef, instanceId });
     }
-    async receiveHeld(handle, instruction, operationKind) {
-        const confirmation = operationKind && "deliveryRef" in operationKind ? operationKind : undefined;
-        const record = operationKind && "observation" in operationKind ? operationKind.observation : undefined;
-        const preflight = this.preflightNext(handle, !operationKind);
+    async receiveHeld(handle, change) {
+        const input = "instruction" in change;
+        const instruction = input ? change.instruction : undefined;
+        const confirmation = "deliveryRef" in change ? change : undefined;
+        const record = "observation" in change ? change.observation : undefined;
+        const preflight = this.preflightNext(handle, input);
         if ("refusal" in preflight)
-            return operationKind ? preflight.refusal : { ...preflight.refusal,
+            return !input ? preflight.refusal : { ...preflight.refusal,
                 incoming: { status: "not_received" }, inputDelivery: "none" };
         const { session, handle: parsed } = preflight;
-        if (typeof instruction === "string")
-            normalizeInvocationInputs({ currentUserInstruction: instruction });
-        else if (!operationKind && !validTrustedInput(instruction)) {
+        // Admission depends on the entry point. A malformed trusted payload
+        // must never fall through to the separate text relay path.
+        if ("mode" in change && !validTrustedInput(instruction)) {
             return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
                 submissionError: { code: "invalid_argument", details: { reason_code: "invalid_source" } },
                 incoming: { status: "not_received" }, inputDelivery: "none" };
         }
+        if (typeof instruction === "string")
+            normalizeInvocationInputs({ currentUserInstruction: instruction });
         return this.runLoopMutation(session.loopId, "advance", async (operation) => {
             const current = this.sessions.get(session.sessionId);
             if (!current)
@@ -2689,7 +2693,7 @@ export class SessionManager {
             }
             const inside = validateSubmissionHandle(parsed, current);
             if (!inside.ok)
-                return operationKind ? this.handleMismatchFailure(inside, current)
+                return !input ? this.handleMismatchFailure(inside, current)
                     : this.handleMismatchResult(inside, current);
             const context = loadHistoryContext(this.loopStore, current.loopId);
             const pendingInside = this.restorePendingResult(current, context.history);
@@ -2739,6 +2743,16 @@ export class SessionManager {
                     return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
                         submissionError: { code: "invalid_argument", details: { reason_code: "source_conflict" } },
                         incoming: { status: "not_received" }, inputDelivery: "none" };
+                }
+                // A staged delivery owns exactly one original in this held round. A
+                // receipt from an earlier round cannot stand in for this one. Check
+                // inside the mutation queue so retries cannot append a second origin.
+                if ("mode" in change && change.mode === "sole") {
+                    const here = inside.snapshot.sources.inputs;
+                    if (prior ? here.length !== 1 || here[0].localRef !== prior.localRef : here.length !== 0)
+                        return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+                            submissionError: { code: "invalid_argument", details: { reason_code: "stage_input_conflict" } },
+                            incoming: { status: "not_received" }, inputDelivery: "none" };
                 }
                 if (prior)
                     return { sessionId: current.sessionId, round: current.currentRound, prompt: null,

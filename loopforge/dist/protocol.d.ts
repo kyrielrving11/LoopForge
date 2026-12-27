@@ -148,6 +148,8 @@ export interface MemoryVersion {
     };
     title: string | null;
     titleRef: string;
+    /** selectedFor binds a citation to the text version chosen by the author.
+     * A bare edit inherits the link without endorsing it for the new text. */
     sources: {
         ref: string;
         first: string;
@@ -211,6 +213,7 @@ export interface LoopMemoryEffect {
         shown: string[];
         omitted: string[];
     };
+    /** A changed marked entry reports its review binding even for a text-only submission. */
     changed?: {
         id: string;
         versionRef: string;
@@ -890,6 +893,9 @@ export interface TrustedInput {
      * [] clears the list. Independent of focus, withdrawal and completion. */
     inactiveRequestIds?: string[];
 }
+/** Immutable original. Exact reads and comparison bases also expose resolved
+ * positions and unresolved relations for the selected visible snapshot.
+ * These read-time facts do not change the stored input or its identity. */
 export interface ReceivedInput {
     localRef: string;
     receivedOrder: number;

@@ -405,7 +405,7 @@ const TOOL_BASE_SCHEMAS = [
           description: "Explain one round. Omit for all matches. Follow nextCursor for remaining items. Objective and terminal state stay loop-wide.",
         },
         select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "compare"],
-          description: "For history use compare with any of basis, previous or current. Only tool and machine observations can be measurements. For current use focus for orientation or handoff to inspect saved changes and pending selections without submitting. Omit select for full recovery. For inputs use directory for refs, scope and display without bodies, initial for the original acceptance or a precise task excerpt, active for surviving parts and edits, read with refs for originals, or omit for history." },
+          description: "For history use compare with any of basis, previous or current. Only tool and machine observations can be measurements. For current use focus for orientation or handoff to inspect saved changes and pending selections without submitting. Omit select for full recovery. For inputs use directory for refs, scope and display without bodies, initial for the original acceptance or a precise task excerpt, active for surviving parts and edits, read with refs for originals and their current positions (check unresolved and retired parts), or omit for history." },
         refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
         excerpt: INITIAL_EXCERPT_SCHEMA,
         basis: { type: "object", required: ["kind"], additionalProperties: false,

@@ -135,9 +135,9 @@ acceptance remains available via `view="inputs", select="initial"`. Use
 `view="inputs", select="directory"` for source identities, scope and render
 choices without repeating the originals.
 Trusted issuers can [declare exact part scopes and reusable text](loopforge/README.md#received-inputs-and-current-work-in-420).
-Focus alone leaves earlier requirements in force. With one input reference,
-add `partId` to `view="inputs", select="read"` to check the exact original
-and its current status.
+Focus alone leaves earlier requirements in force. For an exact original use
+`view="inputs", select="read"` with `refs`. Check `unresolved` and each entry
+in `positions` before acting. Add `partId` with one reference for a named part.
 
 ### Recovery is explicit and verified
 
@@ -175,7 +175,9 @@ use `loopforge_resume` with `invocationLost: true`.
 Bookmark an open question with `revisit: [{memoryId: "sample", op: "mark"}]`
 in the patch. Use `view="memory", section="revisit"` to find marked entries
 and `view="current", select="handoff"` for a read-only preview of saved work.
-Only an explicit clear or removal retires the mark. A report stays in history.
+Check `earlierText` for a mark on an older version and `inheritedSources`
+for citations carried forward from earlier text. Only an explicit clear
+or removal retires the mark. A report stays in history.
 
 Choose a stable ID for a new judgment and reuse it to revise that judgment.
 Detailed Replay and Explain list memory operations by ID. To read an actual revision,

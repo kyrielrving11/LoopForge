@@ -1,14 +1,12 @@
 import type { DeliveryPlan, InputPart, ReceivedInput } from "./protocol.js";
-/** Positions describe authority. Render facts describe the selected delivery
- * only. Neither is an acknowledgement of delivery or a new instruction. */
 export declare function inputDirectory(inputs: ReceivedInput[], prior: ReadonlySet<string>, plan?: DeliveryPlan): {
-    length: number;
+    display: Pick<import("./protocol.js").DeliveryItem, "partId" | "reasons" | "form" | "sourceSpan" | "sharedWith" | "gap">[];
     unresolved: boolean;
     requiresRevalidation: boolean;
     positions: (Omit<InputPart, "text" | "localRef"> & {
         status: string;
     })[];
-    display: Pick<DeliveryPlan["items"][number], "partId" | "sourceSpan" | "form" | "sharedWith" | "reasons" | "gap">[];
+    length: number;
     localRef: string;
     receivedOrder: number;
     origin: "operator" | "unverified_relay";
@@ -20,7 +18,24 @@ export declare function inputDirectory(inputs: ReceivedInput[], prior: ReadonlyS
     inactiveRequestIds?: string[];
 }[];
 /** Share the same resolution between an exact read and a comparison. */
-export declare function inputPartView(i: ReceivedInput, partId: string, inputs: ReceivedInput[], prior: ReadonlySet<string>, sealed: boolean): {
+export declare function inputReader(inputs: ReceivedInput[], prior: ReadonlySet<string>, sealed: boolean): (ref: string, partId?: string) => {
+    sealed: boolean;
+    unresolved: boolean;
+    requiresRevalidation: boolean;
+    positions: (Omit<InputPart, "text" | "localRef"> & {
+        status: string;
+    })[];
+    localRef: string;
+    receivedOrder: number;
+    origin: "operator" | "unverified_relay";
+    sourceKey?: import("./protocol.js").SourceKey;
+    requestId?: string;
+    original: string;
+    parts?: import("./protocol.js").InputPartSpec[];
+    relation: import("./protocol.js").InputRelation;
+    focusRequestIds?: string[];
+    inactiveRequestIds?: string[];
+} | {
     sealed: boolean;
     changedBy?: string | undefined;
     status: string;

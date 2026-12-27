@@ -2,7 +2,7 @@ import type { ComparisonBasis, OperatorAcceptance } from "./protocol.js";
 import type { RoundTransactionSnapshot } from "./round-transaction.js";
 import type { CommittedHistory } from "./history.js";
 import { excerptShape, excerptText, initialInput } from "./initial-input.js";
-import { inputDirectory, inputPartView } from "./input-directory.js";
+import { inputReader } from "./input-directory.js";
 import { priorBranchRefs, visibleInputs } from "./round-sources.js";
 import { queryMemory } from "./memory-query.js";
 import { observation, observationLookup } from "./context-delivery.js";
@@ -49,10 +49,14 @@ function differences(a: Measurement, b: Measurement) {
 }
 
 export function compareSources(history: CommittedHistory, held: RoundTransactionSnapshot | null,
-    acceptance: OperatorAcceptance | null | undefined, q: ComparisonQuery) {
+    acceptance: OperatorAcceptance | null | undefined, q: ComparisonQuery,
+    sealed: RoundTransactionSnapshot | null = null) {
   const machine = observationLookup(history.rounds, held);
   const tool = toolLookup(history.rounds, held);
-  const scopes = new Map([...history.rounds, ...(held ? [held] : [])].map(r =>
+  // Cancellation seals originals for reference. It cannot publish the
+  // abandoned attempt's Dreams, tool material or machine observations.
+  const originals = sealed ?? held;
+  const scopes = new Map([...history.rounds, ...(originals ? [originals] : [])].map(r =>
     [r.sources?.heldId, { round: r.round, branchId: r.branchId }]));
   const location = (ref: string) => scopes.get(ref.split("/")[0]!);
   function measure(ref: string): Measurement | undefined {
@@ -80,12 +84,8 @@ export function compareSources(history: CommittedHistory, held: RoundTransaction
       return text === undefined ? undefined : { kind: b.kind, ...b.excerpt, text };
     }
     if (b.kind === "input") {
-      const inputs = visibleInputs(history, held?.sources), prior = priorBranchRefs(history);
-      const i = inputs.find(r => r.localRef === b.ref);
-      if (!i) return;
-      const data = b.partId ? inputPartView(i, b.partId, inputs, prior, false) :
-        { ...i, positions: inputDirectory(inputs, prior).find(r => r.localRef === b.ref)!.positions,
-          requiresRevalidation: prior.has(b.ref) };
+      const read = inputReader(visibleInputs(history, originals?.sources), priorBranchRefs(history), !!sealed);
+      const data = read(b.ref, b.partId);
       return data && { kind: b.kind, ...location(b.ref), ...data };
     }
     if (b.kind === "report") {

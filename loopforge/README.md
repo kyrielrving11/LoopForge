@@ -289,8 +289,12 @@ With a durable loop ID, use `loopforge_status` and these views.
   public start tool cannot supply this argument.
 - `inputs` returns original texts, changes and unresolved links. Use
   `select="active"` for the same working resolution as `current`, or
-  `select="read"` with `refs` for exact originals. Add `partId` with one
-  reference for the named text, original bounds and resolution status.
+  `select="read"` with `refs` for exact originals. Both whole reads and
+  comparison bases include `unresolved`, `requiresRevalidation` and
+  `positions`. A single original can contain active and retired parts.
+  Add `partId` with one reference for the named text, bounds and status.
+  Cancellation seals originals for reference. It leaves abandoned Dreams
+  and uncommitted observations out of comparison results.
   Optionally pin inputs to the top-level `snapshotRef` from a source read
   and/or `work.deliveryRef` from current. Refresh current on expiry.
   Working views show the
@@ -392,8 +396,15 @@ before retrying.
 
 The optional review count yields to explicit selections and watch notices
 when display space is tight. A missing reminder does not clear the mark.
-Read `view="memory", section="revisit"` for the full list. The handoff preview
-also lists known gaps for provider pointers and results without retained text.
+Read `view="memory", section="revisit"` for the full list. A text-only edit
+can leave a mark on earlier text (`earlierText`) and retain citations chosen
+for older text (`inheritedSources`). The receipt reports `earlier_text` for
+the mark. To reselect a citation, include it in the upsert's `sources`.
+To move a mark to current text, issue `mark` again. These choices are independent.
+
+The handoff preview reports effective edits, marks changed registrations
+with `changedHere` and lists dropped watches in `unbound`. It also lists
+known gaps for provider pointers and results without retained text.
 
 A Dream may prepare an ordered selection for the next independent start in
 the held round. In a continuing evaluation, use `scope="successor"` for the

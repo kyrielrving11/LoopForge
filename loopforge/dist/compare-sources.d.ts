@@ -7,7 +7,7 @@ export interface ComparisonQuery {
     current?: string;
 }
 export declare function validComparison(q: ComparisonQuery): boolean;
-export declare function compareSources(history: CommittedHistory, held: RoundTransactionSnapshot | null, acceptance: OperatorAcceptance | null | undefined, q: ComparisonQuery): {
+export declare function compareSources(history: CommittedHistory, held: RoundTransactionSnapshot | null, acceptance: OperatorAcceptance | null | undefined, q: ComparisonQuery, sealed?: RoundTransactionSnapshot | null): {
     rows: unknown[];
     gaps: {
         reason: string;

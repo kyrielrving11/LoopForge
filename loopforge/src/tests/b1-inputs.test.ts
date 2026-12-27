@@ -43,6 +43,64 @@ beforeEach(() => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B1 / typed originals and admission", () => {
+  it("a sole delivery can retry its own origin but cannot borrow a committed receipt or append another", async () => {
+    const a = await start();
+    const b = await manager.receiveInput(a.submissionHandle, first);
+    assert.equal(b.incoming?.status, "stored");
+    const c = await manager.advance(b.submissionHandle, "", evaluationFor({ nextContext: "fresh_invocation" }));
+    const fresh = { ...first, sourceKey: { ...first.sourceKey, messageId: "another" } };
+    const before = durable();
+    for (const mode of ["sole", "append"] as const) {
+      const invalid = await manager.receiveInput(c.submissionHandle, "unstructured" as unknown as TrustedInput, mode);
+      assert.equal(invalid.submissionError?.details?.reason_code, "invalid_source");
+      assert.equal(invalid.incoming?.status, "not_received");
+      assert.deepEqual(durable(), before);
+    }
+    const denied = await manager.receiveInput(c.submissionHandle, first, "sole");
+    assert.equal(denied.submissionError?.details?.reason_code, "stage_input_conflict");
+    assert.equal(denied.incoming?.status, "not_received");
+    assert.deepEqual(durable(), before);
+    const d = await manager.receiveInput(c.submissionHandle, fresh, "sole");
+    assert.equal(d.incoming?.status, "stored");
+    const saved = durable();
+    const retry = await manager.receiveInput(d.submissionHandle, fresh, "sole");
+    assert.deepEqual(retry.incoming, { status: "duplicate", localRef: d.incoming!.localRef });
+    assert.deepEqual(retry.submissionHandle, d.submissionHandle);
+    const extra = await manager.receiveInput(d.submissionHandle, withdrawal, "sole");
+    assert.equal(extra.submissionError?.details?.reason_code, "stage_input_conflict");
+    assert.deepEqual(durable(), saved);
+    assert.equal((await manager.receiveInput(d.submissionHandle, withdrawal)).incoming?.status, "stored");
+  });
+
+  it("carries resolved authority into exact originals and comparison bases after partial edits and restart", async () => {
+    const a = await start();
+    const b = await manager.receiveInput(a.submissionHandle, first);
+    const c = await manager.receiveInput(b.submissionHandle, withdrawal);
+    const d = await manager.receiveInput(c.submissionHandle, { ...withdrawal,
+      sourceKey: { ...withdrawal.sourceKey, messageId: "repeated-withdrawal" } });
+    const ref = b.incoming!.localRef!, second = d.incoming!.localRef!;
+    await manager.advance(d.submissionHandle, "", evaluationFor());
+    manager.close();
+    manager = new SessionManager(store);
+    await manager.resume(loopId);
+    const before = durable();
+    type Row = { original: string; positions: { partId: string; status: string; changedBy?: string }[]; unresolved: boolean };
+    const [original, unknown] = manager.getSourceView(loopId, "inputs", {
+      select: "read", refs: [ref, second] }).items as Row[];
+    assert.equal(original!.original, first.original);
+    assert.deepEqual(original!.positions.map(p => [p.partId, p.status, p.changedBy]),
+      [["X", "active", undefined], ["Y", "retired", c.incoming!.localRef]]);
+    assert.equal(unknown!.unresolved, true);
+    for (const [id, expected] of [[ref, original!], [second, unknown!]] as const) {
+      const [basis] = manager.getSourceView(loopId, "history", { select: "compare",
+        basis: { kind: "input", ref: id } }).items as { item: Row }[];
+      assert.deepEqual(basis!.item.positions, expected.positions);
+      assert.equal(basis!.item.unresolved, expected.unresolved);
+      assert.equal(basis!.item.original, expected.original);
+    }
+    assert.deepEqual(durable(), before);
+  });
+
   it("checks source identity before renewing, never guesses from equal text or revives a withdrawn part", async () => {
     const a = await start();
     const b = await manager.receiveInput(a.submissionHandle, first);
@@ -218,8 +276,16 @@ describe("B1 / typed originals and admission", () => {
       }
       manager.delete(a.sessionId);
       assert.equal(read().sealed, true);
-      assert.ok(JSON.stringify(read()).includes(got.incoming!.localRef!));
+      const ref = got.incoming!.localRef!;
+      assert.ok(JSON.stringify(read()).includes(ref));
       assert.deepEqual(manager.getSourceView(loopId, "history").items, []);
+      const [basis] = manager.getSourceView(loopId, "history", { select: "compare",
+        basis: { kind: "input", ref, partId: "Y" } }).items as {
+          item?: { sealed: boolean; text: string; round: number }
+        }[];
+      assert.equal(basis!.item?.sealed, true);
+      assert.equal(basis!.item?.text, "send");
+      assert.equal(basis!.item?.round, 1);
       assert.equal((manager.getSourceView(loopId, "current").items as { heldId: string }[])[0]!.heldId, null);
       const after = durable();
       await manager.receiveInput(got.submissionHandle, withdrawal);

@@ -8,13 +8,13 @@ import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction
 import { beforeRef, priorBranchRefs, resolveInputs, visibleInputs, workingInputs } from "./round-sources.js";
 import { operatorFocus, orientation, planInputs } from "./input-plan.js";
 import { parseHistoryFilter, selectHistory } from "./history-query.js";
-import { memoryQueryIssue, memorySelectors, queryMemory } from "./memory-query.js";
+import { inheritedLinks, memoryQueryIssue, memorySelectors, queryMemory } from "./memory-query.js";
 import { gitRoundFacts } from "./git-facts.js";
 import { DELIVERY_RULES, boundaryChanges, observation, observationLookup, verifiedDelivery, memoryDisplay } from "./context-delivery.js";
 import { LOOP_MEMORY_LIMITS, replayLoopMemory } from "./loop-memory.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import { excerptShape, excerptText, initialInput } from "./initial-input.js";
-import { inputDirectory, inputPartView } from "./input-directory.js";
+import { inputDirectory, inputReader } from "./input-directory.js";
 import { compareSources, validComparison } from "./compare-sources.js";
 import { toolLookup, toolView, toolRef } from "./tool-observations.js";
 import { pageBytes, readPage } from "./read-page.js";
@@ -166,7 +166,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
     if (view === "history" && select === "compare") {
         if (query.snapshotRef && query.snapshotRef !== snapshotRef)
             return { error: "cursor_expired" };
-        const result = compareSources(history, held, acceptance, query);
+        const result = compareSources(history, held, acceptance, query, sealed ? pending : null);
         return page(result.rows, result.gaps);
     }
     if (view === "history") {
@@ -245,16 +245,9 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             return readPage(directory, query, inputDirectory(inputs, prior, plan), [], maxToolResultBytes);
         }
         if (refs) {
-            const byRef = new Map(inputs.map(i => [i.localRef, i]));
-            if (!refs.every(ref => byRef.has(ref)))
-                return unavailable;
-            if (query.partId) {
-                const i = byRef.get(refs[0]);
-                const part = inputPartView(i, query.partId, inputs, prior, !!sealed);
-                return part ? page([part]) : unavailable;
-            }
-            return page(refs.map(ref => prior.has(ref)
-                ? { ...byRef.get(ref), requiresRevalidation: true } : byRef.get(ref)));
+            const read = inputReader(inputs, prior, !!sealed);
+            const rows = refs.map(ref => read(ref, query.partId));
+            return rows.every(Boolean) ? page(rows) : unavailable;
         }
         if (select === "active")
             return page([{ ...workingInputs(inputs, prior).current, sealed: !!sealed }]);
@@ -267,16 +260,24 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
         if (!held)
             return page([{ ...identity, handoff: null }]);
-        const memory = replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
+        // A saved patch can contain redundant operations or implicitly drop
+        // watches on removal. Project the same effects as the Dream receipt.
         const touched = new Set();
-        for (const patch of held.dreams) {
-            for (const e of patch.upsert ?? [])
-                touched.add(e.id);
-            for (const id of [...(patch.remove ?? []), ...(patch.expand ?? []), ...(patch.shelve ?? [])])
-                touched.add(id);
-            for (const op of patch.revisit ?? [])
-                touched.add(op.memoryId);
-        }
+        const registrations = new Set();
+        const memory = replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held,
+            observe({ view, kind, effect }) {
+                if (view || kind !== "dream" || !effect)
+                    return;
+                for (const change of effect.changed ?? [])
+                    touched.add(change.id);
+                for (const id of effect.removed)
+                    touched.add(id);
+                for (const change of effect.registrations ?? [])
+                    registrations.add(change.id);
+            },
+        });
+        const retained = new Set(memory.watches.map(w => w.id));
+        const unbound = [...registrations].filter(id => !retained.has(id));
         const present = new Set(memory.versions.map(v => v.id));
         const relevant = memory.versions.filter(v => touched.has(v.id) || v.revisit);
         const tools = toolLookup(history.rounds, held);
@@ -293,12 +294,15 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         });
         const edits = relevant.map(v => ({
             id: v.id, title: v.title, versionRef: v.versionRef, editedHere: touched.has(v.id), expanded: v.expanded,
-            ...(v.revisit && { mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef }),
+            ...inheritedLinks(v), ...(v.revisit && { mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef }),
         }));
         return page([{ ...identity, handoff: {
                     savedDreams: held.dreams.length, materials, entries: edits, removed: [...touched].filter(id => !present.has(id)),
                     expanded: memory.expanded, pendingOpening: memory.opening, pendingChanges: memory.changes ?? [],
-                    registrations: memory.watches.map(({ id, memoryId, on, muted }) => ({ id, memoryId, on, muted })),
+                    registrations: memory.watches.map(({ id, memoryId, on, muted }) => ({
+                        id, memoryId, on, muted, ...(registrations.has(id) && { changedHere: true }),
+                    })),
+                    ...(unbound.length && { unbound }),
                     displayGaps: held.promptArtifact?.delivery?.items.filter(i => i.gap).map(i => ({ ref: i.ref, gap: i.gap })),
                 } }]);
     }

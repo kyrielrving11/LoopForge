@@ -264,12 +264,23 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       for (const op of patch.revisit ?? []) touched.add(op.memoryId);
     }
     const present = new Set(memory.versions.map(v => v.id));
-    const edits = memory.versions.filter(v => touched.has(v.id) || v.revisit).map(v => ({
+    const relevant = memory.versions.filter(v => touched.has(v.id) || v.revisit);
+    const tools = toolLookup(history.rounds, held);
+    const refs = new Set((held.sources.toolObservations ?? []).map(row => toolRef(held.sources, row)));
+    for (const entry of relevant) for (const source of entry.sources) refs.add(source.ref);
+    const materials = [...refs].flatMap(ref => {
+      const material = tools(ref)?.record.material;
+      return !material || material.kind === "excerpt" ? [] : [{
+        ref, availability: material.kind === "pointer" ? "recheck_provider" : "not_retained",
+        ...(material.kind === "pointer" && { lifetime: material.lifetime }),
+      }];
+    });
+    const edits = relevant.map(v => ({
       id: v.id, title: v.title, versionRef: v.versionRef, editedHere: touched.has(v.id), expanded: v.expanded,
       ...(v.revisit && { mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef }),
     }));
     return page([{ ...identity, handoff: {
-      savedDreams: held.dreams.length, entries: edits, removed: [...touched].filter(id => !present.has(id)),
+      savedDreams: held.dreams.length, materials, entries: edits, removed: [...touched].filter(id => !present.has(id)),
       expanded: memory.expanded, pendingOpening: memory.opening, pendingChanges: memory.changes ?? [],
       registrations: memory.watches.map(({ id, memoryId, on, muted }) => ({ id, memoryId, on, muted })),
       displayGaps: held.promptArtifact?.delivery?.items.filter(i => i.gap).map(i => ({ ref: i.ref, gap: i.gap })),

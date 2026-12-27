@@ -390,6 +390,11 @@ before retrying.
 
 ### Independent openings and delivery
 
+The optional review count yields to explicit selections and watch notices
+when display space is tight. A missing reminder does not clear the mark.
+Read `view="memory", section="revisit"` for the full list. The handoff preview
+also lists known gaps for provider pointers and results without retained text.
+
 A Dream may prepare an ordered selection for the next independent start in
 the held round. In a continuing evaluation, use `scope="successor"` for the
 direct next round. Both accept `scope="request"` with a trusted, still

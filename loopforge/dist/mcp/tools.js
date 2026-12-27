@@ -310,7 +310,7 @@ const TOOL_BASE_SCHEMAS = [
         name: "loopforge_status",
         description: "Read-only inspection. With loopId use current + select=focus for orientation, current alone for full recovery and observation refs, " +
             "inputs for originals and exact revisions, memory for a directory and exact versions, " +
-            "history for committed rounds only. These four return items and snapshotRef. Repeat selectors with nextCursor as cursor. view=session (default): live session status, " +
+            "history for committed rounds or exact visible observation refs, including held samples. These four return items and snapshotRef. Repeat selectors with nextCursor as cursor. view=session (default): live session status, " +
             "round identity, the current held submissionHandle when one exists, " +
             "the latest committed receipt and policy metrics. It never returns " +
             "the held prompt; a paused or stalled session must resume before " +

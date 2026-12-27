@@ -57,7 +57,7 @@ export class MemorySources {
         if (!this.initial) {
             this.initial = initialInput(scope.loopId, scope.operatorAcceptance);
             if (this.initial)
-                this.refs.set(this.initial.ref, "input");
+                this.refs.set(this.initial.ref, "initial");
         }
         const s = scope.sources;
         if (!s)

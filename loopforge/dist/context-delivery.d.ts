@@ -1,8 +1,9 @@
 /** Selection is a pure projection of a visible branch. No acknowledgement
  * or watch cursor is advanced while compiling, inspecting or redelivering. */
+import type { ToolObservationView } from "./tool-observations.js";
 import { type initialInput } from "./initial-input.js";
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";
-export declare const DELIVERY_RULES = "4.2/comparison";
+export declare const DELIVERY_RULES = "4.2/review-priority";
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & {
     expectedText?: string;
@@ -57,7 +58,7 @@ export interface DeliveryContext {
     independent: boolean;
     initial?: ReturnType<typeof initialInput>;
     observationAt?: (ref: string) => MachineObservation | undefined;
-    toolAt?: (ref: string) => ReturnType<typeof import("./tool-observations.js").toolView> | undefined;
+    toolAt?: (ref: string) => ToolObservationView | undefined;
 }
 /** Rank complete bodies within each group, preserving author order. The
  * mandatory count and read route survive even when the soft target is zero. */

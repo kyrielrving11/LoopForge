@@ -81,11 +81,21 @@ export function toolLookup(scopes: readonly Scope[], held?: Scope | null) {
   };
 }
 
+export interface ToolObservationView extends Omit<ToolObservation, "material"> {
+  ref: string;
+  kind: "tool";
+  phase: "during";
+  afterInputs: number;
+  afterDreams: number;
+  availability: "retained_excerpt" | "recheck_provider" | "not_retained";
+  material: ToolObservation["material"] | { kind: "excerpt"; start: number; end: number };
+}
+
 /** A provider's pointer is a historical locator. Only a fresh provider
  * response can say whether it still works. No IO is allowed here. */
-export function toolView(ref: string, row: Row, detail = false) {
+export function toolView(ref: string, row: Row, detail = false): ToolObservationView {
   const { record: { material, ...facts }, afterInputs, afterDreams } = row;
-  return { ref, kind: "tool" as const, phase: "during", ...facts, afterInputs, afterDreams,
+  return { ref, kind: "tool", phase: "during", ...facts, afterInputs, afterDreams,
     availability: material.kind === "excerpt" ? "retained_excerpt" :
       material.kind === "pointer" ? "recheck_provider" : "not_retained",
     material: material.kind === "excerpt" && !detail ? { kind: material.kind,

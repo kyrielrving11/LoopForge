@@ -94,6 +94,9 @@ describe("exact comparisons and opt-in provider observations", () => {
       dimensions: { ...record.dimensions, sample: "cross-day" },
       material: { kind: "pointer", lifetime: "workspace", scopeId: "original-volume" } })).toolReceipt!.ref;
     const before = durable(), token = handle();
+    const preview = manager.getSourceView(loopId, "current", { select: "handoff" });
+    assert.match(JSON.stringify(preview.items), /"lifetime":"workspace"/);
+    assert.doesNotMatch(JSON.stringify(preview.items), /original-volume|retained-first-result/);
     assert.equal(compare({ basis, snapshotRef: String(old.snapshotRef) }).error, "cursor_expired");
     const page = await TOOL_HANDLERS.loopforge_status(manager, { loopId, view: "history", select: "compare",
       basis, previous, current });

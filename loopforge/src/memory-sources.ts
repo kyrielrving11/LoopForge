@@ -25,7 +25,7 @@ function inRequest(a: ReceivedInput, b: ReceivedInput): boolean {
  * Never includes future inputs, future command results or external stores. */
 export class MemorySources {
   initial?: ReturnType<typeof initialInput>;
-  readonly refs = new Map<string, "input" | "before" | "after" | "tool" | "memory">();
+  readonly refs = new Map<string, "initial" | "input" | "before" | "after" | "tool" | "memory">();
   readonly trusted = new Map<string, ReceivedInput>();
   private readonly resolution = inputResolver();
   private named?: Map<string, Set<string>>;
@@ -71,7 +71,7 @@ export class MemorySources {
   expose(scope: MemoryScope, count: number, dreams = Infinity): void {
     if (!this.initial) {
       this.initial = initialInput(scope.loopId, scope.operatorAcceptance);
-      if (this.initial) this.refs.set(this.initial.ref, "input");
+      if (this.initial) this.refs.set(this.initial.ref, "initial");
     }
     const s = scope.sources;
     if (!s) return;

@@ -96,6 +96,8 @@ export function queryMemory(history, held, q, observation) {
             ...(isCurrent ? { shown: shown.has(v.id), showNext: showNext.has(v.id) } : {}),
             basis: v.sources.map(link => {
                 const kind = catalog.refs.get(link.ref);
+                if (kind === "initial")
+                    return { ref: link.ref, kind, read: { view: "inputs", select: "initial" } };
                 return kind === "memory" || kind === "input" ? { ref: link.ref, kind } : observation(link.ref);
             }) };
     }

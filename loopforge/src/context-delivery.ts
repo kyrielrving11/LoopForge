@@ -1,5 +1,6 @@
 /** Selection is a pure projection of a visible branch. No acknowledgement
  * or watch cursor is advanced while compiling, inspecting or redelivering. */
+import type { ToolObservationView } from "./tool-observations.js";
 import { excerptText, type initialInput } from "./initial-input.js";
 import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
@@ -9,7 +10,7 @@ import type {
 } from "./protocol.js";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
 
-export const DELIVERY_RULES = "4.2/comparison";
+export const DELIVERY_RULES = "4.2/review-priority";
 
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & { expectedText?: string };
@@ -76,7 +77,7 @@ export interface DeliveryContext {
   independent: boolean;
   initial?: ReturnType<typeof initialInput>;
   observationAt?: (ref: string) => MachineObservation | undefined;
-  toolAt?: (ref: string) => ReturnType<typeof import("./tool-observations.js").toolView> | undefined;
+  toolAt?: (ref: string) => ToolObservationView | undefined;
 }
 
 type Candidate = { item: DeliveryItem; line?: string; priority: number };
@@ -145,11 +146,11 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
   const bodies = candidates.filter(c => c.priority && c.item.role === "memory");
   const selectedInputs = candidates.filter(c => c.item.role === "input").length;
   const revisit = view.versions.filter(v => v.revisit).length;
-  const header = (remaining: number, deferred: number) => [
+  const header = (remaining: number, deferred: number, notice = false) => [
     view.entries.length + " entries · " + (view.entries.length - bodies.length) +
       " shelved · " + remaining + " omitted · " + view.pendingChanges + " pending changes",
     "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryId for text" : ""),
-    ...(revisit ? [revisit + " marked for review · view=memory section=revisit"] : []),
+    ...(notice && revisit ? [revisit + " marked for review · view=memory section=revisit"] : []),
     ...(view.pendingChanges || matched.size ? ["Watch details: section=changes or matches"] : []),
     ...(matched.size ? [matched.size + " object matches"] : []),
     ...(opening ? ["Independent opening · recorded facts and author selections. Read current or history for observation refs."] : []),
@@ -206,7 +207,14 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
     }
     items.push(item);
   }
-  const top = header(items.filter(i => i.gap).length, deferredInputs);
+  // The hint cannot displace a body, a selected input or a watch. With
+  // nothing competing, keep the route even in an oversized mandatory prompt.
+  const gaps = items.filter(i => i.gap).length;
+  let top = header(gaps, deferredInputs, true);
+  if (revisit && (lines.length || selectedInputs > deferredInputs) &&
+      (length + top.length - base.length > chars ||
+       bytes + Buffer.byteLength(top) - Buffer.byteLength(base) > LOOP_MEMORY_LIMITS.displayBytes))
+    top = header(gaps, deferredInputs);
   for (const item of items) if (item.range) item.range = item.range.map(n => n + top.length - base.length);
   return { text: [top, ...lines].join("\n"), items, shown, omitted, inputChoices, openingSource: opening?.source };
 }

@@ -357,7 +357,7 @@ export function memoryPatchSchemaHint(
         expand: { description: "IDs to keep visible, in author order." },
         shelve: { description: "IDs to hide until requested." },
         revisit: {
-          description: "Optional author bookmark. Mark the current text for later review or clear the bookmark. No effect on completion or display. See view=memory section=revisit.",
+          description: "Optional author bookmark. Mark the current text for later review or clear the bookmark. No effect on completion or body visibility. See view=memory section=revisit.",
           type: "array", items: { type: "object", properties: {
             memoryId: { type: "string" }, op: { enum: ["mark", "clear"] },
           }, required: ["memoryId", "op"], additionalProperties: false },

@@ -14,42 +14,21 @@ export declare function toolLookup(scopes: readonly Scope[], held?: Scope | null
     afterInputs: number;
     record: ToolObservation;
 } | undefined;
-/** A provider's pointer is a historical locator. Only a fresh provider
- * response can say whether it still works. No IO is allowed here. */
-export declare function toolView(ref: string, row: Row, detail?: boolean): {
+export interface ToolObservationView extends Omit<ToolObservation, "material"> {
+    ref: string;
+    kind: "tool";
+    phase: "during";
     afterInputs: number;
     afterDreams: number;
-    availability: string;
-    material: {
-        kind: "metadata";
-    } | {
-        kind: "pointer";
-        lifetime: "session" | "workspace" | "version";
-        scopeId: string;
-    } | {
-        kind: "excerpt";
-        start: number;
-        text: string;
-    } | {
+    availability: "retained_excerpt" | "recheck_provider" | "not_retained";
+    material: ToolObservation["material"] | {
         kind: "excerpt";
         start: number;
         end: number;
     };
-    providerId: string;
-    resultId: string;
-    observedAt: number;
-    dimensions?: {
-        object?: string;
-        version?: string;
-        sample?: string;
-        environment?: string;
-        configuration?: string;
-        unit?: string;
-        coverage?: string;
-    };
-    ref: string;
-    kind: "tool";
-    phase: string;
-};
+}
+/** A provider's pointer is a historical locator. Only a fresh provider
+ * response can say whether it still works. No IO is allowed here. */
+export declare function toolView(ref: string, row: Row, detail?: boolean): ToolObservationView;
 export {};
 //# sourceMappingURL=tool-observations.d.ts.map

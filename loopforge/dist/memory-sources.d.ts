@@ -11,7 +11,7 @@ export interface MemoryScope {
  * Never includes future inputs, future command results or external stores. */
 export declare class MemorySources {
     initial?: ReturnType<typeof initialInput>;
-    readonly refs: Map<string, "memory" | "input" | "before" | "after" | "tool">;
+    readonly refs: Map<string, "initial" | "memory" | "input" | "before" | "after" | "tool">;
     readonly trusted: Map<string, ReceivedInput>;
     private readonly resolution;
     private named?;

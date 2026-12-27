@@ -172,11 +172,11 @@ export function memoryFrame(history: MemoryHistory, options: ReplayLoopMemoryOpt
     };
     consume(0);
     for (const [i, patch] of dreams.entries()) {
-      state.catalog.expose(scope, s?.dreamInputCounts[i] ?? 0);
+      state.catalog.expose(scope, s?.dreamInputCounts[i] ?? 0, i);
       apply(patch, id + "/d" + i, round, "dream", view);
       consume(i + 1);
     }
-    state.catalog.expose(scope, s?.inputs.length ?? 0);
+    state.catalog.expose(scope, s?.inputs.length ?? 0, dreams.length);
     return id;
   }
 

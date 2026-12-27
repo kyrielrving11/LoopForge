@@ -2851,9 +2851,251 @@
       ],
       "description": "Request placement on the visible branch. The lists are disjoint local\nreferences, in presentation order. Only an explicit source selection can\nplace a request in selected. Updated includes related active parts of this\nround's requests. Counts describe remaining parts, never completion."
     },
+    "ComparisonBasis": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "initial"
+              ]
+            },
+            "excerpt": {
+              "$ref": "#/$defs/InitialExcerpt"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "input"
+              ]
+            },
+            "ref": {
+              "type": "string"
+            },
+            "partId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "memory"
+              ]
+            },
+            "memoryId": {
+              "type": "string"
+            },
+            "versionRef": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "memoryId",
+            "versionRef"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "report"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "observation"
+                  ]
+                }
+              ]
+            },
+            "ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
+          ]
+        }
+      ]
+    },
+    "ToolObservation": {
+      "type": "object",
+      "properties": {
+        "providerId": {
+          "type": "string"
+        },
+        "resultId": {
+          "type": "string"
+        },
+        "observedAt": {
+          "type": "number"
+        },
+        "dimensions": {
+          "type": "object",
+          "properties": {
+            "object": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "sample": {
+              "type": "string"
+            },
+            "environment": {
+              "type": "string"
+            },
+            "configuration": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "coverage": {
+              "type": "string"
+            }
+          }
+        },
+        "material": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "metadata"
+                  ]
+                }
+              },
+              "required": [
+                "kind"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "pointer"
+                  ]
+                },
+                "lifetime": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "session"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "workspace"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "version"
+                      ]
+                    }
+                  ]
+                },
+                "scopeId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "lifetime",
+                "scopeId"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "excerpt"
+                  ]
+                },
+                "start": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "start",
+                "text"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "providerId",
+        "resultId",
+        "observedAt",
+        "material"
+      ],
+      "description": "An opt-in provider supplies only retained fields after a tool returned.\nIDs are opaque and provider-scoped. No model tool can issue these records.\nTimes are Unix milliseconds. A pointer is never fetched by a read."
+    },
     "RoundSources": {
       "type": "object",
       "properties": {
+        "toolObservations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "afterDreams": {
+                "type": "number"
+              },
+              "afterInputs": {
+                "type": "number"
+              },
+              "record": {
+                "$ref": "#/$defs/ToolObservation"
+              }
+            },
+            "required": [
+              "afterDreams",
+              "afterInputs",
+              "record"
+            ]
+          }
+        },
         "heldId": {
           "type": "string"
         },
@@ -2953,6 +3195,7 @@
         "continue",
         "retry",
         "input",
+        "tool_observation",
         "dream",
         "compact",
         "takeover",
@@ -3348,7 +3591,10 @@
         },
         "schemaVersion": {
           "type": "number",
-          "const": 22
+          "const": 23
+        },
+        "toolDigest": {
+          "type": "string"
         },
         "inputDigest": {
           "type": "string"

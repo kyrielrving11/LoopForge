@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { toolRef } from "./tool-observations.js";
 import { initialInput } from "./initial-input.js";
 import { beforeRef, inputResolver } from "./round-sources.js";
 function key(k) {
@@ -24,6 +25,7 @@ export class MemorySources {
     requestKey;
     prior;
     observations = new Set();
+    toolOffsets = new Map();
     /** A same-number redo has no current request until a new trusted
      * input is anchored. Old identities remain available for exact edits. */
     resetRequest() {
@@ -51,7 +53,7 @@ export class MemorySources {
         return input?.sourceKey && input.requestId
             ? { source: input.sourceKey.source, requestId: input.requestId } : null;
     }
-    expose(scope, count) {
+    expose(scope, count, dreams = Infinity) {
         if (!this.initial) {
             this.initial = initialInput(scope.loopId, scope.operatorAcceptance);
             if (this.initial)
@@ -65,6 +67,17 @@ export class MemorySources {
             const n = scope.beforeCount ?? scope.beforeEvidence?.length ?? 0;
             for (let i = 0; i < n; i++)
                 this.refs.set(beforeRef(s, i), "before");
+        }
+        if (s.toolObservations) {
+            let i = this.toolOffsets.get(s.heldId) ?? 0;
+            while (i < s.toolObservations.length) {
+                const row = s.toolObservations[i];
+                if (row.afterDreams > dreams || row.afterInputs > count)
+                    break;
+                this.refs.set(toolRef(s, row), "tool");
+                i++;
+            }
+            this.toolOffsets.set(s.heldId, i);
         }
         const offset = this.offsets.get(s.heldId) ?? 0;
         if (!Number.isSafeInteger(count) || count < offset || count > s.inputs.length)

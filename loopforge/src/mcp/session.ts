@@ -24,7 +24,8 @@ import { isDeepStrictEqual } from "node:util";
 import { encodeRoundTransactionSnapshot } from "../boundary-codec.js";
 import { workspaceBoundaryHash } from "../workspace-boundary.js";
 import { LoopForgeEngine } from "../engine.js";
-import { makeLoopObjective, type TrustedInput } from "../protocol.js";
+import { priorTool, toolRef, validObservation } from "../tool-observations.js";
+import { makeLoopObjective, type TrustedInput, type ToolObservation } from "../protocol.js";
 import type {
   DreamDelivery,
   LoopTerminalSink,
@@ -3223,6 +3224,13 @@ export class SessionManager implements SessionRegistry {
     return this.receiveHeld(handle, structuredClone(input));
   }
 
+  /** Private local provider API. A caller passes only an explicitly approved
+   * result, never an Agent-supplied reference or an arbitrary transcript. */
+  async recordToolObservation(handle: unknown, record: ToolObservation): Promise<AdvanceResult> {
+    if (!validObservation(record)) throw new InvocationInputError("Invalid retained tool observation");
+    return this.receiveHeld(handle, undefined, { observation: structuredClone(record) });
+  }
+
   /** Trusted host boundary. Never expose acknowledgement as an Agent tool. */
   async confirmOpening(handle: unknown, deliveryRef: string, instanceId: string): Promise<AdvanceResult> {
     return this.receiveHeld(handle, undefined, { deliveryRef, instanceId });
@@ -3230,13 +3238,15 @@ export class SessionManager implements SessionRegistry {
 
   private async receiveHeld(handle: unknown,
       instruction: string | TrustedInput | undefined,
-      confirmation?: { deliveryRef: string; instanceId: string }): Promise<AdvanceResult> {
-    const preflight = this.preflightNext(handle, !confirmation);
-    if ("refusal" in preflight) return confirmation ? preflight.refusal : { ...preflight.refusal,
+      operationKind?: { deliveryRef: string; instanceId: string } | { observation: ToolObservation }): Promise<AdvanceResult> {
+    const confirmation = operationKind && "deliveryRef" in operationKind ? operationKind : undefined;
+    const record = operationKind && "observation" in operationKind ? operationKind.observation : undefined;
+    const preflight = this.preflightNext(handle, !operationKind);
+    if ("refusal" in preflight) return operationKind ? preflight.refusal : { ...preflight.refusal,
       incoming: { status: "not_received" }, inputDelivery: "none" };
     const { session, handle: parsed } = preflight;
     if (typeof instruction === "string") normalizeInvocationInputs({ currentUserInstruction: instruction });
-    else if (!confirmation && !validTrustedInput(instruction)) {
+    else if (!operationKind && !validTrustedInput(instruction)) {
       return { sessionId: session.sessionId, round: session.currentRound, prompt: null,
         submissionError: { code: "invalid_argument", details: { reason_code: "invalid_source" } },
         incoming: { status: "not_received" }, inputDelivery: "none" };
@@ -3249,7 +3259,7 @@ export class SessionManager implements SessionRegistry {
         return this.sessionStateResult(current);
       }
       const inside = validateSubmissionHandle(parsed, current);
-      if (!inside.ok) return confirmation ? this.handleMismatchFailure(inside, current)
+      if (!inside.ok) return operationKind ? this.handleMismatchFailure(inside, current)
         : this.handleMismatchResult(inside, current);
       const context = loadHistoryContext(this.loopStore, current.loopId);
       const pendingInside = this.restorePendingResult(current, context.history);
@@ -3272,6 +3282,13 @@ export class SessionManager implements SessionRegistry {
       const heldGuard = this.lifecycle.heldRecompileGuard(
         current, inside.snapshot, context.history);
       if (heldGuard) return heldGuard;
+      if (record) {
+        const prior = priorTool([...context.history.rounds, inside.snapshot], record);
+        if (prior === "conflict") return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+          submissionError: { code: "invalid_argument", details: { reason_code: "tool_result_conflict" } } };
+        if (prior) return { sessionId: current.sessionId, round: current.currentRound, prompt: null,
+          submissionHandle: parsed, toolReceipt: { status: "duplicate", ref: prior } };
+      }
       const plan = confirmation ? verifiedDelivery(inside.snapshot.promptArtifact) : undefined;
       if (confirmation && (!plan?.openingSource || plan.scope !== inside.snapshot.sources.heldId ||
           plan.deliveryRef !== confirmation.deliveryRef ||
@@ -3310,6 +3327,17 @@ export class SessionManager implements SessionRegistry {
       }
       try {
         operation.guardSession(current);
+        if (record) {
+          const held = inside.snapshot;
+          const row = { afterDreams: held.dreams.length, afterInputs: held.sources.inputs.length, record };
+          const sources = { ...held.sources, toolObservations: [...(held.sources.toolObservations ?? []), row] };
+          const saved = await this.lifecycle.recompileHeldPrompt(current, { ...held, sources },
+            { currentUserInstruction: held.promptArtifact?.currentUserInstruction, event: "tool_observation" },
+            operation, context);
+          if (saved.submissionError || !saved.submissionHandle ||
+              current.roundSnapshot?.sources.toolObservations?.at(-1) !== row) return saved;
+          return { ...saved, toolReceipt: { status: "stored", ref: toolRef(sources, row) } };
+        }
         if (confirmation) {
           return await this.lifecycle.acknowledgeOpening(current, inside.snapshot,
             confirmation.instanceId, operation, context);

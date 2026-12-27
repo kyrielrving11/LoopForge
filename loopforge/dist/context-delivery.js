@@ -4,7 +4,7 @@ import { excerptText } from "./initial-input.js";
 import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
-export const DELIVERY_RULES = "4.2/initial";
+export const DELIVERY_RULES = "4.2/comparison";
 export const inputKey = (ref, partId) => JSON.stringify([ref, partId]);
 export function digest(value) {
     return createHash("sha256").update(stableStringify(value)).digest("hex");
@@ -105,8 +105,9 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
         let line;
         if (kind === "observation") {
             const o = context?.observationAt?.(ref);
-            if (o)
-                line = "Recorded observation " + JSON.stringify(observation(ref, o, true));
+            const sample = o ? observation(ref, o, true) : context?.toolAt?.(ref);
+            if (sample)
+                line = "Recorded observation " + JSON.stringify(sample);
         }
         else {
             const change = changes.get(ref);

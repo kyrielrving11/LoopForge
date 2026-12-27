@@ -16,7 +16,7 @@ import type { HostControl } from "../protocol.js";
 import { type HostTransition } from "./host-control.js";
 import { type SourceQuery, type SourceView } from "../source-views.js";
 import { WorkContinuity } from "./continuity.js";
-import { type TrustedInput } from "../protocol.js";
+import { type TrustedInput, type ToolObservation } from "../protocol.js";
 import type { DreamDelivery, LoopTerminalSink, SubmissionHandle, SubmissionReceipt } from "../protocol.js";
 import { type HistoryPageQuery } from "../history-page.js";
 import type { ReplayPage, ReplayWindowOptions } from "../replay.js";
@@ -368,6 +368,9 @@ export declare class SessionManager implements SessionRegistry {
     recompileHeld(handle: unknown, instruction: string): Promise<AdvanceResult>;
     /** Trusted local interface. Never dispatch the caller's source identity via MCP. */
     receiveInput(handle: unknown, input: TrustedInput): Promise<AdvanceResult>;
+    /** Private local provider API. A caller passes only an explicitly approved
+     * result, never an Agent-supplied reference or an arbitrary transcript. */
+    recordToolObservation(handle: unknown, record: ToolObservation): Promise<AdvanceResult>;
     /** Trusted host boundary. Never expose acknowledgement as an Agent tool. */
     confirmOpening(handle: unknown, deliveryRef: string, instanceId: string): Promise<AdvanceResult>;
     private receiveHeld;

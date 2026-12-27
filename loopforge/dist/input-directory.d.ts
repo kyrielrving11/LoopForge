@@ -19,4 +19,19 @@ export declare function inputDirectory(inputs: ReceivedInput[], prior: ReadonlyS
     focusRequestIds?: string[];
     inactiveRequestIds?: string[];
 }[];
+/** Share the same resolution between an exact read and a comparison. */
+export declare function inputPartView(i: ReceivedInput, partId: string, inputs: ReceivedInput[], prior: ReadonlySet<string>, sealed: boolean): {
+    sealed: boolean;
+    changedBy?: string | undefined;
+    status: string;
+    requiresRevalidation?: boolean | undefined;
+    inactiveBy?: string | undefined;
+    localRef: string;
+    origin: "operator" | "unverified_relay";
+    sourceKey: import("./protocol.js").SourceKey | undefined;
+    requestId: string | undefined;
+    relation: import("./protocol.js").InputRelation;
+    part: import("./protocol.js").InputPartSpec;
+    text: string;
+} | undefined;
 //# sourceMappingURL=input-directory.d.ts.map

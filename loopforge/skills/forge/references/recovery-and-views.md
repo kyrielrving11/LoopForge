@@ -21,12 +21,18 @@ that answers your question. An ordinary read cannot submit work.
 | Which original supplied this text? | Add `partId` with one input ref. Use the top-level `snapshotRef` from current to pin the read. Refresh current on expiry. A shared body applies independently to each occurrence. |
 | Is a surviving part still binding? | Check `scope`, `inactiveBy` and `requiresRevalidation`. Reference material and parts outside their request scope are for review only. Focus and age never revoke a requirement. |
 | What actually ran? | `view="history", refs=[...]` for exact observation, report or transaction references. Inspect command output and any truncation. |
+| Are two samples comparable? | `view="history", select="compare"` with any of `basis`, `previous` and `current`. Use exact observation references for the latter two. A basis can be `{"kind":"input","ref":"…","partId":"…"}`, `{"kind":"initial"}` or an exact observation, memory version or report. Compare known fields and check gaps. |
 | Did the last submission commit? | `view="session"` exposes `last_submission`. Compare the round and attempt, then check the committed record. A prepared prompt cannot confirm an external delivery. |
 
 Follow `nextCursor` using the same selectors and `cursor`. Join each
 `fragment.json` in offset order through `fragment.final`, then parse once.
 On `cursor_expired`, discard the partial result and start again. Check
 `gaps` even on the final page.
+
+When a tool offers no retained reference, a short Dream can preserve an
+authorized excerpt, its limits and a way to reproduce it. It remains an
+author account. A newly written entry does not date the original result.
+A pointer can require a new workspace or a fresh provider check.
 
 ## Agent recovery
 

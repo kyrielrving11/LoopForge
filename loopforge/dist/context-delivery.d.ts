@@ -2,7 +2,7 @@
  * or watch cursor is advanced while compiling, inspecting or redelivering. */
 import { type initialInput } from "./initial-input.js";
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";
-export declare const DELIVERY_RULES = "4.2/initial";
+export declare const DELIVERY_RULES = "4.2/comparison";
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & {
     expectedText?: string;
@@ -57,6 +57,7 @@ export interface DeliveryContext {
     independent: boolean;
     initial?: ReturnType<typeof initialInput>;
     observationAt?: (ref: string) => MachineObservation | undefined;
+    toolAt?: (ref: string) => ReturnType<typeof import("./tool-observations.js").toolView> | undefined;
 }
 /** Rank complete bodies within each group, preserving author order. The
  * mandatory count and read route survive even when the soft target is zero. */

@@ -11,7 +11,7 @@ export interface MemoryScope {
  * Never includes future inputs, future command results or external stores. */
 export declare class MemorySources {
     initial?: ReturnType<typeof initialInput>;
-    readonly refs: Map<string, "memory" | "input" | "before" | "after">;
+    readonly refs: Map<string, "memory" | "input" | "before" | "after" | "tool">;
     readonly trusted: Map<string, ReceivedInput>;
     private readonly resolution;
     private named?;
@@ -23,6 +23,7 @@ export declare class MemorySources {
     private requestKey?;
     private prior?;
     private readonly observations;
+    private readonly toolOffsets;
     /** A same-number redo has no current request until a new trusted
      * input is anchored. Old identities remain available for exact edits. */
     resetRequest(): void;
@@ -33,7 +34,7 @@ export declare class MemorySources {
         source: string;
         requestId: string;
     } | null;
-    expose(scope: MemoryScope, count: number): void;
+    expose(scope: MemoryScope, count: number, dreams?: number): void;
     /** Order is local receipt order only. An explicit replacement may itself
      * be replaced under a new message ID. No interpretation of revision names. */
     changes(watch: MemoryWatch): {

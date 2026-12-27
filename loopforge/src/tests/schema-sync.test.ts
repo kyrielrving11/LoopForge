@@ -304,7 +304,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
       (boundaryProps.schemaVersion as SchemaNode).const,
       WORKSPACE_BOUNDARY_SCHEMA_VERSION,
     );
-    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 22);
+    assert.equal(ROUND_TRANSACTION_SCHEMA_VERSION, 23);
     assert.equal(CANONICAL_STATE_SCHEMA_VERSION, 21);
     assert.equal(POLICY_SCHEMA_VERSION, "18");
     assert.equal(OPERATOR_ASSISTANCE_SCHEMA_VERSION, 1);

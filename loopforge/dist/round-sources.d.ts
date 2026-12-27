@@ -88,5 +88,6 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
     };
     retired: InputPart[];
 };
-export declare function inputDigest(inputs: ReceivedInput[]): string;
+export declare function toolDigest(s: RoundSources): string | undefined;
+export declare function inputDigest(inputs: ReceivedInput[], tools?: string): string;
 //# sourceMappingURL=round-sources.d.ts.map

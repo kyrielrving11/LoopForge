@@ -154,7 +154,10 @@ export type { StopReason } from "./protocol.js";
 
 // MCP (v1.3)
 export { McpServer } from "./mcp/server.js";
-export type { TrustedInput, SourceKey, ReceivedInput, InputRelation, RoundSources, IntakeReceipt } from "./protocol.js";
+export type {
+  TrustedInput, SourceKey, ReceivedInput, InputRelation, RoundSources, IntakeReceipt,
+  InitialExcerpt, ComparisonBasis, ToolObservation,
+} from "./protocol.js";
 export { SessionManager } from "./mcp/session.js";
 export type {
   McpSession,

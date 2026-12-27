@@ -38,9 +38,10 @@ import {
 import { LegacyHistoryError, OperatorAcceptanceConflictError } from "./errors.js";
 import { deriveCriterionStatuses } from "./criterion-status.js";
 import { recoveryBriefLines } from "./recovery.js";
+import { toolLookup, toolView } from "./tool-observations.js";
 import { initialInput } from "./initial-input.js";
 import { boundaryChanges, digest, observationLookup } from "./context-delivery.js";
-import { inputDigest, priorBranchRefs } from "./round-sources.js";
+import { inputDigest, priorBranchRefs, toolDigest } from "./round-sources.js";
 import { planInputs } from "./input-plan.js";
 import { assemblePromptArtifact, truncatedSectionsOf } from "./prompt-assembler.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
@@ -562,10 +563,15 @@ export function compileLoop(
   const event = request.delivery_event ?? (boundary.reason === "invocation_recovery" ? "lost"
     : request.attempt > 1 ? "retry" : pendingDirective ? "redo" : request.round === 1 ? "first" : "continue");
   const independent = level === "l2" && ["continue", "lost", "takeover"].includes(event);
+  const tools = toolLookup(windowRounds, { sources: request.held_sources });
   const artifact = assemblePromptArtifact({
     state,
     delivery: { event, independent,
       initial: initialInput(request.loop_id, acceptance),
+      toolAt(ref) {
+        const row = tools(ref);
+        return row && toolView(ref, row, true);
+      },
       observationAt: observationLookup(windowRounds, {
         sources: request.held_sources, beforeEvidence: request.held_observations,
       }),
@@ -591,7 +597,10 @@ export function compileLoop(
     contextReason: boundary.reason,
   });
   // Source identity is independent of the bytes selected for display.
-  if (request.held_sources?.inputs.length) artifact.inputDigest = inputDigest(request.held_sources.inputs);
+  const sources = request.held_sources;
+  if (sources?.toolObservations?.length) artifact.toolDigest = toolDigest(sources);
+  if (sources && (sources.inputs.length || artifact.toolDigest))
+    artifact.inputDigest = inputDigest(sources.inputs, artifact.toolDigest);
   response.prompt = artifact.renderedPrompt;
   response.prompt_artifact = artifact;
   if (markdown !== undefined) {

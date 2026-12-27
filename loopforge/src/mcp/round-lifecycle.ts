@@ -495,6 +495,8 @@ function governanceRecoveryExits(hasHandle: boolean): string {
 }
 
 export interface AdvanceResult {
+  /** Trusted library only. Never a user input or proof of host delivery. */
+  toolReceipt?: { status: "stored" | "duplicate"; ref: string };
   incoming?: import("../protocol.js").IntakeReceipt;
   inputDelivery?: "prepared" | "none";
   sessionId: string;
@@ -1962,7 +1964,7 @@ export class RoundLifecycle {
   async recompileHeldPrompt(
     session: McpSession,
     held: RoundTransactionSnapshot,
-    inputs: InvocationInputs & { invocationRecovery?: boolean; event?: "lost" | "takeover"; restart?: import("../protocol.js").HeldRestart },
+    inputs: InvocationInputs & { invocationRecovery?: boolean; event?: "lost" | "takeover" | "tool_observation"; restart?: import("../protocol.js").HeldRestart },
     operation?: OperationContext,
     context?: HistoryContext,
     assistance?: {

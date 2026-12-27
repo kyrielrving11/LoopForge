@@ -1,3 +1,4 @@
+import { validToolPositions } from "./tool-observations.js";
 import { splitsPair } from "./initial-input.js";
 import { validPlan } from "./context-delivery.js";
 import { createHash } from "node:crypto";
@@ -115,7 +116,7 @@ export function validSources(t: RoundTransactionSnapshot): boolean {
   if (t.promptArtifact?.delivery?.continuation) return false;
   const s = t.sources;
   if (!Array.isArray(t.beforeEvidence) || !Array.isArray(t.dreams) ||
-      !record(s, ["heldId", "inputs", "dreamInputCounts", "openingAcks"]) ||
+      !record(s, ["heldId", "inputs", "dreamInputCounts", "openingAcks", "toolObservations"]) ||
       s.heldId !== newSources(t.loopId, t.branchId, t.round).heldId ||
       !Array.isArray(s.inputs) || !Array.isArray(s.dreamInputCounts) ||
       s.dreamInputCounts.length !== t.dreams.length) return false;
@@ -146,8 +147,15 @@ export function validSources(t: RoundTransactionSnapshot): boolean {
         !body.original.trim() || !isDeepStrictEqual(body,
           { original: body.original, relation: { kind: "unspecified" } })) return false;
   }
-  if (t.promptArtifact && t.promptArtifact.inputDigest !==
-      (s.inputs.length ? inputDigest(s.inputs) : undefined)) return false;
+  if (!validToolPositions(s) || (t.kind === "rollback" && s.toolObservations)) return false;
+  const artifact = t.promptArtifact;
+  if (artifact) {
+    // A rollback discards the abandoned records. Its historical prompt may
+    // still name their digest, but no record is available to the new branch.
+    const tools = t.kind === "rollback" ? artifact.toolDigest : toolDigest(s);
+    if (tools !== artifact.toolDigest || (tools !== undefined && !/^[a-f0-9]{64}$/.test(tools)) ||
+        artifact.inputDigest !== (s.inputs.length || tools ? inputDigest(s.inputs, tools) : undefined)) return false;
+  }
   let last = 0;
   for (const count of s.dreamInputCounts) {
     if (!Number.isSafeInteger(count) || count < last || count > s.inputs.length) return false;
@@ -283,6 +291,10 @@ export function workingInputs(inputs: ReceivedInput[], prior?: ReadonlySet<strin
   };
 }
 
-export function inputDigest(inputs: ReceivedInput[]): string {
-  return digest(inputs);
+export function toolDigest(s: RoundSources): string | undefined {
+  return s.toolObservations?.length ? digest(s.toolObservations) : undefined;
+}
+
+export function inputDigest(inputs: ReceivedInput[], tools?: string): string {
+  return digest(tools ? [inputs, tools] : inputs);
 }

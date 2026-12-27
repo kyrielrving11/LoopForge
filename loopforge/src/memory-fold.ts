@@ -295,7 +295,7 @@ export class MemoryState {
         }
         const version = i.kind === "memory" ? this.versions.get(ref)?.versionRef
           : i.kind === "change" ? changes.has(ref) && ref
-          : ["before", "after"].includes(this.catalog.refs.get(ref) ?? "") && ref;
+          : ["before", "after", "tool"].includes(this.catalog.refs.get(ref) ?? "") && ref;
         if (!version) issue("opening.items[" + index + "]", "unavailable", "reference unavailable at this position");
         return { kind: i.kind, ref, version: version || "" };
       });

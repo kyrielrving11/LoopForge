@@ -14,11 +14,16 @@ import { DELIVERY_RULES, boundaryChanges, observation, observationLookup, verifi
 import { LOOP_MEMORY_LIMITS, replayLoopMemory } from "./loop-memory.js";
 import { resolveOperatorAssistance } from "./operator-assistance.js";
 import { excerptShape, excerptText, initialInput } from "./initial-input.js";
-import { inputDirectory } from "./input-directory.js";
+import { inputDirectory, inputPartView } from "./input-directory.js";
+import { compareSources, validComparison } from "./compare-sources.js";
+import { toolLookup, toolView, toolRef } from "./tool-observations.js";
 import { pageBytes, readPage } from "./read-page.js";
 function observations(s, before, after = [], detail = false) {
-    return [...before, ...after].map((o, i) => observation(i < before.length
-        ? beforeRef(s, i) : s.heldId + "/after/" + (i - before.length), o, detail));
+    return [
+        ...before.map((o, i) => observation(beforeRef(s, i), o, detail)),
+        ...(s.toolObservations ?? []).map(row => toolView(toolRef(s, row), row, detail)),
+        ...after.map((o, i) => observation(s.heldId + "/after/" + i, o, detail)),
+    ];
 }
 const invalid = { error: "invalid_argument", errorMessage: "Invalid source query for this view." };
 const unavailable = { error: "source_unavailable", errorMessage: "Requested material is unavailable." };
@@ -30,13 +35,16 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
     const { select, refs, round, filter, pageSize } = query;
     const keys = view === "delivery" ? ["round", "memoryId", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
         : view === "inputs" ? ["select", "refs", "partId", "excerpt", "snapshotRef", "deliveryRef"]
-            : view === "history" ? ["round", "filter", "refs"] : ["select"];
+            : view === "history" && select === "compare" ? ["select", "basis", "previous", "current", "snapshotRef"]
+                : view === "history" ? ["round", "filter", "refs"] : ["select"];
     if (Object.keys(query).some(k => !["cursor", "pageSize", ...keys].includes(k)) ||
         (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) ||
         (view === "delivery" && ((!!query.memoryId && !!query.sourceRef) ||
             ["deliveryRef", "memoryId", "sourceRef"].some(k => k in query &&
                 (typeof query[k] !== "string" || !query[k])))) ||
-        (select !== undefined && (view === "current" ? !["focus", "handoff"].includes(select) :
+        (select === "compare" && (!validComparison(query) ||
+            ("snapshotRef" in query && !isDigest(query.snapshotRef)))) ||
+        (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff"].includes(select) :
             view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
         ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
         (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
@@ -155,6 +163,12 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         const visible = query.sourceRef ? items.filter(i => i.ref === query.sourceRef) : items;
         return visible.length ? page(visible.map(item => ({ ...facts, item }))) : page([{ available: false }]);
     }
+    if (view === "history" && select === "compare") {
+        if (query.snapshotRef && query.snapshotRef !== snapshotRef)
+            return { error: "cursor_expired" };
+        const result = compareSources(history, held, acceptance, query);
+        return page(result.rows, result.gaps);
+    }
     if (view === "history") {
         const row = (r) => ({
             round: r.round, heldId: r.sources?.heldId, attempt: r.attempt,
@@ -175,7 +189,11 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                     byRef.set(ref, { ref, report: r.evaluation?.output_summary ?? null });
             }
             const lookup = observationLookup(history.rounds, held);
+            const tool = toolLookup(history.rounds, held);
             for (const ref of wanted) {
+                const row = tool(ref);
+                if (row)
+                    byRef.set(ref, toolView(ref, row, true));
                 const o = lookup(ref);
                 if (o)
                     byRef.set(ref, observation(ref, o, true));
@@ -187,7 +205,11 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
     }
     if (view === "memory") {
         const lookup = observationLookup(history.rounds, held);
+        const tool = toolLookup(history.rounds, held);
         const result = page(queryMemory(history, held, query, ref => {
+            const record = tool(ref);
+            if (record)
+                return toolView(ref, record);
             const o = lookup(ref);
             return o && observation(ref, o);
         }));
@@ -228,22 +250,8 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                 return unavailable;
             if (query.partId) {
                 const i = byRef.get(refs[0]);
-                const spec = i.parts?.find(p => p.id === query.partId);
-                if (!spec)
-                    return unavailable;
-                const resolved = resolveInputs(inputs, prior);
-                const matches = (p) => p.localRef === i.localRef && p.partId === spec.id;
-                const edit = resolved.retired.find(matches);
-                const active = resolved.active.find(matches);
-                const status = edit ? "retired" : resolved.priorBranch?.some(matches) ? "requires_revalidation"
-                    : !active ? (i.relation.kind === "withdraw" && !resolved.unresolved.includes(i.localRef)
-                        ? "withdrawal" : "unresolved") : active.inactiveBy ? "inactive_request"
-                        : active.scope === "reference" ? "reference" : "active";
-                return page([{ localRef: i.localRef, origin: i.origin, sourceKey: i.sourceKey, requestId: i.requestId,
-                        relation: i.relation, part: spec, text: i.original.slice(spec.start, spec.end),
-                        ...(active?.inactiveBy ? { inactiveBy: active.inactiveBy } : {}),
-                        ...(prior.has(i.localRef) ? { requiresRevalidation: true } : {}),
-                        status, ...(edit ? { changedBy: edit.changedBy } : {}), sealed: !!sealed }]);
+                const part = inputPartView(i, query.partId, inputs, prior, !!sealed);
+                return part ? page([part]) : unavailable;
             }
             return page(refs.map(ref => prior.has(ref)
                 ? { ...byRef.get(ref), requiresRevalidation: true } : byRef.get(ref)));
@@ -310,6 +318,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                     read: {
                         restore: { loopId, view: "current" },
                         initial: { loopId, view: "inputs", select: "initial" },
+                        directory: { loopId, view: "inputs", select: "directory" },
                         active: { loopId, view: "inputs", select: "active" },
                     },
                 } }]);

@@ -9,7 +9,7 @@ import type {
 } from "./protocol.js";
 import { LOOP_MEMORY_LIMITS } from "./memory-patch.js";
 
-export const DELIVERY_RULES = "4.2/initial";
+export const DELIVERY_RULES = "4.2/comparison";
 
 /** Transient verification material. Never persisted in receipts. */
 export type RenderedInput = DeliveryItem & { expectedText?: string };
@@ -76,6 +76,7 @@ export interface DeliveryContext {
   independent: boolean;
   initial?: ReturnType<typeof initialInput>;
   observationAt?: (ref: string) => MachineObservation | undefined;
+  toolAt?: (ref: string) => ReturnType<typeof import("./tool-observations.js").toolView> | undefined;
 }
 
 type Candidate = { item: DeliveryItem; line?: string; priority: number };
@@ -124,7 +125,8 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
     let line: string | undefined;
     if (kind === "observation") {
       const o = context?.observationAt?.(ref);
-      if (o) line = "Recorded observation " + JSON.stringify(observation(ref, o, true));
+      const sample = o ? observation(ref, o, true) : context?.toolAt?.(ref);
+      if (sample) line = "Recorded observation " + JSON.stringify(sample);
     } else {
       const change = changes.get(ref);
       if (change) line = "Pending change " + JSON.stringify(change);

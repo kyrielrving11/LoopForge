@@ -307,6 +307,33 @@ With a durable loop ID, use `loopforge_status` and these views.
 - `history` reads committed rounds on the visible branch, including full report
   text. Select by `round`, an exact `filter`, or an ordered list of observation,
   report or transaction `refs`. Held work never creates a history entry.
+- `history` with `select="compare"` reads one visible snapshot. Supply any of
+  `basis`, `previous`, `current`. The last two are exact observation refs from
+  current or committed history. Use an initial task, an input or named part,
+  an exact memory version, an author report or a recorded observation as the
+  basis. Reports and notes keep author provenance. The engine compares
+  individual recorded fields only. Matching command configuration cannot
+  establish identical inputs. A missing field stays unknown.
+
+```json
+{
+  "loopId": "example", "view": "history", "select": "compare",
+  "basis": { "kind": "initial" },
+  "previous": "<previous observation ref>", "current": "<current observation ref>"
+}
+```
+
+A trusted local provider may use `SessionManager.recordToolObservation(handle, record)`
+after a real tool response. Retain only approved fields. Each provider must
+use a stable opaque result ID and a Unix millisecond observation time. Record
+only metadata, an opaque pointer with a declared lifetime, or an authorized
+excerpt (up to 8 KiB, UTF-16 start offset). No transcript or command is
+collected automatically. This API is unavailable to Agent tools. A write
+returns a new handle. A duplicate returns its original ref. Conflicting
+records, stale handles and references to later observations are rejected.
+Pointers require provider confirmation, and reads never fetch them. A
+retained excerpt only covers its recorded sample. These observations do
+not change command gates, evidence posture or completion.
 
 Read `items` and `coverage` on all four views. Preserve the selectors, including
 optional `pageSize`, and send `nextCursor` back as `cursor`. Restart on

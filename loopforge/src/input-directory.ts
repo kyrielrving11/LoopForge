@@ -23,3 +23,24 @@ export function inputDirectory(inputs: ReceivedInput[], prior: ReadonlySet<strin
   }
   return [...rows.values()];
 }
+
+/** Share the same resolution between an exact read and a comparison. */
+export function inputPartView(i: ReceivedInput, partId: string, inputs: ReceivedInput[],
+    prior: ReadonlySet<string>, sealed: boolean) {
+  const spec = i.parts?.find(p => p.id === partId);
+  if (!spec) return;
+  const resolved = resolveInputs(inputs, prior);
+  const matches = (p: { localRef: string; partId?: string }) =>
+    p.localRef === i.localRef && p.partId === spec.id;
+  const edit = resolved.retired.find(matches);
+  const active = resolved.active.find(matches);
+  const status = edit ? "retired" : resolved.priorBranch?.some(matches) ? "requires_revalidation"
+    : !active ? (i.relation.kind === "withdraw" && !resolved.unresolved.includes(i.localRef)
+      ? "withdrawal" : "unresolved") : active.inactiveBy ? "inactive_request"
+    : active.scope === "reference" ? "reference" : "active";
+  return { localRef: i.localRef, origin: i.origin, sourceKey: i.sourceKey, requestId: i.requestId,
+    relation: i.relation, part: spec, text: i.original.slice(spec.start, spec.end),
+    ...(active?.inactiveBy ? { inactiveBy: active.inactiveBy } : {}),
+    ...(prior.has(i.localRef) ? { requiresRevalidation: true } : {}),
+    status, ...(edit ? { changedBy: edit.changedBy } : {}), sealed };
+}

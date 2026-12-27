@@ -377,7 +377,8 @@ export class McpServer {
         capabilities: { tools: { listChanged: false }, experimental: {
           "loopforge/context": {
             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
-            selectors: { current: ["focus", "handoff"], inputs: ["initial", "active", "directory", "read"] },
+            selectors: { current: ["focus", "handoff"], inputs: ["initial", "active", "directory", "read"],
+              history: ["compare"] },
             initialExcerpt: "utf16_end_exclusive",
             explainSection: "delivery", opening: ["held", "successor", "request"],
             confirmation: this.channel ? "host_control_v1" : "trusted_library_only",
@@ -387,7 +388,7 @@ export class McpServer {
           "loopforge/memory": {
             patchBytes: LOOP_MEMORY_LIMITS.patchBytes, pageBytes: LOOP_MEMORY_LIMITS.pageBytes,
             displayBytes: LOOP_MEMORY_LIMITS.displayBytes, unit: "UTF-8",
-            sources: ["initial", "input", "before", "committed_after", "memory_version"],
+            sources: ["initial", "input", "before", "committed_after", "provider_result", "memory_version"],
             revisit: ["mark", "clear"], defaultDreamDelivery: "effect",
             watches: ["trusted_input_object", "trusted_input_revision", "trusted_request_addition"],
           },

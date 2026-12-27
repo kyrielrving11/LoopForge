@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { toolRef } from "./tool-observations.js";
 import { initialInput } from "./initial-input.js";
 import type { MemoryWatch, OperatorAcceptance, ReceivedInput, RoundSources, SourceKey } from "./protocol.js";
 import { beforeRef, inputResolver } from "./round-sources.js";
@@ -24,7 +25,7 @@ function inRequest(a: ReceivedInput, b: ReceivedInput): boolean {
  * Never includes future inputs, future command results or external stores. */
 export class MemorySources {
   initial?: ReturnType<typeof initialInput>;
-  readonly refs = new Map<string, "input" | "before" | "after" | "memory">();
+  readonly refs = new Map<string, "input" | "before" | "after" | "tool" | "memory">();
   readonly trusted = new Map<string, ReceivedInput>();
   private readonly resolution = inputResolver();
   private named?: Map<string, Set<string>>;
@@ -36,6 +37,7 @@ export class MemorySources {
   private requestKey?: string;
   private prior?: Set<string>;
   private readonly observations = new Set<string>();
+  private readonly toolOffsets = new Map<string, number>();
 
   /** A same-number redo has no current request until a new trusted
    * input is anchored. Old identities remain available for exact edits. */
@@ -66,7 +68,7 @@ export class MemorySources {
       ? { source: input.sourceKey.source, requestId: input.requestId } : null;
   }
 
-  expose(scope: MemoryScope, count: number): void {
+  expose(scope: MemoryScope, count: number, dreams = Infinity): void {
     if (!this.initial) {
       this.initial = initialInput(scope.loopId, scope.operatorAcceptance);
       if (this.initial) this.refs.set(this.initial.ref, "input");
@@ -77,6 +79,16 @@ export class MemorySources {
       this.observations.add(s.heldId);
       const n = scope.beforeCount ?? scope.beforeEvidence?.length ?? 0;
       for (let i = 0; i < n; i++) this.refs.set(beforeRef(s, i), "before");
+    }
+    if (s.toolObservations) {
+      let i = this.toolOffsets.get(s.heldId) ?? 0;
+      while (i < s.toolObservations.length) {
+        const row = s.toolObservations[i]!;
+        if (row.afterDreams > dreams || row.afterInputs > count) break;
+        this.refs.set(toolRef(s, row), "tool");
+        i++;
+      }
+      this.toolOffsets.set(s.heldId, i);
     }
     const offset = this.offsets.get(s.heldId) ?? 0;
     if (!Number.isSafeInteger(count) || count < offset || count > s.inputs.length)

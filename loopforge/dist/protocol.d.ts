@@ -834,8 +834,8 @@ export declare function isPromptContextReason(value: unknown): value is PromptCo
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 22 binds initial excerpts to the immutable acceptance. */
-export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 22;
+ *  Schema 23 also binds provider receipts and their admission positions. */
+export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 23;
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
     source: string;
@@ -935,7 +935,58 @@ export interface OperatorFocus {
     continuingParts: number;
     revalidationParts: number;
 }
+/** Read-only comparison. Only observation references are accepted in the
+ * measurement slots. Reports and memory stay explicitly author-supplied. */
+export type ComparisonBasis = {
+    kind: "initial";
+    excerpt?: InitialExcerpt;
+} | {
+    kind: "input";
+    ref: string;
+    partId?: string;
+} | {
+    kind: "memory";
+    memoryId: string;
+    versionRef: string;
+} | {
+    kind: "report" | "observation";
+    ref: string;
+};
+/** An opt-in provider supplies only retained fields after a tool returned.
+ * IDs are opaque and provider-scoped. No model tool can issue these records.
+ * Times are Unix milliseconds. A pointer is never fetched by a read. */
+export interface ToolObservation {
+    providerId: string;
+    resultId: string;
+    observedAt: number;
+    dimensions?: {
+        object?: string;
+        version?: string;
+        sample?: string;
+        environment?: string;
+        configuration?: string;
+        unit?: string;
+        coverage?: string;
+    };
+    material: {
+        kind: "metadata";
+    } | {
+        kind: "pointer";
+        lifetime: "session" | "workspace" | "version";
+        scopeId: string;
+    } | {
+        kind: "excerpt";
+        start: number;
+        text: string;
+    };
+}
 export interface RoundSources {
+    /** Positions are captured at admission, never backfilled into an earlier Dream. */
+    toolObservations?: {
+        afterDreams: number;
+        afterInputs: number;
+        record: ToolObservation;
+    }[];
     heldId: string;
     inputs: ReceivedInput[];
     /** Number of already received inputs at each Dream, in patch order.
@@ -956,7 +1007,7 @@ export interface IntakeReceipt {
     status: "stored" | "duplicate" | "not_received" | "unknown";
     localRef?: string;
 }
-export type DeliveryEvent = "first" | "continue" | "retry" | "input" | "dream" | "compact" | "takeover" | "lost" | "redo" | "assistance" | "terminal" | "read";
+export type DeliveryEvent = "first" | "continue" | "retry" | "input" | "tool_observation" | "dream" | "compact" | "takeover" | "lost" | "redo" | "assistance" | "terminal" | "read";
 export interface DeliveryItem {
     ref: string;
     version: string;
@@ -1035,7 +1086,9 @@ export interface HostControl {
 export interface PromptArtifact {
     delivery?: DeliveryPlan;
     schemaVersion: typeof PROMPT_ARTIFACT_SCHEMA_VERSION;
-    /** Digest of this held round’s ordered originals, independent of display. */
+    /** Tool positions are bound to the held identity even when no originals arrived. */
+    toolDigest?: string;
+    /** Digest of this held round’s ordered originals and tool digest, independent of display. */
     inputDigest?: string;
     /** Round identity: `loop:<loopId>:round:<n>`. */
     roundId: string;

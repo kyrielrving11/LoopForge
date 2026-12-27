@@ -135,8 +135,8 @@ export function isPromptContextReason(value) {
  *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
  *  boundary.
  *
- *  Schema 22 binds initial excerpts to the immutable acceptance. */
-export const PROMPT_ARTIFACT_SCHEMA_VERSION = 22;
+ *  Schema 23 also binds provider receipts and their admission positions. */
+export const PROMPT_ARTIFACT_SCHEMA_VERSION = 23;
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

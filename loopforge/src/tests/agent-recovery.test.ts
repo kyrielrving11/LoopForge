@@ -633,11 +633,17 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
 
       // v4.1.4: a dream recorded in the held round is abandoned by the
       // recovery and must be reported, never leaked into the directive.
+      const sample = await mgr.recordToolObservation(mgr.getSubmissionHandle(sessionId), {
+        providerId: "fixture", resultId: "abandoned", observedAt: 42,
+        material: { kind: "excerpt", start: 0, text: "ABANDONED_OBSERVATION" },
+      });
+      const ref = sample.toolReceipt!.ref;
       const dreamed = await TOOL_HANDLERS.loopforge_dream(mgr, {
         delivery: "full",
         submissionHandle: mgr.getSubmissionHandle(sessionId),
         memory_patch: {
-          upsert: [{ id: "dream-only", text: "DISCARDED_DREAM_MARKER" }],
+          upsert: [{ id: "dream-only", text: "DISCARDED_DREAM_MARKER", sources: [ref] }],
+          revisit: [{ memoryId: "dream-only", op: "mark" }],
           opening: { scope: "held", items: [{ kind: "memory", memoryId: "dream-only" }] },
         },
       });
@@ -656,6 +662,11 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         },
       });
       assert.ok(redo.prompt, "the valid recovery returns a redo prompt");
+      assert.deepEqual(mgr.getSourceView(loopId, "history", { refs: [ref] }).items, [{ available: false }]);
+      assert.deepEqual(mgr.getSourceView(loopId, "history", { select: "compare", previous: ref }).gaps,
+        [{ reason: "previous_unavailable" }]);
+      assert.deepEqual(mgr.getSourceView(loopId, "memory", { section: "revisit" }).items, []);
+      assert.doesNotMatch(String(redo.prompt), /ABANDONED_OBSERVATION|marked for review/);
       assert.doesNotMatch(String(redo.prompt), /the flaky test needs a clean HOME/);
       assert.match(JSON.stringify(mgr.getSourceView(loopId, "memory", { memoryId: "lesson" })),
         /the flaky test needs a clean HOME/);

@@ -393,7 +393,6 @@ export function compileLoop(
       windowRounds[windowRounds.length - 1],
     ),
     invocationRecovery: request.invocation_recovery === true,
-    restart: request.host_reopen,
   });
   const level = levelForContext(boundary.mode);
   const invocationStartRound = deriveInvocationStartRound(

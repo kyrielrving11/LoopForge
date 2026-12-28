@@ -510,7 +510,6 @@ export declare class RoundLifecycle {
     recompileHeldPrompt(session: McpSession, held: RoundTransactionSnapshot, inputs: InvocationInputs & {
         invocationRecovery?: boolean;
         event?: "lost" | "takeover" | "tool_observation";
-        restart?: import("../protocol.js").HeldRestart;
     }, operation?: OperationContext, context?: HistoryContext, assistance?: {
         requestIds?: string[];
         pendingRequestId?: string;

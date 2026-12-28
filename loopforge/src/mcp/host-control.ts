@@ -3,7 +3,7 @@ import { isPromptContextReason, type HostControl, type HostInstance } from "../p
 import { isRecord } from "../token-utils.js";
 
 const causes: HostControl["cause"][] = [
-  "start", "resume", "lost", "agent_restart_held", "next_request", "successor", "redo",
+  "start", "resume", "lost", "successor", "redo",
 ];
 const id = (v: unknown): v is string => typeof v === "string" && /^[a-zA-Z0-9._:-]{1,256}$/.test(v);
 const positive = (v: unknown) => Number.isSafeInteger(v) && Number(v) > 0;

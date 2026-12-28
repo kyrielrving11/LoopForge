@@ -2,7 +2,7 @@
 import { isPromptContextReason } from "../protocol.js";
 import { isRecord } from "../token-utils.js";
 const causes = [
-    "start", "resume", "lost", "agent_restart_held", "next_request", "successor", "redo",
+    "start", "resume", "lost", "successor", "redo",
 ];
 const id = (v) => typeof v === "string" && /^[a-zA-Z0-9._:-]{1,256}$/.test(v);
 const positive = (v) => Number.isSafeInteger(v) && Number(v) > 0;

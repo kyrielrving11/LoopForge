@@ -360,9 +360,7 @@ export class RoundDriver {
       throw new CompileFailureError("no held prompt exists to recompile");
     }
     const reason = held.promptArtifact.contextReason;
-    const preserveInvocationRecovery = !request.host_reopen && reason === "invocation_recovery";
-    const restart = request.host_reopen ??
-      (reason === "agent_restart_held" || reason === "next_request" ? reason : undefined);
+    const preserveInvocationRecovery = reason === "invocation_recovery";
     const compileRequest = {
       ...request,
       round: held.round,
@@ -382,7 +380,6 @@ export class RoundDriver {
       held_dreams: held.dreams,
       constraints_from_plan: held.compiled?.planConstraints ?? [],
       held_sources: held.sources,
-      ...(restart ? { host_reopen: restart } : {}),
       held_before_count: held.beforeEvidence.length,
       held_observations: held.beforeEvidence,
       delivery_event: request.delivery_event ?? held.promptArtifact.delivery?.event,

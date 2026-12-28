@@ -75,7 +75,7 @@ export const CONTEXT_MODE_DESCRIPTION = "Derived from the returned PromptArtifac
     "outputs and " +
     "uncommitted reasoning do not carry. Reasons: first_round, agent_requested " +
     "(prior next_context=\"fresh_invocation\"), recovery_redo, " +
-    "agent_restart_held, next_request, invocation_recovery. same_invocation " +
+    "invocation_recovery. same_invocation " +
     "(agent_continuation) follows committed next_context=\"same_invocation\" " +
     "into the next round. same_round_retry (enforcement_retry) is selected by " +
     "the held attempt, not by matching rejected check ids. " +
@@ -124,7 +124,7 @@ export function renderRoundGuidance(density) {
  *  the enum values; every human surface uses this ONE mapping.
  *
  *  `recoveryBoundary` means a committed rollback directive governs this
- *  compile. A held restart after a redo must
+ *  compile. Invocation recovery after a redo must
  *  keep the recovery-lesson fact instead of dropping it. `attempt` tells an
  *  invocation recovery of a held retry (attempt > 1, retry lessons exist)
  *  from the recovery of a lost same_invocation prompt (attempt 1, none). */
@@ -139,9 +139,6 @@ export function formatContextBoundaryLabel(mode, reason, options = {}) {
     if (reason === "agent_requested") {
         return "clean context — agent chose fresh (fresh_invocation; " +
             "agent_requested; Loop Memory and governance carried)";
-    }
-    if (reason === "agent_restart_held" || reason === "next_request") {
-        return "clean context — " + reason + " (fresh_invocation; same logical round and attempt)";
     }
     if (reason === "invocation_recovery") {
         // A lost same_invocation prompt (attempt 1) has no rejected attempt, so

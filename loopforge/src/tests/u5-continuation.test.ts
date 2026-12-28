@@ -321,7 +321,9 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     await add(named());
     const first = await activate();
     const former = owner;
-    await activate("agent_restart_held");
+    await manager.dream(handle(), { upsert: [{ id: "late", text: "Revised before loss" }] });
+    await activate("lost");
+    assert.notEqual(owner.promptHash, first);
     const before = capture();
     await assert.rejects(peer.dispatch({ method: "tools/call", params: { channel, generation: former.generation,
       instanceId: former.instance!.instanceId, name: "loopforge_next", retainedPrompt: first,

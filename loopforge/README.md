@@ -125,9 +125,7 @@ Every continuing round states `next_context`: `"same_invocation"` continues the
 current conversation, `"fresh_invocation"` starts the next one clean
 (`fresh_invocation` / `agent_requested`); a stopping round omits it. The first
 round, a committed recovery redo and invocation recovery use fresh context.
-A capable supervisor also exposes `loopforge_restart_held`. It confirms a new
-native conversation and the exact L2 prompt before releasing execution at the
-same round and attempt. Ordinary rejections never force a conversation reset.
+Ordinary rejections never force a conversation reset.
 `same_round_retry` (in-context repair) continues the original invocation with
 the failure lessons injected. If that invocation is gone, the lifecycle owner calls
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
@@ -474,10 +472,6 @@ verifying receipt in the intended instance. This saves the confirmed plan
 without duplicating the prompt and issues the updated handle. MCP clients
 cannot write acknowledgements through agent tools. The supervised adapter
 uses private host control to confirm the instance and fence earlier writers.
-The standard CLI exposes `loopforge_restart_held` for a same-attempt restart.
-Only a host that supplies trusted request identities and answer receipts
-can also offer `loopforge_defer_restart`.
-
 Check `capabilities.experimental["loopforge/context"]` at initialization.
 Embedded servers may set the second `McpServer` constructor argument to the
 UTF-8 byte limit of a serialized MCP tool result. If a response cannot fit,

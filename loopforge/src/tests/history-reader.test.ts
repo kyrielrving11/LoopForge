@@ -90,7 +90,7 @@ describe("committed history reader", () => {
       attempt: 2,
       level: "l2",
       contextMode: "same_round_retry",
-      contextReason: "agent_restart_held",
+      contextReason: "invocation_recovery",
       renderedPrompt: "retry",
       promptHash: "hash-1",
       stateHash: "state-1",

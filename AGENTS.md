@@ -202,7 +202,7 @@ boundary. Every continuing round states the Agent's `next_context`:
 round clean (`fresh_invocation / agent_requested`). A stopping round omits it.
 The first round, a committed recovery redo and real invocation loss enter
 fresh context. Rejections keep the conversation regardless of attempt count.
-A capable host can replace the conversation without submitting the held work.
+The model chooses a new conversation only on a committed continuation. Real loss is a host event.
 It must confirm native identity and prompt delivery before admitting tools.
 The artifact records
 `invocationStartRound`; the header states when the invocation started and how

@@ -12,7 +12,7 @@ let manager: SessionManager;
 let sid: string;
 const handle = () => manager.getSubmissionHandle(sid)!;
 const held = () => manager.get(sid)!.roundSnapshot!;
-const prepare = async (operationId: string, cause: HostControl["cause"] = "agent_restart_held") => {
+const prepare = async (operationId: string, cause: HostControl["cause"] = "lost") => {
   const result = await manager.transitionHost(loopId, handle(), { action: "prepare", operationId,
     generation: manager.hostState(loopId)?.generation ?? 0, cause });
   assert.equal(result.control.phase, "prepared");
@@ -38,23 +38,14 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B5 host ownership is separate from a held prompt", () => {
-  it("derives reservation identity only from a live handle and a resolved request", async () => {
-    const scope = (version: unknown) => manager.hostRequestScope(loopId, version);
-    const before = handle();
-    assert.equal(scope(before), null);
-    const sourceKey = { source: "desk", messageId: "Q", revision: "1" };
-    const requestId = "job";
-    await manager.receiveInput(before, { sourceKey, original: "review", requestId, relation: { kind: "new" } });
-    assert.equal(scope(before), null);
-    const prior = structuredClone(store.listEntries(loopId));
-    assert.deepEqual(scope(handle()), { source: "desk", requestId });
-    assert.deepEqual(store.listEntries(loopId), prior);
-    await manager.receiveInput(handle(), { sourceKey: { ...sourceKey, revision: "2" }, original: "withdraw",
-      requestId, relation: { kind: "withdraw", target: sourceKey, range: { whole: true } } });
-    assert.equal(scope(handle()), null);
+  it("refuses obsolete same-attempt restart causes before any control transition", () => {
+    for (const cause of ["agent_restart_held", "next_request"]) {
+      assert.throws(() => parseTransition({ action: "prepare", operationId: "retired", generation: 1, cause }));
+    }
+    assert.equal(manager.hostState(loopId)?.generation, 1);
   });
 
-  it("retains attempt, before evidence, constraints and rejection during explicit L0 to L2 takeover", async () => {
+  it("retains attempt, before evidence, constraints and rejection when a lost invocation requires L2", async () => {
     installFailingRequiredCommand();
     for (let attempt = 2; attempt <= 4; ++attempt) {
       const result = await manager.advance(handle(), { decision: "complete", memory_patch: {} });
@@ -63,6 +54,8 @@ describe("B5 host ownership is separate from a held prompt", () => {
       assert.equal(manager.hostState(loopId)?.generation, 1);
     }
     const old = structuredClone(held());
+    await assert.rejects(prepare("retry"), /requires an L2/);
+    await manager.resume(loopId, { invocationLost: true });
     const state = await prepare("retry");
     assert.equal(state.originalReason, "enforcement_retry");
     assert.equal(state.heldId, old.sources.heldId);
@@ -70,7 +63,7 @@ describe("B5 host ownership is separate from a held prompt", () => {
     assert.equal(current.attempt, 4);
     assert.deepEqual(current.beforeEvidence, old.beforeEvidence);
     assert.deepEqual(current.retryContext, old.retryContext);
-    assert.equal(current.promptArtifact!.contextReason, "agent_restart_held");
+    assert.equal(current.promptArtifact!.contextReason, "invocation_recovery");
     assert.equal(current.promptArtifact!.level, "l2");
     assert.match(current.promptArtifact!.renderedPrompt, /Preserve the draft/);
     await activate(state, "two");
@@ -95,6 +88,7 @@ describe("B5 host ownership is separate from a held prompt", () => {
     const result = await manager.dream(handle(), { upsert: [{ id: "memo", text: "One opening only." }],
       opening: { scope: "held", items: [{ kind: "memory", memoryId: "memo" }] } });
     assert.ok(result.dream?.applied, JSON.stringify(result.submissionError));
+    await manager.resume(loopId, { invocationLost: true });
     const pending = await prepare("pending");
     assert.match(held().promptArtifact!.renderedPrompt, /One opening only/);
     assert.equal(held().sources.openingAcks?.length ?? 0, 0);

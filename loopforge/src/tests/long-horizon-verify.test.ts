@@ -207,7 +207,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.ok(p.includes("Machine Evidence (delta)"), "L1 carries the previous posture as one delta line");
     assert.match(p, /R1: .*workspace 1 path changed/);
     assert.ok(p.includes("- [plan] (r1) 1) core functions"), "Loop Memory renders in full at L1");
-    assert.ok(p.includes("### Governance (IDs)"));
+    assert.ok(p.includes("### Task (IDs)"));
     assert.ok(p.includes(CONSTRAINTS[0]!), "hard constraints stay inline every round");
     const receipt = receiptOf(r);
     assert.equal(receipt.disposition, "accepted");

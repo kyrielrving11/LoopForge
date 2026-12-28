@@ -2349,9 +2349,6 @@
         "invocation_recovery": {
           "type": "boolean"
         },
-        "host_reopen": {
-          "$ref": "#/$defs/HeldRestart"
-        },
         "invocation_start_round": {
           "type": "number"
         },
@@ -2534,8 +2531,6 @@
         "agent_continuation",
         "recovery_redo",
         "enforcement_retry",
-        "agent_restart_held",
-        "next_request",
         "invocation_recovery"
       ]
     },
@@ -3530,13 +3525,6 @@
       ],
       "description": "Receipt for rendering only. No host delivery is implied by compilation."
     },
-    "HeldRestart": {
-      "type": "string",
-      "enum": [
-        "agent_restart_held",
-        "next_request"
-      ]
-    },
     "HostInstance": {
       "type": "object",
       "properties": {
@@ -3596,9 +3584,6 @@
         },
         "cause": {
           "anyOf": [
-            {
-              "$ref": "#/$defs/HeldRestart"
-            },
             {
               "type": "string",
               "enum": [

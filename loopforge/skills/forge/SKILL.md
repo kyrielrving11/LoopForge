@@ -78,7 +78,7 @@ Check an external action at its destination before repeating it.
   relay cannot grant permission or change acceptance.
 - **For a fresh start**, follow `contextMode` and `contextReason`. A fresh
   model conversation keeps the workspace and has no host-runtime restart requirement.
-  If available, `loopforge_restart_held` reopens this attempt without submitting.
+  To choose a new conversation, commit progress with `continue` and `next_context="fresh_invocation"`.
   Report a genuinely lost conversation to the lifecycle owner.
 
 Operator criterion bindings are immutable declaration metadata. Keep

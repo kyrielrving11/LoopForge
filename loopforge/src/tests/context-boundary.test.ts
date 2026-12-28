@@ -381,7 +381,6 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
       { level: "l2", mode: "fresh_invocation", reason: "first_round", attempt: 1, round: 1 },
       { level: "l2", mode: "fresh_invocation", reason: "agent_requested", attempt: 1, round: 3 },
       { level: "l2", mode: "fresh_invocation", reason: "recovery_redo", attempt: 1, round: 3 },
-      { level: "l2", mode: "fresh_invocation", reason: "agent_restart_held", attempt: 3, round: 3 },
       { level: "l2", mode: "fresh_invocation", reason: "invocation_recovery", attempt: 2, round: 3 },
       { level: "l2", mode: "fresh_invocation", reason: "invocation_recovery", attempt: 1, round: 3 },
       { level: "l1", mode: "same_invocation", reason: "agent_continuation", attempt: 1, round: 3 },

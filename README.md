@@ -121,9 +121,8 @@ summaries, or cache state.
 
 A fresh invocation keeps the loop identity and current workspace, but does not
 carry the previous transcript, tool output, or uncommitted reasoning. A retry
-keeps the logical round and uses a new attempt. Repeated rejection keeps the conversation. A
-controlled host offers `loopforge_restart_held` for a clean conversation
-at the same round and attempt. True loss uses `loopforge_resume` with
+keeps the logical round and uses a new attempt. Choose a fresh conversation by submitting
+`continue` with `next_context="fresh_invocation"`. True loss uses `loopforge_resume` with
 `invocationLost`. Each confirmed compaction reads the current work through
 `loopforge_status(view="current")` and checks the live handle before and
 after. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).

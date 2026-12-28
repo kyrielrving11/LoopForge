@@ -272,12 +272,6 @@ export declare class SessionManager implements SessionRegistry {
     /** The persisted generation is independent of the held prompt. A tool
      * handle can be recovered by reading status, but cannot mint an executor. */
     hostState(loopId: string): HostControl | undefined;
-    /** Private, read-only. Use the same visible inputs, recovery directives
-     * and held position as an opening. The host cannot supply an identity. */
-    hostRequestScope(loopId: string, handle: unknown): {
-        source: string;
-        requestId: string;
-    } | null;
     transitionHost(loopId: string, handle: unknown, command: HostTransition): Promise<{
         control: HostControl;
         replay: boolean;

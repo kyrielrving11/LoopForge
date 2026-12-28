@@ -345,12 +345,6 @@ export class McpServer {
     }
     const state = this.mgr.hostState(p.loopId);
     if (p.action === "inspect") return { control: state };
-    if (p.action === "request_scope") {
-      if (!state || state.phase !== "active" || state.generation !== p.generation ||
-          state.instance?.instanceId !== p.instanceId)
-        throw new JsonRpcError(-32602, "Inactive request scope");
-      return { request: this.mgr.hostRequestScope(p.loopId, p.submissionHandle) };
-    }
     if (p.action === "input") {
       if (p.mode !== "append" && p.mode !== "initialize")
         throw new JsonRpcError(-32602, "Invalid input admission mode");

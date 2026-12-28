@@ -108,8 +108,6 @@ export const PROMPT_CONTEXT_REASONS = [
     "agent_continuation",
     "recovery_redo",
     "enforcement_retry",
-    "agent_restart_held",
-    "next_request",
     "invocation_recovery",
 ];
 export function isPromptContextMode(value) {

@@ -509,8 +509,7 @@ export function rebindHeldPrompt(
     );
   }
   const previous = held.promptArtifact;
-  if (artifact.contextReason === "invocation_recovery" || artifact.contextReason === "agent_restart_held" ||
-      artifact.contextReason === "next_request") {
+  if (artifact.contextReason === "invocation_recovery") {
     if (artifact.contextMode !== "fresh_invocation") {
       throw new Error(
         "A controlled replacement requires a fresh_invocation recompile",

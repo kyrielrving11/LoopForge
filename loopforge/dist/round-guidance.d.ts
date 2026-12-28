@@ -68,7 +68,7 @@ export declare function renderRoundGuidance(density: GuidanceDensity): string;
  *  the enum values; every human surface uses this ONE mapping.
  *
  *  `recoveryBoundary` means a committed rollback directive governs this
- *  compile. A held restart after a redo must
+ *  compile. Invocation recovery after a redo must
  *  keep the recovery-lesson fact instead of dropping it. `attempt` tells an
  *  invocation recovery of a held retry (attempt > 1, retry lessons exist)
  *  from the recovery of a lost same_invocation prompt (attempt 1, none). */

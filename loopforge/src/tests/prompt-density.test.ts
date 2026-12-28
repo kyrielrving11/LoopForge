@@ -105,7 +105,7 @@ function assemble(
     level?: "l0" | "l1" | "l2";
     contextMode?: "fresh_invocation" | "same_invocation" | "same_round_retry";
     contextReason?: "first_round" | "agent_requested" | "agent_continuation" |
-      "recovery_redo" | "enforcement_retry" | "agent_restart_held" |
+      "recovery_redo" | "enforcement_retry" |
       "invocation_recovery";
     attempt?: number;
   } = {},
@@ -321,7 +321,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         round: 3,
         attempt: 2,
         mode: "fresh_invocation",
-        reason: "agent_restart_held",
+        reason: "invocation_recovery",
         invocationStartRound: 3,
       },
       previousEvidencePosture: fixtureEvidencePosture(2),
@@ -331,7 +331,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       level: "l2",
       attempt: 2,
       contextMode: "fresh_invocation",
-      contextReason: "agent_restart_held",
+      contextReason: "invocation_recovery",
     });
     assert.equal(occurrences(artifact.renderedPrompt, MACHINE_EVIDENCE_AUTHORITY), 1);
   });

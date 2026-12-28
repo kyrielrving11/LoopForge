@@ -1964,7 +1964,7 @@ export class RoundLifecycle {
   async recompileHeldPrompt(
     session: McpSession,
     held: RoundTransactionSnapshot,
-    inputs: InvocationInputs & { invocationRecovery?: boolean; event?: "lost" | "takeover" | "tool_observation"; restart?: import("../protocol.js").HeldRestart },
+    inputs: InvocationInputs & { invocationRecovery?: boolean; event?: "lost" | "takeover" | "tool_observation" },
     operation?: OperationContext,
     context?: HistoryContext,
     assistance?: {
@@ -1988,7 +1988,6 @@ export class RoundLifecycle {
       session.lostContextReason = held.promptArtifact!.contextReason;
     }
     const request = buildLoopRequest(session, inputs);
-    if (inputs.restart) request.host_reopen = inputs.restart;
     request.delivery_event = inputs.event ?? (inputs.invocationRecovery ? "lost" : assistance ? "assistance" : "input");
     if (inputs.invocationRecovery) request.invocation_recovery = true;
     if (assistance) {

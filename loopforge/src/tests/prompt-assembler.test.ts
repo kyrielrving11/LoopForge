@@ -91,7 +91,7 @@ function input(overrides: Partial<PromptAssemblyInput> = {}): PromptAssemblyInpu
         ? "enforcement_retry"
         : requested.round === 1 && attempt === 1
           ? "first_round"
-          : attempt > 1 ? "agent_restart_held" : "agent_requested");
+          : attempt > 1 ? "invocation_recovery" : "agent_requested");
   const state = contextMode === "same_invocation" && requested.round <= 1
     ? { ...requested, round: 2 }
     : requested;
@@ -150,7 +150,7 @@ describe("assemblePromptArtifact — L0", () => {
     const escalated = assemblePromptArtifact(input({
       level: "l2", attempt: 3, state,
     }));
-    assert.equal(escalated.contextReason, "agent_restart_held");
+    assert.equal(escalated.contextReason, "invocation_recovery");
     assert.ok(escalated.renderedPrompt.includes("did not take effect"));
     assert.ok(!escalated.renderedPrompt.includes("Another rejection continues"));
   });

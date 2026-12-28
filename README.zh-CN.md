@@ -68,7 +68,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 每个继续中的轮次都会声明下一次模型对话使用 `same_invocation` 还是 `fresh_invocation`。LoopForge 根据这个边界生成相应密度的 prompt：延续对话使用 L1，新对话使用 L2，同一上下文内的修复重试使用 L0。上下文边界是已提交的事实，不会根据 token 数量、prompt 长度、压缩事件、provider 摘要或缓存状态推断。
 
-新会话沿用 loop 身份和工作区。普通拒收只增加尝试次数。支持[受控接管](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff)的宿主提供 `loopforge_restart_held`，模型可在同一轮、同一次尝试内主动换到干净对话。原对话确实丢失时由宿主使用 `loopforge_resume` 并声明 `invocationLost`。每次确认压缩后，适配器重新读取 `view="current"`，在读取前后核对当前工作版本。
+新会话沿用 loop 身份和工作区。普通拒收只增加尝试次数。模型提交 `continue` 并选择 `next_context="fresh_invocation"` 后，下一轮才会主动更换会话。原对话确实丢失时由宿主使用 `loopforge_resume` 并声明 `invocationLost`。每次确认压缩后，适配器重新读取 `view="current"`，在读取前后核对当前工作版本。
 
 ### 恢复由 Agent 发起，并经过验证
 

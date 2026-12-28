@@ -2105,22 +2105,6 @@ export class SessionManager {
         const state = isRecord(lineage) ? lineage.host_control : undefined;
         return state === undefined ? undefined : parseHostControl(state);
     }
-    /** Private, read-only. Use the same visible inputs, recovery directives
-     * and held position as an opening. The host cannot supply an identity. */
-    hostRequestScope(loopId, handle) {
-        const session = this.getByLoopId(loopId);
-        const held = session?.roundSnapshot;
-        if (!session || session.status !== "running" || held?.kind !== "evaluation")
-            return null;
-        const context = loadHistoryContext(this.loopStore, loopId);
-        const live = this.getSubmissionHandle(session.sessionId, context);
-        if (!live || !isDeepStrictEqual(live, handle) ||
-            held.round <= (context.history.rounds.at(-1)?.round ?? 0))
-            return null;
-        return memoryFrame(context.history, {
-            until: held.round, held, heldDreams: held.dreams,
-        }).state.catalog.currentRequest();
-    }
     async transitionHost(loopId, handle, command) {
         validateLoopId(loopId);
         const parsed = parseSubmissionHandle(handle);
@@ -2169,10 +2153,7 @@ export class SessionManager {
                     prior?.phase === "prepared" || prior?.phase === "freezing"))
                     throw new Error("Generation changed or another handoff is pending");
                 const cause = command.cause;
-                const restart = cause === "agent_restart_held" || cause === "next_request" ? cause : undefined;
-                if (restart && !repeat && prior?.phase !== "active")
-                    throw new Error("No active host to replace");
-                if (!restart && cause !== "resume" && artifact.contextMode !== "fresh_invocation")
+                if (cause !== "resume" && artifact.contextMode !== "fresh_invocation")
                     throw new Error("An independent startup requires an L2 work prompt");
                 const frozen = repeat ? prior : {
                     phase: "freezing", operationId: command.operationId, generation: command.generation + 1,
@@ -2189,10 +2170,9 @@ export class SessionManager {
                 // A trusted revision can turn a prepared successor into an input
                 // refresh. Rebuild its independent opening for the new version.
                 const changed = frozen.transactionId !== held.transactionId;
-                if ((restart && frozen.phase !== "prepared") ||
-                    (changed && (restart || artifact.contextMode === "fresh_invocation"))) {
+                if (changed && artifact.contextMode === "fresh_invocation") {
                     const result = await this.lifecycle.recompileHeldPrompt(session, held, {
-                        restart, event: "takeover", currentUserInstruction: artifact.currentUserInstruction,
+                        event: "takeover", currentUserInstruction: artifact.currentUserInstruction,
                     }, operation, context);
                     if (!result.prompt || result.submissionError)
                         throw new Error("Independent preparation failed");
@@ -2200,8 +2180,7 @@ export class SessionManager {
                 const current = session.roundSnapshot;
                 const next = current.promptArtifact;
                 const selected = verifiedDelivery(next);
-                if (!selected || selected.scope !== frozen.heldId || current.attempt !== frozen.attempt ||
-                    (restart && next.contextReason !== restart))
+                if (!selected || selected.scope !== frozen.heldId || current.attempt !== frozen.attempt)
                     throw new Error("Replacement verification failed");
                 const prepared = { ...frozen, phase: "prepared", transactionId: current.transactionId,
                     deliveryRef: selected.deliveryRef, promptHash: next.promptHash };

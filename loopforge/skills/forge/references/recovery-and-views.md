@@ -103,7 +103,6 @@ an earlier L2 label without starting a new conversation.
 | --- | --- |
 | Conversation was compressed | Read `current` and `handle` in the same conversation. No resume or new round is required. |
 | Conversation actually disappeared | The lifecycle owner uses `loopforge_resume(loopId, invocationLost: true)` to rebuild the held work. |
-| Current approach needs a new conversation now | If offered, call `loopforge_restart_held` with the latest handle. The round and attempt stay the same. |
 | Next round should start fresh | Choose `next_context="fresh_invocation"` in a continuing evaluation. Choose `same_invocation` to retain the conversation. |
 | A required check rejected completion | Read the findings, inspect files and repair the same round with its updated attempt. Previously applied Dreams survive. |
 

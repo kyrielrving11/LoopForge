@@ -38,7 +38,6 @@ export interface ContextBoundaryInput {
      *  every caller states the fact explicitly, so no silent default can turn a
      *  cold handoff back into an in-context retry. */
     invocationRecovery: boolean;
-    restart?: import("./protocol.js").HeldRestart;
 }
 export interface PromptContextBoundary {
     mode: PromptContextMode;
@@ -63,7 +62,6 @@ export interface PromptContextPairInput {
  *  - fresh_invocation / L2 + first_round        (round 1, attempt 1)
  *  - fresh_invocation / L2 + agent_requested    (attempt 1, round > 1)
  *  - fresh_invocation / L2 + recovery_redo      (attempt 1)
- *  - fresh_invocation / L2 + agent_restart_held or next_request (any held attempt)
  *  - fresh_invocation / L2 + invocation_recovery  (attempt > 1, or attempt 1
  *    and round > 1)
  *  - same_invocation / L1 + agent_continuation  (attempt 1, round > 1)

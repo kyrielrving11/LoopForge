@@ -327,7 +327,7 @@ function commonMandatorySections(state, level, recoveryBrief) {
         if (governanceLines.length > 0) {
             sections.push({
                 id: "governance_ids",
-                text: section("Governance (IDs)", governanceLines.join("\n")),
+                text: section("Task (IDs)", governanceLines.join("\n")),
                 mandatory: true,
                 coverageIds: [...criteria.ids, ...constraintIds],
             });
@@ -363,7 +363,7 @@ function commonMandatorySections(state, level, recoveryBrief) {
             });
         }
     }
-    // A retry prompt (L0, or a held restart / invocation recovery of a
+    // A retry prompt (L0, or invocation recovery of a
     // retry) states its rejected attempt ONCE: the decision, then the attempt's
     // gate findings with one action per check. An accepted round carries no
     // findings, so no other prompt level renders this section. An in-context
@@ -693,7 +693,7 @@ export function assemblePromptArtifact(input) {
     const sections = selectSections(input);
     const handoff = input.handoff;
     if (handoff && attempt === 1 && !recoveryBoundary) {
-        const route = "Read the report via loopforge_status(view=current, select=handoff).";
+        const route = "loopforge_status(view=current, select=handoff)";
         const quote = JSON.stringify(handoff.report);
         const room = budget - header.length - footer.length -
             sections.reduce((sum, item) => sum + item.text.length, 0);

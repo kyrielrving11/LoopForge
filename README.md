@@ -138,6 +138,8 @@ Trusted issuers can [declare exact part scopes and reusable text](loopforge/READ
 Focus alone leaves earlier requirements in force. For an exact original use
 `view="inputs", select="read"` with `refs`. Check `unresolved` and each entry
 in `positions` before acting. Add `partId` with one reference for a named part.
+If a focused update has `supplementOf`, pass that value in `refs` to read
+the original it supplements.
 
 ### Recovery is explicit and verified
 
@@ -155,6 +157,9 @@ and has no durable change. New entries start shelved. Every prompt
 includes a count and a lookup route. Read `loopforge_status` with `loopId`
 and `view="memory"`, then select `memoryId` without `section` to retrieve
 current text. The directory may include a ready-to-use `readCurrentExample`.
+For a short excerpt per result, search the directory with `literal` and
+`includeMatches=true`. Use the returned `versionRef` with `memoryId` to
+read the exact version.
 Reserve `section="all"` for listings across IDs. Use `expand` for
 persistent display or `show_next` in a continuing evaluation for one handoff.
 [Memory controls](loopforge/README.md#memory-controls-in-420) explain exact

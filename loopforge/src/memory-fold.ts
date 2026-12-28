@@ -128,6 +128,8 @@ export class MemoryState {
       this.versions.set(version.id, version);
       changed.add(version.id);
     };
+    let sourceHint = " Use a localRef from view=inputs, an observation ref from view=history " +
+      "or a versionRef from view=memory. Keep file paths in the entry text.";
     for (const [i, e] of (patch.upsert ?? []).entries()) {
       const { id, text } = e;
       const old = this.entries.get(id);
@@ -141,9 +143,11 @@ export class MemoryState {
       if (edited) classification.upsertedIds.push(id);
       const previous = prior?.sources ?? [];
       const priorByRef = new Map(previous.map(s => [s.ref, s]));
-      const sources = e.sources?.map(source => {
-        if (!this.catalog.refs.has(source))
-          issue(`upsert[${i}].sources`, "invalid_relation", "source is unavailable at this position");
+      const sources = e.sources?.map((source, index) => {
+        if (!this.catalog.refs.has(source)) {
+          issue(`upsert[${i}].sources[${index}]`, "invalid_relation", "Source unavailable here." + sourceHint);
+          sourceHint = ""; // One correction per patch, one path per rejected reference.
+        }
         const link = priorByRef.get(source);
         if (!edited && link && link.selectedFor === prior?.textRef) return link;
         return { ref: source, first: link?.first ?? ref, selected: ref, selectedFor: edited ? ref : prior!.textRef };

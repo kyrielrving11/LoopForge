@@ -13,6 +13,7 @@ that answers your question. An ordinary read cannot submit work.
 | Question | Read |
 | --- | --- |
 | What is in focus? | `view="current", select="focus"` for explicitly selected requests and other updates. Continuing obligations may be omitted. An empty selection never means the task is complete. |
+| What does this supplement refer to? | If `supplementOf` is present, use `view="inputs", select="read", refs=[supplementOf]`. Check the original's current positions before acting. |
 | What was the initial task? | `view="inputs", select="initial"` for original operator acceptance. For a task slice add `excerpt: {ref, start, end}` using the returned `initialRef` and original UTF-16 offsets, end exclusive. |
 | Which originals are available? | `view="inputs", select="directory"` for identities, scope, positions and render choices without bodies. A pointer never revokes a rule. |
 | What is still in force after compaction? | `view="current"` gives an index. Add `select="task"` for acceptance and changes, or `select="restore"` for active parts, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
@@ -115,7 +116,9 @@ ended, the lifecycle owner must resume by durable `loopId`.
 ## Memory selection
 
 New entries start shelved. Use `loopforge_status` with `view="memory"`.
-Read the directory first or filter by `literal` or `idPrefix`. If present,
+Read the directory first or filter by `literal` or `idPrefix`. For one short
+excerpt per literal hit add `includeMatches=true`. To inspect that exact version,
+pass the row's `id` as `memoryId` with `versionRef` in a fresh query. If present,
 `readCurrentExample` gives arguments for the first ID. Use a fresh query
 with `loopId`, `view="memory"` and `memoryId` for the current text, or
 `memoryIds` for an ordered batch. Omit `section`, filters and the old cursor.
@@ -135,7 +138,8 @@ a question and selects it for an independent start in this attempt.
 ```
 
 - Add `sources` to an upsert to cite known input, observation or memory
-  version references. Dream defaults to a short change receipt when safe.
+  version references. Keep file paths in the entry text. An invalid citation
+  identifies the index to fix. Dream defaults to a short change receipt when safe.
   Request `delivery="full"` for the full prompt. Adopt the new
   handle for an applied change. A `no_effect` result keeps the prior one
   and returns neither a new prompt nor a delivery mode.

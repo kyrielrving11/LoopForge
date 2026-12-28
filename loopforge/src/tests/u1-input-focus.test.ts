@@ -121,14 +121,39 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
       relation: { kind: "supplement", target: base.sourceKey } });
     const prompt = artifact().renderedPrompt;
     assert.doesNotMatch(prompt, /Historical text/);
+    const route = "view=inputs select=read refs=" + JSON.stringify([ref]);
+    assert.ok(prompt.includes(route));
     assert.equal(checkLookup(ref), base.original);
     assert.match(sourceLine(supplement).line, /work-add/);
     const focus = manager.getSourceView(loopId, "current", { select: "focus" });
     assert.doesNotMatch(JSON.stringify(focus), /Historical text/);
-    assert.match(JSON.stringify(focus), /work-add/);
+    const active = (focus.items as { work: { active: { text: string; supplementOf?: string }[] } }[])[0]!.work.active;
+    assert.deepEqual(active.map(p => [p.text, p.supplementOf]), [["work-add", ref]]);
     await add({ ...input("B"), focusRequestIds: ["A"] });
+    assert.ok(artifact().renderedPrompt.includes(route));
     assert.ok(sourceLine(ref).line.includes(base.original));
     assert.ok(sourceLine(supplement).reasons.includes("input_focus"));
+  });
+
+  it("links a multipart supplement once and leaves withdrawal status to the exact read", async () => {
+    const base = input("base");
+    const ref = await add(base);
+    await advance();
+    const relation = { kind: "supplement", target: base.sourceKey } as const;
+    const unresolved = await add({ ...input("wrong-request"), relation });
+    assert.ok(sourceLine(unresolved).reasons.includes("unresolved"));
+    assert.doesNotMatch(artifact().renderedPrompt, /Supplement to original/);
+    const update = await add({ ...input("extra", "host", "base"), relation,
+      parts: [{ id: "body", start: 2, end: 5 }] });
+    const route = "view=inputs select=read refs=" + JSON.stringify([ref]);
+    assert.equal(artifact().renderedPrompt.split(route).length, 2);
+    assert.doesNotMatch(sourceLine(update).line, /select=read/);
+    const withdrawal = await add({ ...input("cancel", "host", "base"),
+      relation: { kind: "withdraw", target: base.sourceKey, range: { whole: true } } });
+    const original = manager.getSourceView(loopId, "inputs", { select: "read", refs: [ref] });
+    assert.deepEqual((original.items as { positions: unknown[] }[])[0]!.positions,
+      [{ status: "retired", changedBy: withdrawal }]);
+    assert.doesNotMatch(artifact().renderedPrompt, /work-base/);
   });
 
   it("does not reopen a report or the original task on held updates, including an effect Dream", async () => {

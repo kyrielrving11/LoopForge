@@ -187,11 +187,17 @@ function operatorSections(plan, choices) {
                 });
             text += "\n";
         }
+        let linked;
         for (const line of lines) {
             if (previous.has(line))
                 continue;
-            const start = text.length;
             const part = "part" in line ? line.part : undefined;
+            // Parts of one original are contiguous. Keep the lookup outside their body ranges.
+            if ((id === "input_arrivals" || id === "input_focus") && part?.supplementOf && linked !== line.ref) {
+                text += `Supplement to original · view=inputs select=read refs=${JSON.stringify([part.supplementOf])} (check current status)\n`;
+                linked = line.ref;
+            }
+            const start = text.length;
             const choice = part?.partId && choices?.get(inputKey(line.ref, part.partId));
             const expand = choice === "expand";
             text += renderInputLine(line, expand);

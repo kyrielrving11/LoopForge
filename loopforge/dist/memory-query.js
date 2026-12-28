@@ -1,14 +1,18 @@
 import { memoryFrame } from "./loop-memory.js";
-export const memorySelectors = ["memoryId", "memoryIds", "literal", "idPrefix", "versionRef",
+import { splitsPair } from "./initial-input.js";
+export const memorySelectors = ["memoryId", "memoryIds", "literal", "includeMatches", "idPrefix", "versionRef",
     "textRef", "section", "watchId", "sourceRef", "objectRef", "on"];
 /** Validate before replay. Diagnostics describe valid selectors without
  * echoing arbitrary input or implying that a requested ID exists. */
 export function memoryQueryIssue(q) {
-    const keys = Object.keys(q).filter(k => k !== "pageSize" && k !== "cursor" && k !== "section");
+    const keys = Object.keys(q).filter(k => !["pageSize", "cursor", "section", "includeMatches"].includes(k));
     const only = (...allowed) => keys.every(k => allowed.includes(k));
     const name = (s) => typeof s === "string" && s.length > 0;
-    if (Object.entries(q).some(([k, v]) => !["cursor", "pageSize", "memoryIds"].includes(k) && !name(v)))
-        return "Use non-empty strings for memory selectors other than memoryIds.";
+    if ("includeMatches" in q && (typeof q.includeMatches !== "boolean" || !name(q.literal) ||
+        (q.section !== undefined && q.section !== "directory")))
+        return "Use boolean includeMatches only with literal in the memory directory.";
+    if (Object.entries(q).some(([k, v]) => !["cursor", "pageSize", "memoryIds", "includeMatches"].includes(k) && !name(v)))
+        return "Use non-empty strings for memory selectors other than memoryIds and includeMatches.";
     if ("memoryIds" in q && (!Array.isArray(q.memoryIds) || !q.memoryIds.length || !q.memoryIds.every(name)))
         return "Use a non-empty array of non-empty IDs for memoryIds.";
     switch (q.section) {
@@ -51,6 +55,28 @@ export function memoryQueryIssue(q) {
             return "Choose one of memoryId, memoryIds, literal or idPrefix. Use section for revisions, links, changes, revisit or matches.";
         default: return "For memory omit section or use directory, all, revisions, links, changes, revisit or matches.";
     }
+}
+/** Prefer an already visible field. Only an explicit request can expose body text. */
+function literalMatch(v, text, literal, preview) {
+    const fields = { id: v.id, title: v.title, text };
+    for (const matchedField of ["id", "title", "text"]) {
+        const value = fields[matchedField];
+        if (!value)
+            continue;
+        const at = value.indexOf(literal);
+        if (at < 0)
+            continue;
+        if (!preview)
+            return true;
+        let start = Math.max(0, at - 48);
+        if (splitsPair(value, start))
+            start--;
+        let end = Math.min(value.length, at + literal.length + 48, start + 160);
+        if (splitsPair(value, end))
+            end--;
+        return { matchedField, excerpt: value.slice(start, end), range: [start, end] };
+    }
+    return false;
 }
 /** Reference selection and review marks can age independently. */
 export function inheritedLinks(v) {
@@ -165,13 +191,19 @@ export function queryMemory(history, held, q, observation) {
             return r ? item(r) : { id, ...unavailable };
         });
     }
-    return view.entries.filter(e => (!q.idPrefix || e.id.startsWith(q.idPrefix)) &&
-        (!q.literal || e.text.includes(q.literal) || e.id.includes(q.literal) ||
-            current.get(e.id).title?.includes(q.literal))).map(e => {
+    const rows = [];
+    for (const e of view.entries) {
+        if (q.idPrefix && !e.id.startsWith(q.idPrefix))
+            continue;
         const v = current.get(e.id);
+        const match = !q.literal || literalMatch(v, e.text, q.literal, q.includeMatches);
+        if (!match)
+            continue;
         const r = latest.get(v.id);
-        return q.section === "all" ? item(r) :
-            { id: v.id, title: v.title, round: e.round, ...(v.revisit && { revisit: v.revisit }), expanded: v.expanded, versionRef: v.versionRef, held: r.held };
-    });
+        rows.push(q.section === "all" ? item(r) :
+            { id: v.id, title: v.title, round: e.round, ...(v.revisit && { revisit: v.revisit }),
+                expanded: v.expanded, versionRef: v.versionRef, held: r.held, ...(match !== true && match) });
+    }
+    return rows;
 }
 //# sourceMappingURL=memory-query.js.map

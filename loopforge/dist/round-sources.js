@@ -245,6 +245,7 @@ export function inputResolver() {
             if (r.kind === "withdraw")
                 return true;
         }
+        const position = r.kind === "supplement" ? { localRef, supplementOf: target.localRef } : { localRef };
         if (item.parts) {
             // Part labels give edits an address. They do not limit the source
             // text to be delivered. Keep the residual spans in original order.
@@ -252,11 +253,11 @@ export function inputResolver() {
             const gap = (end) => {
                 const text = original.slice(start, end);
                 if (text.trim())
-                    active.push({ localRef, text, span: { start, end } });
+                    active.push({ ...position, text, span: { start, end } });
             };
             for (const p of item.parts) {
                 gap(p.start);
-                active.push({ localRef, partId: p.id, text: original.slice(p.start, p.end),
+                active.push({ ...position, partId: p.id, text: original.slice(p.start, p.end),
                     ...(p.scope ? { scope: p.scope } : {}),
                     ...(p.scope === "request" ? { request: { source: item.sourceKey.source, requestId: item.requestId } } : {}) });
                 start = p.end;
@@ -264,7 +265,7 @@ export function inputResolver() {
             gap(original.length);
         }
         else
-            active.push({ localRef, text: original });
+            active.push({ ...position, text: original });
         known.set(identity, item);
         return true;
     }

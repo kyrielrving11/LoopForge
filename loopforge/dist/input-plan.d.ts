@@ -48,6 +48,7 @@ export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<s
         earlierRetiredParts?: number | undefined;
         retired: {
             localRef: string;
+            supplementOf?: string;
             span?: {
                 start: number;
                 end: number;
@@ -66,6 +67,7 @@ export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<s
             requiresRevalidation: true;
             text: string;
             localRef: string;
+            supplementOf?: string;
             span?: {
                 start: number;
                 end: number;
@@ -97,6 +99,7 @@ export declare function orientation(plan?: InputPlan): {
         scope?: import("./protocol.js").InputScope | undefined;
         partId?: string | undefined;
         localRef: string;
+        supplementOf?: string | undefined;
         span?: {
             start: number;
             end: number;

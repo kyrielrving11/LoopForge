@@ -308,6 +308,7 @@ const TOOL_BASE_SCHEMAS = [
                 deliveryRef: { type: "string", description: "Select an explained delivery, or pin inputs to the currently held work delivery." },
                 versionRef: { type: "string" }, textRef: { type: "string" },
                 literal: { type: "string" }, idPrefix: { type: "string" },
+                includeMatches: { type: "boolean", description: "With literal in the memory directory only. Return matchedField, a short excerpt and its UTF-16 range." },
                 watchId: { type: "string" }, sourceRef: { type: "string" }, objectRef: { type: "string" },
                 on: { type: "string", enum: ["revision", "addition"] },
                 pageSize: { type: "integer", minimum: 1, description: "Maximum rows per source page." },

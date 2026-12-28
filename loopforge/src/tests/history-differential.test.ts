@@ -65,7 +65,7 @@ function capture<T>(fn: () => T): Outcome<T> {
       // The old oracle rejects the unknown sources field before it can
       // check its visibility. Both versions must refuse the broken link.
       error: error instanceof Error ? `${error.name}: ${error.message}`.replace(
-        /memory_patch\.upsert\[0\](?:\.sources invalid_relation| unknown_field)$/, "invalid citation",
+        /memory_patch\.upsert\[0\](?:\.sources\[0\] invalid_relation| unknown_field)$/, "invalid citation",
       ) : String(error),
     };
   }

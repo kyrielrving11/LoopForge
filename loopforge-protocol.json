@@ -617,6 +617,48 @@
       ],
       "description": "Optional on the first directory page when a complete row and the example\nfit. These are fresh loopforge_status arguments for the first visible ID.\nResolves the current text at read time regardless of the directory snapshot."
     },
+    "MemoryMatchExcerpt": {
+      "type": "object",
+      "properties": {
+        "matchedField": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "id"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "title"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            }
+          ]
+        },
+        "excerpt": {
+          "type": "string"
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "matchedField",
+        "excerpt",
+        "range"
+      ],
+      "description": "Extra fields on a literal directory hit when includeMatches is true.\nThe row's versionRef identifies the exact source of the excerpt."
+    },
     "MemoryVersion": {
       "type": "object",
       "properties": {
@@ -2807,6 +2849,9 @@
       "type": "object",
       "properties": {
         "localRef": {
+          "type": "string"
+        },
+        "supplementOf": {
           "type": "string"
         },
         "span": {

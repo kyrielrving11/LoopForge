@@ -146,9 +146,22 @@ export function parseMemoryPatch(raw) {
                     ? "empty_text" : "invalid_value", "expected nonempty text");
             if ("title" in item && item.title !== null && !nonempty(item.title))
                 issue(path + ".title", "invalid_value", "expected a nonempty title or null");
-            if ("sources" in item && (!Array.isArray(item.sources) ||
-                !item.sources.every(nonempty) || new Set(item.sources).size !== item.sources.length))
-                issue(path + ".sources", "invalid_relation", "expected unique source references");
+            if (!("sources" in item))
+                continue;
+            if (!Array.isArray(item.sources)) {
+                issue(path + ".sources", "invalid_relation", "expected an array of unique source references");
+                continue;
+            }
+            const refs = new Set();
+            for (const [index, ref] of item.sources.entries()) {
+                const at = `${path}.sources[${index}]`;
+                if (!nonempty(ref))
+                    issue(at, "invalid_relation", "expected a nonempty source reference");
+                else if (refs.has(ref))
+                    issue(at, "invalid_relation", "duplicate source reference");
+                else
+                    refs.add(ref);
+            }
         }
         if (issues.length === 0)
             Object.assign(patch, { [field]: structuredClone(items) });

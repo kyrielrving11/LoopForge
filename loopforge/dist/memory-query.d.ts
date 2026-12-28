@@ -5,6 +5,7 @@ export interface MemoryQuery {
     memoryId?: string;
     memoryIds?: string[];
     literal?: string;
+    includeMatches?: boolean;
     idPrefix?: string;
     versionRef?: string;
     textRef?: string;

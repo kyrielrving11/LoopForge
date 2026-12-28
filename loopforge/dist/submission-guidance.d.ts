@@ -120,7 +120,7 @@ export declare const DREAM_DELIVERY_GUIDANCE: string;
  * Values in angle brackets stand for caller-selected references. */
 export declare const TOOL_HELP: {
     readonly memory: {
-        readonly read: "Use view=memory and loopId. Omit section for memoryId or memoryIds. Add versionRef to memoryId for an exact prior position. Use section=revisions for history.";
+        readonly read: "Use view=memory and loopId. Add includeMatches=true to a literal directory search for one excerpt per hit. Omit section for memoryId or memoryIds. Add versionRef to memoryId for an exact prior position. Use section=revisions for history.";
         readonly write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
         readonly review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.";
         readonly watch: "One operation per watch ID. Bind to a trusted localRef with on=revision, addition or object. For seen, pass id and through from section=changes. Other operations are mute, resume, unbind and transfer with to=<memoryId>.";

@@ -200,8 +200,10 @@ Coverage records distinguish inline ids (`rendered`) from those available
 through the task route (`onDemand`). Neither is proof of understanding.
 
 Earlier whole requests are counted and linked to the input directory.
-A supplement quotes the update and keeps earlier whole messages available
-on demand, even in the same request. Explicit focus still brings a request
+A resolved supplement in focus or new arrivals links to the exact original.
+Use `view="inputs"`, `select="read"` and `refs=[supplementOf]` from the
+focus view. Check the returned positions for later edits or withdrawals.
+Earlier whole messages stay on demand. Explicit focus still brings a request
 forward. Named parts, surviving spans and withdrawal notices preserve their
 scope. Arrival order never cancels a request. A trusted application
 can include `focusRequestIds` in an input to select known requests from the
@@ -335,6 +337,11 @@ With a durable loop ID, use `loopforge_status` and these views.
   current text. Omit `section`, filters and any directory cursor for an
   exact `memoryId` or an ordered batch of `memoryIds`. Use `section="all"`
   for current bodies across IDs. Both listings accept `literal` or `idPrefix`.
+  For a directory search with `literal`, add `includeMatches=true` to see
+  one excerpt per hit. The first matching field wins in `id`, `title`, `text`
+  order. `range` gives the excerpt's UTF-16 offsets in `matchedField`, end
+  exclusive. Excerpts are capped at 160 code units. Read `memoryId` with
+  the row's `versionRef` for the exact version.
 - `history` reads committed rounds on the visible branch, including full report
   text. Select by `round`, an exact `filter`, or an ordered list of observation,
   report or transaction `refs`. Held work never creates a history entry.
@@ -404,7 +411,9 @@ or shelving cancel a temporary appearance. Recovery accepts only upserts.
 
 Replace the placeholders with exact visible references. Source lists can cite
 inputs, before observations, earlier committed after observations or previous
-memory versions. A citation records author choice. Omit `sources` or `title`
+memory versions. A citation records author choice. Keep file paths in the
+entry text. If a citation is rejected, correct the indicated `sources` index
+and retry the patch. Omit `sources` or `title`
 to inherit them. Clear with `[]` or `null` respectively. With `view="memory"`,
 use `section="revisions"` and `memoryId` for history, optionally filtered by
 `textRef`. Use `memoryId` with `versionRef` to inspect a single patch position.

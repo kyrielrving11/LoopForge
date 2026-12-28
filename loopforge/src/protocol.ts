@@ -120,6 +120,15 @@ export interface MemoryDirectoryHint {
   readCurrentExample: { loopId: string; view: "memory"; memoryId: string };
 }
 
+/** Extra fields on a literal directory hit when includeMatches is true.
+ * The row's versionRef identifies the exact source of the excerpt. */
+export interface MemoryMatchExcerpt {
+  matchedField: "id" | "title" | "text";
+  excerpt: string;
+  /** Half-open UTF-16 range of the excerpt within matchedField. */
+  range: number[];
+}
+
 /** Exact patch positions within one lifetime of an ID. */
 export interface MemoryVersion {
   id: string;
@@ -984,6 +993,8 @@ export interface ReceivedInput {
  * previous branch cannot confer current execution authority. */
 export interface InputPosition {
   localRef: string;
+  /** Resolved original of a supplement. Check its current status before use. */
+  supplementOf?: string;
   /** Unlabelled text between named parts. Only a whole edit can target it. */
   span?: { start: number; end: number };
   partId?: string;

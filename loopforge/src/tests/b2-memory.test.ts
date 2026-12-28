@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SessionManager } from "../mcp/session.js";
 import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
 import { MemoryLoopStore, evaluationFor } from "./_helpers.js";
-import type { LoopMemoryPatch, MemoryVersion, MemoryWatch, TrustedInput } from "../protocol.js";
+import type { LoopMemoryPatch, MemoryMatchExcerpt, MemoryVersion, MemoryWatch, TrustedInput } from "../protocol.js";
 import type { MemoryQuery } from "../memory-query.js";
 import { LOOP_MEMORY_LIMITS, replayLoopMemory, validateLoopMemoryPatch, emptyLoopMemoryView } from "../loop-memory.js";
 import { derivePolicyMetrics } from "../policy-metrics.js";
@@ -71,6 +71,36 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B2 / versioned memory and visible sources", () => {
+  it("locates invalid source elements without echoing them or discarding valid citations on retry", async () => {
+    const ref = await receive(input("message", "1"));
+    const before = durable(), token = handle();
+    const file = "private/path.txt";
+    for (const [sources, path, reason] of [
+      [[ref, file], "[1]", /view=inputs.*view=history.*view=memory.*file paths/],
+      [[ref, ref], "[1]", /duplicate/],
+      [[" ", ref], "[0]", /nonempty/],
+      [file, "", /array/],
+    ] as const) {
+      const result = await manager.dream(token, { upsert: [memo, { id: "note", text: "see file", sources }] });
+      const error = result.submissionError;
+      assert.equal(error?.code, "dream_invalid");
+      const issues = error.details?.memory_errors as { path: string; code: string; detail: string }[];
+      assert.deepEqual(issues.map(i => i.path), ["memory_patch.upsert[1].sources" + path]);
+      assert.equal(issues[0]!.code, "invalid_relation");
+      assert.match(issues[0]!.detail, reason);
+      assert.doesNotMatch(JSON.stringify(error), /private/);
+    }
+    const rejected = await manager.advance(token, { decision: "complete",
+      memory_patch: { upsert: [{ ...memo, sources: [file, ref, "second.txt"] }] } });
+    const errors = rejected.submissionError?.details?.memory_errors as { path: string; detail: string }[];
+    assert.deepEqual(errors.map(e => e.path), ["memory_patch.upsert[0].sources[0]", "memory_patch.upsert[0].sources[2]"]);
+    assert.equal(errors.filter(e => e.detail.includes("view=inputs")).length, 1);
+    assert.deepEqual(handle(), token);
+    assert.deepEqual(durable(), before);
+    await write({ upsert: [memo, { id: "note", text: file, sources: [ref] }] });
+    assert.deepEqual(current("note").version.sources.map(s => s.ref), [ref]);
+  });
+
   it("preserves a voluntary review mark across handoff, restarts and edits without exposing bodies", async () => {
     const mark = { memoryId: memo.id, op: "mark" } as const;
     const clear = { ...mark, op: "clear" } as const;
@@ -333,9 +363,39 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.deepEqual(durable(), before);
   });
 
+  it("returns a bounded UTF-16 excerpt only on request, pinned to the matching version", async () => {
+    const text = "hidden🙂" + "a".repeat(47) + "查找" + "b".repeat(47) + "🙂hidden" + "z".repeat(500);
+    await write({ upsert: [{ ...memo, text }, { id: "other", text: "unrelated" }] });
+    const before = durable(), token = handle();
+    const query = { literal: "查找", includeMatches: true };
+    const ordinary = rows({ literal: query.literal });
+    assert.deepEqual(rows({ ...query, includeMatches: false }), ordinary);
+    assert.doesNotMatch(JSON.stringify(ordinary), /excerpt|matchedField|查找|hidden/);
+    type Hit = MemoryMatchExcerpt & { id: string; versionRef: string };
+    const hits = rows<Hit>(query);
+    assert.equal(hits.length, 1);
+    const { id, matchedField, excerpt, range, versionRef } = hits[0]!;
+    assert.equal(matchedField, "text");
+    assert.equal(excerpt, text.slice(...range));
+    assert.equal(excerpt, "🙂" + "a".repeat(47) + "查找" + "b".repeat(47));
+    assert.doesNotMatch(JSON.stringify(hits), /hidden|unrelated/);
+    assert.equal(rows<Hit>({ ...query, literal: memo.id })[0]!.matchedField, "id");
+    assert.equal(rows<Hit>({ ...query, literal: memo.title, section: "directory" })[0]!.matchedField, "title");
+    assert.ok(rows<Hit>({ ...query, literal: "z".repeat(400) })[0]!.excerpt.length <= 160);
+    assert.deepEqual(handle(), token);
+    assert.deepEqual(durable(), before);
+    await write({ upsert: [{ id, text: "replaced" }] });
+    assert.deepEqual(rows(query), []);
+    assert.equal(rows({ memoryId: id, versionRef })[0]!.entry.text.slice(...range), excerpt);
+  });
+
   it("gives bounded corrections for incompatible memory selectors without echoing the query", () => {
     const cases: [MemoryQuery, RegExp][] = [
       [{ memoryIds: [] }, /array/],
+      [{ includeMatches: true }, /includeMatches.*literal/],
+      [{ literal: "x", includeMatches: "yes" as unknown as boolean }, /boolean/],
+      [{ section: "all", literal: "x", includeMatches: true }, /directory/],
+      [{ section: "matches", includeMatches: true }, /directory/],
       [{ section: "directory", memoryIds: ["x"] }, /Omit section/],
       [{ section: "all", literal: "x", idPrefix: "x" }, /literal or idPrefix/],
       [{ section: "revisions" }, /one memoryId/],
@@ -368,6 +428,7 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.equal(page.coverage, "partial");
     const cursor = String(page.nextCursor);
     assert.equal(read({ literal: "z", pageSize: 1, cursor }).error, "cursor_expired");
+    assert.equal(read({ literal: memo.title, includeMatches: true, pageSize: 1, cursor }).error, "cursor_expired");
     assert.ok(page.readCurrentExample);
     const tail = read({ literal: memo.title, pageSize: 1, cursor });
     assert.equal(tail.coverage, "complete");

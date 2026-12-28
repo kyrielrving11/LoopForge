@@ -129,7 +129,7 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 103);
+    assert.equal(names.length, 104);
     assert.deepEqual(required("TaskDeclaration"), ["revision", "initial", "planConstraints", "requirements", "unresolved", "withdrawn"]);
     for (const name of ["InputPart", "TaskRequirement"]) {
       assert.equal((def(name).allOf as { $ref: string }[])[0]?.$ref, "#/$defs/InputPosition");
@@ -157,6 +157,9 @@ describe("Generated JSON Schema — top-level", () => {
     const example = props("MemoryDirectoryHint").readCurrentExample;
     assert.deepEqual(example.required, ["loopId", "view", "memoryId"]);
     assert.deepEqual((example.properties as Record<string, { enum: string[] }>).view.enum, ["memory"]);
+    assert.deepEqual(required("MemoryMatchExcerpt"), ["matchedField", "excerpt", "range"]);
+    assert.equal(props("InputPosition").supplementOf.type, "string");
+    assert.ok(!required("InputPosition").includes("supplementOf"));
     assert.ok(props("InputPosition").requiresRevalidation);
     for (const name of ["HostControl", "HostInstance"]) assert.ok(names.includes(name));
     for (const name of ["SourceKey", "InputRelation", "TrustedInput", "ReceivedInput",

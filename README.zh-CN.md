@@ -80,7 +80,9 @@ Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopfor
 
 Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录。首屏空间足够时，`readCurrentExample` 会给出第一条的读取参数。读取单条当前正文只需加 `memoryId`，省略 `section`、筛选条件和目录游标。用 `section="all"` 列出全部当前正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
 
-每条记忆可单独引用原件、观察或更早的记忆版本。用 `section="revisions"` 和 `memoryId` 查历史，`section="changes"` 和 `watchId` 查登记对象的变化。读取和翻页不会替作者确认。详见[版本、登记与分页](loopforge/README.md#memory-controls-in-420)。
+按 `literal` 检索目录时，加上 `includeMatches=true` 可以查看每条结果的一段命中原文。用返回的 `versionRef` 和对应的 `memoryId` 读取该版本。默认目录仍隐藏正文。
+
+每条记忆可单独引用原件、观察或更早的记忆版本。引用出错时按 `sources` 下标修正，普通文件路径写在记忆正文里。用 `section="revisions"` 和 `memoryId` 查历史，`section="changes"` 和 `watchId` 查登记对象的变化。读取和翻页不会替作者确认。详见[版本、登记与分页](loopforge/README.md#memory-controls-in-420)。
 
 两次评估之间，`loopforge_dream` 可以改写当前持有轮次的 Loop Memory，不会新增轮次、运行命令或改变工作区。LoopForge 不读取、导入、导出或写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 
@@ -95,6 +97,8 @@ MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词�
 ## 原始任务与恢复保护
 
 首轮展示原始任务，后续工作提示保留硬约束、当前变化和任务声明入口。未被选中、也没有本轮更新的历史整条请求按数量提示，原文仍可按引用读取。明确分段的长期约束和未分类片段继续保留。普通开场省略上轮机器证据。拒收时给出原因和修复提示，完整记录可按需读取。
+
+如果 `view="current", select="focus"` 中的补充请求带有 `supplementOf`，可用 `view="inputs", select="read", refs=[supplementOf]` 读取对应原件。执行前查看 `positions`，确认原件有没有被修改或撤回。
 
 作者报告不能改写原始任务、验收标准、命令绑定和硬约束。阶段性判断可写入 Loop Memory。模型可以留在原轮继续工作，也可随时 Dream 或提交阶段成果。运行时不再设置轮数上限。
 

@@ -2,6 +2,9 @@
 
 ## 4.2.0
 
+- Resolved supplements link to the exact original. Literal memory directory
+  searches accept `includeMatches=true` for a bounded excerpt per hit.
+  Invalid citations identify the affected `sources` element.
 - Held edits keep the current conversation. Earlier whole requests stay
   available on demand after a supplement. A stale submission returns
   `submission_handle_mismatch` without replaying the work.

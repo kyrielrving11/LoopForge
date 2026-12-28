@@ -299,6 +299,10 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.deepEqual((exact.items as {original:string}[]).map(i => i.original), [withdrawal, original]);
     const directory = await read("memory", { idPrefix: note.id });
     assert.deepEqual(directory.readCurrentExample, { loopId, view: "memory", memoryId: note.id });
+    const preview = await read("memory", { literal: "第二组", includeMatches: true });
+    const hit = (preview.items as { excerpt: string; versionRef: string }[])[0]!;
+    assert.equal(hit.excerpt, note.text);
+    assert.equal(hit.versionRef, (directory.items as { versionRef: string }[])[0]!.versionRef);
     const badRead = await read("memory", { section: "all", memoryId: note.id });
     const error = badRead.error as { code: string; message: string; retryable: boolean; details: unknown };
     assert.equal(error.code, "invalid_argument");

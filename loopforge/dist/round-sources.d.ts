@@ -28,6 +28,7 @@ export declare function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlyS
         requiresRevalidation: true;
         text: string;
         localRef: string;
+        supplementOf?: string;
         span?: {
             start: number;
             end: number;
@@ -52,6 +53,7 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
         earlierRetiredParts?: number | undefined;
         retired: {
             localRef: string;
+            supplementOf?: string;
             span?: {
                 start: number;
                 end: number;
@@ -70,6 +72,7 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
             requiresRevalidation: true;
             text: string;
             localRef: string;
+            supplementOf?: string;
             span?: {
                 start: number;
                 end: number;

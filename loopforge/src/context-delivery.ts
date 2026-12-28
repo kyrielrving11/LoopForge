@@ -155,7 +155,7 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
   const header = (remaining: number, deferred: number, notice = false) => [
     view.entries.length + " entries · " + (view.entries.length - bodies.length) +
       " shelved · " + remaining + " omitted · " + view.pendingChanges + " pending changes",
-    "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryId for text" : ""),
+    "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryIds for text · search for excerpts" : ""),
     ...(notice && revisit ? [revisit + " marked for review · view=memory section=revisit"] : []),
     ...(view.pendingChanges || matched.size ? ["Watch details: section=changes or matches"] : []),
     ...(matched.size ? [matched.size + " object matches"] : []),

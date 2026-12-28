@@ -323,7 +323,7 @@ const TOOL_BASE_SCHEMAS = [
     name: "loopforge_status",
     description:
       "Read only. session (default) returns live work and latest receipt. handle recovers a lost submissionHandle. " +
-      "Use loopId with current, inputs, memory or history. Read memory text by memoryId alone. " +
+      "Use loopId with current, inputs, memory or history. Use memoryIds for text or search for excerpts. " +
       "For syntax and examples call with view=help and an optional topic.",
     inputSchema: {
       type: "object" as const,
@@ -355,14 +355,12 @@ const TOOL_BASE_SCHEMAS = [
         current: { type: "string", description: "Exact observation ref for comparison. No command will run." },
         partId: { type: "string", description: "inputs select=read with one ref. Return the named original fragment and its current status." },
         snapshotRef: { type: "string", description: "current, inputs or history compare. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
-        memoryId: { type: "string", description: "Omit section for current text. Add versionRef for an exact revision." },
-        memoryIds: { type: "array", items: { type: "string" }, description: "Current texts in request order. Omit section and filters." },
-        section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches", "revisit", "delivery"],
-          description: "Memory defaults to directory. all includes bodies. Filter either by literal or idPrefix. revisions needs memoryId. revisit lists marks. delivery is for explain." },
-        deliveryRef: { type: "string", description: "Select an explained delivery, or pin inputs to the currently held work delivery." },
+        memoryIds: { type: "array", minItems: 1, items: { type: "string" }, description: "One or more current entries in order. For one ID add versionRef for details or section=revisions for history." },
+        search: { type: "string", description: "Literal memory search in IDs, titles and text. Returns a short excerpt per hit." },
+        section: { type: "string", enum: ["all", "revisions", "links", "changes", "matches", "revisit", "delivery"],
+          description: "Omit for the memory directory. all reads every body. revisit lists marks. delivery is for explain." },
+        deliveryRef: { type: "string", description: "Pin an input read or inspect a delivery." },
         versionRef: { type: "string" }, textRef: { type: "string" },
-        literal: { type: "string" }, idPrefix: { type: "string" },
-        includeMatches: { type: "boolean", description: "With literal in the memory directory only. Return matchedField, a short excerpt and its UTF-16 range." },
         watchId: { type: "string" }, sourceRef: { type: "string" }, objectRef: { type: "string" },
         on: { type: "string", enum: ["revision", "addition"] },
         pageSize: { type: "integer", minimum: 1, description: "Maximum rows per source page." },
@@ -412,7 +410,7 @@ const TOOL_BASE_SCHEMAS = [
     description:
       "Find committed positions in order by sessionId or loopId. Optional inclusive start/end and exact filter " +
       "apply before paging. Default items are compact. Use detail=true for retained reports, evidence and memory IDs, " +
-      "or loopforge_status(loopId, view=memory, memoryId) for current text. Add section=revisions for history. " +
+      "or loopforge_status(loopId, view=memory, memoryIds) for current text. Add section=revisions for history. " +
       "Repeat selectors with nextCursor as cursor. Join fragment.json through final before parsing.",
     inputSchema: {
       type: "object" as const,

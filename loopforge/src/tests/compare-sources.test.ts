@@ -70,7 +70,7 @@ describe("exact comparisons and opt-in provider observations", () => {
     manager = new SessionManager(store);
     session = (await manager.resume(loopId))!.sessionId;
     assert.deepEqual((await save(record)).toolReceipt, { status: "duplicate", ref });
-    const linked = manager.getSourceView(loopId, "memory", { memoryId: "difference" });
+    const linked = manager.getSourceView(loopId, "memory", { memoryIds: ["difference"], section: "revisions" });
     assert.match(JSON.stringify(linked), /retained_excerpt/);
     assert.doesNotMatch(JSON.stringify(linked), /retained-first-result/);
     const exact = manager.getSourceView(loopId, "history", { refs: [ref] });
@@ -155,13 +155,13 @@ describe("exact comparisons and opt-in provider observations", () => {
     const ref = held().sources.inputs[0]!.localRef;
     const current = (await save(record)).toolReceipt!.ref;
     await manager.dream(handle(), { upsert: [{ id: "draft", text: "unpublished note", sources: [current] }] });
-    const [note] = manager.getSourceView(loopId, "memory", { memoryId: "draft" }).items as { position: string }[];
+    const [note] = manager.getSourceView(loopId, "memory", { memoryIds: ["draft"] }).items as { versionRef: string }[];
     manager.delete(session);
     const before = durable();
     const source = compare({ basis: { kind: "input", ref }, current });
     assert.match(JSON.stringify(source.items), /"sealed":true/);
     assert.deepEqual(source.gaps, [{ reason: "current_unavailable" }]);
-    const draft = compare({ basis: { kind: "memory", memoryId: "draft", versionRef: note!.position } });
+    const draft = compare({ basis: { kind: "memory", memoryId: "draft", versionRef: note!.versionRef } });
     assert.deepEqual(draft.gaps, [{ reason: "basis_unavailable" }]);
     assert.doesNotMatch(JSON.stringify([source, draft]), /unpublished note|retained-first-result/);
     assert.deepEqual(durable(), before);
@@ -169,10 +169,10 @@ describe("exact comparisons and opt-in provider observations", () => {
 
   it("keeps author versions distinct and paginates exact samples without accepting foreign cursors", async () => {
     await manager.dream(handle(), { upsert: [{ id: "reading", text: "unverified transcription" }] });
-    const [note] = manager.getSourceView(loopId, "memory", { memoryId: "reading" }).items as { position: string }[];
-    const basis = { kind: "memory" as const, memoryId: "reading", versionRef: note!.position };
+    const [note] = manager.getSourceView(loopId, "memory", { memoryIds: ["reading"] }).items as { versionRef: string }[];
+    const basis = { kind: "memory" as const, memoryId: "reading", versionRef: note!.versionRef };
     const current = (await save({ ...record, material: { kind: "excerpt", start: 0, text: "🧭".repeat(1700) } })).toolReceipt!.ref;
-    const result = compare({ basis, previous: note!.position, current });
+    const result = compare({ basis, previous: note!.versionRef, current });
     assert.match(JSON.stringify(result.items), /"provenance":"author"/);
     assert.deepEqual(result.gaps, [{ reason: "previous_unavailable" }]);
     const page = readSourceView(store, loopId, "history", { select: "compare", current }, 1500);

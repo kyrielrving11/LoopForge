@@ -296,7 +296,7 @@ describe("B1 / typed originals and admission", () => {
     const saved = store.readSession(loopId)!;
     store.sessions.set(loopId, stale);
     assert.equal((read().inputs as unknown[]).length, 2);
-    const memory = manager.getSourceView(loopId, "memory", { memoryId: "m" });
+    const memory = manager.getSourceView(loopId, "memory", { memoryIds: ["m"], section: "revisions" });
     const [item] = memory.items as { entry: unknown; held: boolean }[];
     assert.deepEqual(item!.entry, { id: "m", text: "question", round: 1 });
     assert.equal(item!.held, false);

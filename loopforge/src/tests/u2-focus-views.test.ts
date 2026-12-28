@@ -72,7 +72,7 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
     const item = held().promptArtifact!.delivery!.items.find(i => i.role === "initial");
     assert.deepEqual(item?.sourceSpan, { start, end: start + 2 });
     assert.equal(item?.ref, ref);
-    const goal = one<{ basis: unknown[] }>(manager.getSourceView(loopId, "memory", { memoryId: "goal" }));
+    const goal = one<{ basis: unknown[] }>(manager.getSourceView(loopId, "memory", { memoryIds: ["goal"], section: "revisions" }));
     assert.deepEqual(goal.basis, [{ kind: "initial", ref, read: { view: "inputs", select: "initial" } }]);
     assert.equal(manager.getSourceView(loopId, "inputs", { select: "read", refs: [ref] }).error,
       "source_unavailable", "the initial identity cannot masquerade as a received request");

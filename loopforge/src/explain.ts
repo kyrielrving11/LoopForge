@@ -513,7 +513,7 @@ export function renderExplain(result: ExplainResult): string {
     round.memoryDreams.forEach((dream, index) => {
       for (const entry of dream.upserted) {
         lines.push(
-          `  loop memory upsert [${entry.id}] (Agent memory, dream ${index + 1}) → view=memory memoryId=${entry.id}`);
+          `  loop memory upsert [${entry.id}] (Agent memory, dream ${index + 1}) → view=memory memoryIds=["${entry.id}"]`);
       }
       for (const id of dream.removed) {
         lines.push(`  loop memory remove: ${id} (Agent memory, dream ${index + 1})`);
@@ -521,7 +521,7 @@ export function renderExplain(result: ExplainResult): string {
     });
     if (round.memoryPatch) {
       for (const entry of round.memoryPatch.upserted) {
-        lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryId=${entry.id}`);
+        lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryIds=["${entry.id}"]`);
       }
       for (const id of round.memoryPatch.removed) {
         lines.push(`  loop memory remove: ${id} (Agent memory)`);
@@ -569,7 +569,7 @@ export function renderExplain(result: ExplainResult): string {
     }
     if (rollback.memoryPatch) {
       for (const entry of rollback.memoryPatch.upserted) {
-        lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryId=${entry.id}`);
+        lines.push(`  loop memory upsert [${entry.id}] (Agent memory) → view=memory memoryIds=["${entry.id}"]`);
       }
     }
   }

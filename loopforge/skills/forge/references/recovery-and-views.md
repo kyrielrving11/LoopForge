@@ -116,14 +116,12 @@ ended, the lifecycle owner must resume by durable `loopId`.
 ## Memory selection
 
 New entries start shelved. Use `loopforge_status` with `view="memory"`.
-Read the directory first or filter by `literal` or `idPrefix`. For one short
-excerpt per literal hit add `includeMatches=true`. To inspect that exact version,
-pass the row's `id` as `memoryId` with `versionRef` in a fresh query. If present,
-`readCurrentExample` gives arguments for the first ID. Use a fresh query
-with `loopId`, `view="memory"` and `memoryId` for the current text, or
-`memoryIds` for an ordered batch. Omit `section`, filters and the old cursor.
-Use `section="all"` only for a listing of current bodies. For revision history
-use `section="revisions"` with one `memoryId`. Compare a claim to its cited input or
+Read the directory or use `search` for a short excerpt per literal hit.
+Pass `memoryIds` as an array for one or more current texts in order. The
+first page can include `readCurrentExample`. Start a fresh query without
+the previous cursor or search. With one ID add `versionRef` to inspect that
+version, or `section="revisions"` for history. Use `section="all"` alone
+for all current bodies. Compare a claim to its cited input or
 observation. The round on an entry dates the edit, not the event described.
 
 Use `loopforge_dream` with the current handle to save a provisional finding
@@ -167,7 +165,7 @@ a question and selects it for an independent start in this attempt.
   that watch's `seen` operation. Reading alone does not acknowledge it.
 - A notice can fit even when its selected body is omitted. Check
   `view="explain", section="delivery"` with the returned `deliveryRef` and
-  optional `memoryId` or `sourceRef`. A compiled plan records what was
+  one ID in `memoryIds` or `sourceRef`. A compiled plan records what was
   rendered. Only a trusted host can confirm the opening.
 - On a continuation or retry, an `unchanged` line keeps the address of
   optional background. Read it with `view="inputs", select="read"`, one
@@ -210,7 +208,7 @@ Use these to inspect, never to advance:
   state remain loop-wide. Omit `round` and `filter` for the whole timeline.
 - `loopforge_replay` lists compact committed positions. Set `detail=true`
   for the retained report, blocker, observations and memory operation IDs.
-  An upsert can repeat unchanged text. Use `view="memory"`, `memoryId` and
+  An upsert can repeat unchanged text. Use `view="memory"`, `memoryIds` and
   `section="revisions"` for patch history. Omit `section` for current text.
 
 Replay and Explain return `items`. Distinguish evaluations, rollbacks,

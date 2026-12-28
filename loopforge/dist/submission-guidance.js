@@ -107,11 +107,11 @@ function memoryPatchDescription(variant) {
  * Values in angle brackets stand for caller-selected references. */
 export const TOOL_HELP = {
     memory: {
-        read: "Use view=memory and loopId. Add includeMatches=true to a literal directory search for one excerpt per hit. Omit section for memoryId or memoryIds. Add versionRef to memoryId for an exact prior position. Use section=revisions for history.",
+        read: "Use loopId and view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
         write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
         review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.",
         watch: "One operation per watch ID. Bind to a trusted localRef with on=revision, addition or object. For seen, pass id and through from section=changes. Other operations are mute, resume, unbind and transfer with to=<memoryId>.",
-        example: { watch: [{ op: "bind", id: "w", memoryId: "plan", on: "revision", ref: "<localRef>" }] },
+        example: { loopId: "<loopId>", view: "memory", memoryIds: ["plan"] },
     },
     opening: {
         scope: "held for Dream or successor for continue picks one independent opening. request applies to the same trusted request until confirmed. Null cancels. Choosing items never switches context.",

@@ -344,15 +344,12 @@ With a durable loop ID, use `loopforge_status` and these views.
 - `memory` lists visible IDs and optional titles. When space permits, the
   first directory page includes `readCurrentExample` with ready-to-use
   `loopforge_status` arguments for its first complete ID. For example,
-  `{"loopId":"demo","view":"memory","memoryId":"import"}` reads the
-  current text. Omit `section`, filters and any directory cursor for an
-  exact `memoryId` or an ordered batch of `memoryIds`. Use `section="all"`
-  for current bodies across IDs. Both listings accept `literal` or `idPrefix`.
-  For a directory search with `literal`, add `includeMatches=true` to see
-  one excerpt per hit. The first matching field wins in `id`, `title`, `text`
-  order. `range` gives the excerpt's UTF-16 offsets in `matchedField`, end
-  exclusive. Excerpts are capped at 160 code units. Read `memoryId` with
-  the row's `versionRef` for the exact version.
+  `{"loopId":"demo","view":"memory","memoryIds":["import"]}` reads one
+  current entry. Pass several IDs in the same array for an ordered batch.
+  Use `search` alone for a literal match in ID, title or text. Each hit has
+  an excerpt of up to 160 UTF-16 code units and a half-open range. Omit
+  search and cursors on a new read. Add `versionRef` to one ID for full
+  provenance at that version. Use `section="all"` for all current bodies.
 - `history` reads committed rounds on the visible branch, including full report
   text. Select by `round`, an exact `filter`, or an ordered list of observation,
   report or transaction `refs`. Held work never creates a history entry.
@@ -426,14 +423,14 @@ memory versions. A citation records author choice. Keep file paths in the
 entry text. If a citation is rejected, correct the indicated `sources` index
 and retry the patch. Omit `sources` or `title`
 to inherit them. Clear with `[]` or `null` respectively. With `view="memory"`,
-use `section="revisions"` and `memoryId` for history, optionally filtered by
-`textRef`. Use `memoryId` with `versionRef` to inspect a single patch position.
+use `section="revisions"` and one ID in `memoryIds` for history, optionally filtered by
+`textRef`. Use one ID in `memoryIds` with `versionRef` to inspect a single patch position.
 
 Watches require trusted local input identities. `object` matches a repeat
 of a source, request and message ID. `revision` follows same-message revisions
 and explicit replacements or withdrawals. `addition` tracks newly received
 message IDs in that source and request. No host polling or semantic matching.
-Use `section="links"` with `memoryId`, `objectRef` or `sourceRef`,
+Use `section="links"` with one ID in `memoryIds`, `objectRef` or `sourceRef`,
 `section="matches"` for current encounters, and `section="changes"` with
 `watchId` for pending positions. A direct changes query uses `sourceRef` and
 `on` without a watch. Only a watch row's `through` is a checkpoint for
@@ -505,7 +502,7 @@ the work. Add `select="restore"` for the full snapshot if needed.
 Reading neither delivers an opening nor changes the handle.
 
 Use `loopforge_status(loopId, view="explain", section="delivery", deliveryRef)`
-to inspect a work prompt. Filter by `memoryId` or `sourceRef`. A range
+to inspect a work prompt. Filter by one ID in `memoryIds` or `sourceRef`. A range
 indexes the raw prompt in UTF-16 code units with an exclusive end. Missing
 historical records report `not_reconstructable`. A compiled plan proves only
 what was rendered. A trusted application can call
@@ -622,7 +619,7 @@ For example,
 finds evaluations that both touched `release` and observed `verify` in the
 after phase, including failures. A path query uses only the round's
 persisted Git observation, so unknown coverage stays unknown. Replay and
-Explain list memory operations by ID. Use `view="memory"` with `memoryId`
+Explain list memory operations by ID. Use `view="memory"` with `memoryIds`
 and `section="revisions"` to read patch history. Omit `section` for current text. Objective, integrity and
 terminal state remain loop-wide.
 

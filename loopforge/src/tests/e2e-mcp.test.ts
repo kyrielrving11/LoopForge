@@ -297,13 +297,13 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.deepEqual((inputs.retired as {partId:string}[]).map(p => p.partId), ["Y"]);
     const exact = await read("inputs", { select: "read", refs: [b.incoming!.localRef, a.incoming!.localRef] });
     assert.deepEqual((exact.items as {original:string}[]).map(i => i.original), [withdrawal, original]);
-    const directory = await read("memory", { idPrefix: note.id });
-    assert.deepEqual(directory.readCurrentExample, { loopId, view: "memory", memoryId: note.id });
-    const preview = await read("memory", { literal: "第二组", includeMatches: true });
+    const directory = await read("memory", { search: note.id });
+    assert.deepEqual(directory.readCurrentExample, { loopId, view: "memory", memoryIds: [note.id] });
+    const preview = await read("memory", { search: "第二组" });
     const hit = (preview.items as { excerpt: string; versionRef: string }[])[0]!;
     assert.equal(hit.excerpt, note.text);
     assert.equal(hit.versionRef, (directory.items as { versionRef: string }[])[0]!.versionRef);
-    const badRead = await read("memory", { section: "all", memoryId: note.id });
+    const badRead = await read("memory", { section: "all", memoryIds: [note.id] });
     const error = badRead.error as { code: string; message: string; retryable: boolean; details: unknown };
     assert.equal(error.code, "invalid_argument");
     assert.equal(error.retryable, true);
@@ -311,7 +311,9 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.match(error.message, /omit section.*current text.*section=revisions/);
     assert.equal(badRead.items, undefined);
     const memory = await client.tool("loopforge_status", directory.readCurrentExample as Record<string, unknown>);
-    const linked = (memory.items as { entry: unknown; basis: unknown[]; held: boolean }[])[0]!;
+    assert.equal((memory.items as { text: string }[])[0]!.text, note.text);
+    const detail = await read("memory", { memoryIds: [note.id], versionRef: hit.versionRef });
+    const linked = (detail.items as { entry: unknown; basis: unknown[]; held: boolean }[])[0]!;
     assert.deepEqual(linked.entry, { ...note, round: 1 });
     assert.equal(linked.held, true);
     assert.deepEqual(linked.basis, [obs, { ref: a.incoming!.localRef, kind: "input" }]);
@@ -347,14 +349,14 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
       } } });
     assert.equal(next.round, 2);
     assert.equal(String(next.prompt).split(note.text).length, 2);
-    const why = await read("explain", { section: "delivery", memoryId: note.id,
+    const why = await read("explain", { section: "delivery", memoryIds: [note.id],
       deliveryRef: next.deliveryRef });
     assert.equal(why.view, "explain");
     const [reason] = why.items as { item: { reasons: string[] }; stage: string }[];
     assert.equal(reason!.stage, "compiled");
     assert.deepEqual(reason!.item.reasons, ["show_next", "opening"]);
     await assert.rejects(read("future_view"), /-32602/);
-    const past = await read("memory", { section: "revisions", memoryId: "pending" });
+    const past = await read("memory", { section: "revisions", memoryIds: ["pending"] });
     assert.equal((past.items as unknown[]).length, 13);
     assert.equal((past.items as { removed: boolean }[]).at(-1)?.removed, true);
     const exactOld = await read("history", { refs: [obs.ref] });

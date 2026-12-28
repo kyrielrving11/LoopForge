@@ -6,8 +6,9 @@
   when the last L2 delivery was an in-place update. Historical withdrawal
   notices can link to their original while keeping the affected positions
   visible.
-- Resolved supplements link to the exact original. Literal memory directory
-  searches accept `includeMatches=true` for a bounded excerpt per hit.
+- Use `memoryIds` for one or more current texts. `search` returns a short
+  excerpt per hit. Add `versionRef` to a single ID to inspect its sources.
+- Resolved supplements link to the exact original.
   Invalid citations identify the affected `sources` element.
 - Held edits keep the current conversation. Earlier whole requests stay
   available on demand after a supplement. A stale submission returns

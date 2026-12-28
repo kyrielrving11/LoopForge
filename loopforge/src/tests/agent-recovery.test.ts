@@ -666,7 +666,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       assert.deepEqual(mgr.getSourceView(loopId, "memory", { section: "revisit" }).items, []);
       assert.doesNotMatch(String(redo.prompt), /ABANDONED_OBSERVATION|marked for review/);
       assert.doesNotMatch(String(redo.prompt), /the flaky test needs a clean HOME/);
-      assert.match(JSON.stringify(mgr.getSourceView(loopId, "memory", { memoryId: "lesson" })),
+      assert.match(JSON.stringify(mgr.getSourceView(loopId, "memory", { memoryIds: ["lesson"] })),
         /the flaky test needs a clean HOME/);
       // The committed directive view (`loopforge_status.last_submission`)
       // reports the patch's real memory change, measured against the

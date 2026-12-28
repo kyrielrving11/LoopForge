@@ -102,7 +102,7 @@ export function compareSources(history: CommittedHistory, held: RoundTransaction
       return text ? { ...b, ...location(b.ref), provenance: "author", text } : undefined;
     }
     if (b.kind === "memory") {
-      const [note] = queryMemory(history, held, { memoryId: b.memoryId, versionRef: b.versionRef },
+      const [note] = queryMemory(history, held, { memoryIds: [b.memoryId], versionRef: b.versionRef },
         r => ({ ref: r }));
       return isRecord(note) && note.available === true ?
         { ...b, ...location(b.versionRef), provenance: "author", note } : undefined;

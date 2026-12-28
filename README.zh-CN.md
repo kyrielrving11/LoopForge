@@ -78,11 +78,11 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay(detail=true)` 和普通 Explain 按 ID 列出记忆操作。用 `loopforge_status(loopId, view="memory", memoryId, section="revisions")` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
 
-Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录。首屏空间足够时，`readCurrentExample` 会给出第一条的读取参数。读取单条当前正文只需加 `memoryId`，省略 `section`、筛选条件和目录游标。用 `section="all"` 列出全部当前正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
+Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录。首屏空间足够时，`readCurrentExample` 会给出第一条的读取参数。读取一条或多条当前正文时传入 `memoryIds` 数组，省略 `section`、筛选条件和目录游标。用 `section="all"` 列出全部当前正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
 
-按 `literal` 检索目录时，加上 `includeMatches=true` 可以查看每条结果的一段命中原文。用返回的 `versionRef` 和对应的 `memoryId` 读取该版本。默认目录仍隐藏正文。
+用 `search` 检索目录时，每条结果附一段命中原文。在 `memoryIds` 中传入一个 ID，配合 `versionRef` 读取该版本的详情。默认目录仍隐藏正文。
 
-每条记忆可单独引用原件、观察或更早的记忆版本。引用出错时按 `sources` 下标修正，普通文件路径写在记忆正文里。用 `section="revisions"` 和 `memoryId` 查历史，`section="changes"` 和 `watchId` 查登记对象的变化。读取和翻页不会替作者确认。详见[版本、登记与分页](loopforge/README.md#memory-controls-in-420)。
+每条记忆可单独引用原件、观察或更早的记忆版本。引用出错时按 `sources` 下标修正，普通文件路径写在记忆正文里。用 `section="revisions"` 和 `memoryIds` 中的单个 ID 查历史，`section="changes"` 和 `watchId` 查登记对象的变化。读取和翻页不会替作者确认。详见[版本、登记与分页](loopforge/README.md#memory-controls-in-420)。
 
 两次评估之间，`loopforge_dream` 可以改写当前持有轮次的 Loop Memory，不会新增轮次、运行命令或改变工作区。LoopForge 不读取、导入、导出或写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 

@@ -132,10 +132,10 @@ export interface MemoryDirectoryHint {
     readCurrentExample: {
         loopId: string;
         view: "memory";
-        memoryId: string;
+        memoryIds: string[];
     };
 }
-/** Extra fields on a literal directory hit when includeMatches is true.
+/** A search returns one bounded excerpt per matching directory row.
  * The row's versionRef identifies the exact source of the excerpt. */
 export interface MemoryMatchExcerpt {
     matchedField: "id" | "title" | "text";

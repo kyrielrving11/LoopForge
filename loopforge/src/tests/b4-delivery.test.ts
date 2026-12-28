@@ -67,7 +67,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       assert.doesNotMatch(JSON.stringify(result), /SHELVED|SECRET_TITLE/, view);
     }
     assert.doesNotMatch(JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId })), /SHELVED|SECRET_TITLE/);
-    assert.match(JSON.stringify(await status("memory", { memoryId: entry.id })), /SHELVED/);
+    assert.match(JSON.stringify(await status("memory", { memoryIds: [entry.id] })), /SHELVED/);
     assert.equal((await status("unrecognized")).error, "invalid_argument");
   });
 
@@ -112,7 +112,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     const current = await status("current", { select: "restore" });
     assert.match(JSON.stringify(current), /Never publish/);
     assert.doesNotMatch(JSON.stringify(current), /SHELVED|SECRET_TITLE|submissionHandle/);
-    const [reason] = await inspect({ memoryId: entry.id });
+    const [reason] = await inspect({ memoryIds: [entry.id] });
     assert.ok(reason.item.reasons.includes("opening_pending"));
     assert.deepEqual(store.listEntries(loopId), before);
     assert.deepEqual(handle(), anchor);
@@ -130,7 +130,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     assert.ok(accepted.submissionHandle);
     assert.notDeepEqual(handle(), old);
     assert.ok(!accepted.prompt?.includes(secret));
-    const confirmation = (await inspect({ deliveryRef: ref, memoryId: entry.id }))[0];
+    const confirmation = (await inspect({ deliveryRef: ref, memoryIds: [entry.id] }))[0];
     assert.equal(confirmation.stage, "confirmed");
     assert.ok(confirmation.item.reasons.includes("opening"));
     assert.doesNotMatch(JSON.stringify(await status("current")), /SHELVED|SECRET_TITLE/);
@@ -144,25 +144,25 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     const again = await lost();
     assert.ok(again?.prompt && !again.prompt.includes(secret));
     assert.equal(again.round, 1);
-    assert.match(JSON.stringify(await status("memory", { memoryId: entry.id })), /SHELVED/);
+    assert.match(JSON.stringify(await status("memory", { memoryIds: [entry.id] })), /SHELVED/);
     assert.deepEqual((await status("history")).items, []);
   });
 
   for (const fresh of [true, false]) it("merges show_next with a successor opening, fresh=" + fresh, async () => {
     const first = await next({ upsert: [entry], show_next: [entry.id], opening: choice("successor") }, fresh);
     assert.equal(first.prompt!.split(secret).length, 2);
-    assert.deepEqual((await inspect({ memoryId: entry.id }))[0].item.reasons,
+    assert.deepEqual((await inspect({ memoryIds: [entry.id] }))[0].item.reasons,
       fresh ? ["show_next", "opening"] : ["show_next"]);
     if (!fresh) await lost();
-    const [why] = await inspect({ memoryId: entry.id });
+    const [why] = await inspect({ memoryIds: [entry.id] });
     assert.deepEqual(why.item.reasons, ["show_next", "opening"]);
     assert.ok(artifact().renderedPrompt.slice(...why.item.range!).includes(secret));
     const ref = artifact().delivery!.deliveryRef;
     const after = await next({}, true);
     assert.ok(!after.prompt!.includes(secret));
-    const [historical] = await inspect({ deliveryRef: ref, memoryId: entry.id });
+    const [historical] = await inspect({ deliveryRef: ref, memoryIds: [entry.id] });
     assert.deepEqual(historical.item, why.item);
-    assert.ok((await inspect({ memoryId: entry.id }))[0].item.reasons.includes("show_next_expired"));
+    assert.ok((await inspect({ memoryIds: [entry.id] }))[0].item.reasons.includes("show_next_expired"));
     assert.doesNotMatch(JSON.stringify(await inspect()), /SHELVED|SECRET_TITLE/);
   });
 
@@ -230,7 +230,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     await dream({ upsert: [{ ...entry, text: secret.repeat(800) }], expand: [entry.id],
       watch: [{ op: "bind", id: "pending", memoryId: entry.id, on: "object", ref }] });
     await receive(input("2"));
-    const [why] = await inspect({ memoryId: entry.id });
+    const [why] = await inspect({ memoryIds: [entry.id] });
     assert.deepEqual(why.item.reasons, ["expanded", "object_match"]);
     assert.equal(why.item.form, "notice");
     assert.equal(why.item.gap, "display_budget");
@@ -240,7 +240,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     assert.equal(prompt.slice(start, end), "Watch [" + entry.id + "]");
     assert.match(prompt, /1 omitted/);
     assert.ok(!prompt.includes(secret));
-    const [saved] = (await status("memory", { memoryId: entry.id })).items as {
+    const [saved] = (await status("memory", { memoryIds: [entry.id], section: "revisions" })).items as {
       shown: boolean; entry: { text: string }
     }[];
     assert.equal(saved!.shown, false);
@@ -254,7 +254,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       { op: "bind", id: "revision", memoryId: entry.id, on: "revision", ref },
     ] });
     await receive(input("2"));
-    const [why] = await inspect({ memoryId: entry.id });
+    const [why] = await inspect({ memoryIds: [entry.id] });
     assert.deepEqual(why.item.reasons, ["object_match", "source_change"]);
     assert.equal(why.item.form, "notice");
     const change = ((await status("memory", { section: "changes" })).items as { through: string }[])[0];
@@ -308,8 +308,8 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     assert.ok(!result.prompt!.includes(secret));
     assert.equal(artifact().coverage.complete, true);
     assert.equal(artifact().delivery?.coverage, "partial");
-    assert.equal((await inspect({ memoryId: entry.id }))[0].item.gap, "display_budget");
-    assert.deepEqual(await inspect({ memoryId: "unknown" }), [{ available: false }]);
+    assert.equal((await inspect({ memoryIds: [entry.id] }))[0].item.gap, "display_budget");
+    assert.deepEqual(await inspect({ memoryIds: ["unknown"] }), [{ available: false }]);
     const original = structuredClone(artifact());
     original.renderedPrompt += "tampered";
     assert.equal(verifiedDelivery(original), undefined);
@@ -332,12 +332,12 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     assert.equal(replies.filter(r => r.submissionError).length, 1);
     assert.equal(held().sources.openingAcks?.length, 1);
     for (const memoryId of [entry.id, "tiny"]) {
-      const [why] = await inspect({ deliveryRef, memoryId });
+      const [why] = await inspect({ deliveryRef, memoryIds: [memoryId] });
       assert.equal(why.stage, "confirmed");
       assert.equal(why.item.gap, "display_budget");
     }
-    const [read] = (await status("memory", { memoryId: entry.id })).items as { entry: { text: string } }[];
-    assert.equal(read.entry.text, text);
+    const [read] = (await status("memory", { memoryIds: [entry.id] })).items as { text: string }[];
+    assert.equal(read.text, text);
     assert.equal((await lost())!.deliveryRef, artifact().delivery!.deliveryRef);
     assert.equal(artifact().delivery!.openingSource, undefined);
   });

@@ -30,9 +30,13 @@ const rows = <T = Item>(q: MemoryQuery) => {
   assert.equal(page.error, undefined);
   return page.items as T[];
 };
-const current = (memoryId = "import") => rows({ memoryId })[0]!;
+const current = (id = "import") => {
+  const memoryIds = [id];
+  const { versionRef } = rows<{ versionRef: string }>({ memoryIds })[0]!;
+  return rows({ memoryIds, versionRef })[0]!;
+};
 const links = (memoryId = "import") => rows<MemoryWatch & { kind: string }>({
-  memoryId, section: "links",
+  memoryIds: [memoryId], section: "links",
 }).filter(w => w.kind === "watch");
 const changes = (watchId: string) => rows<{ through: string; ref: string; change: string }>({
   section: "changes", watchId,
@@ -120,7 +124,7 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.deepEqual(handle(), anchor);
     assert.deepEqual(durable(), before);
     await refuse({ remove: [memo.id], revisit: [clear] });
-    assert.equal(read({ section: "revisit", memoryId: memo.id }).error, "invalid_argument");
+    assert.equal(read({ section: "revisit", memoryIds: [memo.id] }).error, "invalid_argument");
     const next = await manager.advance(handle(), evaluationFor({ nextContext: "fresh_invocation" }));
     assert.match(next.prompt!, /1 marked for review/);
     manager.close();
@@ -161,7 +165,7 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.equal(review!.earlierText, true);
     assert.equal(review!.mark.textRef, old);
     assert.deepEqual(review!.inheritedSources, [ref]);
-    const [note] = rows<{ basis: { selectedForEarlierText?: boolean }[] }>({ memoryId: memo.id });
+    const note = rows<{ basis: { selectedForEarlierText?: boolean }[] }>({ memoryIds: [memo.id], section: "revisions" }).at(-1);
     assert.equal(note!.basis[0]!.selectedForEarlierText, true);
     await write({ upsert: [{ id: memo.id, text: "Revised interpretation", sources: [ref] }] });
     const [reselected] = rows<{ earlierText: boolean; inheritedSources?: string[] }>({ section: "revisit" });
@@ -198,8 +202,8 @@ describe("B2 / versioned memory and visible sources", () => {
     const latest = current();
     assert.equal(latest.version.title, null);
     assert.equal(latest.version.textRef, revised.position);
-    assert.equal(rows({ memoryId: memo.id, section: "revisions", textRef: revised.position }).length, 4);
-    assert.deepEqual(rows({ memoryId: memo.id, versionRef: first.position })[0]?.version, first.version);
+    assert.equal(rows({ memoryIds: [memo.id], section: "revisions", textRef: revised.position }).length, 4);
+    assert.deepEqual(rows({ memoryIds: [memo.id], versionRef: first.position })[0]?.version, first.version);
     const old = manager.get(session)!.roundSnapshot!;
     const forged = structuredClone(old.dreams);
     forged[0]!.upsert![0]!.sources = [b];
@@ -218,13 +222,13 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.equal(next.round, 2);
     assert.deepEqual(current().version, latest.version);
     assert.equal(current().held, false);
-    assert.equal(rows({ section: "revisions", memoryId: "question" }).at(-1)?.removed, true);
-    assert.deepEqual(current("question"), { id: "question", available: false });
+    assert.equal(rows({ section: "revisions", memoryIds: ["question"] }).at(-1)?.removed, true);
+    assert.deepEqual(rows({ memoryIds: ["question"] })[0], { id: "question", available: false });
     await write({ remove: [memo.id] });
     await write({ upsert: [memo] });
     assert.notEqual(current().version.lifetime, first.version.lifetime);
     assert.deepEqual(current().version.sources, []);
-    assert.equal(rows({ memoryId: memo.id, versionRef: first.position })[0]!.current, false);
+    assert.equal(rows({ memoryIds: [memo.id], versionRef: first.position })[0]!.current, false);
   });
 
   it("previews effective changes only and distinguishes retained, transferred and dropped watches", async () => {
@@ -340,37 +344,36 @@ describe("B2 / versioned memory and visible sources", () => {
     const prior = current();
     await write({ upsert: [{ id: memo.id, text: "latest body" }] });
     const before = durable(), token = handle();
-    const query = { section: "directory" as const, literal: memo.title };
+    const query = { search: memo.title };
     const { readCurrentExample, ...bare } = read(query);
-    assert.deepEqual(readCurrentExample, { loopId, view: "memory", memoryId: memo.id });
+    assert.deepEqual(readCurrentExample, { loopId, view: "memory", memoryIds: [memo.id] });
     assert.doesNotMatch(JSON.stringify(bare), /latest body|Maybe a late reply|unrelated body/);
     assert.deepEqual(readSourceView(store, loopId, "memory", query, pageBytes(bare)), bare);
-    assert.equal(read({ memoryId: "missing" }).readCurrentExample, undefined);
-    for (const section of ["all", "directory"] as const) {
-      const bad = read({ section, memoryId: memo.id });
+    assert.equal(read({ memoryIds: ["missing"] }).readCurrentExample, undefined);
+    {
+      const bad = read({ section: "all", memoryIds: [memo.id] });
       assert.equal(bad.error, "invalid_argument");
       assert.match(String(bad.errorMessage), /omit section.*current text.*section=revisions/);
       assert.equal(bad.items, undefined);
     }
-    const exact = read({ memoryId: memo.id });
+    const exact = read({ memoryIds: [memo.id] });
     assert.equal(exact.readCurrentExample, undefined);
-    assert.deepEqual((exact.items as Item[]).map(r => r.entry.text), ["latest body"]);
-    assert.deepEqual(rows({ memoryId: memo.id, section: "revisions" }).map(r => r.entry.text),
+    assert.deepEqual(exact.items, [{ id: memo.id, title: memo.title, text: "latest body",
+      versionRef: current().position, round: 1, held: true }]);
+    assert.deepEqual(rows({ memoryIds: [memo.id], section: "revisions" }).map(r => r.entry.text),
       [memo.text, "latest body"]);
-    assert.deepEqual(rows({ memoryId: memo.id, versionRef: prior.position })[0]?.entry.text, memo.text);
-    assert.deepEqual(rows({ section: "all" }).map(r => r.entry.text).sort(), ["latest body", "unrelated body"]);
+    assert.deepEqual(rows({ memoryIds: [memo.id], versionRef: prior.position })[0]?.entry.text, memo.text);
+    assert.deepEqual(rows<{ text: string }>({ section: "all" }).map(r => r.text).sort(), ["latest body", "unrelated body"]);
     assert.deepEqual(handle(), token);
     assert.deepEqual(durable(), before);
   });
 
-  it("returns a bounded UTF-16 excerpt only on request, pinned to the matching version", async () => {
+  it("returns a bounded UTF-16 excerpt for each search hit, pinned to the matching version", async () => {
     const text = "hidden🙂" + "a".repeat(47) + "查找" + "b".repeat(47) + "🙂hidden" + "z".repeat(500);
     await write({ upsert: [{ ...memo, text }, { id: "other", text: "unrelated" }] });
     const before = durable(), token = handle();
-    const query = { literal: "查找", includeMatches: true };
-    const ordinary = rows({ literal: query.literal });
-    assert.deepEqual(rows({ ...query, includeMatches: false }), ordinary);
-    assert.doesNotMatch(JSON.stringify(ordinary), /excerpt|matchedField|查找|hidden/);
+    const query = { search: "查找" };
+    assert.doesNotMatch(JSON.stringify(rows({})), /excerpt|matchedField|查找|hidden/);
     type Hit = MemoryMatchExcerpt & { id: string; versionRef: string };
     const hits = rows<Hit>(query);
     assert.equal(hits.length, 1);
@@ -379,39 +382,36 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.equal(excerpt, text.slice(...range));
     assert.equal(excerpt, "🙂" + "a".repeat(47) + "查找" + "b".repeat(47));
     assert.doesNotMatch(JSON.stringify(hits), /hidden|unrelated/);
-    assert.equal(rows<Hit>({ ...query, literal: memo.id })[0]!.matchedField, "id");
-    assert.equal(rows<Hit>({ ...query, literal: memo.title, section: "directory" })[0]!.matchedField, "title");
-    assert.ok(rows<Hit>({ ...query, literal: "z".repeat(400) })[0]!.excerpt.length <= 160);
+    assert.equal(rows<Hit>({ ...query, search: memo.id })[0]!.matchedField, "id");
+    assert.equal(rows<Hit>({ ...query, search: memo.title })[0]!.matchedField, "title");
+    assert.ok(rows<Hit>({ ...query, search: "z".repeat(400) })[0]!.excerpt.length <= 160);
     assert.deepEqual(handle(), token);
     assert.deepEqual(durable(), before);
     await write({ upsert: [{ id, text: "replaced" }] });
     assert.deepEqual(rows(query), []);
-    assert.equal(rows({ memoryId: id, versionRef })[0]!.entry.text.slice(...range), excerpt);
+    assert.equal(rows({ memoryIds: [id], versionRef })[0]!.entry.text.slice(...range), excerpt);
   });
 
   it("gives bounded corrections for incompatible memory selectors without echoing the query", () => {
     const cases: [MemoryQuery, RegExp][] = [
       [{ memoryIds: [] }, /array/],
-      [{ includeMatches: true }, /includeMatches.*literal/],
-      [{ literal: "x", includeMatches: "yes" as unknown as boolean }, /boolean/],
-      [{ section: "all", literal: "x", includeMatches: true }, /directory/],
-      [{ section: "matches", includeMatches: true }, /directory/],
-      [{ section: "directory", memoryIds: ["x"] }, /Omit section/],
-      [{ section: "all", literal: "x", idPrefix: "x" }, /literal or idPrefix/],
-      [{ section: "revisions" }, /one memoryId/],
-      [{ section: "links", memoryId: "x", objectRef: "x" }, /exactly one/],
+      [{ search: "" }, /non-empty/],
+      [{ section: "all", search: "x" }, /without filters/],
+      [{ section: "revisions", memoryIds: ["x", "y"] }, /one ID/],
+      [{ section: "revisions" }, /one ID/],
+      [{ section: "links", memoryIds: ["x"], objectRef: "x" }, /exactly one/],
       [{ section: "matches", watchId: "x" }, /without filters/],
       [{ section: "changes", sourceRef: "x" }, /sourceRef and on/],
-      [{ versionRef: "x" }, /one memoryId/],
-      [{ memoryId: "x", textRef: "x" }, /section=revisions/],
-      [{ memoryId: "x", memoryIds: ["x"] }, /Choose one/],
+      [{ versionRef: "x" }, /one ID/],
+      [{ memoryIds: ["x"], textRef: "x" }, /section=revisions/],
+      [{ memoryIds: ["x"], search: "x" }, /Choose memoryIds/],
     ];
     for (const [query, fix] of cases) {
       const result = read(query);
       assert.equal(result.error, "invalid_argument");
       assert.match(String(result.errorMessage), fix);
     }
-    const invalid = read({ memoryId: "private".repeat(10000), section: "all", cursor: "private" });
+    const invalid = read({ memoryIds: ["private".repeat(10000)], section: "all", cursor: "private" });
     assert.doesNotMatch(JSON.stringify(invalid), /private/);
     assert.match(String(invalid.errorMessage), /Drop cursor/);
   });
@@ -423,31 +423,33 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.deepEqual(result.dream?.memory?.display?.omitted, ["b", "c"]);
     assert.doesNotMatch(result.prompt!, /🙂/);
     const before = durable();
-    const page = read({ literal: memo.title, pageSize: 1 });
+    const page = read({ search: memo.title, pageSize: 1 });
     assert.ok(page.nextCursor);
     assert.equal(page.coverage, "partial");
     const cursor = String(page.nextCursor);
-    assert.equal(read({ literal: "z", pageSize: 1, cursor }).error, "cursor_expired");
-    assert.equal(read({ literal: memo.title, includeMatches: true, pageSize: 1, cursor }).error, "cursor_expired");
+    assert.equal(read({ search: "z", pageSize: 1, cursor }).error, "cursor_expired");
+    assert.equal(read({ pageSize: 1, cursor }).error, "cursor_expired");
     assert.ok(page.readCurrentExample);
-    const tail = read({ literal: memo.title, pageSize: 1, cursor });
+    const tail = read({ search: memo.title, pageSize: 1, cursor });
     assert.equal(tail.coverage, "complete");
     assert.equal(tail.readCurrentExample, undefined);
-    assert.equal(rows({ idPrefix: "c" }).length, 1);
-    assert.equal(read({ memoryId: "c", literal: "tail" }).error, "invalid_argument");
-    assert.equal(read({ memoryId: "b", memoryIds: ["c"] }).error, "invalid_argument");
-    const mult = rows<{ available: boolean }>({ memoryIds: ["c", "missing", "import"] });
-    assert.deepEqual(mult.map(r => r.available), [true, false, true]);
-    for (const query of [{ memoryId: "b" }, { memoryIds: ["b", "c"] },
-      { section: "all" as const }, { literal: "🙂", section: "all" as const }]) {
+    assert.equal(rows({ search: "tail" }).length, 1);
+    assert.equal(read({ memoryIds: ["c"], search: "tail" }).error, "invalid_argument");
+    assert.equal(read({ memoryIds: ["b"], versionRef: "" }).error, "invalid_argument");
+    const mult = rows<{ id: string; available?: false }>({ memoryIds: ["c", "missing", "import"] });
+    assert.deepEqual(mult.map(r => r.id), ["c", "missing", "import"]);
+    assert.deepEqual(mult[1], { id: "missing", available: false });
+    for (const query of [{ memoryIds: ["b"] }, { memoryIds: ["b", "c"] },
+      { section: "all" as const }]) {
       let cursor: string | undefined;
-      const collected: Item[] = [];
+      type Body = { id: string; text: string };
+      const collected: Body[] = [];
       let raw = "";
       do {
         const p = read({ ...query, ...(cursor ? { cursor } : {}) });
         assert.equal(p.error, undefined);
         assert.ok(pageBytes(p) <= LOOP_MEMORY_LIMITS.pageBytes);
-        for (const row of p.items as (Item | { fragment: { json: string; final: boolean } })[]) {
+        for (const row of p.items as (Body | { fragment: { json: string; final: boolean } })[]) {
           if ("fragment" in row) {
             raw += row.fragment.json;
             if (row.fragment.final) { collected.push(JSON.parse(raw)); raw = ""; }
@@ -456,11 +458,11 @@ describe("B2 / versioned memory and visible sources", () => {
         cursor = p.nextCursor as string | undefined;
       } while (cursor);
       assert.equal(raw, "");
-      assert.equal(collected.find(r => r.entry.id === "b")?.entry.text, text);
+      assert.equal(collected.find(r => r.id === "b")?.text, text);
     }
     assert.deepEqual(durable(), before);
     await write({ upsert: [{ id: "c", text: "updated" }] });
-    assert.equal(read({ literal: memo.title, pageSize: 1, cursor }).error, "cursor_expired");
+    assert.equal(read({ search: memo.title, pageSize: 1, cursor }).error, "cursor_expired");
   });
 
   it("distinguishes a refused save from a lost acknowledgement and an unreadable save", async () => {

@@ -56,7 +56,7 @@ Check an external action at its destination before repeating it.
 
 - **During work**, use `loopforge_dream` for a judgment worth keeping now.
   An effective change renews the handle without ending the round. New memory
-  starts shelved. List `view="memory"` and read selected IDs with `memoryId`.
+  starts shelved. List `view="memory"` and pass `memoryIds` for text or `search` for excerpts.
 - **For a doubt worth revisiting**, preserve the counterexample or missing
   distinction in memory. Optionally add `revisit: [{memoryId: "sample", op: "mark"}]`.
   Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to

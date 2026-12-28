@@ -1,63 +1,53 @@
 import { memoryFrame } from "./loop-memory.js";
 import { splitsPair } from "./initial-input.js";
-export const memorySelectors = ["memoryId", "memoryIds", "literal", "includeMatches", "idPrefix", "versionRef",
-    "textRef", "section", "watchId", "sourceRef", "objectRef", "on"];
-/** Validate before replay. Diagnostics describe valid selectors without
- * echoing arbitrary input or implying that a requested ID exists. */
+export const memorySelectors = ["memoryIds", "search", "versionRef", "textRef", "section",
+    "watchId", "sourceRef", "objectRef", "on"];
+/** One selector for both single and ordered batch reads. Check before replay. */
 export function memoryQueryIssue(q) {
-    const keys = Object.keys(q).filter(k => !["pageSize", "cursor", "section", "includeMatches"].includes(k));
+    const keys = Object.keys(q).filter(k => !["pageSize", "cursor", "section"].includes(k));
     const only = (...allowed) => keys.every(k => allowed.includes(k));
     const name = (s) => typeof s === "string" && s.length > 0;
-    if ("includeMatches" in q && (typeof q.includeMatches !== "boolean" || !name(q.literal) ||
-        (q.section !== undefined && q.section !== "directory")))
-        return "Use boolean includeMatches only with literal in the memory directory.";
-    if (Object.entries(q).some(([k, v]) => !["cursor", "pageSize", "memoryIds", "includeMatches"].includes(k) && !name(v)))
-        return "Use non-empty strings for memory selectors other than memoryIds and includeMatches.";
     if ("memoryIds" in q && (!Array.isArray(q.memoryIds) || !q.memoryIds.length || !q.memoryIds.every(name)))
         return "Use a non-empty array of non-empty IDs for memoryIds.";
+    if (keys.some(k => k !== "memoryIds" && !name(q[k])))
+        return "Use non-empty strings for memory selectors other than memoryIds.";
+    const single = q.memoryIds?.length === 1;
     switch (q.section) {
         case "revisions":
-            if (q.memoryId && only("memoryId", "textRef"))
+            if (single && only("memoryIds", "textRef"))
                 return;
-            return "Use section=revisions with one memoryId and optional textRef. For one version use memoryId + versionRef without section.";
+            return "Use section=revisions with one ID in memoryIds and optional textRef.";
         case "links":
-            if (keys.length === 1 && only("memoryId", "objectRef", "sourceRef"))
+            if (keys.length === 1 && (single || only("objectRef", "sourceRef")))
                 return;
-            return "Use section=links with exactly one of memoryId, objectRef or sourceRef.";
+            return "Use section=links with exactly one memory ID, objectRef or sourceRef.";
+        case "all":
         case "revisit":
         case "matches":
             if (!keys.length)
                 return;
+            if (q.memoryIds)
+                return "Keep memoryIds and omit section for current text, or use section=revisions for one ID.";
             return "Use section=" + q.section + " without filters.";
         case "changes":
             if (only("watchId") || (only("sourceRef", "on") && q.sourceRef &&
                 (q.on === "revision" || q.on === "addition")))
                 return;
             return "Use section=changes alone, with watchId, or with sourceRef and on=revision or addition.";
-        case "directory":
-        case "all":
-            if (q.memoryId && only("memoryId"))
-                return `section=${q.section} cannot select one memoryId. Keep memoryId and omit section for current text, or set section=revisions for its history.`;
-            if (q.memoryIds && only("memoryIds"))
-                return "Omit section to read current texts in memoryIds order.";
-            if (keys.length <= 1 && only("literal", "idPrefix"))
-                return;
-            return "Use section=directory or section=all with at most one filter, literal or idPrefix. Omit section and filters for exact IDs.";
         case undefined:
-            if (q.memoryId && only("memoryId", "versionRef"))
-                return;
-            if (keys.length <= 1 && only("memoryIds", "literal", "idPrefix"))
-                return;
-            if (q.textRef)
-                return "Use textRef with section=revisions and one memoryId.";
             if (q.versionRef)
-                return "Use versionRef with one memoryId and no other selectors.";
-            return "Choose one of memoryId, memoryIds, literal or idPrefix. Use section for revisions, links, changes, revisit or matches.";
-        default: return "For memory omit section or use directory, all, revisions, links, changes, revisit or matches.";
+                return single && only("memoryIds", "versionRef") ? undefined :
+                    "Use versionRef with one ID in memoryIds and no other selectors.";
+            if (q.textRef)
+                return "Use textRef with section=revisions and one ID in memoryIds.";
+            if (keys.length <= 1 && only("memoryIds", "search"))
+                return;
+            return "Choose memoryIds for current text or search for matching excerpts.";
+        default: return "Omit section for the directory or use all, revisions, links, changes, revisit or matches.";
     }
 }
-/** Prefer an already visible field. Only an explicit request can expose body text. */
-function literalMatch(v, text, literal, preview) {
+/** Prefer an already visible field. Only an explicit search exposes an excerpt. */
+function literalMatch(v, text, literal) {
     const fields = { id: v.id, title: v.title, text };
     for (const matchedField of ["id", "title", "text"]) {
         const value = fields[matchedField];
@@ -66,8 +56,6 @@ function literalMatch(v, text, literal, preview) {
         const at = value.indexOf(literal);
         if (at < 0)
             continue;
-        if (!preview)
-            return true;
         let start = Math.max(0, at - 48);
         if (splitsPair(value, start))
             start--;
@@ -94,7 +82,7 @@ export function queryMemory(history, held, q, observation) {
     const metadataOnly = q.section === "revisit" || q.section === "matches" || q.section === "changes" || q.section === "links";
     function collect(r) {
         const id = r.entry.id;
-        if ((q.memoryId && id !== q.memoryId) || (wanted && !wanted.has(id)))
+        if (wanted && !wanted.has(id))
             return;
         if (q.section === "revisions") {
             if (!q.textRef || r.version.textRef === q.textRef)
@@ -137,10 +125,10 @@ export function queryMemory(history, held, q, observation) {
         return revisions.map(item);
     }
     if (q.section === "links") {
-        const citations = view.versions.flatMap(v => v.sources.filter(s => !q.objectRef && (!q.memoryId || v.id === q.memoryId) && (!q.sourceRef || s.ref === q.sourceRef))
+        const citations = view.versions.flatMap(v => v.sources.filter(s => !q.objectRef && (!wanted || wanted.has(v.id)) && (!q.sourceRef || s.ref === q.sourceRef))
             .map(s => ({ kind: "citation", memoryId: v.id, ...s,
             ...(s.selectedFor !== v.textRef && { selectedForEarlierText: true }) })));
-        const registrations = view.watches.filter(w => (!q.memoryId || w.memoryId === q.memoryId) &&
+        const registrations = view.watches.filter(w => (!wanted || wanted.has(w.memoryId)) &&
             (!q.sourceRef || w.ref === q.sourceRef) && (!q.objectRef || (w.on === "object" && w.ref === q.objectRef)));
         return [...citations, ...registrations.map(w => ({ kind: "watch", ...w }))];
     }
@@ -185,24 +173,36 @@ export function queryMemory(history, held, q, observation) {
     if (q.versionRef) {
         return [revisions.length ? item(revisions[0]) : unavailable];
     }
-    if (q.memoryId || q.memoryIds) {
-        return (q.memoryIds ?? [q.memoryId]).map(id => {
-            const r = latest.get(id);
-            return r ? item(r) : { id, ...unavailable };
-        });
+    // Keep ordinary reads small. The version reference opens the full row
+    // with citation details, display state and exact edit positions.
+    function summary(r) {
+        const v = r.version;
+        return { id: v.id, round: r.entry.round, versionRef: v.versionRef,
+            ...(v.title && { title: v.title }), ...(r.held && { held: true }),
+            ...(v.revisit && { revisit: v.revisit.textRef === v.textRef ? "marked" : "earlier_text" }) };
     }
+    function body(r) {
+        const { sources } = r.version;
+        return { ...summary(r), text: r.entry.text,
+            ...(sources.length && { sources: sources.map(s => s.ref), ...inheritedLinks(r.version) }) };
+    }
+    if (q.memoryIds)
+        return q.memoryIds.map(id => {
+            const row = latest.get(id);
+            return row ? body(row) : { id, available: false };
+        });
     const rows = [];
     for (const e of view.entries) {
-        if (q.idPrefix && !e.id.startsWith(q.idPrefix))
-            continue;
-        const v = current.get(e.id);
-        const match = !q.literal || literalMatch(v, e.text, q.literal, q.includeMatches);
-        if (!match)
-            continue;
-        const r = latest.get(v.id);
-        rows.push(q.section === "all" ? item(r) :
-            { id: v.id, title: v.title, round: e.round, ...(v.revisit && { revisit: v.revisit }),
-                expanded: v.expanded, versionRef: v.versionRef, held: r.held, ...(match !== true && match) });
+        const r = latest.get(e.id);
+        if (q.section === "all")
+            rows.push(body(r));
+        else if (!q.search)
+            rows.push(summary(r));
+        else {
+            const match = literalMatch(r.version, e.text, q.search);
+            if (match)
+                rows.push({ ...summary(r), ...match });
+        }
     }
     return rows;
 }

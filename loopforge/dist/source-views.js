@@ -35,14 +35,16 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         !query || typeof query !== "object" || Array.isArray(query))
         return invalid;
     const { select, refs, round, filter, pageSize } = query;
-    const keys = view === "delivery" ? ["round", "memoryId", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
+    const keys = view === "delivery" ? ["round", "memoryIds", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
         : view === "inputs" ? ["select", "refs", "partId", "excerpt", "snapshotRef", "deliveryRef"]
             : view === "history" && select === "compare" ? ["select", "basis", "previous", "current", "snapshotRef"]
                 : view === "history" ? ["round", "filter", "refs"] : ["select", "snapshotRef"];
     if (Object.keys(query).some(k => !["cursor", "pageSize", ...keys].includes(k)) ||
         (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) ||
-        (view === "delivery" && ((!!query.memoryId && !!query.sourceRef) ||
-            ["deliveryRef", "memoryId", "sourceRef"].some(k => k in query &&
+        (view === "delivery" && ((!!query.memoryIds && !!query.sourceRef) ||
+            ("memoryIds" in query && (!Array.isArray(query.memoryIds) || query.memoryIds.length !== 1 ||
+                typeof query.memoryIds[0] !== "string" || !query.memoryIds[0])) ||
+            ["deliveryRef", "sourceRef"].some(k => k in query &&
                 (typeof query[k] !== "string" || !query[k])))) ||
         ("snapshotRef" in query && !isDigest(query.snapshotRef)) ||
         (select === "compare" && !validComparison(query)) ||
@@ -138,8 +140,9 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         const { items, ...metadata } = plan;
         const facts = { ...metadata, stage: ack ? "confirmed" : "compiled", round: target.round,
             attempt: ack?.attempt ?? target.attempt, ...(ack ? { instanceId: ack.instanceId } : {}) };
-        if (query.memoryId) {
-            const match = items.find(i => i.role === "memory" && i.ref === query.memoryId);
+        const memoryId = query.memoryIds?.[0];
+        if (memoryId) {
+            const match = items.find(i => i.role === "memory" && i.ref === memoryId);
             if (match)
                 return page([{ ...facts, item: match }]);
             // A confirmed opening can precede a later patch in the same attempt.
@@ -148,7 +151,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                 return page([{ available: false }]);
             // Rebuild the *start* of that attempt, never include its later evaluation.
             const memory = replayLoopMemory(history, { until: target.round, heldDreams: target.dreams, held: target });
-            const version = memory.versions.find(v => v.id === query.memoryId);
+            const version = memory.versions.find(v => v.id === memoryId);
             if (!version)
                 return page([{ available: false }]);
             const reasons = ["shelved"];
@@ -216,11 +219,10 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         }));
         // Add guidance only from a complete, visible directory row. Never displace
         // data, alter pagination or copy search filters into an exact read.
-        const directory = query.section === "directory" ||
-            (query.section === undefined && !query.memoryId && !query.memoryIds);
+        const directory = query.section === undefined && !query.memoryIds;
         const first = Array.isArray(result.items) && result.items[0];
         if (directory && query.cursor === undefined && typeof first?.id === "string") {
-            const hint = { readCurrentExample: { loopId, view, memoryId: first.id } };
+            const hint = { readCurrentExample: { loopId, view, memoryIds: [first.id] } };
             const guided = { ...result, ...hint };
             if (pageBytes(guided) <= Math.min(LOOP_MEMORY_LIMITS.pageBytes, maxToolResultBytes ?? Infinity))
                 return guided;

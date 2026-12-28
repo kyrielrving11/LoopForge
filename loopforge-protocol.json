@@ -601,14 +601,17 @@
                 "memory"
               ]
             },
-            "memoryId": {
-              "type": "string"
+            "memoryIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "required": [
             "loopId",
             "view",
-            "memoryId"
+            "memoryIds"
           ]
         }
       },
@@ -657,7 +660,7 @@
         "excerpt",
         "range"
       ],
-      "description": "Extra fields on a literal directory hit when includeMatches is true.\nThe row's versionRef identifies the exact source of the excerpt."
+      "description": "A search returns one bounded excerpt per matching directory row.\nThe row's versionRef identifies the exact source of the excerpt."
     },
     "MemoryVersion": {
       "type": "object",

@@ -155,11 +155,9 @@ Loop Memory is the agent's one durable cognitive channel for the current
 branch. Every evaluation carries a `memory_patch`; `{}` means the agent checked
 and has no durable change. New entries start shelved. Every prompt
 includes a count and a lookup route. Read `loopforge_status` with `loopId`
-and `view="memory"`, then select `memoryId` without `section` to retrieve
-current text. The directory may include a ready-to-use `readCurrentExample`.
-For a short excerpt per result, search the directory with `literal` and
-`includeMatches=true`. Use the returned `versionRef` with `memoryId` to
-read the exact version.
+and `view="memory"`. Use `search` for short matching excerpts. Pass `memoryIds`
+as an array of one or more IDs for current texts in order. The directory may
+include `readCurrentExample`. For one ID, add `versionRef` for full details.
 Reserve `section="all"` for listings across IDs. Use `expand` for
 persistent display or `show_next` in a continuing evaluation for one handoff.
 [Memory controls](loopforge/README.md#memory-controls-in-420) explain exact

@@ -155,7 +155,7 @@ describe("Generated JSON Schema — top-level", () => {
       assert.ok(!required(name).includes("inactiveRequestIds"));
     }
     const example = props("MemoryDirectoryHint").readCurrentExample;
-    assert.deepEqual(example.required, ["loopId", "view", "memoryId"]);
+    assert.deepEqual(example.required, ["loopId", "view", "memoryIds"]);
     assert.deepEqual((example.properties as Record<string, { enum: string[] }>).view.enum, ["memory"]);
     assert.deepEqual(required("MemoryMatchExcerpt"), ["matchedField", "excerpt", "range"]);
     assert.equal(props("InputPosition").supplementOf.type, "string");

@@ -122,7 +122,7 @@ describe("B1 / intake, submission and delivery", () => {
         assert.ok(!history.includes(pending));
       }
       assert.ok(!explain.includes(note));
-      const memory = await TOOL_HANDLERS.loopforge_status(manager, { loopId, view: "memory", memoryId: "m3" });
+      const memory = await TOOL_HANDLERS.loopforge_status(manager, { loopId, view: "memory", memoryIds: ["m3"] });
       assert.ok(JSON.stringify(memory).includes(note));
       assert.ok(!replay.includes(note));
       assert.deepEqual(manager.getSubmissionHandle(start.sessionId), resumed.submissionHandle);
@@ -168,7 +168,7 @@ describe("B1 / intake, submission and delivery", () => {
         assert.equal(res.error, undefined);
         assert.ok(!String(res.prompt).includes(note + n));
         assert.notDeepEqual(manager.getSubmissionHandle(start.sessionId), submissionHandle);
-        const read = manager.getSourceView(loopId, "memory", { memoryId: "m3" });
+        const read = manager.getSourceView(loopId, "memory", { memoryIds: ["m3"] });
         assert.ok(JSON.stringify(read.items).includes(note + n));
       }
     } finally { manager.close(); }

@@ -117,10 +117,10 @@ export interface LoopMemoryViewEntry {
  * fit. These are fresh loopforge_status arguments for the first visible ID.
  * Resolves the current text at read time regardless of the directory snapshot. */
 export interface MemoryDirectoryHint {
-  readCurrentExample: { loopId: string; view: "memory"; memoryId: string };
+  readCurrentExample: { loopId: string; view: "memory"; memoryIds: string[] };
 }
 
-/** Extra fields on a literal directory hit when includeMatches is true.
+/** A search returns one bounded excerpt per matching directory row.
  * The row's versionRef identifies the exact source of the excerpt. */
 export interface MemoryMatchExcerpt {
   matchedField: "id" | "title" | "text";

@@ -4,6 +4,7 @@ export interface InitOptions {
     client: InitClient;
     force?: boolean;
     target?: string;
+    workspace: string;
 }
 export interface InitResult {
     client: InitClient;
@@ -19,6 +20,7 @@ export interface InitResult {
     /** Installed files, relative to `skillDir`, sorted for deterministic output. */
     files: string[];
     registration: string | Record<string, unknown>;
+    serverCommand: string;
 }
 /** v4.0.4: does every packaged skill file exist in `destDir` with identical
  *  bytes? Extra files in the destination are user state and are ignored, so a

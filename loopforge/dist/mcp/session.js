@@ -1821,7 +1821,7 @@ export class SessionManager {
     /** v1.18: Resume a paused session. Reconstructs from vault state and
      *  compiles the next prompt. Returns null if no paused session exists
      *  for this loopId. */
-    async unpause(loopId, inputs) {
+    async unpause(loopId, inputs, waitingFor) {
         const normalizedInputs = normalizeInvocationInputs(inputs);
         return this.runLoopMutation(loopId, "resume", async (operation) => {
             operation.guard();
@@ -1842,6 +1842,14 @@ export class SessionManager {
             if (status !== "paused")
                 return null;
             const rawPauseReason = lineage.pause_reason;
+            // A disconnected host may answer one exact wait. Never unpause a
+            // manual hold or publish an earlier response as a side effect.
+            if (waitingFor) {
+                const owner = lineage.host_control === undefined ? undefined : parseHostControl(lineage.host_control);
+                if (rawPauseReason !== "operator_assistance" || lineage.pending_operator_request !== waitingFor.requestId ||
+                    (owner?.generation ?? 0) !== waitingFor.generation)
+                    return null;
+            }
             if (rawPauseReason !== undefined && rawPauseReason !== null &&
                 rawPauseReason !== "manual" &&
                 rawPauseReason !== "operator_assistance") {
@@ -1855,6 +1863,8 @@ export class SessionManager {
                 const found = requestId
                     ? findOperatorRequestById(context.history.entries, loopId, requestId)
                     : { request: null, response: null, detail: "pending request id is missing" };
+                if (waitingFor && (!found.request || found.response))
+                    return null;
                 if (!found.request) {
                     // Fail closed: an assistance pause without a readable request can
                     // never compile. Claim the lease only to persist the honest stalled

@@ -8,14 +8,11 @@ boundary. Do not grow this file with behavior that a test can state instead.
 
 ## 4.2.0 implementation scope
 
-The B0 commit preserves 4.1.8. B1 adds explicitly received text and revisions through a
-trusted local library boundary. No ambient discovery or acceptance edits.
-An MCP relay cannot issue its own trusted identity. B2 adds scoped watches
-and paged reads. B3 uses an explicit decision and removes the round cap.
-B4 compiles visible material and explains delivery choices. B5 also accepts
-opening confirmation through a private supervisor channel. Never expose
-host credentials, activation or answer receipts to an Agent tool. Keep older stores isolated and
-advertise only working capabilities.
+Trusted local input and revisions require explicit receipt. An MCP relay cannot
+issue trusted identity. Memory changes are queried by source on demand. Rounds
+use an explicit decision with no round cap. Only the private supervisor can
+confirm delivery. Keep credentials and host admission outside Agent tools.
+Keep older stores isolated and advertise only working capabilities.
 
 ## Non-negotiable rules
 
@@ -51,7 +48,7 @@ advertise only working capabilities.
      routing, prompt requests or per-round guidance payload.
   9. No compatibility shims or migration — unknown fields are discarded with a
      diagnostic; older loops are reported as legacy, never migrated.
-  10. No host or external integration — no host task API, automatic memory
+  10. No ambient integration — no host task API, automatic memory
       discovery, external vault writes or automatic external-context
       injection. Operator assistance is Agent-requested, Vault-recorded and
       delivered only into the held round; it is not host memory and not an
@@ -115,10 +112,9 @@ carries no status, success boolean, acceptance label, findings or file list.
 The sole veto is `required_command_failed`. It retries `complete` only
 when a required after-command did not pass. A malformed evaluation fails
 before observation. A collection failure cannot fabricate a completed round.
-Keep every timeout, error, unavailable and aborted
-observation out. Operator assistance is Agent-requested, operator-provided
-guidance: it is not evidence, not a veto, not a permission and not a second
-cognitive source.
+Any non-passing required after-command blocks completion, including a timeout.
+Operator assistance supplies guidance only. It grants no permission and
+cannot change the gate or count as evidence.
 
 ### 4. The submission handle is a derived projection
 

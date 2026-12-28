@@ -4,7 +4,7 @@
  * package.json (see src/version.ts).
  *
  * Usage:
- *   import { LoopForgeEngine, ReplayBackend, compileLoop } from "loopforge";
+ *   import { createEngine } from "loopforge";
  *
  *   // As a library
  *   const engine = createEngine();
@@ -16,7 +16,7 @@
  *   server.start();
  */
 export { AgentStatus, makeLoopObjective, makeLoopRoundResult, makeLoopCompileRequest, makeLoopCompileResponse, makeVerificationFlag, makeEnforcementResult, makeConstraintMeta, } from "./protocol.js";
-export type { HistoryFilter, SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, EnforcementResult, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptCoverage, CompiledRoundFacts, LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, LoopMemoryEffect, MemoryVersion, RoundDecision, TerminalPatch, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, } from "./protocol.js";
+export type { HistoryFilter, LoopTerminalEvent, LoopTerminalSink, SelfEvaluation, LoopObjective, LoopRoundResult, LoopCompileRequest, LoopCompileResponse, WorkerResult, VerificationFlag, EnforcementResult, ConstraintMeta, PromptArtifact, PromptContextMode, PromptContextReason, PromptCoverage, CompiledRoundFacts, LoopMemoryEntry, LoopMemoryPatch, LoopMemoryView, LoopMemoryViewEntry, LoopMemoryEffect, MemoryVersion, RoundDecision, TerminalPatch, ProgressCoverage, SubmissionDiagnostic, SubmissionDiagnosticHandling, SubmissionHandle, SubmissionReceipt, SubmissionReportHandling, CheckpointRef, CheckpointRole, WorkspaceCheckpointManifest, RecoveryTarget, EvidencePosture, } from "./protocol.js";
 export { deriveEvidencePosture, rollbackEvidencePosture, EVIDENCE_POSTURE_CAPS, } from "./evidence-posture.js";
 export type { EvidencePostureInput } from "./evidence-posture.js";
 export { getPolicy, loadPolicy, resetPolicy, DEFAULT_POLICY, writeStateFile, } from "./policy.js";

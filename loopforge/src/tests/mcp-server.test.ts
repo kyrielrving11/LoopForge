@@ -113,6 +113,39 @@ function spawnRpcServer(cwd = process.cwd(), env = process.env) {
 }
 
 describe("MCP stdio input boundary", () => {
+  it("only a private, matching answer can reconnect to a saved operator wait", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "loopforge-wait-"));
+    let rpc = spawnRpcServer(workspace);
+    try {
+      await rpc.request("initialize");
+      const started = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_start", arguments: { task: "Choose release" },
+      }));
+      const waiting = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_operator_assist", arguments: { operation: "request",
+          submissionHandle: started.submissionHandle, question: "Which release?", blocker: "Two candidates" },
+      }));
+      const command = { action: "answer", loopId: started.loopId, generation: 0,
+        requestId: waiting.requestId, response: "Use release A" };
+      assert.equal(waiting.sessionStatus, "paused");
+      assert.ok((await rpc.request("loopforge/host", command)).error);
+      await rpc.close();
+      const channel = "private-test";
+      rpc = spawnRpcServer(workspace, { ...process.env, LOOPFORGE_HOST_CHANNEL: channel });
+      await rpc.request("initialize");
+      for (const invalid of [{ channel: "wrong" }, { generation: 1 }, { requestId: "wrong" }, { response: " " }])
+        assert.ok((await rpc.request("loopforge/host", { ...command, channel, ...invalid })).error);
+      const answered = toolPayload(await rpc.request("loopforge/host", { ...command, channel }));
+      assert.equal(answered.ok, true);
+      assert.equal(answered.round, started.round);
+      assert.notDeepEqual(answered.submissionHandle, started.submissionHandle);
+      assert.ok((await rpc.request("loopforge/host", { ...command, channel })).error);
+    } finally {
+      await rpc.close();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
   it("rejects primitive JSON without crashing the server", async () => {
     const child = spawn(process.execPath, [resolve("dist/cli.js"), "mcp"], {
       cwd: process.cwd(),

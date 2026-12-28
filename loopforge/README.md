@@ -38,10 +38,9 @@ Choose one owner for this workspace's LoopForge connection.
 | Direct Codex client | Use `init --client codex` above and `codex mcp add loopforge -- node "$Core" mcp --workspace "$Project"`. |
 | Other stdio client | Run `node` with the absolute CLI file, `mcp`, `--workspace` and the project directory as separate arguments. |
 
-`init` prints registration suggestions. It does not register a server.
-The printed `npx` example may resolve a different package. Prefer the absolute
-entrypoint above for this checkout. In later examples, substitute `node $Core`
-for `loopforge` unless the matching CLI is already installed on PATH.
+`init` prints the registration command or JSON configuration for this build
+and the selected workspace. Registration is a separate step. In later examples,
+substitute `node $Core` for `loopforge` unless the matching CLI is already on PATH.
 
 ### CLI commands
 
@@ -55,7 +54,7 @@ loopforge explain LOOP_ID [--round N] [--memory-id ID] [--command-id ID]
     [--criterion-id ID] [--checkpoint-id ID] [--transaction-id ID] [--file-path PATH] [--json]
 ```
 
-`mcp` starts the synchronous JSON-RPC server over stdio. By default, `doctor`
+`mcp` serves JSON-RPC over stdio. By default, `doctor`
 checks local readiness and configured evidence capabilities without running
 evidence commands. `inspect` reads stored state, and `explain` shows why a
 committed round received its disposition.
@@ -79,11 +78,12 @@ its own key. LoopForge always collects a new observation.
 | --- | --- |
 | `--client claude` | `~/.claude/skills/forge/` |
 | `--client codex` | `~/.codex/skills/forge/` |
-| `--client generic` | `.loopforge/skills/forge/` under the current directory |
+| `--client generic` | `.loopforge/skills/forge/` under the selected workspace |
 | Explicit `--target DIR` | `DIR/forge/` for any client |
 
-`--workspace` sets the project for `init` and `mcp`. It does not relocate the
-skills root. Run `doctor`, `inspect`, `explain` and `recovery export` from the
+`--workspace` sets the project for `init` and `mcp`. Its default is the current
+directory. Home-directory installs and an explicit `--target` stay independent.
+Run `doctor`, `inspect`, `explain` and `recovery export` from the
 project directory. Plain `init` preserves an existing skill and reports
 `Stale:` if packaged files differ. `doctor` checks the generic skill in this
 workspace. Back up local edits before using `init --force` to replace the
@@ -93,10 +93,18 @@ entire installed Forge directory. Even with `--force`, an existing
 
 ## MCP workflow
 
+| MCP tools | Availability |
+| --- | --- |
+| `loopforge_status`, `loopforge_next`, `loopforge_dream`, `loopforge_checkpoint` | Standalone and supervised work |
+| `loopforge_operator_assist` | Standalone or a supervised session with an answer channel |
+| `loopforge_start`, `loopforge_pause`, `loopforge_resume`, `loopforge_stop` | Standalone clients or the supervisor itself |
+
 For direct MCP, use `loopforge_status(view="all")` to locate an existing loop.
 Resume it by durable `loopId` or use `loopforge_start` for a new objective.
-With a supervisor, start from the supplied prompt. Lifecycle operations stay
-with the host. The host may deliver the prompt without a submission handle.
+A standalone client pauses or stops by live `sessionId`. A manual stop
+cancels the loop. To interrupt and resume later, use `loopforge_pause`.
+With a supervisor, start from the supplied prompt. The host may deliver
+the prompt without a submission handle.
 
 Use the latest `submissionHandle` unchanged for `loopforge_next`,
 `loopforge_dream`, `loopforge_checkpoint` and `loopforge_operator_assist`.
@@ -297,7 +305,7 @@ or `unknown`. A prepared prompt does not confirm delivery to an external
 recipient. Check the submission receipt separately.
 
 Use `loopforge_status(view="help")` to list syntax topics. Add `topic` equal
-to `memory`, `opening`, `inputs` or `compare` for one example and the relevant
+to `memory`, `opening`, `inputs`, `history` or `compare` for one example and the relevant
 rules. Help is static, needs no session and never returns task content.
 
 With a durable loop ID, use `loopforge_status` and these views.
@@ -393,7 +401,7 @@ Pointers require provider confirmation, and reads never fetch them. A
 retained excerpt only covers its recorded sample. These observations do
 not change command gates, evidence posture or completion.
 
-Read `items` and `coverage` on all four views. Preserve the selectors, including
+For paged reads, check `items` and `coverage`. Preserve the selectors, including
 optional `pageSize`, and send `nextCursor` back as `cursor`. Restart on
 `cursor_expired`. A single item may span several pages. Concatenate
 `fragment.json` in offset order through `fragment.final`, then parse the JSON.
@@ -493,7 +501,7 @@ an omitted entry explicitly. Read `view="current"` after compression to locate
 the work. Add `select="restore"` for the full snapshot if needed.
 Reading neither delivers an opening nor changes the handle.
 
-Use `loopforge_status(loopId, view="explain", section="delivery", deliveryRef)`
+In standalone MCP use `loopforge_status(loopId, view="explain", section="delivery", deliveryRef)`
 to inspect a work prompt. Filter by one ID in `memoryIds` or `sourceRef`. A range
 indexes the raw prompt in UTF-16 code units with an exclusive end. Missing
 historical records report `not_reconstructable`. A compiled plan proves only
@@ -523,7 +531,7 @@ explicitly selected material retain their normal display rules.
 To retrieve the exact original, call `loopforge_status` with `loopId`,
 `view="inputs"`, `select="read"`, `refs=[localRef]` and `partId`. Pass the
 returned `deliveryRef` to pin the read or to inspect `section="delivery"`
-in Explain. For a shortened prompt, `continuation` gives the preceding
+in standalone Explain. For a shortened prompt, `continuation` gives the preceding
 `baseDeliveryRef`, the current `fullDeliveryRef` and the UTF-8 `savedBytes`
 in the prompt. Ranges describe the specific rendition selected by the ref.
 The shortened rendition is available only while that work and owner are
@@ -577,7 +585,7 @@ other action information could have changed.
 Use `revisit: [{memoryId: "sample", op: "mark"}]` on an existing or newly upserted
 memory. Read `view=memory section=revisit` for marked versions. Edits retain
 the previous mark until re-marked, cleared or removed. Preview saved changes
-with `view=current select=draft`. These reads do not acknowledge changes.
+with `view=current select=draft`. These reads leave the held work unchanged.
 
 A continuing invocation renders active
 governance as a complete id list plus a pointer into the state file, while hard
@@ -660,10 +668,8 @@ recovery reports the verified target and redo round under `recovery`.
 Read the full observation posture and latest receipt through
 `loopforge_status` (`last_submission`). Explain and replay retain committed history.
 
-A supervised agent works with `loopforge_next`, `loopforge_status`, `loopforge_dream`
-and `loopforge_checkpoint`. Startup, pause, resume and stop belong to the host.
-Use standalone MCP for `audit` and `explain`. With an answer channel the adapter
-also offers `loopforge_operator_assist`. Its `operation="request"` records a
+Use standalone MCP for `audit` and `explain`. When available,
+`loopforge_operator_assist` with `operation="request"` records a
 durable question and pauses the held round. `operation="respond"`
 delivers the operator's actual answer, recompiles the SAME round/attempt with an
 `Operator Assistance` section containing the answer, and returns a new handle. The answer is
@@ -672,8 +678,13 @@ permission or Machine Evidence, and the Agent decides whether to use it. See the
 MCP tool schemas for exact input and output shapes. When retrying a request,
 keep the question and context unchanged. Repeating an identical response
 with the live handle returns an acknowledgement with `answeredRequestId`.
-It neither repeats the answer nor issues a new handle. To recover a pending question,
-use `loopforge_resume`. An old exchange cannot answer a later round.
+A repeated answer leaves the handle unchanged. A standalone client can
+recover the question with `loopforge_resume`. When `pauseReason` is
+`operator_assistance`, use `pendingOperatorRequest.requestId` and the
+returned handle to relay the actual answer. For a disconnected hosted loop,
+use the [adapter recovery steps](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.md#answer-a-saved-question).
+A paused or stalled session can resume. Only `completed`, `blocked` and
+`cancelled` reach terminal listeners.
 
 ## Evidence and acceptance
 

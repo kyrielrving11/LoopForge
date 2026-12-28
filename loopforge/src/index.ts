@@ -4,7 +4,7 @@
  * package.json (see src/version.ts).
  *
  * Usage:
- *   import { LoopForgeEngine, ReplayBackend, compileLoop } from "loopforge";
+ *   import { createEngine } from "loopforge";
  *
  *   // As a library
  *   const engine = createEngine();
@@ -30,6 +30,8 @@ export {
 
 export type {
   HistoryFilter,
+  LoopTerminalEvent,
+  LoopTerminalSink,
   SelfEvaluation,
   LoopObjective,
   LoopRoundResult,

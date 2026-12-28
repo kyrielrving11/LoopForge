@@ -589,10 +589,55 @@ describe("loopforge CLI", () => {
       // answered without reading the source.
       assert.match(result.stdout, /(Installed|Already present):.*forge/);
       assert.match(result.stdout, /Workspace: /);
-      assert.match(result.stdout, /loopforge mcp/);
+      assert.ok(result.stdout.includes(cli));
+      assert.ok(result.stdout.includes("mcp --workspace"));
+      assert.doesNotMatch(result.stdout, /npx loopforge/);
     } finally {
       rmSync(root, { recursive: true, force: true });
       rmSync(skillsRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("installs generic skills and registers this build in the selected workspace", () => {
+    const cwd = temporaryDirectory();
+    const project = join(cwd, "work area's project");
+    mkdirSync(project);
+    try {
+      const result = run(["init", "--client", "generic", "--workspace", project], cwd);
+      assert.equal(result.status, 0, result.stderr);
+      const json = result.stdout.slice(result.stdout.indexOf("{"), result.stdout.lastIndexOf("}") + 1);
+      assert.deepEqual(JSON.parse(json).mcpServers.loopforge, {
+        command: process.execPath, args: [cli, "mcp", "--workspace", project],
+      });
+      assert.equal(existsSync(join(cwd, ".loopforge")), false);
+      const installed = join(project, ".loopforge", "skills", "forge", "SKILL.md");
+      assert.deepEqual(readFileSync(installed), readFileSync(resolve("skills/forge/SKILL.md")));
+      writeFileSync(installed, "local change");
+      assert.match(run(["doctor", "--json"], project).stdout, /init --client generic --force/);
+      for (const client of ["claude", "codex"]) {
+        const direct = run(["init", "--client", client, "--workspace", project, "--target", join(cwd, client)], cwd);
+        assert.equal(direct.status, 0, direct.stderr);
+        assert.ok(direct.stdout.includes(client + " mcp add loopforge -- node "));
+        assert.ok(direct.stdout.includes(process.platform === "win32" ? "area''s project" : "area'\\''s project"));
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a forced skill refresh that would replace the project", () => {
+    const root = temporaryDirectory();
+    const project = join(root, "forge");
+    mkdirSync(project);
+    const marker = join(project, "keep.txt");
+    writeFileSync(marker, "local work");
+    try {
+      const result = run(["init", "--client", "generic", "--workspace", project, "--target", root, "--force"]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /Skill destination/);
+      assert.equal(readFileSync(marker, "utf8"), "local work");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

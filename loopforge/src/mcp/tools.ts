@@ -218,7 +218,7 @@ const TOOL_BASE_SCHEMAS = [
             target_checkpoint_id: {
               type: "string" as const,
               pattern: "^ck-[a-f0-9]{24}$",
-              description: "Checkpoint id (ck-<24 hex>) from the held prompt, a loopforge_checkpoint result, or a committed round's before-image.",
+              description: "Checkpoint id (ck-<24 hex>) from view=session, a loopforge_checkpoint result, or a committed round's before-image.",
             },
             reason: {
               type: "string" as const,
@@ -422,10 +422,10 @@ const TOOL_BASE_SCHEMAS = [
       "If only the submissionHandle was lost while the " +
       "prompt is still in context, prefer loopforge_status. Returns the held " +
       "prompt and its current submissionHandle, or a newly compiled prompt " +
-      "when none is held. " + COMPRESSED_PROMPT_ROUTING + " A " +
-      "terminal loop returns no prompt, the committed stopReason when one was " +
-      "committed, and/or sessionStatus (paused/stopped/stalled); a stopped " +
-      "loop without a committed stop round reports sessionStatus only. " +
+      "when none is held. " + COMPRESSED_PROMPT_ROUTING + " " +
+      "A stopped loop returns no prompt and reports its committed stopReason " +
+      "when available. Paused and stalled sessions remain resumable. For " +
+      "pendingOperatorRequest, answer the saved request via loopforge_operator_assist. " +
       "Pass invocationLost=true when the model invocation that " +
       "received the held prompt no longer exists; LoopForge recompiles the " +
       "SAME logical round and attempt (or the next round whose invocation " +
@@ -445,11 +445,10 @@ const TOOL_BASE_SCHEMAS = [
             "Set true when the model invocation that received the " +
             "held prompt is gone. A held same_round_retry or same_invocation " +
             "prompt is recompiled as fresh_invocation / invocation_recovery " +
-            "for the SAME round and attempt (L2, with Machine Evidence, Loop " +
-            "Memory and the retry/recovery facts). A prompt compiled during " +
-            "resume for a committed-but-undelivered round is also invocation " +
-            "recovery. On an already clean-context prompt this is an " +
-            "idempotent no-op. A compressed transcript is not a lost " +
+            "for the SAME round and attempt (L2). Recovery also covers a " +
+            "committed but undelivered round. A complete fresh prompt can be " +
+            "redelivered unchanged. A held update may need its independent " +
+            "opening rebuilt. A compressed transcript is not a lost " +
             "invocation: omit this flag.",
         },
         currentUserInstruction: {
@@ -585,7 +584,7 @@ function advanceOutputSchema(contextModeDescription?: string): JsonSchema {
         "completed", "blocked", "cancelled",
         "stalled", "paused", null,
       ],
-      description: "Loop terminal reason, distinct from session status, tool error and Agent decision.",
+      description: "Completed, blocked and cancelled are terminal. Paused and stalled can resume.",
     },
     sessionStatus: {
       enum: ["running", "stopped", "paused", "stalled"],
@@ -692,6 +691,11 @@ const PENDING_OPERATOR_REQUEST_OUTPUT_SCHEMA: JsonSchema = {
   additionalProperties: false,
 };
 
+const WAIT_FIELDS = {
+  pauseReason: { type: ["string", "null"], enum: ["manual", "operator_assistance", null] },
+  pendingOperatorRequest: PENDING_OPERATOR_REQUEST_OUTPUT_SCHEMA,
+};
+
 const OPERATOR_ASSISTANCE_FACT_OUTPUT_SCHEMA: JsonSchema = {
   type: "object",
   properties: {
@@ -772,7 +776,10 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
   loopforge_start: ADVANCE_OUTPUT_SCHEMA_COMPACT,
   loopforge_next: ADVANCE_OUTPUT_SCHEMA,
   loopforge_dream: DREAM_OUTPUT_SCHEMA,
-  loopforge_resume: ADVANCE_OUTPUT_SCHEMA_COMPACT,
+  loopforge_resume: {
+    ...ADVANCE_OUTPUT_SCHEMA_COMPACT,
+    properties: { ...ADVANCE_OUTPUT_SCHEMA_COMPACT.properties as JsonSchema, ...WAIT_FIELDS },
+  },
   loopforge_checkpoint: CHECKPOINT_OUTPUT_SCHEMA,
   loopforge_operator_assist: {
     type: "object",
@@ -786,12 +793,8 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       requestId: { type: "string" },
       answeredRequestId: { type: "string" },
       sessionStatus: { type: "string" },
-      pauseReason: {
-        type: ["string", "null"],
-        enum: ["manual", "operator_assistance", null],
-      },
+      ...WAIT_FIELDS,
       submissionHandle: SUBMISSION_HANDLE_OUTPUT_SCHEMA,
-      pendingOperatorRequest: PENDING_OPERATOR_REQUEST_OUTPUT_SCHEMA,
       operatorAssistance: {
         type: ["array", "object", "null"],
         items: OPERATOR_ASSISTANCE_FACT_OUTPUT_SCHEMA,
@@ -827,11 +830,7 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       checkpoints: { type: ["array", "null"], items: { type: "object", additionalProperties: true } },
       beforeCheckpointError: { type: ["object", "null"], additionalProperties: true },
       status: { enum: ["running", "stopped", "stalled", "paused"] },
-      pauseReason: {
-        type: ["string", "null"],
-        enum: ["manual", "operator_assistance", null],
-      },
-      pendingOperatorRequest: PENDING_OPERATOR_REQUEST_OUTPUT_SCHEMA,
+      ...WAIT_FIELDS,
       operatorAssistance: {
         type: ["array", "object", "null"],
         items: OPERATOR_ASSISTANCE_FACT_OUTPUT_SCHEMA,

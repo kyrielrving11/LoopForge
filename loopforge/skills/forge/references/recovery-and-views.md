@@ -39,8 +39,8 @@ A pointer can require a new workspace or a fresh provider check.
 
 Recovery changes files. For a missing transcript or handle, use the
 [context routes](#context-boundary-and-prompt-density) instead.
-Check the held acceptance in `view="current"` and inspect checkpoint IDs
-before selecting a target. A recovery directive identifies a pre-restore
+Check acceptance in `view="current", select="task"`. Inspect checkpoint IDs
+in `view="session"` or the `loopforge_checkpoint` receipt before choosing a target. A recovery directive identifies a pre-restore
 backup. See the package manual under “Recovery backup and limits”.
 
 The Agent may deliberately abandon the current branch by submitting a
@@ -89,7 +89,7 @@ and blobs hold only what HEAD cannot reproduce.
 - A checkpoint creates no round, no commit, and no progress. It is visible as a
   recovery target through transaction references on the visible branch.
 - A successful checkpoint leaves the `submissionHandle` unchanged.
-- Checkpoints never feed Canonical State, prompts, progress, or any decision.
+- A savepoint records no progress. A redo prompt may describe a verified restore.
 
 Use a returned `checkpointId` as `recovery.target_checkpoint_id`. A round
 number or a backup reference alone cannot select a recovery target.
@@ -147,7 +147,7 @@ a question and selects it for an independent start in this attempt.
   flags those links with `selectedForEarlierText`. Repeating `mark` moves
   only the mark. To reselect sources, supply them with the upsert.
 - In `view="current", select="draft"`, `editedHere` reflects actual changes.
-- Use `show_next` in a continuing evaluation for the direct successor even
+- Use `memory_patch.show_next` in a continuing evaluation for the direct successor even
   when the conversation continues. Use `display: [{id: "plan", expanded: true}]`
   for persistent display, `false` to shelve and `remove` for intentional removal.
 - To review an initial task excerpt, select `{kind:"initial", excerpt:{ref,start,end}}` in `opening.items`. This adds visibility only.
@@ -160,7 +160,7 @@ a question and selects it for an independent start in this attempt.
   intact. If deferred by budget, use the exact read route above.
 - Use `section="changes"` with `sourceRef` from a trusted input to inspect
   additions and revisions in receipt order.
-- A notice can fit even when its selected body is omitted. In standalone MCP check
+- An opening can omit a selected body for lack of space. In standalone MCP check
   `view="explain", section="delivery"` with the returned `deliveryRef` and
   one ID in `memoryIds` or `sourceRef`. A compiled plan records what was
   rendered. Only a trusted host can confirm the opening.

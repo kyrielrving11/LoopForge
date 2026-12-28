@@ -20,6 +20,7 @@ import {
   TOOL_SCHEMAS,
   validateToolDispatchInput,
 } from "../mcp/tools.js";
+import { TOOL_HELP } from "../submission-guidance.js";
 import { parseHistoryFilter } from "../history-query.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
@@ -43,6 +44,31 @@ const schema = JSON.parse(
 ) as Record<string, unknown>;
 
 type SchemaNode = Record<string, unknown>;
+
+it("published guides use live MCP names and cover the help catalog", () => {
+  const names = new Set<string>(TOOL_SCHEMAS.map(tool => tool.name));
+  const status = TOOL_SCHEMAS.find(tool => tool.name === "loopforge_status")!;
+  const fields = status.inputSchema.properties as Record<string, SchemaNode>;
+  const topics = Object.keys(TOOL_HELP);
+  assert.deepEqual([...(fields.topic.enum as string[])].sort(), topics.sort());
+  for (const [topic, help] of Object.entries(TOOL_HELP)) {
+    validateToolDispatchInput("loopforge_status", { view: "help", topic });
+    if (topic !== "opening") validateToolDispatchInput("loopforge_status", help.example);
+  }
+  for (const file of ["../README.md", "../README.zh-CN.md", "README.md", "skills/forge/SKILL.md",
+    "skills/forge/references/evidence-and-acceptance.md", "skills/forge/references/recovery-and-views.md"]) {
+    const text = readFileSync(resolve(file), "utf8");
+    const documented = new Set(text.match(/\bloopforge_[a-z_]+\b/g) ?? []);
+    if (file === "README.md") assert.deepEqual(documented, names, "package guide should cover every MCP tool");
+    for (const name of documented)
+      assert.ok(names.has(name), file + " names unavailable tool " + name);
+    for (const [, field, option] of text.matchAll(/\b(view|select|section)\s*[:=]\s*"?([a-z_]+)\b/g))
+      assert.ok((fields[field].enum as string[]).includes(option), file + " names unknown " + field + " " + option);
+    if (file.includes("/references/")) continue;
+    const help = text.split(/\r?\n\s*\r?\n/).find(p => p.includes('loopforge_status(view="help")'));
+    for (const topic of topics) assert.ok(help?.includes(topic), file + " omits help topic " + topic);
+  }
+});
 
 it("HistoryFilter has the same closed nonblank contract in JSON Schema, both status views and dispatch", () => {
   const { description, ...wire } = (schema.$defs as Record<string, SchemaNode>).HistoryFilter;
@@ -99,6 +125,11 @@ describe("MCP schema ↔ protocol schema sync", () => {
       "operatorAssistanceDiagnostics",
     ]) {
       assert.ok(field in statusProps, `status output must publish ${field}`);
+    }
+    for (const name of ["loopforge_operator_assist", "loopforge_resume"]) {
+      const properties = TOOL_OUTPUT_SCHEMAS[name].properties as SchemaNode;
+      for (const field of ["pauseReason", "pendingOperatorRequest"])
+        assert.deepEqual(properties[field], statusProps[field], name + " should describe the saved wait");
     }
     const assist = TOOL_SCHEMAS.find((tool) =>
       tool.name === "loopforge_operator_assist");

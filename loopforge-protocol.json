@@ -3695,7 +3695,26 @@
           ]
         },
         "stopReason": {
-          "$ref": "#/$defs/StopReason"
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "completed"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "blocked"
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "cancelled"
+              ]
+            }
+          ]
         },
         "roundCursor": {
           "type": "number"

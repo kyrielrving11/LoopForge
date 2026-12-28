@@ -11,9 +11,10 @@ is not a second rule set.
   progress, `complete` for the entire task or `blocked` with a concrete
   `blocker` when work cannot proceed. Omit `blocker` in the other cases.
 - Optional reports include `output_summary` and `worker_results`. Only
-  a continuation may request `show_next`.
+  a continuation may request `memory_patch.show_next`.
 - **Cognition:** `memory_patch` — the one Loop Memory channel. It adds or
-  replaces entries by id and removes existing ids. Omit it when nothing
+  replaces entries by ID, removes entries, sets visibility, bookmarks versions
+  and selects opening material. Omit it when nothing
   changed. It applies atomically only when the
   round commits. `loopforge_dream` rewrites the same channel inside the held
   round without advancing it. Only an applied dream returns a new handle. See

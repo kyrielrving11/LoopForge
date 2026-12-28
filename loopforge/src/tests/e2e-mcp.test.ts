@@ -770,7 +770,7 @@ describe("E2E MCP lifecycle", () => {
     assert.equal(typeof result.rounds_by_workspace_status, "object");
   });
 
-  it("loopforge_list includes the completed session", async () => {
+  it("loopforge_status view=all includes the completed session", async () => {
     const result = await client.tool("loopforge_status", { view: "all" });
 
     assert.ok(!result.error, `unexpected error: ${String(result.error)}`);

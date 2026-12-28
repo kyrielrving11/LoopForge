@@ -1,13 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, readdirSync, lstatSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep, isAbsolute } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { digest, readIndex } from "./git-index.js";
 import { FileWorkspaceCheckpointStore } from "./workspace-checkpoint.js";
 import { loadCommittedHistory } from "./history.js";
 import { validateLoopId } from "./policy.js";
-function inside(parent, path) {
-    const rel = relative(parent, path);
-    return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep);
-}
+import { containsPath, resolveDestination } from "./workspace.js";
 /** Only an existing committed directive can expose a backup. Never install it in a repository. */
 export function exportRecovery(store, loopId, transaction, output) {
     validateLoopId(loopId);
@@ -25,11 +22,8 @@ export function exportRecovery(store, loopId, transaction, output) {
     const existing = existsSync(root);
     if (existing && (!lstatSync(root).isDirectory() || readdirSync(root).length))
         throw new Error("Expected empty output directory");
-    let parent = existing ? root : dirname(root);
-    while (!existsSync(parent))
-        parent = dirname(parent);
-    const actual = resolve(realpathSync(parent), relative(parent, root));
-    if (inside(realpathSync(process.cwd()), actual) || inside(realpathSync(store.root), actual))
+    const actual = resolveDestination(root);
+    if (containsPath(realpathSync(process.cwd()), actual) || containsPath(realpathSync(store.root), actual))
         throw new Error("Output must be outside the workspace and store");
     const items = [];
     function add(tree, path, hash, mode) {

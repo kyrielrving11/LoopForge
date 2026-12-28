@@ -62,7 +62,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 普通 `loopforge doctor` 不运行验证命令。显式执行 `loopforge doctor --repeat-command NAME` 会在当前工作区顺序运行指定的已启用命令两次。首次执行没有退出码时会跳过第二次。两次输出相同且 Git 未观察到变化，仍无法排除外部副作用。
 
-当 Agent 被缺失的信息、需要人做的决定或外部环境事实阻塞时，如果宿主提供答复通道，可以通过 `loopforge_operator_assist` 向操作者提问。问题与操作者的回复都是 Vault 中的持久事实；LoopForge 会暂停当前持有轮次，然后用同一个 round/attempt 重新编译 prompt，并加入 `Operator Assistance` 区块。回复是经 Agent 转交的操作者指导，不是机器证据、不是权限，也不会自动进入后续轮次或 Loop Memory。
+如果缺少完成工作所需的信息，且宿主提供答复通道，Agent 可用 `loopforge_operator_assist` 提问。问题和实际答复都会写入 Vault。等待期间当前轮暂停，断线后仍可[恢复并答复](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.zh-CN.md#恢复待答问题)。答复仅供原轮次、原尝试使用，不授予权限，不作为机器证据，也不会自动写入 Loop Memory。
 
 ### 上下文边界由 Agent 明确声明
 
@@ -110,7 +110,7 @@ MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词�
 
 使用 `loopforge_status(loopId, view="current", select="focus")` 快速定位明确选定的请求和本轮更新。轻量结果可能省略仍生效的旧要求。`view="current"` 默认只给定位索引。加 `select="task"` 查任务声明与变更，加 `select="restore"` 按需读取完整工作快照。用 `view="inputs", select="initial"` 单独读取初始委托与验收。`view="inputs", select="directory"` 只列来源、适用范围与编译时的展示方式。用返回的 `initialRef` 和原文 UTF-16 范围按需读取初始任务片段。
 
-`loopforge_status(view="help")` 列出四类用法。按需指定 `topic="memory"`、`"opening"`、`"inputs"` 或 `"compare"` 查看对应的参数与示例。帮助不需要会话，也不读取工作内容。
+`loopforge_status(view="help")` 列出可用主题。按需指定 `topic="memory"`、`"opening"`、`"inputs"`、`"history"` 或 `"compare"` 查看对应的参数与示例。帮助不需要会话，也不读取工作内容。
 
 可信宿主可通过 `SessionManager.create(start, first)` 一起保存总目标和首份独立委托。`receiveInput(handle, input, "initialize")` 用于初始化空轮，已收到的同一原件可安全重试。之后可以在同一轮继续追加或修订要求。
 

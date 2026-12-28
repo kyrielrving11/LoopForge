@@ -19,9 +19,13 @@ submissions and observations in the workspace Vault.
   existing resumable objective. Use `loopforge_start` for a new objective.
 
 For syntax on demand, use `loopforge_status(view="help")` or include
-`topic` for one of `memory`, `opening`, `inputs` or `compare`.
+`topic` for one of `memory`, `opening`, `inputs`, `history` or `compare`.
+For earlier rounds use `loopforge_status(loopId, view="history")`. Add
+`select="timeline"` to include rollbacks.
 
-Keep the `loopId`. Pass the latest `submissionHandle` unchanged on writes.
+Keep the `loopId`. Pass the latest `submissionHandle` unchanged to
+`loopforge_next`, `loopforge_dream`, `loopforge_checkpoint` and
+`loopforge_operator_assist` when available. Lifecycle controls use their own IDs.
 A prompt can arrive without it. Fetch it with
 `loopforge_status(loopId, view="handle")`. A stale handle cannot submit work.
 Check for revised instructions before retrying.
@@ -42,9 +46,11 @@ Omit `memory_patch` when nothing changed.
 | `blocked` | You intend to end the loop with an unresolved obstacle | `blocker` describing the obstacle |
 
 If the host offers `loopforge_operator_assist` and an answer can unblock the
-round, request assistance and relay the actual answer. Otherwise continue
-independent work or submit `blocked` when no progress is possible.
-For a deliberate workspace rollback, read the
+round, request assistance and relay the actual answer. On reconnect, respect
+a pending request and its ID. Leave hosted recovery to the supervisor.
+Without an answer channel, continue independent work or submit `blocked`
+when no progress is possible.
+Use `loopforge_checkpoint` to save a mid-round restore point. For rollback, read the
 [recovery procedure](references/recovery-and-views.md#agent-recovery)
 before requesting `recovery` in place of an evaluation.
 

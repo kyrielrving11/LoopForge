@@ -1253,17 +1253,11 @@ export function makeLoopCompileResponse(
   };
 }
 
-/** Why a LOOP stopped — the LoopForge terminal reason (`loop_stop_reason` in
- *  read surfaces). For current evaluation commits it is a pure declaration
- *  mapping, never a machine verdict:
- *
- *    decision=complete → `completed`
- *    decision=blocked → `blocked`
- *
- *  `completed` means the author's completion request passed the round
- *  gate; it is NOT a machine verification verdict. `cancelled`
- *  and `stalled` are LoopForge's own events. `paused` exists in the type but
- *  a committed round never carries it; pause is a session status.
+/** Reasons a call can return without a successor. A committed evaluation
+ *  maps complete to completed, or blocked to blocked. Completion means the
+ *  author's request passed the round gate. Cancellation is a governance
+ *  event. Paused and stalled sessions can resume and never notify a
+ *  terminal sink.
  *
  *  v4.1.7: `failed`, `incomplete` and `enforcement_terminated` were removed.
  *  No producer has emitted them since v4.1.4; a v2 store that contains one is
@@ -1318,7 +1312,7 @@ export interface LoopTerminalEvent {
   evidencePosture: EvidencePosture | null;
   /** The ONE terminal reason; `completed` is the Agent's success stop having
    *  passed the round gate, not a machine verdict. */
-  stopReason: StopReason;
+  stopReason: "completed" | "blocked" | "cancelled";
   /** The session's current round cursor (the round it is on or just
    *  finished). It is not a count of committed rounds. */
   roundCursor: number;

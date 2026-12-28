@@ -11,15 +11,17 @@
  * Zero internal dependencies — safe to import from policy, the evidence
  * providers, and the CLI alike.
  */
+/** Compare already normalized paths, including the directory itself. */
+export declare function containsPath(root: string, target: string): boolean;
+/** Resolve links even when only the parent of a new destination exists. */
+export declare function resolveDestination(target: string): string;
 /** Resolve `target` against the workspace with a double containment check:
  *  a lexical check first, then a realpath check. The realpath half walks up
  *  to the nearest EXISTING ancestor before resolving, so a not-yet-created
  *  child of a symlinked directory (a first-run state directory) is still
  *  checked for escape instead of silently trusting the symlink.
  *
- *  Returns the symlink-RESOLVED path when the target exists — writes
- *  through a symlinked alias land on the real location, never behind the
- *  workspace's back — and the lexical path when it does not exist yet.
+ *  Returns the projected destination under the resolved ancestor.
  *
  *  Throws when either the lexical or the resolved path leaves the
  *  workspace. The workspace itself is realpath'd first, so callers may pass

@@ -1208,6 +1208,7 @@ describe("MCP — status / list / stop / replay", async () => {
 
   it("v4.0.4: the terminal event separates the round cursor from committed rounds", async () => {
     const events: LoopTerminalEvent[] = [];
+    const removeFailing = mgr.addTerminalSink(() => { throw new Error("first listener failed"); });
     const remove = mgr.addTerminalSink((event) => {
       events.push(event);
     });
@@ -1232,6 +1233,7 @@ describe("MCP — status / list / stop / replay", async () => {
       assert.equal(event.roundCursor, 2);
       assert.equal(event.committedRounds, 2);
     } finally {
+      removeFailing();
       remove();
     }
   });
@@ -1306,7 +1308,7 @@ describe("MCP — resume / list-vault / health", async () => {
     assert.ok("error" in result);
   });
 
-  it("loopforge_list includes vault-persisted sessions after restart", async () => {
+  it("loopforge_status view=all includes vault-persisted sessions after restart", async () => {
     // Create a session on mgr → saved to vault
     await TOOL_HANDLERS.loopforge_start(mgr, {
       task: "Vault list test",
@@ -1418,7 +1420,7 @@ describe("MCP — resume / list-vault / health", async () => {
     }
   });
 
-  it("loopforge_health returns error for unknown loop", async () => {
+  it("loopforge_status view=loop returns error for unknown loop", async () => {
     const result = await TOOL_HANDLERS.loopforge_status(mgr, { view: "loop",
       loopId: "nonexistent",
     });

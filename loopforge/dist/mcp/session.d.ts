@@ -245,7 +245,10 @@ export declare class SessionManager implements SessionRegistry {
     /** v1.18: Resume a paused session. Reconstructs from vault state and
      *  compiles the next prompt. Returns null if no paused session exists
      *  for this loopId. */
-    unpause(loopId: string, inputs?: ResumeInputs): Promise<AdvanceResult | null>;
+    unpause(loopId: string, inputs?: ResumeInputs, waitingFor?: {
+        requestId: string;
+        generation: number;
+    }): Promise<AdvanceResult | null>;
     /** Auto-resume all "running" sessions from vault on server startup.
      *  Scans vault for session_state entries, reconstructs each as an in-memory
      *  McpSession (without compiling — the next loopforge_next will do that).

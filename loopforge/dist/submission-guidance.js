@@ -104,7 +104,8 @@ export const TOOL_HELP = {
     memory: {
         read: "Use loopId and view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
         write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
-        review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.",
+        display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.",
+        review: "Use revisit with an array of {memoryId,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.",
         changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.",
         example: { loopId: "<loopId>", view: "memory", memoryIds: ["plan"] },
     },
@@ -238,7 +239,7 @@ export function memoryPatchSchemaHint(variant) {
                 },
             },
             ...(variant === "recovery" ? {} : {
-                remove: { description: "Remove current IDs.",
+                remove: { description: "Array of current IDs to remove.",
                     items: { description: "An existing entry id." } },
                 display: {
                     description: "Persistent preference. New entries stay shelved by default.",
@@ -256,7 +257,7 @@ export function memoryPatchSchemaHint(variant) {
                     type: ["object", "null"],
                     description: "For an independent start only. See view=help topic=opening for scopes and items. Null cancels.",
                 },
-                ...(variant === "evaluation" ? { show_next: { description: "Continuing only. Show these shelved IDs for the next round." } } : {}),
+                ...(variant === "evaluation" ? { show_next: { description: "Continuing only. Array of shelved IDs to show for the next round only." } } : {}),
             }),
         },
         examples: [structuredClone(variant === "recovery"

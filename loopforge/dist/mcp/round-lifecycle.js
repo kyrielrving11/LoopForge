@@ -943,7 +943,7 @@ export class RoundLifecycle {
         if (pr.action === "stop") {
             const reason = pr.stopReason ?? "stalled";
             operation?.guardSession(session);
-            session.status = reason === "stalled" ? "stalled" : "stopped";
+            session.status = reason === "stalled" || reason === "paused" ? reason : "stopped";
             this.saveWithOperation(session, operation);
             void this.notifyTerminalOnce(session, reason);
             // v4.0.4: the crash-recovery stop renders the SAME three fact blocks as
@@ -2440,12 +2440,14 @@ export class RoundLifecycle {
     guardedReason, receiptBase, operation, context) {
         const reason = guardedReason ?? pr.stopReason ?? "stalled";
         operation?.guardSession(session);
-        session.status = reason === "stalled" ? "stalled" : "stopped";
+        session.status = reason === "stalled" || reason === "paused" ? reason : "stopped";
         // v3.8.3: the in-flight trust baseline dies with the in-flight round.
         session.entrypointTrust = undefined;
         this.saveWithOperation(session, operation);
         void this.notifyTerminalOnce(session, reason);
-        logEvent("session_end", { sessionId, loopId: session.loopId, stopReason: reason, round: session.currentRound });
+        logEvent(session.status === "stopped" ? "session_end" : "session_" + session.status, {
+            sessionId, loopId: session.loopId, stopReason: reason, round: session.currentRound,
+        });
         return {
             sessionId, round: session.currentRound,
             prompt: null, stopReason: reason,
@@ -3172,7 +3174,8 @@ export class RoundLifecycle {
      *  (manual stop vs enforcement termination) must not deliver two terminal
      *  events for one loop. */
     notifyTerminalOnce(session, stopReason) {
-        if (session.terminalNotified)
+        if (session.terminalNotified || session.status !== "stopped" ||
+            stopReason === "paused" || stopReason === "stalled")
             return Promise.resolve();
         session.terminalNotified = true;
         const notification = this.notifyTerminal(session, stopReason)
@@ -3189,8 +3192,6 @@ export class RoundLifecycle {
     async flushTerminalNotifications() {
         await Promise.allSettled([...this.pendingTerminalNotifications]);
     }
-    /** Write back loop knowledge to long-term memory.
-     *  Uses shared base builder from policy.ts. Called when a loop terminates. */
     async notifyTerminal(session, stopReason) {
         if (this.terminalSinks.size === 0)
             return;
@@ -3203,12 +3204,12 @@ export class RoundLifecycle {
             // Agent's success stop having passed the round gate, never a machine
             // success verdict. The posture is the last committed observation.
             evidencePosture: lastView?.evidencePosture ?? null,
-            stopReason: stopReason,
+            stopReason,
             roundCursor: session.currentRound,
             committedRounds: views.length,
             lastEvaluation: lastView?.evaluation ?? undefined,
         };
-        await Promise.allSettled([...this.terminalSinks].map((sink) => Promise.resolve(sink(event))));
+        await Promise.allSettled([...this.terminalSinks].map(async (sink) => sink(event)));
     }
 }
 //# sourceMappingURL=round-lifecycle.js.map

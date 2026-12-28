@@ -470,9 +470,10 @@ function init(args: string[]): void {
   // runtime would never read, because the runtime only ever reads the
   // workspace it was started in.
   const target = option(args, "--target");
-  const workspace = option(args, "--workspace") ?? process.cwd();
-
-  const result = initializeClient({ client, force, target });
+  const workspace = resolve(option(args, "--workspace") ?? process.cwd());
+  if (existsSync(workspace) && !statSync(workspace).isDirectory())
+    throw new Error("--workspace must be a directory");
+  const result = initializeClient({ client, force, target, workspace });
   if (result.installed) {
     process.stdout.write(
       `Installed: ${result.skillDir} (${result.files.length} file(s))\n`,
@@ -503,11 +504,7 @@ function init(args: string[]): void {
   // State the three locations plainly: which skill directory was installed,
   // where the policy the runtime will actually read lives, and the command
   // that starts the server against that workspace.
-  process.stdout.write(`Workspace: ${resolve(workspace)}\n`);
-  process.stdout.write(
-    "Start the server with:\n" +
-    `  loopforge mcp${workspace === process.cwd() ? "" : ` --workspace ${resolve(workspace)}`}\n`,
-  );
+  process.stdout.write("Workspace: " + workspace + "\nStart the server with:\n  " + result.serverCommand + "\n");
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<void> {

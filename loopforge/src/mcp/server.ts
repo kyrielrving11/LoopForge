@@ -335,6 +335,23 @@ export class McpServer {
     }
     const state = this.mgr.hostState(p.loopId);
     if (p.action === "inspect") return { control: state };
+    if (p.action === "answer") {
+      // Reconnection has no active instance. Resolve only the saved question
+      // through the usual handle, validation and lease checks. This does not
+      // grant the reconnecting peer general tool admission.
+      if (typeof p.requestId !== "string" || !p.requestId.trim() || typeof p.response !== "string" ||
+          !p.response.trim() || p.generation !== (state?.generation ?? 0))
+        throw new JsonRpcError(-32602, "Invalid operator answer or inactive host generation");
+      const waiting = await this.mgr.unpause(p.loopId, undefined, {
+        requestId: p.requestId, generation: p.generation,
+      });
+      if (waiting?.pauseReason !== "operator_assistance" || !waiting.submissionHandle)
+        throw new JsonRpcError(-32602, "No matching pending operator request");
+      return { ...await this.executeTool("loopforge_operator_assist", {
+        operation: "respond", submissionHandle: waiting.submissionHandle,
+        requestId: p.requestId, response: p.response,
+      }) };
+    }
     if (p.action === "input") {
       if (p.mode !== "append" && p.mode !== "initialize")
         throw new JsonRpcError(-32602, "Invalid input admission mode");

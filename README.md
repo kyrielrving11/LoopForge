@@ -107,11 +107,11 @@ external side effects.
 
 When the agent is blocked by information, a decision, or an external fact it
 cannot resolve from the workspace and committed history, it can ask the operator
-when the host offers `loopforge_operator_assist`. The question and the operator's answer are
-durable Vault facts; LoopForge pauses the held round, then recompiles the SAME
-round/attempt with an `Operator Assistance` section. The answer is
-operator-provided guidance relayed by the agent, not machine evidence, not a
-permission, and never auto-carried into a later round or Loop Memory.
+when the host offers `loopforge_operator_assist`. The Vault records the
+question and the actual answer. The answer guides the same round and attempt.
+It confers no permissions and supplies no machine evidence. The agent decides
+what, if anything, belongs in Loop Memory. A saved question keeps the loop
+paused after disconnection. See the [adapter recovery steps](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.md#answer-a-saved-question).
 
 ### Context boundaries are explicit
 
@@ -171,8 +171,8 @@ without adding a round, running a command, or changing the workspace. LoopForge
 does not read, import, export, or write `CLAUDE.md`, `AGENTS.md`, or provider
 memory.
 
-For advanced syntax, `loopforge_status(view="help")` lists four topics.
-Request one with `topic="memory"`, `"opening"`, `"inputs"` or `"compare"`.
+For advanced syntax, `loopforge_status(view="help")` lists the available topics.
+Request one with `topic="memory"`, `"opening"`, `"inputs"`, `"history"` or `"compare"`.
 These reads return static examples without accessing loop state.
 
 A successful MCP Dream defaults to a short receipt and a new handle.

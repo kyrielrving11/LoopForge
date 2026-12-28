@@ -1,5 +1,6 @@
 /** Client-specific skill onboarding. */
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, } from "node:fs";
+import { containsPath, resolveDestination } from "./workspace.js";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,20 +15,19 @@ function destination(options) {
     if (options.client === "codex") {
         return join(homedir(), ".codex", "skills", "forge");
     }
-    return resolve(".loopforge", "skills", "forge");
+    return resolve(options.workspace, ".loopforge", "skills", "forge");
 }
-function registration(client) {
-    if (client === "claude") {
-        return "claude mcp add loopforge -- npx loopforge mcp";
-    }
-    if (client === "codex") {
-        return "codex mcp add loopforge -- npx loopforge mcp";
-    }
-    return {
-        mcpServers: {
-            loopforge: { command: "npx", args: ["loopforge", "mcp"] },
-        },
-    };
+// Quote paths for PowerShell on Windows and POSIX shells elsewhere.
+function shellPath(path) {
+    return "'" + path.replaceAll("'", process.platform === "win32" ? "''" : "'\\''") + "'";
+}
+function connection(client, workspace) {
+    const cli = fileURLToPath(new URL("./cli.js", import.meta.url));
+    const serverCommand = "node " + shellPath(cli) + " mcp --workspace " + shellPath(workspace);
+    const registration = client === "generic"
+        ? { mcpServers: { loopforge: { command: process.execPath, args: [cli, "mcp", "--workspace", workspace] } } }
+        : client + " mcp add loopforge -- " + serverCommand;
+    return { registration, serverCommand };
 }
 /** Copy each entry into an already-created destination. Per-entry copying
  *  avoids `cpSync(srcDir, destDir)` nesting the source under an existing
@@ -95,6 +95,11 @@ export function initializeClient(options) {
     // the package-owned directory wholesale so stale references disappear.
     const installed = options.force === true || !existsSync(skillDir);
     if (installed) {
+        const dest = resolveDestination(skillDir);
+        const source = resolveDestination(skillSourceDir);
+        if (containsPath(dest, source) || containsPath(source, dest) ||
+            containsPath(dest, resolveDestination(options.workspace)) || containsPath(dest, resolveDestination(process.cwd())))
+            throw new Error("Skill destination overlaps the bundled skill or contains a workspace. Choose another --target.");
         if (options.force === true && existsSync(skillDir)) {
             rmSync(skillDir, { recursive: true, force: true });
         }
@@ -109,7 +114,7 @@ export function initializeClient(options) {
         // instead of silently keeping rules that may contradict the runtime.
         stale: !installed && !installedSkillIsCurrent(skillDir),
         files: installed ? listFiles(skillDir) : [],
-        registration: registration(options.client),
+        ...connection(options.client, resolve(options.workspace)),
     };
 }
 //# sourceMappingURL=init.js.map

@@ -2,6 +2,15 @@
 
 ## 4.2.0
 
+- `init` points registration at the current build and selected workspace.
+  The default generic skill follows that workspace. Refresh refuses targets
+  that overlap the packaged skill or contain the working project.
+
+- A disconnected supervisor can relay an actual answer to a matching saved
+  question before cold recovery. Paused and stalled sessions stay resumable.
+  Terminal listeners run independently. Added history to the help index in
+  the guides and aligned the resume output with the pending question.
+
 - Read the timeline with `loopforge_status` using `view="history"` and
   `select="timeline"`. Standalone MCP retains audit and explain. Evaluations
   may omit `memory_patch` when unchanged. Dream and recovery still require it.

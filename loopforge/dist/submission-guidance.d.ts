@@ -116,7 +116,8 @@ export declare const TOOL_HELP: {
     readonly memory: {
         readonly read: "Use loopId and view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.";
         readonly write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
-        readonly review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.";
+        readonly display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.";
+        readonly review: "Use revisit with an array of {memoryId,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.";
         readonly changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.";
         readonly example: {
             readonly loopId: "<loopId>";

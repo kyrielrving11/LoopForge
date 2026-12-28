@@ -650,11 +650,9 @@ export declare class RoundLifecycle {
     /** v4.1.0: terminal sinks run at most once per live session. A stop race
      *  (manual stop vs enforcement termination) must not deliver two terminal
      *  events for one loop. */
-    notifyTerminalOnce(session: McpSession, stopReason: string): Promise<void>;
+    notifyTerminalOnce(session: McpSession, stopReason: StopReason): Promise<void>;
     /** Shutdown drain: wait for terminal notifications already handed to sinks. */
     flushTerminalNotifications(): Promise<void>;
-    /** Write back loop knowledge to long-term memory.
-     *  Uses shared base builder from policy.ts. Called when a loop terminates. */
-    notifyTerminal(session: McpSession, stopReason: string): Promise<void>;
+    private notifyTerminal;
 }
 //# sourceMappingURL=round-lifecycle.d.ts.map

@@ -42,7 +42,7 @@ function artifact(
     protectedOverflow: false,
     budget: 18000,
     renderedChars: renderedPrompt.length,
-    coverage: { active: [], rendered: [], omitted: [], complete: true },
+    coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
   };
 }
 

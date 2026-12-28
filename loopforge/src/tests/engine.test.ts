@@ -212,7 +212,7 @@ describe("Engine — identity & round-view consistency (v3.3.1)", () => {
     installTestCommandProvider();
   });
 
-  it("renders a success-criterion text under ONE identity (cr-) in the L2 prompt", () => {
+  it("only renders hard constraints inline, with distinct ids for criteria", () => {
     // Criterion text must keep its cr- identity across views. Merging the
     // same text into active constraints must not create a second c- identity.
     const engine = createEngine();
@@ -231,8 +231,8 @@ describe("Engine — identity & round-view consistency (v3.3.1)", () => {
     assert.equal(result.status, AgentStatus.OK);
     const prompt = result.prompt ?? "";
     const criterionHash = deriveItemId("Ship the ETL module");
-    assert.ok(prompt.includes(`cr-${criterionHash}`),
-      "the criterion must render under its cr- identity");
+    assert.ok(!prompt.includes(`cr-${criterionHash}`));
+    assert.ok(prompt.includes("select=task"));
     assert.ok(!prompt.includes(`c-${criterionHash}`),
       "the same text must never render under a c- identity");
     const constraintHash = deriveItemId("Never touch prod data");

@@ -1,7 +1,7 @@
 /** Single-pass prompt renderer for canonical LoopForge state.
  *
  * L0/L1/L2 control state density only. Reasoning strategy belongs to the
- * external Agent. Mandatory task, hard-constraint, and verification sections
+ * external Agent. Task routes, hard constraints and current rejection findings
  * are never truncated and always render. Budgets are soft CEILINGS applied
  * to optional sections: optional sections are appended in priority order
  * while the rendered length stays under the level's budget, and the rest are
@@ -14,7 +14,6 @@ import { createHash } from "node:crypto";
 import type { CanonicalLoopState } from "./canonical-state.js";
 import {
   CURRENT_USER_INSTRUCTION_AUTHORITY,
-  formatCriterionRows,
   constraintProvenanceLabel,
   hashCanonicalState,
   partitionActiveConstraints,
@@ -27,11 +26,6 @@ import type {
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
 import { inputKey, memoryDisplay, planDelivery, type DeliveryContext, type InputChoices, type RenderedInput } from "./context-delivery.js";
 import { inputHeadings, renderInputLine, type InputPlan } from "./input-plan.js";
-import {
-  MACHINE_EVIDENCE_AUTHORITY,
-  formatEvidencePostureLines,
-  formatEvidencePostureSummary,
-} from "./evidence-posture-view.js";
 import {
   GUIDANCE_ID,
   renderSelfEvalBlock,
@@ -113,6 +107,7 @@ interface Section {
    *  narrative section declares `[]`; coverage is computed from these
    *  declarations, never by scanning the prompt text. */
   coverageIds: string[];
+  lookupIds?: string[];
   /** v4.0.3: optional sections default to partial rendering when only some
    *  room remains. */
   allowPartial?: boolean;
@@ -198,8 +193,7 @@ function identityForText(state: CanonicalLoopState, text: string): string {
   return `c-${deriveItemId(text)}`;
 }
 
-/** v3.9.4: active constraint rows with their real ids. Shared by the hard
- *  and other partitions. */
+/** Hard constraints keep the same identity as the task declaration. */
 function constraintLines(
   state: CanonicalLoopState,
   texts: ReadonlyArray<string>,
@@ -259,10 +253,6 @@ function statePointer(state: CanonicalLoopState, heading: string): string | null
     : null;
 }
 
-function idsInline(ids: ReadonlyArray<string>): string {
-  return ids.map((id) => `\`${id}\``).join(", ");
-}
-
 function inputExpansionCosts(plan?: InputPlan) {
   const costs = new Map<string, number>();
   for (const lines of Object.values(plan?.groups ?? {})) {
@@ -284,7 +274,19 @@ function operatorSections(plan: InputPlan, choices?: InputChoices): Section[] {
     const route = sections.length ? "" : " · view=inputs for originals";
     let text = "### " + inputHeadings[id] + route + "\n";
     const inputItems: RenderedInput[] = [];
+    const previous = new Set(lines.filter(line => id === "operator_inputs" && line.reason === "active" &&
+      !line.received && !line.part.partId && !line.part.span && !line.part.scope));
+    if (previous.size) {
+      const start = text.length;
+      text += previous.size + " earlier active request(s). Check applicable requirements via view=inputs select=directory or select=active.";
+      for (const line of previous) inputItems.push({
+        role: "input", ref: line.ref, version: line.ref, form: "pointer", range: [start, text.length],
+        reasons: ["active", line.relation, id, "read_on_demand"],
+      });
+      text += "\n";
+    }
     for (const line of lines) {
+      if (previous.has(line)) continue;
       const start = text.length;
       const part = "part" in line ? line.part : undefined;
       const choice = part?.partId && choices?.get(inputKey(line.ref, part.partId));
@@ -320,13 +322,12 @@ function operatorSections(plan: InputPlan, choices?: InputChoices): Section[] {
   return sections;
 }
 
-/** The normative sections. Fresh (L2) prompts inline the
- *  governance body once. A continuing invocation (L1/L0) renders the same
- *  active IDs as a list plus a pointer to the state file; hard constraints
- *  stay inline because they are short, immutable and binding. */
+/** Show a newly commissioned task once. Its binding rules survive all
+ * later boundaries through the declaration, even with file output disabled. */
 function commonMandatorySections(
   state: CanonicalLoopState,
-  level: "l0" | "l1" | "l2",
+  level: PromptLevel,
+  first: boolean,
   recoveryBrief: ReadonlyArray<string> | undefined,
 ): Section[] {
   const partition = partitionActiveConstraints(state);
@@ -334,30 +335,17 @@ function commonMandatorySections(
     partition.criteria.some(c => normalizeText(c) === normalizeText(text)));
   const hard = partition.hard;
   const other = partition.other;
-  const inlineGovernance = level === "l2" || !state.stateFilePath;
   const sections: Section[] = [];
-  // v4.1.7: the Original Operator Task is one line under the objective, not
-  // its own heading. The content (full text inline or the same state pointer)
-  // is unchanged.
-  const operatorTaskLine =
-    state.operatorTask && state.operatorTask.trim() !== state.objective.trim()
-      ? "Original Operator Task: " + (inlineGovernance
-          ? state.operatorTask
-          : statePointer(state, "initial-operator-task")!)
-      : null;
-  const objectiveText = operatorTaskLine
-    ? `${state.objective}\n${operatorTaskLine}`
-    : state.objective;
   const instruction = state.currentUserInstruction;
   const relaySection = (title: string, text: string) =>
     section(title + " · unverified relay", CURRENT_USER_INSTRUCTION_AUTHORITY + "\n" + JSON.stringify(text));
   const task = state.currentTask?.trim();
-  const objectiveTitle = state.inputPlan
-    ? (operatorTaskLine ? "Loop objective" : "Initial operator task · loop objective")
-    : task === state.objective.trim() ? "Objective / Current Task" : "Objective";
-  sections.push({ id: "objective", text: section(objectiveTitle, objectiveText),
-    mandatory: true, coverageIds: [] });
-  if (task && task !== state.objective.trim()) {
+  if (first) {
+    const original = state.operatorTask?.trim() !== state.objective.trim() ? state.operatorTask : undefined;
+    sections.push({ id: "objective", text: section("Initial operator task",
+      original ? state.objective + "\n" + original : state.objective), mandatory: true, coverageIds: [] });
+  }
+  if (task && task !== state.objective.trim() && (!first || task !== state.operatorTask?.trim())) {
     sections.push({
       id: "current_task",
       text: instruction === task
@@ -390,69 +378,17 @@ function commonMandatorySections(
     });
   }
 
-  const criteria = formatCriterionRows(state.criterionStatuses, state.successCriteria);
-  if (overlap.length) {
-    const ids = overlap.map(text => identityForText(state, text));
-    sections.push({
-      id: "criterion_red_lines", mandatory: true, coverageIds: [],
-      text: section("Hard Constraints (also criteria)", inlineGovernance
-        ? idsInline(ids) : constraintLines(state, overlap)),
-    });
+  const limits = [...hard, ...overlap];
+  if (limits.length) {
+    sections.push({ id: "hard_constraints",
+      text: section("Active Hard Constraints", constraintLines(state, limits)),
+      mandatory: true, coverageIds: limits.map(text => identityForText(state, text)) });
   }
-  const constraintIds = [...hard, ...other].map((text) => identityForText(state, text));
-  if (inlineGovernance) {
-    if (criteria.lines.length > 0) {
-      sections.push({
-        id: "criteria",
-        text: section("Success Criteria", criteria.lines.join("\n")),
-        mandatory: true,
-        coverageIds: criteria.ids,
-      });
-    }
-    if (hard.length > 0) {
-      sections.push({
-        id: "hard_constraints",
-        text: section("Active Hard Constraints", constraintLines(state, hard)),
-        mandatory: true,
-        coverageIds: hard.map((text) => identityForText(state, text)),
-      });
-    }
-    if (other.length > 0) {
-      sections.push({
-        id: "active_constraints",
-        text: section("Active Constraints", constraintLines(state, other)),
-        mandatory: true,
-        coverageIds: other.map((text) => identityForText(state, text)),
-      });
-    }
-  } else {
-    // IDs are still complete; only the body moves behind the pointer.
-    const governanceLines = [
-      ...(criteria.ids.length > 0
-        ? [`- Criteria: ${idsInline(criteria.ids)}`]
-        : []),
-      ...(constraintIds.length > 0
-        ? [`- Constraints: ${idsInline(constraintIds)}`]
-        : []),
-      statePointer(state, "task-declaration") ?? "",
-    ].filter((line) => line.length > 0);
-    if (governanceLines.length > 0) {
-      sections.push({
-        id: "governance_ids",
-        text: section("Task (IDs)", governanceLines.join("\n")),
-        mandatory: true,
-        coverageIds: [...criteria.ids, ...constraintIds],
-      });
-    }
-    if (hard.length > 0) {
-      sections.push({
-        id: "hard_constraints",
-        text: section("Active Hard Constraints", constraintLines(state, hard)),
-        mandatory: true,
-        coverageIds: hard.map((text) => identityForText(state, text)),
-      });
-    }
-  }
+  const lookupIds = [...partition.criteria, ...other].map(text => identityForText(state, text));
+  const pointer = state.stateFilePath ? "see #task-declaration" : null;
+  sections.push({ id: "task_route", text:
+    "Task and acceptance: loopforge_status(loopId, view=current, select=task)" +
+    (pointer ? " " + pointer : "") + "\n\n", mandatory: true, coverageIds: [], lookupIds });
 
   const brief = state.recoveryBrief ?? recoveryBrief;
   if (brief && brief.length > 0) {
@@ -496,60 +432,6 @@ function commonMandatorySections(
     });
   }
 
-  // L2 states the previous posture once in a compact block; L1 states a
-  // one-line delta; L0 (an in-context retry) saw the earlier prompt already.
-  const previousPosture = state.previousEvidencePosture;
-  if (level === "l2" && previousPosture) {
-    sections.push({
-      id: "machine_evidence_previous",
-      text: section(
-        `Machine Evidence — previous committed round R${previousPosture.round}`,
-        [
-          ...formatEvidencePostureLines(previousPosture, {
-            compact: true,
-            omitEmptyCollections: true,
-            lastWorkspaceChangeRound: state.lastWorkspaceChangeRound,
-          }),
-          "",
-          `> ${MACHINE_EVIDENCE_AUTHORITY}`,
-        ].join("\n"),
-      ),
-      mandatory: true,
-      coverageIds: [],
-    });
-  } else if (level === "l1" && previousPosture) {
-    sections.push({
-      id: "machine_evidence_previous",
-      text: section(
-        "Machine Evidence (delta)",
-        `- ${formatEvidencePostureSummary(previousPosture, {
-          omitEmptyCollections: true,
-        })}`,
-      ),
-      mandatory: true,
-      coverageIds: [],
-    });
-  }
-  const attempt = state.context?.attempt ?? 1;
-  if (level === "l2" && attempt > 1 && state.retryEvidencePosture) {
-    sections.push({
-      id: "machine_evidence_retry",
-      text: section(
-        "Machine Evidence — rejected attempt (not committed)",
-        [
-          "> Not committed history. Inspect the current workspace before acting.",
-          "",
-          `- ${formatEvidencePostureSummary(state.retryEvidencePosture, {
-            omitEmptyCollections: true,
-          })}`,
-        ].join("\n"),
-      ),
-      mandatory: true,
-      coverageIds: [],
-    });
-  }
-
-  // Preserve the lookup route and only the selected complete bodies.
   return sections;
 }
 
@@ -564,11 +446,11 @@ function optionalSections(state: CanonicalLoopState): Section[] {
 }
 
 /** Every level renders the same section set; the level and the context
- *  boundary select governance density, machine-evidence detail and whether a
+ *  boundary select governance density and whether a
  *  rejected attempt is stated. */
 function selectSections(input: PromptAssemblyInput): Section[] {
   return [
-    ...commonMandatorySections(input.state, input.level, input.recoveryBrief),
+    ...commonMandatorySections(input.state, input.level, input.contextReason === "first_round", input.recoveryBrief),
     ...optionalSections(input.state),
   ];
 }
@@ -601,22 +483,15 @@ const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   // v4.1.5: external operator input sits beside the host instruction, before
   // governance rows. It declares no normative ids.
   operator_assistance: 2,
-  criteria: 2,
-  criterion_red_lines: 3,
   hard_constraints: 3,
-  active_constraints: 4,
-  governance_ids: 5,
+  task_route: 5,
   recovery: 6,
   verification: 7,
   // A retry prompt's rejected attempt takes the findings' slot: the two never
   // render together.
   rejected_attempt: 7,
-  // v4.0.3: machine evidence sits with the verification authority, before the
-  // retry notice; both evidence sections are protected.
   boundary_changes: 8,
   handoff: 10,
-  machine_evidence_previous: 8,
-  machine_evidence_retry: 9,
   // v4.1.1: Loop Memory is the LAST protected section: the Agent's own
   // cognition sits immediately beside the submission contract, after every
   // governance/evidence projection. It declares no normative ids.
@@ -782,12 +657,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
         "- Clean context is a new model conversation, not a workspace reset: " +
           "the transcript and uncommitted reasoning are gone; the loop, " +
           "workspace and committed history continue.",
-        "- Agent reports are claims; Machine Evidence is observation. Loop Memory " +
-          "is your own declaration for this loop's current branch.",
-        "- You own judgment and action; LoopForge owns durable facts and checks.",
-        ...(attempt > 1
-          ? ["- The rejected attempt's posture is transient. Inspect the current workspace before acting."]
-          : []),
+        "- Reports and Loop Memory are author claims. Check relevant sources before acting.",
         ...(contextReason === "invocation_recovery"
           ? ["- The previous invocation is gone; this is its cold-context replacement. Inspect the workspace before acting."]
           : []),
@@ -822,8 +692,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     const howToRespond = [
       "## How to Complete This Round",
       "",
-      "1. Execute the task; check the workspace and configured command " +
-        "evidence before claiming success.",
+      "1. Check the task declaration and verify your work before requesting completion.",
       "2. Call **`loopforge_next`** with the current `submissionHandle`; never " +
         "edit or reconstruct it. A rejection returns a new handle; an invalid " +
         "payload keeps the same one.",
@@ -847,7 +716,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   const sections = selectSections(input);
   const handoff = input.handoff;
   if (handoff && attempt === 1 && !recoveryBoundary) {
-    const route = "loopforge_status(view=current, select=handoff)";
+    const route = "loopforge_status(loopId, view=current, select=handoff)";
     const quote = JSON.stringify(handoff.report);
     const room = budget - header.length - footer.length -
       sections.reduce((sum, item) => sum + item.text.length, 0);
@@ -861,11 +730,10 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     scope: input.state.loopId, head: stateHash, independent: false,
   };
   const changes = context.changes;
-  if (changes && (changes.operator || changes.relayed || changes.workspace.round)) {
-    const { operator, relayed, workspace } = changes;
-    const comparison = workspace.round ? " · workspace in R" + workspace.round + ": " + workspace.files : "";
+  if (changes && (changes.operator || changes.relayed)) {
+    const { operator, relayed } = changes;
     sections.push({ id: "boundary_changes", mandatory: true, coverageIds: [],
-      text: operator + " operator inputs this round" + (relayed ? " · relay present" : "") + comparison + "\n\n" });
+      text: operator + " operator inputs this round" + (relayed ? " · relay present" : "") + "\n\n" });
   }
   const heading = "### Loop Memory — yours · loop `" + input.state.loopId + "` · current branch\n";
   const mandatory = sections.reduce((size, s) => size + (s.mandatory ? s.text.length : 0), 0);
@@ -894,14 +762,17 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   // An incomplete projection fails closed — no prompt or artifact escapes.
   const active = activeNormativeIds(input.state, input.recoveryBrief);
   const renderedIds = new Set<string>();
+  const lookupIds = new Set<string>();
   for (const sectionId of selected.included) {
     const section = sections.find((entry) => entry.id === sectionId);
     if (!section) continue;
     for (const id of section.coverageIds) renderedIds.add(id);
+    for (const id of section.lookupIds ?? []) lookupIds.add(id);
   }
   const coverage = derivePromptCoverage({
     active,
     rendered: renderedIds,
+    onDemand: lookupIds,
   });
   assertPromptCoverage(coverage);
 

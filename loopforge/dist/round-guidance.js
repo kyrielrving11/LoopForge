@@ -38,7 +38,7 @@ export const ROUND_BOUNDARY_INVOCATION_LOST = "ask the host to resume (invocatio
 /** Read the current view after compaction. Host recovery and the Agent's
  * self-service path use the same snapshot without a lifecycle mutation. */
 export const COMPRESSED_PROMPT_ROUTING = "A compressed transcript is still the same invocation. Read " +
-    "loopforge_status(loopId, view=current) for current work and view=handle " +
+    "loopforge_status(loopId, view=current) for the work index and view=handle " +
     "for the live handle. Reading adds no round, attempt or boundary.";
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss;

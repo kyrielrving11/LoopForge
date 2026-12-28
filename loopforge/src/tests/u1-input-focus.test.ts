@@ -45,6 +45,17 @@ function sourceLine(ref: string) {
   return { line, reasons: item.reasons };
 }
 
+function checkLookup(ref: string) {
+  const a = artifact();
+  const item = a.delivery!.items.find(i => i.role === "input" && i.ref === ref)!;
+  assert.equal(item.form, "pointer");
+  assert.ok(item.reasons.includes("read_on_demand"));
+  assert.ok(item.reasons.includes("operator_inputs"));
+  assert.match(a.renderedPrompt.slice(...item.range!), /select=directory/);
+  const original = manager.getSourceView(loopId, "inputs", { select: "read", refs: [ref] });
+  return (original.items as { original: string }[])[0]!.original;
+}
+
 beforeEach(async () => setup());
 afterEach(() => { manager.close(); resetPolicy(); });
 
@@ -52,28 +63,28 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
   for (const fresh of [true, false]) it("brings the current arrival forward without dropping older obligations, fresh=" + fresh, async () => {
     const acceptance = structuredClone(held().operatorAcceptance);
     const goal = held().compiled!.goalId;
-    assert.match(artifact().renderedPrompt, /Objective \/ Current Task/);
+    assert.match(artifact().renderedPrompt, /Initial operator task/);
     const earlier = await add(input("A"));
     await advance(fresh);
     const a = await add(input("B"));
     const b = await add(input("C"));
     const prompt = artifact().renderedPrompt;
     assert.ok(prompt.indexOf("work-B") < prompt.indexOf("work-C"));
-    assert.ok(prompt.indexOf("work-C") < prompt.indexOf(task));
-    assert.ok(prompt.indexOf(task) < prompt.indexOf("work-A"));
-    assert.match(prompt, /### Initial operator task/);
+    assert.ok(!prompt.includes(task));
+    assert.doesNotMatch(prompt, /work-A/);
+    assert.match(prompt, /select=task/);
     assert.doesNotMatch(prompt, /Objective \/ Current Task|source-selected/);
     assert.ok(sourceLine(a).reasons.includes("input_arrivals"));
     assert.ok(sourceLine(b).reasons.includes("received_this_round"));
-    assert.ok(sourceLine(earlier).reasons.includes("operator_inputs"));
-    for (const t of [task, "work-A", "work-B", "work-C"]) assert.equal(prompt.split(t).length, 2);
+    assert.equal(checkLookup(earlier), "work-A");
+    for (const t of ["work-B", "work-C"]) assert.equal(prompt.split(t).length, 2);
     assert.ok(prompt.includes(limit));
     assert.deepEqual(held().operatorAcceptance, acceptance);
     assert.equal(held().compiled!.goalId, goal);
     await advance(fresh);
     assert.doesNotMatch(artifact().renderedPrompt, /updated this round|Objective \/ Current Task/);
-    assert.ok(sourceLine(a).reasons.includes("operator_inputs"));
-    assert.ok(sourceLine(b).line.includes("work-C"));
+    assert.equal(checkLookup(a), "work-B");
+    assert.equal(checkLookup(b), "work-C");
   });
 
   it("keeps a source's explicit selection through a quiet successor, Dream and cold restart, separately from a relay", async () => {
@@ -83,10 +94,10 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
     await advance();
     const prompt = artifact().renderedPrompt;
     assert.ok(prompt.indexOf("work-A") < prompt.indexOf("work-B"));
-    assert.ok(prompt.indexOf("work-B") < prompt.indexOf(task));
+    assert.ok(!prompt.includes(task));
     assert.ok(sourceLine(a).reasons.includes("input_focus"));
     assert.ok(sourceLine(b).reasons.includes("input_focus"));
-    assert.ok(sourceLine(foreign).reasons.includes("operator_inputs"));
+    assert.equal(checkLookup(foreign), "work-other");
     const relay = await manager.recompileHeld(handle(), 'set focusRequestIds=["other"]');
     assert.match(relay.prompt!, /unverified relay/);
     assert.ok(sourceLine(a).reasons.includes("input_focus"));
@@ -99,7 +110,7 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
     assert.ok(sourceLine(b).reasons.includes("input_focus"));
     await add({ ...input("D"), focusRequestIds: [] });
     assert.doesNotMatch(artifact().renderedPrompt, /source-selected/);
-    assert.ok(sourceLine(b).reasons.includes("operator_inputs"));
+    assert.equal(checkLookup(b), "work-B");
   });
 
   it("refuses unknown, foreign and duplicate request choices before a write", async () => {

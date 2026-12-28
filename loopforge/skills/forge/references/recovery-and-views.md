@@ -15,7 +15,7 @@ that answers your question. An ordinary read cannot submit work.
 | What is in focus? | `view="current", select="focus"` for explicitly selected requests and other updates. Continuing obligations may be omitted. An empty selection never means the task is complete. |
 | What was the initial task? | `view="inputs", select="initial"` for original operator acceptance. For a task slice add `excerpt: {ref, start, end}` using the returned `initialRef` and original UTF-16 offsets, end exclusive. |
 | Which originals are available? | `view="inputs", select="directory"` for identities, scope, positions and render choices without bodies. A pointer never revokes a rule. |
-| What is still in force after compaction? | `view="current"` for active parts, unresolved instructions, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
+| What is still in force after compaction? | `view="current"` gives an index. Add `select="task"` for acceptance and changes, or `select="restore"` for active parts, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
 | Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
 | What was said exactly? | `view="inputs", select="read", refs=[...]` with returned local references. Check `origin`, `unresolved` and each `positions` status. A whole original can include retired parts. An `unverified_relay` cannot authorize an action. |
 | Which original supplied this text? | Add `partId` with one input ref. Use the top-level `snapshotRef` from current to pin the read. Refresh current on expiry. A shared body applies independently to each occurrence. |
@@ -168,7 +168,7 @@ a question and selects it for an independent start in this attempt.
   `deliveryRef` can pin that read or explain the shorter display. Refresh
   `view="current"` if it expires or after a compact. The host manages
   receipts automatically. Do not copy them into tool arguments.
-- After a compact, use the complete `current` view. Its `work.deliveryRef`
+- After a compact, start with the `current` index. Its `work.deliveryRef`
   matches the live handle view's `workDeliveryRef`. A shortened prompt may
   carry a different ref. If the recovered work is stale, refresh it and
   check the latest inputs before acting.

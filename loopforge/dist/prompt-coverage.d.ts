@@ -1,5 +1,5 @@
 /** v3.9.4: prompt coverage — the ID-level proof that the delivered prompt
- *  rendered every active normative object.
+ *  rendered or linked every active normative object.
  *
  *  This module is deliberately pure and dependency-light: the caller (the
  *  prompt assembler) derives the active set from the SAME `CanonicalLoopState`
@@ -32,8 +32,11 @@ export declare function derivePromptCoverage(input: {
     active: ReadonlyArray<ActiveNormativeId>;
     /** Ids emitted by the sections that were actually rendered. */
     rendered: Iterable<string>;
+    onDemand?: Iterable<string>;
 }): PromptCoverage;
 /** Fail closed. A caller that has not delivered the prompt yet must let this
  *  throw; no partial prompt/artifact may escape. */
 export declare function assertPromptCoverage(coverage: PromptCoverage): void;
+/** Persisted coverage is a partition of active ids. A partial result cannot be published. */
+export declare function publishedCoverage(raw: unknown): raw is PromptCoverage;
 //# sourceMappingURL=prompt-coverage.d.ts.map

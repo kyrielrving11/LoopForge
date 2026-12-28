@@ -361,7 +361,7 @@ export function promptArtifact(input: {
     protectedOverflow: false,
     budget: 10_000,
     renderedChars: input.renderedPrompt.length,
-    coverage: { active: [], rendered: [], omitted: [], complete: true },
+    coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
     warnings: [...(input.warnings ?? [])],
   };
 }

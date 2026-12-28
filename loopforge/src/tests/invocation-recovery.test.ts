@@ -155,9 +155,9 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       assert.equal(resumed!.contextReason, "invocation_recovery");
       assert.equal(resumed!.level, "l2");
       assert.match(resumed!.prompt!, /Loop Memory — yours/);
-      assert.match(resumed!.prompt!, /Machine Evidence — previous committed round R1/);
-      assert.match(resumed!.prompt!, /not committed/);
-      assert.match(resumed!.prompt!, /Inspect the current workspace before acting/);
+      assert.doesNotMatch(resumed!.prompt!, /Machine Evidence|previous committed round/);
+      assert.match(resumed!.prompt!, /Rejected attempt/);
+      assert.match(resumed!.prompt!, /Inspect the workspace before acting/);
       assert.match(resumed!.prompt!, /clean context repair \+ invocation recovery/);
 
       const heldNow = restarted.getByLoopId(loopId)!.roundSnapshot!;
@@ -441,7 +441,7 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     assert.match(response.prompt, /### Current Task · unverified relay\n[^\n]+\n"Do the newest thing"/);
     assert.ok(!response.prompt.includes("Current User Instruction"),
       "the instruction is not duplicated when it IS the Current Task");
-    assert.match(response.prompt, /### Objective\nOriginal task text/);
+    assert.match(response.prompt, /### Initial operator task\nOriginal task text/);
     assert.equal(response.compiled?.task, "Original task text");
     assert.equal(
       response.goal_id,
@@ -467,7 +467,8 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     });
     assert.match(response.prompt,
       /### Current Task · unverified relay\n[^\n]+\n"Also check the parser edge case"/);
-    assert.match(response.prompt, /### Objective\nOriginal task text/);
+    assert.doesNotMatch(response.prompt, /Original task text/);
+    assert.match(response.prompt, /select=task/);
     assert.ok(!response.prompt.includes("### Current User Instruction"),
       "the explicit instruction is not duplicated when it is Current Task");
     assert.equal(response.compiled?.task, "Original task text");
@@ -505,7 +506,7 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
       task: "Original task text",
     }), null);
     assert.doesNotMatch(response.prompt, /### Current User Instruction/);
-    assert.match(response.prompt, /### Objective \/ Current Task\nOriginal task text/);
+    assert.match(response.prompt, /### Initial operator task\nOriginal task text/);
     assert.equal(response.prompt_artifact?.currentUserInstruction, undefined);
   });
 

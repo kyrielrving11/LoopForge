@@ -59,8 +59,11 @@ describe("v3.9.4 — start criteria normalization", () => {
     try {
       const started = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Audit the API" });
       const prompt = String(started.prompt ?? "");
-      assert.ok(prompt.includes(deriveCriterionId(DEFAULT_SUCCESS_CRITERION)));
-      assert.ok(prompt.includes(DEFAULT_SUCCESS_CRITERION));
+      assert.match(prompt, /select=task/);
+      assert.ok(!prompt.includes(DEFAULT_SUCCESS_CRITERION));
+      const held = mgr.get(String(started.sessionId))!.roundSnapshot!;
+      assert.deepEqual(held.operatorAcceptance!.success_criteria, [DEFAULT_SUCCESS_CRITERION]);
+      assert.ok(held.promptArtifact!.coverage.onDemand.includes(deriveCriterionId(DEFAULT_SUCCESS_CRITERION)));
     } finally {
       mgr.close();
     }
@@ -70,7 +73,7 @@ describe("v3.9.4 — start criteria normalization", () => {
 describe("v3.9.4 — initial criteria become the objective's anchors", () => {
   beforeEach(() => resetPolicy());
 
-  it("renders every supplied criterion with its stable cr-* id", async () => {
+  it("preserves every supplied criterion and its stable id behind one task route", async () => {
     const mgr = new SessionManager(new MemoryLoopStore());
     try {
       const started = await TOOL_HANDLERS.loopforge_start(mgr, {
@@ -78,13 +81,13 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
         criteria: [AUTH, API],
       });
       const prompt = String(started.prompt ?? "");
-      assert.ok(prompt.includes(AUTH_ID), "first criterion id renders");
-      assert.ok(prompt.includes(API_ID), "second criterion id renders");
-      assert.ok(prompt.includes(AUTH));
-      assert.ok(prompt.includes(API));
-
+      assert.match(prompt, /select=task/);
+      for (const text of [AUTH_ID, API_ID, AUTH, API]) assert.ok(!prompt.includes(text));
       const session = mgr.get(String(started.sessionId));
       const acceptance = session?.roundSnapshot?.operatorAcceptance;
+      assert.deepEqual(session!.roundSnapshot!.promptArtifact!.coverage.onDemand, [AUTH_ID, API_ID].sort());
+      const declared = mgr.getSourceView(session!.loopId, "current", { select: "task" });
+      for (const text of [AUTH, API]) assert.ok(JSON.stringify(declared).includes(text));
       assert.deepEqual(acceptance?.success_criteria, [AUTH, API]);
     } finally {
       mgr.close();
@@ -113,10 +116,9 @@ describe("v3.9.4 — initial criteria become the objective's anchors", () => {
       });
       assert.equal(rejected.enforcementAction, "reject");
       const retryPrompt = String(rejected.prompt ?? "");
-      assert.ok(retryPrompt.includes(AUTH_ID),
-        "the retry prompt must keep the initial criterion id");
-      assert.ok(retryPrompt.includes("#task-declaration"),
-        "the retry carries the id list plus the pointer, not repeated prose");
+      assert.ok(!retryPrompt.includes(AUTH_ID));
+      assert.match(retryPrompt, /select=task/);
+      assert.ok(mgr.get(sessionId)!.roundSnapshot!.promptArtifact!.coverage.onDemand.includes(AUTH_ID));
     } finally {
       mgr.close();
     }

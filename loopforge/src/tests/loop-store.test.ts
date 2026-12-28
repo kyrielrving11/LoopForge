@@ -128,7 +128,7 @@ describe("FileLoopStore schema 3", () => {
         protectedOverflow: false,
         budget: 18000,
         renderedChars: 6,
-        coverage: { active: [], rendered: [], omitted: [], complete: true },
+        coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
       };
       const snapshot = {
         ...prepareRoundTransaction(loopId, 1, [], artifact, {

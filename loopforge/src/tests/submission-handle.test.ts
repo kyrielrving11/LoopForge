@@ -40,7 +40,7 @@ function artifact(overrides: Partial<PromptArtifact> = {}): PromptArtifact {
     protectedOverflow: false,
     budget: 10_000,
     renderedChars: 100,
-    coverage: { active: [], rendered: [], omitted: [], complete: true },
+    coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
     ...overrides,
   };
 }

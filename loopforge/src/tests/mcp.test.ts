@@ -2270,7 +2270,7 @@ describe("MCP — Operator criterion bindings", async () => {
     assert.deepEqual(rejected.submissionHandle, started.submissionHandle);
   });
 
-  it("a round without bindings keeps the working objective as Current Task", async () => {
+  it("a round without bindings keeps the working objective accessible", async () => {
     resetPolicy();
     const started = await mgr.create({ task: "Plain task", loopId: "bindings-none" });
     const r2 = await advanceWithHeld(
@@ -2279,7 +2279,8 @@ describe("MCP — Operator criterion bindings", async () => {
       evalParam({ decision: "continue" }),
     );
     assert.ok(r2.prompt !== null);
-    assert.ok(r2.prompt.includes("Plain task"), "original task stays the Current Task");
+    assert.doesNotMatch(r2.prompt, /Plain task/);
+    assert.match(JSON.stringify(mgr.getSourceView("bindings-none", "current", { select: "task" })), /Plain task/);
     assert.ok(!r2.prompt.includes("verify_with:"),
       "no bound criterion is rendered without Operator bindings");
   });

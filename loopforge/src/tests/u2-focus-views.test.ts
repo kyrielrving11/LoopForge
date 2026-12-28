@@ -118,7 +118,7 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
       opening: { scope: "held", items: [{ kind: "memory", memoryId: "secret" }] } });
     assert.equal(d.dream?.applied, true);
     const token = handle(), before = structuredClone(store.listEntries(loopId));
-    const current = manager.getSourceView(loopId, "current");
+    const current = manager.getSourceView(loopId, "current", { select: "restore" });
     const short = location();
     const { work } = one<Row>(short);
     assert.equal(short.snapshotRef, current.snapshotRef);
@@ -126,7 +126,13 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
     assert.deepEqual(work.focus, { selected: [earlier], updated: [arrival], continuingParts: 1, revalidationParts: 0 });
     assert.deepEqual(work.active.map(p => p.localRef), [earlier, arrival]);
     assert.deepEqual(work.hardConstraints, ["No release."]);
-    assert.deepEqual(work.read.restore, { loopId, view: "current" });
+    assert.deepEqual(work.read.restore, { loopId, view: "current", select: "restore" });
+    const index = manager.getSourceView(loopId, "current");
+    assert.equal(index.snapshotRef, current.snapshotRef);
+    assert.equal(index.purpose, "read");
+    assert.doesNotMatch(JSON.stringify(index), /LONG_OLD|INITIAL|PRIVATE_NOTE|No release|acceptance|observations/);
+    assert.match(JSON.stringify(index), /"heldDreams":1/);
+    assert.ok(pageBytes(index) < pageBytes(short));
     assert.doesNotMatch(JSON.stringify(short), /LONG_OLD|INITIAL|PRIVATE_NOTE/);
     assert.match(JSON.stringify(current), /LONG_OLD/);
     assert.ok(pageBytes(short) < pageBytes(current));

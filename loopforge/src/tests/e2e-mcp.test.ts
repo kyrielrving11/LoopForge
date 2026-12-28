@@ -226,7 +226,7 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
       original, sourceKey, requestId, parts, relation: { kind: "new" },
     });
     assert.equal(a.incoming?.status, "stored");
-    const before = (manager.getSourceView(loopId, "current").items as Record<string, unknown>[])[0]!;
+    const before = (manager.getSourceView(loopId, "current", { select: "restore" }).items as Record<string, unknown>[])[0]!;
     const obs = (before.observations as { ref: string; commandId: string; exitCode: number }[])[0]!;
     assert.equal(obs.commandId, command.name);
     assert.equal(obs.exitCode, 0);
@@ -285,7 +285,12 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     const initial = await client.tool("loopforge_status", located.read.initial);
     assert.equal((initial.items as { task: string }[])[0].task, "校验两组记录。");
     assert.equal(initial.snapshotRef, currentPage.snapshotRef);
-    assert.equal(currentPage.purpose, "restore");
+    assert.equal(currentPage.purpose, "read");
+    assert.doesNotMatch(JSON.stringify(currentPage), /校验两组记录|acceptance|observations/);
+    const full = await read("current", { select: "restore" });
+    assert.equal(full.purpose, "restore");
+    assert.equal(full.snapshotRef, currentPage.snapshotRef);
+    assert.match(JSON.stringify(full), /校验两组记录/);
     const inputsPage = await read("inputs");
     const inputs = (inputsPage.items as Record<string, unknown>[])[0]!;
     assert.deepEqual((inputs.active as {partId:string}[]).map(p => p.partId), ["X"]);

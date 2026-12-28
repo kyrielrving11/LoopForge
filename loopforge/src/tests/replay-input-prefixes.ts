@@ -82,7 +82,12 @@ async function replay(prefixes: Prefix[], mode: "original" | "note" | "marked") 
       assert.ok(!prompt.includes(body));
       const plan = held().promptArtifact!.delivery!;
       const indexed = plan.items.filter(item => item.role === "input" && item.form === "pointer").length;
-      assert.equal(indexed, 0, "unscoped input was folded");
+      // The initial task has its own lookup. Each prior unsegmented operator input is a pointer.
+      assert.equal(indexed, Math.max(0, i - 1));
+      for (const [at, ref] of originals.entries()) {
+        const row = manager.getSourceView(loopId, "inputs", { select: "read", refs: [ref] });
+        assert.equal((row.items as ReceivedInput[])[0]!.original, prefixes[at]!.sources.inputs[0]!.original);
+      }
       assert.equal(plan.requiredGaps.length, 0);
       const memory = replayLoopMemory(loadCommittedHistory(store, loopId),
         { until: i + 1, held: held(), heldDreams: held().dreams });

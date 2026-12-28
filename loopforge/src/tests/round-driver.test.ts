@@ -199,7 +199,7 @@ describe("RoundDriver", () => {
       const p1 = await driver.prepare(request(loopId), loopId, 1);
       assert.ok(p1, "round 1 must prepare");
       assert.equal(typeof p1!.stateFileContent, "string");
-      assert.ok(p1!.stateFileContent!.includes("Derived reference"),
+      assert.ok(p1!.stateFileContent!.includes("Derived from the visible branch"),
         "the compile produces the derived content");
       assert.equal(existsSync(statePath), false,
         "compiling never writes the derived state file");

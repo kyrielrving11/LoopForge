@@ -78,7 +78,7 @@ describe("cognitive-state compiler", () => {
       "an in-context retry keeps the conversation at L0 density");
   });
 
-  it("v4.1.4: names the last committed round that observably changed the workspace", () => {
+  it("keeps the last observed workspace change in state only", () => {
     const loopId = "last-change";
     const posture = (
       round: number,
@@ -110,7 +110,8 @@ describe("cognitive-state compiler", () => {
       ],
     });
     assert.equal(response.prompt_artifact?.level, "l2");
-    assert.match(response.prompt, /- last observed workspace change: R1\b/,
+    assert.doesNotMatch(response.prompt, /last observed workspace change/);
+    assert.match(response.state_file_content!, /- last observed workspace change: R1\b/,
       "an unchanged round and an unknown round never move the marker");
   });
 
@@ -364,7 +365,7 @@ describe("L7 — state file disabled cross-knob guard", () => {
       },
     });
 
-  it("L2 stays self-contained with current governance, without a history blob", () => {
+  it("L2 keeps a task route when state files are disabled", () => {
     disableStateFile();
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "l7-l2",
@@ -378,11 +379,11 @@ describe("L7 — state file disabled cross-knob guard", () => {
       "when the file is disabled");
     assert.ok(!response.prompt.includes("Full Rehydrated State"),
       "L2 never falls back to a monolithic history blob");
-    assert.ok(response.prompt.includes("Continue the migration"),
-      "the prompt stays self-contained for current governance");
+    assert.doesNotMatch(response.prompt, /Continue the migration/);
+    assert.match(response.prompt, /view=current, select=task/);
   });
 
-  it("L1 renders full constraints instead of collapsing behind a missing file", () => {
+  it("L1 routes earlier plan requirements to the live task with no missing file link", () => {
     disableStateFile();
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "l7-l1",
@@ -390,15 +391,10 @@ describe("L7 — state file disabled cross-knob guard", () => {
       task: "Continue work",
     }), { results: [baselineRound1("l7-l1")] });
     const p = response.prompt;
-    // Collapse would have demoted the three unchanged constraints behind a
-    // "(see state file)" line — with no file, every constraint renders.
-    assert.ok(!p.includes("(see state file)"),
-      "no collapse line may point at a file that is never written");
-    assert.ok(!p.includes("unchanged constraints"),
-      "unchanged constraints must not be demoted");
-    for (const text of ["Tests must pass", "Keep API stable", "Migrate data"]) {
-      assert.ok(p.includes(text), `unchanged constraint must render in full: ${text}`);
-    }
+    assert.doesNotMatch(p, /#task-declaration|see state file/);
+    assert.match(p, /view=current, select=task/);
+    assert.ok(response.prompt_artifact?.coverage.complete);
+    assert.deepEqual(response.prompt_artifact?.coverage.omitted, []);
   });
 });
 
@@ -407,7 +403,7 @@ describe("L7 — state file disabled cross-knob guard", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("v3.9.2 — compact criteria guidance", () => {
-  it("renders real criterion ids and text in the compiled prompt", () => {
+  it("routes criterion text to the task and records its id in the prompt artifact", () => {
     const response = compileLoop(makeLoopCompileRequest({
       loop_id: "criteria-prompt",
       round: 2,
@@ -427,8 +423,10 @@ describe("v3.9.2 — compact criteria guidance", () => {
     });
     const criterionId = deriveCriterionId("Parser complete");
     assert.match(response.prompt, /Optional: /);
-    assert.match(response.prompt, new RegExp(criterionId));
-    assert.match(response.prompt, /Parser complete/);
+    assert.doesNotMatch(response.prompt, new RegExp(criterionId));
+    assert.doesNotMatch(response.prompt, /Parser complete/);
+    assert.ok(response.prompt_artifact!.coverage.onDemand.includes(criterionId));
+    assert.match(response.state_file_content!, /Parser complete/);
   });
 
   it("omits claims from the compact list when no criteria or contract exist", () => {
@@ -620,7 +618,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
         `the compact L1 line does not list ${path}`);
     }
     assert.match(prompt, /→ tools\/list/);
-    assert.match(prompt, /cr-[a-f0-9]{8}/, "real criterion id at L1");
+    assert.doesNotMatch(prompt, /cr-[a-f0-9]{8}/);
     assert.match(prompt, /#task-declaration/, "the criterion body moves behind the pointer");
     assert.doesNotMatch(prompt, /Ship it/,
       "a continuing invocation renders ids, not governance prose");

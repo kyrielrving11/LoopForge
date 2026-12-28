@@ -24,7 +24,7 @@ import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, Memo
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery, ComparisonQuery {
   deliveryRef?: string;
-  select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff" | "draft" | "task" | "compare";
+  select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff" | "draft" | "task" | "restore" | "compare";
   excerpt?: import("./protocol.js").InitialExcerpt;
   refs?: string[];
   partId?: string;
@@ -64,7 +64,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
           (typeof query[k as keyof SourceQuery] !== "string" || !query[k as keyof SourceQuery])))) ||
       (select === "compare" && (!validComparison(query) ||
         ("snapshotRef" in query && !isDigest(query.snapshotRef)))) ||
-      (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft", "task"].includes(select) :
+      (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft", "task", "restore"].includes(select) :
         view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
       ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
       (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
@@ -130,7 +130,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     loopId, branchId, snapshotRef, version: 3, scope: "visible_branch", rules: DELIVERY_RULES,
     ...(select ? { select } : {}),
     ...(initial && { initialRef: initial.ref, taskLength: initial.text.length }),
-    purpose: view === "current" && !select ? "restore" : "read", event: "read" };
+    purpose: view === "current" && select === "restore" ? "restore" : "read", event: "read" };
   const page = (rows: unknown[], gaps?: { reason: string }[]) => readPage(common, query, rows, gaps, maxToolResultBytes);
   if (view === "delivery") {
     const all = [...history.rounds, ...(held ? [held] : [])];
@@ -302,10 +302,24 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     return acceptance ? page([{ ...identity, sealed: !!sealed,
       task: taskDeclaration(acceptance, plan, compiled?.planConstraints) }]) : unavailable;
   }
+  const focus = operatorFocus(plan);
+  const restore = { loopId, view: "current", select: "restore" };
+  if (!select) {
+    // A status check is an index. Reading it must never replay a whole transcript.
+    return page([{ ...identity, work: held && {
+      forOrientationOnly: true,
+      deliveryRef: held.promptArtifact?.delivery?.deliveryRef,
+      selected: focus.selected.length, updated: focus.updated.length, continuingParts: focus.continuingParts,
+      revalidationParts: focus.revalidationParts, unresolved: resolved.unresolved.length,
+      retired: plan?.retired.length ?? 0, heldDreams: held.dreams.length,
+      retryPending: !!held.retryContext, restored: !!held.restore,
+      handoff: !!(!held.restore && !history.pendingDirective && directHandoff(last, held.round)),
+      read: { restore, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },
+    } }]);
+  }
   const unresolved = new Set(resolved.unresolved);
   const instruction = held?.promptArtifact?.currentUserInstruction;
   const constraints = new Set(held?.operatorAcceptance?.hard_constraints);
-  const focus = operatorFocus(plan);
   const location = held && {
     focus,
     context: { mode: held.promptArtifact?.contextMode, reason: held.promptArtifact?.contextReason,
@@ -326,7 +340,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       retryPending: !!held.retryContext,
       restored: !!held.restore,
       read: {
-        restore: { loopId, view: "current" },
+        restore,
         initial: { loopId, view: "inputs", select: "initial" },
         directory: { loopId, view: "inputs", select: "directory" },
         active: { loopId, view: "inputs", select: "active" },

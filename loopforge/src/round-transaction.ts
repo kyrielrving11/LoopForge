@@ -6,6 +6,7 @@
  * a process crash is idempotent.
  */
 
+import { publishedCoverage } from "./prompt-coverage.js";
 import { verifiedDelivery } from "./context-delivery.js";
 import { newSources, validSources } from "./round-sources.js";
 import { createHash } from "node:crypto";
@@ -1084,24 +1085,7 @@ export function parseRoundTransactionSnapshot(
     // is not committed history, and `legacyTransactionRounds` reports the
     // loss explicitly instead of the loop looking complete while rounds are
     // missing.
-    // v3.9.4: schema 4 requires the ID-level coverage proof. A missing or
-    // malformed coverage object is a hard break, never an empty projection.
-    const coverage = artifact.coverage;
-    const coverageValid =
-      isRecord(coverage) &&
-      Array.isArray(coverage.active) &&
-      coverage.active.every((entry) =>
-        isRecord(entry) &&
-        typeof entry.id === "string" &&
-        typeof entry.kind === "string") &&
-      Array.isArray(coverage.rendered) &&
-      coverage.rendered.every((id) => typeof id === "string") &&
-      Array.isArray(coverage.omitted) &&
-      coverage.omitted.every((entry) =>
-        isRecord(entry) &&
-        typeof entry.id === "string" &&
-        typeof entry.reason === "string") &&
-      typeof coverage.complete === "boolean";
+    const coverageValid = publishedCoverage(artifact.coverage);
     // v4.0.2/v4.0.4: the context boundary is a REQUIRED artifact fact. An
     // artifact without a legal pair is a hard break, never an implicit
     // "fresh_invocation" default.

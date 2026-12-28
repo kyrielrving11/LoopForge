@@ -40,7 +40,8 @@ describe("B3 immutable task", () => {
     assert.equal(snapshot?.compiled?.goalId, goalId);
     assert.equal(snapshot?.compiled?.task, task);
     assert.ok(next.prompt?.includes("Stay offline"));
-    assert.ok(next.prompt?.includes("Pass tests"));
+    assert.doesNotMatch(next.prompt!, /Pass tests/);
+    assert.match(JSON.stringify(mgr.getSourceView(loopId, "current", { select: "task" })), /Pass tests/);
     assert.doesNotMatch(next.prompt!, /Replace task|Invented/);
     assert.deepEqual(next.submission_receipt?.diagnostics.map(d => d.path).sort(),
       ["claims", "discovered_constraints", "objective_refinement", "retracted_constraints"]);
@@ -62,8 +63,13 @@ describe("B3 immutable task", () => {
     let held = await mgr.create({task, loopId, criteria:["Round trip"], constraints:["Round trip"]});
     for (let n = 1; n <= 201; n++) {
       assert.equal(held.round, n);
-      assert.ok(held.prompt?.includes(task));
-      assert.ok(held.prompt?.includes("Round trip"));
+      assert.equal(held.prompt?.includes(task), n === 1);
+      assert.match(held.prompt!, /select=task/);
+      assert.ok(JSON.stringify(mgr.getSourceView(loopId, "current", { select: "task" })).includes(task));
+      assert.equal(held.prompt!.split("Round trip").length, 2);
+      const coverage = mgr.get(held.sessionId)!.roundSnapshot!.promptArtifact!.coverage;
+      assert.equal(coverage.onDemand.length, 0);
+      assert.equal(coverage.rendered.length, 1);
       if (n % 25 === 0) {
         mgr.close();
         mgr = new SessionManager(store);
@@ -93,7 +99,8 @@ describe("B3 immutable task", () => {
           delivery: "full",
           submissionHandle: handle, memory_patch: {upsert:[{id:"format",text:"CSV " + n}]},
         });
-        assert.ok(String(dream.prompt).includes(task));
+        assert.match(String(dream.prompt), /select=task/);
+        assert.ok(!String(dream.prompt).includes(task));
         handle = dream.submissionHandle as typeof handle;
       }
       held = await mgr.advance(handle, {

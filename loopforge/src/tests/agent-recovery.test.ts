@@ -359,7 +359,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       const cold = await manager.resume(loopId, { invocationLost: true });
       assert.ok(cold?.prompt);
       assert.match(cold.prompt, /Recheck.*permission/i);
-      const read = (view: "current" | "inputs") => JSON.stringify(manager.getSourceView(loopId, view).items);
+      const read = (view: "current" | "inputs") => JSON.stringify(manager.getSourceView(loopId, view, view === "current" ? { select: "restore" } : {}).items);
       for (const view of ["current", "inputs"] as const) {
         assert.doesNotMatch(read(view), /WITHDRAW_FROM_ABANDONED_BRANCH/);
         assert.match(read(view), /requiresRevalidation/);

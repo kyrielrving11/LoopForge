@@ -504,7 +504,9 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.deepEqual(after.compiled, before.compiled);
       const prompt = String(result.prompt);
       assert.match(prompt, /Keep the operator surface/);
-      assert.match(prompt, /parser handles empty input/);
+      assert.doesNotMatch(prompt, /parser handles empty input/);
+      assert.match(JSON.stringify(mgr.getSourceView("dream-operator-surface", "current", { select: "task" })),
+        /parser handles empty input/);
       assert.match(prompt, /no new runtime dependencies/);
       assert.match(prompt, /- \[scope\] \(r1\) drop the empty-input criterion/,
         "the dream is memory, rendered as memory");

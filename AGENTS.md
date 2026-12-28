@@ -168,7 +168,7 @@ requirements. Author hypotheses and revisions belong in Loop Memory.
 
 The prompt is the round's action surface, pushed per round: position
 (round/attempt/context mode/invocation duration), what changed since the last
-action, hard-constraint red lines, every active normative id, the Agent's Loop
+action, hard constraints, the task route, selected portions of Loop
 Memory, a submission contract and pointers. It carries no field semantics, no
 historical narrative and, in a continuing invocation, no unchanged governance
 prose. A fresh (L2) prompt states the completion steps, the full submission
@@ -182,17 +182,13 @@ history (the committed governance rejection events, never the held retry's
 in-flight findings) and the current round's answered Operator Assistance with
 the full question/response bodies and their provenance. Current answers
 also appear directly in the prompt. The state file carries only memory
-counts and a hash with the lookup route. Loop Memory is the
-only cognition channel. The tool schema carries field meaning (see §8).
+counts and a hash with the lookup route. One-round handoff uses the author's
+committed report. Persistent judgments belong in Loop Memory. The tool schema carries field meaning (see §8).
 
-Machine Evidence is the previous committed round's persisted `EvidencePosture`.
-It is protected, declares no normative ids and is never re-derived by a read
-surface. L2 renders a compact previous-round block; L1 renders a one-line
-delta; L0 renders none. A clean retry may add the rejected attempt's transient,
-clearly `not committed` posture; it describes that attempt, not the workspace.
-The L2 block and the state file also state the last committed round whose
-posture observed a workspace change (`last observed workspace change: R<n>`);
-an `unknown` round never counts. It is a fact, never a stall verdict.
+Machine observations and persisted evidence remain available through explicit
+reads and the derived state file. Only the rejection notice and actionable
+findings appear automatically on retry. Keep command collection and the gate
+independent of this presentation rule.
 
 Context boundary and density: `fresh_invocation` ⇒ L2, `same_invocation` ⇒ L1,
 `same_round_retry` ⇒ L0. The boundary decides density; density never decides the
@@ -209,11 +205,12 @@ The artifact records
 many rounds it has lasted. LoopForge does not read token counts, compression
 events, provider summaries or cache state.
 
-In L1/L0 the active governance ids render as a list plus
-`→ <statePath>#governance`; hard constraints stay inline every round because
-they are short, immutable and binding. With `state_file.enabled=false` the
-prompt falls back to inline bodies — never a dangling pointer. Active operator revisions stay visible. Only the original
-operator acceptance defines task criteria and hard constraints.
+The initial prompt gives the task. Every level retains the hard constraints
+and a working task lookup via loopforge_status with view=current, select=task,
+including when the state file is disabled. Record inline ids in rendered and
+lookup-only ids in onDemand. An earlier whole request outside the current
+focus can become a counted pointer. Preserve exact access, selected work,
+current changes, unresolved edits and prior-branch warnings.
 
 Loop Memory is the Agent's declaration for this loop's current branch, rendered
 by explicit preference or direct handoff. Shelved entries remain available by

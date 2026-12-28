@@ -190,7 +190,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     path.push("R1:L2");
   });
 
-  it("R2 L1 — continuation carries memory and the observed workspace delta", async () => {
+  it("R2 L1 — continuation retains requested memory and routes prior observations to reads", async () => {
     const r = await next(evaluationFor({
       decision: "continue",
       outputSummary: "Implemented isPalindrome and capitalize.",
@@ -204,10 +204,9 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.contextMode, "same_invocation");
     assert.equal(r.contextReason, "agent_continuation");
     const p = String(r.prompt ?? "");
-    assert.ok(p.includes("Machine Evidence (delta)"), "L1 carries the previous posture as one delta line");
-    assert.match(p, /R1: .*workspace 1 path changed/);
+    assert.doesNotMatch(p, /Machine Evidence|workspace 1 path changed/);
     assert.ok(p.includes("- [plan] (r1) 1) core functions"), "Loop Memory renders in full at L1");
-    assert.ok(p.includes("### Task (IDs)"));
+    assert.match(p, /select=task/);
     assert.ok(p.includes(CONSTRAINTS[0]!), "hard constraints stay inline every round");
     const receipt = receiptOf(r);
     assert.equal(receipt.disposition, "accepted");
@@ -230,7 +229,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     const p = String(r.prompt ?? "");
     assert.match(p, /Context: clean context — agent chose fresh/);
     assert.match(p, /Invocation: started round 3; 1 round\(s\) so far/);
-    assert.ok(p.includes("Machine Evidence — previous committed round R2"));
+    assert.doesNotMatch(p, /Machine Evidence/);
     assert.ok(p.includes("- [plan] (r2) 1) DONE core"), "Loop Memory carries into the new conversation");
     assert.ok(p.includes("- [decision-esm]"), "untouched entries survive the boundary");
     assert.ok(p.includes(CONSTRAINTS[0]!));
@@ -247,8 +246,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.level, "l1");
     const p = String(r.prompt ?? "");
     assert.match(p, /Invocation: started round 3; 2 round\(s\) so far/);
-    assert.match(p, /R3: .*workspace 1 path changed/,
-      "the prompt reports the test driver's actual Git workspace change");
+    assert.doesNotMatch(p, /workspace 1 path changed/);
     assert.ok(p.includes("### Submit"), "a continuing invocation ends with one submit line");
     assert.ok(!p.includes("## Round Boundary"), "the round-boundary rules are not repeated in L1");
     assert.equal(receiptOf(r).effects, undefined, "a round without a patch or declaration changes nothing");
@@ -271,7 +269,8 @@ describe("Long-Horizon MCP protocol simulation", () => {
     }), "round-5.ts");
     assert.equal(r.round, 6);
     assert.equal(r.level, "l1");
-    assert.ok(String(r.prompt).includes(TASK));
+    assert.ok(!String(r.prompt).includes(TASK));
+    assert.match(String(r.prompt), /select=task/);
   });
 
   it("R6 L0 — a contradicted completion is rejected and its memory_patch never applies", async () => {

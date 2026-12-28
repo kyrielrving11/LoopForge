@@ -161,7 +161,7 @@ describe("schema 6 structural invariants", () => {
       protectedOverflow: false,
       budget: 0,
       renderedChars: 12,
-      coverage: { active: [], rendered: [], omitted: [], complete: true },
+      coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
     };
     const retryCompiled = {
       task: "Transaction test",

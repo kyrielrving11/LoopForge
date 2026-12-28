@@ -740,13 +740,13 @@ export interface LoopCompileRequest {
     pending_operator_assistance_request_id?: string;
 }
 export declare function makeLoopCompileRequest(overrides?: Partial<LoopCompileRequest>): LoopCompileRequest;
-/** v3.9.4: ID-level proof that the current prompt rendered every active
+/** ID-level proof that the current prompt rendered or linked each active
  *  normative object. This is an OUTPUT fact about one render — never an
  *  instruction for a later prompt and never an input to fact derivation.
  *
  *  `active` is the required set derived from the same `CanonicalLoopState`
- *  the renderer consumed; `rendered` is the union of the IDs the included
- *  sections declared; `omitted = active - rendered`. `complete` is false only
+ *  the renderer consumed. Rendered bodies and explicit lookup routes are
+ *  disjoint. Neither implies the model understood a fact. `complete` is false only
  *  when a normative ID was lost; prompt preparation then fails closed.
  *
  *  Ordering is deterministic: `active` by (kind rank, id), `rendered` sorted
@@ -757,6 +757,7 @@ export interface PromptCoverage {
         kind: "constraint" | "criterion" | "finding" | "recovery";
     }>;
     rendered: string[];
+    onDemand: string[];
     omitted: Array<{
         id: string;
         /** Every normative section is protected, so a normative omission can
@@ -826,25 +827,9 @@ export declare const PROMPT_CONTEXT_MODES: readonly ["fresh_invocation", "same_i
 export declare const PROMPT_CONTEXT_REASONS: readonly ["first_round", "agent_requested", "agent_continuation", "recovery_redo", "enforcement_retry", "invocation_recovery"];
 export declare function isPromptContextMode(value: unknown): value is PromptContextMode;
 export declare function isPromptContextReason(value: unknown): value is PromptContextReason;
-/** v3.8.1: the artifact schema version lives next to the type it versions.
- *  The transaction envelope parser reads it, so the constant lives here rather
- *  than in the renderer.
- *
- *  v4.0.1: schema 7 removes the prompt-request effects. v4.0.2: schema 8 adds
- *  the derived context boundary and the optional Working Memory projection.
- *  v4.0.3: schema 9 adds the expanded Working Memory audit metadata. The
- *  Machine Evidence projection is rendered INTO the prompt text, not carried as
- *  a separate artifact field; the committed posture lives on the transaction
- *  result. v4.0.4: schema 10 renames the clean-context `contextMode` value to
- *  `fresh_invocation`. v4.0.5: schema 11 is ADDITIVELY extended — it adds the
- *  optional `currentUserInstruction` fact and the legal
- *  `invocation_recovery` reason. No required field was removed or renamed, so
- *  every 4.0.4 artifact still decodes; the shared decoder whitelists
- *  (`PROMPT_CONTEXT_MODES` / `PROMPT_CONTEXT_REASONS`) are the only legality
- *  boundary.
- *
- *  Schema 23 also binds provider receipts and their admission positions. */
-export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 23;
+/** Schema 24 distinguishes bodies from lookup-only ids in prompt coverage.
+ * The transaction decoder and renderer must agree on this artifact shape. */
+export declare const PROMPT_ARTIFACT_SCHEMA_VERSION: 24;
 /** 4.2.0. Issued only by a trusted local caller. A model's text is a relay. */
 export interface SourceKey {
     source: string;

@@ -86,9 +86,9 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       assert.equal(boundaryChanges(inputs, prior).workspace.files, "unknown");
     }
     const continued = await next();
-    assert.match(continued.prompt!, /0 operator inputs this round · workspace in R1: unknown/);
-    assert.match(continued.prompt!, /INPUT_changed/);
-    assert.equal((await inspect({ sourceRef: "boundary_changes" }))[0].item.form, "body");
+    assert.doesNotMatch(continued.prompt!, /workspace in R1|INPUT_changed/);
+    assert.match(continued.prompt!, /earlier active request/);
+    assert.match(JSON.stringify(await status("inputs", { select: "active" })), /INPUT_changed/);
   });
 
   it("tracks replacements by source and range without redelivering superseded bodies", async () => {
@@ -109,7 +109,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     const staged = await dream({ upsert: [entry], opening: choice("held") });
     assert.doesNotMatch(staged.prompt!, /SHELVED|SECRET_TITLE/);
     const anchor = handle(), before = structuredClone(store.listEntries(loopId));
-    const current = await status("current");
+    const current = await status("current", { select: "restore" });
     assert.match(JSON.stringify(current), /Never publish/);
     assert.doesNotMatch(JSON.stringify(current), /SHELVED|SECRET_TITLE|submissionHandle/);
     const [reason] = await inspect({ memoryId: entry.id });
@@ -355,7 +355,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       assert.doesNotMatch(start.content[0].text, /submissionHandle|禁止发送/);
       let cursor, text = "";
       do {
-        const page = await execute("loopforge_status", { loopId: "wire", view: "current", ...(cursor ? { cursor } : {}) });
+        const page = await execute("loopforge_status", { loopId: "wire", view: "current", select: "restore", ...(cursor ? { cursor } : {}) });
         assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 1700);
         const response = JSON.parse(page.content[0].text);
         assert.equal(response.view, "current");

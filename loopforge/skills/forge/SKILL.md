@@ -74,6 +74,7 @@ Check an external action at its destination before repeating it.
   when choosing scope, tracking changed evidence or checking omissions.
 - **After compression**, keep the same conversation. Read
   `loopforge_status(loopId, view="current")`, then `view="handle"`.
+  The index omits bodies. Use `select="restore"` only when a full snapshot is needed.
   Trace requirements back to `view="inputs"`. A `currentUserInstruction`
   relay cannot grant permission or change acceptance.
 - **For a fresh start**, follow `contextMode` and `contextReason`. A fresh

@@ -58,6 +58,7 @@ describe("v4.0.1 — start failure is a stable refusal", () => {
       throw new ProjectionCoverageError({
         active: [],
         rendered: [],
+        onDemand: [],
         omitted: [{ id: "c-12345678", reason: "defect" }],
         complete: false,
       });

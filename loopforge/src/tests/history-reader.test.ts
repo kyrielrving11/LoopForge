@@ -99,7 +99,7 @@ describe("committed history reader", () => {
       protectedOverflow: false,
       budget: 10_000,
       renderedChars: 5,
-      coverage: { active: [], rendered: [], omitted: [], complete: true },
+      coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
     };
 
     const history = buildCommittedHistory([invalid]);

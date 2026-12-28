@@ -104,9 +104,9 @@ describe("U4 / only the issuer defines the scope of its explicit parts", () => {
     }
     assert.deepEqual(f.held().operatorAcceptance, root);
     const prompt = f.artifact().renderedPrompt;
-    for (const text of ["Work A", "End A", "Work note", "End note", "No release.", "Root task"])
+    for (const text of ["Work A", "End A", "Work note", "End note", "No release.", "select=task"])
       assert.ok(prompt.includes(text));
-    const view = f.manager.getSourceView(f.loopId, "current");
+    const view = f.manager.getSourceView(f.loopId, "current", { select: "restore" });
     const full = (view.items as { active: InputPart[] }[])[0]!.active;
     assert.equal(full.filter(p => p.text === tail).length, 5);
     assert.deepEqual(full.filter(p => p.inactiveBy).map(p => [p.localRef, p.inactiveBy]), [[a, declaration]]);

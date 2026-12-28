@@ -246,9 +246,9 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     assert.equal(second.contextReason, "enforcement_retry");
     const replacement = await mgr.resume("retry-l2", { invocationLost: true });
     assert.equal(replacement?.level, "l2");
-    assert.match(replacement?.prompt ?? "", /Machine Evidence — rejected attempt \(not committed\)/);
-    assert.match(replacement?.prompt ?? "", /not committed history/i);
-    assert.match(replacement?.prompt ?? "", /Inspect the current workspace before acting/);
+    assert.doesNotMatch(replacement?.prompt ?? "", /Machine Evidence/);
+    assert.match(replacement?.prompt ?? "", /### Rejected attempt/);
+    assert.match(replacement?.prompt ?? "", /Inspect the workspace before acting/);
     assert.equal(
       store.listEntries("retry-l2")
         .filter((entry) => entry.task_type === "feedback").length,

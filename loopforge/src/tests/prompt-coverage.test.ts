@@ -6,6 +6,7 @@ import { assemblePromptArtifact } from "../prompt-assembler.js";
 import {
   assertPromptCoverage,
   derivePromptCoverage,
+  publishedCoverage,
   ProjectionCoverageError,
 } from "../prompt-coverage.js";
 import {
@@ -86,7 +87,7 @@ function artifact(level: "l0" | "l1" | "l2", value = state()) {
 }
 
 describe("v3.9.4 — PromptCoverage", () => {
-  it("has the same active set at L0/L1/L2 and renders every stable id", () => {
+  it("covers each stable id once as inline or on demand across L0/L1/L2", () => {
     const artifacts = (["l0", "l1", "l2"] as const).map((level) => artifact(level));
     const expected = JSON.stringify(artifacts[0]!.coverage.active);
     for (const current of artifacts) {
@@ -94,13 +95,25 @@ describe("v3.9.4 — PromptCoverage", () => {
       assert.equal(JSON.stringify(current.coverage.active), expected,
         "the active normative set must not depend on the level");
     }
-    const prompt = artifacts[0]!.renderedPrompt;
-    for (const id of [AUTH_ID, API_ID, "c-11111111", "c-22222222"]) {
-      assert.ok(prompt.includes(`\`${id}\``), `prompt must render ${id}`);
+    for (const { coverage, renderedPrompt } of artifacts) {
+      assert.deepEqual(coverage.rendered, ["c-11111111"]);
+      assert.deepEqual(coverage.onDemand, [AUTH_ID, API_ID, "c-22222222"].sort());
+      assert.match(renderedPrompt, /c-11111111/);
+      for (const id of coverage.onDemand) assert.ok(!renderedPrompt.includes(id));
+      assert.match(renderedPrompt, /view=current, select=task/);
     }
   });
 
 
+
+  it("refuses overlapping, unaccounted and invented coverage on read", () => {
+    const proof = artifact("l2").coverage;
+    assert.ok(publishedCoverage(proof));
+    assert.equal(publishedCoverage({ ...proof, onDemand: undefined }), false);
+    for (const replacement of [proof.rendered[0], "invented"]) {
+      assert.equal(publishedCoverage({ ...proof, onDemand: [replacement, ...proof.onDemand.slice(1)] }), false);
+    }
+  });
 
   it("reports omitted ids with a deterministic reason and fails closed", () => {
     const coverage = derivePromptCoverage({
@@ -121,9 +134,7 @@ describe("v3.9.4 — PromptCoverage", () => {
     );
   });
 
-  it("renders criterion ids and bindings from structured state, not the currentTask string", () => {
-    // The criteria formatter declares its emitted ids directly; a hand-built
-    // currentTask string can never stand in for a missing criterion fact.
+  it("routes criterion ids and bindings to the task independently of currentTask", () => {
     const rebuilt = state({
       currentTask: "Ship auth",
       criterionStatuses: [
@@ -131,13 +142,13 @@ describe("v3.9.4 — PromptCoverage", () => {
         { id: API_ID, text: API, verify_with: [], },
       ],
     });
-    const l2 = artifact("l2", rebuilt);
-    assert.ok(l2.renderedPrompt.includes(`\`${AUTH_ID}\``));
-    assert.ok(l2.renderedPrompt.includes("verify_with: verify"));
-    const l1 = artifact("l1", rebuilt);
-    assert.ok(l1.renderedPrompt.includes(`\`${AUTH_ID}\``));
-    assert.ok(l1.renderedPrompt.includes("#task-declaration"));
-    assert.equal(l1.coverage.complete, true);
+    for (const level of ["l2", "l1"] as const) {
+      const result = artifact(level, rebuilt);
+      assert.ok(result.coverage.onDemand.includes(AUTH_ID));
+      assert.ok(!result.renderedPrompt.includes(AUTH_ID));
+      assert.doesNotMatch(result.renderedPrompt, /verify_with: verify/);
+      assert.match(result.renderedPrompt, /#task-declaration/);
+    }
     // The pointer target is a real fixed heading in the derived reference.
     const md = renderCanonicalStateMarkdown(rebuilt);
     assert.ok(md.includes("## Task declaration"));
@@ -186,7 +197,7 @@ describe("v3.9.4 — PromptCoverage", () => {
     const envelope = applyToolEnvelope({
       projectionError: {
         code: "projection_incomplete",
-        details: { coverage: { active: [], rendered: [], omitted: [], complete: false } },
+        details: { coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: false } },
       },
       stopDetail: "prompt projection incomplete — missing cr-aaaaaaaa",
     }) as { ok: boolean; error: { code: string; retryable: boolean; details: unknown } };

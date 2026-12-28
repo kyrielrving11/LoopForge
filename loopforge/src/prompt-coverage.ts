@@ -1,5 +1,5 @@
 /** v3.9.4: prompt coverage — the ID-level proof that the delivered prompt
- *  rendered every active normative object.
+ *  rendered or linked every active normative object.
  *
  *  This module is deliberately pure and dependency-light: the caller (the
  *  prompt assembler) derives the active set from the SAME `CanonicalLoopState`
@@ -42,7 +42,7 @@ export class ProjectionCoverageError extends Error {
       .join(", ");
     super(
       omitted
-        ? `prompt projection incomplete — active normative ids were not rendered: ${omitted}`
+        ? `prompt projection incomplete — active normative ids have no body or lookup: ${omitted}`
         : "prompt projection incomplete",
     );
     this.name = "ProjectionCoverageError";
@@ -71,6 +71,7 @@ export function derivePromptCoverage(input: {
   active: ReadonlyArray<ActiveNormativeId>;
   /** Ids emitted by the sections that were actually rendered. */
   rendered: Iterable<string>;
+  onDemand?: Iterable<string>;
 }): PromptCoverage {
   const active = canonicalActiveIds(input.active);
   const renderedSet = new Set(input.rendered);
@@ -78,9 +79,11 @@ export function derivePromptCoverage(input: {
   // Every normative section is protected. A missing active id is therefore
   // always a renderer defect; there is no level/budget classification that
   // could disguise it.
+  const onDemand = new Set(input.onDemand);
+  for (const id of renderedSet) onDemand.delete(id);
   const omitted: PromptCoverage["omitted"] = [];
   for (const entry of active) {
-    if (renderedSet.has(entry.id)) continue;
+    if (renderedSet.has(entry.id) || onDemand.has(entry.id)) continue;
     omitted.push({ id: entry.id, reason: "defect" });
   }
   omitted.sort((left, right) =>
@@ -88,7 +91,8 @@ export function derivePromptCoverage(input: {
 
   return {
     active,
-    rendered: [...new Set(input.rendered)].sort(),
+    rendered: [...renderedSet].sort(),
+    onDemand: [...onDemand].sort(),
     omitted,
     complete: omitted.length === 0,
   };
@@ -98,4 +102,17 @@ export function derivePromptCoverage(input: {
  *  throw; no partial prompt/artifact may escape. */
 export function assertPromptCoverage(coverage: PromptCoverage): void {
   if (!coverage.complete) throw new ProjectionCoverageError(coverage);
+}
+
+/** Persisted coverage is a partition of active ids. A partial result cannot be published. */
+export function publishedCoverage(raw: unknown): raw is PromptCoverage {
+  if (!raw || typeof raw !== "object") return false;
+  const { active, rendered, onDemand, omitted, complete } = raw as Partial<PromptCoverage>;
+  if (complete !== true || !Array.isArray(omitted) || omitted.length ||
+      !Array.isArray(active) || !Array.isArray(rendered) || !Array.isArray(onDemand) ||
+      active.length !== rendered.length + onDemand.length) return false;
+  const ids = new Set([...rendered, ...onDemand]);
+  return ids.size === active.length && active.every(item =>
+    item && typeof item.id === "string" && typeof item.kind === "string" &&
+    Object.hasOwn(KIND_RANK, item.kind) && ids.delete(item.id));
 }

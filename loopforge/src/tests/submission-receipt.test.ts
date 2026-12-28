@@ -96,7 +96,7 @@ function input(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
     protectedOverflow: false,
     budget: 0,
     renderedChars: 0,
-    coverage: { active: [], rendered: [], omitted: [], complete: true },
+    coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
   };
   return {
     snapshot,

@@ -1,7 +1,7 @@
 /** Single-pass prompt renderer for canonical LoopForge state.
  *
  * L0/L1/L2 control state density only. Reasoning strategy belongs to the
- * external Agent. Mandatory task, hard-constraint, and verification sections
+ * external Agent. Task routes, hard constraints and current rejection findings
  * are never truncated and always render. Budgets are soft CEILINGS applied
  * to optional sections: optional sections are appended in priority order
  * while the rendered length stays under the level's budget, and the rest are

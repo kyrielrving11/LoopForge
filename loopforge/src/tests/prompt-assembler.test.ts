@@ -110,9 +110,9 @@ function input(overrides: Partial<PromptAssemblyInput> = {}): PromptAssemblyInpu
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("assemblePromptArtifact — L0", () => {
-  it("includes mandatory objective and task sections", () => {
+  it("routes the initial objective to reads and keeps current work inline", () => {
     const artifact = assemblePromptArtifact(input({ level: "l0" }));
-    assert.ok(artifact.renderedPrompt.includes("Objective"));
+    assert.match(artifact.renderedPrompt, /select=task/);
     assert.ok(artifact.renderedPrompt.includes("Current Task"));
     assert.equal(artifact.level, "l0");
   });
@@ -199,7 +199,7 @@ describe("assemblePromptArtifact — L1", () => {
 
   it("includes mandatory sections", () => {
     const artifact = assemblePromptArtifact(input({ level: "l1" }));
-    assert.ok(artifact.renderedPrompt.includes("Objective"));
+    assert.match(artifact.renderedPrompt, /select=task/);
     assert.ok(artifact.renderedPrompt.includes("Current Task"));
     assert.equal(artifact.level, "l1");
   });
@@ -256,7 +256,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
     const l2 = assemblePromptArtifact(input({ level: "l2" })).renderedPrompt;
     assert.ok(l2.includes("## New conversation"));
     assert.ok(l2.includes("not a workspace reset"));
-    assert.ok(l2.includes("Loop Memory is your own declaration"));
+    assert.ok(l2.includes("Reports and Loop Memory are author claims"));
     for (const level of ["l0", "l1"] as const) {
       const prompt = assemblePromptArtifact(input({ level })).renderedPrompt;
       assert.ok(!prompt.includes("## New conversation"),
@@ -316,7 +316,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
     assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours"));
   });
 
-  it("renders the last observed workspace-change round in the L2 evidence block", () => {
+  it("keeps the last observed workspace change out of the L2 prompt", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
       state: minimalState({
@@ -324,7 +324,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
         previousEvidencePosture: fixtureEvidencePosture(8),
       }),
     }));
-    assert.match(artifact.renderedPrompt, /last observed workspace change: R7/);
+    assert.doesNotMatch(artifact.renderedPrompt, /last observed workspace change/);
   });
 
   it("records no removed narrative sections", () => {
@@ -418,8 +418,8 @@ describe("assemblePromptArtifact — metadata", () => {
       level: "l0",
       budgets: { l0: 50 },
     }));
-    // objective and current_task should still be included
-    assert.ok(artifact.renderedPrompt.includes("Objective"));
+    // Even a minimal retry retains its task route.
+    assert.match(artifact.renderedPrompt, /select=task/);
   });
 });
 
@@ -592,7 +592,7 @@ describe("assemblePromptArtifact — budget determinism", () => {
       budgets: { l2: 200 },
     }));
     const prompt = artifact.renderedPrompt;
-    for (const heading of ["Objective", "Current Task", "Active Hard Constraints"]) {
+    for (const heading of ["select=task", "Active Hard Constraints"]) {
       assert.ok(prompt.includes(heading), `${heading} is protected and must render`);
     }
     assert.ok(artifact.protectedOverflow,

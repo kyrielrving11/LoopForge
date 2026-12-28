@@ -60,7 +60,7 @@ function compile(loopId: string, round: number, results: unknown[], overrides = 
   );
 }
 
-describe("v4.0.3 — Machine Evidence in the prompt", () => {
+describe("Machine evidence stays out of automatic prompts", () => {
   it("renders no Machine Evidence on the first round", () => {
     const response = compile("me-first", 1, []);
     assert.ok(!response.prompt.includes("### Machine Evidence"));
@@ -68,7 +68,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       "an empty Loop Memory still renders");
   });
 
-  it("renders the previous committed posture, not a re-derivation", () => {
+  it("keeps the previous posture available in the state file only", () => {
     const loopId = "me-previous";
     const response = compile(loopId, 2, [
       committedFeedbackRound(1, {
@@ -78,14 +78,11 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       }),
     ]);
     const prompt = response.prompt;
-    assert.match(prompt, /Machine Evidence — previous committed round R1/);
-    assert.match(prompt, /commands: verify=passed \(required\)/);
-    assert.match(prompt, /workspace: 2 paths changed/);
-    assert.match(prompt, /verify=passed \(required\)/);
-    assert.match(prompt, /not a judgment of the Agent's work/);
+    assert.doesNotMatch(prompt, /Machine Evidence|verify=passed|workspace: 2 paths changed/);
+    assert.match(response.state_file_content!, /verify=passed/);
   });
 
-  it("omits empty command collections from prompts while preserving workspace facts", () => {
+  it("keeps empty command collections and workspace facts in the state file", () => {
     const loopId = "me-empty-commands";
     const response = compile(loopId, 2, [
       committedFeedbackRound(1, {
@@ -94,9 +91,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
         nextContext: "fresh_invocation",
       }),
     ]);
-    assert.match(response.prompt, /Machine Evidence — previous committed round R1/);
-    assert.ok(!response.prompt.includes("commands: none"));
-    assert.match(response.prompt, /workspace: not applicable/);
+    assert.doesNotMatch(response.prompt, /Machine Evidence|commands: none|workspace: not applicable/);
 
     const state = createCanonicalLoopState(
       makeLoopCompileRequest({ loop_id: loopId, round: 2, task: "Continue" }),
@@ -108,7 +103,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     assert.ok(stateFile.includes("- commands: none"));
   });
 
-  it("renders both committed and rejected-attempt evidence on a fresh retry", () => {
+  it("retains rejection guidance without replaying either posture on a fresh retry", () => {
     const loopId = "me-retry";
     const response = compile(loopId, 3, [
       committedFeedbackRound(1, { loopId }),
@@ -120,9 +115,8 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
       retry_evidence_posture: richPosture(3),
     });
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
-    assert.match(response.prompt, /Machine Evidence — previous committed round R2/);
-    assert.match(response.prompt, /Machine Evidence — rejected attempt \(not committed\)/);
-    assert.match(response.prompt, /not committed history/i);
+    assert.doesNotMatch(response.prompt, /Machine Evidence|verify=passed/);
+    assert.match(response.prompt, /redo this round/);
   });
 
   it("renders no Machine Evidence on an L0 same-round retry", () => {
@@ -142,7 +136,7 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     assert.match(response.prompt, /did not take effect/);
   });
 
-  it("keeps Machine Evidence embedded when the state file is disabled", () => {
+  it("offers the read route with the state file disabled", () => {
     setPolicyForTest({
       ...DEFAULT_POLICY,
       state_file: { enabled: false, directory: ".loopforge/state" },
@@ -158,7 +152,8 @@ describe("v4.0.3 — Machine Evidence in the prompt", () => {
     assert.equal(response.state_file_content, undefined);
     assert.ok(!response.prompt.toLowerCase().includes("state file"),
       "no pointer or implied fallback to a file that does not exist");
-    assert.match(response.prompt, /Machine Evidence — previous committed round R1/);
+    assert.doesNotMatch(response.prompt, /Machine Evidence|verify=passed/);
+    assert.match(response.prompt, /select=task/);
   });
 });
 

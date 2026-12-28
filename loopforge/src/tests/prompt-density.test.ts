@@ -224,13 +224,13 @@ describe("v4.1.1 — prompt density budgets", () => {
 });
 
 describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
-  it("merges an identical objective and current task exactly once", () => {
+  it("does not restate an unchanged objective on a new round", () => {
     const marker = "UNIQUE_OBJECTIVE_MARKER";
     const state = minimalState({ objective: marker, currentTask: marker });
     const artifact = assemble(state);
-    assert.equal(occurrences(artifact.renderedPrompt, marker), 1);
-    assert.ok(artifact.renderedPrompt.includes("Objective / Current Task"));
-    assert.ok(artifact.sections.includes("objective"));
+    assert.equal(occurrences(artifact.renderedPrompt, marker), 0);
+    assert.ok(artifact.sections.includes("task_route"));
+    assert.ok(!artifact.sections.includes("objective"));
     assert.ok(!artifact.sections.includes("current_task"));
   });
 
@@ -240,7 +240,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       currentTask: "CURRENT_SLICE",
     });
     const artifact = assemble(state);
-    assert.ok(artifact.renderedPrompt.includes("### Objective\nOVERALL_OBJECTIVE"));
+    assert.doesNotMatch(artifact.renderedPrompt, /OVERALL_OBJECTIVE/);
     assert.ok(artifact.renderedPrompt.includes("### Current Task\nCURRENT_SLICE"));
   });
 
@@ -254,13 +254,12 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     const prompt = artifact.renderedPrompt;
     const currentFacts = prompt.slice(0, prompt.indexOf("### LoopForge Evaluation"));
 
-    // A bound criterion names its command exactly once in the current facts.
-    assert.equal(occurrences(currentFacts, "verify_with: verify"), 1,
-      "bound criterion appears once in the current-fact region");
+    assert.equal(occurrences(currentFacts, "verify_with: verify"), 0);
+    assert.match(currentFacts, /select=task/);
     assert.ok(prompt.includes("Recovery Brief"));
     assert.ok(!prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
     assert.ok(prompt.includes("1 shelved"));
-    assert.ok(prompt.includes(deriveCriterionId("all tests pass")));
+    assert.ok(artifact.coverage.onDemand.includes(deriveCriterionId("all tests pass")));
     assert.ok(prompt.includes("clean context — agent chose fresh"));
     assert.ok(prompt.includes("`submissionHandle`"));
     for (const path of [
@@ -314,7 +313,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.equal(occurrences(artifact.renderedPrompt, "→ Fix:"), 1);
   });
 
-  it("renders the Machine Evidence authority once for both postures", () => {
+  it("keeps both postures and their authority text out of the prompt", () => {
     const state = minimalState({
       round: 3,
       context: {
@@ -333,7 +332,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       contextMode: "fresh_invocation",
       contextReason: "invocation_recovery",
     });
-    assert.equal(occurrences(artifact.renderedPrompt, MACHINE_EVIDENCE_AUTHORITY), 1);
+    assert.equal(occurrences(artifact.renderedPrompt, MACHINE_EVIDENCE_AUTHORITY), 0);
   });
 
   it("does not repeat criteria excerpts in the evaluation block", () => {

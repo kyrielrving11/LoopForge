@@ -88,7 +88,7 @@ export const LOOP_MEMORY_PROMPT_GUIDANCE =
 
 export const NEXT_CONTEXT_DECISION_GUIDANCE = {
   same: "same_invocation keeps useful context with a compact L1 prompt.",
-  fresh: "fresh_invocation keeps the workspace and restores current rules, visible memory and evidence in L2. " +
+  fresh: "fresh_invocation keeps the workspace and opens L2 with hard constraints, handoff and links to task and sources. " +
     "The old transcript is unavailable. A major implementation phase, a long or noisy thread, repeating searches or tool calls, " +
     "or a need for a clean plan can favor fresh. This is not a timer or requirement.",
   prepare: "Save irreplaceable judgments in memory_patch before switching.",

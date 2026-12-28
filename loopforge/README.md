@@ -130,7 +130,7 @@ Ordinary rejections never force a conversation reset.
 the failure lessons injected. If that invocation is gone, the lifecycle owner calls
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
 round and attempt as `fresh_invocation` / `invocation_recovery` at L2, with
-Machine Evidence, the rejection lessons and selected Loop Memory and its lookup route. After each
+any rejection guidance, selected Loop Memory and a task lookup route. After each
 confirmed compaction the adapter reads `loopforge_status(view="current")`
 between two matching handle reads. It retains the same execution owner. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
@@ -169,7 +169,7 @@ never change round governance.
 `loopforge_next` and `loopforge_resume` accept an optional
 `currentUserInstruction`. The runtime retains the exact text in the receiving
 round as an unverified relay. A distinct relay appears quoted in the prompt
-and as `work.instruction` with `origin` and `text` in the current view.
+and as `work.instruction` with `origin` and `text` in current focus and restore reads.
 A matching task is displayed once. Each explicit
 relay is an independent event. Omit the parameter for ordinary redelivery.
 The initial task and acceptance remain immutable.
@@ -184,9 +184,15 @@ The application must supply text authorized for retention in the local Vault.
 The MCP client cannot declare a trusted source. No transcript or external
 file is automatically imported.
 
-The work prompt separates the initial operator task, explicitly selected
-requests, requests updated in this round and other continuing inputs. Active
-parts default to full text. Arrival order never cancels a request. A trusted application
+The first work prompt includes the initial task. Every prompt carries hard
+constraints and a task lookup. Read the task and applicable requirements
+before claiming completion. Routine prompts leave prior machine observations
+in the read views. A rejected attempt still names the findings to address.
+Coverage records distinguish inline ids (`rendered`) from those available
+through the task route (`onDemand`). Neither is proof of understanding.
+
+Earlier whole requests outside the current focus and updates are counted
+and linked to the input directory. Arrival order never cancels a request. A trusted application
 can include `focusRequestIds` in an input to select known requests from the
 same issuer, including the incoming request. Omit the field to leave selection
 alone or send `[]` to clear it for that issuer. A selection lasts only while
@@ -249,7 +255,7 @@ has no effect. Editing or withdrawing the declaration removes its exclusion.
 New text under a reused ID inherits no exclusion. Selection by
 `focusRequestIds` alone never narrows scope.
 
-Only continuing background and review-only parts may be reduced to read
+Within segmented inputs, continuing background and review-only parts may become read
 routes. A focus, arrival, edit to the request, unresolved relation or prior
 branch keeps the affected text visible. Full recovery and active reads
 retain the text of every surviving part. Check `scope`, `inactiveBy` and
@@ -272,8 +278,9 @@ With a durable loop ID, use `loopforge_status` and these views.
   explicitly selected and other updated parts, counts of remaining parts,
   hard constraints, direct edits this round and read routes. A quiet round
   can have no selected parts while earlier requirements remain in force.
-  Use the full view after compaction or before relying on earlier permissions.
-- `current` without a selector gives the held round, active parts and before-observation references.
+  Recheck permissions before relying on them.
+- `current` without a selector gives a small index with the held identity and read routes.
+- `current` with `select="restore"` gives active parts and before-observation references.
   Nonblank text outside named input parts remains active in its original
   position. Only a whole edit can address those unnamed spans.
 - `inputs` with `select="initial"` reads the immutable initial acceptance,
@@ -281,7 +288,7 @@ With a durable loop ID, use `loopforge_status` and these views.
   `excerpt: {ref, start, end}` with the top-level `initialRef` and half-open
   UTF-16 task offsets to read an exact slice. Never split a surrogate pair.
   The same excerpt can be selected for review via `{kind:"initial", excerpt}`
-  in an opening. The full objective remains protected.
+  in an opening. The initial task stays available by exact read.
 - `inputs` with `select="directory"` returns identities, original bounds,
   current positions and render decisions without source bodies. A position
   can remain active even if the display points to a shared copy. The display
@@ -458,9 +465,9 @@ Use `show_next` for display throughout the direct successor, including an
 ordinary continuation. Work prompts rank it ahead of independent openings,
 then persistent expansions. A shared memory appears once with all matching
 reasons. The compiler protects requirements before optional bodies. Look up
-an omitted entry explicitly. Read `view="current"` after compression to recover
-the active task, requirements, recent observations, pending selections and
-lookup routes. This read neither delivers an opening nor changes the handle.
+an omitted entry explicitly. Read `view="current"` after compression to locate
+the work. Add `select="restore"` for the full snapshot if needed.
+Reading neither delivers an opening nor changes the handle.
 
 Use `loopforge_status(loopId, view="explain", section="delivery", deliveryRef)`
 to inspect a work prompt. Filter by `memoryId` or `sourceRef`. A range

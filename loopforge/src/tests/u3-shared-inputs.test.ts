@@ -21,7 +21,8 @@ describe("U3 / verbatim display in a single prompt", () => {
     const artifact = f.artifact(), prompt = artifact.renderedPrompt;
     assert.ok(verifiedDelivery(artifact));
     assert.equal(prompt.split(JSON.stringify(tail)).length, 2);
-    assert.ok(prompt.includes("Root task") && prompt.includes("No release."));
+    assert.doesNotMatch(prompt, /Root task/);
+    assert.ok(prompt.includes("select=task") && prompt.includes("No release."));
     assert.deepEqual(f.held().operatorAcceptance, original);
     const body = f.named(c);
     assert.equal(body.form, "body");
@@ -38,7 +39,7 @@ describe("U3 / verbatim display in a single prompt", () => {
     const changed = structuredClone(artifact);
     changed.delivery!.items.find(i => i.sharedWith)!.bodyRange![0]!++;
     assert.equal(verifiedDelivery(changed), undefined);
-    const restored = f.manager.getSourceView(f.loopId, "current");
+    const restored = f.manager.getSourceView(f.loopId, "current", { select: "restore" });
     const row = (restored.items as { active: { text: string }[] }[])[0]!;
     assert.equal(row.active.filter(p => p.text === tail).length, 3);
     await f.next({}, fresh);

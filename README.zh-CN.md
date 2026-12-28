@@ -102,7 +102,7 @@ MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词�
 
 同一会话续轮或同轮重试时，宿主能核实上一次投递且上下文连续，LoopForge 才可能将未变的可选背景缩为带地址的 `unchanged` 提示。使用 `view="inputs", select="read"`，传入 `refs` 和 `partId` 即可查原文。硬约束、拒收原因和明确要求展示的内容仍会保留。压缩、换会话或回执不完整时使用常规完整提示，恢复始终读取当前持有版本。详见[续轮投递规则](loopforge/README.md#verified-continuations)。
 
-使用 `loopforge_status(loopId, view="current", select="focus")` 快速定位明确选定的请求和本轮更新。轻量结果可能省略仍生效的旧要求。压缩后用不带选择器的 `view="current"` 完整恢复。用 `view="inputs", select="initial"` 单独读取初始委托与验收。`view="inputs", select="directory"` 只列来源、适用范围与编译时的展示方式。用返回的 `initialRef` 和原文 UTF-16 范围按需读取初始任务片段。
+使用 `loopforge_status(loopId, view="current", select="focus")` 快速定位明确选定的请求和本轮更新。轻量结果可能省略仍生效的旧要求。`view="current"` 默认只给定位索引。加 `select="task"` 查任务声明与变更，加 `select="restore"` 按需读取完整工作快照。用 `view="inputs", select="initial"` 单独读取初始委托与验收。`view="inputs", select="directory"` 只列来源、适用范围与编译时的展示方式。用返回的 `initialRef` 和原文 UTF-16 范围按需读取初始任务片段。
 
 `loopforge_status(view="help")` 列出四类用法。按需指定 `topic="memory"`、`"opening"`、`"inputs"` 或 `"compare"` 查看对应的参数与示例。帮助不需要会话，也不读取工作内容。
 

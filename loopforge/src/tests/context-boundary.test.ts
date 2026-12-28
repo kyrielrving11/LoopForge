@@ -349,7 +349,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
     );
   });
 
-  it("a cold handoff rehydrates L2 with memory, prior evidence and routing", () => {
+  it("a cold handoff rehydrates L2 with memory and routing, leaving prior evidence on demand", () => {
     const loopId = "context-loop";
     const response = compile({
       results: [committedFeedbackRound(1, {
@@ -371,7 +371,7 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
     assert.doesNotMatch(response.prompt, /COMMITTED_REPORT_TEXT/,
       "a committed report is not memory");
     assert.match(response.prompt, /Loop Memory — yours/);
-    assert.match(response.prompt, /Machine Evidence — previous committed round R1/);
+    assert.doesNotMatch(response.prompt, /Machine Evidence/);
     assert.doesNotMatch(response.prompt, /self-contained prompt/);
     assert.match(response.prompt, /cold-context replacement/);
   });
@@ -457,7 +457,7 @@ describe("the decoder enforces the same context pairs", () => {
         protectedOverflow: false,
         budget: 0,
         renderedChars: 0,
-        coverage: { active: [], rendered: [], omitted: [], complete: true },
+        coverage: { active: [], rendered: [], onDemand: [], omitted: [], complete: true },
       },
     });
     const snapshot = (entry.loop_lineage as Record<string, unknown>)

@@ -47,10 +47,13 @@ async function simulate(scoped: boolean) {
       }
       refs.push(held().sources.inputs[0]!.localRef);
       const prompt = held().promptArtifact!.renderedPrompt;
-      for (const text of [task, privacy, body(i)]) assert.ok(prompt.includes(text));
+      assert.equal(prompt.includes(task), i === 0);
+      assert.equal(prompt.includes(privacy), scoped || i === 0);
+      assert.ok(prompt.includes(body(i)));
+      assert.ok(prompt.includes("select=task"));
       for (let k = 0; k <= i; k++) {
-        assert.ok(prompt.includes(limit(k)), "text outside named spans must survive");
-        assert.equal(prompt.includes(body(k)), k === i || !scoped);
+        assert.equal(prompt.includes(limit(k)), scoped || k === i, "gaps in a segmented request stay visible");
+        assert.equal(prompt.includes(body(k)), k === i);
         const original = manager.getSourceView(loopId, "inputs", { select: "read", refs: [refs[k]!] });
         assert.equal((original.items as TrustedInput[])[0]!.original, input(k, scoped).original);
       }
@@ -74,15 +77,15 @@ async function simulate(scoped: boolean) {
   } finally { manager.close(); }
 }
 
-test("only declared scope folds earlier drafts while exact reads, unscoped limits and later reinstatement survive", async t => {
+test("earlier whole requests remain retrievable, scoped drafts preserve gaps and permit reinstatement", async t => {
   resetPolicy();
   setPolicyForTest({ ...DEFAULT_POLICY, state_file: { ...DEFAULT_POLICY.state_file, enabled: false },
     evidence: { ...DEFAULT_POLICY.evidence, providers: [], commands: [] } });
   try {
     const raw = await simulate(false), scoped = await simulate(true);
-    assert.equal(raw.pointers, 0);
+    assert.equal(raw.pointers, 7);
     assert.equal(scoped.pointers, 7);
-    assert.ok(scoped.bytes < raw.bytes);
+    assert.ok(raw.bytes < scoped.bytes, "explicit persistent limits and gaps stay in the scoped prompt");
     t.diagnostic(JSON.stringify({ fixture: "synthetic-publication", raw, scoped }));
   } finally { resetPolicy(); }
 });

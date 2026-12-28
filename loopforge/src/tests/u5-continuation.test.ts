@@ -137,7 +137,8 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       expand: ["always"], show_next: ["review"] } });
     const plan = assertDelta(first, ref);
     assert.ok(!body(first).includes("READ_ONLY") && full().renderedPrompt.includes("READ_ONLY"));
-    for (const value of ["Initial 🔎", "KEEP_UNSCOPED", "KEEP_ALWAYS", "SHOW_ME", "KEEP_EXPANDED", "Work A", "End A", b])
+    assert.doesNotMatch(body(first), /Initial 🔎/);
+    for (const value of ["select=task", "KEEP_UNSCOPED", "KEEP_ALWAYS", "SHOW_ME", "KEEP_EXPANDED", "Work A", "End A", b])
       assert.ok(body(first).includes(value));
     for (const [i, item] of plan.items.entries()) {
       const original = full().delivery!.items[i]!;
@@ -163,7 +164,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const items = why.items as (DeliveryPlan & { item: DeliveryItem })[];
     assert.ok(items.some(i => i.item.reasons.includes("unchanged_background")));
     assert.equal(items[0]!.continuation!.baseDeliveryRef, ref);
-    for (let i = 0; i < 2; i++) assert.match(JSON.stringify(manager.getSourceView(loopId, "current")), /READ_ONLY/);
+    for (let i = 0; i < 2; i++) assert.match(JSON.stringify(manager.getSourceView(loopId, "current", { select: "restore" })), /READ_ONLY/);
     assert.deepEqual(capture(), before);
     const second = await next(receipt(first));
     assertDelta(second, plan.deliveryRef);

@@ -562,8 +562,7 @@ describe("MCP — crash windows fail closed and recover", () => {
       const restarted = new SessionManager(store);
       try {
         const started = await first.create({ loopId, task: "Select a release" });
-        const r2 = await first.advance(started.submissionHandle, "",
-          evaluationFor({ decision: "continue" }), { currentUserInstruction: "Keep the format" });
+        const r2 = await first.advance(started.submissionHandle, evaluationFor({ decision: "continue" }), { currentUserInstruction: "Keep the format" });
         assert.equal(r2.contextMode, "same_invocation");
         const requested = await TOOL_HANDLERS.loopforge_operator_assist(first, {
           ...requestPayload(), submissionHandle: r2.submissionHandle,

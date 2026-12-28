@@ -253,7 +253,6 @@ export function toolNext(
 export async function advanceWithHeld(
   mgr: import("../mcp/session.js").SessionManager,
   sessionId: string,
-  output: string,
   evaluation?: unknown,
   submissionHandle?: SubmissionHandle,
 ) {
@@ -263,7 +262,6 @@ export async function advanceWithHeld(
     : evaluation;
   return mgr.advance(
     submissionHandle ?? mgr.getSubmissionHandle(sessionId),
-    output,
     submission,
   );
 }

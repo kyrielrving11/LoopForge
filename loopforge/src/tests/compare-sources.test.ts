@@ -63,7 +63,7 @@ describe("exact comparisons and opt-in provider observations", () => {
     assert.equal(validSources(invalid), false, "held artifact binds the admission position");
     assert.throws(() => memoryFrame(history, { until: 1, held: invalid, heldDreams: invalid.dreams }),
       /unavailable|invalid/);
-    const next = await manager.advance(handle(), "", evaluationFor({ nextContext: "fresh_invocation" }));
+    const next = await manager.advance(handle(), evaluationFor({ nextContext: "fresh_invocation" }));
     assert.equal(next.round, 2);
     assert.doesNotMatch(next.prompt!, /retained-first-result/);
     manager.close();
@@ -112,7 +112,7 @@ describe("exact comparisons and opt-in provider observations", () => {
     const previous = (await save(record)).toolReceipt!.ref;
     const basis = { kind: "input" as const, ref: input.localRef, partId: "date" };
     const old = compare({ basis });
-    const first = await manager.advance(handle(), "", { ...evaluationFor(), output_summary: "author account" });
+    const first = await manager.advance(handle(), { ...evaluationFor(), output_summary: "author account" });
     assert.equal(first.round, 2);
     await manager.receiveInput(handle(), { sourceKey: { ...rule.sourceKey, revision: "2" }, requestId: rule.requestId,
       original: "Count per payment day.", relation: { kind: "replace", target: rule.sourceKey, range: { whole: true } } });
@@ -120,7 +120,7 @@ describe("exact comparisons and opt-in provider observations", () => {
       dimensions: { ...record.dimensions, sample: "cross-day", environment: "local" },
       material: { kind: "pointer", lifetime: "workspace", scopeId: "original-volume" } })).toolReceipt!.ref;
     const before = durable(), token = handle();
-    const preview = manager.getSourceView(loopId, "current", { select: "handoff" });
+    const preview = manager.getSourceView(loopId, "current", { select: "draft" });
     assert.match(JSON.stringify(preview.items), /"lifetime":"workspace"/);
     assert.doesNotMatch(JSON.stringify(preview.items), /original-volume|retained-first-result/);
     assert.equal(compare({ basis, snapshotRef: String(old.snapshotRef) }).error, "cursor_expired");
@@ -148,7 +148,7 @@ describe("exact comparisons and opt-in provider observations", () => {
     assert.equal(compare({ basis: { ...basis, unexpected: "ignored?" } as typeof basis }).error, "invalid_argument");
     assert.deepEqual(handle(), token);
     assert.deepEqual(durable(), before);
-    assert.equal((await manager.advance(handle(), "", evaluationFor({ decision: "complete" }))).submissionError, undefined);
+    assert.equal((await manager.advance(handle(), evaluationFor({ decision: "complete" }))).submissionError, undefined);
   });
 
   it("a sealed input remains comparable without publishing held tool material or draft memory", async () => {

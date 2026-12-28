@@ -448,7 +448,7 @@ describe("RoundLifecycle — advance", async () => {
     const racing = makeLifecycle(store, registry);
 
     const advancing = racing.advance(
-      sid, "agent output", evalFor({ decision: "continue" }),
+      sid, evalFor({ decision: "continue" }),
     );
     mgr.get(sid)!.status = "paused";
     const result = await advancing;
@@ -474,7 +474,7 @@ describe("RoundLifecycle — advance", async () => {
     registry.upsert(mgr.get(sid)!);
     const racing = makeLifecycle(store, registry);
     const advancing = racing.advance(
-      sid, "agent output", evalFor({ decision: "continue" }),
+      sid, evalFor({ decision: "continue" }),
     );
     mgr.pause(sid);
     const result = await advancing;

@@ -109,6 +109,14 @@ export interface CommittedRoundView {
   readonly outputSummary?: string;
 }
 
+/** A handoff is a view of one committed report on the visible branch. Never search past an empty report. */
+export function directHandoff(previous: CommittedRoundView | null | undefined, round: number) {
+  if (!previous || previous.round !== round - 1 || previous.action !== "continue" ||
+      previous.agentDecision !== "continue" || !previous.outputSummary?.trim()) return null;
+  return { round: previous.round, report: previous.outputSummary,
+    ...(previous.sources && { reportRef: previous.sources.heldId + "/report" }) };
+}
+
 function committedAction(value: unknown): CommittedAction | null {
   return value === "continue" || value === "stop" || value === "recovery"
     ? value

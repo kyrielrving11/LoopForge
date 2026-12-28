@@ -2725,15 +2725,6 @@ export class RoundLifecycle {
     );
   }
 
-  /** The boundary supplies the typed evaluation. Free-text parsing is
-   *  deliberately not part of the round state machine. */
-  private extractEvaluation(
-    _output: string,
-    preExtractedEval?: SelfEvaluation,
-  ): SelfEvaluation | null {
-    return preExtractedEval ?? null;
-  }
-
   /** Execute the round transaction and apply its held-snapshot result.
    *  MUTATES: session.roundSnapshot */
   private async executeRoundTransaction(
@@ -3729,8 +3720,7 @@ export class RoundLifecycle {
 
   private async advanceUnlocked(
     sessionId: string,
-    output: string,
-    preExtractedEval?: SelfEvaluation,
+    selfEval: SelfEvaluation,
     normalizationDiagnostics?: SubmissionDiagnostic[],
     submittedFields?: string[],
     inputs?: InvocationInputs,
@@ -3836,28 +3826,6 @@ export class RoundLifecycle {
       session.status = "running";
     }
 
-    // ── 2. Extract self-evaluation ───────────────────────────────────────
-    const extracted = this.extractEvaluation(output, preExtractedEval);
-    if (!extracted) {
-      return {
-        sessionId,
-        round: session.currentRound,
-        ...this.heldHandle(session),
-        prompt: null,
-        submissionError: {
-          code: "evaluation_invalid",
-          details: {
-            detail:
-              "A structured evaluation object is required. Resubmit the same " +
-              "submissionHandle with the required fields named by the tool schema.",
-          },
-        },
-        stopDetail:
-          "A structured evaluation object is required. Resubmit the same " +
-          "submissionHandle with decision and memory_patch.",
-      };
-    }
-    const selfEval = extracted;
 
     // ── 3. Execute round transaction ─────────────────────────────────────
     // Capture the before facts from the shared compile window BEFORE the
@@ -4350,8 +4318,7 @@ export class RoundLifecycle {
    *  owns the round state machine and does not re-check anchors. */
   async advance(
     sessionId: string,
-    output: string,
-    preExtractedEval?: SelfEvaluation,
+    evaluation: SelfEvaluation,
     normalizationDiagnostics?: SubmissionDiagnostic[],
     submittedFields?: string[],
     /** v4.0.5: invocation input for the prompt compiled after this submission. */
@@ -4362,8 +4329,7 @@ export class RoundLifecycle {
     try {
       return await this.advanceUnlocked(
         sessionId,
-        output,
-        preExtractedEval,
+        evaluation,
         normalizationDiagnostics,
         submittedFields,
         inputs,

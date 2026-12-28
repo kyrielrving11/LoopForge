@@ -334,7 +334,7 @@ export class McpServer {
                 capabilities: { tools: { listChanged: false }, experimental: {
                         "loopforge/context": {
                             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
-                            selectors: { current: ["focus", "handoff"], inputs: ["initial", "active", "directory", "read"],
+                            selectors: { current: ["focus", "handoff", "draft"], inputs: ["initial", "active", "directory", "read"],
                                 history: ["compare"] },
                             initialExcerpt: "utf16_end_exclusive",
                             explainSection: "delivery", opening: ["held", "successor", "request"],

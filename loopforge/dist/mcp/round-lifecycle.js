@@ -1876,11 +1876,6 @@ export class RoundLifecycle {
             warnings: prepared.warnings ?? [],
         }, this.resumeWarnings(session, prepared.warnings), false, operation, context?.history);
     }
-    /** The boundary supplies the typed evaluation. Free-text parsing is
-     *  deliberately not part of the round state machine. */
-    extractEvaluation(_output, preExtractedEval) {
-        return preExtractedEval ?? null;
-    }
     /** Execute the round transaction and apply its held-snapshot result.
      *  MUTATES: session.roundSnapshot */
     async executeRoundTransaction(session, selfEval, normalizationDiagnostics, submittedFields, history, operation) {
@@ -2648,7 +2643,7 @@ export class RoundLifecycle {
             ...(projectionError ? { projectionError } : {}),
         };
     }
-    async advanceUnlocked(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields, inputs, operation,
+    async advanceUnlocked(sessionId, selfEval, normalizationDiagnostics, submittedFields, inputs, operation,
     /** v4.1.0: the request's ONE pre-write history snapshot. */
     context) {
         // ── 1. Validate session ──────────────────────────────────────────────
@@ -2745,26 +2740,6 @@ export class RoundLifecycle {
         if (session.status === "stalled") {
             session.status = "running";
         }
-        // ── 2. Extract self-evaluation ───────────────────────────────────────
-        const extracted = this.extractEvaluation(output, preExtractedEval);
-        if (!extracted) {
-            return {
-                sessionId,
-                round: session.currentRound,
-                ...this.heldHandle(session),
-                prompt: null,
-                submissionError: {
-                    code: "evaluation_invalid",
-                    details: {
-                        detail: "A structured evaluation object is required. Resubmit the same " +
-                            "submissionHandle with the required fields named by the tool schema.",
-                    },
-                },
-                stopDetail: "A structured evaluation object is required. Resubmit the same " +
-                    "submissionHandle with decision and memory_patch.",
-            };
-        }
-        const selfEval = extracted;
         // ── 3. Execute round transaction ─────────────────────────────────────
         // Capture the before facts from the shared compile window BEFORE the
         // transaction commits (a replay sees the same window: rounds < R).
@@ -3189,11 +3164,11 @@ export class RoundLifecycle {
      *  v4.0.0: the submission identity (the exact held transaction) is validated
      *  by SessionManager before its queue and lease heartbeat. This entry point
      *  owns the round state machine and does not re-check anchors. */
-    async advance(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields,
+    async advance(sessionId, evaluation, normalizationDiagnostics, submittedFields,
     /** v4.0.5: invocation input for the prompt compiled after this submission. */
     inputs, operation, context) {
         try {
-            return await this.advanceUnlocked(sessionId, output, preExtractedEval, normalizationDiagnostics, submittedFields, inputs, operation, context);
+            return await this.advanceUnlocked(sessionId, evaluation, normalizationDiagnostics, submittedFields, inputs, operation, context);
         }
         catch (error) {
             if (error instanceof OperationInterruptedError) {

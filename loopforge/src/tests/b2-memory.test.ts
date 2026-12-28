@@ -82,7 +82,7 @@ describe("B2 / versioned memory and visible sources", () => {
     const first = current().version;
     assert.equal(first.revisit?.textRef, first.textRef);
     const before = durable(), anchor = handle();
-    const preview = manager.getSourceView(loopId, "current", { select: "handoff" });
+    const preview = manager.getSourceView(loopId, "current", { select: "draft" });
     assert.equal(preview.purpose, "read");
     assert.match(JSON.stringify(preview.items), /"editedHere":true/);
     assert.doesNotMatch(JSON.stringify([preview, list(), saved.prompt]), /Maybe a late reply/);
@@ -91,7 +91,7 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.deepEqual(durable(), before);
     await refuse({ remove: [memo.id], revisit: [clear] });
     assert.equal(read({ section: "revisit", memoryId: memo.id }).error, "invalid_argument");
-    const next = await manager.advance(handle(), "", evaluationFor({ nextContext: "fresh_invocation" }));
+    const next = await manager.advance(handle(), evaluationFor({ nextContext: "fresh_invocation" }));
     assert.match(next.prompt!, /1 marked for review/);
     manager.close();
     manager = new SessionManager(store);
@@ -118,7 +118,7 @@ describe("B2 / versioned memory and visible sources", () => {
     const ref = await receive(input("sample", "1"));
     await write({ upsert: [{ ...memo, sources: [ref] }], revisit: [{ memoryId: memo.id, op: "mark" }] });
     const old = current().version.textRef;
-    const next = await manager.advance(handle(), "", evaluationFor({ memoryPatch: {
+    const next = await manager.advance(handle(), evaluationFor({ memoryPatch: {
       upsert: [{ id: memo.id, text: "Revised interpretation" }],
     } }));
     const effect = next.submission_receipt?.effects.memory;
@@ -182,7 +182,7 @@ describe("B2 / versioned memory and visible sources", () => {
     session = resumed.sessionId;
     assert.deepEqual(current(), latest);
     await write({ remove: ["question"] });
-    const next = await manager.advance(handle(), "", evaluationFor({
+    const next = await manager.advance(handle(), evaluationFor({
       memoryPatch: { upsert: [{ id: "x", text: "see earlier", sources: [selected.position] }] },
     }));
     assert.equal(next.round, 2);
@@ -203,13 +203,13 @@ describe("B2 / versioned memory and visible sources", () => {
     await write({ upsert: [memo, other], watch: ["move", "remove", "keep"].map(id => ({
       id, op: "bind", on: "revision", memoryId: memo.id, ref,
     })) });
-    await manager.advance(handle(), "", evaluationFor());
+    await manager.advance(handle(), evaluationFor());
     await write({ upsert: [memo], watch: [{ op: "transfer", id: "move", to: other.id },
       { op: "unbind", id: "remove" }] });
-    const preview = () => (manager.getSourceView(loopId, "current", { select: "handoff" }).items as {
-      handoff: { entries: unknown[]; registrations: { id: string; memoryId: string; changedHere?: boolean }[];
+    const preview = () => (manager.getSourceView(loopId, "current", { select: "draft" }).items as {
+      draft: { entries: unknown[]; registrations: { id: string; memoryId: string; changedHere?: boolean }[];
         unbound?: string[] }
-    }[])[0]!.handoff;
+    }[])[0]!.draft;
     const before = durable();
     const review = preview();
     assert.deepEqual(review.entries, [], "the submitted upsert made no change");
@@ -220,7 +220,7 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.deepEqual(durable(), before);
     await write({ remove: [other.id] });
     assert.deepEqual(preview().unbound?.sort(), ["move", "remove"]);
-    await manager.advance(handle(), "", evaluationFor());
+    await manager.advance(handle(), evaluationFor());
     assert.equal(preview().unbound, undefined);
   });
 
@@ -264,7 +264,7 @@ describe("B2 / versioned memory and visible sources", () => {
     assert.deepEqual(links(), []);
     assert.equal(links("split")[0]!.muted, true);
     assert.equal(links("split")[0]!.seenRef, revised);
-    const next = await manager.advance(handle(), "", evaluationFor());
+    const next = await manager.advance(handle(), evaluationFor());
     assert.equal(next.round, 2);
     await write({ watch: [{ op: "resume", id: "revision" }] });
     const pending = changes("revision");
@@ -282,11 +282,11 @@ describe("B2 / versioned memory and visible sources", () => {
     const shown = await write({ expand: ["other"] });
     assert.ok(shown.prompt!.indexOf(memo.text) < shown.prompt!.indexOf(other.text));
     await refuse({ show_next: [memo.id] });
-    const bad = await manager.advance(handle(), "", {
+    const bad = await manager.advance(handle(), {
       decision: "complete", memory_patch: { show_next: [memo.id], shelve: [memo.id] },
     });
     assert.equal(bad.submissionError?.code, "evaluation_invalid");
-    const next = await manager.advance(handle(), "", evaluationFor({ nextContext: "fresh_invocation",
+    const next = await manager.advance(handle(), evaluationFor({ nextContext: "fresh_invocation",
       memoryPatch: { shelve: [memo.id, other.id], show_next: [memo.id, other.id] } }));
     assert.equal(next.round, 2);
     assert.ok(next.prompt!.includes(memo.text));
@@ -294,7 +294,7 @@ describe("B2 / versioned memory and visible sources", () => {
     const hidden = await write({ shelve: [memo.id] });
     assert.ok(!hidden.prompt!.includes(memo.text));
     assert.ok(hidden.prompt!.includes(other.text));
-    const third = await manager.advance(handle(), "", evaluationFor());
+    const third = await manager.advance(handle(), evaluationFor());
     assert.equal(third.round, 3);
     assert.ok(!third.prompt!.includes(other.text));
     assert.equal(current("other").shown, false);
@@ -431,7 +431,7 @@ describe("B2 / versioned memory and visible sources", () => {
     await write({ upsert: [memo] });
     await write({ expand: [memo.id] });
     await write({ upsert: [{ ...memo, title: "Updated" }] });
-    const next = await manager.advance(handle(), "", evaluationFor({ memoryPatch: { shelve: [memo.id] } }));
+    const next = await manager.advance(handle(), evaluationFor({ memoryPatch: { shelve: [memo.id] } }));
     assert.equal(next.round, 2);
     const history = loadCommittedHistory(store, loopId);
     const metrics = derivePolicyMetrics(loopId, history).loopMemory!;
@@ -449,7 +449,7 @@ describe("B2 / versioned memory and visible sources", () => {
     await refuse(make(text + "y"));
     const small = await write(make("correction"));
     assert.equal(small.dream?.memory?.chars_after, 10);
-    const next = await manager.advance(handle(), "", evaluationFor());
+    const next = await manager.advance(handle(), evaluationFor());
     assert.equal(next.round, 2);
     assert.equal(current("limit").entry.text, "correction");
     assert.equal(current("limit").held, false);

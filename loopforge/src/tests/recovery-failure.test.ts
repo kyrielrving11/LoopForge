@@ -123,7 +123,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
 
       // Three committed rounds establish the held round.
       for (let round = 1; round <= 3; round++) {
-        const result = await mgr.advance(heldHandle, "", flatEvaluation());
+        const result = await mgr.advance(heldHandle, flatEvaluation());
         assert.ok(result.prompt, `round ${round} must advance`);
         held = mgr.get(sessionId)!.roundSnapshot!;
         heldHandle = mgr.getSubmissionHandle(sessionId)!;
@@ -131,7 +131,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
 
       // First round-4 submission: the required command fails, so the success
       // declaration is rejected and the attempt is held for a retry.
-      const rejected = await mgr.advance(heldHandle, "", evaluationFor({
+      const rejected = await mgr.advance(heldHandle, evaluationFor({
         decision: "complete",
       }));
       assert.equal(rejected.enforcementAction, "reject");
@@ -212,12 +212,12 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
     const started = await first.create({ task: "Decided stall", loopId, });
     const sessionId = String(started.sessionId);
     assert.ok((await first.advance(
-      first.getSubmissionHandle(sessionId)!, "", flatEvaluation())).prompt);
+      first.getSubmissionHandle(sessionId)!, flatEvaluation())).prompt);
     const heldHandle = first.getSubmissionHandle(sessionId)!;
     const targetCheckpointId =
       first.get(sessionId)!.roundSnapshot!.beforeCheckpoint!.checkpointId;
     const preRejection = fileStore.readSession(loopId)!;
-    const rejected = await first.advance(heldHandle, "", evaluationFor({
+    const rejected = await first.advance(heldHandle, evaluationFor({
       decision: "complete",
     }));
     assert.equal(rejected.enforcementAction, "reject");
@@ -241,7 +241,7 @@ describe("v3.9.7 — failed restore stays pending and resumes", () => {
     const { mgr, fileStore, heldHandle, targetCheckpointId, sessionId } =
       await decidedStall("decided-recover");
     try {
-      const resubmit = await mgr.advance(heldHandle, "", flatEvaluation());
+      const resubmit = await mgr.advance(heldHandle, flatEvaluation());
       assert.equal(resubmit.submissionError?.code, "governance_attempt_already_decided",
         "not a lease conflict: the stall released the lease, the refusal comes first");
       const instructed = await mgr.recompileHeld(heldHandle, "Try another way");

@@ -43,11 +43,38 @@ beforeEach(() => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B1 / typed originals and admission", () => {
+  it("hands off only the immediate committed report, distinct from the held draft", async () => {
+    const initial = await start();
+    const report = 'Built A. Still unsure about B.\n### Quoted text';
+    const handoff = () => (manager.getSourceView(loopId, "current", { select: "handoff" }).items as
+      { handoff: { report: string; reportRef: string } | null }[])[0]!.handoff;
+    assert.equal(handoff(), null);
+    const next = await manager.advance(initial.submissionHandle,
+      evaluationFor({ outputSummary: report, nextContext: "fresh_invocation" }));
+    assert.ok(next.prompt!.includes(JSON.stringify(report)));
+    assert.equal(handoff()?.report, report);
+    assert.match(handoff()!.reportRef, /\/report$/);
+    assert.ok(!JSON.stringify(manager.getSourceView(loopId, "current", { select: "draft" })).includes("Built A"));
+    const empty = await manager.advance(next.submissionHandle,
+      evaluationFor({ outputSummary: " ", nextContext: "fresh_invocation" }));
+    assert.equal(handoff(), null);
+    assert.ok(!empty.prompt!.includes("Built A"));
+    const long = "qualifier".repeat(1000);
+    const cold = await manager.advance(empty.submissionHandle,
+      evaluationFor({ outputSummary: long, nextContext: "fresh_invocation" }));
+    assert.ok(!cold.prompt!.includes("qualifier"));
+    assert.match(cold.prompt!, /select=handoff/);
+    assert.equal(handoff()?.report, long);
+    const warm = await manager.advance(cold.submissionHandle, evaluationFor({ outputSummary: report }));
+    assert.ok(!warm.prompt!.includes("Built A"));
+    assert.equal(handoff()?.report, report);
+  });
+
   it("initialization can retry its own origin but cannot borrow a committed receipt or append another", async () => {
     const a = await start();
     const b = await manager.receiveInput(a.submissionHandle, first);
     assert.equal(b.incoming?.status, "stored");
-    const c = await manager.advance(b.submissionHandle, "", evaluationFor({ nextContext: "fresh_invocation" }));
+    const c = await manager.advance(b.submissionHandle, evaluationFor({ nextContext: "fresh_invocation" }));
     const fresh = { ...first, sourceKey: { ...first.sourceKey, messageId: "another" } };
     const before = durable();
     for (const mode of ["initialize", "append"] as const) {
@@ -79,7 +106,7 @@ describe("B1 / typed originals and admission", () => {
     const d = await manager.receiveInput(c.submissionHandle, { ...withdrawal,
       sourceKey: { ...withdrawal.sourceKey, messageId: "repeated-withdrawal" } });
     const ref = b.incoming!.localRef!, second = d.incoming!.localRef!;
-    await manager.advance(d.submissionHandle, "", evaluationFor());
+    await manager.advance(d.submissionHandle, evaluationFor());
     manager.close();
     manager = new SessionManager(store);
     await manager.resume(loopId);
@@ -241,7 +268,7 @@ describe("B1 / typed originals and admission", () => {
       { id: "m", text: "question", sources: [b.incoming!.localRef] }] });
     const stale = structuredClone(store.readSession(loopId)!);
     const report = "report".repeat(800) + "TAIL";
-    const c = await manager.advance(d.submissionHandle, "", evaluationFor({ outputSummary: report }));
+    const c = await manager.advance(d.submissionHandle, evaluationFor({ outputSummary: report }));
     assert.equal(c.round, 2);
     const saved = store.readSession(loopId)!;
     store.sessions.set(loopId, stale);

@@ -153,8 +153,7 @@ describe("workspace checkpoint capture", () => {
       });
       const next = async (text: string) => {
         writeFileSync(file, text);
-        const result = await manager.advance(manager.getSubmissionHandle(sessionId), "",
-          evaluationFor({ decision: "continue" }));
+        const result = await manager.advance(manager.getSubmissionHandle(sessionId), evaluationFor({ decision: "continue" }));
         assert.ok(result.prompt, result.stopDetail);
         return manager.get(sessionId)!.roundSnapshot!;
       };

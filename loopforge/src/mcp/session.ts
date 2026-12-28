@@ -3092,7 +3092,6 @@ export class SessionManager implements SessionRegistry {
    *  still runs here, so every public caller gets the same strictness. */
   async advance(
     handle: unknown,
-    output: string,
     submission?: unknown,
     inputs?: InvocationInputs,
   ): Promise<AdvanceResult> {
@@ -3166,7 +3165,6 @@ export class SessionManager implements SessionRegistry {
         operation.guardSession(current);
         return await withInputReceipt(current, normalizedInputs, () => this.lifecycle.advance(
           current.sessionId,
-          output,
           boundary.evaluation,
           boundary.diagnostics,
           boundary.submittedFields,

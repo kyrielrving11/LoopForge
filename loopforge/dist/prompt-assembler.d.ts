@@ -20,6 +20,7 @@ export interface PromptBudgets {
 }
 export declare const DEFAULT_PROMPT_BUDGETS: PromptBudgets;
 export interface PromptAssemblyInput {
+    handoff?: ReturnType<typeof import("./committed-round.js").directHandoff>;
     delivery?: DeliveryContext;
     state: CanonicalLoopState;
     level: PromptLevel;

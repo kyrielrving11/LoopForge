@@ -60,8 +60,11 @@ Check an external action at its destination before repeating it.
 - **For a doubt worth revisiting**, preserve the counterexample or missing
   distinction in memory. Optionally add `revisit: [{memoryId: "sample", op: "mark"}]`.
   Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to
-  withdraw a mark. An `output_summary` is a historical report.
-- **For a handoff**, preview saved changes with `view="current", select="handoff"`.
+  withdraw a mark. In the optional `output_summary` summarize work done, failed
+  attempts, obstacles and open questions for the direct successor. A fresh
+  successor receives a short report or a link. Read the committed report via
+  `view="current", select="handoff"`. Keep longer-lived insights in Loop Memory.
+- **For a handoff**, preview saved changes with `view="current", select="draft"`.
   Use `show_next` for the direct successor or
   `opening` for selected material at an independent start. Read the
   [selection and watch guide](references/recovery-and-views.md#memory-selection)

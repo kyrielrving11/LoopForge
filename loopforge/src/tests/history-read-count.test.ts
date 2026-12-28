@@ -98,7 +98,7 @@ describe("v4.1.0 — history read budget", () => {
       const started = await mgr.create({ task: "read budget next", loopId: "read-next" });
       const handle = mgr.getSubmissionHandle(started.sessionId);
       store.resetListEntries();
-      const next = await mgr.advance(handle, "", CONTINUE_EVALUATION);
+      const next = await mgr.advance(handle, CONTINUE_EVALUATION);
       assert.equal(next.stopReason, undefined);
       assert.equal(typeof next.prompt, "string");
       assert.equal(store.countListEntries("read-next"), 2);
@@ -133,7 +133,6 @@ describe("v4.1.0 — history read budget", () => {
       store.resetListEntries();
       const result = await mgr.advance(
         handle,
-        "",
         {
           decision: "complete",
           output_summary: "premature",
@@ -173,7 +172,7 @@ describe("v4.1.0 — history read budget", () => {
       for (let attempt = 0; attempt < 4; attempt++) {
         const handle = mgr.getSubmissionHandle(started.sessionId);
         store.resetListEntries();
-        result = await mgr.advance(handle, "", {
+        result = await mgr.advance(handle, {
           decision: "complete",
           output_summary: "premature",
           memory_patch: {},
@@ -231,7 +230,6 @@ describe("v4.1.0 — history read budget", () => {
       store.resetListEntries();
       const result = await mgr.advance(
         handle,
-        "",
         {
           decision: "continue",
           output_summary: "x",
@@ -278,7 +276,6 @@ describe("v4.1.0 — history read budget", () => {
       store.resetListEntries();
       const result = await mgr.advance(
         { ...handle, transactionId: "tx-stale" },
-        "",
         CONTINUE_EVALUATION,
       );
       assert.equal(typeof result.prompt, "string",
@@ -296,7 +293,6 @@ describe("v4.1.0 — history read budget", () => {
       const started = await mgr.create({ task: "read budget views", loopId: "read-views" });
       await mgr.advance(
         mgr.getSubmissionHandle(started.sessionId),
-        "",
         CONTINUE_EVALUATION,
       );
 
@@ -372,7 +368,6 @@ describe("v4.1.0 — history read budget", () => {
       const request = loadHistoryContext(store, "refresh-eq");
       await mgr.advance(
         mgr.getSubmissionHandle(started.sessionId),
-        "",
         CONTINUE_EVALUATION,
       );
       const refreshed = refreshHistoryContext(store, request);
@@ -400,7 +395,7 @@ describe("v4.1.0 — history read budget", () => {
       const handle = mgr.getSubmissionHandle(started.sessionId);
 
       store.resetListEntries();
-      await mgr.advance(handle, "", CONTINUE_EVALUATION);
+      await mgr.advance(handle, CONTINUE_EVALUATION);
       await mgr.dream(mgr.getSubmissionHandle(started.sessionId), {
         upsert: [{ id: "plan", text: "P" }],
       });

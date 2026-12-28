@@ -316,14 +316,14 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       parts: [{ id: "permission", start: 0, end: "AUTHORIZE_A1".length, scope: "request" as const }],
       relation: { kind: "new" as const } };
     const external = join(storeRoot, "accepted");
-    const advance = (handle: unknown) => manager.advance(handle, "", { decision: "continue",
+    const advance = (handle: unknown) => manager.advance(handle, { decision: "continue",
       next_context: "same_invocation", memory_patch: {} });
     try {
       const start = await manager.create({ task: "Verify the local importer", loopId });
       const received = await manager.receiveInput(start.submissionHandle, order);
       const ref = received.incoming!.localRef!;
       const permission = { kind: "input", ref, partId: "permission" };
-      const r2 = await manager.advance(received.submissionHandle, "", { decision: "continue",
+      const r2 = await manager.advance(received.submissionHandle, { decision: "continue",
         next_context: "same_invocation", memory_patch: {
           upsert: [{ id: "intent", text: "OLD_DELIVERY_PLAN" }], show_next: ["intent"],
           opening: { scope: "request", items: [{ kind: "memory", memoryId: "intent" }, permission] },
@@ -433,7 +433,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       runGit(dir, "-c", "user.name=lf", "-c", "user.email=lf@example.invalid",
         "commit", "-q", "-m", "round one");
       const round1 = await advanceWithHeld(
-        mgr, sessionId, "", evaluation("r1.txt"), started.submissionHandle ?? undefined,
+        mgr, sessionId, evaluation("r1.txt"), started.submissionHandle ?? undefined,
       );
       assert.ok(round1.prompt, "round 2 prompt");
       const round2Before = round1.checkpoints?.find((item) => item.role === "before");
@@ -444,13 +444,13 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       runGit(dir, "-c", "user.name=lf", "-c", "user.email=lf@example.invalid",
         "commit", "-q", "-m", "round two");
       const round2 = await advanceWithHeld(
-        mgr, sessionId, "", evaluation("r2.txt"), round1.submissionHandle ?? undefined,
+        mgr, sessionId, evaluation("r2.txt"), round1.submissionHandle ?? undefined,
       );
       assert.ok(round2.prompt, "round 3 prompt");
       const heldHandle = mgr.getSubmissionHandle(sessionId)!;
 
       const stale = await advanceWithHeld(mgr,
-        sessionId, "", evaluation("r2.txt"),
+        sessionId, evaluation("r2.txt"),
         { ...heldHandle, transactionId: "tx-stale-attempt" },
       );
       assert.ok(stale.prompt, "a stale transaction returns the held prompt");
@@ -520,7 +520,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       runGit(dir, "-c", "user.name=lf", "-c", "user.email=lf@example.invalid",
         "commit", "-q", "-m", "redo work");
       const next = await advanceWithHeld(
-        mgr, resumed!.sessionId, "", evaluation("r2b.txt"),
+        mgr, resumed!.sessionId, evaluation("r2b.txt"),
         resumed!.submissionHandle ?? undefined,
       );
       assert.equal(next.round, 3);
@@ -594,7 +594,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       runGit(dir, "-c", "user.name=lf", "-c", "user.email=lf@example.invalid",
         "commit", "-q", "-m", "round one");
       const round1 = await advanceWithHeld(
-        mgr, sessionId, "", evaluation("r1.txt"), started.submissionHandle ?? undefined,
+        mgr, sessionId, evaluation("r1.txt"), started.submissionHandle ?? undefined,
       );
       assert.ok(round1.prompt);
       const round2Before = round1.checkpoints?.find((item) => item.role === "before");

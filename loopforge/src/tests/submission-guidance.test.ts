@@ -129,8 +129,12 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       assert.match(text, /handle and currentUserInstruction, recompile without submitting/);
     }
     assert.deepEqual(next.inputSchema.required, ["submissionHandle"]);
-    const output = (next.inputSchema.properties as SchemaNode).output as SchemaNode;
-    assert.match(String(output.description), /evaluation.output_summary/);
+    assert.ok(!("output" in (next.inputSchema.properties as SchemaNode)));
+    const report = (nextEvaluation().properties as SchemaNode).output_summary as SchemaNode;
+    const instruction = fieldGuideDescription("output_summary");
+    assert.equal(report.description, instruction);
+    assert.match(instruction, /failed attempts.*open questions.*direct successor/);
+    assert.ok(renderSelfEvalBlock().includes(instruction));
     assert.match(String(nextEvaluation().description), /Omit for recovery or instruction-only/);
   });
 
@@ -353,7 +357,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.doesNotMatch(block, /All tests pass/);
   });
 
-  it("names the applicable optional fields without their prose", () => {
+  it("names the applicable optional fields and gives one handoff instruction", () => {
     const block = renderSelfEvalBlock();
     for (const path of [
       "output_summary",

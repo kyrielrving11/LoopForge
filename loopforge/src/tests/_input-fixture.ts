@@ -26,7 +26,7 @@ export function inputFixture(loopId: string) {
     return r.incoming!.localRef!;
   }
   async function next(memory_patch: LoopMemoryPatch = {}, fresh = true) {
-    const r = await manager.advance(handle(), "", { decision: "continue", memory_patch,
+    const r = await manager.advance(handle(), { decision: "continue", memory_patch,
       next_context: fresh ? "fresh_invocation" : "same_invocation" });
     assert.ok(r.submissionHandle, JSON.stringify(r.submissionError));
   }

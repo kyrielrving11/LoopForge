@@ -101,7 +101,6 @@ describe("v4.0.0 submission-handle boundary", () => {
 
     const stale = await mgr.advance(
       { ...current, transactionId: "tx-stale-attempt" },
-      "",
       partialEval(),
     );
 
@@ -120,7 +119,7 @@ describe("v4.0.0 submission-handle boundary", () => {
   it("next checks identity before conflicting actions or invalid instructions, without queueing", async (t) => {
     const loopId = "next-precedence";
     const first = await mgr.create({ task: "Identity first", loopId });
-    const held = await mgr.advance(first.submissionHandle, "", partialEval());
+    const held = await mgr.advance(first.submissionHandle, partialEval());
     assert.equal(held.round, 2);
     const current = held.submissionHandle!;
     const conflict = { evaluation: {}, recovery: {} };
@@ -188,7 +187,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     sessionStore.saves = sessionStore.renews = 0;
     const queued = t.mock.method(mgr["loopQueues"], "set");
     const stale = start.submissionHandle!;
-    const next = await mgr.advance(stale, "", partialEval());
+    const next = await mgr.advance(stale, partialEval());
     assert.deepEqual(next.submissionHandle, last.submissionHandle);
     assert.match(String(next.warnings), /submissionHandle/);
     assert.equal((await mgr.checkpoint(stale)).error, "submission_handle_mismatch");
@@ -250,7 +249,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.ok(answered.prompt);
     const repeat = await assist({ ...answer, submissionHandle: answered.submissionHandle });
     assert.equal(repeat.prompt, answered.prompt);
-    const next = await mgr.advance(answered.submissionHandle, "", partialEval());
+    const next = await mgr.advance(answered.submissionHandle, partialEval());
     assert.equal(next.round, 2);
     const session = mgr.get(first.sessionId)!;
     const before = structuredClone(session.roundSnapshot);
@@ -355,7 +354,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.equal(store.listEntries("status-reanchor").length, entriesBefore, "no vault entry");
     assert.equal(mgr.get(started.sessionId)?.currentRound, 1, "no round advance");
 
-    const advanced = await mgr.advance(status.submissionHandle, "", partialEval());
+    const advanced = await mgr.advance(status.submissionHandle, partialEval());
     assert.equal(advanced.round, 2, "the re-anchored handle submits normally");
     assert.ok(advanced.submissionHandle);
   });
@@ -366,7 +365,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     // v4.1.4: a success declaration contradicted by a failed required command
     // is the rejection fixture.
     installFailingRequiredCommand();
-    const rejected = await mgr.advance(current, "", evaluationFor({
+    const rejected = await mgr.advance(current, evaluationFor({
       decision: "complete",
       outputSummary: "Claimed success while admitting a violation.",
     }));
@@ -378,7 +377,7 @@ describe("v4.0.0 submission-handle boundary", () => {
 
     sessionStore.saves = 0;
     sessionStore.renews = 0;
-    const stale = await mgr.advance(current, "", partialEval());
+    const stale = await mgr.advance(current, partialEval());
     assert.equal(typeof stale.prompt, "string");
     assert.deepEqual(stale.submissionHandle, next);
     assert.ok(

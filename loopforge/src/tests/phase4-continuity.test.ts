@@ -108,7 +108,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
         throw new CompileFailureError("injected retry compile failure");
       };
       const failed = await advanceWithHeld(
-        mgr, started.sessionId, "", rejectedEvaluation(), started.submissionHandle,
+        mgr, started.sessionId, rejectedEvaluation(), started.submissionHandle,
       );
       session.engine.invokeLoopCompile = originalCompile;
       assert.equal(failed.stopReason, "stalled");
@@ -139,7 +139,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
       assert.equal(repeated?.prompt, resumed.prompt);
       assert.equal(captures, capturesAfterRejection);
       const accepted = await advanceWithHeld(
-        restarted, resumed.sessionId, "", continuingEvaluation(), resumed.submissionHandle,
+        restarted, resumed.sessionId, continuingEvaluation(), resumed.submissionHandle,
       );
       assert.equal(accepted.round, 2);
       const committed = store.listEntries(loopId).find(
@@ -169,7 +169,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     const sessionId = started.sessionId;
 
     const rejected = await advanceWithHeld(
-      mgr, sessionId, "", rejectedEvaluation(),
+      mgr, sessionId, rejectedEvaluation(),
     );
     assert.equal(rejected.enforcementAction, "reject");
     const rejectedSession = mgr.get(sessionId)!;
@@ -203,7 +203,6 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     const accepted = await advanceWithHeld(
       restarted,
       resumedSession.sessionId,
-      "",
       continuingEvaluation(),
       resumed!.submissionHandle,
     );
@@ -231,14 +230,13 @@ describe("v4.0.3 — RetryContext survives resume", () => {
       loopId: "retry-l2",
     });
     const first = await advanceWithHeld(
-      mgr, started.sessionId, "", rejectedEvaluation(),
+      mgr, started.sessionId, rejectedEvaluation(),
     );
     assert.equal(first.enforcementAction, "reject");
     assert.equal(first.contextMode, "same_round_retry");
     const second = await advanceWithHeld(
       mgr,
       started.sessionId,
-      "",
       rejectedEvaluation(),
       first.submissionHandle,
     );
@@ -431,7 +429,6 @@ describe("v4.0.3 — entrypoint trust window", () => {
       const stalled = await advanceWithHeld(
         mgr,
         started.sessionId,
-        "",
         continuingEvaluation(),
         started.submissionHandle,
       );
@@ -555,7 +552,7 @@ describe("v4.1.4 — the state file's finding history", () => {
     try {
       const started = await mgr.create({ task: "Finding history", loopId });
       const rejected = await advanceWithHeld(
-        mgr, started.sessionId, "", rejectedEvaluation(), started.submissionHandle,
+        mgr, started.sessionId, rejectedEvaluation(), started.submissionHandle,
       );
       assert.equal(rejected.enforcementAction, "reject");
       const session = mgr.get(started.sessionId)!;

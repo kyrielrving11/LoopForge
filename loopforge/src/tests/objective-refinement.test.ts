@@ -31,7 +31,7 @@ describe("B3 immutable task", () => {
     const task = "Ship the portal";
     const held = await mgr.create({ task, loopId, constraints: ["Stay offline"], criteria: ["Pass tests"] });
     const goalId = mgr.get(held.sessionId)?.roundSnapshot?.compiled?.goalId;
-    const next = await mgr.advance(held.submissionHandle!, "", {
+    const next = await mgr.advance(held.submissionHandle!, {
       ...continuing("Replace task"), discovered_constraints: ["Invented"], retracted_constraints: ["Stay offline"],
       claims: [{ id: "cr-12345678", outcome: "met" }], next_context: "fresh_invocation",
     });
@@ -84,7 +84,7 @@ describe("B3 immutable task", () => {
         handle = answer.submissionHandle as typeof handle;
       }
       if (n === 30) {
-        const invalid = await mgr.advance(handle, "", { decision: "continue", memory_patch: {} });
+        const invalid = await mgr.advance(handle, { decision: "continue", memory_patch: {} });
         assert.equal(invalid.submissionError?.code, "evaluation_invalid");
         assert.deepEqual(mgr.getSubmissionHandle(held.sessionId), handle);
       }
@@ -96,7 +96,7 @@ describe("B3 immutable task", () => {
         assert.ok(String(dream.prompt).includes(task));
         handle = dream.submissionHandle as typeof handle;
       }
-      held = await mgr.advance(handle, "", {
+      held = await mgr.advance(handle, {
         ...continuing(n % 7 === 1 ? "Check encoding " + n : undefined),
         next_context: n % 3 ? "same_invocation" : "fresh_invocation",
       });

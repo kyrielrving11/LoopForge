@@ -31,7 +31,7 @@ async function receive(id: string, options: Partial<TrustedInput> = {}) {
   return r.incoming!.localRef!;
 }
 async function next() {
-  const r = await manager.advance(handle(), "", {
+  const r = await manager.advance(handle(), {
     decision: "continue", next_context: "fresh_invocation", memory_patch: {},
   });
   assert.ok(r.submissionHandle);
@@ -157,7 +157,7 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
   it("keeps the initial original after termination and never advertises a live focus", async () => {
     const acceptance = structuredClone(held().operatorAcceptance);
     await manager.recompileHeld(handle(), "replacement?");
-    await manager.advance(handle(), "", { decision: "complete", memory_patch: {} });
+    await manager.advance(handle(), { decision: "complete", memory_patch: {} });
     assert.deepEqual(one(initial()), acceptance);
     assert.equal(one<Row>(location()).work, null);
   });

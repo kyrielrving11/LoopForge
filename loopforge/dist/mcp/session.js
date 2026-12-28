@@ -2536,7 +2536,7 @@ export class SessionManager {
      *  checked before the payload boundary and before the queue/lease heartbeat.
      *  `submission` is the RAW evaluation payload. The whole payload boundary
      *  still runs here, so every public caller gets the same strictness. */
-    async advance(handle, output, submission, inputs) {
+    async advance(handle, submission, inputs) {
         const preflight = this.preflightNext(handle);
         if ("refusal" in preflight)
             return preflight.refusal;
@@ -2607,7 +2607,7 @@ export class SessionManager {
             }
             try {
                 operation.guardSession(current);
-                return await withInputReceipt(current, normalizedInputs, () => this.lifecycle.advance(current.sessionId, output, boundary.evaluation, boundary.diagnostics, boundary.submittedFields, normalizedInputs, operation, context));
+                return await withInputReceipt(current, normalizedInputs, () => this.lifecycle.advance(current.sessionId, boundary.evaluation, boundary.diagnostics, boundary.submittedFields, normalizedInputs, operation, context));
             }
             catch (error) {
                 if (error instanceof OperationInterruptedError) {

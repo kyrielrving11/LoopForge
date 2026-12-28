@@ -157,7 +157,7 @@ describe("MCP concurrency — workspace and read-only lanes", () => {
     try {
       const started = await mgr.create({ task: "pause fence", loopId: "pause-fence" });
       const handle = mgr.getSubmissionHandle(started.sessionId);
-      const next = mgr.advance(handle, "", STOP_EVALUATION);
+      const next = mgr.advance(handle, STOP_EVALUATION);
       await afterBegan;
       assert.equal(mgr.pause(started.sessionId).status, "paused");
       const result = await next;
@@ -199,7 +199,7 @@ describe("MCP concurrency — workspace and read-only lanes", () => {
     try {
       const started = await mgr.create({ task: "stop fence", loopId: "stop-fence" });
       const handle = mgr.getSubmissionHandle(started.sessionId);
-      const next = mgr.advance(handle, "", STOP_EVALUATION);
+      const next = mgr.advance(handle, STOP_EVALUATION);
       await afterBegan;
       assert.equal(mgr.delete(started.sessionId), true);
       const result = await next;
@@ -261,7 +261,7 @@ describe("MCP concurrency — workspace and read-only lanes", () => {
       const handle = mgr.getSubmissionHandle(started.sessionId);
       // Drop write authority the way the renewal timer does.
       mgr.get(started.sessionId)!.leaseToken = undefined;
-      const result = await mgr.advance(handle, "", STOP_EVALUATION);
+      const result = await mgr.advance(handle, STOP_EVALUATION);
       assert.equal(result.submissionError?.code, "lease_conflict");
       assert.equal(store.readRound("lease-loss", 1), null);
     } finally {

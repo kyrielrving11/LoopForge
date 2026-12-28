@@ -71,7 +71,7 @@ async function replay(prefixes: Prefix[], mode: "original" | "note" | "marked") 
       const next = newSources(loopId, held().branchId, i + 2).heldId + "/u1";
       assert.equal(manager.getSourceView(loopId, "inputs", { select: "read", refs: [next] }).error,
         "source_unavailable");
-      const preview = manager.getSourceView(loopId, "current", { select: "handoff" });
+      const preview = manager.getSourceView(loopId, "current", { select: "draft" });
       assert.equal(preview.error, undefined);
       assert.deepEqual(manager.getSourceView(loopId, "history", { select: "compare",
         previous: held().sources.heldId + "/after/0" }).gaps, [{ reason: "previous_unavailable" }]);
@@ -105,7 +105,7 @@ async function replay(prefixes: Prefix[], mode: "original" | "note" | "marked") 
       assert.equal(decision, i === 7 ? "complete" : "continue");
       assert.ok(Object.keys(memory_patch).every(key => key === "upsert"));
       edits += memory_patch.upsert?.length ?? 0;
-      const submitted = await manager.advance(handle(), "", { decision, memory_patch, output_summary,
+      const submitted = await manager.advance(handle(), { decision, memory_patch, output_summary,
         ...(next_context && { next_context }) });
       assert.equal(submitted.submissionError, undefined);
       if (i < 7) {

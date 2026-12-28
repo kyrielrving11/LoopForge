@@ -85,7 +85,6 @@ describe("v4.0.1 — committed-only history", () => {
     const advanced = await advanceWithHeld(
       manager,
       started.sessionId,
-      "",
       continuing(),
     );
     assert.notEqual(advanced.stopReason, "stalled");

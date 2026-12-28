@@ -47,7 +47,6 @@ describe("B3 evaluation boundary", () => {
       const entriesBefore = store.listEntries("success-conflict").length;
       const result = await mgr.advance(
         handle,
-        "",
         { decision: "complete", memory_patch: {}, next_context: null },
       );
 
@@ -66,7 +65,7 @@ describe("B3 evaluation boundary", () => {
       assert.equal(getPolicyMetrics("success-conflict").committedRounds ?? 0, 0);
 
       // The same handle is still usable for a contract-valid submission.
-      const accepted = await mgr.advance(handle, "", evaluationFor({
+      const accepted = await mgr.advance(handle, evaluationFor({
         decision: "complete",
       }));
       assert.equal(accepted.stopReason, "completed");
@@ -156,7 +155,7 @@ describe("v4.1.4 — the refusal saves no session and captures no checkpoint", (
       const sessionBefore = JSON.stringify(fileStore.readSession(loopId));
       saves = 0;
 
-      const refused = await mgr.advance(handle, "", { decision: "continue", memory_patch: {} });
+      const refused = await mgr.advance(handle, { decision: "continue", memory_patch: {} });
       assert.equal(refused.submissionError?.code, "evaluation_invalid");
       assert.equal(saves, 0, "no session save");
       assert.equal(JSON.stringify(fileStore.readSession(loopId)), sessionBefore,
@@ -165,7 +164,7 @@ describe("v4.1.4 — the refusal saves no session and captures no checkpoint", (
 
       // The probes are live: an accepted round saves the session and
       // captures the next round's before-image.
-      const accepted = await mgr.advance(handle, "", evaluationFor({
+      const accepted = await mgr.advance(handle, evaluationFor({
         decision: "continue",
       }));
       assert.equal(accepted.round, 2);

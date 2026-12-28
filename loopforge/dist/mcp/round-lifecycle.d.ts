@@ -583,9 +583,6 @@ export declare class RoundLifecycle {
     /** Resume and unpause consume the same verified history and decision. */
     resume(session: McpSession, inputs?: ResumeInputs, operation?: OperationContext, context?: HistoryContext, origin?: "resume" | "unpause"): Promise<AdvanceResult>;
     private compileMissingPrompt;
-    /** The boundary supplies the typed evaluation. Free-text parsing is
-     *  deliberately not part of the round state machine. */
-    private extractEvaluation;
     /** Execute the round transaction and apply its held-snapshot result.
      *  MUTATES: session.roundSnapshot */
     private executeRoundTransaction;
@@ -652,7 +649,7 @@ export declare class RoundLifecycle {
      *  v4.0.0: the submission identity (the exact held transaction) is validated
      *  by SessionManager before its queue and lease heartbeat. This entry point
      *  owns the round state machine and does not re-check anchors. */
-    advance(sessionId: string, output: string, preExtractedEval?: SelfEvaluation, normalizationDiagnostics?: SubmissionDiagnostic[], submittedFields?: string[],
+    advance(sessionId: string, evaluation: SelfEvaluation, normalizationDiagnostics?: SubmissionDiagnostic[], submittedFields?: string[],
     /** v4.0.5: invocation input for the prompt compiled after this submission. */
     inputs?: InvocationInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** v4.1.0: terminal sinks run at most once per live session. A stop race

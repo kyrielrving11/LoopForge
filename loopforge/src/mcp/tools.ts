@@ -205,10 +205,6 @@ const TOOL_BASE_SCHEMAS = [
       type: "object" as const,
       properties: {
         submissionHandle: SUBMISSION_HANDLE_SCHEMA,
-        output: {
-          type: "string" as const,
-          description: "Optional; not used as the report. Use evaluation.output_summary instead of duplicating output.",
-        },
         currentUserInstruction: {
           type: "string" as const,
           description:
@@ -357,8 +353,8 @@ const TOOL_BASE_SCHEMAS = [
           type: "number" as const,
           description: "One round for explain or history.",
         },
-        select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "compare"],
-          description: "current defaults to full recovery, focus for orientation, handoff for a preview. inputs supports directory, initial, active and read. history compare takes any of basis, previous or current." },
+        select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "draft", "compare"],
+          description: "current defaults to full recovery, focus for orientation, handoff for the previous author report, draft for saved work here. inputs supports directory, initial, active and read. history compare takes any of basis, previous or current." },
         refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
         excerpt: INITIAL_EXCERPT_SCHEMA,
         basis: { type: "object", required: ["kind"], additionalProperties: false,
@@ -1403,7 +1399,6 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
   loopforge_start: startTool,
 
   async loopforge_next(mgr, input): Promise<Record<string, unknown>> {
-    const output = String(input.output ?? "");
     const rawEval = input.evaluation as Record<string, unknown> | undefined;
     const rawRecovery = input.recovery as Record<string, unknown> | undefined;
     const handle = input.submissionHandle;
@@ -1433,7 +1428,6 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       } else if (rawEval !== undefined) {
         result = await mgr.advance(
           handle,
-          output,
           rawEval,
           rawInstruction !== undefined
             ? { currentUserInstruction: String(rawInstruction) }
@@ -1442,7 +1436,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       } else if (rawInstruction !== undefined) {
         result = await mgr.recompileHeld(handle, String(rawInstruction));
       } else {
-        result = await mgr.advance(handle, output, rawEval);
+        result = await mgr.advance(handle, rawEval);
       }
     } catch (error) {
       if (error instanceof InvocationInputError) {

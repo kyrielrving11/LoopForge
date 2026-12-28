@@ -84,7 +84,7 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评�
 
 两次评估之间，`loopforge_dream` 可以改写当前持有轮次的 Loop Memory，不会新增轮次、运行命令或改变工作区。LoopForge 不读取、导入、导出或写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 
-需要日后复核时可在同一补丁中加入 `revisit: [{memoryId: "sample", op: "mark"}]`，用 `view="memory", section="revisit"` 查看。修改正文后，`earlierText` 表示标记仍指向旧版，`inheritedSources` 列出沿用自旧正文的引用。重新选择依据和重新标记是两个独立动作。`clear` 撤下标记。交接前可用 `view="current", select="handoff"` 只读查看实际生效的修改、登记变动与解除的提醒。轮末报告留在历史中。
+需要日后复核时可在同一补丁中加入 `revisit: [{memoryId: "sample", op: "mark"}]`，用 `view="memory", section="revisit"` 查看。修改正文后，`earlierText` 表示标记仍指向旧版，`inheritedSources` 列出沿用自旧正文的引用。重新选择依据和重新标记是两个独立动作。`clear` 撤下标记。交接前可用 `view="current", select="draft"` 只读查看实际生效的修改、登记变动与解除的提醒。可选的 `output_summary` 总结工作、失败尝试和未决问题。下一轮新会话收到短摘要或链接，可用 `view="current", select="handoff"` 查阅直接上轮报告。
 
 MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词时显式请求 `delivery: "full"`。若无法确认其他行动信息保持一致，LoopForge 会返回完整提示词并解释原因。只丢失句柄时使用 `loopforge_status(view="handle")`。丢失整个对话时使用 `loopforge_resume` 并声明 `invocationLost: true`。
 

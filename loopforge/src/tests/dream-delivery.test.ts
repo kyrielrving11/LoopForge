@@ -250,7 +250,6 @@ describe("v4.1.7 — dream delivery modes", () => {
     try {
       const advanced = await run.mgr.advance(
         run.mgr.getSubmissionHandle(run.sessionId),
-        "",
         {
           decision: "continue",
           output_summary: "same invocation",

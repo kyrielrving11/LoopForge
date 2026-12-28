@@ -17,6 +17,7 @@ import { excerptShape, excerptText, initialInput } from "./initial-input.js";
 import { inputDirectory, inputReader } from "./input-directory.js";
 import { compareSources, validComparison } from "./compare-sources.js";
 import { toolLookup, toolView, toolRef } from "./tool-observations.js";
+import { directHandoff } from "./committed-round.js";
 import { pageBytes, readPage } from "./read-page.js";
 function observations(s, before, after = [], detail = false) {
     return [
@@ -44,7 +45,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                 (typeof query[k] !== "string" || !query[k])))) ||
         (select === "compare" && (!validComparison(query) ||
             ("snapshotRef" in query && !isDigest(query.snapshotRef)))) ||
-        (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff"].includes(select) :
+        (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft"].includes(select) :
             view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
         ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
         (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
@@ -257,9 +258,13 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
         attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
     if (select === "handoff") {
+        const handoff = held && !held.restore && !history.pendingDirective ? directHandoff(last, held.round) : null;
+        return page([{ ...identity, handoff }]);
+    }
+    if (select === "draft") {
         // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
         if (!held)
-            return page([{ ...identity, handoff: null }]);
+            return page([{ ...identity, draft: null }]);
         // A saved patch can contain redundant operations or implicitly drop
         // watches on removal. Project the same effects as the Dream receipt.
         const touched = new Set();
@@ -296,7 +301,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             id: v.id, title: v.title, versionRef: v.versionRef, editedHere: touched.has(v.id), expanded: v.expanded,
             ...inheritedLinks(v), ...(v.revisit && { mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef }),
         }));
-        return page([{ ...identity, handoff: {
+        return page([{ ...identity, draft: {
                     savedDreams: held.dreams.length, materials, entries: edits, removed: [...touched].filter(id => !present.has(id)),
                     expanded: memory.expanded, pendingOpening: memory.opening, pendingChanges: memory.changes ?? [],
                     registrations: memory.watches.map(({ id, memoryId, on, muted }) => ({

@@ -43,7 +43,7 @@ try {
     assert.equal(held.round, i);
     assert.ok(held.prompt?.includes(task));
     const start = performance.now();
-    held = await manager.advance(held.submissionHandle!, "", {
+    held = await manager.advance(held.submissionHandle!, {
       decision: "continue", output_summary: "fixed workload",
       next_context: i % 25 ? "same_invocation" : "fresh_invocation",
       memory_patch: { upsert: [{ id: "position", text: "Iteration " + i }] },

@@ -37,8 +37,7 @@ describe("B1 / intake, submission and delivery", () => {
           upsert: [{ id: "m3", text: note }], expand: ["m3"],
         });
         assert.match(saved.prompt!, new RegExp(note));
-        const result = await manager.advance(saved.submissionHandle, "",
-          route === "continue" ? evaluationFor() : success(),
+        const result = await manager.advance(saved.submissionHandle, route === "continue" ? evaluationFor() : success(),
           { currentUserInstruction: next });
         assert.equal(result.submissionError, undefined);
         const received = route === "continue" || route === "reject";
@@ -58,7 +57,7 @@ describe("B1 / intake, submission and delivery", () => {
           assert.ok(result.prompt?.includes(next));
           assert.ok(result.prompt?.includes(note));
           assert.ok(!result.prompt?.includes(first));
-          const again = await manager.advance(result.submissionHandle, "", success());
+          const again = await manager.advance(result.submissionHandle, success());
           assert.equal(again.contextReason, "enforcement_retry");
           assert.equal(again.contextMode, "same_round_retry");
           assert.equal(manager.get(start.sessionId)?.roundSnapshot?.attempt, 3);
@@ -93,12 +92,11 @@ describe("B1 / intake, submission and delivery", () => {
       const saved = await manager.dream(start.submissionHandle, {
         upsert: [{ id: "m3", text: note }], expand: ["m3"],
       });
-      const nextRound = await manager.advance(saved.submissionHandle, "",
-        evaluationFor({ outputSummary: report }));
+      const nextRound = await manager.advance(saved.submissionHandle, evaluationFor({ outputSummary: report }));
       const held = await manager.dream(nextRound.submissionHandle, {
         upsert: [{ id: "m4", text: pending }], expand: ["m4"],
       });
-      const retry = await manager.advance(held.submissionHandle, "", success());
+      const retry = await manager.advance(held.submissionHandle, success());
       assert.equal(retry.contextReason, "enforcement_retry");
       const resumed = await manager.resume(loopId, { invocationLost: true });
       assert.ok(resumed);

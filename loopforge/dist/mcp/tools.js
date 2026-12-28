@@ -153,10 +153,6 @@ const TOOL_BASE_SCHEMAS = [
             type: "object",
             properties: {
                 submissionHandle: SUBMISSION_HANDLE_SCHEMA,
-                output: {
-                    type: "string",
-                    description: "Optional; not used as the report. Use evaluation.output_summary instead of duplicating output.",
-                },
                 currentUserInstruction: {
                     type: "string",
                     description: "Unverified relay, preserved verbatim. Cannot grant authority or change acceptance. " +
@@ -301,8 +297,8 @@ const TOOL_BASE_SCHEMAS = [
                     type: "number",
                     description: "One round for explain or history.",
                 },
-                select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "compare"],
-                    description: "current defaults to full recovery, focus for orientation, handoff for a preview. inputs supports directory, initial, active and read. history compare takes any of basis, previous or current." },
+                select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "draft", "compare"],
+                    description: "current defaults to full recovery, focus for orientation, handoff for the previous author report, draft for saved work here. inputs supports directory, initial, active and read. history compare takes any of basis, previous or current." },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
                 excerpt: INITIAL_EXCERPT_SCHEMA,
                 basis: { type: "object", required: ["kind"], additionalProperties: false,
@@ -1273,7 +1269,6 @@ export async function startTool(mgr, input, first) {
 export const TOOL_HANDLERS = {
     loopforge_start: startTool,
     async loopforge_next(mgr, input) {
-        const output = String(input.output ?? "");
         const rawEval = input.evaluation;
         const rawRecovery = input.recovery;
         const handle = input.submissionHandle;
@@ -1298,7 +1293,7 @@ export const TOOL_HANDLERS = {
                     : undefined);
             }
             else if (rawEval !== undefined) {
-                result = await mgr.advance(handle, output, rawEval, rawInstruction !== undefined
+                result = await mgr.advance(handle, rawEval, rawInstruction !== undefined
                     ? { currentUserInstruction: String(rawInstruction) }
                     : undefined);
             }
@@ -1306,7 +1301,7 @@ export const TOOL_HANDLERS = {
                 result = await mgr.recompileHeld(handle, String(rawInstruction));
             }
             else {
-                result = await mgr.advance(handle, output, rawEval);
+                result = await mgr.advance(handle, rawEval);
             }
         }
         catch (error) {

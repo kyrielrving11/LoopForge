@@ -82,6 +82,7 @@ export const DEFAULT_PROMPT_BUDGETS: PromptBudgets = {
 };
 
 export interface PromptAssemblyInput {
+  handoff?: ReturnType<typeof import("./committed-round.js").directHandoff>;
   delivery?: DeliveryContext;
   state: CanonicalLoopState;
   level: PromptLevel;
@@ -613,6 +614,7 @@ const SECTION_PRIORITY: Readonly<Record<string, number>> = {
   // v4.0.3: machine evidence sits with the verification authority, before the
   // retry notice; both evidence sections are protected.
   boundary_changes: 8,
+  handoff: 10,
   machine_evidence_previous: 8,
   machine_evidence_retry: 9,
   // v4.1.1: Loop Memory is the LAST protected section: the Agent's own
@@ -843,6 +845,17 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   }
 
   const sections = selectSections(input);
+  const handoff = input.handoff;
+  if (handoff && attempt === 1 && !recoveryBoundary) {
+    const route = "Read the report via loopforge_status(view=current, select=handoff).";
+    const quote = JSON.stringify(handoff.report);
+    const room = budget - header.length - footer.length -
+      sections.reduce((sum, item) => sum + item.text.length, 0);
+    // Never cut a report in the middle of a qualification or repeat the current transcript.
+    const inline = input.level === "l2" && quote.length <= Math.min(2048, room - 128);
+    sections.push({ id: "handoff", mandatory: true, coverageIds: [],
+      text: section("R" + handoff.round + " handoff · author report", inline ? quote : route) });
+  }
   const context: DeliveryContext = input.delivery ?? {
     event: input.level === "l0" ? "retry" : input.state.round === 1 ? "first" : "continue",
     scope: input.state.loopId, head: stateHash, independent: false,

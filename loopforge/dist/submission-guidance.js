@@ -129,6 +129,8 @@ export const TOOL_HELP = {
         example: { view: "history", loopId: "<loopId>", select: "compare", basis: { kind: "initial" }, previous: "<observationRef>", current: "<observationRef>" },
     },
 };
+export const SUMMARY_GUIDANCE = "Optional text. Summarize work done, failed attempts, obstacles and open questions for your direct successor. " +
+    "A fresh next round sees the short report or a link. Keep longer-lived insights in Loop Memory.";
 const GUIDES = [
     {
         path: "decision",
@@ -144,11 +146,11 @@ const GUIDES = [
     },
     {
         path: "output_summary",
-        purpose: "Useful results, unsuccessful tests and open questions.",
-        when: "Optional; omit when there is nothing useful to report.",
+        purpose: SUMMARY_GUIDANCE,
+        when: "Omit when there is nothing useful to report.",
         nature: "report",
-        downstream: "Committed record; never machine evidence.",
-        toolDescription: "Optional historical report. Future rounds can look it up but do not automatically see it. Keep reusable findings or open doubts in Loop Memory.",
+        downstream: "Committed history and direct handoff only. An author report is a claim.",
+        toolDescription: SUMMARY_GUIDANCE,
     },
     {
         path: "memory_patch",
@@ -334,7 +336,7 @@ export function promptedFieldPaths() {
     return GUIDES.filter((guide) => !guide.core && !guide.required).map((guide) => guide.path);
 }
 /** The fresh-conversation (L2) submission contract: the minimal legal shapes,
- *  the optional field NAMES, and one sentence for the context decision. */
+ *  the optional fields, handoff guidance and the context decision. */
 export function renderSelfEvalBlock() {
     return [
         "### LoopForge Evaluation",
@@ -344,6 +346,7 @@ export function renderSelfEvalBlock() {
         'Blocked: {"decision":"blocked","blocker":"<specific reason>","memory_patch":{}}',
         "Optional: " + promptedFieldPaths().join(", ") +
             " → `loopforge_next` tool schema (tools/list)",
+        "`output_summary` — " + SUMMARY_GUIDANCE,
         "`memory_patch` is required every round; `{}` means checked and nothing " +
             "durable changed. " + LOOP_MEMORY_PROMPT_GUIDANCE,
         "`next_context` appears only while continuing. " +

@@ -37,7 +37,7 @@ async function simulate(scoped: boolean) {
     const refs: string[] = [];
     for (let i = 0; i < 8; i++) {
       if (i) {
-        const result = await manager.advance(handle(), "", evaluationFor({ nextContext: "fresh_invocation" }));
+        const result = await manager.advance(handle(), evaluationFor({ nextContext: "fresh_invocation" }));
         assert.equal(result.round, i + 1);
         manager.close();
         manager = new SessionManager(store);

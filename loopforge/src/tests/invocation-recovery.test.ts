@@ -115,11 +115,11 @@ async function rejectRoundTwo(
 ): Promise<{ sessionId: string; capturesAfterRejection: number }> {
   const started = await mgr.create({ task, loopId });
   const accepted = await advanceWithHeld(
-    mgr, started.sessionId, "", continuingEvaluation(), started.submissionHandle,
+    mgr, started.sessionId, continuingEvaluation(), started.submissionHandle,
   );
   assert.ok(accepted.prompt, "round 1 must be accepted into round 2");
   const rejected = await advanceWithHeld(
-    mgr, started.sessionId, "", rejectedEvaluation(),
+    mgr, started.sessionId, rejectedEvaluation(),
   );
   assert.equal(rejected.enforcementAction, "reject");
   assert.equal(rejected.contextMode, "same_round_retry");
@@ -183,14 +183,14 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       // response re-delivers the CURRENT cold prompt, never the submitted
       // evaluation, and writes nothing.
       const entriesBeforeStale = store.listEntries(loopId).length;
-      const stale = await restarted.advance(oldHandle, "", continuingEvaluation());
+      const stale = await restarted.advance(oldHandle, continuingEvaluation());
       assert.equal(stale.prompt, again?.prompt);
       assert.deepEqual(stale.submissionHandle, again?.submissionHandle);
       assert.equal(store.listEntries(loopId).length, entriesBeforeStale);
 
       // The new handle submits the SAME round/attempt.
       const accepted = await advanceWithHeld(
-        restarted, resumed!.sessionId, "", continuingEvaluation(),
+        restarted, resumed!.sessionId, continuingEvaluation(),
         resumed!.submissionHandle,
       );
       assert.equal(accepted.round, 3);
@@ -223,7 +223,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
         throw new CompileFailureError("injected retry compile failure");
       };
       const failed = await advanceWithHeld(
-        mgr, started.sessionId, "", rejectedEvaluation(), started.submissionHandle,
+        mgr, started.sessionId, rejectedEvaluation(), started.submissionHandle,
       );
       session.engine.invokeLoopCompile = original;
       assert.equal(failed.stopReason, "stalled");
@@ -248,7 +248,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       assert.equal(held.promptArtifact?.contextReason, "invocation_recovery");
 
       const accepted = await advanceWithHeld(
-        restarted, resumed!.sessionId, "", continuingEvaluation(),
+        restarted, resumed!.sessionId, continuingEvaluation(),
         resumed!.submissionHandle,
       );
       assert.equal(accepted.round, 2);
@@ -294,7 +294,7 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
         mgr, loopId, "Escalated cold retry",
       );
       const second = await advanceWithHeld(
-        mgr, sessionId, "", rejectedEvaluation(),
+        mgr, sessionId, rejectedEvaluation(),
       );
       assert.equal(second.enforcementAction, "reject");
       assert.equal(second.contextMode, "same_round_retry");
@@ -561,9 +561,9 @@ describe("v4.1.1 — Loop Memory across a rejection", () => {
         loopId: "rejected-memory",
       });
       const roundOne = await advanceWithHeld(
-        mgr, started.sessionId, "", continuingEvaluation(), started.submissionHandle);
+        mgr, started.sessionId, continuingEvaluation(), started.submissionHandle);
       assert.ok(roundOne.prompt);
-      const rejected = await advanceWithHeld(mgr, started.sessionId, "", {
+      const rejected = await advanceWithHeld(mgr, started.sessionId, {
         ...rejectedEvaluation(),
         memory_patch: {
           upsert: [{ id: "plan", text: "REJECTED_MEMORY_MARKER" }],
@@ -573,7 +573,7 @@ describe("v4.1.1 — Loop Memory across a rejection", () => {
       assert.doesNotMatch(String(rejected.prompt), /REJECTED_MEMORY_MARKER/,
         "a rejected attempt never changes Loop Memory");
       assert.match(String(rejected.prompt), /0 entries/);
-      const accepted = await advanceWithHeld(mgr, started.sessionId, "", {
+      const accepted = await advanceWithHeld(mgr, started.sessionId, {
         ...continuingEvaluation(),
         memory_patch: {
           upsert: [{ id: "plan", text: "ACCEPTED_MEMORY_MARKER" }], expand: ["plan"],
@@ -601,7 +601,7 @@ describe("v4.1.1 — invocationLost covers every in-context prompt", () => {
         loopId: "continuation-recovery",
       });
       const continuation = await advanceWithHeld(
-        mgr, started.sessionId, "", continuingEvaluation(),
+        mgr, started.sessionId, continuingEvaluation(),
         started.submissionHandle);
       assert.equal(continuation.contextMode, "same_invocation");
       const held = mgr.get(started.sessionId)!.roundSnapshot!;
@@ -668,7 +668,7 @@ describe("v4.1.1 — invocationLost covers every in-context prompt", () => {
     try {
       const started = await mgr.create({ task: "Compressed transcript", loopId });
       const continuation = await advanceWithHeld(
-        mgr, started.sessionId, "", continuingEvaluation(),
+        mgr, started.sessionId, continuingEvaluation(),
         started.submissionHandle);
       assert.equal(continuation.contextMode, "same_invocation");
       assert.equal(continuation.level, "l1");
@@ -696,7 +696,7 @@ describe("v4.1.1 — invocationLost covers every in-context prompt", () => {
 
       // The re-delivered handle is the live one: it still submits the round.
       const accepted = await advanceWithHeld(
-        mgr, started.sessionId, "", continuingEvaluation(),
+        mgr, started.sessionId, continuingEvaluation(),
         continuation.submissionHandle);
       assert.equal(accepted.round, 3);
       assert.equal(accepted.contextMode, "same_invocation");
@@ -879,7 +879,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       const resumed = await mgr.resume(loopId);
       assert.ok(resumed?.prompt, "resume is the way back");
       const accepted = await advanceWithHeld(
-        mgr, sessionId, "", continuingEvaluation(), resumed!.submissionHandle,
+        mgr, sessionId, continuingEvaluation(), resumed!.submissionHandle,
       );
       assert.equal(accepted.round, 2);
     } finally {
@@ -897,7 +897,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       assert.ok(new VaultSessionStateStore(store).releaseLease(loopId, session.leaseToken!));
 
       const refused = await mgr.advance(
-        started.submissionHandle, "", continuingEvaluation());
+        started.submissionHandle, continuingEvaluation());
       assert.equal(refused.submissionError?.code, "lease_conflict");
       assert.match(String(refused.stopDetail), /No process holds the lease/);
       assert.match(String(refused.stopDetail), /loopforge_resume/);
@@ -907,7 +907,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       const resumed = await mgr.resume(loopId);
       assert.ok(resumed?.prompt);
       const accepted = await advanceWithHeld(
-        mgr, resumed!.sessionId, "", continuingEvaluation(), resumed!.submissionHandle,
+        mgr, resumed!.sessionId, continuingEvaluation(), resumed!.submissionHandle,
       );
       assert.equal(accepted.round, 2);
     } finally {
@@ -1006,7 +1006,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       const sessionId = started.sessionId;
       const roundOneHeld = mgr.get(sessionId)!.roundSnapshot!;
       const accepted = await advanceWithHeld(
-        mgr, sessionId, "", continuingEvaluation(), started.submissionHandle,
+        mgr, sessionId, continuingEvaluation(), started.submissionHandle,
       );
       assert.ok(accepted.prompt);
       // The crash window: the Vault commit landed, the session save did not.
@@ -1068,7 +1068,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       const sessionId = started.sessionId;
       const roundOneHeld = mgr.get(sessionId)!.roundSnapshot!;
       const accepted = await advanceWithHeld(
-        mgr, sessionId, "", continuingEvaluation(), started.submissionHandle,
+        mgr, sessionId, continuingEvaluation(), started.submissionHandle,
       );
       assert.ok(accepted.prompt);
       // The crash window: the Vault commit landed, the session save did not.
@@ -1111,12 +1111,12 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       const started = await mgr.create({ task: "Escalated retry", loopId });
       const sessionId = started.sessionId;
       const roundOne = await advanceWithHeld(
-        mgr, sessionId, "", continuingEvaluation(), started.submissionHandle,
+        mgr, sessionId, continuingEvaluation(), started.submissionHandle,
       );
       assert.ok(roundOne.prompt);
-      const first = await advanceWithHeld(mgr, sessionId, "", rejectedEvaluation());
+      const first = await advanceWithHeld(mgr, sessionId, rejectedEvaluation());
       assert.equal(first.enforcementAction, "reject");
-      const second = await advanceWithHeld(mgr, sessionId, "", rejectedEvaluation());
+      const second = await advanceWithHeld(mgr, sessionId, rejectedEvaluation());
       assert.equal(second.enforcementAction, "reject");
       assert.equal(second.contextReason, "enforcement_retry");
       assert.equal(mgr.get(sessionId)!.roundSnapshot?.attempt, 3);

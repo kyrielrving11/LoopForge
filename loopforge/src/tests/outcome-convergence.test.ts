@@ -26,7 +26,7 @@ describe("decision and blocker validation", () => {
 
   it("a blocked stop commits the round and stops as blocked", async () => {
     const started = await start("outcome-blocked-stop");
-    const result = await mgr.advance(started.submissionHandle!, "", {
+    const result = await mgr.advance(started.submissionHandle!, {
       decision: "blocked",
       output_summary: "cannot proceed",
       memory_patch: {},
@@ -54,7 +54,7 @@ describe("v4.0.6 — tests_reported is gone from every surface", () => {
         task: "Legacy test counts",
         loopId: "tests-reported-retired",
       });
-      const result = await mgr.advance(started.submissionHandle!, "", {
+      const result = await mgr.advance(started.submissionHandle!, {
         decision: "continue",
         output_summary: "ran the suite",
         next_context: "same_invocation",

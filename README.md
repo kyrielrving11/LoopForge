@@ -178,7 +178,9 @@ use `loopforge_resume` with `invocationLost: true`.
 
 Bookmark an open question with `revisit: [{memoryId: "sample", op: "mark"}]`
 in the patch. Use `view="memory", section="revisit"` to find marked entries
-and `view="current", select="handoff"` for a read-only preview of saved work.
+and `view="current", select="draft"` for a read-only preview of saved work.
+Use `output_summary` for progress, failed attempts and open questions. Only the direct
+successor receives a short report or a link. Read it with `view="current", select="handoff"`.
 Check `earlierText` for a mark on an older version and `inheritedSources`
 for citations carried forward from earlier text. Only an explicit clear
 or removal retires the mark. A report stays in history.

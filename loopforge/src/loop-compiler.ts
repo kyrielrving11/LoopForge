@@ -25,6 +25,7 @@ import {
 } from "./canonical-state.js";
 import { lastObservedWorkspaceChange } from "./evidence-posture-view.js";
 import {
+  directHandoff,
   pendingRecoveryRecord,
   roundResultFromCommittedRound,
   type CommittedRoundView,
@@ -566,6 +567,7 @@ export function compileLoop(
   const tools = toolLookup(windowRounds, { sources: request.held_sources });
   const artifact = assemblePromptArtifact({
     state,
+    handoff: pendingDirective ? null : directHandoff(previous.view, request.round),
     delivery: { event, independent,
       initial: initialInput(request.loop_id, acceptance),
       toolAt(ref) {

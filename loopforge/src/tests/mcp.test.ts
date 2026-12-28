@@ -32,22 +32,6 @@ import { GUIDANCE_ID } from "../submission-guidance.js";
 // Helpers
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** Build plain agent output. The authoritative report is the structured eval. */
-function agentOutput(opts: {
-  success?: boolean;
-  decision?: "complete" | "continue" | "blocked";
-  violations?: string[];
-  shouldContinue?: boolean;
-  body?: string;
-}): string {
-  return opts.body ?? "## Round Output\n\nAll checks passed.";
-}
-
-/** Build agent output without a structured evaluation (triggers stalled internally). */
-function agentOutputNoEval(body?: string): string {
-  return body ?? "## Round Output\n\nTask done. No eval block here.";
-}
-
 /** Build a structured evaluation object for the evaluation parameter of loopforge_next. */
 function evalParam(opts: {
   success?: boolean;
@@ -320,7 +304,6 @@ describe("MCP — multi-round lifecycle", async () => {
     const r1 = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ decision: "continue", violations: ["missed check"], }),
       evaluation: evalParam({ decision: "continue" }),
     });
     assert.equal(r1.stopReason, undefined, "round 2 should not stop");
@@ -331,7 +314,6 @@ describe("MCP — multi-round lifecycle", async () => {
     const r2 = await toolNext(mgr, {
       sessionId,
       submissionHandle: r1.submissionHandle,
-      output: agentOutput({ decision: "continue" }),
       evaluation: evalParam({ decision: "continue" }),
     });
     assert.equal(r2.stopReason, undefined, "round 3 should not stop");
@@ -341,7 +323,6 @@ describe("MCP — multi-round lifecycle", async () => {
     const r3 = await toolNext(mgr, {
       sessionId,
       submissionHandle: r2.submissionHandle,
-      output: agentOutput({ decision: "complete" }),
       evaluation: evalParam({ decision: "complete" }),
     });
     assert.equal(r3.prompt, null);
@@ -356,7 +337,6 @@ describe("MCP — multi-round lifecycle", async () => {
     const result = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutputNoEval(),
     });
 
     assert.equal(result.error, "evaluation_invalid");
@@ -597,7 +577,6 @@ describe("MCP — multi-round lifecycle", async () => {
       const advanced = await toolNext(mgr, {
         sessionId,
         submissionHandle,
-        output: agentOutput({ decision: "continue" }),
         evaluation: evalParam({ decision: "continue" }),
       });
       submissionHandle = advanced.submissionHandle;
@@ -605,7 +584,6 @@ describe("MCP — multi-round lifecycle", async () => {
     const r3 = await toolNext(mgr, {
       sessionId,
       submissionHandle,
-      output: agentOutput({ decision: "continue" }),
       evaluation: evalParam({ decision: "continue" }),
     });
 
@@ -629,21 +607,7 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.ok(typeof r1.prompt === "string");
   });
 
-  it("next with evaluation parameter + output → advances normally", async () => {
-    const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Both sources test" });
-    const sessionId = String(start.sessionId);
-
-    const r1 = await toolNext(mgr, {
-      sessionId,
-      submissionHandle: start.submissionHandle,
-      output: "Some raw output text without eval block",
-      evaluation: evalParam({ decision: "continue" }),
-    });
-    assert.equal(r1.stopReason, undefined);
-    assert.equal(r1.round, 2);
-  });
-
-  it("next with evaluation → completed when shouldContinue=false", async () => {
+  it("next completes on a structured complete decision", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Eval complete test" });
     const sessionId = String(start.sessionId);
 
@@ -663,7 +627,6 @@ describe("MCP — multi-round lifecycle", async () => {
     const result = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutputNoEval("Just some text without any eval"),
     });
     assert.equal(result.error, "evaluation_invalid");
   });
@@ -703,7 +666,6 @@ describe("MCP — multi-round lifecycle", async () => {
     const invalid = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutputNoEval("Round output without an eval block."),
     });
     assert.equal(invalid.error, "evaluation_invalid");
 
@@ -752,9 +714,7 @@ describe("MCP — session persistence (save / resume)", async () => {
     const sessionId = r1.sessionId;
 
     // Advance round 1 → compiles round 2
-    const r2 = await advanceWithHeld(mgr, sessionId, agentOutput({
-      decision: "continue",
-    }), evalParam({ decision: "continue" }));
+    const r2 = await advanceWithHeld(mgr, sessionId, evalParam({ decision: "continue" }));
     assert.ok(r2.prompt !== null);
     assert.equal(r2.round, 2);
 
@@ -771,9 +731,7 @@ describe("MCP — session persistence (save / resume)", async () => {
     const r1 = await mgr.create({ task: "Test task", loopId: "complete-persist" });
     const sessionId = r1.sessionId;
 
-    await advanceWithHeld(mgr, sessionId, agentOutput({
-      decision: "complete",
-    }), evalParam({ decision: "complete" }));
+    await advanceWithHeld(mgr, sessionId, evalParam({ decision: "complete" }));
 
     const entries = queryLoopEntries(store, "complete-persist", { prefix: "loop:complete-persist:session" });
     const sessionEntry = entries.find((e) => e.task_type === "session_state");
@@ -789,7 +747,7 @@ describe("MCP — session persistence (save / resume)", async () => {
     const beforeMetrics = JSON.stringify(mgr.getPolicyMetrics("stall-persist"));
     const beforeRoundDocuments = store.rounds.size;
 
-    const invalid = await advanceWithHeld(mgr, sessionId, agentOutputNoEval("Just some text"));
+    const invalid = await advanceWithHeld(mgr, sessionId);
     assert.equal(invalid.submissionError?.code, "evaluation_invalid");
     assert.equal(JSON.stringify(store.listEntries("stall-persist")), beforeEntries,
       "format errors must not save session or vault state");
@@ -822,9 +780,7 @@ describe("MCP — session persistence (save / resume)", async () => {
   it("resume() recovers mid-loop state after advance", async () => {
     // Create and advance one round → simulates process dying after round 2 compile
     const r1 = await mgr.create({ task: "Test task", loopId: "resume-mid" });
-    const r2 = await advanceWithHeld(mgr, r1.sessionId, agentOutput({
-      decision: "continue",
-    }), evalParam({ decision: "continue" }));
+    const r2 = await advanceWithHeld(mgr, r1.sessionId, evalParam({ decision: "continue" }));
     assert.equal(r2.round, 2);
     assert.ok(r2.prompt !== null);
 
@@ -841,9 +797,7 @@ describe("MCP — session persistence (save / resume)", async () => {
   it("resume() recompiles the same prompt when the held prompt is lost", async () => {
     const loopId = "resume-recompile";
     const r1 = await mgr.create({ task: "Test task", loopId });
-    const r2 = await advanceWithHeld(mgr, r1.sessionId, agentOutput({
-      decision: "continue",
-    }), evalParam({ decision: "continue" }));
+    const r2 = await advanceWithHeld(mgr, r1.sessionId, evalParam({ decision: "continue" }));
     assert.equal(r2.level, "l1",
       "machine command activity keeps a failed round at normal density");
     assert.ok(r2.prompt);
@@ -873,9 +827,7 @@ describe("MCP — session persistence (save / resume)", async () => {
 
   it("resume() returns stopped result for completed loop", async () => {
     const r1 = await mgr.create({ task: "Test task", loopId: "resume-done" });
-    await advanceWithHeld(mgr, r1.sessionId, agentOutput({
-      decision: "complete",
-    }), evalParam({ decision: "complete" }));
+    await advanceWithHeld(mgr, r1.sessionId, evalParam({ decision: "complete" }));
 
     const mgr2 = new SessionManager(store);
     const resumed = await mgr2.resume("resume-done");
@@ -898,7 +850,6 @@ describe("MCP — session persistence (save / resume)", async () => {
     const live = await advanceWithHeld(
       mgr,
       started.sessionId,
-      agentOutput({ decision: "complete" }),
       evalParam({ decision: "complete" }),
     );
     assert.equal(live.stopReason, "completed");
@@ -987,7 +938,6 @@ describe("MCP — session persistence (save / resume)", async () => {
     await advanceWithHeld(
       mgr,
       started.sessionId,
-      agentOutput({ decision: "complete" }),
       evalParam({ decision: "complete" }),
     );
     mgr.close();
@@ -1060,7 +1010,7 @@ describe("MCP — session persistence (save / resume)", async () => {
     // Create a session and complete it so vault records status="stopped".
     const start = await mgr.create({ task: "Stopped test", loopId: "auto-resume-stopped" });
     const sid = String(start.sessionId);
-    await advanceWithHeld(mgr, sid, "done", evaluationFor({
+    await advanceWithHeld(mgr, sid, evaluationFor({
       decision: "complete",
       outputSummary: "All done",
        // triggers completed → status="stopped"
@@ -1099,7 +1049,6 @@ describe("MCP — status / list / stop / replay", async () => {
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ decision: "continue" }),
       evaluation: evalParam({ decision: "continue" }),
     });
 
@@ -1197,7 +1146,6 @@ describe("MCP — status / list / stop / replay", async () => {
     await advanceWithHeld(
       mgr,
       String(start.sessionId),
-      "",
       evalParam({ decision: "continue" }),
     );
 
@@ -1232,7 +1180,6 @@ describe("MCP — status / list / stop / replay", async () => {
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ decision: "continue" }),
       evaluation: evalParam({ decision: "continue" }),
     });
 
@@ -1271,13 +1218,11 @@ describe("MCP — status / list / stop / replay", async () => {
       const second = await toolNext(mgr, {
         sessionId: start.sessionId,
         submissionHandle: start.submissionHandle,
-        output: agentOutput({ decision: "continue" }),
         evaluation: evalParam({ decision: "continue" }),
       });
       await toolNext(mgr, {
         sessionId: start.sessionId,
         submissionHandle: second.submissionHandle,
-        output: agentOutput({ decision: "complete" }),
         evaluation: evalParam({ decision: "complete" }),
       });
       assert.equal(events.length, 1);
@@ -1298,7 +1243,6 @@ describe("MCP — status / list / stop / replay", async () => {
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ decision: "continue" }),
       evaluation: evalParam({ decision: "continue" }),
     });
 
@@ -1407,7 +1351,6 @@ describe("MCP — resume / list-vault / health", async () => {
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ decision: "continue" }),
       evaluation: {
         ...evalParam({ decision: "continue" }),
         memory_patch: {
@@ -1444,7 +1387,6 @@ describe("MCP — resume / list-vault / health", async () => {
     await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ decision: "complete" }),
       evaluation: {
         ...evalParam({ decision: "complete" }),
         memory_patch: {
@@ -1575,8 +1517,8 @@ describe("MCP P0 lifecycle regressions", () => {
       outputSummary: "partial",
     });
 
-    const first = advanceWithHeld(mgr, sessionId, "", evaluation);
-    const second = advanceWithHeld(mgr, sessionId, "", evaluation);
+    const first = advanceWithHeld(mgr, sessionId, evaluation);
+    const second = advanceWithHeld(mgr, sessionId, evaluation);
     const [firstResult, secondResult] = await Promise.all([first, second]);
     assert.equal(firstResult.round, 2);
     // Both calls carried the SAME held handle. The first commits; the second
@@ -1597,7 +1539,6 @@ describe("MCP P0 lifecycle regressions", () => {
     const currentHandle = mgr.getSubmissionHandle(sessionId)!;
     const staleTx = await mgr.advance(
       { ...currentHandle, transactionId: started.submissionHandle?.transactionId ?? "tx-old" },
-      "",
       evaluation,
     );
     assert.equal(typeof staleTx.prompt, "string");
@@ -1615,7 +1556,6 @@ describe("MCP P0 lifecycle regressions", () => {
     });
     const advancing = advanceWithHeld(mgr,
       started.sessionId,
-      "",
       continuingEvaluation(),
     );
     await Promise.resolve();
@@ -1635,7 +1575,6 @@ describe("MCP P0 lifecycle regressions", () => {
     });
     const advancing = advanceWithHeld(mgr,
       started.sessionId,
-      "",
       continuingEvaluation(),
     );
     await Promise.resolve();
@@ -1700,7 +1639,6 @@ describe("MCP P0 lifecycle regressions", () => {
     });
     const rejected = await advanceWithHeld(mgr,
       started.sessionId,
-      "",
       rejectedEvaluation,
     );
     assert.equal(rejected.enforcementAction, "reject");
@@ -1730,7 +1668,6 @@ describe("MCP P0 lifecycle regressions", () => {
 
     const accepted = await advanceWithHeld(restarted,
       resumed.sessionId,
-      "",
       continuingEvaluation(),
     );
     assert.equal(accepted.round, 2);
@@ -1966,7 +1903,6 @@ describe("MCP — v3.2 unverified success trajectory", () => {
     const advanced = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
-      output: agentOutput({ decision: "continue" }),
       evaluation: evalParam({ decision: "continue" }),
     });
     assert.equal(advanced.round, 2);
@@ -2045,10 +1981,12 @@ describe("MCP — tool contract (v3.2.1)", async () => {
   });
 
   it("loopforge_next dispatch admits payloads for runtime validation", () => {
+    assert.throws(() => validateToolDispatchInput("loopforge_next", {
+      submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" }, output: "obsolete",
+    }), /output.*not allowed/);
     assert.doesNotThrow(() => {
       validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1", transactionId: "tx-1" },
-        output: "## Round Output",
       });
     });
 
@@ -2093,7 +2031,6 @@ describe("MCP — tool contract (v3.2.1)", async () => {
     assert.throws(() => {
       validateToolDispatchInput("loopforge_next", {
         submissionHandle: { sessionId: "s1", roundId: "r1" },
-        output: "missing transaction anchor",
       });
     }, /transactionId is required/);
 
@@ -2102,7 +2039,6 @@ describe("MCP — tool contract (v3.2.1)", async () => {
         sessionId: "s1",
         roundId: "r1",
         transactionId: "tx-1",
-        output: "old scattered anchors",
       });
     }, /submissionHandle is required|is not allowed/);
 
@@ -2142,7 +2078,7 @@ describe("MCP — tool contract (v3.2.1)", async () => {
 
     // submissionHandle remains required.
     assert.throws(() => {
-      validateToolDispatchInput("loopforge_next", { output: "no anchors" });
+      validateToolDispatchInput("loopforge_next", {});
     }, /submissionHandle is required/);
   });
 });
@@ -2256,7 +2192,7 @@ describe("MCP — Operator criterion bindings", async () => {
     const started = await startWithBindings("bindings-verified", [
       { criterion: "login works", verifyWith: ["verify"] },
     ]);
-    const stopped = await advanceWithHeld(mgr, String(started.sessionId), "", {
+    const stopped = await advanceWithHeld(mgr, String(started.sessionId), {
       decision: "complete",
       output_summary: "Implemented and verified the login flow.",
     });
@@ -2274,7 +2210,7 @@ describe("MCP — Operator criterion bindings", async () => {
     const started = await startWithBindings("bindings-incomplete", [
       { criterion: "login works", verifyWith: ["verify"] },
     ]);
-    const stopped = await advanceWithHeld(mgr, String(started.sessionId), "", {
+    const stopped = await advanceWithHeld(mgr, String(started.sessionId), {
       decision: "complete",
       output_summary: "Believed the login flow was complete.",
     });
@@ -2294,7 +2230,7 @@ describe("MCP — Operator criterion bindings", async () => {
     const started = await startWithBindings("bindings-required", [
       { criterion: "login works", verifyWith: ["verify"] },
     ]);
-    const rejected = await advanceWithHeld(mgr, String(started.sessionId), "", {
+    const rejected = await advanceWithHeld(mgr, String(started.sessionId), {
       decision: "complete",
       output_summary: "Believed the login flow was complete.",
     });
@@ -2311,7 +2247,6 @@ describe("MCP — Operator criterion bindings", async () => {
         roundId: "loop:no-such-session:round:1",
         transactionId: "tx-unknown",
       },
-      "output",
       {
         success: "yes",
         output_summary: "done",
@@ -2326,7 +2261,7 @@ describe("MCP — Operator criterion bindings", async () => {
     // A matching handle still gets the full payload boundary, and the invalid
     // attempt carries the same handle for a corrected retry.
     const started = await mgr.create({ task: "Payload-first handle", loopId: "payload-first" });
-    const rejected = await mgr.advance(started.submissionHandle, "output", {
+    const rejected = await mgr.advance(started.submissionHandle, {
       success: "yes",
       output_summary: "done",
     });
@@ -2341,7 +2276,6 @@ describe("MCP — Operator criterion bindings", async () => {
     const r2 = await advanceWithHeld(
       mgr,
       started.sessionId,
-      agentOutput({ decision: "continue" }),
       evalParam({ decision: "continue" }),
     );
     assert.ok(r2.prompt !== null);

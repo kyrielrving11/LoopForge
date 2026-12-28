@@ -58,7 +58,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     const mgr = new SessionManager(store);
     const started = await mgr.create({ task: "M4 state file", loopId: "m4-inline" });
     const sessionId = started.sessionId;
-    const round2 = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation());
+    const round2 = await advanceWithHeld(mgr, sessionId, continuingEvaluation());
     assert.ok(round2.submissionHandle, "round 2 holds a handle");
 
     // The state directory becomes a file: the round commits, then the derived
@@ -66,7 +66,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     // prompt inline with a new handle — never roll back or stall.
     rmSync(statePath, { recursive: true, force: true });
     writeFileSync(statePath, "not a directory");
-    const advanced = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation());
+    const advanced = await advanceWithHeld(mgr, sessionId, continuingEvaluation());
 
     assert.equal(advanced.round, 3);
     assert.equal(advanced.stopReason, undefined);
@@ -82,7 +82,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     // The committed round is durable and the loop continues.
     assert.equal(store.listRoundDocuments("m4-inline").length, 2);
     const next = await advanceWithHeld(
-      mgr, sessionId, "", continuingEvaluation(),
+      mgr, sessionId, continuingEvaluation(),
       advanced.submissionHandle as never,
     );
     assert.equal(next.round, 4);
@@ -102,7 +102,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     const mgr = new SessionManager(store);
     const started = await mgr.create({ task: "M4 compile failure", loopId: "m4-fail" });
     const sessionId = started.sessionId;
-    const round2 = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation());
+    const round2 = await advanceWithHeld(mgr, sessionId, continuingEvaluation());
     assert.ok(round2.submissionHandle, "round 2 holds a handle");
 
     // A REAL compile exception injected after the round-2 commit (the
@@ -118,7 +118,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
       return original.apply(this, args);
     };
 
-    const failed = await advanceWithHeld(mgr, sessionId, "", continuingEvaluation()); // commits round 2, then compile of round 3 throws
+    const failed = await advanceWithHeld(mgr, sessionId, continuingEvaluation()); // commits round 2, then compile of round 3 throws
     assert.equal(failed.stopReason, "stalled",
       "a post-commit compile exception must surface as a stalled result, " +
       "not a raw internal error");
@@ -133,7 +133,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
       "a committed-but-uncompiled round is not a held prompt and carries no handle");
 
     // v4.0.0: the old round-2 handle must not resurrect the committed round.
-    const stale = await mgr.advance(round2.submissionHandle, "", continuingEvaluation());
+    const stale = await mgr.advance(round2.submissionHandle, continuingEvaluation());
     assert.equal(stale.submissionError?.code, "submission_handle_mismatch");
     assert.equal(stale.prompt, null);
     assert.equal(stale.round, 3, "the stale attempt does not advance the counter");
@@ -150,7 +150,7 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     assert.ok((recovered!.prompt as string).length > 0);
     assert.ok(recovered!.submissionHandle, "the resumed attempt carries a handle");
     const next = await advanceWithHeld(
-      mgr, sessionId, "", continuingEvaluation(), recovered!.submissionHandle ?? undefined,
+      mgr, sessionId, continuingEvaluation(), recovered!.submissionHandle ?? undefined,
     );
     assert.equal(next.round, 4, "the loop keeps advancing after the recovery");
     assert.equal(existsSync(join(work, "vault", "loops")), true);
@@ -177,9 +177,9 @@ describe("M4 — post-commit compile failure stalls, never skips", () => {
     const store = new FileLoopStore(join(work, "vault"));
     const mgr = new SessionManager(store);
     const started = await mgr.create({ task: "M4 parity", loopId: "m4-parity" });
-    await advanceWithHeld(mgr, started.sessionId, "", continuingEvaluation());
-    await advanceWithHeld(mgr, started.sessionId, "", continuingEvaluation());
-    const result = await advanceWithHeld(mgr, started.sessionId, "", continuingEvaluation());
+    await advanceWithHeld(mgr, started.sessionId, continuingEvaluation());
+    await advanceWithHeld(mgr, started.sessionId, continuingEvaluation());
+    const result = await advanceWithHeld(mgr, started.sessionId, continuingEvaluation());
     assert.equal(result.round, 4, "healthy loops stay unaffected by the guard");
   });
 });

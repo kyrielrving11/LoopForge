@@ -359,7 +359,7 @@ export declare class SessionManager implements SessionRegistry {
      *  checked before the payload boundary and before the queue/lease heartbeat.
      *  `submission` is the RAW evaluation payload. The whole payload boundary
      *  still runs here, so every public caller gets the same strictness. */
-    advance(handle: unknown, output: string, submission?: unknown, inputs?: InvocationInputs): Promise<AdvanceResult>;
+    advance(handle: unknown, submission?: unknown, inputs?: InvocationInputs): Promise<AdvanceResult>;
     /** v4.0.5: recompile the held prompt for a new host-provided instruction.
      *  This does NOT submit an evaluation or advance the round: the exact held
      *  handle is required, and the same round/attempt/context boundary is

@@ -68,6 +68,12 @@ export interface CommittedRoundView {
     /** Normalized round-level declarations used by compiler projections. */
     readonly outputSummary?: string;
 }
+/** A handoff is a view of one committed report on the visible branch. Never search past an empty report. */
+export declare function directHandoff(previous: CommittedRoundView | null | undefined, round: number): {
+    reportRef?: string | undefined;
+    round: number;
+    report: string;
+} | null;
 export declare function decodeCommittedRound(entry: VaultEntry, resolver?: BoundaryResolver): CommittedRoundView | null;
 /** v3.9.6: decode a committed rollback directive event. It is a typed event
  *  in the round document, never a normal feedback round. */

@@ -90,7 +90,7 @@ async function run(count: number) {
       assert.equal(readOnlyRollbacks(store.listEntries(loopId)).length, turn);
       if (turn === 1) {
         // Commit the redo before opening another independent recovery.
-        const next: Awaited<ReturnType<SessionManager["advance"]>> = await mgr.advance(redo.submissionHandle!, "", {
+        const next: Awaited<ReturnType<SessionManager["advance"]>> = await mgr.advance(redo.submissionHandle!, {
           decision: "continue", next_context: "same_invocation",
           output_summary: "first redo", memory_patch: {},
         });

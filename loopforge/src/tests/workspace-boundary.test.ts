@@ -689,7 +689,6 @@ describe("v4.1.0 — persisted session and round documents", () => {
       const started = await mgr.create({ task: "persist refs", loopId: "persist" });
       const next = await mgr.advance(
         mgr.getSubmissionHandle(started.sessionId),
-        "",
         CONTINUE_EVALUATION,
       );
       assert.equal(typeof next.prompt, "string");

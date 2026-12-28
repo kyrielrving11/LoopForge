@@ -142,7 +142,7 @@ a question and selects it for an independent start in this attempt.
   Check them before relying on the revised claim. An exact memory read
   flags those links with `selectedForEarlierText`. Repeating `mark` moves
   only the mark. To reselect sources, supply them with the upsert.
-- In `view="current", select="handoff"`, `editedHere` reflects actual changes.
+- In `view="current", select="draft"`, `editedHere` reflects actual changes.
   `changedHere` identifies updated watches and `unbound` lists dropped IDs.
 - Use `show_next` in a continuing evaluation for the direct successor even
   when the conversation continues. Use `expand` for persistent display,

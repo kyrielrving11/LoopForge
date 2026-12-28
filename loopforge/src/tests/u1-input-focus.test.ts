@@ -23,7 +23,7 @@ async function add(value: TrustedInput) {
   return r.incoming!.localRef!;
 }
 async function advance(fresh = true) {
-  const r = await manager.advance(handle(), "", { decision: "continue",
+  const r = await manager.advance(handle(), { decision: "continue",
     next_context: fresh ? "fresh_invocation" : "same_invocation", memory_patch: {} });
   assert.ok(r.submissionHandle, JSON.stringify(r.submissionError));
 }
@@ -142,7 +142,7 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
     manager.close();
     await setup(true);
     const ref = await add({ ...input("A"), focusRequestIds: ["A"] });
-    const r = await manager.advance(handle(), "", { decision: "complete", memory_patch: {} });
+    const r = await manager.advance(handle(), { decision: "complete", memory_patch: {} });
     assert.equal(r.round, 1);
     assert.equal(artifact().level, "l0");
     assert.ok(sourceLine(ref).reasons.includes("input_focus"));

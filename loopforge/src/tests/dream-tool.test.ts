@@ -266,7 +266,7 @@ describe("loopforge_dream — apply without advancing", () => {
       assert.equal(dreamBlock(rewrite).dreams_this_round, 2);
 
       const next = await mgr.advance(
-        mgr.getSubmissionHandle(sessionId), "", evaluationFor({ memoryPatch: {} }));
+        mgr.getSubmissionHandle(sessionId), evaluationFor({ memoryPatch: {} }));
       assert.equal(next.round, 2, "the round commits with both dreams");
       assert.match(String(next.prompt), /- \[b-0\] \(r1\) second b-0/);
       assert.doesNotMatch(String(next.prompt), /\[a-0\]/);
@@ -334,8 +334,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       const sessionId = started.sessionId;
       // Without the dream, removing x names no entry.
       const beforeDream = await mgr.advance(
-        started.submissionHandle, "",
-        evaluationFor({ memoryPatch: { remove: ["x"] } }));
+        started.submissionHandle, evaluationFor({ memoryPatch: { remove: ["x"] } }));
       assert.equal(beforeDream.submissionError?.code, "evaluation_invalid");
       assert.equal(mgr.get(sessionId)!.roundSnapshot?.dreams.length, 0);
 
@@ -344,8 +343,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       });
       assert.equal(dreamed.error, undefined);
       const accepted = await mgr.advance(
-        dreamed.submissionHandle, "",
-        evaluationFor({ memoryPatch: { remove: ["x"] } }));
+        dreamed.submissionHandle, evaluationFor({ memoryPatch: { remove: ["x"] } }));
       assert.equal(accepted.submissionError, undefined);
       assert.equal(accepted.round, 2);
       assert.doesNotMatch(String(accepted.prompt), /remember x/,
@@ -406,14 +404,13 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       const started = await mgr.create({ task: "Dream retry", loopId });
       const sessionId = started.sessionId;
       assert.ok(await mgr.advance(
-        started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
+        started.submissionHandle, evaluationFor({ memoryPatch: {} })));
       const dreamed = await dream(mgr, sessionId, {
         upsert: [{ id: "plan", text: "survives the rejection" }], expand: ["plan"],
       });
       assert.equal(dreamed.error, undefined);
       const rejected = await mgr.advance(
-        dreamed.submissionHandle, "",
-        evaluationFor({ decision: "complete",
+        dreamed.submissionHandle, evaluationFor({ decision: "complete",
           memoryPatch: { upsert: [{ id: "plan", text: "uncommitted replacement" }] },
         }));
       assert.equal(rejected.enforcementAction, "reject");
@@ -446,7 +443,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       const started = await mgr.create({ task: "Dream recompile", loopId });
       const sessionId = started.sessionId;
       assert.ok(await mgr.advance(
-        started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
+        started.submissionHandle, evaluationFor({ memoryPatch: {} })));
       const dreamed = await dream(mgr, sessionId, {
         upsert: [{ id: "plan", text: "survives every recompile" }], expand: ["plan"],
       });
@@ -473,7 +470,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
         "the cold recompile keeps the held dream");
 
       const accepted = await restarted.advance(
-        resumed!.submissionHandle, "", evaluationFor({ memoryPatch: {} }));
+        resumed!.submissionHandle, evaluationFor({ memoryPatch: {} }));
       assert.equal(accepted.round, 3);
       assert.equal(loadCommittedHistory(store, loopId).rounds[1]!.dreams.length, 1,
         "the round commits with the dream it held through both recompiles");
@@ -552,14 +549,12 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       const started = await mgr.create({ task: "Dream escalation", loopId });
       const sessionId = started.sessionId;
       assert.ok(await mgr.advance(
-        started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
+        started.submissionHandle, evaluationFor({ memoryPatch: {} })));
       const first = await mgr.advance(
-        mgr.getSubmissionHandle(sessionId), "",
-        evaluationFor({ decision: "complete" }));
+        mgr.getSubmissionHandle(sessionId), evaluationFor({ decision: "complete" }));
       assert.equal(first.enforcementAction, "reject");
       const second = await mgr.advance(
-        mgr.getSubmissionHandle(sessionId), "",
-        evaluationFor({ decision: "complete" }));
+        mgr.getSubmissionHandle(sessionId), evaluationFor({ decision: "complete" }));
       assert.equal(second.contextReason, "enforcement_retry");
       mgr.close();
 
@@ -717,7 +712,7 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       const started = await mgr.create({ task: "Pending restore", loopId });
       const sessionId = started.sessionId;
       assert.ok(await mgr.advance(
-        started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
+        started.submissionHandle, evaluationFor({ memoryPatch: {} })));
       const held = mgr.get(sessionId)!.roundSnapshot!;
       const handle = mgr.getSubmissionHandle(sessionId);
       // A rollback directive whose restore never completed (e.g. committed by
@@ -831,7 +826,7 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       const sessionId = started.sessionId;
       const roundOneHeld = mgr.get(sessionId)!.roundSnapshot!;
       const accepted = await mgr.advance(
-        started.submissionHandle, "", evaluationFor({ memoryPatch: {} }));
+        started.submissionHandle, evaluationFor({ memoryPatch: {} }));
       assert.ok(accepted.prompt);
       const session = mgr.get(sessionId)!;
       session.currentRound = roundOneHeld.round;
@@ -919,13 +914,12 @@ describe("loopforge_dream — refusals are zero-side-effect", () => {
       });
       const sessionId = started.sessionId;
       assert.ok(await mgr.advance(
-        started.submissionHandle, "", evaluationFor({ memoryPatch: {} })));
+        started.submissionHandle, evaluationFor({ memoryPatch: {} })));
       const attemptOne = mgr.get(sessionId)!.roundSnapshot!;
       // The real gate rejection: a success claim contradicted by the failed
       // required command.
       const gateRejected = await mgr.advance(
-        mgr.getSubmissionHandle(sessionId), "",
-        evaluationFor({
+        mgr.getSubmissionHandle(sessionId), evaluationFor({
           decision: "complete",
         }),
       );

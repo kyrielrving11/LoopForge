@@ -548,7 +548,7 @@ other action information could have changed.
 Use `revisit: [{memoryId: "sample", op: "mark"}]` on an existing or newly upserted
 memory. Read `view=memory section=revisit` for marked versions. Edits retain
 the previous mark until re-marked, cleared or removed. Preview saved changes
-with `view=current select=handoff`. These reads do not acknowledge changes.
+with `view=current select=draft`. These reads do not acknowledge changes.
 
 A continuing invocation renders active
 governance as a complete id list plus a pointer into the state file, while hard
@@ -616,7 +616,9 @@ An evaluation has one of three shapes.
 Only `continue` takes `next_context` (also `fresh_invocation`) and may set
 `memory_patch.show_next` or `memory_patch.opening`. Only `blocked` takes `blocker` (1–500 UTF-16 code
 units after trimming). Omit forbidden keys entirely. Optional `output_summary`
-and `worker_results` are author reports. Worker outcomes are local to workers.
+and `worker_results` are author reports. Summarize progress, failed work and open
+questions for the direct successor, who can read the committed summary with
+`view=current select=handoff`. A fresh successor receives the short summary or a link. Worker outcomes are local to workers.
 Consult `loopforge_next` for the full field descriptions.
 
 The model reads the response JSON beside the prompt every round, so

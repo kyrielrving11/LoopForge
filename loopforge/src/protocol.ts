@@ -189,6 +189,7 @@ export interface TerminalPatch extends MemoryChanges { show_next?: never; openin
 /** The author's decision is independent of the loop disposition and observations.
  * An empty patch is valid. Dream entries already held need not be repeated. */
 export type SelfEvaluation = {
+  /** Optional author report. A committed continue hands it to its direct successor only. */
   output_summary?: string;
   worker_results?: WorkerResult[];
 } & (

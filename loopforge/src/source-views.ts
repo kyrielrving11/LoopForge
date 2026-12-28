@@ -17,13 +17,14 @@ import { excerptShape, excerptText, initialInput } from "./initial-input.js";
 import { inputDirectory, inputReader } from "./input-directory.js";
 import { compareSources, validComparison, type ComparisonQuery } from "./compare-sources.js";
 import { toolLookup, toolView, toolRef } from "./tool-observations.js";
+import { directHandoff } from "./committed-round.js";
 import { pageBytes, readPage } from "./read-page.js";
 import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, MemoryDirectoryHint, RoundSources } from "./protocol.js";
 
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery, ComparisonQuery {
   deliveryRef?: string;
-  select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff" | "compare";
+  select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff" | "draft" | "compare";
   excerpt?: import("./protocol.js").InitialExcerpt;
   refs?: string[];
   partId?: string;
@@ -63,7 +64,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
           (typeof query[k as keyof SourceQuery] !== "string" || !query[k as keyof SourceQuery])))) ||
       (select === "compare" && (!validComparison(query) ||
         ("snapshotRef" in query && !isDigest(query.snapshotRef)))) ||
-      (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff"].includes(select) :
+      (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft"].includes(select) :
         view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
       ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
       (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
@@ -248,8 +249,12 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
     attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
   if (select === "handoff") {
+    const handoff = held && !held.restore && !history.pendingDirective ? directHandoff(last, held.round) : null;
+    return page([{ ...identity, handoff }]);
+  }
+  if (select === "draft") {
     // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
-    if (!held) return page([{ ...identity, handoff: null }]);
+    if (!held) return page([{ ...identity, draft: null }]);
     // A saved patch can contain redundant operations or implicitly drop
     // watches on removal. Project the same effects as the Dream receipt.
     const touched = new Set<string>();
@@ -280,7 +285,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       id: v.id, title: v.title, versionRef: v.versionRef, editedHere: touched.has(v.id), expanded: v.expanded,
       ...inheritedLinks(v), ...(v.revisit && { mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef }),
     }));
-    return page([{ ...identity, handoff: {
+    return page([{ ...identity, draft: {
       savedDreams: held.dreams.length, materials, entries: edits, removed: [...touched].filter(id => !present.has(id)),
       expanded: memory.expanded, pendingOpening: memory.opening, pendingChanges: memory.changes ?? [],
       registrations: memory.watches.map(({ id, memoryId, on, muted }) => ({

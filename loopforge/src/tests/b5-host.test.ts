@@ -57,7 +57,7 @@ describe("B5 host ownership is separate from a held prompt", () => {
   it("retains attempt, before evidence, constraints and rejection during explicit L0 to L2 takeover", async () => {
     installFailingRequiredCommand();
     for (let attempt = 2; attempt <= 4; ++attempt) {
-      const result = await manager.advance(handle(), "", { decision: "complete", memory_patch: {} });
+      const result = await manager.advance(handle(), { decision: "complete", memory_patch: {} });
       assert.equal(result.level, "l0");
       assert.equal(held().attempt, attempt);
       assert.equal(manager.hostState(loopId)?.generation, 1);
@@ -124,7 +124,7 @@ describe("B5 host ownership is separate from a held prompt", () => {
     const received = await manager.receiveInput(handle(), { sourceKey, original: "ORIGINAL",
       requestId: "Q17", relation: { kind: "new" } });
     assert.equal(received.incoming?.status, "stored");
-    const accepted = await manager.advance(handle(), "", { decision: "continue", next_context: "fresh_invocation",
+    const accepted = await manager.advance(handle(), { decision: "continue", next_context: "fresh_invocation",
       memory_patch: { upsert: [{ id: "probe", text: "ONLY_AT_OPEN" }],
         opening: { scope: "successor", items: [{ kind: "memory", memoryId: "probe" }] } } });
     assert.equal(accepted.round, 2);

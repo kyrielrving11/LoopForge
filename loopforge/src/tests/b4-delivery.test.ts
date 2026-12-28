@@ -26,7 +26,7 @@ const status = (view: string, q = {}) => TOOL_HANDLERS.loopforge_status(manager,
 const inspect = async (q = {}) => (await status("explain", { section: "delivery", ...q })).items as
   { item: DeliveryItem; stage: string; deliveryRef: string }[];
 const next = async (memory_patch: LoopMemoryPatch = {}, fresh = false) => {
-  const result = await manager.advance(handle(), "", { decision: "continue", memory_patch,
+  const result = await manager.advance(handle(), { decision: "continue", memory_patch,
     next_context: fresh ? "fresh_invocation" : "same_invocation" });
   assert.ok(result.submissionHandle, JSON.stringify(result.submissionError));
   return result;
@@ -179,7 +179,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     for (const evaluation of [
       { decision: "continue", next_context: "same_invocation", memory_patch: { opening: choice("held") } },
       { decision: "complete", memory_patch: { opening: null } },
-    ]) assert.equal((await manager.advance(anchor, "", evaluation)).submissionError?.code, "evaluation_invalid");
+    ]) assert.equal((await manager.advance(anchor, evaluation)).submissionError?.code, "evaluation_invalid");
     assert.deepEqual(handle(), anchor);
     assert.deepEqual(store.listEntries(loopId), before);
   });
@@ -293,7 +293,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
   it("keeps a retry in the same round and never spends the pending opening on rejection", async () => {
     getPolicy().evidence.commands = [failingRequiredCommand()];
     await dream({ upsert: [entry], opening: choice("held") });
-    const retry = await manager.advance(handle(), "", { decision: "complete", memory_patch: {} });
+    const retry = await manager.advance(handle(), { decision: "complete", memory_patch: {} });
     assert.equal(retry.submission_receipt?.disposition, "rejected");
     assert.ok(!retry.prompt!.includes(secret));
     const open = await lost();

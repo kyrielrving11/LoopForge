@@ -174,6 +174,7 @@ export declare const TOOL_HELP: {
         };
     };
 };
+export declare const SUMMARY_GUIDANCE: string;
 /** Includes decision-dependent requirements (next_context and blocker). */
 export declare const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 /** Minimal continuing and completed submissions. */
@@ -206,7 +207,7 @@ export declare function allFieldGuidePaths(): string[];
 /** Optional fields have the same order at every prompt level. */
 export declare function promptedFieldPaths(): string[];
 /** The fresh-conversation (L2) submission contract: the minimal legal shapes,
- *  the optional field NAMES, and one sentence for the context decision. */
+ *  the optional fields, handoff guidance and the context decision. */
 export declare function renderSelfEvalBlock(): string;
 /** The continuing-invocation (L1/L0) submission contract: ONE line. The
  *  conversation already holds the fresh prompt's explanation, and the MCP

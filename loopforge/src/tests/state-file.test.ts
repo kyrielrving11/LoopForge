@@ -254,7 +254,7 @@ describe("v4.1.7 — the state file is published after the save and repaired on 
       const stateDir = join(root, ".state");
       rmSync(stateDir, { recursive: true, force: true });
       writeFileSync(stateDir, "not a directory", "utf8");
-      const advanced = await advanceWithHeld(mgr, started.sessionId, "", continuing());
+      const advanced = await advanceWithHeld(mgr, started.sessionId, continuing());
       assert.ok(advanced.submissionHandle, "the inline fallback carries a handle");
       const inlinePrompt = String(advanced.prompt);
       assert.ok(!inlinePrompt.includes("📄 State file:"),

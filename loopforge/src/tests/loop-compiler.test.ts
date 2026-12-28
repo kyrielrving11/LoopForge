@@ -621,7 +621,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
     }
     assert.match(prompt, /→ tools\/list/);
     assert.match(prompt, /cr-[a-f0-9]{8}/, "real criterion id at L1");
-    assert.match(prompt, /#governance/, "the criterion body moves behind the pointer");
+    assert.match(prompt, /#task-declaration/, "the criterion body moves behind the pointer");
     assert.doesNotMatch(prompt, /Ship it/,
       "a continuing invocation renders ids, not governance prose");
   });

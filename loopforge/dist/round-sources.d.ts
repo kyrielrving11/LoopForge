@@ -26,6 +26,7 @@ export declare function inputResolver(): {
 export declare function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlySet<string>): {
     priorBranch?: {
         requiresRevalidation: true;
+        text: string;
         localRef: string;
         span?: {
             start: number;
@@ -38,7 +39,6 @@ export declare function resolveInputs(inputs: ReceivedInput[], prior?: ReadonlyS
             requestId: string;
         };
         inactiveBy?: string;
-        text: string;
         changedBy?: string;
     }[] | undefined;
     active: InputPart[];
@@ -68,6 +68,7 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
         }[];
         priorBranch?: {
             requiresRevalidation: true;
+            text: string;
             localRef: string;
             span?: {
                 start: number;
@@ -80,7 +81,6 @@ export declare function workingInputs(inputs: ReceivedInput[], prior?: ReadonlyS
                 requestId: string;
             };
             inactiveBy?: string;
-            text: string;
             changedBy?: string;
         }[] | undefined;
         active: InputPart[];

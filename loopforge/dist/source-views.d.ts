@@ -5,7 +5,7 @@ import type { DeliveryPlan, HostControl, HistoryFilter } from "./protocol.js";
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 export interface SourceQuery extends MemoryQuery, ComparisonQuery {
     deliveryRef?: string;
-    select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff" | "draft" | "compare";
+    select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff" | "draft" | "task" | "compare";
     excerpt?: import("./protocol.js").InitialExcerpt;
     refs?: string[];
     partId?: string;

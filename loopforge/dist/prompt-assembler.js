@@ -233,7 +233,7 @@ function commonMandatorySections(state, level, recoveryBrief) {
     const operatorTaskLine = state.operatorTask && state.operatorTask.trim() !== state.objective.trim()
         ? "Original Operator Task: " + (inlineGovernance
             ? state.operatorTask
-            : statePointer(state, "original-operator-task"))
+            : statePointer(state, "initial-operator-task"))
         : null;
     const objectiveText = operatorTaskLine
         ? `${state.objective}\n${operatorTaskLine}`
@@ -322,7 +322,7 @@ function commonMandatorySections(state, level, recoveryBrief) {
             ...(constraintIds.length > 0
                 ? [`- Constraints: ${idsInline(constraintIds)}`]
                 : []),
-            statePointer(state, "governance") ?? "",
+            statePointer(state, "task-declaration") ?? "",
         ].filter((line) => line.length > 0);
         if (governanceLines.length > 0) {
             sections.push({

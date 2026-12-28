@@ -419,7 +419,9 @@ for older text (`inheritedSources`). The receipt reports `earlier_text` for
 the mark. To reselect a citation, include it in the upsert's `sources`.
 To move a mark to current text, issue `mark` again. These choices are independent.
 
-The handoff preview reports effective edits, marks changed registrations
+Use `view=current select=task` to read initial acceptance, the declaration revision and active, withdrawn or unresolved input references. Trusted changes update this view even if the derived state file is disabled.
+
+The draft preview reports effective edits, marks changed registrations
 with `changedHere` and lists dropped watches in `unbound`. It also lists
 known gaps for provider pointers and results without retained text.
 

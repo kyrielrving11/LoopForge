@@ -1547,6 +1547,50 @@
       ],
       "description": "v3.9.6: The operator-owned acceptance surface, written once in the root\nbranch's round-1 evaluation transaction. Neither the Agent nor LoopForge\nmay revise, replace, or retract it.\n\nv4.1.4: `criterion_bindings` are Operator-declared METADATA only: they are\nvalidated at start and rendered beside the criterion (`verify_with`).\nLoopForge does not evaluate them per round, label criteria, reject on\nthem or derive the stop reason from them. The only strictness is the\nexisting `required: true` command rule."
     },
+    "TaskDeclaration": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "string"
+        },
+        "initial": {
+          "$ref": "#/$defs/OperatorAcceptance"
+        },
+        "planConstraints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskRequirement"
+          }
+        },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "withdrawn": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "revision",
+        "initial",
+        "planConstraints",
+        "requirements",
+        "unresolved",
+        "withdrawn"
+      ],
+      "description": "Derived, never persisted separately. Only trusted inputs may revise the live index.\nInitial acceptance remains independently readable in its original form."
+    },
     "RecoveryTarget": {
       "type": "object",
       "properties": {
@@ -2760,7 +2804,7 @@
       ],
       "description": "Immutable original. Exact reads and comparison bases also expose resolved\npositions and unresolved relations for the selected visible snapshot.\nThese read-time facts do not change the stored input or its identity."
     },
-    "InputPart": {
+    "InputPosition": {
       "type": "object",
       "properties": {
         "localRef": {
@@ -2805,9 +2849,6 @@
         "inactiveBy": {
           "type": "string"
         },
-        "text": {
-          "type": "string"
-        },
         "changedBy": {
           "type": "string"
         },
@@ -2817,10 +2858,74 @@
         }
       },
       "required": [
-        "localRef",
-        "text"
+        "localRef"
       ],
       "description": "A read projection. A restore retains surviving originals, but a\nprevious branch cannot confer current execution authority."
+    },
+    "InputPart": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/InputPosition"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        }
+      ]
+    },
+    "TaskRequirement": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/InputPosition"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "active"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "reference"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "inactive"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "revalidate"
+                  ]
+                }
+              ]
+            },
+            "selected": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "status"
+          ]
+        }
+      ]
     },
     "OperatorFocus": {
       "type": "object",

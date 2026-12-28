@@ -64,6 +64,9 @@ Check an external action at its destination before repeating it.
   attempts, obstacles and open questions for the direct successor. A fresh
   successor receives a short report or a link. Read the committed report via
   `view="current", select="handoff"`. Keep longer-lived insights in Loop Memory.
+- **To check the task**, read `view="current", select="task"` for the initial
+  acceptance and the current index of trusted changes. Use `view="inputs"`
+  for exact originals. The state file contains one derived task declaration.
 - **For a handoff**, preview saved changes with `view="current", select="draft"`.
   Use `show_next` for the direct successor or
   `opening` for selected material at an independent start. Read the

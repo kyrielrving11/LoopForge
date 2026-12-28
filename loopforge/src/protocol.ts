@@ -387,6 +387,17 @@ export interface OperatorAcceptance {
   criterion_bindings?: CriterionVerificationBinding[];
 }
 
+/** Derived, never persisted separately. Only trusted inputs may revise the live index.
+ * Initial acceptance remains independently readable in its original form. */
+export interface TaskDeclaration {
+  revision: string;
+  initial: OperatorAcceptance;
+  planConstraints: string[];
+  requirements: TaskRequirement[];
+  unresolved: string[];
+  withdrawn: string[];
+}
+
 /** v3.9.7: the committed recovery target. It references a checkpoint by id and
  *  content hash; the manifest is the one copy of the boundary. `redo_round`
  *  is the branch fence: parent rounds with `round < redo_round` are retained,
@@ -999,7 +1010,7 @@ export interface ReceivedInput {
 
 /** A read projection. A restore retains surviving originals, but a
  * previous branch cannot confer current execution authority. */
-export interface InputPart {
+export interface InputPosition {
   localRef: string;
   /** Unlabelled text between named parts. Only a whole edit can target it. */
   span?: { start: number; end: number };
@@ -1009,9 +1020,17 @@ export interface InputPart {
   request?: { source: string; requestId: string };
   /** Exact visible declaration putting this part outside its request scope. */
   inactiveBy?: string;
-  text: string;
   changedBy?: string;
   requiresRevalidation?: true;
+}
+
+export interface InputPart extends InputPosition {
+  text: string;
+}
+
+export interface TaskRequirement extends InputPosition {
+  status: "active" | "reference" | "inactive" | "revalidate";
+  selected?: true;
 }
 
 /** Request placement on the visible branch. The lists are disjoint local

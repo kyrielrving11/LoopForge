@@ -374,7 +374,13 @@ describe("v4.1.7 — the state file is published after the save and repaired on 
       const winner = winners[0]!.value;
       const target = join(root, ".state", "state-race-state.md");
       assert.ok(existsSync(target), "only the winner's publication runs");
-      const winnerSession = (a.get(winner.sessionId) ?? b.get(winner.sessionId))!;
+      const owner = a.get(winner.sessionId) ? a : b;
+      const declared = (owner.getSourceView("state-race", "current", { select: "task" }).items as
+        { task: import("../protocol.js").TaskDeclaration }[])[0]!.task;
+      const file = readFileSync(target, "utf8");
+      assert.equal(file.split(declared.initial.task).length, 2);
+      assert.ok(file.includes(declared.revision));
+      const winnerSession = owner.get(winner.sessionId)!;
       assert.equal(
         declaredStateHash(readFileSync(target, "utf8")),
         winnerSession.roundSnapshot?.promptArtifact?.stateHash,

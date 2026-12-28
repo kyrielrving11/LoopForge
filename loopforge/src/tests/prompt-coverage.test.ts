@@ -136,12 +136,12 @@ describe("v3.9.4 — PromptCoverage", () => {
     assert.ok(l2.renderedPrompt.includes("verify_with: verify"));
     const l1 = artifact("l1", rebuilt);
     assert.ok(l1.renderedPrompt.includes(`\`${AUTH_ID}\``));
-    assert.ok(l1.renderedPrompt.includes("#governance"));
+    assert.ok(l1.renderedPrompt.includes("#task-declaration"));
     assert.equal(l1.coverage.complete, true);
     // The pointer target is a real fixed heading in the derived reference.
     const md = renderCanonicalStateMarkdown(rebuilt);
-    assert.ok(md.includes("## Governance"));
-    assert.ok(md.includes("## Criteria"));
+    assert.ok(md.includes("## Task declaration"));
+    assert.ok(md.includes("### Criteria"));
   });
 
   it("renders all active ids even when the protected set overflows the budget", () => {

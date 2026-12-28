@@ -1,4 +1,4 @@
-import type { DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
+import type { OperatorAcceptance, TaskDeclaration, DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
 export declare const inputHeadings: {
     readonly input_focus: "Current work · source-selected requests";
     readonly input_arrivals: "Operator requests updated this round";
@@ -64,6 +64,7 @@ export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<s
         }[];
         priorBranch?: {
             requiresRevalidation: true;
+            text: string;
             localRef: string;
             span?: {
                 start: number;
@@ -76,7 +77,6 @@ export declare function planInputs(inputs: ReceivedInput[], prior: ReadonlySet<s
                 requestId: string;
             };
             inactiveBy?: string;
-            text: string;
             changedBy?: string;
         }[] | undefined;
         active: InputPart[];
@@ -107,5 +107,9 @@ export declare function orientation(plan?: InputPlan): {
     }[];
     earlierEdits: number;
 };
+/** Resolve scope once. Only the initial task has a body here. Historical text
+ * stays at its original address, even after a partial replacement or withdrawal. */
+export declare function taskDeclaration(acceptance: OperatorAcceptance, plan?: InputPlan, constraints?: string[]): TaskDeclaration;
+export declare function taskIndexLines(declaration: TaskDeclaration): string[];
 export {};
 //# sourceMappingURL=input-plan.d.ts.map

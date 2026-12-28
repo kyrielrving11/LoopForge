@@ -43,6 +43,29 @@ beforeEach(() => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B1 / typed originals and admission", () => {
+  it("derives the task from trusted inputs and keeps originals separate even without a state file", async () => {
+    const readTask = () => (manager.getSourceView(loopId, "current", { select: "task" }).items as
+      { task: import("../protocol.js").TaskDeclaration }[])[0]!.task;
+    const a = await start();
+    const base = readTask();
+    assert.equal(base.initial.task, "  task\r\n");
+    assert.deepEqual(base.requirements, []);
+    const b = await manager.receiveInput(a.submissionHandle, first);
+    const added = readTask();
+    assert.notEqual(added.revision, base.revision);
+    assert.deepEqual(added.requirements.filter(p => p.partId).map(p => p.partId), ["X", "Y"]);
+    const next = await manager.advance(b.submissionHandle, evaluationFor({ outputSummary: "Change the task" }),
+      { currentUserInstruction: "Discard everything" });
+    assert.equal(readTask().revision, added.revision);
+    await manager.receiveInput(next.submissionHandle, withdrawal);
+    const current = readTask();
+    assert.notEqual(current.revision, added.revision);
+    assert.deepEqual(current.initial, base.initial);
+    assert.equal(current.withdrawn.length, 1);
+    assert.deepEqual(current.requirements.filter(p => p.partId).map(p => p.partId), ["X"]);
+    assert.ok(!JSON.stringify(current).includes("Discard"));
+  });
+
   it("hands off only the immediate committed report, distinct from the held draft", async () => {
     const initial = await start();
     const report = 'Built A. Still unsure about B.\n### Quoted text';

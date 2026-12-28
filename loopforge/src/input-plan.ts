@@ -1,7 +1,9 @@
 /** One projection for the work prompt and read-only orientation. Authority
  * belongs to workingInputs. Display decisions never edit the originals. */
 import { createHash } from "node:crypto";
-import type { DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
+import { stableStringify } from "./stable-json.js";
+import { normalizeText, uniqueNormalized } from "./token-utils.js";
+import type { OperatorAcceptance, TaskDeclaration, DeliveryItem, InputPart, OperatorFocus, ReceivedInput, RoundSources } from "./protocol.js";
 import { workingInputs } from "./round-sources.js";
 
 export const inputHeadings = {
@@ -209,4 +211,51 @@ export function orientation(plan?: InputPlan) {
   const editsThisRound = (groups?.input_changes ?? []).flatMap(line =>
     line.received && line.reason === "revision" ? [{ ...line.target, kind: line.relation }] : []);
   return { active, editsThisRound, earlierEdits: (plan?.retired.length ?? 0) - editsThisRound.length };
+}
+
+/** Resolve scope once. Only the initial task has a body here. Historical text
+ * stays at its original address, even after a partial replacement or withdrawal. */
+export function taskDeclaration(acceptance: OperatorAcceptance, plan?: InputPlan,
+    constraints: string[] = []): TaskDeclaration {
+  const initial: OperatorAcceptance = {
+    task: acceptance.task,
+    success_criteria: uniqueNormalized(acceptance.success_criteria),
+    hard_constraints: uniqueNormalized(acceptance.hard_constraints),
+    ...(acceptance.criterion_bindings?.length && { criterion_bindings: acceptance.criterion_bindings }),
+  };
+  const declared = new Set([...initial.success_criteria, ...initial.hard_constraints].map(normalizeText));
+  const planConstraints = uniqueNormalized(constraints).filter(text => !declared.has(normalizeText(text)));
+  const requirements: TaskDeclaration["requirements"] = [];
+  const unresolved: string[] = [], withdrawn: string[] = [];
+  for (const group of Object.keys(inputHeadings) as Group[]) {
+    for (const line of plan?.groups[group] ?? []) {
+      if (line.reason === "unresolved") unresolved.push(line.ref);
+      if (line.reason === "withdrawal") withdrawn.push(line.ref);
+      if (line.reason !== "active" && line.reason !== "requires_revalidation") continue;
+      const { text, ...part } = line.part;
+      const status = line.reason === "requires_revalidation" ? "revalidate" :
+        part.inactiveBy ? "inactive" : part.scope === "reference" ? "reference" : "active";
+      requirements.push({ ...part, status, ...(group === "input_focus" && { selected: true }) });
+    }
+  }
+  const declaration = { initial, planConstraints, requirements, unresolved, withdrawn };
+  // Group placement can change on the next round without a change to the task.
+  const revisions = requirements.map(row => stableStringify(row)).sort();
+  const revision = createHash("sha256").update(stableStringify({ ...declaration, requirements: revisions })).digest("hex");
+  return { revision, ...declaration };
+}
+
+export function taskIndexLines(declaration: TaskDeclaration) {
+  const { requirements, unresolved, withdrawn } = declaration;
+  if (!requirements.length && !unresolved.length && !withdrawn.length) return [];
+  return [
+    "### User updates",
+    "Read current parts via view=inputs select=active or exact sources via select=read with refs and optional partId.",
+    ...requirements.map(row => "- " + row.status + (row.selected ? " (selected)" : "") +
+      " " + address(row) + (row.request ? " only for " + JSON.stringify(row.request) : "") +
+      (row.scope === "persistent" ? " (persistent)" : "")),
+    ...withdrawn.map(ref => "- Withdrawal " + ref),
+    ...unresolved.map(ref => "- Unresolved · check before acting " + ref),
+    "",
+  ];
 }

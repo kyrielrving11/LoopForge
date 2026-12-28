@@ -6,7 +6,7 @@ import { boundaryResolverFor } from "./loop-store.js";
 import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
 import { beforeRef, priorBranchRefs, resolveInputs, visibleInputs, workingInputs } from "./round-sources.js";
-import { operatorFocus, orientation, planInputs } from "./input-plan.js";
+import { taskDeclaration, operatorFocus, orientation, planInputs } from "./input-plan.js";
 import { parseHistoryFilter, selectHistory } from "./history-query.js";
 import { inheritedLinks, memoryQueryIssue, memorySelectors, queryMemory } from "./memory-query.js";
 import { gitRoundFacts } from "./git-facts.js";
@@ -45,7 +45,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                 (typeof query[k] !== "string" || !query[k])))) ||
         (select === "compare" && (!validComparison(query) ||
             ("snapshotRef" in query && !isDigest(query.snapshotRef)))) ||
-        (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft"].includes(select) :
+        (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft", "task"].includes(select) :
             view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
         ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
         (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
@@ -314,6 +314,11 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
     if (select === "focus" && !held)
         return page([{ ...identity, work: null }]);
     const { current: resolved, plan } = planInputs(inputs, prior, held?.sources);
+    if (select === "task") {
+        const compiled = (sealed ? pending : held)?.compiled ?? last?.compiled;
+        return acceptance ? page([{ ...identity, sealed: !!sealed,
+                task: taskDeclaration(acceptance, plan, compiled?.planConstraints) }]) : unavailable;
+    }
     const unresolved = new Set(resolved.unresolved);
     const instruction = held?.promptArtifact?.currentUserInstruction;
     const constraints = new Set(held?.operatorAcceptance?.hard_constraints);

@@ -179,11 +179,11 @@ describe("createCanonicalLoopState", () => {
       "an attempt-1 invocation recovery has no retry lessons");
   });
 
-  it("renders the working objective under Governance and no round instruction", () => {
+  it("declares the task once and keeps relay instructions out of acceptance", () => {
     const state = createCanonicalLoopState(request(), response(), "test.md");
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("## Governance"));
-    assert.ok(md.includes("### Working Objective"));
+    assert.ok(md.includes("## Task declaration"));
+    assert.ok(md.includes("### Initial operator task"));
     assert.ok(md.includes(state.objective));
     assert.ok(!md.includes("Current Task"));
     assert.ok(!md.includes("Current User Instruction"));
@@ -199,7 +199,7 @@ describe("createCanonicalLoopState", () => {
       }),
     }), "test.md");
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("## Criteria"));
+    assert.ok(md.includes("### Criteria"));
     assert.ok(md.includes("c1"));
     assert.ok(md.includes("c2"));
   });
@@ -228,7 +228,7 @@ describe("createCanonicalLoopState", () => {
       ]),
     });
     const md = renderCanonicalStateMarkdown(state);
-    assert.ok(md.includes("> Derived reference, not authority and not memory."));
+    assert.ok(md.includes("> Derived from the visible branch."));
     assert.match(md, /\*\*Loop Memory \(summary\)\*\*: 1 entries · 16 chars · hash [a-f0-9]{12}/);
     assert.ok(!md.includes("previous summary"),
       "the memory body has its one home in the prompt, never the state file");
@@ -363,7 +363,7 @@ describe("state-file tiering (v3.7.1)", () => {
   it("renders the fixed reference sections in order", () => {
     const md = renderCanonicalStateMarkdown(richState());
     const order = [
-      "## Governance", "## Criteria", "## Evidence", "## Recovery",
+      "## Task declaration", "### Criteria", "## Evidence", "## Recovery",
       "## Invocation", "## Capability", "## Findings",
     ];
     let last = -1;

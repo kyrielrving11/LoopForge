@@ -7,7 +7,7 @@ import { stableStringify } from "./stable-json.js";
 import { createHash } from "node:crypto";
 import { deriveCriterionId, deriveItemId, normalizeText, STABLE_ID_RE, unique, uniqueNormalized, } from "./token-utils.js";
 import { getPolicy } from "./policy.js";
-import { operatorFocus } from "./input-plan.js";
+import { operatorFocus, taskDeclaration, taskIndexLines } from "./input-plan.js";
 import { deriveConfiguredCapability } from "./policy.js";
 import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js";
 import { renderOperatorAssistanceState, } from "./operator-assistance.js";
@@ -118,29 +118,32 @@ export function renderCanonicalStateMarkdown(state, options) {
     const hardCriteria = state.hardConstraints.filter(text => state.successCriteria.some(c => normalizeText(c) === normalizeText(text)));
     const operatorAssistance = renderOperatorAssistanceState(state.operatorAssistance, stateHash);
     const focus = state.inputPlan && operatorFocus(state.inputPlan);
+    const declaration = taskDeclaration({
+        task: state.operatorTask,
+        success_criteria: state.successCriteria, hard_constraints: state.hardConstraints,
+        criterion_bindings: state.criterionBindings,
+    }, state.inputPlan, partition.other);
     const lines = [
         `# LoopForge State — ${state.loopId}`,
         "",
-        `> Derived reference, not authority and not memory. This round's facts and ` +
-            `Loop Memory are in the prompt. Operator Assistance for this round, when ` +
-            `present, is rendered below. State hash: \`${stateHash}\`.`,
+        `> Derived from the visible branch. State hash: \`${stateHash}\`.`,
+        `**Task revision**: \`${declaration.revision}\` · [Task declaration](#task-declaration)`,
         `**Round**: ${state.round} · **Goal ID**: ${state.goalId}`,
         `**Loop Memory (summary)**: ${formatLoopMemorySummary(state.loopMemory)}`,
         ...(focus ? [`**Operator inputs**: ${focus.selected.length} selected and ${focus.updated.length} other updated sources, ` +
                 `${focus.continuingParts} continuing parts, ${focus.revalidationParts} prior-branch parts to recheck.`] : []),
-        "Locate work with loopforge_status(view=current, select=focus). Omit select for full recovery. Read the initial task with view=inputs select=initial, other originals with view=inputs, and shelved entries with view=memory. Use view=explain section=delivery for display decisions.",
+        "Read via loopforge_status(view=current) with select=task, handoff (previous round) or draft (saved work).",
+        "Original: view=inputs select=initial. Other requests: view=inputs select=directory. Notes: view=memory.",
         "",
         ...(operatorAssistance ? [operatorAssistance.trimEnd(), ""] : []),
-        "## Governance",
+        "## Task declaration",
         "",
-        "### Original Operator Task",
+        "### Initial operator task",
         "",
-        state.operatorTask,
+        declaration.initial.task,
         "",
-        "### Working Objective",
-        "",
-        state.objective,
-        "",
+        ...(state.objective.trim() !== state.operatorTask.trim() ? ["### Working Objective", "", state.objective, ""] : []),
+        ...taskIndexLines(declaration),
         "### Hard Constraints",
         "",
         ...constraintStateRows(partition.hard, state.constraintMetadata),
@@ -153,7 +156,7 @@ export function renderCanonicalStateMarkdown(state, options) {
             ? constraintStateRows(partition.other, state.constraintMetadata)
             : ["- none"]),
         "",
-        "## Criteria",
+        "### Criteria",
         "",
     ];
     if (state.successCriteria.length > 0) {

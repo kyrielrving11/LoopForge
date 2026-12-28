@@ -129,12 +129,16 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 101);
+    assert.equal(names.length, 104);
+    assert.deepEqual(required("TaskDeclaration"), ["revision", "initial", "planConstraints", "requirements", "unresolved", "withdrawn"]);
+    for (const name of ["InputPart", "TaskRequirement"]) {
+      assert.equal((def(name).allOf as { $ref: string }[])[0]?.$ref, "#/$defs/InputPosition");
+    }
     assert.ok(names.includes("ComparisonBasis"));
     assert.deepEqual(required("ToolObservation"), ["providerId", "resultId", "observedAt", "material"]);
     assert.deepEqual(required("InitialExcerpt"), ["ref", "start", "end"]);
     assert.ok(props("InputPartSpec").scope);
-    assert.ok(props("InputPart").inactiveBy);
+    assert.ok(props("InputPosition").inactiveBy);
     const opening = def("OpeningItem").anyOf as { required: string[] }[];
     assert.deepEqual(opening.find(o => o.required.includes("partId"))?.required, ["kind", "ref", "partId"]);
     assert.equal(props("InputPartSpec").shareKey.type, "string");
@@ -153,7 +157,7 @@ describe("Generated JSON Schema — top-level", () => {
     const example = props("MemoryDirectoryHint").readCurrentExample;
     assert.deepEqual(example.required, ["loopId", "view", "memoryId"]);
     assert.deepEqual((example.properties as Record<string, { enum: string[] }>).view.enum, ["memory"]);
-    assert.ok(props("InputPart").requiresRevalidation);
+    assert.ok(props("InputPosition").requiresRevalidation);
     for (const name of ["HostControl", "HostInstance", "HeldRestart"]) assert.ok(names.includes(name));
     for (const name of ["SourceKey", "InputRelation", "TrustedInput", "ReceivedInput",
       "RoundSources", "MemoryWatch", "MemoryVersion", "MemoryWatchOp", "IntakeReceipt"]) assert.ok(names.includes(name));

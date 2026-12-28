@@ -15,7 +15,7 @@ import { SessionManager } from "./session.js";
 import {
   TOOL_HANDLERS,
   startTool,
-  TOOL_SCHEMAS,
+  TOOL_SCHEMAS, HOSTED_TOOL_SCHEMAS, DIAGNOSTIC_VIEWS, HISTORY_SELECTORS,
   ToolInputValidationError,
   validateToolDispatchInput,
   validateToolOutput,
@@ -365,11 +365,11 @@ export class McpServer {
           "loopforge/context": {
             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
             selectors: { current: ["focus", "handoff", "draft", "task", "restore"], inputs: ["initial", "active", "directory", "read"],
-              history: ["compare"] },
+              history: HISTORY_SELECTORS },
             initialExcerpt: "utf16_end_exclusive",
-            explainSection: "delivery", opening: ["held", "successor", "request"],
+            opening: ["held", "successor", "request"],
             confirmation: this.channel ? "host_control_v1" : "trusted_library_only",
-            ...(this.channel ? { continuation: "native_receipt_v1", trustedStart: true } : {}),
+            ...(this.channel ? { continuation: "native_receipt_v1", trustedStart: true } : { explainSection: "delivery" }),
             ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),
           },
           "loopforge/memory": {
@@ -384,7 +384,7 @@ export class McpServer {
       };
     }
     if (req.method === "tools/list") {
-      return { tools: TOOL_SCHEMAS };
+      return { tools: this.channel ? HOSTED_TOOL_SCHEMAS : TOOL_SCHEMAS };
     }
     if (req.method === "loopforge/host") return this.hostCommand(req.params ?? {});
     if (req.method !== "tools/call") {
@@ -408,7 +408,10 @@ export class McpServer {
     // ordinary MCP path retains per-loop scheduling and immediate control.
     const args = (params.arguments as Record<string, unknown> | undefined) ?? {};
     let turn: LiveTurn | undefined;
-    if (!["loopforge_status", "loopforge_replay"].includes(params.name)) {
+    if (params.name === "loopforge_status") {
+      if (this.channel && typeof args.view === "string" && DIAGNOSTIC_VIEWS.includes(args.view))
+        throw new JsonRpcError(-32602, "Use standalone LoopForge for diagnostics. Work history is available via view=history.");
+    } else {
       const sessionId = isRecord(args.submissionHandle) ? args.submissionHandle.sessionId : args.sessionId;
       const loopId = typeof args.loopId === "string" ? args.loopId :
         typeof sessionId === "string" ? this.mgr.get(sessionId)?.loopId : undefined;
@@ -500,7 +503,7 @@ export class McpServer {
         annotations: { priority: 1.0, audience: ["user", "assistant"] },
       });
     } else {
-      // Non-prompt tools (status, list, replay, health, pause)
+      // Non-prompt tools
       content.push({
         type: "text",
         text: JSON.stringify(wrapped),

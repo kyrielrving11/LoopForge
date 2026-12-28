@@ -65,7 +65,10 @@ This gives a restart a precise starting point: the next prompt is compiled
 from what LoopForge committed, not from an informal summary of the previous
 conversation.
 
-Replay and `view="explain"` accept an exact `filter` on `transactionId`,
+Read reports with `loopforge_status(loopId, view="history")`. Add
+`select="timeline"` for compact positions including rollbacks (Replay).
+The standalone MCP also offers `view="audit"` and `view="explain"` for diagnostics.
+Replay and Explain accept an exact `filter` on `transactionId`,
 `checkpointId`, `memoryId`, `commandId`, or `filePath`. All
 fields must match the same committed record on the active branch. Replay
 filters before paging. Replay and Explain return `items` and a `snapshotRef`.
@@ -104,7 +107,7 @@ external side effects.
 
 When the agent is blocked by information, a decision, or an external fact it
 cannot resolve from the workspace and committed history, it can ask the operator
-through `loopforge_operator_assist`. The question and the operator's answer are
+when the host offers `loopforge_operator_assist`. The question and the operator's answer are
 durable Vault facts; LoopForge pauses the held round, then recompiles the SAME
 round/attempt with an `Operator Assistance` section. The answer is
 operator-provided guidance relayed by the agent, not machine evidence, not a
@@ -152,9 +155,8 @@ evaluation, count as progress, or copy claims from the abandoned branch.
 ### Loop Memory belongs to the loop
 
 Loop Memory is the agent's one durable cognitive channel for the current
-branch. Every evaluation carries a `memory_patch`; `{}` means the agent checked
-and has no durable change. New entries start shelved. Every prompt
-includes a count and a lookup route. Read `loopforge_status` with `loopId`
+branch. Omit `memory_patch` from an evaluation when nothing changed. New
+entries start shelved. The prompt shows a lookup route and counts only when relevant. Read `loopforge_status` with `loopId`
 and `view="memory"`. Use `search` for short matching excerpts. Pass `memoryIds`
 as an array of one or more IDs for current texts in order. The directory may
 include `readCurrentExample`. For one ID, add `versionRef` for full details.
@@ -190,9 +192,9 @@ or removal retires the mark. A report stays in history.
 
 Choose a stable ID for a new judgment and reuse it to revise that judgment.
 Detailed Replay and Explain list memory operations by ID. To read an actual revision,
-use `loopforge_status(loopId, view="memory", memoryId, section="revisions")`.
+use `loopforge_status(loopId, view="memory", memoryIds=["plan"], section="revisions")`.
 An [independent opening](loopforge/README.md#independent-openings-and-delivery)
-can select entries, named input parts, initial excerpts or observations. Inspect the reasons with
+can select entries, named input parts, initial excerpts or observations. Inspect the reasons in standalone MCP with
 `view="explain", section="delivery", deliveryRef`.
 Check the current workspace before relying on an old conclusion.
 
@@ -250,7 +252,7 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
 2. Execute the returned prompt and make one coherent change in the workspace.
 3. Inspect the actual workspace and configured command observations.
 4. Submit one evaluation with the current handle, or submit one explicit
-   recovery request. Each evaluation needs `decision` and `memory_patch`.
+   recovery request. Every evaluation needs `decision`. Include `memory_patch` only for changes.
    Choose `continue` with `next_context`, `complete`, or `blocked` with
    a concrete `blocker`. Only `continue` can request `show_next`.
 5. Check the receipt and use the next handle only if one was issued.

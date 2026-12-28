@@ -77,11 +77,11 @@ the round cursor, enter a branch walk, or become round history.
 progress. Replay, Audit, Metrics and Explain are read-only views: they must not
 write history or derive an independent rule.
 
-The ONE cognitive source is the Agent's committed `memory_patch` — required on
-every evaluation, on every committed rollback directive, and rewritable inside
-the held round by `loopforge_dream` (`{}` is a legal no-op: "checked; nothing
-durable changed"). A dream is not a second store or a second cognitive source:
-its patch lives in the held transaction snapshot and commits atomically with
+The ONE cognitive source is the Agent's committed `memory_patch`. Every stored
+evaluation and rollback directive carries it. An omitted evaluation patch
+normalizes to `{}` without adding a submitted field. Dream edits the held round
+and requires an explicit patch, as does recovery.
+The dream patch lives in the held transaction snapshot and commits atomically with
 the round; a rollback directive discards it and commits `dreams: []`.
 `LoopMemoryView` is the deterministic replay projection over the current branch,
 never summarized, ranked or semantically classified by LoopForge, and never an

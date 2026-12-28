@@ -168,7 +168,8 @@ describe("v4.1.5 — the retry ladder never terminates", () => {
     });
     assert.equal(result.decision.action, "reject");
     assert.equal(result.decision.fix_instructions, ESCALATION_NOTICE);
-    assert.match(ESCALATION_NOTICE, /loopforge_operator_assist/);
+    assert.match(ESCALATION_NOTICE, /help when available or submit blocked/);
+    assert.doesNotMatch(ESCALATION_NOTICE, /loopforge_operator_assist/);
     assert.doesNotMatch(ESCALATION_NOTICE, /terminated/i);
   });
 

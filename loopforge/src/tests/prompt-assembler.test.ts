@@ -301,9 +301,10 @@ describe("assemblePromptArtifact — memory boundary", () => {
     }
   });
 
-  it("renders an explicit empty Loop Memory rather than omitting it", () => {
+  it("keeps the memory route without zero counters", () => {
     const artifact = assemblePromptArtifact(input({ level: "l1" }));
-    assert.ok(artifact.renderedPrompt.includes("0 entries · 0 shelved"));
+    assert.doesNotMatch(artifact.renderedPrompt, /0 (entries|shelved|omitted)/);
+    assert.match(artifact.renderedPrompt, /view=memory/);
     assert.ok(artifact.sections.includes("loop_memory"));
   });
 

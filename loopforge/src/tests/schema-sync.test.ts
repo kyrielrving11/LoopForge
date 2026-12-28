@@ -44,7 +44,7 @@ const schema = JSON.parse(
 
 type SchemaNode = Record<string, unknown>;
 
-it("HistoryFilter has the same closed nonblank contract in JSON Schema, both tools and dispatch", () => {
+it("HistoryFilter has the same closed nonblank contract in JSON Schema, both status views and dispatch", () => {
   const { description, ...wire } = (schema.$defs as Record<string, SchemaNode>).HistoryFilter;
   assert.equal(wire.minProperties, 1);
   assert.equal(wire.additionalProperties, false);
@@ -52,11 +52,12 @@ it("HistoryFilter has the same closed nonblank contract in JSON Schema, both too
     assert.equal(field.type, "string");
     assert.equal(field.pattern, "\\S");
   }
-  for (const name of ["loopforge_replay", "loopforge_status"]) {
+  for (const view of ["history", "explain"]) {
+    const name = "loopforge_status";
     const input = TOOL_SCHEMAS.find(tool => tool.name === name)!.inputSchema as SchemaNode;
     const { description: help, ...published } = (input.properties as Record<string, SchemaNode>).filter;
     assert.deepEqual(published, wire);
-    const args = name === "loopforge_status" ? { loopId: "test", view: "explain" } : { loopId: "test" };
+    const args = { loopId: "test", view, ...(view === "history" && { select: "timeline" }) };
     for (const filter of [{}, { filePath: "" }, { commandId: "\t \n" }, { memoryId: 7 },
       { commandId: "ok", bad: "extra" }, { constructor: "inherited" }]) {
       assert.throws(() => validateToolDispatchInput(name, { ...args, filter }));
@@ -187,7 +188,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
     assert.deepEqual(
       [...(evaluation.required as string[])].sort(),
-      ["decision", "memory_patch"],
+      ["decision"],
     );
   });
 

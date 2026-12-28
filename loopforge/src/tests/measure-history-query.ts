@@ -31,10 +31,10 @@ async function measure(count: number) {
         ...(round === 1 ? { memoryPatch: { upsert: [{ id: "origin", text: "First decision" }] } } : {}),
       }));
     }
-    async function bytes(name: "loopforge_replay" | "loopforge_status",
+    async function bytes(view: "history" | "explain",
       options: Record<string, unknown>, expected: number[]) {
-      const replay = name === "loopforge_replay";
-      const args = { loopId, ...(!replay && { view: "explain" }), ...options };
+      const name = "loopforge_status";
+      const args = { loopId, view, ...(view === "history" && { select: "timeline" }), ...options };
       store.resetListEntries();
       const positions: number[] = [];
       let cursor: unknown, bytes = 0, pages = 0, fragment = "";
@@ -66,12 +66,12 @@ async function measure(count: number) {
     const positions = Array.from({ length: count }, (_, i) => i + 1);
     const result = {
       rounds: count,
-      replayDense: await bytes("loopforge_replay", { filter: dense }, positions),
-      replaySparse: await bytes("loopforge_replay", { filter: sparse }, [1]),
-      explainDense: await bytes("loopforge_status", { filter: dense }, positions),
-      explainSparse: await bytes("loopforge_status", { filter: sparse }, [1]),
-      explainRound: await bytes("loopforge_status", { filter: dense, round: 1 }, [1]),
-      explainMiss: await bytes("loopforge_status", { filter: { memoryId: "absent" } }, []),
+      replayDense: await bytes("history", { filter: dense }, positions),
+      replaySparse: await bytes("history", { filter: sparse }, [1]),
+      explainDense: await bytes("explain", { filter: dense }, positions),
+      explainSparse: await bytes("explain", { filter: sparse }, [1]),
+      explainRound: await bytes("explain", { filter: dense, round: 1 }, [1]),
+      explainMiss: await bytes("explain", { filter: { memoryId: "absent" } }, []),
     };
     assert.equal(store.sessions.size, 0);
     assert.equal(store.entries.length, count);

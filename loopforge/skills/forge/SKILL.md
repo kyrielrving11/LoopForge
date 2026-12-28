@@ -32,8 +32,8 @@ Stay in the round while its work continues. Choose a boundary when there is a
 coherent result to assess. A test run, a message or a compact event alone
 does not require a submission. Check the workspace and observations.
 
-Use `loopforge_next` with the handle and an `evaluation`. Include
-`memory_patch` (use `{}` for no change) and one decision.
+Use `loopforge_next` with the handle and an `evaluation` containing one decision.
+Omit `memory_patch` when nothing changed.
 
 | Decision | When to use it | Additional field |
 | --- | --- | --- |
@@ -41,8 +41,9 @@ Use `loopforge_next` with the handle and an `evaluation`. Include
 | `complete` | You judge the entire task complete | Omit `next_context` and `blocker` |
 | `blocked` | You intend to end the loop with an unresolved obstacle | `blocker` describing the obstacle |
 
-For a question that can be answered while holding this round, use
-`loopforge_operator_assist` to request assistance and relay the actual answer.
+If the host offers `loopforge_operator_assist` and an answer can unblock the
+round, request assistance and relay the actual answer. Otherwise continue
+independent work or submit `blocked` when no progress is possible.
 For a deliberate workspace rollback, read the
 [recovery procedure](references/recovery-and-views.md#agent-recovery)
 before requesting `recovery` in place of an evaluation.
@@ -70,8 +71,8 @@ Check an external action at its destination before repeating it.
 - **For a handoff**, preview saved changes with `view="current", select="draft"`.
   Use `show_next` for the direct successor or
   `opening` for selected material at an independent start. Read the
-  [selection and watch guide](references/recovery-and-views.md#memory-selection)
-  when choosing scope, tracking changed evidence or checking omissions.
+  [selection and source changes guide](references/recovery-and-views.md#memory-selection)
+  when choosing scope, checking source revisions or checking omissions.
 - **After compression**, keep the same conversation. Read
   `loopforge_status(loopId, view="current")`, then `view="handle"`.
   The index omits bodies. Use `select="restore"` only when a full snapshot is needed.

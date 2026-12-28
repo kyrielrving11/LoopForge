@@ -11,9 +11,7 @@ export declare const ROUND_GATE_ACTIONS: Readonly<Record<RoundGateCheck, string>
 /** The action for a check, or null when the check has none (never widened
  *  into a generic fallback: an unmapped finding is a code defect). */
 export declare function roundGateActionFor(check: string): string | null;
-/** The escalation sentence rendered on a successive rejection. It replaces
- *  the old automatic-termination threat: a repeated finding is a reason
- *  to seek external input, not a reason for LoopForge to stop the loop. */
+/** A repeated finding does not terminate the loop or assume a person is available. */
 export declare const ESCALATION_NOTICE: string;
 export interface RoundGateInput {
     selfEval: SelfEvaluation;

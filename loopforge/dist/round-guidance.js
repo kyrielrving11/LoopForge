@@ -23,12 +23,11 @@ export const ROUND_WORK_LOGIC = "Stay in this round without a call while work is
     "Choose the next conversation separately. A user reply or external delivery does not submit work. " +
     "Re-read the current instructions and held memory in place if needed.";
 export const ROUND_BOUNDARY_SUBMISSION = "Use continue with next_context, complete, or blocked with blocker. " +
-    "Include memory_patch. Only complete checks required commands for a conflict.";
+    "Only complete checks required commands for a conflict.";
 export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
 /** The Agent decides whether a blocker needs external input. LoopForge only
  *  exposes the durable collaboration route; it never parses or opens one. */
-export const OPERATOR_ASSISTANCE_GUIDANCE = "If externally blocked, call loopforge_operator_assist before declaring blocked; " +
-    "you decide.";
+export const OPERATOR_ASSISTANCE_GUIDANCE = "Use loopforge_operator_assist when an operator answer can unblock progress.";
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`renderInvocationLostCheck`) and the server-density continuity rules
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
@@ -107,7 +106,6 @@ export function renderRoundGuidance(density) {
             ROUND_BOUNDARY_SIZING,
             ROUND_BOUNDARY_SUBMISSION,
             ROUND_BOUNDARY_NON_BOUNDARIES,
-            OPERATOR_ASSISTANCE_GUIDANCE,
         ].join("\n");
     }
     return [

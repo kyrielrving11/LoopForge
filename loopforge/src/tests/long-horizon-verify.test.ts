@@ -155,9 +155,6 @@ describe("Long-Horizon MCP protocol simulation", () => {
       writeFileSync(target, `export const fixtureRound = ${JSON.stringify(workspaceFile)};\n`);
     }
     const patched = { ...evaluation };
-    if (!("memory_patch" in patched)) {
-      patched.memory_patch = { upsert: [], remove: [] };
-    }
     if (patched.decision === "continue" && !("next_context" in patched)) {
       patched.next_context = "same_invocation";
     }
@@ -182,7 +179,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.contextReason, "first_round");
     const p = String(r.prompt ?? "");
     assert.match(p, /Invocation: started round 1; 1 round\(s\) so far/);
-    assert.match(p, /0 entries · 0 shelved/);
+    assert.match(p, /view=memory/);
     sessionId = String(r.sessionId);
     submissionHandle = r.submissionHandle;
     loopId = String(r.loopId ?? "");
@@ -349,7 +346,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
   });
 
   it("✓ replay + explain + status + storage", async () => {
-    const replay = await client.tool("loopforge_replay", { sessionId, detail: true });
+    const replay = await client.tool("loopforge_status", { view: "history", select: "timeline", sessionId, detail: true });
     assert.ok(!replay.error);
     const tl = replay.items as Array<Record<string, unknown>>;
     assert.ok(Array.isArray(tl) && tl.length >= 8, `timeline: ${tl.length}`);

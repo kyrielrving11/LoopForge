@@ -25,9 +25,12 @@ describe("exact committed history queries", () => {
       for (let round = 1; round <= 55; round++)
         store.appendEntry(committedFeedbackRound(round, { loopId, outputSummary: "ON_DEMAND_" + round }));
       const args = { loopId, pageSize: 3, start: 1, end: 55 };
-      const replay = (query: object) => TOOL_HANDLERS.loopforge_replay(mgr, { ...args, ...query });
+      const replay = (query: object) => TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", ...args, ...query });
+      for (const extra of [{ round: 3 }, { refs: ["one"] }, { detail: null }, { section: "all" }])
+        assert.equal((await replay(extra)).error, "invalid_argument");
       const first = await replay({});
-      assert.equal(first.view, "replay");
+      assert.equal(first.view, "history");
+      assert.equal(first.select, "timeline");
       assert.equal(first.coverage, "partial");
       assert.doesNotMatch(JSON.stringify(first), /ON_DEMAND/);
       const seen: number[] = [];
@@ -56,12 +59,11 @@ describe("exact committed history queries", () => {
     const report = "a\\b".repeat(1800) + "\u{1f680}" + "\r\nEND";
     try {
       store.appendEntry(committedFeedbackRound(1, { loopId, outputSummary: report }));
-      for (const tool of ["loopforge_replay", "loopforge_status"]) {
-        const args = tool === "loopforge_replay" ? { loopId, detail: true } : { loopId, view: "explain" };
+      for (const args of [{ loopId, view: "history", select: "timeline", detail: true }, { loopId, view: "explain" }]) {
         let cursor: unknown, json = "";
         const rows: Record<string, unknown>[] = [];
         do {
-          const page = await TOOL_HANDLERS[tool](mgr, { ...args, ...(cursor ? { cursor } : {}) });
+          const page = await TOOL_HANDLERS.loopforge_status(mgr, { ...args, ...(cursor ? { cursor } : {}) });
           assert.equal(page.error, undefined);
           assert.ok(pageBytes(page) <= limit);
           for (const item of page.items as { fragment?: { json: string; offset: number; final: boolean } }[]) {
@@ -91,13 +93,13 @@ describe("exact committed history queries", () => {
       const before = structuredClone(store.entries);
       store.resetListEntries();
       const filter = { memoryId: "release" };
-      const replay = await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter });
+      const replay = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", loopId, filter });
       assert.deepEqual((replay.items as {round: number}[]).map(row => row.round), [1, 2]);
       assert.equal(store.countListEntries(loopId), 1);
       const explain = await TOOL_HANDLERS.loopforge_status(mgr, { loopId, filter, view: "explain", round: 2 });
       assert.deepEqual((explain.items as {kind: string; round: number}[]).filter(r => r.kind === "evaluation").map(r => r.round), [2]);
       assert.equal(store.countListEntries(loopId), 2);
-      const miss = await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter: { memoryId: "Release" } });
+      const miss = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", loopId, filter: { memoryId: "Release" } });
       assert.deepEqual(miss.items, []);
       assert.equal(miss.error, undefined);
       assert.deepEqual(store.entries, before);
@@ -179,7 +181,7 @@ describe("exact committed history queries", () => {
         committedFeedbackRound(2, { loopId }), directive]) store.appendEntry(entry);
       const before = structuredClone(store.entries);
       const filter = { checkpointId: backup.checkpointId };
-      const page = await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter, detail: true });
+      const page = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", loopId, filter, detail: true });
       const explain = await TOOL_HANDLERS.loopforge_status(mgr, { loopId, view: "explain", filter });
       assert.deepEqual(page.query, { filter, matchedEvaluations: 0, matchedDirectives: 1 });
       assert.deepEqual(explain.query, page.query);
@@ -192,7 +194,7 @@ describe("exact committed history queries", () => {
       const recovery = findCheckpointRef({ entries: store.entries, checkpointId: backup.checkpointId });
       assert.equal(recovery.ok, false);
       assert.equal(recovery.reason, "target_not_visible");
-      const miss = await TOOL_HANDLERS.loopforge_replay(mgr, {
+      const miss = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline",
         loopId, filter: { ...filter, transactionId: "another-transaction" },
       });
       assert.deepEqual(miss.items, []);
@@ -206,7 +208,7 @@ describe("exact committed history queries", () => {
     const mgr = new SessionManager(store);
     try {
       for (const filter of [{}, { commandId: " " }, { incorrect: "test" }, { filePath: 1 }, null]) {
-        assert.equal((await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, filter })).error, "invalid_argument");
+        assert.equal((await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", loopId, filter })).error, "invalid_argument");
         assert.equal((await TOOL_HANDLERS.loopforge_status(mgr, {
           loopId, filter, view: "explain",
         })).error, "invalid_argument");

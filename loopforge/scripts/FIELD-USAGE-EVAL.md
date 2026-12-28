@@ -29,12 +29,10 @@ For every run, record per round:
 
 - `contextMode` and `contextReason`, with the prompt's strategy label;
 - machine motion (Git changed files / HEAD) and after-phase command results;
-- whether the committed evaluation satisfied the required `memory_patch`
-  contract, using `{}` for a checked round with no durable change, and whether
-  any entry it targeted was new, corrected, or removed;
-- whether the next prompt rendered the full Loop Memory (all ids, text and
-  `(rN)` source rounds) and used the state pointer only for unchanged
-  governance text;
+- whether the author omitted `memory_patch`, submitted a no-op or changed memory,
+  and which entries were new, corrected or removed,
+- which selected entries were shown, shelved or omitted by budget and whether
+  the agent could read the source on demand,
 - whether Operator bindings rendered only as `verify_with` metadata, and
   whether a success claim contradicted by a failed required command was
   rejected by the round gate (the gate never rejects on entrypoint changes,
@@ -61,12 +59,12 @@ agent's choices afterward.
 | The Agent judges a clean next conversation worthwhile | `next_context: "fresh_invocation"` | The next prompt reports fresh context with `agent_requested`; Loop Memory and governance are still present |
 | A worker returns | `worker_results` | The report is stored and operator requirements are unchanged |
 | The Agent's memory is stale against committed facts | `loopforge_dream` with one `memory_patch` | No round advances; the held prompt is recompiled with a new handle; replay/explain show the dream, and later entries carry `(rN)` |
-| Files changed | none (machine observation) | `loopforge_replay` / `view: explain` show the Git workspace delta and `entrypointChanged` facts; no Agent report to reconcile |
+| Files changed | none (machine observation) | `view="history", select="timeline", detail=true` and standalone `view="explain"` show the Git workspace delta and `entrypointChanged` facts; no Agent report to reconcile |
 | A round is blocked | `decision`, `blocker` | The author explains the blocked stop |
-| No event in this round | `memory_patch: {}`; if continuing, an Agent-chosen `next_context` | No durable memory change or unsupported optional claim is fabricated; a continuing round still has a valid context decision |
+| No event in this round | Omit `memory_patch` when unchanged. Choose `next_context` if continuing. | No durable memory change or unsupported optional claim is fabricated; a continuing round still has a valid context decision |
 
 Control rounds: include at least one round per task where no labeled event
-occurs. The required no-op memory patch is not an invented memory entry. A
+occurs. Omission and an explicit empty patch both leave memory unchanged. A
 continuing control round still requires `next_context`, whose choice is judged
 from the work and the Agent's stated reasoning. Invented discoveries, memory
 changes or unsupported context changes fail the run. Removed fields
@@ -77,8 +75,8 @@ diagnostic, and using one as an opportunity point is a harness error, not a
 model failure.
 
 Metric basis: required-field compliance is reported separately from field
-adoption. For `memory_patch`, report valid submissions and distinguish no-op
-from meaningful changes. For continuing rounds, report valid `next_context`
+adoption. For `memory_patch`, distinguish omitted fields, explicit no-ops
+and meaningful changes. For continuing rounds, report valid `next_context`
 submissions and the chosen mode. `retainedFieldUsage` is the adoption metric for
 optional opportunity fields; it counts only rounds whose field accounting is
 complete. `attemptedFieldUsage` is a comparison counter, never the usage rate.

@@ -65,9 +65,9 @@ interface RpcResponse {
   error?: { code?: number };
 }
 
-function spawnRpcServer(cwd = process.cwd()) {
+function spawnRpcServer(cwd = process.cwd(), env = process.env) {
   const child = spawn(process.execPath, [resolve("dist/cli.js"), "mcp"], {
-    cwd,
+    cwd, env,
     stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdout.setEncoding("utf8");
@@ -351,11 +351,34 @@ describe("MCP stdio input boundary", () => {
       assert.equal(unresumable.code, "state_unavailable");
       assert.match(String(unresumable.message), /no saved session found/);
 
-      const missingReplay = await call("loopforge_replay", { loopId: "ghost-loop" });
+      const missingReplay = await call("loopforge_status", { view: "history", select: "timeline", loopId: "ghost-loop" });
       assert.equal(missingReplay.code, "state_unavailable");
       assert.match(String(missingReplay.message), /no committed rounds found/);
     } finally {
       await rpc.close();
+    }
+  });
+
+  it("advertises timeline on both channels and keeps diagnostics standalone", async () => {
+    for (const hosted of [false, true]) {
+      const rpc = spawnRpcServer(process.cwd(), { ...process.env, LOOPFORGE_HOST_CHANNEL: hosted ? "test" : "" });
+      try {
+        const init = await rpc.request("initialize");
+        const result = init.result as { capabilities: { experimental: Record<string, {
+          selectors: { history: string[] }; explainSection?: string;
+        }> } };
+        const context = result.capabilities.experimental["loopforge/context"]!;
+        assert.deepEqual(context.selectors.history, ["timeline", "compare"]);
+        assert.equal(context.explainSection, hosted ? undefined : "delivery");
+        const list = (await rpc.request("tools/list")).result as { tools: { name: string; inputSchema: {
+          properties: Record<string, { enum: string[] }>;
+        } }[] };
+        const fields = list.tools.find(t => t.name === "loopforge_status")!.inputSchema.properties;
+        assert.ok(!list.tools.some(t => t.name === "loopforge_replay"));
+        assert.ok(context.selectors.history.every(k => fields.select!.enum.includes(k)));
+        assert.equal(fields.section!.enum.includes("delivery"), !hosted);
+        for (const name of ["explain", "audit"]) assert.equal(fields.view!.enum.includes(name), !hosted);
+      } finally { await rpc.close(); }
     }
   });
 
@@ -391,7 +414,7 @@ describe("MCP stdio input boundary", () => {
       assert.match(String(contextMode.description), /recovery_redo/);
       assert.match(String(contextMode.description), /provider prompt\/KV caches/);
       assert.match(String(contextMode.description), /implicit model habits/);
-      // v4.1.5: the gate tools are gone; operator assistance is always on.
+      // Standalone MCP retains operator assistance.
       const assist = tools.find((tool) => tool.name === "loopforge_operator_assist");
       assert.ok(assist, "loopforge_operator_assist must be advertised");
       assert.equal(
@@ -542,8 +565,8 @@ describe("MCP concurrency — read-only and control lanes", () => {
         "the cancelled attempt committed no feedback");
 
       const replay = toolPayload(await rpc.request("tools/call", {
-        name: "loopforge_replay",
-        arguments: { loopId: loop.loopId },
+        name: "loopforge_status",
+        arguments: { view: "history", select: "timeline", loopId: loop.loopId },
       }));
       assert.equal((replay.error as Record<string, unknown>).code,
         "state_unavailable",
@@ -583,8 +606,8 @@ describe("MCP concurrency — read-only and control lanes", () => {
       assert.equal(nextPayload.sessionStatus, "stopped");
 
       const replay = toolPayload(await rpc.request("tools/call", {
-        name: "loopforge_replay",
-        arguments: { loopId: loop.loopId },
+        name: "loopforge_status",
+        arguments: { view: "history", select: "timeline", loopId: loop.loopId },
       }));
       assert.equal((replay.error as Record<string, unknown>).code,
         "state_unavailable",

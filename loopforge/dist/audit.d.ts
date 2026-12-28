@@ -1,6 +1,6 @@
 /** v2.12 / v4.1.5: Read-only, replayable end-of-loop audit.
  *
- *  Positioning vs loopforge_replay: replay is the factual timeline (what
+ *  Positioning vs history: the timeline is the factual timeline (what
  *  happened per round); audit adds record integrity and the loop-level facts
  *  that are not round rows (operator assistance, terminal reason). Everything
  *  is derived from committed vault entries — audit never writes.

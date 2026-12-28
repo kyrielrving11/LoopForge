@@ -366,7 +366,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
         chars_after: 0,
       });
 
-      const replay = await TOOL_HANDLERS.loopforge_replay(mgr, { loopId, detail: true });
+      const replay = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", loopId, detail: true });
       const rows = replay.items as Array<Record<string, unknown>>;
       assert.deepEqual(rows[0]?.memory_dreams, [{
         upserted_ids: ["x"],

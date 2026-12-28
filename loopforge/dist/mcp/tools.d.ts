@@ -1,8 +1,6 @@
 /** LoopForge MCP — Tool definitions and handlers.
  *
- * 10 tools: start, next, dream, status, stop, pause, resume, replay,
- *           checkpoint, operator_assist.
- * status handles read-only inspection and static parameter help.
+ * loopforge_status handles all reads, including history and static help.
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
 import type { SessionManager } from "./session.js";
@@ -16,6 +14,8 @@ import { type TrustedInput } from "../protocol.js";
  *  the guard makes a stale caller fail loudly instead of silently dropping
  *  the field. */
 export declare const START_INPUT_KEYS: readonly ["task", "loopId", "constraints", "criteria", "criterionBindings"];
+export declare const HISTORY_SELECTORS: readonly ["timeline", "compare"];
+export declare const DIAGNOSTIC_VIEWS: readonly string[];
 type JsonSchema = Record<string, unknown>;
 export declare const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema>;
 /** MCP tool contracts include the model-visible input and structured output
@@ -65,12 +65,13 @@ export declare const TOOL_SCHEMAS: ({
     outputSchema: JsonSchema;
     name: string;
     description: string;
-} | {
+})[];
+export declare const HOSTED_TOOL_SCHEMAS: {
     inputSchema: JsonSchema;
     outputSchema: JsonSchema;
     name: string;
     description: string;
-})[];
+}[];
 export declare class ToolInputValidationError extends Error {
     constructor(message: string);
 }

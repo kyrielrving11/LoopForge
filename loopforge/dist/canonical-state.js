@@ -238,7 +238,7 @@ export function renderCanonicalStateMarkdown(state, options) {
         const shown = rejections.slice(-FINDING_HISTORY_CAP);
         if (rejections.length > shown.length) {
             lines.push(`- (+${rejections.length - shown.length} earlier rejection(s); ` +
-                "`loopforge_status view=explain` lists every governance event)");
+                "standalone `loopforge_status view=explain` lists every governance event)");
         }
         for (const fact of shown) {
             const ids = fact.findingIds.length > 0

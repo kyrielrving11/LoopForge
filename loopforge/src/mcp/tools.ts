@@ -1,8 +1,6 @@
 /** LoopForge MCP — Tool definitions and handlers.
  *
- * 10 tools: start, next, dream, status, stop, pause, resume, replay,
- *           checkpoint, operator_assist.
- * status handles read-only inspection and static parameter help.
+ * loopforge_status handles all reads, including history and static help.
  * Each handler receives SessionManager + parsed input, returns the output object.
  */
 
@@ -109,8 +107,22 @@ export const START_INPUT_KEYS = [
 
 const historyFilterSchema = {
   ...HISTORY_FILTER_SCHEMA,
-  description: "Replay or explain. Match all keys exactly in one committed record before paging.",
+  description: "Match all history filter keys exactly in one committed record before paging.",
 };
+
+// The hosted work surface leaves diagnostics to the standalone tools and CLI.
+export const HISTORY_SELECTORS = ["timeline", "compare"] as const;
+export const DIAGNOSTIC_VIEWS: readonly string[] = ["audit", "explain"];
+function statusViews(hosted: boolean) {
+  return {
+    view: { type: "string", enum: ["session", "loop", "all", "handle", "current", "inputs", "memory", "history", "help",
+      ...(hosted ? [] : DIAGNOSTIC_VIEWS)],
+      description: "loop for counts, all for saved loops." + (hosted ? "" : " audit for integrity, explain for committed facts.") },
+    section: { type: "string", enum: ["all", "revisions", "links", "changes", "revisit", ...(hosted ? [] : ["delivery"])],
+      description: "Omit for the memory directory. all reads every body. revisit lists marks. changes takes an input sourceRef." +
+        (hosted ? "" : " delivery is for explain.") },
+  };
+}
 
 const TOOL_BASE_SCHEMAS = [
   {
@@ -228,7 +240,7 @@ const TOOL_BASE_SCHEMAS = [
         evaluation: {
           type: "object" as const,
           description: "Structured round report. Omit for recovery or instruction-only recompilation. No embedded evaluation blocks.",
-          required: ["decision", "memory_patch"],
+          required: ["decision"],
           properties: {
             decision: {
               type: "string" as const,
@@ -330,18 +342,14 @@ const TOOL_BASE_SCHEMAS = [
       properties: {
         sessionId: { type: "string" as const, description: "Live session only." },
         loopId: { type: "string" as const, description: "Durable ID, including after restart." },
-        view: {
-          type: "string" as const,
-          enum: ["session", "loop", "all", "audit", "explain", "handle", "current", "inputs", "memory", "history", "help"],
-          description: "loop for counts, all for saved loops, audit for integrity, explain for committed facts.",
-        },
+        ...statusViews(false),
         topic: { type: "string", enum: Object.keys(TOOL_HELP), description: "Only for help. No loop needed." },
         round: {
           type: "number" as const,
-          description: "One round for explain or history.",
+          description: "One round of history.",
         },
-        select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "draft", "task", "restore", "compare"],
-          description: "current returns a compact index. Use restore for full recovery, focus for orientation, handoff for the previous author report, draft for saved work here, task for initial acceptance and current requirement references. inputs supports directory, initial, active and read. history compare takes any of basis, previous or current." },
+        select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "draft", "task", "restore", ...HISTORY_SELECTORS],
+          description: "current returns a compact index. Use restore for full recovery, focus for orientation, handoff for the previous author report, draft for saved work here, task for initial acceptance and current requirement references. inputs supports directory, initial, active and read. history defaults to reports. timeline includes rollbacks. compare takes basis, previous or current." },
         refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
         excerpt: INITIAL_EXCERPT_SCHEMA,
         basis: { type: "object", required: ["kind"], additionalProperties: false,
@@ -357,13 +365,14 @@ const TOOL_BASE_SCHEMAS = [
         snapshotRef: { type: "string", description: "current, inputs or history compare. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
         memoryIds: { type: "array", minItems: 1, items: { type: "string" }, description: "One or more current entries in order. For one ID add versionRef for details or section=revisions for history." },
         search: { type: "string", description: "Literal memory search in IDs, titles and text. Returns a short excerpt per hit." },
-        section: { type: "string", enum: ["all", "revisions", "links", "changes", "revisit", "delivery"],
-          description: "Omit for the memory directory. all reads every body. revisit lists marks. changes takes an input sourceRef. delivery is for explain." },
-        deliveryRef: { type: "string", description: "Pin an input read or inspect a delivery." },
+        deliveryRef: { type: "string", description: "Pin an input read to a delivery." },
         versionRef: { type: "string" }, textRef: { type: "string" },
         sourceRef: { type: "string" },
         pageSize: { type: "integer", minimum: 1, description: "Maximum rows per source page." },
         cursor: { type: "string", description: "Repeat the same query with nextCursor. Join fragment.json in order through final, then parse as JSON." },
+        start: { type: "integer", minimum: 1, description: "First timeline round, inclusive." },
+        end: { type: "integer", minimum: 1, description: "Last timeline round, inclusive." },
+        detail: { type: "boolean", description: "Include retained reports and observations in the timeline." },
         filter: historyFilterSchema,
       },
       required: [],
@@ -402,45 +411,6 @@ const TOOL_BASE_SCHEMAS = [
         },
       },
       required: ["sessionId"],
-    },
-  },
-  {
-    name: "loopforge_replay",
-    description:
-      "Find committed positions in order by sessionId or loopId. Optional inclusive start/end and exact filter " +
-      "apply before paging. Default items are compact. Use detail=true for retained reports, evidence and memory IDs, " +
-      "or loopforge_status(loopId, view=memory, memoryIds) for current text. Add section=revisions for history. " +
-      "Repeat selectors with nextCursor as cursor. Join fragment.json through final before parsing.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        sessionId: {
-          type: "string" as const,
-          description: "Session ID to replay (live sessions).",
-        },
-        loopId: {
-          type: "string" as const,
-          description: "Loop ID to replay from the vault — works without a " +
-            "live session, e.g. after a restart.",
-        },
-        filter: historyFilterSchema,
-        detail: { type: "boolean", description: "Include full retained reports and observations." },
-        pageSize: { type: "integer", minimum: 1 },
-        cursor: { type: "string" },
-        start: {
-          type: "integer" as const,
-          minimum: 1,
-          description: "First round of the explicit window (inclusive).",
-        },
-        end: {
-          type: "integer" as const,
-          minimum: 1,
-          description: "Last round of the explicit window (inclusive).",
-        },
-      },
-      // v3.3.1: either identifier resolves the timeline; sessionId wins when
-      // both are given (it also disambiguates re-used loopIds).
-      required: [],
     },
   },
   {
@@ -886,6 +856,11 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       lease: { type: ["object", "null"], additionalProperties: true },
       metrics: { type: "object", additionalProperties: true },
       last_submission: { type: ["object", "null"], additionalProperties: true },
+      select: { type: "string" },
+      items: { type: "array", items: { type: "object", additionalProperties: true } },
+      snapshotRef: { type: "string" }, nextCursor: { type: "string" },
+      query: { type: "object", additionalProperties: true },
+      window: { type: "object", additionalProperties: true },
     },
     additionalProperties: true,
   },
@@ -911,29 +886,6 @@ export const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema> = {
       sessionId: { type: "string" },
       round: { type: "number" },
       status: { type: "string" },
-    },
-    additionalProperties: true,
-  },
-  loopforge_replay: {
-    type: "object",
-    properties: {
-      ok: { type: "boolean" },
-      error: { type: "object", additionalProperties: true },
-      sessionId: { type: "string" },
-      loopId: { type: "string" },
-      view: { const: "replay" },
-      snapshotRef: { type: "string" },
-      nextCursor: { type: "string" },
-      items: { type: "array", items: { type: "object", additionalProperties: true } },
-      query: { type: "object", additionalProperties: true,
-        description: "Exact filter and matching record counts before paging." },
-      window: {
-        type: "object",
-        additionalProperties: true,
-        description:
-          "With a filter, totalRounds counts distinct matching round positions " +
-          "across evaluations and rollback directives before paging.",
-      },
     },
     additionalProperties: true,
   },
@@ -1031,6 +983,12 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
     additionalProperties: true,
   },
 }));
+
+export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
+  if (tool.name !== "loopforge_status") return tool;
+  const schema = tool.inputSchema;
+  return { ...tool, inputSchema: { ...schema, properties: { ...schema.properties as JsonSchema, ...statusViews(true) } } };
+});
 
 const TOOL_DISPATCH_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
   name: schema.name,
@@ -1528,6 +1486,34 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     }
     if ("topic" in input) return { error: "invalid_argument", errorMessage: "Use topic only with view=help." };
 
+    if (input.view === "history" && input.select === "timeline") {
+      if (Object.keys(input).some(k => !["view", "select", "loopId", "sessionId", "start", "end", "detail", "filter", "pageSize", "cursor"].includes(k)))
+        return { error: "invalid_argument", errorMessage: "Timeline accepts start/end, detail, filter and paging. Omit select for round or refs." };
+      const { sessionId, loopId } = input;
+      if ((sessionId !== undefined && typeof sessionId !== "string") ||
+          (loopId !== undefined && typeof loopId !== "string") || (!sessionId && !loopId))
+        return { error: "invalid_argument", errorMessage: "Use loopId or a live sessionId for the timeline." };
+
+      const live = sessionId ? mgr.get(sessionId) : undefined;
+      if (live && loopId && live.loopId !== loopId)
+        return { error: "invalid_argument", errorMessage: "sessionId and loopId refer to different loops" };
+      const resolved = live?.loopId ?? loopId;
+      if (!resolved) return { error: "session_not_found", errorMessage: "Use loopId for a saved timeline.", sessionId };
+      if (input.detail !== undefined && typeof input.detail !== "boolean")
+        return { error: "invalid_argument", errorMessage: "detail must be a boolean" };
+      try {
+        const options = { filter: parseHistoryFilter(input.filter), compact: input.detail !== true,
+          start: input.start as number | undefined, end: input.end as number | undefined };
+        return mgr.getHistoryPage(resolved, {
+          view: "history", ...(live ? { sessionId } : {}), options,
+          cursor: input.cursor as string | undefined, pageSize: input.pageSize as number | undefined,
+        });
+      } catch (error) {
+        if (error instanceof HistoryFilterError || error instanceof ReplayWindowError)
+          return { error: "invalid_argument", errorMessage: error.message };
+        return stateErrorResult(error) ?? { error: "source_unavailable" };
+      }
+    }
     if (input.view === "explain" && input.section === "delivery") {
       const { loopId, section, view, ...query } = input;
       if (typeof loopId !== "string" || !loopId) return { error: "invalid_argument" };
@@ -1910,38 +1896,6 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
       errorMessage: "Conditional pause refused. The session must still own the same idle, live prompt. Check loopforge_status.",
     };
     return { ...result };
-  },
-
-  async loopforge_replay(mgr, input): Promise<Record<string, unknown>> {
-    const sessionId = String(input.sessionId ?? "");
-    const loopId = String(input.loopId ?? "");
-    if (!sessionId && !loopId) {
-      return {
-        error: "invalid_argument",
-        errorMessage: "sessionId or loopId is required — pass loopId to replay a loop " +
-          "after a restart (no live session)",
-      };
-    }
-
-    const live = sessionId ? mgr.get(sessionId) : undefined;
-    if (live && loopId && live.loopId !== loopId)
-      return { error: "invalid_argument", errorMessage: "sessionId and loopId refer to different loops" };
-    if (!live && !loopId)
-      return { error: "session_not_found", errorMessage: "Pass loopId to replay from the vault.", sessionId };
-    if (input.detail !== undefined && typeof input.detail !== "boolean")
-      return { error: "invalid_argument", errorMessage: "detail must be a boolean" };
-    try {
-      const options = { filter: parseHistoryFilter(input.filter), compact: input.detail !== true,
-        start: input.start as number | undefined, end: input.end as number | undefined };
-      return mgr.getHistoryPage(live?.loopId ?? loopId, {
-        view: "replay", ...(live ? { sessionId } : {}), options,
-        cursor: input.cursor as string | undefined, pageSize: input.pageSize as number | undefined,
-      });
-    } catch (error) {
-      if (error instanceof HistoryFilterError || error instanceof ReplayWindowError)
-        return { error: "invalid_argument", errorMessage: error.message };
-      return stateErrorResult(error) ?? { error: "source_unavailable" };
-    }
   },
 
   async loopforge_resume(mgr, input): Promise<Record<string, unknown>> {

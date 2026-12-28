@@ -134,16 +134,35 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
   const bodies = candidates.filter(c => c.item.role === "memory");
   const selectedInputs = candidates.filter(c => c.item.role === "input").length;
   const revisit = view.versions.filter(v => v.revisit).length;
-  const header = (remaining: number, deferred: number, notice = false) => [
-    view.entries.length + " entries · " + (view.entries.length - bodies.length) +
-      " shelved · " + remaining + " omitted",
-    "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryIds for text · search for excerpts" : ""),
-    ...(notice && revisit ? [revisit + " marked for review · view=memory section=revisit"] : []),
-    ...(opening ? ["Independent opening · recorded facts and author selections. Read view=current select=restore or view=history for observation refs."] : []),
-    ...(selectedInputs ? [selectedInputs + " input selections in place · " + deferred +
-      " deferred by budget. Read pointers via view=inputs."] : []),
-  ].join("\n");
-  const base = header(candidates.length - selectedInputs, selectedInputs);
+  const shelved = view.entries.length - bodies.length;
+  const header = (remaining: number, deferred: number, notice = false) => {
+    const counts = [
+      view.entries.length && view.entries.length + (view.entries.length === 1 ? " entry" : " entries"),
+      shelved && shelved + " shelved",
+      remaining && remaining + " omitted",
+    ].filter(Boolean).join(" · ");
+    return [
+      counts,
+      "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryIds for text · search for excerpts" : ""),
+      notice && revisit && revisit + " marked for review · view=memory section=revisit",
+      opening && "Independent opening · recorded facts and author selections. Read view=current select=restore or view=history for observation refs.",
+      selectedInputs && selectedInputs + (selectedInputs === 1 ? " input selected" : " inputs selected") +
+        (deferred ? " · " + deferred + " deferred by budget" : "") + ". Read pointers via view=inputs.",
+    ].filter(Boolean).join("\n");
+  };
+  // An exact fit needs no omission notice. Reserve its cost only when
+  // some work actually cannot fit, before choosing a partial display.
+  const full = header(0, 0);
+  let fullBytes = Buffer.byteLength(full), fullLength = full.length;
+  const fits = candidates.every(({ item, line }) => {
+    if (item.role === "input") fullLength += inputCosts?.get(inputKey(item.ref, item.partId!)) ?? 0;
+    else if (line) {
+      fullLength += line.length + 1;
+      fullBytes += Buffer.byteLength(line) + 1;
+    } else return false;
+    return fullLength <= chars && fullBytes <= LOOP_MEMORY_LIMITS.displayBytes;
+  });
+  const base = fits ? full : header(candidates.length - selectedInputs, selectedInputs);
   let bytes = Buffer.byteLength(base), length = base.length;
   const blocked = new Set<number>();
   const lines: string[] = [], items: DeliveryItem[] = [];

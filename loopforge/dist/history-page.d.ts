@@ -6,7 +6,7 @@ export type HistoryPageQuery = {
     pageSize?: number;
     cursor?: string;
 } & ({
-    view: "replay";
+    view: "history";
     sessionId?: string;
     options: ReplayWindowOptions;
 } | {

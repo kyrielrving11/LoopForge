@@ -305,7 +305,7 @@ describe("v4.1.0 — history read budget", () => {
         "status composes every projection from one snapshot");
 
       store.resetListEntries();
-      const replay = await TOOL_HANDLERS.loopforge_replay(mgr, {
+      const replay = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline",
         loopId: "read-views",
       });
       assert.equal(replay.error, undefined);

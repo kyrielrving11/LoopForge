@@ -160,7 +160,7 @@ a question and selects it for an independent start in this attempt.
   intact. If deferred by budget, use the exact read route above.
 - Use `section="changes"` with `sourceRef` from a trusted input to inspect
   additions and revisions in receipt order.
-- A notice can fit even when its selected body is omitted. Check
+- A notice can fit even when its selected body is omitted. In standalone MCP check
   `view="explain", section="delivery"` with the returned `deliveryRef` and
   one ID in `memoryIds` or `sourceRef`. A compiled plan records what was
   rendered. Only a trusted host can confirm the opening.
@@ -196,22 +196,29 @@ Use these to inspect, never to advance:
   session status, current handle (or the reason it cannot be used) and the next
   step; it computes no metrics, receipts, workspace observation or history
   narrative and never writes.
+- `loopforge_status` with `loopId` and `view="history"` reads round reports.
+  Use `round` or exact `refs` for specific records. Add `select="timeline"`
+  for compact positions including rollbacks, optional inclusive `start` and
+  `end`, and `detail=true` for retained reports, observations and memory IDs.
+  Use `select="compare"` to compare a basis and observations.
+
+Standalone diagnostics
+
 - `loopforge_status` `view: "audit"`: end-of-loop record integrity, per-round
   facts, operator-assistance exchanges, command failures and entrypoint changes.
 - `loopforge_status` `view: "explain"` with `loopId` and a positive `round`
   lists committed patch IDs, including dreams, and that round's reports,
   observations, exchanges and recovery details. The objective and terminal
   state remain loop-wide. Omit `round` and `filter` for the whole timeline.
-- `loopforge_replay` lists compact committed positions. Set `detail=true`
-  for the retained report, blocker, observations and memory operation IDs.
-  An upsert can repeat unchanged text. Use `view="memory"`, `memoryIds` and
-  `section="revisions"` for patch history. Omit `section` for current text.
 
-Replay and Explain return `items`. Distinguish evaluations, rollbacks,
+An upsert can repeat unchanged text. Use `view="memory"` with a single ID in
+`memoryIds` and `section="revisions"` for its history. Omit `section` for current text.
+
+Timeline and Explain return `items`. Distinguish evaluations, rollbacks,
 legacy rows and loop-wide facts by `kind`. Use the same cursor and fragment
 procedure as for [current work](#current-work-and-originals).
 
-For a targeted read, see the `filter` fields in the live schemas for replay
+For a targeted read, see the `filter` fields in the status schema for timeline
 and explain. Both query the same committed branch before paging.
 
 The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
@@ -224,7 +231,7 @@ republish the held state. Status is read-only.
 
 ## Operator assistance and delegation
 
-If a missing decision can be supplied now, call `loopforge_operator_assist`
+If a missing decision can be supplied now and the tool is available, call `loopforge_operator_assist`
 with `operation="request"`, `submissionHandle`, `question` and `blocker`.
 This pauses the held attempt. Ask the operator and relay the actual answer
 using `operation="respond"`, the current handle, `requestId` and `response`.

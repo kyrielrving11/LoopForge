@@ -377,7 +377,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         confirmedOpenings: held.sources.openingAcks?.map(({ plan }) => ({
             deliveryRef: plan.deliveryRef, items: plan.items.filter(i => i.reasons.includes("opening")),
         })),
-        read: ["inputs", "memory", "history", "explain/delivery"],
+        read: ["inputs", "memory", "history"],
     } : undefined;
     return page([{ work, ...identity, ...resolved, observations: before }]);
 }

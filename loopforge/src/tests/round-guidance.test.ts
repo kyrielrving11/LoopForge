@@ -42,7 +42,6 @@ describe("v4.0.4 — runtime round guidance", () => {
       ROUND_BOUNDARY_SIZING,
       ROUND_BOUNDARY_SUBMISSION,
       ROUND_BOUNDARY_NON_BOUNDARIES,
-      OPERATOR_ASSISTANCE_GUIDANCE,
     ]) {
       assert.ok(prompt.includes(sentence), "prompt guidance must use the shared constant");
     }
@@ -53,6 +52,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.match(ROUND_BOUNDARY_SIZING, /stable/);
     assert.match(ROUND_BOUNDARY_SIZING, /remaining work is separable/);
     assert.match(ROUND_BOUNDARY_SUBMISSION, /Only complete/);
+    assert.doesNotMatch(prompt, /loopforge_operator_assist/);
     assert.match(OPERATOR_ASSISTANCE_GUIDANCE, /loopforge_operator_assist/);
     for (const phrase of [
       "Stay in this round without a call", "Dream anytime", "submit progress",

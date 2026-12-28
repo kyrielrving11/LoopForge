@@ -345,7 +345,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
   for (const level of ["l0", "l1", "l2"] as const) {
     it(`${level} carries the minimal submission contract without per-field prose`, () => {
       const prompt = assemble(minimalState({ stateFilePath: "" }), { level }).renderedPrompt;
-      // Every level names the required fields and the optional field names;
+      // Only the independent opening names optional fields.
       // L2 spells the minimal continuing/stopping shapes out once, L1/L0 keep
       // it to one line.
       if (level === "l2") {
@@ -356,16 +356,11 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         assert.match(prompt, /`loopforge_next` tool schema/);
         assert.match(prompt, /[Oo]ptional: .*output_summary/);
         assert.match(prompt, /[Oo]ptional: .*worker_results/);
-        assert.match(prompt, /[Oo]ptional: .*worker_results/);
-        assert.doesNotMatch(prompt, /[Oo]ptional: .*memory_patch/,
-          "a required field is not listed as optional");
+        assert.match(prompt, /[Oo]ptional: .*memory_patch/);
       } else {
-        // v4.1.7: a continuing invocation keeps only the call shape and the
-        // required fields; the optional names live at L2 and in tools/list.
-        assert.match(prompt,
-          /decision, memory_patch/);
+        assert.match(prompt, /decision · next_context only for continue · blocker only for blocked/);
         assert.match(prompt, /→ tools\/list/);
-        assert.match(prompt, /`\{\}` = no memory change/);
+        assert.doesNotMatch(prompt, /loopforge_next\(submissionHandle, evaluation\).*memory_patch/);
         assert.doesNotMatch(prompt, /[Oo]ptional: /);
         assert.doesNotMatch(prompt, /Loop Memory carries into every later round/);
       }

@@ -536,7 +536,7 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
       memorySection(withInstruction.prompt),
       memorySection(without.prompt),
     );
-    assert.match(memorySection(withInstruction.prompt), /0 entries/);
+    assert.match(memorySection(withInstruction.prompt), /view=memory/);
     assert.deepEqual(
       withInstruction.criterion_statuses,
       without.criterion_statuses,
@@ -572,7 +572,7 @@ describe("v4.1.1 — Loop Memory across a rejection", () => {
       assert.equal(rejected.enforcementAction, "reject");
       assert.doesNotMatch(String(rejected.prompt), /REJECTED_MEMORY_MARKER/,
         "a rejected attempt never changes Loop Memory");
-      assert.match(String(rejected.prompt), /0 entries/);
+      assert.match(String(rejected.prompt), /view=memory/);
       const accepted = await advanceWithHeld(mgr, started.sessionId, {
         ...continuingEvaluation(),
         memory_patch: {

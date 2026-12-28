@@ -158,10 +158,7 @@ export function evaluationContractIssues(
   } else if (decision !== "continue" && decision !== "complete" && decision !== "blocked") {
     push("decision", "invalid_value", "continue | complete | blocked");
   }
-  if (!("memory_patch" in raw) || raw.memory_patch === undefined) {
-    push("memory_patch", "required",
-      "memory_patch is required; {} means checked and nothing durable changed");
-  } else {
+  if (Object.hasOwn(raw, "memory_patch")) {
     for (const issue of loopMemoryStructureIssues(raw.memory_patch)) {
       push(issue.path, issue.code, issue.detail);
     }
@@ -238,7 +235,7 @@ export function buildSelfEvaluation(
     sink?.push("output_summary", "invalid_value", "dropped",
       "expected a string; the value was dropped");
   }
-  const memoryPatch = parseLoopMemoryPatch(raw.memory_patch, sink);
+  const memoryPatch = Object.hasOwn(raw, "memory_patch") ? parseLoopMemoryPatch(raw.memory_patch, sink) : {};
   if (!memoryPatch) {
     // The contract check above guarantees this is unreachable; fail loudly
     // rather than fabricating a no-op.
@@ -269,7 +266,7 @@ export function buildSelfEvaluation(
 
 /** Stored documents must already be canonical. Never repair persisted input on read. */
 export function isStoredEvaluation(raw: unknown): raw is SelfEvaluation {
-  return isRecord(raw) && !evaluationContractIssues(raw).length &&
+  return isRecord(raw) && Object.hasOwn(raw, "memory_patch") && !evaluationContractIssues(raw).length &&
     isDeepStrictEqual(raw, buildSelfEvaluation(raw));
 }
 

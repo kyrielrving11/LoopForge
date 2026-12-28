@@ -66,7 +66,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       assert.equal(result.error, undefined, view);
       assert.doesNotMatch(JSON.stringify(result), /SHELVED|SECRET_TITLE/, view);
     }
-    assert.doesNotMatch(JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId })), /SHELVED|SECRET_TITLE/);
+    assert.doesNotMatch(JSON.stringify(await TOOL_HANDLERS.loopforge_status(manager, { view: "history", select: "timeline", loopId })), /SHELVED|SECRET_TITLE/);
     assert.match(JSON.stringify(await status("memory", { memoryIds: [entry.id] })), /SHELVED/);
     assert.equal((await status("unrecognized")).error, "invalid_argument");
   });

@@ -10,7 +10,7 @@ import { readPage } from "./read-page.js";
 import { rootBranchId } from "./round-transaction.js";
 
 export type HistoryPageQuery = { pageSize?: number; cursor?: string } & (
-  | { view: "replay"; sessionId?: string; options: ReplayWindowOptions }
+  | { view: "history"; sessionId?: string; options: ReplayWindowOptions }
   | { view: "explain"; filter?: HistoryFilter; round?: number }
 );
 
@@ -25,7 +25,7 @@ export function historyPage(store: LoopStore, history: CommittedHistory, loopId:
   const gaps: { reason: string }[] = [];
   if (history.legacyRounds.length) gaps.push({ reason: "legacy_history" });
   if (!history.governance.valid) gaps.push({ reason: "governance_unavailable" });
-  if (view === "replay") {
+  if (view === "history") {
     const { options, sessionId } = request;
     const { timeline, rollbacks, query, window } = new ReplayBackend(store).page(loopId, options, history);
     if (!sessionId && !history.views.length && !history.legacyRounds.length)
@@ -33,6 +33,7 @@ export function historyPage(store: LoopStore, history: CommittedHistory, loopId:
     if (sessionId) meta.sessionId = sessionId;
     if (query) meta.query = query;
     if (query?.gitCoverage?.unknown) gaps.push({ reason: "unknown_git_coverage" });
+    meta.select = "timeline";
     meta.window = window;
     meta.detail = !options.compact;
     const records: Record<string, unknown>[] = timeline.map(row => ({ kind: row.legacy ? "legacy" : "evaluation", ...row }));

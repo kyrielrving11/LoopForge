@@ -488,9 +488,9 @@ describe("Loop Memory — formatting and receipt effect", () => {
     assert.doesNotMatch(body, /ship the parser|flaky test/);
   });
 
-  it("renders an empty memory explicitly", () => {
+  it("keeps only the read route for empty memory", () => {
     const body = formatLoopMemoryPrompt(emptyLoopMemoryView());
-    assert.match(body, /^0 entries · 0 shelved/m);
+    assert.equal(body, "loopforge_status(loopId, view=memory)");
     assert.doesNotMatch(body, /- \[/);
   });
 

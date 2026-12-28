@@ -2,6 +2,10 @@
 
 ## 4.2.0
 
+- Read the timeline with `loopforge_status` using `view="history"` and
+  `select="timeline"`. Standalone MCP retains audit and explain. Evaluations
+  may omit `memory_patch` when unchanged. Dream and recovery still require it.
+
 - Use `display` for persistent memory visibility and `section="changes"` with
   `sourceRef` to inspect trusted input changes on demand. Watch registrations
   and acknowledgements have been removed.

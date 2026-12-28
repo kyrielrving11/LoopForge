@@ -353,6 +353,8 @@ With a durable loop ID, use `loopforge_status` and these views.
 - `history` reads committed rounds on the visible branch, including full report
   text. Select by `round`, an exact `filter`, or an ordered list of observation,
   report or transaction `refs`. Held work never creates a history entry.
+- `history` with `select="timeline"` includes rollbacks and compact round positions.
+  Use `start` and `end` for an inclusive range and `detail=true` for retained records.
 - `history` with `select="compare"` reads one visible snapshot. Supply any of
   `basis`, `previous`, `current`. The last two are exact observation refs from
   current or committed history. Use an initial task, an input or named part,
@@ -404,7 +406,7 @@ writing. This release has no remote identity service.
 
 ### Memory controls in 4.2.0
 
-New entries start shelved. A prompt includes a count and lookup route.
+New entries start shelved. Empty memory shows just the lookup route.
 Use `display: [{id: "plan", expanded: true}]` to keep a body visible, `false` to shelve it,
 and `remove` to retire a current ID. A continuing evaluation can use
 `show_next` for a shelved entry in the direct successor only. Explicit edits
@@ -584,9 +586,10 @@ file disabled, the prompt falls back to inline text — including the operator
 answer. The default prompt ceilings are 20,000 / 50,000 / 100,000 characters
 for L0 / L1 / L2; the memory section has its own display budget. Loop Memory is derived from committed facts on the current branch, never
 a second history, and does not feed the round gate. Older history is
-available through `loopforge_replay` with optional inclusive `start` and `end`.
-Both replay and
-`loopforge_status(view: "explain")` accept an exact `filter` on
+available through `loopforge_status(loopId, view="history")`. Use `round` or
+`refs` for a specific lookup. Add `select="timeline"` for Replay with optional
+inclusive `start` and `end`, or `select="compare"` for evidence comparison.
+Both Replay and the standalone `view="explain"` accept an exact `filter` on
 `transactionId`, `checkpointId`, `memoryId`, `commandId`,
 or `filePath`. Supplied fields must all match the same committed record.
 An explicit filter requires at least one known key and nonblank strings.
@@ -600,7 +603,7 @@ compact positions in `items` by default. Set `detail=true` for retained reports,
 observations and memory operation IDs. The row kind identifies an evaluation,
 a rollback or a legacy envelope. A legacy envelope cannot satisfy a filter.
 Explain includes an additional `loop` item with the loop-wide facts.
-Both tools return `snapshotRef` and allow `pageSize`. Keep the selectors and
+Both views return `snapshotRef` and allow `pageSize`. Keep the selectors and
 repeat with `cursor=nextCursor` until there is no next cursor. Join ordered
 `fragment.json` strings through `final=true` before parsing an oversized row.
 Restart an expired query and check `gaps` for missing evidence.
@@ -628,17 +631,19 @@ usable commands stay in the stable `initialize`/`tools/list` surface, tagged by
 
 Keep working in the same round without a call. Use Dream to save a question.
 Submit an evaluation to close a useful piece of work. There is no fixed cadence or round cap.
-An evaluation has one of three shapes.
+Minimal evaluations have three shapes. Omit `memory_patch` when nothing changed.
 
 ```json
-{"decision":"continue","next_context":"same_invocation","memory_patch":{}}
+{"decision":"continue","next_context":"same_invocation"}
 ```
 ```json
-{"decision":"complete","memory_patch":{}}
+{"decision":"complete"}
 ```
 ```json
-{"decision":"blocked","blocker":"Need the missing trace","memory_patch":{}}
+{"decision":"blocked","blocker":"Need the missing trace"}
 ```
+
+The committed record always carries a patch. Omitting it produces `{}` without adding a field to the submission manifest. Dream and recovery still require an explicit patch.
 
 Only `continue` takes `next_context` (also `fresh_invocation`) and may set
 `memory_patch.show_next` or `memory_patch.opening`. Only `blocked` takes `blocker` (1–500 UTF-16 code
@@ -655,9 +660,11 @@ recovery reports the verified target and redo round under `recovery`.
 Read the full observation posture and latest receipt through
 `loopforge_status` (`last_submission`). Explain and replay retain committed history.
 
-The server also provides dream, status, stop, pause, resume, and replay tools.
-`loopforge_operator_assist` is always available: `operation="request"` records a
-durable question to the operator and pauses the held round; `operation="respond"`
+A supervised agent works with `loopforge_next`, `loopforge_status`, `loopforge_dream`
+and `loopforge_checkpoint`. Startup, pause, resume and stop belong to the host.
+Use standalone MCP for `audit` and `explain`. With an answer channel the adapter
+also offers `loopforge_operator_assist`. Its `operation="request"` records a
+durable question and pauses the held round. `operation="respond"`
 delivers the operator's actual answer, recompiles the SAME round/attempt with an
 `Operator Assistance` section containing the answer, and returns a new handle. The answer is
 operator-provided guidance (relayed by the Agent; not machine-verified), never a

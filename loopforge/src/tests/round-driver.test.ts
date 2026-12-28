@@ -52,7 +52,7 @@ describe("RoundDriver", () => {
     assert.equal(snapshot.phase, "prompted");
     collect.mock.restore();
     policy.providers = [];
-    const result = await complete({ decision: "complete", memory_patch: {}, claims: ["discard"] });
+    const result = await complete({ decision: "complete", claims: ["discard"] });
     assert.equal(result.outcome.result.stopReason, "completed");
     assert.equal(result.outcome.snapshot.normalizationDiagnostics?.[0]?.path, "claims");
     assert.deepEqual(result.outcome.snapshot.evaluation, { decision: "complete", memory_patch: {} });

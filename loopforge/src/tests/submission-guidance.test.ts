@@ -337,6 +337,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
     const compact = promptedFieldPaths();
     assert.deepEqual(compact, [
       "output_summary",
+      "memory_patch",
       "worker_results",
     ]);
   });
@@ -348,7 +349,8 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.match(block,
       /Complete: .*"decision":"complete"/);
     assert.match(block, /Blocked: .*"decision":"blocked"/);
-    assert.match(block, /memory_patch` is required every round/);
+    assert.doesNotMatch(block, /"memory_patch":/);
+    assert.match(block, /Omit `memory_patch` when unchanged/);
     assert.match(block, /next_context` appears only while continuing/);
     assert.doesNotMatch(block, /partial\/failed may continue or stop/);
     assert.match(block, /`loopforge_next` tool schema/);

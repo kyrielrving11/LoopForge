@@ -17,7 +17,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { SessionManager } from "../mcp/session.js";
 import { DEFAULT_POLICY, resetPolicy, setPolicyForTest } from "../policy.js";
-import { testCommandProvider } from "./_helpers.js";
+import { testCommandProvider, withEvaluationContract } from "./_helpers.js";
 import { FileLoopStore } from "../loop-store.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 import { join, resolve, dirname } from "node:path";
@@ -45,33 +45,6 @@ const CLI_PATH = resolve(
   "..",
   "cli.js",
 );
-
-/** v4.1.2: the e2e fixtures predate the required contract fields; a test
- *  submission is contract-valid unless it explicitly overrides a field. */
-function withRequiredContractArgs(
-  name: string,
-  args: Record<string, unknown>,
-): Record<string, unknown> {
-  if (name !== "loopforge_next") return args;
-  let out = args;
-  const evaluation = args.evaluation;
-  if (evaluation && typeof evaluation === "object" && !Array.isArray(evaluation)) {
-    const raw = { ...(evaluation as Record<string, unknown>) };
-    if (!("memory_patch" in raw)) raw.memory_patch = { upsert: [], remove: [] };
-    if (raw.decision === "continue" && !("next_context" in raw)) {
-      raw.next_context = "same_invocation";
-    }
-    out = { ...out, evaluation: raw };
-  }
-  const recovery = args.recovery;
-  if (recovery && typeof recovery === "object" && !Array.isArray(recovery)) {
-    const raw = { ...(recovery as Record<string, unknown>) };
-    if (!("memory_patch" in raw)) {
-      out = { ...out, recovery: { ...raw, memory_patch: {} } };
-    }
-  }
-  return out;
-}
 
 class McpClient {
   private proc: ChildProcess;
@@ -156,7 +129,7 @@ class McpClient {
   async tool(name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const result = await this.call("tools/call", {
       name,
-      arguments: withRequiredContractArgs(name, args),
+      arguments: name === "loopforge_next" ? withEvaluationContract(args) : args,
     });
     // Extract structured content from MCP tool result envelope.
     if (result.structuredContent && typeof result.structuredContent === "object") {
@@ -260,7 +233,7 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     const session = store.readSession(loopId);
     const read = (view: string, extra = {}) => client!.tool("loopforge_status", { loopId, view, ...extra });
     const help = await client.tool("loopforge_status", { view: "help" });
-    assert.deepEqual(help.topics, ["memory", "opening", "inputs", "compare"]);
+    assert.deepEqual(help.topics, ["memory", "opening", "inputs", "history", "compare"]);
     for (const topic of help.topics as string[]) {
       const result = await client.tool("loopforge_status", { view: "help", topic });
       assert.equal(result.ok, true);
@@ -469,9 +442,7 @@ describe("E2E MCP lifecycle", () => {
     const list = await client.call("tools/list");
     const tools = list.tools as Array<{ name: string }>;
     assert.ok(Array.isArray(tools), "tools must be an array");
-    // v3.7.1: seven tools are always exposed; the two gate tools are
-    // opt-in (policy.gate.enabled) and hidden by default.
-    assert.ok(tools.length >= 7, `expected >=7 tools, got ${tools.length}`);
+    assert.equal(tools.length, 9);
     const names = tools.map((t) => t.name);
     for (const expected of [
       "loopforge_start",
@@ -480,7 +451,8 @@ describe("E2E MCP lifecycle", () => {
       "loopforge_status",
       "loopforge_stop",
       "loopforge_pause",
-      "loopforge_replay",
+      "loopforge_operator_assist",
+      "loopforge_dream",
       "loopforge_resume",
     ]) {
       assert.ok(names.includes(expected), `tool ${expected} must be registered`);
@@ -754,7 +726,7 @@ describe("E2E MCP lifecycle", () => {
   });
 
   it("replay returns auditable round timeline", async () => {
-    const result = await client.tool("loopforge_replay", { sessionId, detail: true });
+    const result = await client.tool("loopforge_status", { view: "history", select: "timeline", sessionId, detail: true });
 
     assert.ok(!result.error, `unexpected error: ${String(result.error)}`);
     assert.equal(result.sessionId, sessionId);
@@ -774,11 +746,11 @@ describe("E2E MCP lifecycle", () => {
   });
 
   it("replay and explain select the same committed transaction over stdio", async () => {
-    const page = await client.tool("loopforge_replay", { sessionId });
+    const page = await client.tool("loopforge_status", { view: "history", select: "timeline", sessionId });
     const [first] = page.items as Array<{ transaction_id: string }>;
     assert.equal(typeof first.transaction_id, "string");
     const filter = { transactionId: first.transaction_id };
-    const replay = await client.tool("loopforge_replay", { loopId, filter });
+    const replay = await client.tool("loopforge_status", { view: "history", select: "timeline", loopId, filter });
     const explain = await client.tool("loopforge_status", { loopId, view: "explain", filter });
     assert.deepEqual(replay.items, [first]);
     assert.deepEqual(replay.query, { filter, matchedEvaluations: 1, matchedDirectives: 0 });
@@ -835,7 +807,7 @@ describe("v4.1.1 — per-round context budget (prompt + response JSON)", () => {
   ): Promise<{ chars: number; meta: Record<string, unknown> }> {
     const result = await client.call("tools/call", {
       name,
-      arguments: withRequiredContractArgs(name, args),
+      arguments: name === "loopforge_next" ? withEvaluationContract(args) : args,
     });
     const texts = (result.content as Array<{ text?: string }>)
       .map((item) => item.text ?? "");

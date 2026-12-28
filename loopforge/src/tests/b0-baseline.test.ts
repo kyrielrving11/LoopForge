@@ -114,9 +114,9 @@ describe("B1 / intake, submission and delivery", () => {
       const explain = JSON.stringify(await TOOL_HANDLERS.loopforge_status(manager, {
         loopId, view: "explain", round: 1,
       }));
-      const index = JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId }));
+      const index = JSON.stringify(await TOOL_HANDLERS.loopforge_status(manager, { view: "history", select: "timeline", loopId }));
       assert.ok(!index.includes("report-start"));
-      const replay = JSON.stringify(await TOOL_HANDLERS.loopforge_replay(manager, { loopId, detail: true }));
+      const replay = JSON.stringify(await TOOL_HANDLERS.loopforge_status(manager, { view: "history", select: "timeline", loopId, detail: true }));
       for (const history of [explain, replay]) {
         assert.ok(history.includes(report));
         assert.ok(!history.includes(pending));

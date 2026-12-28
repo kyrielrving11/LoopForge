@@ -17,7 +17,7 @@ export function historyPage(store, history, loopId, request, maxBytes) {
         gaps.push({ reason: "legacy_history" });
     if (!history.governance.valid)
         gaps.push({ reason: "governance_unavailable" });
-    if (view === "replay") {
+    if (view === "history") {
         const { options, sessionId } = request;
         const { timeline, rollbacks, query, window } = new ReplayBackend(store).page(loopId, options, history);
         if (!sessionId && !history.views.length && !history.legacyRounds.length)
@@ -28,6 +28,7 @@ export function historyPage(store, history, loopId, request, maxBytes) {
             meta.query = query;
         if (query?.gitCoverage?.unknown)
             gaps.push({ reason: "unknown_git_coverage" });
+        meta.select = "timeline";
         meta.window = window;
         meta.detail = !options.compact;
         const records = timeline.map(row => ({ kind: row.legacy ? "legacy" : "evaluation", ...row }));

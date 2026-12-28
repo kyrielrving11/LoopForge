@@ -106,7 +106,7 @@ export class OperatorAcceptanceConflictError extends Error {
         this.name = "OperatorAcceptanceConflictError";
     }
 }
-/** A raw evaluation violates the submission contract (missing/invalid
+/** A raw evaluation violates the submission contract (invalid
  *  `memory_patch`, missing/illegal `next_context`, ...). The MCP boundary
  *  turns the same issues into a retryable `evaluation_invalid` envelope;
  *  direct library callers get this error instead of a silently defaulted

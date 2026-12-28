@@ -211,9 +211,6 @@ export function withEvaluationContract(
   if (evaluation && typeof evaluation === "object" && !Array.isArray(evaluation)) {
     const raw = evaluation as Record<string, unknown>;
     const patched: Record<string, unknown> = { ...raw };
-    if (!("memory_patch" in raw)) {
-      patched.memory_patch = { upsert: [], remove: [] };
-    }
     if (raw.decision === "continue" && !("next_context" in raw)) {
       patched.next_context = "same_invocation";
     }
@@ -284,7 +281,7 @@ export function fixtureBeforeCheckpointError(observations: unknown): {
 /** v4.1.4: THE evaluation constructor for tests. Every fixture that builds a
  *  round evaluation goes through this ONE function, so a field-shape change is
  *  a change in one place rather than dozens of object literals. It always
- *  produces a contract-valid evaluation: required `memory_patch` and, while
+ *  produces a canonical stored evaluation with `memory_patch` and, while
  *  continuing, `next_context`. */
 export interface EvaluationFixtureOptions {
   decision?: RoundDecision;

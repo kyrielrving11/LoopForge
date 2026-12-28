@@ -594,7 +594,7 @@ describe("v4.1.3 — Loop Memory mechanical metrics", () => {
     assert.equal(corruptMetrics.projectionIncomplete, false);
   });
 
-  it("excludes the required memory_patch from optional field usage", () => {
+  it("counts a submitted memory_patch in optional field usage", () => {
     const loopId = "lm-field";
     const metrics = derivePolicyMetrics(loopId, historyOf([
       committedFeedbackRound(1, {
@@ -602,8 +602,8 @@ describe("v4.1.3 — Loop Memory mechanical metrics", () => {
         memoryPatch: { upsert: [{ id: "a", text: "A" }] },
       }),
     ]));
-    assert.equal(metrics.attemptedFieldUsage.memory_patch, undefined);
-    assert.equal(metrics.retainedFieldUsage.memory_patch, undefined);
+    assert.equal(metrics.attemptedFieldUsage.memory_patch, 1);
+    assert.equal(metrics.retainedFieldUsage.memory_patch, 1);
     assert.equal(metrics.fieldAccountingRounds, 1);
   });
 

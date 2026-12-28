@@ -170,7 +170,8 @@ export interface LoopMemoryEffect {
 export interface TerminalPatch extends MemoryChanges { show_next?: never; opening?: never }
 
 /** The author's decision is independent of the loop disposition and observations.
- * An empty patch is valid. Dream entries already held need not be repeated. */
+ * Agent input may omit memory_patch. Stored evaluations always carry a patch,
+ * with {} for no change. Dream entries already held need not be repeated. */
 export type SelfEvaluation = {
   /** Optional author report. A committed continue hands it to its direct successor only. */
   output_summary?: string;

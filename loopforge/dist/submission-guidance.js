@@ -13,13 +13,7 @@ import { createHash } from "node:crypto";
 import { DEFAULT_DREAM_DELIVERY } from "./protocol.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "./loop-memory.js";
-/** Field order used by the prompt, guidance and receipts. Core fields first,
- *  then the execution report, then the report/control fields, then terminal
- *  fields. Deterministic by design. */
-/** v4.1.2: the two schema-STRICT decision fields. This is not the full
- *  required set — `memory_patch` is always required and `next_context` is
- *  required while continuing; those are delivered as descriptions so the
- *  runtime validates them and answers with `evaluation_invalid`. */
+/** Only decision is required on every agent submission. */
 export const CORE_SELF_EVALUATION_FIELDS = new Set([
     "decision",
 ]);
@@ -100,7 +94,8 @@ function memoryPatchDescription(variant) {
     const purpose = variant === "recovery" ? "Recovery is upsert-only." :
         (variant === "dream" ? "Dream updates held memory." : "Commits with the round. No need to copy saved Dreams.") +
             " " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE;
-    return `Required. {} leaves memory unchanged. ${purpose} New entries are shelved. ` +
+    const usage = variant === "evaluation" ? "Omit when unchanged." : "Required. {} leaves memory unchanged.";
+    return `${usage} ${purpose} New entries are shelved. ` +
         `Use each ID once per array. ID ${idPattern.source}. Max ${patchBytes} UTF-8 bytes.`;
 }
 /** Static reference material. Only an explicit help read returns a topic.
@@ -122,6 +117,10 @@ export const TOOL_HELP = {
         read: "Use loopId and view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.",
         excerpt: "For select=initial use the exact initialRef as excerpt.ref with UTF-16 offsets, end exclusive. For select=read with a partId provide one localRef.",
         example: { view: "inputs", loopId: "<loopId>", select: "read", refs: ["<localRef>"], partId: "<partId>" },
+    },
+    history: {
+        read: "Use loopId and view=history for reports. Pass round or exact refs for a record. Select timeline for an ordered index including rollbacks, with optional inclusive start/end and detail=true for retained evidence.",
+        example: { loopId: "<loopId>", view: "history", select: "timeline", start: 2, end: 5 },
     },
     compare: {
         read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from view=current select=restore or view=history. A read never runs a command.",
@@ -156,13 +155,11 @@ const GUIDES = [
     {
         path: "memory_patch",
         purpose: "Your Loop Memory — the loop's persistent cognition.",
-        when: "Every evaluation. Use {} when you checked and nothing durable changed; " +
-            "record only new cognition useful to later rounds.",
+        when: "Omit when nothing durable changed.",
         nature: "report",
         downstream: "Folded into Loop Memory when this round commits; a rejected attempt " +
             "changes nothing.",
         toolDescription: MEMORY_PATCH_GUIDANCE.evaluationDescription,
-        required: true,
     },
     {
         path: "next_context",
@@ -199,9 +196,8 @@ const GUIDE_BY_PATH = new Map(GUIDES.map((guide) => [guide.path, guide]));
 /** Includes decision-dependent requirements (next_context and blocker). */
 export const REQUIRED_SELF_EVALUATION_FIELDS = new Set(GUIDES.filter((guide) => guide.required === true).map((guide) => guide.path));
 /** Minimal continuing and completed submissions. */
-export const SUBMISSION_CONTINUE_BASE = '{"decision":"continue",' +
-    '"next_context":"same_invocation","memory_patch":{}}';
-export const SUBMISSION_STOP_BASE = '{"decision":"complete","memory_patch":{}}';
+export const SUBMISSION_CONTINUE_BASE = '{"decision":"continue","next_context":"same_invocation"}';
+export const SUBMISSION_STOP_BASE = '{"decision":"complete"}';
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
@@ -337,12 +333,11 @@ export function renderSelfEvalBlock() {
         "",
         `Continuing: ${SUBMISSION_CONTINUE_BASE}`,
         `Complete: ${SUBMISSION_STOP_BASE}`,
-        'Blocked: {"decision":"blocked","blocker":"<specific reason>","memory_patch":{}}',
+        'Blocked: {"decision":"blocked","blocker":"<specific reason>"}',
         "Optional: " + promptedFieldPaths().join(", ") +
             " → `loopforge_next` tool schema (tools/list)",
         "Use the summary to hand off current work to your direct successor.",
-        "`memory_patch` is required every round; `{}` means checked and nothing " +
-            "durable changed. " + LOOP_MEMORY_PROMPT_GUIDANCE,
+        "Omit `memory_patch` when unchanged. " + LOOP_MEMORY_PROMPT_GUIDANCE,
         "`next_context` appears only while continuing. " +
             NEXT_CONTEXT_PROMPT_GUIDANCE,
     ].join("\n");
@@ -351,11 +346,7 @@ export function renderSelfEvalBlock() {
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
 export function renderSubmitLine() {
-    // v4.1.7: the conversation already holds the fresh prompt's explanation and
-    // the MCP instructions hold the optional field names and memory continuity;
-    // this line keeps only the call shape, the required fields, the `{}` meaning
-    // and the pointer.
-    return "`loopforge_next(submissionHandle, evaluation)` · decision, memory_patch (`{}` = no memory change) · " +
+    return "`loopforge_next(submissionHandle, evaluation)` · decision · " +
         "next_context only for continue · blocker only for blocked · → tools/list";
 }
 // ═══════════════════════════════════════════════════════════════════════════

@@ -19,6 +19,7 @@ import {
 } from "./_helpers.js";
 import { advanceWithHeld } from "./_helpers.js";
 import { toolNext, queryLoopEntries } from "./_helpers.js";
+import { loadCommittedHistory } from "../history.js";
 import { FileLoopStore } from "../loop-store.js";
 import type { LoopSessionDocument } from "../loop-store.js";
 import type { LoopTerminalEvent } from "../protocol.js";
@@ -377,28 +378,19 @@ describe("MCP — multi-round lifecycle", async () => {
     const roundBefore = mgr.get(sessionId)?.currentRound;
     const handleBefore = mgr.getSubmissionHandle(sessionId);
 
-    const missingPatch = await TOOL_HANDLERS.loopforge_next(mgr, {
+    const invalidPatch = await TOOL_HANDLERS.loopforge_next(mgr, {
       submissionHandle: start.submissionHandle,
-      evaluation: { decision: "continue" },
+      evaluation: { decision: "complete", memory_patch: null },
     });
-    assert.equal(missingPatch.error, "evaluation_invalid");
-    assert.ok(
-      ((missingPatch.details as { missing?: string[] }).missing ?? [])
-        .includes("memory_patch"),
-    );
+    assert.equal(invalidPatch.error, "evaluation_invalid");
+    assert.deepEqual((invalidPatch.details as { missing: string[] }).missing, []);
 
     const missingNext = await TOOL_HANDLERS.loopforge_next(mgr, {
       submissionHandle: start.submissionHandle,
-      evaluation: {
-        decision: "continue",
-        memory_patch: {},
-      },
+      evaluation: { decision: "continue" },
     });
     assert.equal(missingNext.error, "evaluation_invalid");
-    assert.ok(
-      ((missingNext.details as { missing?: string[] }).missing ?? [])
-        .includes("next_context"),
-    );
+    assert.deepEqual((missingNext.details as { missing: string[] }).missing, ["next_context"]);
 
     const stopWithNext = await TOOL_HANDLERS.loopforge_next(mgr, {
       submissionHandle: start.submissionHandle,
@@ -416,7 +408,7 @@ describe("MCP — multi-round lifecycle", async () => {
       "a required-field refusal writes nothing");
   });
 
-  it("v4.1.2: an empty memory_patch commits as a no-op without a receipt effect", async () => {
+  it("explicit and omitted patches commit as no-ops with distinct manifests", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Empty memory no-op" });
     const sessionId = String(start.sessionId);
     const result = await toolNext(mgr, {
@@ -435,7 +427,16 @@ describe("MCP — multi-round lifecycle", async () => {
     } | undefined;
     assert.equal(receipt?.effects?.memory, undefined,
       "a no-op patch is not a receipt effect");
-    assert.match(String(result.prompt), /0 entries/);
+    assert.doesNotMatch(String(result.prompt), /0 entries/);
+    const finished = await TOOL_HANDLERS.loopforge_next(mgr, {
+      submissionHandle: result.submissionHandle,
+      evaluation: { decision: "complete" },
+    });
+    assert.equal(finished.error, undefined);
+    const [first, record] = loadCommittedHistory(store, String(start.loopId)).rounds;
+    assert.deepEqual(record!.evaluation, { decision: "complete", memory_patch: {} });
+    assert.deepEqual(record!.submittedFields, ["decision"]);
+    assert.ok(first!.submittedFields.includes("memory_patch"));
   });
 
   it("normalizes malformed optional fields instead of rejecting the round", async () => {
@@ -470,7 +471,7 @@ describe("MCP — multi-round lifecycle", async () => {
     });
     assert.equal(result.error, undefined);
     assert.doesNotMatch(String(result.prompt), /keep the parser first/);
-    assert.match(String(result.prompt), /1 entries · /);
+    assert.match(String(result.prompt), /1 entry · /);
     const receipt = result.submission_receipt as {
       effects?: { memory?: unknown };
     } | undefined;
@@ -1069,7 +1070,7 @@ describe("MCP — status / list / stop / replay", async () => {
       assert.equal(result.error, "invalid_argument");
       assert.equal(result.submissionHandle, undefined);
     }
-    const result = await TOOL_HANDLERS.loopforge_replay(mgr, args);
+    const result = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", ...args });
     assert.equal(result.error, "invalid_argument");
     assert.equal(result.items, undefined);
   });
@@ -1246,7 +1247,7 @@ describe("MCP — status / list / stop / replay", async () => {
       evaluation: evalParam({ decision: "continue" }),
     });
 
-    const result = await TOOL_HANDLERS.loopforge_replay(mgr, { sessionId });
+    const result = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", sessionId });
     const timeline = result.items as Array<Record<string, unknown>>;
     assert.ok(timeline.length >= 1, "timeline should have entries");
     assert.equal(typeof timeline[0].round, "number");
@@ -1259,7 +1260,7 @@ describe("MCP — status / list / stop / replay", async () => {
       hasBefore: false,
       hasAfter: false,
     });
-    const badWindow = await TOOL_HANDLERS.loopforge_replay(mgr, {
+    const badWindow = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline",
       sessionId,
       start: 1,
       end: 0,
@@ -1496,7 +1497,7 @@ describe("MCP P0 lifecycle regressions", () => {
     });
     assert.equal(completed.stopReason, "completed");
 
-    const replay = await TOOL_HANDLERS.loopforge_replay(mgr, { sessionId });
+    const replay = await TOOL_HANDLERS.loopforge_status(mgr, { view: "history", select: "timeline", sessionId });
     assert.ok(Array.isArray(replay.items));
     assert.ok((replay.items as unknown[]).length >= 1);
 
@@ -2345,13 +2346,13 @@ describe("MCP — audit & vault replay (v3.3.1)", async () => {
     const loopId = await commitTwoRounds();
     // New manager over the SAME store — no in-memory session survives.
     const restarted = new SessionManager(store);
-    const replay = await TOOL_HANDLERS.loopforge_replay(restarted, { loopId });
+    const replay = await TOOL_HANDLERS.loopforge_status(restarted, { view: "history", select: "timeline", loopId });
     assert.equal(replay.error, undefined, JSON.stringify(replay));
     assert.equal(replay.loopId, loopId);
     const timeline = replay.items as unknown as unknown[];
     assert.ok(Array.isArray(timeline) && timeline.length >= 2,
       `vault replay must return the committed timeline (got ${String(timeline?.length)})`);
-    const missing = await TOOL_HANDLERS.loopforge_replay(restarted, { loopId: "no-such-loop" });
+    const missing = await TOOL_HANDLERS.loopforge_status(restarted, { view: "history", select: "timeline", loopId: "no-such-loop" });
     assert.equal(missing.error, "state_unavailable", JSON.stringify(missing));
     assert.ok(String(missing.errorMessage ?? "").includes("no committed rounds"));
   });

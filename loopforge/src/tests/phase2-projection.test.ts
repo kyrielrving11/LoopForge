@@ -64,7 +64,7 @@ describe("Machine evidence stays out of automatic prompts", () => {
   it("renders no Machine Evidence on the first round", () => {
     const response = compile("me-first", 1, []);
     assert.ok(!response.prompt.includes("### Machine Evidence"));
-    assert.ok(response.prompt.includes("0 entries"),
+    assert.ok(response.prompt.includes("view=memory"),
       "an empty Loop Memory still renders");
   });
 

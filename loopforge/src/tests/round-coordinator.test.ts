@@ -3,6 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
+import { ESCALATION_NOTICE } from "../round-gate.js";
 import { RoundCoordinator } from "../round-coordinator.js";
 import type { RoundProcessInput } from "../round-coordinator.js";
 import { emptyCommittedHistory, loadCommittedHistory } from "../history.js";
@@ -216,14 +217,15 @@ describe("v4.1.4 — rejection", () => {
     assert.equal(result.verificationFlags?.[0]!.severity, "error");
   });
 
-  it("still rejects on the third attempt instead of terminating", () => {
+  it("keeps a third rejection repairable without assuming an operator", () => {
     const result = coordinator.processRound(minimalInput({
       selfEval: se({ decision: "complete" }),
       evidenceDeltas: deltasFrom([failingRequired()]),
       attempt: 3,
     }));
     assert.equal(result.action, "reject");
-    assert.match(result.rejectionPrompt ?? "", /already been rejected/);
+    assert.ok(result.rejectionPrompt?.includes(ESCALATION_NOTICE));
+    assert.doesNotMatch(result.rejectionPrompt ?? "", /loopforge_operator_assist/);
   });
 
   it("records failure for continue and blocked without vetoing either", () => {

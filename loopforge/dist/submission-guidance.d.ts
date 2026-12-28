@@ -37,13 +37,7 @@ export interface FieldGuide {
      *  conditionally required). Excluded from the optional-field name list. */
     required?: true;
 }
-/** Field order used by the prompt, guidance and receipts. Core fields first,
- *  then the execution report, then the report/control fields, then terminal
- *  fields. Deterministic by design. */
-/** v4.1.2: the two schema-STRICT decision fields. This is not the full
- *  required set — `memory_patch` is always required and `next_context` is
- *  required while continuing; those are delivered as descriptions so the
- *  runtime validates them and answers with `evaluation_invalid`. */
+/** Only decision is required on every agent submission. */
 export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare const FIELD_ORDER: readonly ["decision", "output_summary", "memory_patch", "next_context", "worker_results", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
@@ -154,6 +148,16 @@ export declare const TOOL_HELP: {
             readonly partId: "<partId>";
         };
     };
+    readonly history: {
+        readonly read: "Use loopId and view=history for reports. Pass round or exact refs for a record. Select timeline for an ordered index including rollbacks, with optional inclusive start/end and detail=true for retained evidence.";
+        readonly example: {
+            readonly loopId: "<loopId>";
+            readonly view: "history";
+            readonly select: "timeline";
+            readonly start: 2;
+            readonly end: 5;
+        };
+    };
     readonly compare: {
         readonly read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from view=current select=restore or view=history. A read never runs a command.";
         readonly basis: "Use initial with optional excerpt, input with ref and optional partId, report or observation with ref, or memory with memoryId and versionRef. Author accounts remain author accounts.";
@@ -174,8 +178,8 @@ export declare const SUMMARY_GUIDANCE: string;
 /** Includes decision-dependent requirements (next_context and blocker). */
 export declare const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 /** Minimal continuing and completed submissions. */
-export declare const SUBMISSION_CONTINUE_BASE: string;
-export declare const SUBMISSION_STOP_BASE = "{\"decision\":\"complete\",\"memory_patch\":{}}";
+export declare const SUBMISSION_CONTINUE_BASE = "{\"decision\":\"continue\",\"next_context\":\"same_invocation\"}";
+export declare const SUBMISSION_STOP_BASE = "{\"decision\":\"complete\"}";
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */

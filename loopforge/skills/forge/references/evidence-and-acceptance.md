@@ -7,14 +7,14 @@ is not a second rule set.
 
 ## Evaluation field groups (conceptual)
 
-- Each evaluation carries `decision` and `memory_patch`. Use `continue` for
+- Each evaluation carries `decision`. Use `continue` for
   progress, `complete` for the entire task or `blocked` with a concrete
   `blocker` when work cannot proceed. Omit `blocker` in the other cases.
 - Optional reports include `output_summary` and `worker_results`. Only
   a continuation may request `show_next`.
 - **Cognition:** `memory_patch` — the one Loop Memory channel. It adds or
-  replaces entries by id and removes existing ids; `{}` is a legal no-op
-  ("checked; nothing durable changed"). It applies atomically only when the
+  replaces entries by id and removes existing ids. Omit it when nothing
+  changed. It applies atomically only when the
   round commits. `loopforge_dream` rewrites the same channel inside the held
   round without advancing it. Only an applied dream returns a new handle. See
   the tool schema for delivery and limits. Recovery discards held dreams.

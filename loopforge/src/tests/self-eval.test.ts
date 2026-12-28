@@ -81,9 +81,14 @@ describe("B3 decision protocol", () => {
     for (const input of [complete, blocked, continuing]) {
       assert.deepEqual(buildSelfEvaluation(input), input);
       assert.ok(isStoredEvaluation(input));
+      const { memory_patch, ...minimal } = input;
+      const normalized = normalizeSelfEvaluation(minimal);
+      assert.deepEqual(normalized.evaluation, input);
+      assert.ok(!normalized.submittedFields.includes("memory_patch"));
+      assert.ok(!isStoredEvaluation(minimal));
     }
     for (const invalid of [
-      {}, { decision: "complete" }, { ...complete, decision: "success" },
+      {}, { ...complete, memory_patch: null }, { ...complete, memory_patch: undefined }, { ...complete, decision: "success" },
       { decision: "continue", memory_patch: {} }, { ...continuing, next_context: null },
       { ...blocked, blocker: " " }, { ...blocked, blocker: "🍊".repeat(251) },
       { ...blocked, next_context: undefined }, { ...complete, next_context: null },

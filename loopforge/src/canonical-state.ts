@@ -428,7 +428,7 @@ export function renderCanonicalStateMarkdown(
     if (rejections.length > shown.length) {
       lines.push(
         `- (+${rejections.length - shown.length} earlier rejection(s); ` +
-        "`loopforge_status view=explain` lists every governance event)",
+        "standalone `loopforge_status view=explain` lists every governance event)",
       );
     }
     for (const fact of shown) {

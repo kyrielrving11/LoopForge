@@ -32,14 +32,10 @@ export function roundGateActionFor(check: string): string | null {
   return (ROUND_GATE_ACTIONS as Record<string, string>)[check] ?? null;
 }
 
-/** The escalation sentence rendered on a successive rejection. It replaces
- *  the old automatic-termination threat: a repeated finding is a reason
- *  to seek external input, not a reason for LoopForge to stop the loop. */
+/** A repeated finding does not terminate the loop or assume a person is available. */
 export const ESCALATION_NOTICE =
-  "🆘 This attempt has already been rejected. State the finding and what " +
-  "you tried. If it cannot be resolved from the workspace and committed " +
-  "facts, call loopforge_operator_assist(operation=\"request\") for a durable " +
-  "operator answer instead of repeating the same attempt.";
+  "This attempt was rejected again. Recheck the finding and what you tried. " +
+  "If no independent work remains, request help when available or submit blocked with the specific blocker.";
 
 export interface RoundGateInput {
   selfEval: SelfEvaluation;

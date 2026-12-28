@@ -59,13 +59,18 @@ history) {
             },
         };
     }
+    // Preserve the raw field manifest. No edit means no targets to resolve.
+    const normalized = normalizeSelfEvaluation(submission);
+    const patch = normalized.evaluation.memory_patch;
+    if (!Object.keys(patch).length)
+        return { ok: true, ...normalized };
     const referenceHistory = session
         ? history ?? loadCommittedHistory(store, session.loopId)
         : undefined;
     // v4.1.2: the patch is validated against the same committed branch the
     // prompt was compiled from. The no-baseline contract already passed above;
     // this arm checks targets, source positions and handoff eligibility.
-    const memoryIssues = validateLoopMemoryPatch(submission.memory_patch, session && referenceHistory
+    const memoryIssues = validateLoopMemoryPatch(patch, session && referenceHistory
         ? memoryFrame(referenceHistory, { until: session.currentRound,
             heldDreams: session.roundSnapshot?.dreams, held: session.roundSnapshot ?? undefined })
         : emptyLoopMemoryView(), { allowRemove: true, continuing: submission.decision === "continue" }).issues;
@@ -85,6 +90,6 @@ history) {
             },
         };
     }
-    return { ok: true, ...normalizeSelfEvaluation(submission) };
+    return { ok: true, ...normalized };
 }
 //# sourceMappingURL=submission-boundary.js.map

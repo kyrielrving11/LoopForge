@@ -501,7 +501,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
         output_summary: "a prior summary in the bounded report window",
         wrong_assumptions: ["old belief"],
         memory_patch: {
-          upsert: [{ id: "lesson", text: "the flaky test needs a clean HOME" }], expand: ["lesson"],
+          upsert: [{ id: "lesson", text: "the flaky test needs a clean HOME" }], display: [{ id: "lesson", expanded: true }],
         },
       })],
     };
@@ -520,7 +520,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
   it("every level and the in-context retry render expanded memory", () => {
     const loopId = "summary-every-level";
     const memory = {
-      upsert: [{ id: "plan", text: "UNIQUE_MEMORY_ENTRY" }], expand: ["plan"],
+      upsert: [{ id: "plan", text: "UNIQUE_MEMORY_ENTRY" }], display: [{ id: "plan", expanded: true }],
     };
     const continueContext = {
       results: [committed(loopId, 2, { memory_patch: memory })],

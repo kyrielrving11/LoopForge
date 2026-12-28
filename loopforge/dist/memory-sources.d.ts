@@ -1,5 +1,5 @@
 import { initialInput } from "./initial-input.js";
-import type { MemoryWatch, OperatorAcceptance, ReceivedInput, RoundSources } from "./protocol.js";
+import type { OperatorAcceptance, ReceivedInput, RoundSources } from "./protocol.js";
 export interface MemoryScope {
     loopId?: string;
     operatorAcceptance?: OperatorAcceptance | null;
@@ -16,7 +16,6 @@ export declare class MemorySources {
     private readonly resolution;
     private named?;
     private readonly offsets;
-    latest?: string;
     /** A request epoch never revives after a switch, even when IDs recur. */
     request?: string;
     epoch?: string;
@@ -37,16 +36,9 @@ export declare class MemorySources {
     expose(scope: MemoryScope, count: number, dreams?: number): void;
     /** Order is local receipt order only. An explicit replacement may itself
      * be replaced under a new message ID. No interpretation of revision names. */
-    changes(watch: MemoryWatch): {
+    changes(sourceRef: string): {
         ref: string;
         change: string;
-        through: string;
-    }[];
-    pending(w: MemoryWatch): {
-        ref: string;
-        change: string;
-        through: string;
-    }[];
-    encounters(w: MemoryWatch, heldId?: string): string[];
+    }[] | undefined;
 }
 //# sourceMappingURL=memory-sources.d.ts.map

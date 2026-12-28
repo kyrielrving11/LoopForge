@@ -834,7 +834,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     input.state.objective, input.state.operatorTask, input.handoff,
     sections.filter(s => s.id !== "loop_memory" && s.id !== "objective" &&
       s.id !== "handoff" && selected.included.includes(s.id)),
-    input.state.loopMemory.matches, input.state.loopMemory.changes, display.openingSource,
+    display.openingSource,
     display.items.filter(i => i.gap).map(i => [i.role, i.ref, i.gap])];
   deliverySurfaces.set(artifact, createHash("sha256").update(JSON.stringify(surface)).digest("hex"));
   return artifact;

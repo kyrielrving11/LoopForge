@@ -158,10 +158,10 @@ includes a count and a lookup route. Read `loopforge_status` with `loopId`
 and `view="memory"`. Use `search` for short matching excerpts. Pass `memoryIds`
 as an array of one or more IDs for current texts in order. The directory may
 include `readCurrentExample`. For one ID, add `versionRef` for full details.
-Reserve `section="all"` for listings across IDs. Use `expand` for
+Reserve `section="all"` for listings across IDs. Use `display: [{id: "plan", expanded: true}]` for
 persistent display or `show_next` in a continuing evaluation for one handoff.
 [Memory controls](loopforge/README.md#memory-controls-in-420) explain exact
-citations, version history, watches and snapshot pages. Author statements
+citations, version history, input changes and snapshot pages. Author statements
 never become instructions or machine evidence.
 
 Between evaluations, `loopforge_dream` can rewrite the held round's Loop Memory
@@ -192,7 +192,7 @@ Choose a stable ID for a new judgment and reuse it to revise that judgment.
 Detailed Replay and Explain list memory operations by ID. To read an actual revision,
 use `loopforge_status(loopId, view="memory", memoryId, section="revisions")`.
 An [independent opening](loopforge/README.md#independent-openings-and-delivery)
-can select entries, named input parts, observations or pending changes. Inspect the reasons with
+can select entries, named input parts, initial excerpts or observations. Inspect the reasons with
 `view="explain", section="delivery", deliveryRef`.
 Check the current workspace before relying on an old conclusion.
 

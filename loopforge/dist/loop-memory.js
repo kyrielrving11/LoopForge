@@ -135,7 +135,7 @@ export function memoryFrame(history, options = {}, dream = false) {
 }
 export function replayLoopMemory(history, options = {}) {
     const frame = memoryFrame(history, options);
-    return frame.state.view(frame.round, options.held?.sources?.heldId);
+    return frame.state.view(frame.round);
 }
 export function deriveLoopMemory(history, round) {
     return replayLoopMemory(history, { until: round });

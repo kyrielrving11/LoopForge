@@ -197,7 +197,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
       memoryPatch: { upsert: [
         { id: "plan", text: "1) core functions 2) tests 3) truncate + toCamelCase 4) pipeline" },
         { id: "decision-esm", text: "Declare type:module instead of renaming files to .mjs." },
-      ], expand: ["plan", "decision-esm"] },
+      ], display: [{ id: "plan", expanded: true }, { id: "decision-esm", expanded: true }] },
     }), "round-1.ts");
     assert.equal(r.round, 2);
     assert.equal(r.level, "l1");

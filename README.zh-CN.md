@@ -78,15 +78,15 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_replay(detail=true)` 和普通 Explain 按 ID 列出记忆操作。用 `loopforge_status(loopId, view="memory", memoryId, section="revisions")` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
 
-Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录。首屏空间足够时，`readCurrentExample` 会给出第一条的读取参数。读取一条或多条当前正文时传入 `memoryIds` 数组，省略 `section`、筛选条件和目录游标。用 `section="all"` 列出全部当前正文。用 `expand` 常显、`shelve` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
+Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。每次评估都必须提交 `memory_patch`，`{}` 表示 Agent 已检查，没有需要持久化的变化。新记忆默认收起，提示词显示数量和入口。用 `loopforge_status(loopId, view="memory")` 查目录。首屏空间足够时，`readCurrentExample` 会给出第一条的读取参数。读取一条或多条当前正文时传入 `memoryIds` 数组，省略 `section`、筛选条件和目录游标。用 `section="all"` 列出全部当前正文。用 `display: [{id: "plan", expanded: true}]` 常显，`false` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
 
 用 `search` 检索目录时，每条结果附一段命中原文。在 `memoryIds` 中传入一个 ID，配合 `versionRef` 读取该版本的详情。默认目录仍隐藏正文。
 
-每条记忆可单独引用原件、观察或更早的记忆版本。引用出错时按 `sources` 下标修正，普通文件路径写在记忆正文里。用 `section="revisions"` 和 `memoryIds` 中的单个 ID 查历史，`section="changes"` 和 `watchId` 查登记对象的变化。读取和翻页不会替作者确认。详见[版本、登记与分页](loopforge/README.md#memory-controls-in-420)。
+每条记忆可单独引用原件、观察或更早的记忆版本。引用出错时按 `sources` 下标修正，普通文件路径写在记忆正文里。用 `section="revisions"` 和 `memoryIds` 中的单个 ID 查历史，`section="changes"` 和 `sourceRef` 按接收顺序查同一请求内的新增消息及原件修订。详见[版本、变化与分页](loopforge/README.md#memory-controls-in-420)。
 
 两次评估之间，`loopforge_dream` 可以改写当前持有轮次的 Loop Memory，不会新增轮次、运行命令或改变工作区。LoopForge 不读取、导入、导出或写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 
-需要日后复核时可在同一补丁中加入 `revisit: [{memoryId: "sample", op: "mark"}]`，用 `view="memory", section="revisit"` 查看。修改正文后，`earlierText` 表示标记仍指向旧版，`inheritedSources` 列出沿用自旧正文的引用。重新选择依据和重新标记是两个独立动作。`clear` 撤下标记。交接前可用 `view="current", select="draft"` 只读查看实际生效的修改、登记变动与解除的提醒。可选的 `output_summary` 总结工作、失败尝试和未决问题。下一轮新会话收到短摘要或链接，可用 `view="current", select="handoff"` 查阅直接上轮报告。
+需要日后复核时可在同一补丁中加入 `revisit: [{memoryId: "sample", op: "mark"}]`，用 `view="memory", section="revisit"` 查看。修改正文后，`earlierText` 表示标记仍指向旧版，`inheritedSources` 列出沿用自旧正文的引用。重新选择依据和重新标记是两个独立动作。`clear` 撤下标记。交接前可用 `view="current", select="draft"` 只读查看实际生效的修改与待复核项。可选的 `output_summary` 总结工作、失败尝试和未决问题。下一轮新会话收到短摘要或链接，可用 `view="current", select="handoff"` 查阅直接上轮报告。
 
 MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词时显式请求 `delivery: "full"`。若无法确认其他行动信息保持一致，LoopForge 会返回完整提示词并解释原因。只丢失句柄时使用 `loopforge_status(view="handle")`。丢失整个对话时使用 `loopforge_resume` 并声明 `invocationLost: true`。
 
@@ -104,7 +104,7 @@ MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词�
 
 4.2.0 策略文件中的 `version` 必须为字符串 `"18"`。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
 
-[独立开场与投递解释](loopforge/README.md#independent-openings-and-delivery)支持按顺序选取记忆、原文片段、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
+[独立开场与投递解释](loopforge/README.md#independent-openings-and-delivery)支持按顺序选取记忆、原文片段、初始任务摘录和已有观察。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
 
 同一会话续轮或同轮重试时，宿主能核实上一次投递且上下文连续，LoopForge 才可能将未变的可选背景缩为带地址的 `unchanged` 提示。使用 `view="inputs", select="read"`，传入 `refs` 和 `partId` 即可查原文。硬约束、拒收原因和明确要求展示的内容仍会保留。压缩会使旧投递回执失效。压缩后先恢复定位索引，下一次工作提示按常规规则重新编译。详见[续轮投递规则](loopforge/README.md#verified-continuations)。
 

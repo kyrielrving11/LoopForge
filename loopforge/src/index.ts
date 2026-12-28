@@ -50,8 +50,6 @@ export type {
   LoopMemoryViewEntry,
   LoopMemoryEffect,
   MemoryVersion,
-  MemoryWatch,
-  MemoryWatchOp,
   RoundDecision,
   TerminalPatch,
   ProgressCoverage,

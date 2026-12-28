@@ -197,7 +197,7 @@ export function memoryFrame(history: MemoryHistory, options: ReplayLoopMemoryOpt
 
 export function replayLoopMemory(history: MemoryHistory, options: ReplayLoopMemoryOptions = {}): LoopMemoryView {
   const frame = memoryFrame(history, options);
-  return frame.state.view(frame.round, options.held?.sources?.heldId);
+  return frame.state.view(frame.round);
 }
 
 export function deriveLoopMemory(history: MemoryHistory, round: number): LoopMemoryView {

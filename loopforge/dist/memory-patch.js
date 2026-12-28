@@ -16,21 +16,6 @@ function nonempty(v) {
 function id(v) {
     return typeof v === "string" && LOOP_MEMORY_LIMITS.idPattern.test(v);
 }
-function watchOp(v) {
-    if (!object(v) || !id(v.id))
-        return false;
-    const fields = Object.keys(v).length;
-    switch (v.op) {
-        case "bind": return fields === 5 && id(v.memoryId) && nonempty(v.ref) &&
-            (v.on === "object" || v.on === "revision" || v.on === "addition");
-        case "transfer": return fields === 3 && id(v.to);
-        case "seen": return fields === 3 && nonempty(v.through);
-        case "resume":
-        case "mute":
-        case "unbind": return fields === 2;
-        default: return false;
-    }
-}
 export function parseMemoryPatch(raw) {
     const issues = [];
     function issue(path, code, detail) {
@@ -73,7 +58,7 @@ export function parseMemoryPatch(raw) {
                     !(item.kind === "memory" ? id(item.memoryId)
                         : item.kind === "initial" ? excerptShape(item.excerpt)
                             : item.kind === "input" ? nonempty(item.ref) && nonempty(item.partId)
-                                : (item.kind === "observation" || item.kind === "change") && nonempty(item.ref))) {
+                                : item.kind === "observation" && nonempty(item.ref))) {
                     issue(".opening.items[" + i + "]", "invalid_value", "expected one exact reference. Input requires ref and partId. Initial requires excerpt {ref,start,end}");
                     continue;
                 }
@@ -88,7 +73,7 @@ export function parseMemoryPatch(raw) {
                 patch.opening = structuredClone(items);
             continue;
         }
-        if (!["upsert", "remove", "expand", "shelve", "watch", "revisit", "show_next"].includes(field)) {
+        if (!["upsert", "remove", "display", "revisit", "show_next"].includes(field)) {
             issue("", "unknown_field", `unknown patch field "${field}"`);
             continue;
         }
@@ -111,16 +96,12 @@ export function parseMemoryPatch(raw) {
                 }
                 continue;
             }
-            if (field === "watch") {
-                if (!watchOp(item))
-                    issue(path, "invalid_relation", "expected an exact watch operation");
-                else if (seen.has(item.id))
-                    issue(path, "duplicate_id", "duplicate watch " + item.id);
-                else
-                    seen.add(item.id);
+            const value = (field === "upsert" || field === "display") && object(item) ? item.id : item;
+            if (field === "display" && (!object(item) || Object.keys(item).length !== 2 ||
+                typeof item.expanded !== "boolean" || !id(item.id))) {
+                issue(path, "invalid_value", "expected { id, expanded: boolean }");
                 continue;
             }
-            const value = field === "upsert" && object(item) ? item.id : item;
             if (!id(value)) {
                 issue(path + (field === "upsert" ? ".id" : ""), "invalid_id", LOOP_MEMORY_LIMITS.idPattern.source);
             }
@@ -128,7 +109,7 @@ export function parseMemoryPatch(raw) {
                 if (seen.has(value))
                     issue(path, "duplicate_id", "duplicate ID " + value);
                 seen.add(value);
-                if (field === "upsert")
+                if (field === "upsert" || field === "display")
                     ids.add(value);
             }
             if (field !== "upsert")
@@ -166,16 +147,10 @@ export function parseMemoryPatch(raw) {
         if (issues.length === 0)
             Object.assign(patch, { [field]: structuredClone(items) });
     }
-    const expand = new Set(patch.expand);
-    for (const key of patch.shelve ?? []) {
-        if (expand.has(key))
-            issue("", "conflicting_operation", "both expanded and shelved " + key);
-        ids.add(key);
-    }
     for (const key of patch.show_next ?? [])
         ids.add(key);
     for (const key of patch.remove ?? []) {
-        if (ids.has(key) || expand.has(key))
+        if (ids.has(key))
             issue("", "conflicting_operation", "conflicting removal " + key);
     }
     return issues.length ? { issues } : { issues, patch };

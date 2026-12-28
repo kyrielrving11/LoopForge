@@ -144,7 +144,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const ref = full().delivery!.deliveryRef;
     const first = await next(digest, { ...evaluation, memory_patch: {
       upsert: [{ id: "review", text: "SHOW_ME" }, { id: "always", text: "KEEP_EXPANDED" }],
-      expand: ["always"], show_next: ["review"] } });
+      display: [{ id: "always", expanded: true }], show_next: ["review"] } });
     const plan = assertDelta(first, ref);
     assert.ok(!body(first).includes("READ_ONLY") && full().renderedPrompt.includes("READ_ONLY"));
     assert.doesNotMatch(body(first), /Initial 🔎/);
@@ -204,7 +204,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
 
   it("keeps the rejection, attempt, constraints and original Dream on L0 and excludes a rejected patch", async () => {
     await add(named());
-    await manager.dream(handle(), { upsert: [{ id: "x", text: "HELD_NOTE" }], expand: ["x"] });
+    await manager.dream(handle(), { upsert: [{ id: "x", text: "HELD_NOTE" }], display: [{ id: "x", expanded: true }] });
     const digest = await activate();
     installFailingRequiredCommand();
     const ref = full().delivery!.deliveryRef;
@@ -317,7 +317,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const submissionHandle = handle();
     const [dream, stale] = await Promise.all([
       call("loopforge_dream", { submissionHandle, delivery: "effect",
-        memory_patch: { upsert: [{ id: "x", text: "PENDING_CHECK" }], expand: ["x"] } }),
+        memory_patch: { upsert: [{ id: "x", text: "PENDING_CHECK" }], display: [{ id: "x", expanded: true }] } }),
       call("loopforge_next", { submissionHandle, evaluation }, digest),
     ]);
     assert.equal(dream.isError, undefined);

@@ -1,5 +1,4 @@
-/** Selection is a pure projection of a visible branch. No acknowledgement
- * or watch cursor is advanced while compiling, inspecting or redelivering. */
+/** Selection is a pure projection. Compiling or reading never confirms delivery. */
 import type { ToolObservationView } from "./tool-observations.js";
 import { type initialInput } from "./initial-input.js";
 import type { DeliveryEvent, DeliveryItem, DeliveryPlan, EvidencePosture, LoopMemoryView, MachineObservation, PromptArtifact, RoundSources } from "./protocol.js";

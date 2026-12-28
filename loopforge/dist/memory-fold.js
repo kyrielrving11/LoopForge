@@ -8,32 +8,24 @@ export class MemoryState {
     catalog;
     entries = new Map();
     versions = new Map();
-    watches = new Map();
     expanded = new Set();
     next = new Set();
     opening;
     chars = 0;
     /** Scope is evaluated at each operation and again at read time. */
-    pending(round, changes) {
+    pending(round) {
         const opening = this.opening;
         if (!opening || opening.request !== this.catalog.epoch ||
             (opening.scope !== "request" && opening.round !== round))
             return;
-        const refs = opening.items.some(i => i.kind === "change")
-            ? new Set((changes ?? this.changes()).map(c => c.through)) : undefined;
-        const items = opening.items.filter(item => item.kind === "input"
-            ? this.catalog.hasInputPart(item.ref, item.partId)
-            : item.kind !== "change" || refs.has(item.ref));
+        const items = opening.items.filter(item => item.kind !== "input" ||
+            this.catalog.hasInputPart(item.ref, item.partId));
         return items.length ? { ...opening, items } : undefined;
     }
     consume(source) {
         if (this.opening?.source !== source)
             throw new Error("loop_memory_invalid: opening source mismatch");
         this.opening = undefined;
-    }
-    changes() {
-        return [...this.watches.values()].flatMap(w => w.muted ? [] :
-            this.catalog.pending(w).map(row => ({ ...row, memoryId: w.memoryId, watchId: w.id, from: w.ref })));
     }
     get size() { return this.entries.size; }
     constructor(catalog = new MemorySources(), base) {
@@ -44,8 +36,6 @@ export class MemoryState {
             this.entries.set(e.id, e);
         for (const v of base.versions)
             this.versions.set(v.id, v);
-        for (const w of base.watches)
-            this.watches.set(w.id, w);
         this.expanded = new Set(base.expanded);
         this.next = new Set(base.showNext);
         this.chars = base.chars;
@@ -82,10 +72,9 @@ export class MemoryState {
             }
             this.next.clear();
         }
-        const invalidated = new Set([...(patch.shelve ?? []), ...(patch.remove ?? [])]);
         const removed = new Set(patch.remove);
+        const invalidated = new Set(removed);
         const changed = new Set();
-        const registrations = new Set();
         const position = (id) => prefix + "/" + id;
         const save = (version) => {
             this.versions.set(version.id, version);
@@ -134,89 +123,23 @@ export class MemoryState {
                 sources, sourcesRef: prior && !relinked ? prior.sourcesRef : ref,
                 expanded: prior?.expanded ?? false, visibilityRef: prior?.visibilityRef ?? ref });
         }
-        for (const op of ["expand", "shelve"]) {
-            const expanded = op === "expand";
-            for (const id of patch[op] ?? []) {
-                const prior = this.versions.get(id);
-                if (!prior) {
-                    issue(op, "unknown_id", "missing entry " + id);
-                    continue;
-                }
-                if (prior.expanded === expanded && prior.showRound !== round)
-                    continue;
-                const { showRound, ...rest } = prior;
-                this.next.delete(id);
-                if (expanded)
-                    this.expanded.add(id);
-                else
-                    this.expanded.delete(id);
-                save({ ...rest, expanded, versionRef: position(id), visibilityRef: position(id) });
-            }
-        }
-        const exists = (id) => this.entries.has(id) && !removed.has(id);
-        for (const [i, op] of (patch.watch ?? []).entries()) {
-            const { id } = op;
-            const prior = this.watches.get(id);
-            const path = `watch[${i}]`;
-            const reject = (detail) => issue(path, "invalid_relation", detail);
-            const changedAt = prefix + "/watch/" + i;
-            let watch;
-            if (op.op === "bind") {
-                if (prior) {
-                    if (prior.memoryId !== op.memoryId || prior.on !== op.on || prior.ref !== op.ref)
-                        reject("watch ID is already bound");
-                    continue;
-                }
-                if (!exists(op.memoryId) || !this.catalog.trusted.has(op.ref)) {
-                    reject("requires a current entry and a trusted input reference");
-                    continue;
-                }
-                watch = { id, memoryId: op.memoryId, on: op.on, ref: op.ref, muted: false,
-                    boundAt: changedAt, changedAt, ...(op.on === "object" ? { encounterAfter: this.catalog.latest } : {}) };
-            }
-            else if (!prior) {
-                reject("unknown watch");
+        for (const { id, expanded } of patch.display ?? []) {
+            const prior = this.versions.get(id);
+            if (!prior) {
+                issue("display", "unknown_id", "missing entry " + id);
                 continue;
             }
-            else if (op.op === "transfer") {
-                if (!exists(op.to)) {
-                    reject("missing destination");
-                    continue;
-                }
-                if (prior.memoryId === op.to)
-                    continue;
-                watch = { ...prior, memoryId: op.to, changedAt };
-            }
-            else if (op.op === "seen") {
-                const rows = this.catalog.changes(prior);
-                const index = rows.findIndex(r => r.through === op.through);
-                const row = rows[index];
-                if (row && row.ref === prior.seenRef)
-                    continue;
-                if (!row || index < rows.findIndex(r => r.ref === prior.seenRef)) {
-                    reject("use a covered forward position from this watch's changes");
-                    continue;
-                }
-                watch = { ...prior, seenRef: row.ref, changedAt };
-            }
-            else if (op.op !== "unbind") {
-                const muted = op.op === "mute";
-                if (prior.muted === muted)
-                    continue;
-                watch = { ...prior, muted, changedAt, ...(!muted && prior.on === "object"
-                        ? { encounterAfter: this.catalog.latest } : {}) };
-            }
-            if (watch)
-                this.watches.set(id, watch);
+            if (!expanded)
+                invalidated.add(id);
+            if (prior.expanded === expanded && prior.showRound !== round)
+                continue;
+            const { showRound, ...rest } = prior;
+            this.next.delete(id);
+            if (expanded)
+                this.expanded.add(id);
             else
-                this.watches.delete(id);
-            registrations.add(id);
-        }
-        for (const [id, w] of this.watches) {
-            if (removed.has(w.memoryId)) {
-                this.watches.delete(id);
-                registrations.add(id);
-            }
+                this.expanded.delete(id);
+            save({ ...rest, expanded, versionRef: position(id), visibilityRef: position(id) });
         }
         for (const id of removed) {
             const entry = this.entries.get(id);
@@ -273,7 +196,6 @@ export class MemoryState {
                 issue("opening.scope", "invalid_relation", "held requires Dream, successor requires continue");
             if (scope === "request" && !this.catalog.request)
                 issue("opening.scope", "unavailable", "request requires a current trusted request identity");
-            const changes = new Set(this.changes().map(c => c.through));
             const items = patch.opening.items.map((i, index) => {
                 if (i.kind === "initial") {
                     if (excerptText(this.catalog.initial, i.excerpt) === undefined)
@@ -287,8 +209,7 @@ export class MemoryState {
                     return { kind: i.kind, ref, partId: i.partId, version: ref };
                 }
                 const version = i.kind === "memory" ? this.versions.get(ref)?.versionRef
-                    : i.kind === "change" ? changes.has(ref) && ref
-                        : ["before", "after", "tool"].includes(this.catalog.refs.get(ref) ?? "") && ref;
+                    : ["before", "after", "tool"].includes(this.catalog.refs.get(ref) ?? "") && ref;
                 if (!version)
                     issue("opening.items[" + index + "]", "unavailable", "reference unavailable at this position");
                 return { kind: i.kind, ref, version: version || "" };
@@ -307,12 +228,12 @@ export class MemoryState {
         }
         const openingChanged = oldOpening?.source !== this.opening?.source ||
             oldOpening?.items.length !== this.opening?.items.length;
-        const detailed = at.held || patch.revisit || patch.expand || patch.shelve || patch.show_next ||
+        const detailed = at.held || patch.revisit || patch.display || patch.show_next ||
             patch.upsert?.some(e => e.sources || e.title !== undefined);
         // A submission can move a review mark onto earlier text without
         // explicitly touching revisit. Keep unrelated bare edits compact.
         const reported = [...changed].filter(id => detailed || this.versions.get(id).revisit);
-        const effect = !changed.size && !removed.size && !registrations.size && !openingChanged ? null : {
+        const effect = !changed.size && !removed.size && !openingChanged ? null : {
             ...(openingChanged ? { opening: this.opening
                     ? { scope: this.opening.scope, count: this.opening.items.length } : null } : {}),
             upserted: classification.upsertedIds, removed: classification.removedIds,
@@ -326,29 +247,14 @@ export class MemoryState {
                         ...(mark && { revisit: mark }) };
                 }),
             } : {}),
-            ...(registrations.size ? { registrations: [...registrations].map(id => this.watches.get(id) ?? { id, unbound: true }) } : {}),
         };
         return { patch, issues, classification, effect };
     }
-    view(round, heldId) {
+    view(round) {
         const showNext = [...this.next].filter(id => this.versions.get(id)?.showRound === round);
-        const matches = new Map();
-        const changes = this.changes();
-        const opening = this.pending(round, changes);
-        for (const w of this.watches.values()) {
-            if (w.muted)
-                continue;
-            if (this.catalog.encounters(w, heldId).length) {
-                const group = matches.get(w.memoryId) ?? [];
-                group.push(w.id);
-                matches.set(w.memoryId, group);
-            }
-        }
+        const opening = this.pending(round);
         const data = { entries: [...this.entries.values()], versions: [...this.versions.values()],
-            watches: [...this.watches.values()], expanded: [...this.expanded], showNext,
-            matches: [...matches].map(([memoryId, watchIds]) => ({ memoryId, watchIds })),
-            ...(changes.length ? { changes } : {}), ...(opening ? { opening } : {}),
-            pendingChanges: changes.length, chars: this.chars };
+            expanded: [...this.expanded], showNext, ...(opening && { opening }), chars: this.chars };
         return { ...data, hash: createHash("sha256").update(JSON.stringify(data)).digest("hex") };
     }
 }

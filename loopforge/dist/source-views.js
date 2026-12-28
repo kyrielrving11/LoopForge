@@ -155,10 +155,6 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             if (!version)
                 return page([{ available: false }]);
             const reasons = ["shelved"];
-            if (memory.changes?.some(c => c.memoryId === version.id))
-                reasons.push("source_change");
-            if (memory.watches.some(w => w.memoryId === version.id && w.muted))
-                reasons.push("muted");
             if (memory.opening?.items.some(i => i.kind === "memory" && i.ref === version.id))
                 reasons.push("opening_pending");
             if (version.showRound && version.showRound < target.round)
@@ -267,10 +263,8 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
         if (!held)
             return page([{ ...identity, draft: null }]);
-        // A saved patch can contain redundant operations or implicitly drop
-        // watches on removal. Project the same effects as the Dream receipt.
+        // Project only effective edits in the held attempt.
         const touched = new Set();
-        const registrations = new Set();
         const memory = replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held,
             observe({ view, kind, effect }) {
                 if (view || kind !== "dream" || !effect)
@@ -279,12 +273,8 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                     touched.add(change.id);
                 for (const id of effect.removed)
                     touched.add(id);
-                for (const change of effect.registrations ?? [])
-                    registrations.add(change.id);
             },
         });
-        const retained = new Set(memory.watches.map(w => w.id));
-        const unbound = [...registrations].filter(id => !retained.has(id));
         const present = new Set(memory.versions.map(v => v.id));
         const relevant = memory.versions.filter(v => touched.has(v.id) || v.revisit);
         const tools = toolLookup(history.rounds, held);
@@ -305,11 +295,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         }));
         return page([{ ...identity, draft: {
                     savedDreams: held.dreams.length, materials, entries: edits, removed: [...touched].filter(id => !present.has(id)),
-                    expanded: memory.expanded, pendingOpening: memory.opening, pendingChanges: memory.changes ?? [],
-                    registrations: memory.watches.map(({ id, memoryId, on, muted }) => ({
-                        id, memoryId, on, muted, ...(registrations.has(id) && { changedHere: true }),
-                    })),
-                    ...(unbound.length && { unbound }),
+                    expanded: memory.expanded, pendingOpening: memory.opening,
                     displayGaps: held.promptArtifact?.delivery?.items.filter(i => i.gap).map(i => ({ ref: i.ref, gap: i.gap })),
                 } }]);
     }
@@ -342,8 +328,8 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                     relay: !!held.promptArtifact?.currentUserInstruction &&
                         held.promptArtifact.currentUserInstruction !== held.operatorAcceptance?.task.trim(),
                     answers: held.operatorAssistanceRequestIds?.length ?? 0,
-                    heldDreams: held.dreams.length, memoryEntries: memory.entries.length, pendingChanges: memory.pendingChanges,
-                    markedForReview: memory.versions.filter(v => v.revisit).length, objectMatches: memory.matches.length,
+                    heldDreams: held.dreams.length, memoryEntries: memory.entries.length,
+                    markedForReview: memory.versions.filter(v => v.revisit).length,
                     retryPending: !!held.retryContext, restored: !!held.restore,
                     handoff: !!handoff(),
                     read: { restore, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },

@@ -64,9 +64,6 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
     const versions = new Map(view.versions.map(v => [v.id, v]));
     const groups = new Map();
     const opening = context?.independent ? view.opening : undefined;
-    const matched = new Set(view.matches.map(m => m.memoryId));
-    const changes = new Map(view.changes?.map(c => [c.through, c]));
-    const changed = new Set(view.changes?.map(c => c.memoryId));
     function memory(id, priority, reason) {
         const entry = entries.get(id), version = versions.get(id);
         if (!entry || !version)
@@ -77,11 +74,8 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
             prior.item.reasons.push(reason);
             return;
         }
-        const label = (matched.has(id) ? "Watch [" : "- [") + id + "]";
-        groups.set(key, { priority, line: priority === 0 ? label :
-                label + " (r" + entry.round + ") " + entry.text,
-            item: { ref: id, role: "memory", version: version.versionRef,
-                form: priority === 0 ? "notice" : "body", reasons: [reason] } });
+        groups.set(key, { priority, line: "- [" + id + "] (r" + entry.round + ") " + entry.text,
+            item: { ref: id, role: "memory", version: version.versionRef, form: "body", reasons: [reason] } });
     }
     for (const id of view.showNext)
         memory(id, 1, "show_next");
@@ -105,42 +99,24 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
                 } });
             continue;
         }
-        let line;
-        if (kind === "observation") {
-            const o = context?.observationAt?.(ref);
-            const sample = o ? observation(ref, o, true) : context?.toolAt?.(ref);
-            if (sample)
-                line = "Recorded observation " + JSON.stringify(sample);
-        }
-        else {
-            const change = changes.get(ref);
-            if (change)
-                line = "Pending change " + JSON.stringify(change);
-        }
+        const o = context?.observationAt?.(ref);
+        const sample = o ? observation(ref, o, true) : context?.toolAt?.(ref);
+        const line = sample && "Recorded observation " + JSON.stringify(sample);
         groups.set(kind + ":" + ref, { priority: 2, line, item: {
                 ref, role: kind, version, form: "body", reasons: ["opening"],
             } });
     }
     for (const id of view.expanded)
         memory(id, 3, "expanded");
-    for (const id of matched)
-        memory(id, 0, "object_match");
-    for (const id of changed) {
-        const candidate = groups.get("memory:" + id);
-        if (candidate)
-            candidate.item.reasons.push("source_change");
-    }
     const candidates = [...groups.values()].sort((a, b) => a.priority - b.priority);
-    const bodies = candidates.filter(c => c.priority && c.item.role === "memory");
+    const bodies = candidates.filter(c => c.item.role === "memory");
     const selectedInputs = candidates.filter(c => c.item.role === "input").length;
     const revisit = view.versions.filter(v => v.revisit).length;
     const header = (remaining, deferred, notice = false) => [
         view.entries.length + " entries · " + (view.entries.length - bodies.length) +
-            " shelved · " + remaining + " omitted · " + view.pendingChanges + " pending changes",
+            " shelved · " + remaining + " omitted",
         "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryIds for text · search for excerpts" : ""),
         ...(notice && revisit ? [revisit + " marked for review · view=memory section=revisit"] : []),
-        ...(view.pendingChanges || matched.size ? ["Watch details: section=changes or matches"] : []),
-        ...(matched.size ? [matched.size + " object matches"] : []),
         ...(opening ? ["Independent opening · recorded facts and author selections. Read view=current select=restore or view=history for observation refs."] : []),
         ...(selectedInputs ? [selectedInputs + " input selections in place · " + deferred +
                 " deferred by budget. Read pointers via view=inputs."] : []),
@@ -193,18 +169,10 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
                 omitted.push(item.ref);
             item.form = line ? "pointer" : "omit";
             item.gap = line ? "display_budget" : "unavailable";
-            // Merging a watch with a chosen body must not hide the encounter
-            // when only the short notice fits. The body still counts as omitted.
-            if (body && item.reasons.includes("object_match") && !blocked.has(0)) {
-                if (show(item, "Watch [" + item.ref + "]"))
-                    item.form = "notice";
-                else
-                    blocked.add(0);
-            }
         }
         items.push(item);
     }
-    // The hint cannot displace a body, a selected input or a watch. With
+    // The hint cannot displace a body or a selected input. With
     // nothing competing, keep the route even in an oversized mandatory prompt.
     const gaps = items.filter(i => i.gap).length;
     let top = header(gaps, deferredInputs, true);

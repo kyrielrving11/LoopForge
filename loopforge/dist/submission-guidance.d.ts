@@ -83,7 +83,7 @@ export declare const INITIAL_EXCERPT_SCHEMA: {
 };
 export declare const MEMORY_PATCH_GUIDANCE: {
     readonly shape: {
-        readonly rootFields: readonly ["upsert", "remove", "expand", "shelve", "watch", "revisit", "show_next", "opening"];
+        readonly rootFields: readonly ["upsert", "remove", "display", "revisit", "show_next", "opening"];
         readonly entryFields: readonly ["id", "text", "title", "sources"];
     };
     readonly limits: {
@@ -123,7 +123,7 @@ export declare const TOOL_HELP: {
         readonly read: "Use loopId and view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.";
         readonly write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
         readonly review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.";
-        readonly watch: "One operation per watch ID. Bind to a trusted localRef with on=revision, addition or object. For seen, pass id and through from section=changes. Other operations are mute, resume, unbind and transfer with to=<memoryId>.";
+        readonly changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.";
         readonly example: {
             readonly loopId: "<loopId>";
             readonly view: "memory";
@@ -132,7 +132,7 @@ export declare const TOOL_HELP: {
     };
     readonly opening: {
         readonly scope: "held for Dream or successor for continue picks one independent opening. request applies to the same trusted request until confirmed. Null cancels. Choosing items never switches context.";
-        readonly items: "Use memory + memoryId, observation + ref, change + ref (through from section=changes), initial + excerpt, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.";
+        readonly items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.";
         readonly example: {
             readonly opening: {
                 readonly scope: "successor";

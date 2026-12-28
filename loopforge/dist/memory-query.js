@@ -1,7 +1,7 @@
 import { memoryFrame } from "./loop-memory.js";
 import { splitsPair } from "./initial-input.js";
 export const memorySelectors = ["memoryIds", "search", "versionRef", "textRef", "section",
-    "watchId", "sourceRef", "objectRef", "on"];
+    "sourceRef"];
 /** One selector for both single and ordered batch reads. Check before replay. */
 export function memoryQueryIssue(q) {
     const keys = Object.keys(q).filter(k => !["pageSize", "cursor", "section"].includes(k));
@@ -18,22 +18,20 @@ export function memoryQueryIssue(q) {
                 return;
             return "Use section=revisions with one ID in memoryIds and optional textRef.";
         case "links":
-            if (keys.length === 1 && (single || only("objectRef", "sourceRef")))
+            if (keys.length === 1 && (single || only("sourceRef")))
                 return;
-            return "Use section=links with exactly one memory ID, objectRef or sourceRef.";
+            return "Use section=links with exactly one memory ID or sourceRef.";
         case "all":
         case "revisit":
-        case "matches":
             if (!keys.length)
                 return;
             if (q.memoryIds)
                 return "Keep memoryIds and omit section for current text, or use section=revisions for one ID.";
             return "Use section=" + q.section + " without filters.";
         case "changes":
-            if (only("watchId") || (only("sourceRef", "on") && q.sourceRef &&
-                (q.on === "revision" || q.on === "addition")))
+            if (q.sourceRef && only("sourceRef"))
                 return;
-            return "Use section=changes alone, with watchId, or with sourceRef and on=revision or addition.";
+            return "Use section=changes with sourceRef from a trusted input.";
         case undefined:
             if (q.versionRef)
                 return single && only("memoryIds", "versionRef") ? undefined :
@@ -43,7 +41,7 @@ export function memoryQueryIssue(q) {
             if (keys.length <= 1 && only("memoryIds", "search"))
                 return;
             return "Choose memoryIds for current text or search for matching excerpts.";
-        default: return "Omit section for the directory or use all, revisions, links, changes, revisit or matches.";
+        default: return "Omit section for the directory or use all, revisions, links, changes or revisit.";
     }
 }
 /** Prefer an already visible field. Only an explicit search exposes an excerpt. */
@@ -79,7 +77,7 @@ export function queryMemory(history, held, q, observation) {
     const revisions = [];
     const latest = new Map();
     const wanted = q.memoryIds && new Set(q.memoryIds);
-    const metadataOnly = q.section === "revisit" || q.section === "matches" || q.section === "changes" || q.section === "links";
+    const metadataOnly = q.section === "revisit" || q.section === "changes" || q.section === "links";
     function collect(r) {
         const id = r.entry.id;
         if (wanted && !wanted.has(id))
@@ -100,13 +98,12 @@ export function queryMemory(history, held, q, observation) {
     const frame = memoryFrame(history, { onRevision: metadataOnly ? undefined : collect, ...(held
             ? { until: held.round, heldDreams: held.dreams, held } : {}) });
     const { catalog } = frame.state;
-    const view = frame.state.view(frame.round, held?.sources.heldId);
+    const view = frame.state.view(frame.round);
     const planned = held?.promptArtifact?.delivery;
     const shown = new Set(planned ? planned.items.filter(i => i.role === "memory" && i.form === "body")
         .map(i => i.ref) : []);
     const current = new Map(view.versions.map(v => [v.id, v]));
     const showNext = new Set(view.showNext);
-    const watches = new Map(view.watches.map(w => [w.id, w]));
     const unavailable = { available: false };
     function item(r) {
         const { version: v } = r;
@@ -125,51 +122,17 @@ export function queryMemory(history, held, q, observation) {
         return revisions.map(item);
     }
     if (q.section === "links") {
-        const citations = view.versions.flatMap(v => v.sources.filter(s => !q.objectRef && (!wanted || wanted.has(v.id)) && (!q.sourceRef || s.ref === q.sourceRef))
-            .map(s => ({ kind: "citation", memoryId: v.id, ...s,
-            ...(s.selectedFor !== v.textRef && { selectedForEarlierText: true }) })));
-        const registrations = view.watches.filter(w => (!wanted || wanted.has(w.memoryId)) &&
-            (!q.sourceRef || w.ref === q.sourceRef) && (!q.objectRef || (w.on === "object" && w.ref === q.objectRef)));
-        return [...citations, ...registrations.map(w => ({ kind: "watch", ...w }))];
+        return view.versions.flatMap(v => v.sources.filter(s => (!wanted || wanted.has(v.id)) && (!q.sourceRef || s.ref === q.sourceRef))
+            .map(s => ({ memoryId: v.id, ...s, ...(s.selectedFor !== v.textRef && { selectedForEarlierText: true }) })));
     }
     if (q.section === "revisit") {
-        const matches = new Map(view.matches.map(m => [m.memoryId, m.watchIds]));
-        const changes = new Map();
-        for (const c of view.changes ?? []) {
-            const rows = changes.get(c.watchId) ?? [];
-            rows.push(c);
-            changes.set(c.watchId, rows);
-        }
-        const registrations = new Map();
-        for (const w of view.watches) {
-            const ids = registrations.get(w.memoryId) ?? [];
-            ids.push(w.id);
-            registrations.set(w.memoryId, ids);
-        }
         return view.versions.flatMap(v => v.revisit ? [{
-                id: v.id, title: v.title, versionRef: v.versionRef, textRef: v.textRef,
-                mark: v.revisit, earlierText: v.revisit.textRef !== v.textRef,
-                sources: v.sources.map(s => s.ref), ...inheritedLinks(v), matches: matches.get(v.id) ?? [],
-                watches: (registrations.get(v.id) ?? []).map(id => ({ id, muted: watches.get(id).muted,
-                    changes: changes.get(id) ?? [] })),
+                id: v.id, title: v.title, versionRef: v.versionRef, mark: v.revisit,
+                earlierText: v.revisit.textRef !== v.textRef, ...inheritedLinks(v),
             }] : []);
     }
-    if (q.section === "matches") {
-        return view.matches.map(m => ({ ...m, encounters: m.watchIds.map(id => ({ watchId: id, refs: catalog.encounters(watches.get(id), held?.sources.heldId) })) }));
-    }
-    if (q.section === "changes") {
-        if (q.sourceRef && !catalog.trusted.has(q.sourceRef))
-            return [unavailable];
-        if (q.watchId && !watches.has(q.watchId))
-            return [unavailable];
-        const selected = q.sourceRef
-            ? [{ id: "", memoryId: "", ref: q.sourceRef, on: q.on, boundAt: "", changedAt: "", muted: false }]
-            : view.watches.filter(w => !q.watchId || w.id === q.watchId);
-        return selected.flatMap(w => catalog.pending(w).map(({ through, ...row }) => ({
-            ...row, on: w.on, from: w.ref, ...(q.sourceRef ? {} :
-                { watchId: w.id, memoryId: w.memoryId, muted: w.muted, through }),
-        })));
-    }
+    if (q.section === "changes")
+        return catalog.changes(q.sourceRef) ?? [unavailable];
     if (q.versionRef) {
         return [revisions.length ? item(revisions[0]) : unavailable];
     }

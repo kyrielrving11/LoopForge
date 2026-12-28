@@ -49,137 +49,6 @@
       ],
       "description": "Author text stays verbatim. Missing title/sources inherit. Null clears\nthe title and [] clears citations. A ref never asserts support or truth."
     },
-    "MemoryWatchOp": {
-      "anyOf": [
-        {
-          "type": "object",
-          "properties": {
-            "op": {
-              "type": "string",
-              "enum": [
-                "bind"
-              ]
-            },
-            "id": {
-              "type": "string"
-            },
-            "memoryId": {
-              "type": "string"
-            },
-            "on": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "object"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "revision"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "addition"
-                  ]
-                }
-              ]
-            },
-            "ref": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "op",
-            "id",
-            "memoryId",
-            "on",
-            "ref"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "op": {
-              "type": "string",
-              "enum": [
-                "seen"
-              ]
-            },
-            "id": {
-              "type": "string"
-            },
-            "through": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "op",
-            "id",
-            "through"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "op": {
-              "type": "string",
-              "enum": [
-                "transfer"
-              ]
-            },
-            "id": {
-              "type": "string"
-            },
-            "to": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "op",
-            "id",
-            "to"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "op": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "mute"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "resume"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "unbind"
-                  ]
-                }
-              ]
-            },
-            "id": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "op",
-            "id"
-          ]
-        }
-      ]
-    },
     "MemoryChanges": {
       "type": "object",
       "properties": {
@@ -226,22 +95,22 @@
             "type": "string"
           }
         },
-        "expand": {
+        "display": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
-        },
-        "shelve": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "watch": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/MemoryWatchOp"
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "expanded": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "expanded"
+            ]
           }
         }
       },
@@ -331,19 +200,9 @@
           "type": "object",
           "properties": {
             "kind": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": [
-                    "observation"
-                  ]
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "change"
-                  ]
-                }
+              "type": "string",
+              "enum": [
+                "observation"
               ]
             },
             "ref": {
@@ -447,12 +306,6 @@
                         "type": "string",
                         "enum": [
                           "observation"
-                        ]
-                      },
-                      {
-                        "type": "string",
-                        "enum": [
-                          "change"
                         ]
                       }
                     ]
@@ -754,66 +607,6 @@
       ],
       "description": "Exact patch positions within one lifetime of an ID."
     },
-    "MemoryWatch": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "memoryId": {
-          "type": "string"
-        },
-        "on": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "object"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "revision"
-              ]
-            },
-            {
-              "type": "string",
-              "enum": [
-                "addition"
-              ]
-            }
-          ]
-        },
-        "ref": {
-          "type": "string"
-        },
-        "boundAt": {
-          "type": "string"
-        },
-        "changedAt": {
-          "type": "string"
-        },
-        "muted": {
-          "type": "boolean"
-        },
-        "encounterAfter": {
-          "type": "string"
-        },
-        "seenRef": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "memoryId",
-        "on",
-        "ref",
-        "boundAt",
-        "changedAt",
-        "muted"
-      ]
-    },
     "LoopMemoryView": {
       "type": "object",
       "properties": {
@@ -829,12 +622,6 @@
             "$ref": "#/$defs/MemoryVersion"
           }
         },
-        "watches": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/MemoryWatch"
-          }
-        },
         "expanded": {
           "type": "array",
           "items": {
@@ -847,66 +634,8 @@
             "type": "string"
           }
         },
-        "matches": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "memoryId": {
-                "type": "string"
-              },
-              "watchIds": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": [
-              "memoryId",
-              "watchIds"
-            ]
-          }
-        },
-        "pendingChanges": {
-          "type": "number"
-        },
         "opening": {
           "$ref": "#/$defs/PendingOpening"
-        },
-        "changes": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "memoryId": {
-                "type": "string"
-              },
-              "watchId": {
-                "type": "string"
-              },
-              "through": {
-                "type": "string"
-              },
-              "from": {
-                "type": "string"
-              },
-              "ref": {
-                "type": "string"
-              },
-              "change": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "memoryId",
-              "watchId",
-              "through",
-              "from",
-              "ref",
-              "change"
-            ]
-          }
         },
         "chars": {
           "type": "number"
@@ -918,11 +647,8 @@
       "required": [
         "entries",
         "versions",
-        "watches",
         "expanded",
         "showNext",
-        "matches",
-        "pendingChanges",
         "chars",
         "hash"
       ],
@@ -1055,32 +781,6 @@
               "id",
               "versionRef",
               "expanded"
-            ]
-          }
-        },
-        "registrations": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/MemoryWatch"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "unbound": {
-                    "type": "boolean",
-                    "const": true
-                  }
-                },
-                "required": [
-                  "id",
-                  "unbound"
-                ]
-              }
             ]
           }
         }
@@ -4274,7 +3974,7 @@
         "memoryId": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Explicit entry, display or watch target, including Dream"
+          "description": "Explicit entry or display target, including Dream"
         },
         "commandId": {
           "type": "string",

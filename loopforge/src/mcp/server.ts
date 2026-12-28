@@ -377,7 +377,6 @@ export class McpServer {
             displayBytes: LOOP_MEMORY_LIMITS.displayBytes, unit: "UTF-8",
             sources: ["initial", "input", "before", "committed_after", "provider_result", "memory_version"],
             revisit: ["mark", "clear"], defaultDreamDelivery: DEFAULT_DREAM_DELIVERY,
-            watches: ["trusted_input_object", "trusted_input_revision", "trusted_request_addition"],
           },
         } },
         serverInfo: SERVER_INFO,

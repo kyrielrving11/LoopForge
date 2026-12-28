@@ -6,11 +6,8 @@ export interface MemoryQuery {
     search?: string;
     versionRef?: string;
     textRef?: string;
-    section?: "all" | "revisions" | "links" | "changes" | "matches" | "revisit";
-    watchId?: string;
+    section?: "all" | "revisions" | "links" | "changes" | "revisit";
     sourceRef?: string;
-    objectRef?: string;
-    on?: "revision" | "addition";
 }
 export declare const memorySelectors: string[];
 /** One selector for both single and ordered batch reads. Check before replay. */

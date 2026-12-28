@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { toolRef } from "./tool-observations.js";
 import { initialInput } from "./initial-input.js";
 import { beforeRef, inputResolver } from "./round-sources.js";
@@ -18,7 +17,6 @@ export class MemorySources {
     resolution = inputResolver();
     named;
     offsets = new Map();
-    latest;
     /** A request epoch never revives after a switch, even when IDs recur. */
     request;
     epoch;
@@ -29,7 +27,7 @@ export class MemorySources {
     /** A same-number redo has no current request until a new trusted
      * input is anchored. Old identities remain available for exact edits. */
     resetRequest() {
-        this.latest = this.request = this.requestKey = this.epoch = undefined;
+        this.request = this.requestKey = this.epoch = undefined;
         this.prior = new Set(this.trusted.keys());
         this.named = undefined;
     }
@@ -49,7 +47,7 @@ export class MemorySources {
     }
     /** A reservation and a request-scoped opening require the same identity. */
     currentRequest() {
-        const input = this.request && this.latest ? this.trusted.get(this.latest) : undefined;
+        const input = this.request ? this.trusted.get(this.request) : undefined;
         return input?.sourceKey && input.requestId
             ? { source: input.sourceKey.source, requestId: input.requestId } : null;
     }
@@ -103,79 +101,45 @@ export class MemorySources {
             if (input.origin !== "operator" || !input.sourceKey)
                 continue;
             this.trusted.set(input.localRef, input);
-            this.latest = input.localRef;
         }
         this.offsets.set(s.heldId, count);
     }
     /** Order is local receipt order only. An explicit replacement may itself
      * be replaced under a new message ID. No interpretation of revision names. */
-    changes(watch) {
-        const start = this.trusted.get(watch.ref);
-        if (!start?.sourceKey || watch.on === "object")
-            return [];
+    changes(sourceRef) {
+        const start = this.trusted.get(sourceRef);
+        if (!start?.sourceKey)
+            return;
         const known = new Set([key(start.sourceKey)]);
-        const messages = new Set([start.sourceKey.messageId]);
+        const lineage = new Set([start.sourceKey.messageId]);
+        const seen = new Set();
         const rows = [];
         let active = false;
         for (const item of this.trusted.values()) {
             if (!inRequest(start, item))
                 continue;
             const message = item.sourceKey.messageId;
+            const first = !seen.has(message);
+            seen.add(message);
+            if (item === start) {
+                active = true;
+                continue;
+            }
+            if (!active)
+                continue;
             const r = item.relation;
-            const linked = (r.kind === "replace" || r.kind === "withdraw") && known.has(key(r.target));
-            const same = messages.has(message);
-            if (watch.on === "addition") {
-                // Only a newly encountered message in this request counts. A
-                // withdrawal under a fresh ID is a change, not an added record.
-                messages.add(message);
-                if (item === start)
-                    active = true;
-                if (!active || same || r.kind === "replace" || r.kind === "withdraw")
-                    continue;
-            }
-            else {
-                if (item === start) {
-                    active = true;
-                    continue;
-                }
-                if (!active || (!same && !linked))
-                    continue;
+            const edit = r.kind === "replace" || r.kind === "withdraw";
+            const linked = edit && known.has(key(r.target));
+            if (linked || lineage.has(message)) {
                 known.add(key(item.sourceKey));
-                messages.add(message);
+                lineage.add(message);
+                rows.push({ ref: item.localRef, change: linked ? r.kind : "revision" });
             }
-            const change = watch.on === "addition" ? "addition" : linked ? r.kind : "revision";
-            // A checkpoint is scoped to one registration and one covered row. A
-            // guessed raw source ID, another watch or an earlier lifetime cannot ack.
-            const through = createHash("sha256").update(JSON.stringify([
-                watch.boundAt, watch.id, watch.ref, watch.on, item.localRef,
-            ])).digest("hex");
-            rows.push({ ref: item.localRef, change, through });
+            else if (first && !edit) {
+                rows.push({ ref: item.localRef, change: "addition" });
+            }
         }
         return rows;
-    }
-    pending(w) {
-        const rows = this.changes(w);
-        if (!w.seenRef)
-            return rows;
-        const index = rows.findIndex(row => row.ref === w.seenRef);
-        if (index < 0)
-            throw new Error("loop_memory_invalid: missing acknowledged source");
-        return rows.slice(index + 1);
-    }
-    encounters(w, heldId) {
-        const start = this.trusted.get(w.ref);
-        if (!start || !heldId || w.on !== "object")
-            return [];
-        let active = false;
-        const refs = [];
-        for (const item of this.trusted.values()) {
-            if (active && item.localRef.startsWith(heldId + "/") && inRequest(start, item) &&
-                item.sourceKey.messageId === start.sourceKey.messageId)
-                refs.push(item.localRef);
-            if (item.localRef === w.encounterAfter)
-                active = true;
-        }
-        return refs;
     }
 }
 //# sourceMappingURL=memory-sources.js.map

@@ -177,7 +177,7 @@ describe("loopforge_dream — apply without advancing", () => {
       counter.saves = 0;
 
       const result = await dream(mgr, sessionId, {
-        upsert: [{ id: "plan", text: "keep the parser small" }], expand: ["plan"],
+        upsert: [{ id: "plan", text: "keep the parser small" }], display: [{ id: "plan", expanded: true }],
       });
       assert.equal(result.error, undefined);
       const block = dreamBlock(result);
@@ -258,7 +258,7 @@ describe("loopforge_dream — apply without advancing", () => {
 
       const rewrite = await dream(mgr, sessionId, {
         remove: ids("a"),
-        upsert: ids("b").map((id) => ({ id, text: `second ${id}` })), expand: ["b-0"],
+        upsert: ids("b").map((id) => ({ id, text: `second ${id}` })), display: [{ id: "b-0", expanded: true }],
       });
       assert.equal(rewrite.error, undefined, JSON.stringify(rewrite.details ?? null));
       assert.equal(dreamBlock(rewrite).applied, true);
@@ -407,7 +407,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.ok(await mgr.advance(
         started.submissionHandle, evaluationFor({ memoryPatch: {} })));
       const dreamed = await dream(mgr, sessionId, {
-        upsert: [{ id: "plan", text: "survives the rejection" }], expand: ["plan"],
+        upsert: [{ id: "plan", text: "survives the rejection" }], display: [{ id: "plan", expanded: true }],
       });
       assert.equal(dreamed.error, undefined);
       const rejected = await mgr.advance(
@@ -446,7 +446,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.ok(await mgr.advance(
         started.submissionHandle, evaluationFor({ memoryPatch: {} })));
       const dreamed = await dream(mgr, sessionId, {
-        upsert: [{ id: "plan", text: "survives every recompile" }], expand: ["plan"],
+        upsert: [{ id: "plan", text: "survives every recompile" }], display: [{ id: "plan", expanded: true }],
       });
       assert.equal(dreamed.error, undefined);
 
@@ -497,7 +497,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
         upsert: [{
           id: "scope",
           text: "drop the empty-input criterion; dependencies are fine",
-        }], expand: ["scope"],
+        }], display: [{ id: "scope", expanded: true }],
       });
       assert.equal(dreamBlock(result).applied, true);
       const after = mgr.get(sessionId)!.roundSnapshot!;
@@ -525,7 +525,7 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
     try {
       const started = await mgr.create({ task: "Dream restart", loopId });
       const dreamed = await dream(mgr, started.sessionId, {
-        upsert: [{ id: "plan", text: "survives the restart" }], expand: ["plan"],
+        upsert: [{ id: "plan", text: "survives the restart" }], display: [{ id: "plan", expanded: true }],
       });
       assert.equal(dreamed.error, undefined);
       mgr.close();

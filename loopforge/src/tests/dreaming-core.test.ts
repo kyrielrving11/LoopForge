@@ -220,7 +220,7 @@ describe("Dreaming — deterministic fold positions", () => {
   it("renders the source round as (rN) in the prompt body", () => {
     const history = buildCommittedHistory([
       committedFeedbackRound(1, {
-        dreams: [{ upsert: [{ id: "plan", text: "keep the parser small" }], expand: ["plan"] }],
+        dreams: [{ upsert: [{ id: "plan", text: "keep the parser small" }], display: [{ id: "plan", expanded: true }] }],
         loopId: LOOP,
       }),
     ]);
@@ -492,7 +492,7 @@ describe("Dreaming — the one evaluation baseline (P2, six call sites)", () => 
       loop_id: "compile-dream",
       round: 2,
       task: "Do work",
-      held_dreams: [{ upsert: [{ id: "note", text: "dream body" }], expand: ["note"] }],
+      held_dreams: [{ upsert: [{ id: "note", text: "dream body" }], display: [{ id: "note", expanded: true }] }],
     }), context);
     assert.ok(response.prompt.includes("- [note] (r2) dream body"));
 

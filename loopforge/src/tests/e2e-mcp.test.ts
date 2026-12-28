@@ -232,7 +232,6 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.equal(obs.exitCode, 0);
     const dream = await manager.dream(a.submissionHandle,
       { upsert: [{ ...note, sources: [obs.ref, a.incoming!.localRef!] }],
-        watch: [{ id: "updates", op: "bind", on: "revision", ref: a.incoming!.localRef!, memoryId: note.id }],
       }, "effect");
     assert.equal(dream.dream?.applied, true);
     const b = await manager.receiveInput(dream.submissionHandle, {
@@ -324,9 +323,9 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.deepEqual(store.listRoundDocuments(loopId), []);
     const denied = await read("inputs", { select: "read", refs: ["another-loop/u1"] });
     assert.equal((denied.error as {code: string}).code, "source_unavailable");
-    const changeQuery = { section: "changes", watchId: "updates" };
+    const changeQuery = { section: "changes", sourceRef: a.incoming!.localRef };
     const changes = await read("memory", changeQuery);
-    const [row] = changes.items as { change: string; through: string }[];
+    const [row] = changes.items as { change: string; ref: string }[];
     assert.equal(row!.change, "withdraw");
     const page = await read("memory", { pageSize: 1 });
     assert.ok(page.nextCursor);
@@ -336,12 +335,12 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.deepEqual(store.readSession(loopId), session);
     const revised = await client.tool("loopforge_dream", {
       submissionHandle: resumed.submissionHandle, delivery: "effect",
-      memory_patch: { remove: ["pending"], watch: [{ op: "seen", id: "updates", through: row!.through }] },
+      memory_patch: { remove: ["pending"] },
     });
     assert.equal(revised.ok, true);
     const expired = await read("memory", { pageSize: 1, cursor: page.nextCursor });
     assert.equal((expired.error as { code: string }).code, "cursor_expired");
-    assert.deepEqual((await read("memory", changeQuery)).items, []);
+    assert.deepEqual((await read("memory", changeQuery)).items, changes.items);
     const next = await client.tool("loopforge_next", { submissionHandle: revised.submissionHandle,
       evaluation: { decision: "continue", next_context: "fresh_invocation", memory_patch: {
         show_next: [note.id], opening: { scope: "successor",

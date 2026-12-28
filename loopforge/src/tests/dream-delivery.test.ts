@@ -268,7 +268,7 @@ describe("v4.1.7 — dream delivery modes", () => {
         upsert: [
           { id: "big-a", text: "m".repeat(950) },
           { id: "big-b", text: "n".repeat(950) },
-        ], expand: ["big-a", "big-b"],
+        ], display: [{ id: "big-a", expanded: true }, { id: "big-b", expanded: true }],
       }, "effect");
       const dreamBlock = result.dream as {
         delivery?: string; delivery_fallback?: string;
@@ -285,7 +285,7 @@ describe("v4.1.7 — dream delivery modes", () => {
     const store = new MemoryLoopStore();
     const run = await start(loopId, store);
     const result = await dream(run.mgr, run.sessionId, {
-      upsert: [{ id: "plan", text: "RESTART_DREAM_MARKER" }], expand: ["plan"],
+      upsert: [{ id: "plan", text: "RESTART_DREAM_MARKER" }], display: [{ id: "plan", expanded: true }],
     }, "effect");
     assert.equal((result.dream as { delivery?: string }).delivery, "effect");
     run.mgr.close();

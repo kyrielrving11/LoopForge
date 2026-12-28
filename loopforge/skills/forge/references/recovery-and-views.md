@@ -143,14 +143,13 @@ a question and selects it for an independent start in this attempt.
   and returns neither a new prompt nor a delivery mode.
 - In `section="revisit"`, `earlierText` means the review mark predates the
   current text. `inheritedSources` lists citations chosen for earlier text.
-  Check them before relying on the revised claim. An exact memory read
+  Check them before relying on the revised claim. An exact version read
   flags those links with `selectedForEarlierText`. Repeating `mark` moves
   only the mark. To reselect sources, supply them with the upsert.
 - In `view="current", select="draft"`, `editedHere` reflects actual changes.
-  `changedHere` identifies updated watches and `unbound` lists dropped IDs.
 - Use `show_next` in a continuing evaluation for the direct successor even
-  when the conversation continues. Use `expand` for persistent display,
-  `shelve` for storage without display and `remove` for intentional removal.
+  when the conversation continues. Use `display: [{id: "plan", expanded: true}]`
+  for persistent display, `false` to shelve and `remove` for intentional removal.
 - To review an initial task excerpt, select `{kind:"initial", excerpt:{ref,start,end}}` in `opening.items`. This adds visibility only.
 - Choose an `opening` only for an independent start. Use scope `held` in
   Dream, `successor` in a continuing evaluation, or `request` in either when
@@ -159,10 +158,8 @@ a question and selects it for an independent start in this attempt.
   in `opening.items`. Copy both values from one surviving named part in
   `view="inputs", select="active"`. The text opens in place with its scope
   intact. If deferred by budget, use the exact read route above.
-- An object watch signals a matching input. Read `section="matches"`.
-  Revision and addition watches track pending changes. Read `section="changes"`
-  with `watchId`. After checking a change, use its returned `through` for
-  that watch's `seen` operation. Reading alone does not acknowledge it.
+- Use `section="changes"` with `sourceRef` from a trusted input to inspect
+  additions and revisions in receipt order.
 - A notice can fit even when its selected body is omitted. Check
   `view="explain", section="delivery"` with the returned `deliveryRef` and
   one ID in `memoryIds` or `sourceRef`. A compiled plan records what was
@@ -178,8 +175,7 @@ a question and selects it for an independent start in this attempt.
   carry a different ref. If the recovered work is stale, refresh it and
   check the latest inputs before acting. Pass the index's `snapshotRef` with
   a `current` selector to check that the work has not changed. If the index
-  reports review marks or matches, read `view="memory"` with `section="revisit"`
-  or `section="matches"` as needed.
+  reports review marks, read `view="memory"` with `section="revisit"`.
 
 ## Read-only views
 

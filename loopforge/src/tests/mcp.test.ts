@@ -508,7 +508,7 @@ describe("MCP — multi-round lifecycle", async () => {
       submissionHandle: start.submissionHandle,
       evaluation: {
         ...evalParam({ decision: "continue" }),
-        memory_patch: { upsert: [{ id: "plan", text: "fixed" }], expand: ["plan"] },
+        memory_patch: { upsert: [{ id: "plan", text: "fixed" }], display: [{ id: "plan", expanded: true }] },
       },
     });
     assert.equal(accepted.error, undefined);

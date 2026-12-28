@@ -4,7 +4,7 @@ import { isRecord } from "./token-utils.js";
 export const HISTORY_FIELDS = {
     transactionId: "Evaluation or rollback",
     checkpointId: "Before/mid, rollback target or backup (lookup only)",
-    memoryId: "Explicit entry, display or watch target, including Dream",
+    memoryId: "Explicit entry or display target, including Dream",
     commandId: "After-phase observation, including failures",
     filePath: "Workspace-relative Git delta path",
 };
@@ -47,12 +47,10 @@ function matchesIds(view, filter) {
         return false;
     if (memoryId && ![...view.dreams, view.evaluation?.memory_patch, view.recovery?.memory_patch]
         .some(patch => patch?.upsert?.some(item => item.id === memoryId) ||
-        patch?.remove?.includes(memoryId) || patch?.expand?.includes(memoryId) ||
+        patch?.remove?.includes(memoryId) || patch?.display?.some(d => d.id === memoryId) ||
         patch?.revisit?.some(m => m.memoryId === memoryId) ||
         patch?.opening?.items.some(i => i.kind === "memory" && i.memoryId === memoryId) ||
-        patch?.shelve?.includes(memoryId) || patch?.show_next?.includes(memoryId) ||
-        patch?.watch?.some(w => (w.op === "bind" && w.memoryId === memoryId) ||
-            (w.op === "transfer" && w.to === memoryId))))
+        patch?.show_next?.includes(memoryId)))
         return false;
     return true;
 }

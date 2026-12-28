@@ -141,8 +141,8 @@ any rejection guidance, selected Loop Memory and a task lookup route. After each
 confirmed compaction the adapter reads `loopforge_status(view="current")`
 between two matching handle reads. It validates the branch, held ID, delivery,
 round, attempt and execution owner. Only position, counts, relevant notices and
-lookup routes are added. Review marks and matching objects lead to
-`view="memory"` with `section="revisit"` or `section="matches"`.
+lookup routes are added. Review marks lead to
+`view="memory"` with `section="revisit"`.
 Task text, summaries, memory and evidence remain
 available by explicit read. A concurrent revision blocks a stale reply. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
@@ -396,7 +396,7 @@ optional `pageSize`, and send `nextCursor` back as `cursor`. Restart on
 `cursor_expired`. A single item may span several pages. Concatenate
 `fragment.json` in offset order through `fragment.final`, then parse the JSON.
 A complete page series covers the recorded observations, including any
-original capture truncation. Reading never changes a handle or a watch.
+original capture truncation. Reading preserves the handle.
 
 These are local Vault operations. Use separate Vaults for distinct trust
 domains. Cancellation seals matching received originals against further
@@ -405,7 +405,7 @@ writing. This release has no remote identity service.
 ### Memory controls in 4.2.0
 
 New entries start shelved. A prompt includes a count and lookup route.
-The author may use `expand` for persistent display, `shelve` to hide a body,
+Use `display: [{id: "plan", expanded: true}]` to keep a body visible, `false` to shelve it,
 and `remove` to retire a current ID. A continuing evaluation can use
 `show_next` for a shelved entry in the direct successor only. Explicit edits
 or shelving cancel a temporary appearance. Recovery accepts only upserts.
@@ -413,7 +413,7 @@ or shelving cancel a temporary appearance. Recovery accepts only upserts.
 ```json
 {
   "upsert": [{"id":"import","text":"Cache or delayed reply. Unresolved.","sources":["<localRef>"]}],
-  "watch": [{"op":"bind","id":"updates","on":"revision","ref":"<localRef>","memoryId":"import"}]
+  "revisit": [{"op":"mark","memoryId":"import"}]
 }
 ```
 
@@ -426,17 +426,10 @@ to inherit them. Clear with `[]` or `null` respectively. With `view="memory"`,
 use `section="revisions"` and one ID in `memoryIds` for history, optionally filtered by
 `textRef`. Use one ID in `memoryIds` with `versionRef` to inspect a single patch position.
 
-Watches require trusted local input identities. `object` matches a repeat
-of a source, request and message ID. `revision` follows same-message revisions
-and explicit replacements or withdrawals. `addition` tracks newly received
-message IDs in that source and request. No host polling or semantic matching.
-Use `section="links"` with one ID in `memoryIds`, `objectRef` or `sourceRef`,
-`section="matches"` for current encounters, and `section="changes"` with
-`watchId` for pending positions. A direct changes query uses `sourceRef` and
-`on` without a watch. Only a watch row's `through` is a checkpoint for
-`{"op":"seen","id":"updates","through":"<through>"}`. Object watches cannot
-be acknowledged. Use `mute`, `resume`, `transfer` (with destination `to`) or
-`unbind` and the watch ID. Use each watch ID once per patch.
+Use `section="links"` with a single ID in `memoryIds` or a `sourceRef` for citations.
+With `section="changes"`, pass a trusted input’s `sourceRef` to read later
+additions to its request and edits to that message in local receipt order.
+This query reads the visible history without registering a subscription.
 
 MCP initialization advertises UTF-8 budgets under
 `capabilities.experimental["loopforge/memory"]`. The serialized patch is
@@ -448,7 +441,7 @@ before retrying.
 
 ### Independent openings and delivery
 
-The optional review count yields to explicit selections and watch notices
+The optional review count yields to explicit selections
 when display space is tight. A missing reminder does not clear the mark.
 Read `view="memory", section="revisit"` for the full list. A text-only edit
 can leave a mark on earlier text (`earlierText`) and retain citations chosen
@@ -458,8 +451,7 @@ To move a mark to current text, issue `mark` again. These choices are independen
 
 Use `view=current select=task` to read initial acceptance, the declaration revision and active, withdrawn or unresolved input references. Trusted changes update this view even if the derived state file is disabled.
 
-The draft preview reports effective edits, marks changed registrations
-with `changedHere` and lists dropped watches in `unbound`. It also lists
+The draft preview reports effective edits, removals and
 known gaps for provider pointers and results without retained text.
 
 A Dream may prepare an ordered selection for the next independent start in
@@ -484,10 +476,8 @@ the same text. Only the extra space counts against the work prompt budget.
 If it cannot fit, the read route remains with `gap="display_budget"` in
 the delivery explanation. Use `view="inputs", select="read"` to read it.
 
-Other item forms are `{"kind":"observation","ref":"<observation ref>"}` and
-`{"kind":"change","ref":"<pending through>"}`. Read the recorded observation
-using `view="history", refs` or get the checkpoint in `view="memory",
-section="changes"`. A new selection replaces the previous one, omission
+Select an observation with `{"kind":"observation","ref":"<observation ref>"}`.
+Read it using `view="history", refs`. A new selection replaces the previous one, omission
 keeps it while valid, and `opening: null` cancels it. Stop and recovery
 patches omit this field. A changed or shelved entry drops out of the old
 selection. Ordinary continuation keeps a request selection across rounds.

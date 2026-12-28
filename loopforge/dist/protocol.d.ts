@@ -34,28 +34,10 @@ export interface LoopMemoryEntry {
     title?: string | null;
     sources?: string[];
 }
-export type MemoryWatchOp = {
-    op: "bind";
-    id: string;
-    memoryId: string;
-    on: "object" | "revision" | "addition";
-    ref: string;
-} | {
-    op: "seen";
-    id: string;
-    through: string;
-} | {
-    op: "transfer";
-    id: string;
-    to: string;
-} | {
-    op: "mute" | "resume" | "unbind";
-    id: string;
-};
 /** One atomic patch. Recovery accepts only upsert. show_next requires a
  * continuing evaluation and applies to the direct successor only. */
 export interface MemoryChanges {
-    /** Author's reading preference, independent of visibility, watches and completion.
+    /** Author's reading preference, independent of visibility and completion.
      * Mark the resulting text version. Clearing it makes no claim about resolution. */
     revisit?: {
         memoryId: string;
@@ -63,9 +45,11 @@ export interface MemoryChanges {
     }[];
     upsert?: LoopMemoryEntry[];
     remove?: string[];
-    expand?: string[];
-    shelve?: string[];
-    watch?: MemoryWatchOp[];
+    /** Persistent display preference. Omit to inherit. False also cancels temporary display. */
+    display?: {
+        id: string;
+        expanded: boolean;
+    }[];
 }
 /** Immutable task text, addressed separately from operator events and relays.
  * Coordinates are UTF-16 offsets in the original task, end exclusive. */
@@ -85,7 +69,7 @@ export type OpeningItem = {
     ref: string;
     partId: string;
 } | {
-    kind: "observation" | "change";
+    kind: "observation";
     ref: string;
 };
 export interface OpeningSelection {
@@ -99,7 +83,7 @@ export interface PendingOpening {
     round: number;
     request?: string;
     items: ({
-        kind: "memory" | "observation" | "change";
+        kind: "memory" | "observation";
         ref: string;
         version: string;
     } | {
@@ -169,40 +153,13 @@ export interface MemoryVersion {
     expanded: boolean;
     showRound?: number;
 }
-export interface MemoryWatch {
-    id: string;
-    memoryId: string;
-    on: "object" | "revision" | "addition";
-    ref: string;
-    boundAt: string;
-    changedAt: string;
-    muted: boolean;
-    /** Object encounters must occur after registration or resumption. */
-    encounterAfter?: string;
-    /** Local position of the last explicitly acknowledged change. */
-    seenRef?: string;
-}
 /** Derived from visible facts only. No history copies or source bodies. */
 export interface LoopMemoryView {
     entries: LoopMemoryViewEntry[];
     versions: MemoryVersion[];
-    watches: MemoryWatch[];
     expanded: string[];
     showNext: string[];
-    matches: {
-        memoryId: string;
-        watchIds: string[];
-    }[];
-    pendingChanges: number;
     opening?: PendingOpening;
-    changes?: {
-        memoryId: string;
-        watchId: string;
-        through: string;
-        from: string;
-        ref: string;
-        change: string;
-    }[];
     /** UTF-16 length of current bodies, for metrics only. */
     chars: number;
     hash: string;
@@ -229,10 +186,6 @@ export interface LoopMemoryEffect {
         showRound?: number;
         revisit?: "marked" | "earlier_text" | "cleared";
     }[];
-    registrations?: (MemoryWatch | {
-        id: string;
-        unbound: true;
-    })[];
 }
 /** A terminal submission has no successor to receive a display request. */
 export interface TerminalPatch extends MemoryChanges {

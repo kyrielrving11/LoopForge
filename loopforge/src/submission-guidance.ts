@@ -110,7 +110,7 @@ export const INITIAL_EXCERPT_SCHEMA = {
 
 export const MEMORY_PATCH_GUIDANCE = {
   shape: {
-    rootFields: ["upsert", "remove", "expand", "shelve", "watch", "revisit", "show_next", "opening"] as const,
+    rootFields: ["upsert", "remove", "display", "revisit", "show_next", "opening"] as const,
     entryFields: ["id", "text", "title", "sources"] as const,
   },
   limits: {
@@ -167,12 +167,12 @@ export const TOOL_HELP = {
     read: "Use loopId and view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
     write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
     review: "revisit marks a specific text version. Reading it never clears it. Use section=revisit to inspect marks.",
-    watch: "One operation per watch ID. Bind to a trusted localRef with on=revision, addition or object. For seen, pass id and through from section=changes. Other operations are mute, resume, unbind and transfer with to=<memoryId>.",
+    changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.",
     example: { loopId: "<loopId>", view: "memory", memoryIds: ["plan"] },
   },
   opening: {
     scope: "held for Dream or successor for continue picks one independent opening. request applies to the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
-    items: "Use memory + memoryId, observation + ref, change + ref (through from section=changes), initial + excerpt, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
+    items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
     example: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
   },
   inputs: {
@@ -329,30 +329,23 @@ export function memoryPatchSchemaHint(
         },
       },
       ...(variant === "recovery" ? {} : {
-        remove: { description: "Remove current IDs and any watches left on them.",
+        remove: { description: "Remove current IDs.",
           items: { description: "An existing entry id." } },
-        expand: { description: "IDs to keep visible, in author order." },
-        shelve: { description: "IDs to hide until requested." },
+        display: {
+          description: "Persistent preference. New entries stay shelved by default.",
+          type: "array", items: { type: "object", properties: {
+            id: { type: "string" }, expanded: { type: "boolean" },
+          }, required: ["id", "expanded"], additionalProperties: false },
+        },
         revisit: {
           description: "Bookmark a text version without expanding it. Read via section=revisit.",
           type: "array", items: { type: "object", properties: {
             memoryId: { type: "string" }, op: { enum: ["mark", "clear"] },
           }, required: ["memoryId", "op"], additionalProperties: false },
         },
-        watch: { description: "Watch a trusted input for changes. Ordered operations in loopforge_status(view=help,topic=memory)." },
         opening: {
-          description: (variant === "dream" ? "held for this round" : "successor for continue") +
-            " or request until confirmed. Ordered items for one independent opening. Null cancels. No switch. See view=help topic=opening.",
           type: ["object", "null"],
-          properties: {
-            scope: { enum: [variant === "dream" ? "held" : "successor", "request"] },
-            items: { type: "array", minItems: 1, items: { type: "object", properties: {
-              kind: { enum: ["memory", "observation", "change", "input", "initial"] },
-              excerpt: INITIAL_EXCERPT_SCHEMA,
-              memoryId: { type: "string" }, ref: { type: "string" }, partId: { type: "string" },
-            }, required: ["kind"], additionalProperties: false } },
-          },
-          required: ["scope", "items"], additionalProperties: false,
+          description: "For an independent start only. See view=help topic=opening for scopes and items. Null cancels.",
         },
         ...(variant === "evaluation" ? { show_next: { description: "Continuing only. Show these shelved IDs for the next round." } } : {}),
       }),

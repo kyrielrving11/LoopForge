@@ -576,7 +576,7 @@ describe("v4.1.1 — Loop Memory across a rejection", () => {
       const accepted = await advanceWithHeld(mgr, started.sessionId, {
         ...continuingEvaluation(),
         memory_patch: {
-          upsert: [{ id: "plan", text: "ACCEPTED_MEMORY_MARKER" }], expand: ["plan"],
+          upsert: [{ id: "plan", text: "ACCEPTED_MEMORY_MARKER" }], display: [{ id: "plan", expanded: true }],
         },
       });
       assert.notEqual(accepted.enforcementAction, "reject");

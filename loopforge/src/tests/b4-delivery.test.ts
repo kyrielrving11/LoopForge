@@ -214,7 +214,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       const ref = await receive(input("1"));
       await dream({ upsert: [entry], opening: choice("request") });
       if (scenario === "switch") { await receive(input("2", "B")); await receive(input("3")); }
-      if (scenario === "shelve") await dream({ shelve: [entry.id] });
+      if (scenario === "shelve") await dream({ display: [{ id: entry.id, expanded: false }] });
       if (scenario === "relink") await dream({ upsert: [{ ...entry, sources: [ref] }] });
       if (scenario === "rewrite") await dream({ upsert: [{ ...entry, text: "revised" }] });
       if (scenario === "recreate") { await dream({ remove: [entry.id] }); await dream({ upsert: [entry] }); }
@@ -225,46 +225,15 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     });
   }
 
-  it("keeps a matched watch visible when its selected body exceeds the budget", async () => {
+  it("never injects cited memory merely because its source was revised", async () => {
     const ref = await receive(input("1"));
-    await dream({ upsert: [{ ...entry, text: secret.repeat(800) }], expand: [entry.id],
-      watch: [{ op: "bind", id: "pending", memoryId: entry.id, on: "object", ref }] });
-    await receive(input("2"));
+    await dream({ upsert: [{ ...entry, sources: [ref] }] });
+    const revised = await receive(input("2"));
     const [why] = await inspect({ memoryIds: [entry.id] });
-    assert.deepEqual(why.item.reasons, ["expanded", "object_match"]);
-    assert.equal(why.item.form, "notice");
-    assert.equal(why.item.gap, "display_budget");
-    assert.ok(why.item.range);
-    const [start, end] = why.item.range;
-    const prompt = artifact().renderedPrompt;
-    assert.equal(prompt.slice(start, end), "Watch [" + entry.id + "]");
-    assert.match(prompt, /1 omitted/);
-    assert.ok(!prompt.includes(secret));
-    const [saved] = (await status("memory", { memoryIds: [entry.id], section: "revisions" })).items as {
-      shown: boolean; entry: { text: string }
-    }[];
-    assert.equal(saved!.shown, false);
-    assert.equal(saved!.entry.text, secret.repeat(800));
-  });
-
-  it("keeps object encounters and pending changes distinct and respects an explicit seen", async () => {
-    const ref = await receive(input("1"));
-    await dream({ upsert: [entry], watch: [
-      { op: "bind", id: "object", memoryId: entry.id, on: "object", ref },
-      { op: "bind", id: "revision", memoryId: entry.id, on: "revision", ref },
-    ] });
-    await receive(input("2"));
-    const [why] = await inspect({ memoryIds: [entry.id] });
-    assert.deepEqual(why.item.reasons, ["object_match", "source_change"]);
-    assert.equal(why.item.form, "notice");
-    const change = ((await status("memory", { section: "changes" })).items as { through: string }[])[0];
-    await dream({ opening: { scope: "held", items: [{ kind: "change", ref: change.through }] } });
-    const opened = await lost();
-    assert.ok(opened?.prompt?.includes(change.through));
-    assert.ok(!opened?.prompt?.includes(secret));
-    await dream({ watch: [{ op: "seen", id: "revision", through: change.through }] });
-    assert.ok(!(await lost())?.prompt?.includes(change.through));
-    assert.deepEqual((await status("memory", { section: "changes" })).items, []);
+    assert.deepEqual(why.item.reasons, ["shelved"]);
+    assert.ok(!artifact().renderedPrompt.includes(entry.text));
+    const read = await status("memory", { section: "changes", sourceRef: ref });
+    assert.deepEqual(read.items, [{ ref: revised, change: "revision" }]);
   });
 
   it("allows historical command observations, never pre-references the next after-command", async () => {
@@ -303,7 +272,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
   });
 
   it("applies visibility before diagnostics, and reports oversized choices separately from required coverage", async () => {
-    const result = await dream({ upsert: [{ ...entry, text: secret.repeat(800) }], expand: [entry.id] });
+    const result = await dream({ upsert: [{ ...entry, text: secret.repeat(800) }], display: [{ id: entry.id, expanded: true }] });
     assert.deepEqual(result.dream?.memory?.display?.omitted, [entry.id]);
     assert.ok(!result.prompt!.includes(secret));
     assert.equal(artifact().coverage.complete, true);

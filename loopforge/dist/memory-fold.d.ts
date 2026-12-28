@@ -38,18 +38,16 @@ export declare class MemoryState {
     readonly catalog: MemorySources;
     private entries;
     private versions;
-    private watches;
     private expanded;
     private next;
     private opening?;
     chars: number;
     /** Scope is evaluated at each operation and again at read time. */
-    pending(round: number, changes?: ReturnType<MemoryState["changes"]>): PendingOpening | undefined;
+    pending(round: number): PendingOpening | undefined;
     consume(source: string): void;
-    private changes;
     get size(): number;
     constructor(catalog?: MemorySources, base?: LoopMemoryView);
     apply(raw: unknown, options: LoopMemoryValidationOptions, at: FoldPosition, onRevision?: (row: MemoryRevision) => void): MemoryFoldResult;
-    view(round: number, heldId?: string): LoopMemoryView;
+    view(round: number): LoopMemoryView;
 }
 //# sourceMappingURL=memory-fold.d.ts.map

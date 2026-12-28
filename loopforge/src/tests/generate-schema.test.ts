@@ -129,7 +129,9 @@ describe("Generated JSON Schema — top-level", () => {
     const names = Object.keys(defs);
     assert.ok(names.includes("RecoveryBackupRef"));
     assert.ok(names.includes("GitIndexObject"));
-    assert.equal(names.length, 104);
+    assert.equal(names.length, 102);
+    assert.ok(!names.includes("MemoryWatch") && !names.includes("MemoryWatchOp"));
+    assert.deepEqual(Object.keys(props("MemoryChanges")).sort(), ["display", "remove", "revisit", "upsert"]);
     assert.deepEqual(required("TaskDeclaration"), ["revision", "initial", "planConstraints", "requirements", "unresolved", "withdrawn"]);
     for (const name of ["InputPart", "TaskRequirement"]) {
       assert.equal((def(name).allOf as { $ref: string }[])[0]?.$ref, "#/$defs/InputPosition");
@@ -163,7 +165,7 @@ describe("Generated JSON Schema — top-level", () => {
     assert.ok(props("InputPosition").requiresRevalidation);
     for (const name of ["HostControl", "HostInstance"]) assert.ok(names.includes(name));
     for (const name of ["SourceKey", "InputRelation", "TrustedInput", "ReceivedInput",
-      "RoundSources", "MemoryWatch", "MemoryVersion", "MemoryWatchOp", "IntakeReceipt"]) assert.ok(names.includes(name));
+      "RoundSources", "MemoryVersion", "IntakeReceipt"]) assert.ok(names.includes(name));
     assert.deepEqual(Object.keys(props("HistoryFilter")).sort(), [
       "checkpointId", "commandId", "filePath", "memoryId", "transactionId",
     ]);

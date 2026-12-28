@@ -2,6 +2,10 @@
 
 ## 4.2.0
 
+- Use `display` for persistent memory visibility and `section="changes"` with
+  `sourceRef` to inspect trusted input changes on demand. Watch registrations
+  and acknowledgements have been removed.
+
 - After conversation loss, the core restores a standalone opening even
   when the last L2 delivery was an in-place update. Historical withdrawal
   notices can link to their original while keeping the affected positions
@@ -18,8 +22,7 @@
   Current selectors accept `snapshotRef` to detect concurrent changes.
 
 - Working views distinguish quoted relays from trusted inputs, keep the
-  effective revision chain compact and preserve watch notices when a chosen
-  body exceeds the display budget. Full input history remains readable.
+  effective revision chain compact and report omissions by display budget. Full input history remains readable.
 - Source reads resolve observations on demand, retain only the requested
   memory versions and fill pages by serialized MCP size. Supervised guidance
   leaves startup and resume with the adapter.
@@ -47,7 +50,7 @@
   optional Dream links to existing observations. Read current work, inputs,
   memory and committed history through MCP status.
 - B2 moves citations to each upsert, shelves new entries and separates
-  revisions, visibility, successor display and exact trusted input watches.
+  revisions, visibility, successor display and on-demand source changes.
   Patch limits use UTF-8 bytes. Four source views support snapshot paging.
 - B3 replaces main evaluation outcomes and continuation flags with
   `decision`, removes the round cap and removes author edits to requirements

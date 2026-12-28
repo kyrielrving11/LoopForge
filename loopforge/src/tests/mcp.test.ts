@@ -1521,17 +1521,11 @@ describe("MCP P0 lifecycle regressions", () => {
     const second = advanceWithHeld(mgr, sessionId, evaluation);
     const [firstResult, secondResult] = await Promise.all([first, second]);
     assert.equal(firstResult.round, 2);
-    // Both calls carried the SAME held handle. The first commits; the second
-    // is stale and must return the new held prompt, never evaluate the same
-    // attempt twice.
+    // Only one call commits. A raced submission cannot open another conversation.
     assert.equal(secondResult.round, 2);
-    assert.equal(typeof secondResult.prompt, "string",
-      "the stale concurrent call receives the current held prompt");
-    assert.ok(
-      (secondResult.warnings ?? []).some((warning) =>
-        warning.includes("submissionHandle")),
-      "the stale concurrent call is warned",
-    );
+    assert.equal(secondResult.prompt, null);
+    assert.equal(secondResult.submissionError?.code, "submission_handle_mismatch");
+    assert.deepEqual(secondResult.submissionHandle, firstResult.submissionHandle);
     assert.equal(mgr.get(sessionId)?.currentRound, 2);
 
     // Same logical round, stale transaction: the exact attempt still must be
@@ -1541,11 +1535,8 @@ describe("MCP P0 lifecycle regressions", () => {
       { ...currentHandle, transactionId: started.submissionHandle?.transactionId ?? "tx-old" },
       evaluation,
     );
-    assert.equal(typeof staleTx.prompt, "string");
-    assert.ok(
-      (staleTx.warnings ?? []).some((warning) => warning.includes("submissionHandle")),
-      "a stale transaction is warned",
-    );
+    assert.equal(staleTx.prompt, null);
+    assert.equal(staleTx.submissionError?.code, "submission_handle_mismatch");
     assert.equal(mgr.get(sessionId)?.currentRound, 2);
   });
 
@@ -1808,7 +1799,7 @@ describe("MCP — input and output contract enforcement", () => {
     assert.ok((result.errorMessage as string).includes("submissionHandle"));
   });
 
-  it("returns the held prompt with a warning when a stale submissionHandle is submitted", async () => {
+  it("refuses stale submissions without repeating the held prompt", async () => {
     const start = await TOOL_HANDLERS.loopforge_start(mgr, { task: "Stale handle test" });
     const sessionId = String(start.sessionId);
 
@@ -1822,17 +1813,17 @@ describe("MCP — input and output contract enforcement", () => {
     assert.ok(typeof advanced.prompt === "string");
 
     // Duplicate submission of round 1's eval: must NOT process it against
-    // round 2 — the held round-2 prompt is returned instead, with a warning.
+    // round 2 or repeat the work message.
     const duplicate = await toolNext(mgr, {
       sessionId,
       submissionHandle: start.submissionHandle,
       evaluation: evalParam({ decision: "continue" }),
     });
-    assert.equal(duplicate.round, 2, "round must not advance on a stale submission");
+    assert.equal(duplicate.error, "submission_handle_mismatch");
     assert.deepEqual(duplicate.submissionHandle, advanced.submissionHandle);
-    assert.equal(duplicate.prompt, advanced.prompt, "the held prompt is returned so the lost response is recovered");
-    assert.ok((duplicate.warnings as string[]).some((w) => w.includes("submissionHandle")),
-      `expected a stale-handle warning, got: ${JSON.stringify(duplicate.warnings)}`);
+    assert.equal(duplicate.prompt, undefined);
+    assert.equal(duplicate.contextMode, undefined);
+    assert.equal(duplicate.submission_receipt, undefined);
 
     // Zero commit: round 2 has no feedback entry, session still on round 2
     assert.equal(mgr.get(sessionId)?.currentRound, 2);
@@ -1922,7 +1913,7 @@ describe("MCP — tool contract (v3.2.1)", async () => {
     const opening = SERVER_INSTRUCTIONS.split("\n")[0];
     assert.match(opening, /^If you manage startup, check loopforge_status\(view=all\) then use loopforge_resume .* or loopforge_start /);
     assert.equal(SERVER_INSTRUCTIONS.split("loopforge_status(view=all)").length, 2);
-    assert.ok(SERVER_INSTRUCTIONS.includes(LOST_HANDLE_ROUTING));
+    assert.ok(!SERVER_INSTRUCTIONS.includes(LOST_HANDLE_ROUTING));
   });
 
   it("server instructions do not reference the nonexistent loopforge_list tool", () => {
@@ -1954,8 +1945,7 @@ describe("MCP — tool contract (v3.2.1)", async () => {
       "instructions no longer promise a per-round guidance projection");
     assert.ok(SERVER_INSTRUCTIONS.includes("submission_receipt"),
       "instructions must point at the submission receipt");
-    assert.ok(SERVER_INSTRUCTIONS.includes(LOST_HANDLE_ROUTING),
-      "instructions must carry the shared lost-handle routing rule");
+    assert.match(SERVER_INSTRUCTIONS, /view=handle/);
     assert.match(LOST_HANDLE_ROUTING, /Paused\/stalled/,
       "lost-handle routing must direct paused/stalled sessions through resume");
   });

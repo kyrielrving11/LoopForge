@@ -179,12 +179,11 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       assert.equal(again?.prompt, resumed!.prompt);
       assert.equal(provider.reset(), capturesAfterRejection);
 
-      // The old handle has zero side effects: the standard stale-handle
-      // response re-delivers the CURRENT cold prompt, never the submitted
-      // evaluation, and writes nothing.
+      // The old handle cannot replay the cold prompt or submit work.
       const entriesBeforeStale = store.listEntries(loopId).length;
       const stale = await restarted.advance(oldHandle, continuingEvaluation());
-      assert.equal(stale.prompt, again?.prompt);
+      assert.equal(stale.prompt, null);
+      assert.equal(stale.submissionError?.code, "submission_handle_mismatch");
       assert.deepEqual(stale.submissionHandle, again?.submissionHandle);
       assert.equal(store.listEntries(loopId).length, entriesBeforeStale);
 
@@ -780,14 +779,10 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
         submissionHandle: started.submissionHandle,
         currentUserInstruction: "Should not apply",
       });
-      assert.equal(stale.error, undefined);
-      assert.equal(stale.prompt, changed.prompt,
-        "the stale handle never applies its instruction");
-      assert.ok(
-        (stale.warnings as string[]).some((warning) =>
-          warning.includes("does not match the current held attempt")),
-        "the stale redelivery is labeled",
-      );
+      assert.equal(stale.error, "submission_handle_mismatch");
+      assert.equal(stale.prompt, undefined);
+      assert.deepEqual(stale.submissionHandle, changed.submissionHandle);
+      assert.deepEqual(stale.incoming, { status: "not_received" });
       assert.equal(store.listEntries(loopId).length, entriesBefore);
     } finally {
       mgr.close();

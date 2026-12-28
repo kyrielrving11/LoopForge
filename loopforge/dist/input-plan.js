@@ -140,13 +140,16 @@ export function planInputs(inputs, prior, held) {
         const relation = byRef.get(ref).relation.kind;
         (groups[group] ??= []).push({ ref, relation, received: arrivals.has(ref), ...content });
     }
-    // Keep supplements, residual spans and their active antecedents together.
-    // Order within a group follows the source, never a lexical sort of IDs.
+    // An update does not recommission every earlier whole message in its
+    // family. Keep structured parts and residual spans together. Selection
+    // explicitly brings a family forward, including earlier originals.
     for (const p of current.active) {
         const input = byRef.get(p.localRef);
         const source = input.sourceKey.source, request = input.requestId;
+        const structured = p.partId || p.span || p.scope;
+        const foreground = arrivals.has(p.localRef) || (structured && updated.get(source)?.has(request));
         const group = selected.get(source)?.has(request) ? "input_focus"
-            : updated.get(source)?.has(request) ? "input_arrivals" : "operator_inputs";
+            : foreground ? "input_arrivals" : "operator_inputs";
         append(group, p.localRef, { reason: "active", part: p });
     }
     for (const p of current.priorBranch ?? [])

@@ -69,6 +69,12 @@ export function boundaryChanges(held?: RoundSources, previous?: EvidencePosture 
     workspace: { round: previous?.round ?? null, files } };
 }
 
+/** These events refresh the current attempt. The original context mode
+ * describes how the attempt began, not how often to repeat its opening. */
+export function isHeldUpdate(event: DeliveryEvent): boolean {
+  return event === "input" || event === "dream" || event === "assistance" || event === "tool_observation";
+}
+
 export interface DeliveryContext {
   changes?: ReturnType<typeof boundaryChanges>;
   event: DeliveryEvent;

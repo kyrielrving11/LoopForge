@@ -60,9 +60,6 @@ export type SubmissionHandleCheck = {
  *  by `handle.sessionId`; this function owns every field comparison so no
  *  second anchor rule can appear in the lifecycle or transport. */
 export declare function validateSubmissionHandle(raw: unknown, session: HeldSessionView | undefined): SubmissionHandleCheck;
-/** The one deterministic warning used whenever a stale handle returns the
- *  held prompt. It names no ids and never changes with the attempt. */
-export declare function staleHandleWarning(): string;
 /** v4.1.7: why a held prompt's handle cannot (or should not) be delivered. */
 export type HeldHandleReason = "no_held_prompt" | "stopped" | "governance_invalid" | "loop_terminal" | "attempt_decided" | "round_already_committed" | "lease_lost";
 export type HeldHandleNext = "loopforge_next" | "loopforge_resume" | "loopforge_operator_assist";

@@ -90,7 +90,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.deepEqual(mgr.get(sessionId)?.roundSnapshot, held);
   });
 
-  it("a stale next returns the held prompt with zero durable effects", async () => {
+  it("a stale next returns only a refusal and handle with zero durable effects", async () => {
     const started = await mgr.create({ task: "Stale next", loopId: "stale-next" });
     const sessionId = started.sessionId;
     const current = started.submissionHandle!;
@@ -104,12 +104,10 @@ describe("v4.0.0 submission-handle boundary", () => {
       partialEval(),
     );
 
-    assert.equal(typeof stale.prompt, "string", "the held prompt is returned");
+    assert.equal(stale.prompt, null);
+    assert.match(stale.stopDetail!, /view=current.*view=handle/);
     assert.deepEqual(stale.submissionHandle, current);
-    assert.ok(
-      (stale.warnings ?? []).some((warning) => warning.includes("submissionHandle")),
-      "the stale response is warned",
-    );
+    assert.equal(stale.submissionError?.code, "submission_handle_mismatch");
     assert.equal(sessionStore.saves, 0, "no session save");
     assert.equal(sessionStore.renews, 0, "no lease renewal");
     assert.equal(store.listEntries("stale-next").length, entriesBefore, "no vault entry");
@@ -143,10 +141,10 @@ describe("v4.0.0 submission-handle boundary", () => {
       const result = await TOOL_HANDLERS.loopforge_next(mgr, {
         ...input, submissionHandle: first.submissionHandle,
       });
-      assert.equal(result.error, undefined);
-      assert.equal(result.prompt, held.prompt);
+      assert.equal(result.error, "submission_handle_mismatch");
+      assert.equal(result.prompt, undefined);
       assert.deepEqual(result.submissionHandle, current);
-      assert.match(String(result.warnings), /submissionHandle/);
+      assert.match(String(result.errorMessage), /view=current/);
     }
     assert.deepEqual(await TOOL_HANDLERS.loopforge_next(mgr, {
       ...conflict, submissionHandle: current,
@@ -172,24 +170,28 @@ describe("v4.0.0 submission-handle boundary", () => {
       delivery: "full",
       submissionHandle: mgr.getSubmissionHandle(sessionId), memory_patch,
     });
+    // Compare two held updates, independent of the one-time initial task.
+    await change(write("prelude"));
+    const empty = await change({ remove: ["x"] });
     const first = await change(write("one"));
     await change(write("two"));
     const third = await change(write("one"));
     assert.notEqual(third.prompt, first.prompt, "the state hash dates a new version of identical text");
     assert.notDeepEqual(third.submissionHandle, first.submissionHandle);
     const last = await change({ remove: ["x"] });
-    assert.equal(last.prompt, start.prompt);
-    assert.notDeepEqual(last.submissionHandle, start.submissionHandle);
+    assert.equal(last.prompt, empty.prompt);
+    assert.notDeepEqual(last.submissionHandle, empty.submissionHandle);
     const held = structuredClone(mgr.get(sessionId)!.roundSnapshot);
-    assert.equal(held?.dreams.length, 4);
+    assert.equal(held?.dreams.length, 6);
     const metrics = policyMetrics.snapshot(loopId);
     const vault = structuredClone(store);
     sessionStore.saves = sessionStore.renews = 0;
     const queued = t.mock.method(mgr["loopQueues"], "set");
-    const stale = start.submissionHandle!;
+    const stale = empty.submissionHandle!;
     const next = await mgr.advance(stale, partialEval());
     assert.deepEqual(next.submissionHandle, last.submissionHandle);
-    assert.match(String(next.warnings), /submissionHandle/);
+    assert.equal(next.submissionError?.code, "submission_handle_mismatch");
+    assert.equal(next.prompt, null);
     assert.equal((await mgr.checkpoint(stale)).error, "submission_handle_mismatch");
     assert.equal((await TOOL_HANDLERS.loopforge_dream(mgr, {
       submissionHandle: stale, memory_patch: write("late"),
@@ -226,7 +228,8 @@ describe("v4.0.0 submission-handle boundary", () => {
       submissionHandle: first.submissionHandle, evaluation: partialEval(),
     });
     assert.deepEqual(stale.submissionHandle, current.submissionHandle);
-    assert.match(String(stale.warnings), /submissionHandle/);
+    assert.equal(stale.error, "submission_handle_mismatch");
+    assert.equal(stale.prompt, undefined);
     assert.equal(queued.mock.callCount(), 0);
     assert.equal(sessionStore.saves, 0);
     assert.equal(sessionStore.renews, 0);
@@ -248,7 +251,11 @@ describe("v4.0.0 submission-handle boundary", () => {
     const answered = await assist({ ...answer, submissionHandle: first.submissionHandle });
     assert.ok(answered.prompt);
     const repeat = await assist({ ...answer, submissionHandle: answered.submissionHandle });
-    assert.equal(repeat.prompt, answered.prompt);
+    assert.equal(repeat.prompt, null);
+    assert.equal(repeat.answeredRequestId, requestId);
+    assert.deepEqual(repeat.submissionHandle, answered.submissionHandle);
+    assert.equal(repeat.submission_receipt, undefined);
+    assert.equal(repeat.contextMode, undefined);
     const next = await mgr.advance(answered.submissionHandle, partialEval());
     assert.equal(next.round, 2);
     const session = mgr.get(first.sessionId)!;
@@ -359,7 +366,7 @@ describe("v4.0.0 submission-handle boundary", () => {
     assert.ok(advanced.submissionHandle);
   });
 
-  it("a rejection rotates the handle; the old handle only returns the retry prompt", async () => {
+  it("a rejection rotates the handle and stale submissions cannot replay the retry prompt", async () => {
     const started = await mgr.create({ task: "Rejection rotation", loopId: "handle-reject" });
     const current = started.submissionHandle!;
     // v4.1.4: a success declaration contradicted by a failed required command
@@ -378,11 +385,9 @@ describe("v4.0.0 submission-handle boundary", () => {
     sessionStore.saves = 0;
     sessionStore.renews = 0;
     const stale = await mgr.advance(current, partialEval());
-    assert.equal(typeof stale.prompt, "string");
+    assert.equal(stale.prompt, null);
     assert.deepEqual(stale.submissionHandle, next);
-    assert.ok(
-      (stale.warnings ?? []).some((warning) => warning.includes("submissionHandle")),
-    );
+    assert.equal(stale.submissionError?.code, "submission_handle_mismatch");
     assert.equal(sessionStore.saves, 0);
     assert.equal(sessionStore.renews, 0);
   });

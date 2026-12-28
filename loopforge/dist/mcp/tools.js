@@ -17,7 +17,6 @@ import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import { CORE_SELF_EVALUATION_FIELDS, INITIAL_EXCERPT_SCHEMA, TOOL_HELP, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
-import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { COMPRESSED_PROMPT_ROUTING, CONTEXT_MODE_DESCRIPTION, OPERATOR_ASSISTANCE_GUIDANCE, ROUND_BOUNDARY_INVOCATION_LOST, } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
@@ -30,8 +29,7 @@ import { summarizeSubmissionReceipt } from "../submission-receipt.js";
  *  smuggle separate anchor fields alongside it. */
 const SUBMISSION_HANDLE_SCHEMA = {
     type: "object",
-    description: "Copy the held submissionHandle verbatim. A stale handle never " +
-        "submits work. " + LOST_HANDLE_ROUTING,
+    description: 'Copy the held submissionHandle unchanged. If missing, use loopforge_status view="handle".',
     properties: {
         sessionId: { type: "string" },
         roundId: { type: "string" },
@@ -40,8 +38,7 @@ const SUBMISSION_HANDLE_SCHEMA = {
     required: ["sessionId", "roundId", "transactionId"],
     additionalProperties: false,
 };
-/** v4.1.7: the handle shape without the full lost-handle route. The route
- *  lives once, in the `loopforge_next` input and the server instructions. */
+/** Other tools share the closed shape without duplicating recovery routing. */
 const SUBMISSION_HANDLE_SCHEMA_COMPACT = {
     ...SUBMISSION_HANDLE_SCHEMA,
     description: "Copy the current held handle verbatim. A stale handle never submits work.",
@@ -49,16 +46,9 @@ const SUBMISSION_HANDLE_SCHEMA_COMPACT = {
 /** Output form: absent/null on terminal or non-held results, exact shape when
  *  present. */
 const SUBMISSION_HANDLE_OUTPUT_SCHEMA = {
+    ...SUBMISSION_HANDLE_SCHEMA,
     type: ["object", "null"],
-    description: "Current handle; copy unchanged. Resume paused/stalled sessions; use " +
-        "status to recover a lost handle and resume for a lost prompt.",
-    properties: {
-        sessionId: { type: "string" },
-        roundId: { type: "string" },
-        transactionId: { type: "string" },
-    },
-    required: ["sessionId", "roundId", "transactionId"],
-    additionalProperties: false,
+    description: "Current held handle. Copy unchanged.",
 };
 /** The closed argument set for `loopforge_start`.
  *
@@ -107,9 +97,8 @@ const TOOL_BASE_SCHEMAS = [
                     items: { type: "string" },
                     description: "Initial success criteria — the operator's acceptance surface. Phrase " +
                         "each as an observable outcome; implementation detail belongs in " +
-                        "the task text. Each becomes a stable cr-XXXXXXXX anchor " +
-                        "rendered in every prompt and usable by criterionBindings. Omit to " +
-                        "keep the default criterion.",
+                        "the task text. Read criteria and bindings via view=current select=task. " +
+                        "The state file lists cr-XXXXXXXX anchors. Omit to keep the default criterion.",
                 },
                 criterionBindings: {
                     type: "array",
@@ -120,7 +109,7 @@ const TOOL_BASE_SCHEMAS = [
                             criterion: {
                                 type: "string",
                                 description: "One of the success criteria (normalized-exact match). The " +
-                                    "binding is rendered beside it as verify_with metadata; it " +
+                                    "state file lists the binding as verify_with metadata. It " +
                                     "never labels the criterion.",
                             },
                             verifyWith: {
@@ -133,8 +122,8 @@ const TOOL_BASE_SCHEMAS = [
                         required: ["criterion", "verifyWith"],
                         additionalProperties: false,
                     },
-                    description: "Operator-declared criterion→command metadata, rendered beside " +
-                        "the criterion. LoopForge does not label criteria, reject or " +
+                    description: "Operator-declared criterion→command metadata in the task declaration. " +
+                        "LoopForge does not label criteria, reject or " +
                         "terminate on these bindings, and never derives the stop reason " +
                         "from them; strictness comes only from a bound command's " +
                         "`required: true` flag. Unbound criteria have no command binding.",
@@ -311,7 +300,7 @@ const TOOL_BASE_SCHEMAS = [
                 previous: { type: "string", description: "Exact prior observation ref. Omit if unavailable." },
                 current: { type: "string", description: "Exact observation ref for comparison. No command will run." },
                 partId: { type: "string", description: "inputs select=read with one ref. Return the named original fragment and its current status." },
-                snapshotRef: { type: "string", description: "inputs or history compare. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
+                snapshotRef: { type: "string", description: "current, inputs or history compare. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
                 memoryId: { type: "string", description: "Omit section for current text. Add versionRef for an exact revision." },
                 memoryIds: { type: "array", items: { type: "string" }, description: "Current texts in request order. Omit section and filters." },
                 section: { type: "string", enum: ["directory", "all", "revisions", "links", "changes", "matches", "revisit", "delivery"],
@@ -456,6 +445,7 @@ const TOOL_BASE_SCHEMAS = [
             "the held round, and returns a requestId. Ask that question in conversation, then " +
             "deliver the operator's ACTUAL answer with operation=\"respond\"; respond " +
             "recompiles the SAME round/attempt and returns a new submissionHandle. " +
+            "An identical published answer returns answeredRequestId without another prompt. " +
             "It grants no permission, executes nothing, and the answer is " +
             "operator-provided guidance (relayed by you; not machine-verified), never " +
             "Machine Evidence. Question and answer are stored verbatim in the loop " +
@@ -611,8 +601,8 @@ function advanceOutputSchema(contextModeDescription) {
                 additionalProperties: true,
                 description: "Summary of submission effects not shown in the next prompt: disposition, " +
                     "stop reason, reports not simply saved, and derived-state changes. Keys " +
-                    "appear only when applicable; reports remain claims. Machine evidence is " +
-                    "in the prompt; status exposes the full receipt as last_submission.",
+                    "appear only when applicable. Reports remain claims. Read view=session for " +
+                    "evidence and the full receipt (last_submission).",
             },
             warnings: { type: "array", items: { type: "string" } },
         },
@@ -631,7 +621,7 @@ const CHECKPOINT_OUTPUT_SCHEMA = {
         ok: { type: "boolean" },
         error: { type: "object", additionalProperties: true },
         sessionId: { type: "string" },
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
         checkpointId: { type: "string" },
         round: { type: "number" },
         role: { const: "mid" },
@@ -721,8 +711,6 @@ const DREAM_OUTPUT_SCHEMA = {
                         "state_file_unavailable",
                     ],
                 },
-                stateHash: { type: "string" },
-                attempt: { type: "number" },
             },
             required: ["applied", "reason", "memory", "dreams_this_round"],
         },
@@ -751,6 +739,7 @@ export const TOOL_OUTPUT_SCHEMAS = {
             round: { type: "number" },
             attempt: { type: "number" },
             requestId: { type: "string" },
+            answeredRequestId: { type: "string" },
             sessionStatus: { type: "string" },
             pauseReason: {
                 type: ["string", "null"],
@@ -1086,8 +1075,7 @@ function capabilityWarningList(existing, observations) {
  *  resume). The model reads it beside the prompt every round, so it carries
  *  only what the prompt does not: identities, the handle, the context boundary
  *  in structured form, decision facts and the receipt SUMMARY. The evidence
- *  posture is in the prompt (or `stopDetail`), the Agent's own report is not
- *  echoed back, and a checkpoint keeps what a recovery target needs.
+ *  posture stays on demand. A checkpoint keeps only the recovery target fields.
  *  `loopforge_status` returns the full posture and receipt on demand. */
 function advanceOutput(result) {
     const { evidencePosture: _evidencePosture, agentDecision: _agentDecision, submission_receipt: receipt, checkpoints, warnings, ...rest } = result;
@@ -1277,8 +1265,7 @@ export const TOOL_HANDLERS = {
         let result;
         try {
             if (rawRecovery !== undefined && rawEval !== undefined) {
-                // Neither action may run. Use the same identity check and stale
-                // re-delivery as the single-action paths, without entering a queue.
+                // Check identity before conflicting actions, without entering a queue.
                 const preflight = mgr.preflightNext(handle);
                 if (!("refusal" in preflight)) {
                     return {
@@ -1344,8 +1331,8 @@ export const TOOL_HANDLERS = {
         return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
     },
     async loopforge_dream(mgr, input) {
-        const delivery = input.delivery === undefined ? "effect" : input.delivery;
-        if (delivery !== "full" && delivery !== "effect") {
+        const delivery = input.delivery;
+        if (delivery !== undefined && delivery !== "full" && delivery !== "effect") {
             return {
                 error: "invalid_argument",
                 errorMessage: "delivery must be \"full\" or \"effect\"",
@@ -1381,25 +1368,11 @@ export const TOOL_HANDLERS = {
                 ...(result.dream ? { dream: result.dream } : {}),
             };
         }
-        if (result.dream?.delivery === "effect") {
-            // Reduced delivery: the new handle, what the patch changed and the
-            // current stateHash. No prompt, memory body, rules or history.
-            return {
-                sessionId: result.sessionId,
-                ...(loopId ? { loopId } : {}),
-                round: result.round,
-                ...(result.dream.attempt !== undefined ? { attempt: result.dream.attempt } : {}),
-                ...(result.submissionHandle ? { submissionHandle: result.submissionHandle } : {}),
-                ...(result.guidanceId ? { guidanceId: result.guidanceId } : {}),
-                ...(result.deliveryRef ? { deliveryRef: result.deliveryRef } : {}),
-                ...(result.dream.stateHash ? { stateHash: result.dream.stateHash } : {}),
-                ...(result.warnings && result.warnings.length > 0
-                    ? { warnings: result.warnings }
-                    : {}),
-                dream: result.dream,
-            };
-        }
-        return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
+        const output = advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
+        if (result.dream?.delivery !== "effect")
+            return output;
+        const { prompt: _empty, ...receipt } = output;
+        return receipt;
     },
     async loopforge_checkpoint(mgr, input) {
         const result = await mgr.checkpoint(input.submissionHandle);

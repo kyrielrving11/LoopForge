@@ -123,18 +123,18 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
 
   it("next distinguishes both submissions from a held recompile and avoids duplicate output", () => {
     const next = TOOL_SCHEMAS.find((schema) => schema.name === "loopforge_next")!;
-    for (const text of [SERVER_INSTRUCTIONS, next.description]) {
-      assert.match(text, /held submissionHandle/);
-      assert.match(text, /either evaluation or recovery, never both/);
-      assert.match(text, /handle and currentUserInstruction, recompile without submitting/);
-    }
+    assert.match(next.description, /held submissionHandle/);
+    assert.match(next.description, /either evaluation or recovery, never both/);
+    assert.match(next.description, /handle and currentUserInstruction, recompile without submitting/);
+    assert.doesNotMatch(SERVER_INSTRUCTIONS, /either evaluation or recovery/);
     assert.deepEqual(next.inputSchema.required, ["submissionHandle"]);
     assert.ok(!("output" in (next.inputSchema.properties as SchemaNode)));
     const report = (nextEvaluation().properties as SchemaNode).output_summary as SchemaNode;
     const instruction = fieldGuideDescription("output_summary");
     assert.equal(report.description, instruction);
     assert.match(instruction, /failed attempts.*open questions.*direct successor/);
-    assert.ok(renderSelfEvalBlock().includes(instruction));
+    assert.match(renderSelfEvalBlock(), /hand off current work to your direct successor/);
+    assert.ok(!renderSelfEvalBlock().includes(instruction));
     assert.match(String(nextEvaluation().description), /Omit for recovery or instruction-only/);
   });
 

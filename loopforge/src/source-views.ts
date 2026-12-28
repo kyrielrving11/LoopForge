@@ -17,6 +17,7 @@ import { excerptShape, excerptText, initialInput } from "./initial-input.js";
 import { inputDirectory, inputReader } from "./input-directory.js";
 import { compareSources, validComparison, type ComparisonQuery } from "./compare-sources.js";
 import { toolLookup, toolView, toolRef } from "./tool-observations.js";
+import { uniqueNormalized } from "./token-utils.js";
 import { directHandoff } from "./committed-round.js";
 import { pageBytes, readPage } from "./read-page.js";
 import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, MemoryDirectoryHint, RoundSources } from "./protocol.js";
@@ -56,22 +57,21 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   const keys = view === "delivery" ? ["round", "memoryId", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
     : view === "inputs" ? ["select", "refs", "partId", "excerpt", "snapshotRef", "deliveryRef"]
     : view === "history" && select === "compare" ? ["select", "basis", "previous", "current", "snapshotRef"]
-    : view === "history" ? ["round", "filter", "refs"] : ["select"];
+    : view === "history" ? ["round", "filter", "refs"] : ["select", "snapshotRef"];
   if (Object.keys(query).some(k => !["cursor", "pageSize", ...keys].includes(k)) ||
       (pageSize !== undefined && (!Number.isSafeInteger(pageSize) || pageSize < 1)) ||
       (view === "delivery" && ((!!query.memoryId && !!query.sourceRef) ||
         ["deliveryRef", "memoryId", "sourceRef"].some(k => k in query &&
           (typeof query[k as keyof SourceQuery] !== "string" || !query[k as keyof SourceQuery])))) ||
-      (select === "compare" && (!validComparison(query) ||
-        ("snapshotRef" in query && !isDigest(query.snapshotRef)))) ||
+      ("snapshotRef" in query && !isDigest(query.snapshotRef)) ||
+      (select === "compare" && !validComparison(query)) ||
       (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft", "task", "restore"].includes(select) :
         view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
       ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
       (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
         !refs.every(r => typeof r === "string" && r.length))) ||
       (view === "inputs" && (select === "read") !== !!refs) ||
-      (view === "inputs" && (("snapshotRef" in query && !isDigest(query.snapshotRef)) ||
-        ("deliveryRef" in query && !isDigest(query.deliveryRef)))) ||
+      (view === "inputs" && "deliveryRef" in query && !isDigest(query.deliveryRef)) ||
       ("partId" in query && (select !== "read" || refs?.length !== 1 ||
         typeof query.partId !== "string" || !query.partId.trim())) ||
       (view === "history" && refs && (filter || round !== undefined)) ||
@@ -113,14 +113,16 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     last?.transactionId, pending?.transactionId, lineage?.status, history.governanceEvents.at(-1)?.eventId,
     pending?.promptArtifact?.stateHash, pending?.promptArtifact?.inputDigest, pending?.attempt, pending?.phase,
   ])).digest("hex");
+  if (query.snapshotRef && query.snapshotRef !== snapshotRef)
+    return { error: "cursor_expired", errorMessage: "Work changed. Read current again before following its routes." };
   const delivery = query.deliveryRef && held && (live || view === "inputs") &&
     verifiedDelivery(held.promptArtifact ?? undefined);
   const projection = delivery && live && live.plan.deliveryRef === query.deliveryRef &&
     lineage?.session_id === live.sessionId && lineage.status === "running" &&
     isDeepStrictEqual(lineage.host_control, live.owner) &&
     live.plan.continuation?.fullDeliveryRef === delivery.deliveryRef ? live.plan : undefined;
-  if (view === "inputs" && ((query.snapshotRef && query.snapshotRef !== snapshotRef) ||
-      (query.deliveryRef && !projection && (!delivery || query.deliveryRef !== delivery.deliveryRef))))
+  if (view === "inputs" && query.deliveryRef && !projection &&
+      (!delivery || query.deliveryRef !== delivery.deliveryRef))
     return { error: "cursor_expired", errorMessage: "Read current again before requesting inputs from this snapshot." };
   const acceptance = history.views.find(v => v.operatorAcceptance)?.operatorAcceptance ??
     (sealed ? pending : held)?.operatorAcceptance;
@@ -167,7 +169,6 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     return visible.length ? page(visible.map(item => ({ ...facts, item }))) : page([{ available: false }]);
   }
   if (view === "history" && select === "compare") {
-    if (query.snapshotRef && query.snapshotRef !== snapshotRef) return { error: "cursor_expired" };
     const result = compareSources(history, held, acceptance, query, sealed ? pending : null);
     return page(result.rows, result.gaps);
   }
@@ -248,7 +249,8 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   const identity = { status: terminal ? "stopped" : lineage?.status ?? "unknown",
     heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
     attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
-  const handoff = () => held && !held.restore && !history.pendingDirective ? directHandoff(last, held.round) : null;
+  const handoff = () => held?.attempt === 1 && !held.restore && !history.pendingDirective
+    ? directHandoff(last, held.round) : null;
   if (select === "handoff") return page([{ ...identity, handoff: handoff() }]);
   if (select === "draft") {
     // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
@@ -316,11 +318,12 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       retired: plan?.retired.length ?? 0,
       withdrawals: plan?.groups.input_changes?.filter(line => line.reason === "withdrawal").length ?? 0,
       scoped: resolved.active.some(p => p.request || p.inactiveBy || p.scope === "reference"),
-      hardConstraints: held.operatorAcceptance?.hard_constraints.length ?? 0,
+      hardConstraints: uniqueNormalized(held.operatorAcceptance?.hard_constraints ?? []).length,
       relay: !!held.promptArtifact?.currentUserInstruction &&
         held.promptArtifact.currentUserInstruction !== held.operatorAcceptance?.task.trim(),
       answers: held.operatorAssistanceRequestIds?.length ?? 0,
       heldDreams: held.dreams.length, memoryEntries: memory.entries.length, pendingChanges: memory.pendingChanges,
+      markedForReview: memory.versions.filter(v => v.revisit).length, objectMatches: memory.matches.length,
       retryPending: !!held.retryContext, restored: !!held.restore,
       handoff: !!handoff(),
       read: { restore, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },
@@ -328,7 +331,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   }
   const unresolved = new Set(resolved.unresolved);
   const instruction = held?.promptArtifact?.currentUserInstruction;
-  const constraints = new Set(held?.operatorAcceptance?.hard_constraints);
+  const constraints = new Set(uniqueNormalized(held?.operatorAcceptance?.hard_constraints ?? []));
   const location = held && {
     focus,
     context: { mode: held.promptArtifact?.contextMode, reason: held.promptArtifact?.contextReason,

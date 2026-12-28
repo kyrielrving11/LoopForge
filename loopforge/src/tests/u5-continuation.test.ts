@@ -58,6 +58,16 @@ async function activate(cause: HostControl["cause"] = "start") {
     instance: { instanceId: "host" + generation, nativeId: "native" + generation, pid: 234 } })).control;
   return owner.promptHash;
 }
+function assertStale(r: Response) {
+  assert.equal(r.isError, true);
+  assert.equal(r.content.length, 1);
+  const data = JSON.parse(body(r));
+  assert.equal(data.error.code, "submission_handle_mismatch");
+  assert.deepEqual(data.error.submissionHandle, handle());
+  assert.equal(data.submission_receipt, undefined);
+  assert.equal(data.prompt, undefined);
+  assert.equal(data.deliveryRef, undefined);
+}
 function assertFull(r: Response) {
   assert.equal(r.isError, undefined);
   assert.equal(body(r), full().renderedPrompt);
@@ -220,9 +230,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.equal(dream.isError, undefined);
     const before = capture();
     const refused = await call("loopforge_next", { submissionHandle: stale, evaluation }, digest);
-    assertFull(refused);
-    assert.equal(meta(refused).submission_receipt, undefined);
-    assert.deepEqual(meta(refused).submissionHandle, handle());
+    assertStale(refused);
     assert.deepEqual(capture(), before);
     const changed = await next(digest);
     assertFull(changed);
@@ -248,7 +256,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.deepEqual(capture(), original);
   });
 
-  it("serializes a queued input ahead of a concurrent submission and redelivers the whole updated prompt", async () => {
+  it("serializes a queued input ahead of a concurrent submission without replaying the updated prompt", async () => {
     await add(named());
     const digest = await activate();
     const oldHandle = handle();
@@ -258,8 +266,9 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       call("loopforge_next", { submissionHandle: oldHandle, evaluation }, digest),
     ]);
     assert.match(JSON.stringify(stored), /NEW_LIMIT/);
-    assertFull(stale);
-    assert.ok(body(stale).includes("NEW_LIMIT") && body(stale).includes("READ_ONLY"));
+    assertStale(stale);
+    assert.doesNotMatch(body(stale), /NEW_LIMIT|READ_ONLY/);
+    assert.match(full().renderedPrompt, /NEW_LIMIT/);
     assert.equal(held().round, 1);
     assert.equal(held().sources.inputs.filter(i => i.requestId === "new").length, 1);
     assertFull(await next(digest));
@@ -312,9 +321,10 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       call("loopforge_next", { submissionHandle, evaluation }, digest),
     ]);
     assert.equal(dream.isError, undefined);
-    assertFull(stale);
+    assertStale(stale);
     assert.equal(held().round, 1);
-    assert.ok(body(stale).includes("PENDING_CHECK") && body(stale).includes("READ_ONLY"));
+    assert.doesNotMatch(body(stale), /PENDING_CHECK|READ_ONLY/);
+    assert.match(full().renderedPrompt, /PENDING_CHECK/);
     assertFull(await next(digest));
   });
 

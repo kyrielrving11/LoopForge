@@ -11,6 +11,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { DEFAULT_DREAM_DELIVERY } from "./protocol.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "./loop-memory.js";
 
@@ -139,7 +140,7 @@ export const MEMORY_PATCH_GUIDANCE = {
 export const DREAM_TOOL_DESCRIPTION =
   "Save Loop Memory during work without advancing or running checks. An applied dream returns a new handle, " +
   "is durable at once, survives compression, a retry and a restart, and commits with the round. " +
-  "A recovery discards it. On no_effect keep the same handle. No prompt is returned.";
+  "A recovery discards it. On no_effect keep the same handle. No prompt or delivery mode is returned for a no-op.";
 
 /** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
  *  describes a capability and its cost — never a frequency rule. The
@@ -147,7 +148,7 @@ export const DREAM_TOOL_DESCRIPTION =
  *  response onward; the old prompt header's `State:` line is stale by
  *  construction (the dream changed the cognition). */
 export const DREAM_DELIVERY_GUIDANCE =
-  "effect (default) returns edits, a new handle and the authoritative stateHash without bodies. " +
+  DEFAULT_DREAM_DELIVERY + " (default) returns edits, a new handle and the authoritative stateHash without bodies. " +
   "full returns the recompiled prompt and handle. Changes outside memory force full.";
 
 function memoryPatchDescription(variant: "evaluation" | "recovery" | "dream"): string {
@@ -440,7 +441,7 @@ export function renderSelfEvalBlock(): string {
     'Blocked: {"decision":"blocked","blocker":"<specific reason>","memory_patch":{}}',
     "Optional: " + promptedFieldPaths().join(", ") +
       " → `loopforge_next` tool schema (tools/list)",
-    "`output_summary` — " + SUMMARY_GUIDANCE,
+    "Use the summary to hand off current work to your direct successor.",
     "`memory_patch` is required every round; `{}` means checked and nothing " +
       "durable changed. " + LOOP_MEMORY_PROMPT_GUIDANCE,
     "`next_context` appears only while continuing. " +

@@ -96,8 +96,10 @@ number or a backup reference alone cannot select a recovery target.
 ## Context boundary and prompt density
 
 Read `contextMode` and `contextReason` from the result when available.
-The host applies the requested boundary. A full prompt redelivery can keep
-an earlier L2 label without starting a new conversation.
+The host applies the requested boundary. A `Held update` can keep the
+opening's L2 label. Continue in place. Read `current` with `select="handoff"`
+for the direct predecessor's report when applicable. During a retry, use
+`select="restore"` for the rejection details.
 
 | Situation | How to continue |
 | --- | --- |
@@ -135,7 +137,8 @@ a question and selects it for an independent start in this attempt.
 - Add `sources` to an upsert to cite known input, observation or memory
   version references. Dream defaults to a short change receipt when safe.
   Request `delivery="full"` for the full prompt. Adopt the new
-  handle for an applied change. A `no_effect` result keeps the prior one.
+  handle for an applied change. A `no_effect` result keeps the prior one
+  and returns neither a new prompt nor a delivery mode.
 - In `section="revisit"`, `earlierText` means the review mark predates the
   current text. `inheritedSources` lists citations chosen for earlier text.
   Check them before relying on the revised claim. An exact memory read
@@ -171,7 +174,10 @@ a question and selects it for an independent start in this attempt.
 - After a compact, start with the `current` index. Its `work.deliveryRef`
   matches the live handle view's `workDeliveryRef`. A shortened prompt may
   carry a different ref. If the recovered work is stale, refresh it and
-  check the latest inputs before acting.
+  check the latest inputs before acting. Pass the index's `snapshotRef` with
+  a `current` selector to check that the work has not changed. If the index
+  reports review marks or matches, read `view="memory"` with `section="revisit"`
+  or `section="matches"` as needed.
 
 ## Read-only views
 

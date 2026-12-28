@@ -211,18 +211,9 @@ export function validateSubmissionHandle(
     current,
     detail:
       "submissionHandle does not match the current held attempt " +
-      `(mismatched: ${mismatched.join(", ")}). Use the submissionHandle ` +
-      "returned with the current prompt; do not reconstruct it.",
+      `(mismatched: ${mismatched.join(", ")}). Nothing submitted. ` +
+      "Check loopforge_status(view=current) for changes and view=handle for the live handle before retrying.",
   };
-}
-
-/** The one deterministic warning used whenever a stale handle returns the
- *  held prompt. It names no ids and never changes with the attempt. */
-export function staleHandleWarning(): string {
-  return (
-    "Submitted submissionHandle does not match the current held attempt — " +
-    "returning the current prompt. Use the submissionHandle returned with it."
-  );
 }
 
 /** v4.1.7: why a held prompt's handle cannot (or should not) be delivered. */

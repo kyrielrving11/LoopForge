@@ -327,10 +327,8 @@ export declare class SessionManager implements SessionRegistry {
      *  with that fact, never reported as another owner's lease. Recovery and
      *  stop re-claim the lease themselves. */
     private stalledWithoutLease;
-    /** v4.0.0: one stored-prompt re-delivery for next/recover. A held prompt is
-     *  returned with the current handle and a warning; without one, the stable
-     *  mismatch error carries the current handle when it exists. */
-    private handleMismatchResult;
+    /** All stale writes have the same read-only refusal. A mismatch is
+     * never evidence that a host needs a new invocation or the prompt. */
     private handleMismatchFailure;
     /** v4.0.0: the checkpoint variant: never re-deliver a prompt, never create a
      *  checkpoint. The current handle rides the error for re-anchoring. */
@@ -341,7 +339,7 @@ export declare class SessionManager implements SessionRegistry {
     private restorePendingResult;
     /** Identity only, including when next has conflicting actions. No history,
      *  queue or lease access. Mutations must recheck the handle inside the queue. */
-    preflightNext(handle: unknown, redeliver?: boolean): {
+    preflightNext(handle: unknown): {
         session: McpSession;
         handle: SubmissionHandle;
     } | {

@@ -166,15 +166,10 @@ export interface DreamOutcome {
     reason: string;
     memory: LoopMemoryEffect | null;
     dreams_this_round: number;
-    /** v4.1.7: the response mode actually used. Only an explicit `effect`
-     *  request with an unchanged action surface returns "effect". */
+    /** Actual delivery for an applied patch. A no-op has no delivery. */
     delivery?: DreamDelivery;
     /** Why a requested `effect` was delivered as `full`. */
     delivery_fallback?: "held_prompt_changed" | "action_surface_changed" | "state_file_unavailable";
-    /** The full state hash of the prompt this response describes. */
-    stateHash?: string;
-    /** The held attempt the dream belongs to. */
-    attempt?: number;
 }
 /** v4.1.4: a dream that passed every read-only check and will change Loop
  *  Memory: the normalized patch and its effect on the held round's baseline. */
@@ -225,6 +220,8 @@ export interface AdvanceResult {
     pauseReason?: "manual" | "operator_assistance";
     /** v4.1.5: the open operator request a paused session is waiting on. */
     pendingOperatorRequest?: PendingOperatorRequestView;
+    /** A duplicate answer already present on this held version. */
+    answeredRequestId?: string;
     /** v2.0.1: Human-readable context for why the loop stopped.
      *  Provides facts the agent can use to decide its next action,
      *  without LoopForge prescribing a specific behavior. */
@@ -278,6 +275,9 @@ export interface AdvanceResult {
     /** v4.1.4: the outcome of one `loopforge_dream` call. `applied` is true only
      *  when the held snapshot was recompiled, saved and a new handle returned. */
     dream?: DreamOutcome;
+    /** A Dream receipt identifies the held state even without a prompt. */
+    stateHash?: string;
+    attempt?: number;
     /** v3.8.1: set when the RUNTIME refused the submission before touching any
      *  state — the same `ToolErrorCode` as `stopReason`, plus the structured
      *  details a transport maps onto its error envelope. Produced by
@@ -450,12 +450,9 @@ export declare class RoundLifecycle {
      *  the ONE path that re-delivers a prompt without compiling. It fails closed
      *  unless the full held predicate holds (phase, round, attempt, rendered
      *  prompt), so a committed/terminated/retrying snapshot can never masquerade
-     *  as held. The warning is appended without mutating the artifact. Public so
-     *  SessionManager can use it on its pre-queue stale-handle path. */
-    heldPromptResult(session: McpSession, warning?: string,
-    /** v4.1.0: when absent (the pre-queue stale-handle path), the redelivery
-     *  carries the prompt/handle only — no history read, no receipt. */
-    context?: HistoryContext): AdvanceResult | null;
+     *  as held.
+     *  Explicit resumption can also recover a missed submission receipt. */
+    heldPromptResult(session: McpSession, context?: HistoryContext): AdvanceResult | null;
     /** Reconcile the crash window where feedback committed but session_state
      *  still points at the old prompt. Returns null when no commit is pending.
      *  v3.7: async — the continue-after-crash branch compiles through
@@ -561,7 +558,7 @@ export declare class RoundLifecycle {
      *  candidate snapshot (held + this dream) is compiled first and installed
      *  only after the compile and the session save succeed; a failure reverts
      *  everything and never stalls the session (P6). */
-    applyDream(session: McpSession, held: RoundTransactionSnapshot, plan: DreamPlan, operation?: OperationContext, context?: HistoryContext, delivery?: DreamDelivery): Promise<AdvanceResult>;
+    applyDream(session: McpSession, held: RoundTransactionSnapshot, plan: DreamPlan, delivery: DreamDelivery, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** v4.1.7: decide whether a requested `effect` delivery is safe. The rules
      *  compare only structural fields, stable identities and hashes — never the
      *  meaning of memory text. */

@@ -100,7 +100,7 @@ export const HOST_INVOCATION_CONTRACT =
 /** v4.1.1: the ONE tools/list description of PromptContextMode. tools.ts
  *  imports it so the wire description and the runtime prose cannot drift. */
 export const CONTEXT_MODE_DESCRIPTION =
-  "Derived from the returned PromptArtifact; read contextReason for the case. " +
+  "The boundary that opened this attempt. A held update (Dream, relay or assistance) stays in place. " +
   "fresh_invocation starts a new model conversation, not a host runtime; the " +
   "same loopId, session and workspace continue, but prior transcript, tool " +
   "outputs and " +
@@ -134,8 +134,7 @@ export type GuidanceDensity = "prompt" | "server";
  *  - `prompt` renders the boundary principle, sizing, submission and
  *    non-boundary rules. Only a fresh-conversation (L2) prompt carries them;
  *    a continuing invocation already holds them.
- *  - `server` renders the same rules plus the host context-continuity
- *    contract. */
+ *  - `server` supplies the host continuity and recovery contract. */
 export function renderRoundGuidance(density: GuidanceDensity): string {
   if (density === "prompt") {
     return [
@@ -147,11 +146,6 @@ export function renderRoundGuidance(density: GuidanceDensity): string {
     ].join("\n");
   }
   return [
-    ROUND_BOUNDARY_PRINCIPLE,
-    ROUND_BOUNDARY_SIZING,
-    ROUND_BOUNDARY_SUBMISSION,
-    ROUND_BOUNDARY_NON_BOUNDARIES,
-    OPERATOR_ASSISTANCE_GUIDANCE,
     ROUND_WORK_LOGIC,
     CONTEXT_CONTINUITY_RULES,
   ].join("\n");

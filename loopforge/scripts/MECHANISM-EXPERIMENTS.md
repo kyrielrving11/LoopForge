@@ -264,8 +264,8 @@ entries and history-read counters after each call.
 
 ### Pass conditions
 
-- A stale handle returns the current held prompt with a warning and does not
-  evaluate the payload.
+- A stale handle returns `submission_handle_mismatch` without replaying the
+  held prompt or evaluating the payload. Inspect changed work with `view=current`.
 - Invalid payloads preserve the round cursor and handle, write no round,
   session snapshot, checkpoint, gate event or Memory change, and remain
   correctable with the same handle.

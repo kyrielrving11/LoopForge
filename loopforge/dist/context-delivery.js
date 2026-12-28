@@ -52,6 +52,11 @@ export function boundaryChanges(held, previous) {
     return { heldId: held?.heldId, operator, relayed: arrivals.length - operator,
         workspace: { round: previous?.round ?? null, files } };
 }
+/** These events refresh the current attempt. The original context mode
+ * describes how the attempt began, not how often to repeat its opening. */
+export function isHeldUpdate(event) {
+    return event === "input" || event === "dream" || event === "assistance" || event === "tool_observation";
+}
 /** Rank complete bodies within each group, preserving author order. The
  * mandatory count and read route survive even when the soft target is zero. */
 export function memoryDisplay(view, context, chars = Infinity, inputCosts) {

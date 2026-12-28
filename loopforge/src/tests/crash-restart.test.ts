@@ -237,8 +237,11 @@ describe("real MCP process crash recovery", () => {
           submissionHandle: originalHandle,
           evaluation,
         });
-        assert.equal(stale.round, 2);
-        assert.deepEqual(stale.submissionHandle, resumed.submissionHandle);
+        assert.equal(stale.ok, false);
+        assert.equal(stale.prompt, undefined);
+        const mismatch = stale.error as { code: string; submissionHandle: unknown };
+        assert.equal(mismatch.code, "submission_handle_mismatch");
+        assert.deepEqual(mismatch.submissionHandle, resumed.submissionHandle);
         assert.equal(store.listRoundDocuments(loopId).length, 1);
         assert.equal(store.readRound(loopId, 1)?.feedback?.task_id, committed.task_id);
         assert.equal(store.readRound(loopId, 2), null);

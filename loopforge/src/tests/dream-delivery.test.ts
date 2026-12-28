@@ -114,6 +114,7 @@ describe("v4.1.7 — dream delivery modes", () => {
       assert.match(String(effect.stateHash), /^[0-9a-f]{64}$/);
       assert.equal(effect.guidanceId, full.guidanceId);
       assert.equal(effect.attempt, 1);
+      assert.ok(!("stateHash" in (effect.dream as object)) && !("attempt" in (effect.dream as object)));
       assert.ok(effect.submissionHandle);
 
       assert.deepEqual(

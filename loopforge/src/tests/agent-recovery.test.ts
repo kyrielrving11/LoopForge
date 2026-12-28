@@ -453,11 +453,9 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         sessionId, evaluation("r2.txt"),
         { ...heldHandle, transactionId: "tx-stale-attempt" },
       );
-      assert.ok(stale.prompt, "a stale transaction returns the held prompt");
-      assert.ok(
-        (stale.warnings ?? []).some((warning) => warning.includes("submissionHandle")),
-        "the stale response is warned, not evaluated",
-      );
+      assert.equal(stale.prompt, null);
+      assert.equal(stale.submissionError?.code, "submission_handle_mismatch");
+      assert.deepEqual(stale.submissionHandle, heldHandle);
       assert.equal(mgr.get(sessionId)!.currentRound, 3, "no round was consumed");
 
       const redo = await mgr.recover(

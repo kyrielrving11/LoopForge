@@ -2,6 +2,13 @@
 
 ## 4.2.0
 
+- Held edits keep the current conversation. Earlier whole requests stay
+  available on demand after a supplement. A stale submission returns
+  `submission_handle_mismatch` without replaying the work.
+- Dream returns a short receipt by default across MCP and the library. A
+  no-op keeps the handle. The work index includes review and match counts.
+  Current selectors accept `snapshotRef` to detect concurrent changes.
+
 - Working views distinguish quoted relays from trusted inputs, keep the
   effective revision chain compact and preserve watch notices when a chosen
   body exceeds the display budget. Full input history remains readable.

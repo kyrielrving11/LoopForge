@@ -15,7 +15,7 @@
 
 import type { HostControl } from "../protocol.js";
 import { parseHostControl, type HostTransition } from "./host-control.js";
-import { verifiedDelivery } from "../context-delivery.js";
+import { isHeldUpdate, verifiedDelivery } from "../context-delivery.js";
 import { readSourceView, type SourceQuery, type SourceView } from "../source-views.js";
 import { requestSelectionIssue, priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
 import { WorkContinuity } from "./continuity.js";
@@ -60,7 +60,7 @@ import {
   rootBranchId,
 } from "../round-transaction.js";
 import { buildCancelledEvent } from "../governance-events.js";
-import { GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
+import { DEFAULT_DREAM_DELIVERY, GOVERNANCE_EVENT_SCHEMA_VERSION } from "../protocol.js";
 import { findCheckpointRef } from "../recovery.js";
 import {
   buildCheckpointRef,
@@ -126,7 +126,6 @@ import {
   heldPromptSnapshot,
   makeSubmissionHandle,
   parseSubmissionHandle,
-  staleHandleWarning,
   validateSubmissionHandle,
 } from "./submission-handle.js";
 import type {
@@ -843,7 +842,8 @@ export class SessionManager implements SessionRegistry {
       sessionId, loopId, task: input.task, engine, currentRound: 1,
       status: "running", createdAt: Date.now(),
     });
-    request.constraints_from_plan = input.constraints ?? [];
+    // Hard constraints already belong to acceptance. Copying them into the
+    // plan would fabricate a second origin on every held recompile.
     // A trusted first request is distinct from acceptance. Never manufacture
     // a second relay or allow it to replace the durable objective.
     if (!first) request.current_user_instruction = input.task;
@@ -1659,7 +1659,7 @@ export class SessionManager implements SessionRegistry {
     }
     if (session.status === "running") {
       // Normal completed state: the prompt already carries this exchange and
-      // the same answer is an idempotent redelivery. A RUNNING session with an
+      // the same answer needs only a receipt. A RUNNING session with an
       // OPEN request is the request-first crash window; it falls through to
       // the queue, where the response is written and the held round is
       // recompiled.
@@ -1690,8 +1690,10 @@ export class SessionManager implements SessionRegistry {
             { requestId },
           );
         }
-        return this.lifecycle.heldPromptResult(session, undefined, context) ??
-          this.sessionStateResult(session);
+        // Do not replay the prompt or attach an earlier round's receipt.
+        // Both can misidentify this acknowledgement as another boundary.
+        return { sessionId: session.sessionId, round: session.currentRound,
+          submissionHandle: parsed, prompt: null, answeredRequestId: requestId };
       }
     }
 
@@ -2683,10 +2685,12 @@ export class SessionManager implements SessionRegistry {
         if (frozen.heldId !== held.sources.heldId || frozen.attempt !== held.attempt)
           throw new Error("Handoff no longer belongs to this attempt");
         if (!repeat) save(frozen);
-        // A trusted revision can turn a prepared successor into an input
-        // refresh. Rebuild its independent opening for the new version.
+        // A held update may arrive before preparation or supersede a
+        // prepared successor. A real independent launch needs its opening
+        // even if the frozen transaction already includes the update.
         const changed = frozen.transactionId !== held.transactionId;
-        if (changed && artifact.contextMode === "fresh_invocation") {
+        if (artifact.contextMode === "fresh_invocation" &&
+            (changed || (cause !== "resume" && isHeldUpdate(plan.event)))) {
           const result = await this.lifecycle.recompileHeldPrompt(session, held, {
             event: "takeover", currentUserInstruction: artifact.currentUserInstruction,
           }, operation, context);
@@ -2961,24 +2965,8 @@ export class SessionManager implements SessionRegistry {
     return session.status === "stalled" && !session.leaseToken;
   }
 
-  /** v4.0.0: one stored-prompt re-delivery for next/recover. A held prompt is
-   *  returned with the current handle and a warning; without one, the stable
-   *  mismatch error carries the current handle when it exists. */
-  private handleMismatchResult(
-    check: SubmissionHandleFailure,
-    session: McpSession,
-    context?: HistoryContext,
-  ): AdvanceResult {
-    if (check.reason !== "no_held_prompt") {
-      // A pre-queue stale handle has no context and therefore performs ZERO
-      // history reads; the response still carries the held prompt + handle.
-      const held = this.lifecycle.heldPromptResult(
-        session, staleHandleWarning(), context);
-      if (held) return held;
-    }
-    return this.handleMismatchFailure(check, session);
-  }
-
+  /** All stale writes have the same read-only refusal. A mismatch is
+   * never evidence that a host needs a new invocation or the prompt. */
   private handleMismatchFailure(
     check: SubmissionHandleFailure,
     session: McpSession,
@@ -3049,7 +3037,7 @@ export class SessionManager implements SessionRegistry {
 
   /** Identity only, including when next has conflicting actions. No history,
    *  queue or lease access. Mutations must recheck the handle inside the queue. */
-  preflightNext(handle: unknown, redeliver = true):
+  preflightNext(handle: unknown):
     | { session: McpSession; handle: SubmissionHandle }
     | { refusal: AdvanceResult } {
     const parsed = parseSubmissionHandle(handle);
@@ -3060,8 +3048,7 @@ export class SessionManager implements SessionRegistry {
       return { refusal: this.sessionStateResult(session) };
     }
     const check = validateSubmissionHandle(parsed, session);
-    if (!check.ok) return { refusal: redeliver ? this.handleMismatchResult(check, session)
-      : this.handleMismatchFailure(check, session) };
+    if (!check.ok) return { refusal: this.handleMismatchFailure(check, session) };
     return { session, handle: check.handle };
   }
 
@@ -3091,7 +3078,7 @@ export class SessionManager implements SessionRegistry {
       // BEFORE the lease heartbeat, so a concurrent commit cannot make this
       // call renew a lease for a handle it is about to reject.
       const inside = validateSubmissionHandle(parsed, current);
-      if (!inside.ok) return this.handleMismatchResult(inside, current);
+      if (!inside.ok) return this.handleMismatchFailure(inside, current);
       // ONE request-phase history snapshot for pending check, governance and
       // the payload boundary. The lifecycle adds exactly one post-write
       // refresh after the commit.
@@ -3222,7 +3209,7 @@ export class SessionManager implements SessionRegistry {
     const instruction = input ? change.instruction : undefined;
     const confirmation = "deliveryRef" in change ? change : undefined;
     const record = "observation" in change ? change.observation : undefined;
-    const preflight = this.preflightNext(handle, input);
+    const preflight = this.preflightNext(handle);
     if ("refusal" in preflight) return !input ? preflight.refusal : { ...preflight.refusal,
       incoming: { status: "not_received" }, inputDelivery: "none" };
     const { session, handle: parsed } = preflight;
@@ -3243,8 +3230,7 @@ export class SessionManager implements SessionRegistry {
         return this.sessionStateResult(current);
       }
       const inside = validateSubmissionHandle(parsed, current);
-      if (!inside.ok) return !input ? this.handleMismatchFailure(inside, current)
-        : this.handleMismatchResult(inside, current);
+      if (!inside.ok) return this.handleMismatchFailure(inside, current);
       const context = loadHistoryContext(this.loopStore, current.loopId);
       const pendingInside = this.restorePendingResult(current, context.history);
       if (pendingInside) return pendingInside;
@@ -3378,7 +3364,7 @@ export class SessionManager implements SessionRegistry {
   async dream(
     handle: unknown,
     memoryPatch: unknown,
-    delivery: DreamDelivery = "full",
+    delivery: DreamDelivery = DEFAULT_DREAM_DELIVERY,
   ): Promise<AdvanceResult> {
     const parsed = parseSubmissionHandle(handle);
     if (!parsed) {
@@ -3471,7 +3457,7 @@ export class SessionManager implements SessionRegistry {
       try {
         operation.guardSession(current);
         const result = await this.lifecycle.applyDream(
-          current, held, plan, operation, context, delivery);
+          current, held, plan, delivery, operation, context);
         if (result.submissionError?.details?.reason_code === "storage_unconfirmed") {
           // Do not let an unconfirmed in-memory version overwrite a later save.
           this.sessions.delete(current.sessionId);
@@ -3635,7 +3621,7 @@ export class SessionManager implements SessionRegistry {
         return this.sessionStateResult(current);
       }
       const inside = validateSubmissionHandle(parsed, current);
-      if (!inside.ok) return this.handleMismatchResult(inside, current);
+      if (!inside.ok) return this.handleMismatchFailure(inside, current);
       const context = loadHistoryContext(this.loopStore, current.loopId);
       const pendingInside = this.restorePendingResult(current, context.history);
       if (pendingInside) return pendingInside;

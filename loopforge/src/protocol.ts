@@ -867,8 +867,9 @@ export type PromptContextMode =
  *  it does not replace the contextStrategy label (`clean context`,
  *  `in-context repair`, `clean context after restore`, `clean context
  *  repair`).
- *  `invocation_recovery` is the cold-context replacement of an in-context
- *  retry whose invocation disappeared. */
+ *  `invocation_recovery` replaces a lost continuing or retry invocation.
+ *  A held update retains this original boundary. It never instructs the
+ *  caller to start another conversation. */
 export type PromptContextReason =
   | "first_round"
   | "agent_requested"
@@ -1211,6 +1212,7 @@ export interface PromptArtifact {
  *  response shape; it never enters cognition, the held snapshot, the
  *  transaction identity or the prompt hash. */
 export type DreamDelivery = "full" | "effect";
+export const DEFAULT_DREAM_DELIVERY: DreamDelivery = "effect";
 
 export interface LoopCompileResponse {
   status: AgentStatus;
@@ -1767,17 +1769,16 @@ export interface EvidenceCapability {
  *  - `evaluation_invalid` / `policy_invalid` — a payload or configuration
  *    defect; the same submissionHandle may be retried.
  *  - `projection_incomplete` — a code defect in the prompt projection: an
- *    active normative ID was not rendered, so no prompt is delivered. Not
+ *    a required ID lacks both inline coverage and a permitted read route. Not
  *    retryable by the agent.
  *  - `submission_handle_required` — the handle is missing or structurally
  *    malformed. The same call may be retried after obtaining the current
  *    handle from `loopforge_status` (live session) or `loopforge_resume`
  *    (lost prompt or no live session).
  *  - `submission_handle_mismatch` — the handle no longer names the held
- *    attempt. A `next`/`recover` submission returns the held prompt with a
- *    warning and `ok: true` when one exists so the agent can recover the
- *    response it missed; with no held prompt, or for `checkpoint`, it is
- *    this stable error.
+ *    attempt. The write is refused without a prompt or a submission receipt.
+ *    A live handle may accompany the error. Inspect current work and check
+ *    whether the original action still applies before making another write.
  *  - `session_not_found` / `state_unavailable` — the named session or read
  *    model is not there.
  *  - `invalid_argument` — the request itself is malformed at the tool boundary.

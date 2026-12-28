@@ -116,12 +116,11 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.match(CONTEXT_MODE_DESCRIPTION, /host runtime/);
   });
 
-  it("the server instructions carry the boundary rules and the host contract", () => {
+  it("the server supplies continuity without duplicating the opening", () => {
+    for (const line of renderRoundGuidance("prompt").split("\n")) {
+      assert.ok(!SERVER_INSTRUCTIONS.includes(line));
+    }
     for (const sentence of [
-      ROUND_BOUNDARY_PRINCIPLE,
-      ROUND_BOUNDARY_SIZING,
-      ROUND_BOUNDARY_SUBMISSION,
-      ROUND_BOUNDARY_NON_BOUNDARIES,
       ROUND_WORK_LOGIC,
       CONTEXT_CONTINUITY_RULES,
     ]) {

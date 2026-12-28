@@ -211,10 +211,6 @@ export function criteriaMatch(a: string, b: string): boolean {
   return criterionRefMatches(a, b);
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Sub-Goal Structured Tracking (v2.2)
-// ═══════════════════════════════════════════════════════════════════════════
-
 // v3.8.1/v3.9.7: the stable-id helpers live in token-utils.ts, where the
 // criterion/constraint fact derivations can use them without an import
 // cycle. Re-exported so this module's public surface is unchanged.
@@ -397,9 +393,13 @@ export function compileLoop(
   const level = levelForContext(boundary.mode);
   const invocationStartRound = deriveInvocationStartRound(
     request, boundary, windowRounds);
-  const planConstraints = uniqueNormalized(
-    previous.view?.compiled?.planConstraints ?? request.constraints_from_plan,
-  );
+  const requestedPlan = uniqueNormalized(request.constraints_from_plan);
+  const committedPlan = previous.view?.compiled?.planConstraints;
+  const planConstraints = committedPlan ? uniqueNormalized(committedPlan) : requestedPlan;
+  // A held replay supplies its own frozen plan. Reporting that as a new
+  // proposal changes the prompt hash and forces an unnecessary full Dream.
+  const ignoredPlan = committedPlan && requestedPlan.length > 0 &&
+    (requestedPlan.length !== planConstraints.length || requestedPlan.some((v, i) => v !== planConstraints[i]));
   const constraints = requirements(objective, planConstraints);
   const criterionStatuses = deriveCriterionStatuses(objective);
   const policy = getPolicy();
@@ -407,7 +407,7 @@ export function compileLoop(
     request.round > 1 && previous.view !== null && request.loop_objective !== null
       ? "uncommitted_objective_ignored: a committed objective exists; the request objective is ignored"
       : "",
-    request.round > 1 && previous.view !== null && request.constraints_from_plan.length > 0
+    ignoredPlan
       ? "uncommitted_plan_ignored: a committed active set exists; request plan constraints are ignored"
       : "",
   ]);

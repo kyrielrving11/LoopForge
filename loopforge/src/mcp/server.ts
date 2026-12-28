@@ -21,12 +21,11 @@ import {
   validateToolOutput,
 } from "./tools.js";
 import { isRecord } from "../token-utils.js";
-import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { renderRoundGuidance } from "../round-guidance.js";
-import { GUIDANCE_ID, MEMORY_ID_GUIDANCE, NEXT_ACTIONS } from "../submission-guidance.js";
+import { GUIDANCE_ID } from "../submission-guidance.js";
 import { VERSION } from "../version.js";
 import { DELIVERY_RULES } from "../context-delivery.js";
-import type { ToolErrorCode, TrustedInput } from "../protocol.js";
+import { DEFAULT_DREAM_DELIVERY, type ToolErrorCode, type TrustedInput } from "../protocol.js";
 
 const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
 
@@ -91,23 +90,14 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
 ]);
 const LATEST_PROTOCOL_VERSION = "2025-06-18";
 const WORK_INSTRUCTIONS = [
-  "loopforge_next: ", NEXT_ACTIONS, " ",
-  "Evaluation requires memory_patch ({} if unchanged). Include optional fields only for actual events. ",
   "loopforge_dream revises held memory and never ends the round. ",
   "loopforge_checkpoint saves a restore point.\n",
-  LOST_HANDLE_ROUTING,
-  " Use the latest returned handle unchanged. A stale handle submits nothing. ",
+  "Use the latest returned submissionHandle unchanged. A stale handle submits nothing. ",
   "Recovery needs a checkpoint ID (ck-...), never a round number. ",
   "Follow the `loopforge_next` tool schema for field meanings and legal shape. ",
-  "Use supplied IDs for existing references. ", MEMORY_ID_GUIDANCE,
+  "Use supplied IDs for existing references.",
   ` guidanceId: ${GUIDANCE_ID}. Refresh tools/list on mismatch.\n`,
-  // v4.0.4 / v4.0.7: the host execution contract and round-boundary rules
-  // come from the ONE runtime guidance module. `initialize.instructions` is
-  // the stable channel (one per connection); per-round facts stay in the
-  // prompt, the tool schema and the submissionHandle. The prompt header
-  // label names the strategy (`clean context`, `clean context repair`,
-  // `in-context repair`, `clean context after restore`); the host must honor
-  // it. A re-delivered held prompt is not a new boundary.
+  // The opening carries work boundaries. Tool schemas own argument semantics.
   renderRoundGuidance("server"), " ",
   "Read submission_receipt for effects and loopforge_status for details. Reports are claims. ",
   "Observations are facts, never verdicts. Use MCP directly.",
@@ -386,7 +376,7 @@ export class McpServer {
             patchBytes: LOOP_MEMORY_LIMITS.patchBytes, pageBytes: LOOP_MEMORY_LIMITS.pageBytes,
             displayBytes: LOOP_MEMORY_LIMITS.displayBytes, unit: "UTF-8",
             sources: ["initial", "input", "before", "committed_after", "provider_result", "memory_version"],
-            revisit: ["mark", "clear"], defaultDreamDelivery: "effect",
+            revisit: ["mark", "clear"], defaultDreamDelivery: DEFAULT_DREAM_DELIVERY,
             watches: ["trusted_input_object", "trusted_input_revision", "trusted_request_addition"],
           },
         } },

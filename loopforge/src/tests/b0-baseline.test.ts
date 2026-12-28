@@ -35,7 +35,7 @@ describe("B1 / intake, submission and delivery", () => {
         const held = await manager.recompileHeld(start.submissionHandle, first);
         const saved = await manager.dream(held.submissionHandle, {
           upsert: [{ id: "m3", text: note }], expand: ["m3"],
-        });
+        }, "full");
         assert.match(saved.prompt!, new RegExp(note));
         const result = await manager.advance(saved.submissionHandle, route === "continue" ? evaluationFor() : success(),
           { currentUserInstruction: next });
@@ -91,7 +91,7 @@ describe("B1 / intake, submission and delivery", () => {
       const start = await manager.create({ task: "Repair the importer", loopId });
       const saved = await manager.dream(start.submissionHandle, {
         upsert: [{ id: "m3", text: note }], expand: ["m3"],
-      });
+      }, "full");
       const nextRound = await manager.advance(saved.submissionHandle, evaluationFor({ outputSummary: report }));
       const held = await manager.dream(nextRound.submissionHandle, {
         upsert: [{ id: "m4", text: pending }], expand: ["m4"],

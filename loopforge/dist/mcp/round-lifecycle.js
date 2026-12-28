@@ -710,7 +710,7 @@ export class RoundLifecycle {
             });
         }
         const warning = "state_file_unavailable: the derived state file could not be published; " +
-            "this prompt carries the state inline.";
+            "use loopforge_status(loopId, view=current) for work and select=task for requirements.";
         const held = prepared.snapshot;
         if (held.phase !== "prompted" || !held.promptArtifact) {
             throw new Error("State file unavailable without a held prompt. Call loopforge_resume.");
@@ -893,12 +893,9 @@ export class RoundLifecycle {
      *  the ONE path that re-delivers a prompt without compiling. It fails closed
      *  unless the full held predicate holds (phase, round, attempt, rendered
      *  prompt), so a committed/terminated/retrying snapshot can never masquerade
-     *  as held. The warning is appended without mutating the artifact. Public so
-     *  SessionManager can use it on its pre-queue stale-handle path. */
-    heldPromptResult(session, warning,
-    /** v4.1.0: when absent (the pre-queue stale-handle path), the redelivery
-     *  carries the prompt/handle only — no history read, no receipt. */
-    context) {
+     *  as held.
+     *  Explicit resumption can also recover a missed submission receipt. */
+    heldPromptResult(session, context) {
         const snapshot = heldPromptSnapshot(session);
         const artifact = snapshot?.promptArtifact;
         if (!snapshot || !artifact)
@@ -907,8 +904,6 @@ export class RoundLifecycle {
         if (!handle)
             return null;
         const warnings = [...(artifact.warnings ?? [])];
-        if (warning && !warnings.includes(warning))
-            warnings.push(warning);
         // v4.0.3: a held-prompt redelivery carries the most recent committed
         // receipt, so the response it missed is recoverable from history.
         const history = context?.history;
@@ -1148,7 +1143,7 @@ export class RoundLifecycle {
                     replay.artifact.stateFileDigest === artifact.stateFileDigest &&
                     replay.stateFileContent) {
                     writeStateFile(session.loopId, replay.stateFileContent);
-                    return this.heldPromptResult(session, undefined, context);
+                    return this.heldPromptResult(session, context);
                 }
             }
             catch (error) {
@@ -1179,7 +1174,7 @@ export class RoundLifecycle {
         }
         if (instruction === undefined) {
             const repaired = await this.ensureHeldStateFile(session, held, operation, context);
-            return repaired ?? this.heldPromptResult(session, undefined, context);
+            return repaired ?? this.heldPromptResult(session, context);
         }
         return this.recompileHeldWithInstruction(session, instruction, operation, context);
     }
@@ -1466,16 +1461,13 @@ export class RoundLifecycle {
                     round: session.currentRound,
                     ...this.heldHandle(session),
                     prompt: null,
+                    stateHash: held.promptArtifact?.stateHash,
+                    attempt: held.attempt,
                     dream: {
                         applied: false,
                         reason: "no_effect",
                         memory: null,
                         dreams_this_round: held.dreams.length,
-                        delivery: "full",
-                        ...(held.promptArtifact?.stateHash !== undefined
-                            ? { stateHash: held.promptArtifact.stateHash }
-                            : {}),
-                        attempt: held.attempt,
                     },
                 },
             };
@@ -1487,7 +1479,7 @@ export class RoundLifecycle {
      *  candidate snapshot (held + this dream) is compiled first and installed
      *  only after the compile and the session save succeed; a failure reverts
      *  everything and never stalls the session (P6). */
-    async applyDream(session, held, plan, operation, context, delivery = "full") {
+    async applyDream(session, held, plan, delivery, operation, context) {
         const history = context?.history ??
             loadCommittedHistory(this.store, session.loopId);
         const effect = plan.effect;
@@ -1577,10 +1569,18 @@ export class RoundLifecycle {
             sessionId: session.sessionId,
             round: session.currentRound,
             ...this.heldHandle(session),
-            ...this.transactionFacts(session),
-            ...this.contextFacts(effective.snapshot.promptArtifact),
-            prompt: effective.prompt,
-            level: effective.level,
+            stateHash: effective.snapshot.promptArtifact?.stateHash,
+            attempt: effective.snapshot.attempt,
+            ...(deliveryFacts.delivery === "effect" ? {
+                prompt: null,
+                guidanceId: effective.snapshot.promptArtifact?.guidanceId,
+                deliveryRef: effective.snapshot.promptArtifact?.delivery?.deliveryRef,
+            } : {
+                ...this.transactionFacts(session),
+                ...this.contextFacts(effective.snapshot.promptArtifact),
+                prompt: effective.prompt,
+                level: effective.level,
+            }),
             warnings: [
                 ...this.resumeWarnings(session, effective.warnings),
                 ...(publication.warning ? [publication.warning] : []),
@@ -1590,15 +1590,7 @@ export class RoundLifecycle {
                 reason: "applied",
                 memory: effect,
                 dreams_this_round: effective.snapshot.dreams.length,
-                delivery: deliveryFacts.delivery,
-                ...(deliveryFacts.delivery === "full" &&
-                    "delivery_fallback" in deliveryFacts
-                    ? { delivery_fallback: deliveryFacts.delivery_fallback }
-                    : {}),
-                ...(effective.snapshot.promptArtifact?.stateHash !== undefined
-                    ? { stateHash: effective.snapshot.promptArtifact.stateHash }
-                    : {}),
-                attempt: effective.snapshot.attempt,
+                ...deliveryFacts,
             },
         };
     }
@@ -1647,7 +1639,6 @@ export class RoundLifecycle {
             same("guidanceId") &&
             same("inputDigest") &&
             sameDeliverySurface(candidateArtifact, reproducedArtifact) &&
-            same("sections") &&
             same("droppedSections") &&
             same("protectedOverflow") &&
             same("coverage") &&

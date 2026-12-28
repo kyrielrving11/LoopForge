@@ -100,8 +100,9 @@ with the host. The host may deliver the prompt without a submission handle.
 
 Use the latest `submissionHandle` unchanged for `loopforge_next`,
 `loopforge_dream`, `loopforge_checkpoint` and `loopforge_operator_assist`.
-Supply exactly one evaluation or recovery for a submission. A redelivery or
-an instruction-only recompile can occur without a submission.
+Supply exactly one evaluation or recovery for a submission. An instruction
+alone updates the held work. A `submission_handle_mismatch` refuses the
+write without replaying the prompt or an earlier submission receipt.
 
 | Situation | Action |
 | --- | --- |
@@ -111,7 +112,9 @@ an instruction-only recompile can occur without a submission.
 | No live session | The lifecycle owner resumes by durable loop ID. Only declare `invocationLost` if the original conversation is gone. |
 | Missing reply after submission | Read `view="session"` and compare `last_submission` to the attempted round. Check `history` before repeating work. |
 
-Every returned prompt declares its derived context strategy in the header.
+An opening declares the context strategy. A `Held update` header identifies
+an in-place edit. It can retain L2 density metadata from the opening without
+repeating the opening instructions, initial task or previous report.
 `fresh_invocation` is clean context: the host starts a new model conversation,
 so the previous model transcript, tool outputs and uncommitted reasoning are
 not carried. It is not a host-runtime restart requirement and not a workspace
@@ -134,7 +137,9 @@ any rejection guidance, selected Loop Memory and a task lookup route. After each
 confirmed compaction the adapter reads `loopforge_status(view="current")`
 between two matching handle reads. It validates the branch, held ID, delivery,
 round, attempt and execution owner. Only position, counts, relevant notices and
-lookup routes are added. Task text, summaries, memory and evidence remain
+lookup routes are added. Review marks and matching objects lead to
+`view="memory"` with `section="revisit"` or `section="matches"`.
+Task text, summaries, memory and evidence remain
 available by explicit read. A concurrent revision blocks a stale reply. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
 Use the returned `contextMode` and `contextReason`. Only recovery restores a
@@ -194,13 +199,20 @@ in the read views. A rejected attempt still names the findings to address.
 Coverage records distinguish inline ids (`rendered`) from those available
 through the task route (`onDemand`). Neither is proof of understanding.
 
-Earlier whole requests outside the current focus and updates are counted
-and linked to the input directory. Arrival order never cancels a request. A trusted application
+Earlier whole requests are counted and linked to the input directory.
+A supplement quotes the update and keeps earlier whole messages available
+on demand, even in the same request. Explicit focus still brings a request
+forward. Named parts, surviving spans and withdrawal notices preserve their
+scope. Arrival order never cancels a request. A trusted application
 can include `focusRequestIds` in an input to select known requests from the
 same issuer, including the incoming request. Omit the field to leave selection
 alone or send `[]` to clear it for that issuer. A selection lasts only while
 at least one of its original parts survives on the current branch. Unresolved
 inputs cannot change focus. This affects presentation only.
+
+To follow a read from a specific work index, pass that index's `snapshotRef`
+with another `current` selector or an `inputs` read. On `cursor_expired`,
+read the current index again before using its routes.
 
 A supplement needs an earlier resolved target from the same issuer and
 request with surviving text at arrival. Unnamed spans count. A supplement
@@ -546,8 +558,10 @@ entry names the round that last changed its text (`(rN)`). Between evaluations,
 `loopforge_dream` rewrites Loop Memory inside the held round against the
 committed record. A Dream adds no round, runs no command and changes no
 workspace. An effective Dream recompiles the held prompt with a new handle.
-An unchanged patch returns `no_effect` and keeps the handle. MCP defaults to `delivery: "effect"`
-for a change receipt and the new handle. Request `delivery: "full"` for the entire prompt. Use the receipt's `stateHash` to
+An unchanged patch returns `no_effect` with the same handle and no delivery
+mode or prompt text. Both MCP and `SessionManager.dream` default to `effect`
+for a change receipt and the new handle. Request `full` to obtain the
+recompiled working prompt. Use the top-level `stateHash` to
 check the state file after an applied effect. The prior prompt header is
 out of date. LoopForge returns the full prompt and a fallback reason if
 other action information could have changed.
@@ -627,14 +641,12 @@ questions for the direct successor, who can read the committed summary with
 `view=current select=handoff`. A fresh successor receives the short summary or a link. Worker outcomes are local to workers.
 Consult `loopforge_next` for the full field descriptions.
 
-The model reads the response JSON beside the prompt every round, so
-`loopforge_start`, `loopforge_next` and `loopforge_resume` return only what the
-prompt does not already carry: identities, the handle, the context boundary in
-structured form, decision facts, checkpoint ids and a `submission_receipt`
-summary (disposition, the reports that were not simply saved, and the derived
-state the submission changed). The direct handoff travels in the work
-prompt. Read the full observation posture and receipt through
-`loopforge_status` (`last_submission`), and explain/replay keep the committed history.
+The response metadata identifies the work, handle and context boundary.
+After an evaluation, `submission_receipt` summarizes the disposition,
+exceptional report handling and derived changes. An explicit checkpoint
+recovery reports the verified target and redo round under `recovery`.
+Read the full observation posture and latest receipt through
+`loopforge_status` (`last_submission`). Explain and replay retain committed history.
 
 The server also provides dream, status, stop, pause, resume, and replay tools.
 `loopforge_operator_assist` is always available: `operation="request"` records a
@@ -644,7 +656,9 @@ delivers the operator's actual answer, recompiles the SAME round/attempt with an
 operator-provided guidance (relayed by the Agent; not machine-verified), never a
 permission or Machine Evidence, and the Agent decides whether to use it. See the
 MCP tool schemas for exact input and output shapes. When retrying a request,
-keep the question and context unchanged. To recover a pending question,
+keep the question and context unchanged. Repeating an identical response
+with the live handle returns an acknowledgement with `answeredRequestId`.
+It neither repeats the answer nor issues a new handle. To recover a pending question,
 use `loopforge_resume`. An old exchange cannot answer a later round.
 
 ## Evidence and acceptance

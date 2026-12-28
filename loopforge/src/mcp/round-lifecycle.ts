@@ -453,18 +453,13 @@ export interface DreamOutcome {
   reason: string;
   memory: LoopMemoryEffect | null;
   dreams_this_round: number;
-  /** v4.1.7: the response mode actually used. Only an explicit `effect`
-   *  request with an unchanged action surface returns "effect". */
+  /** Actual delivery for an applied patch. A no-op has no delivery. */
   delivery?: DreamDelivery;
   /** Why a requested `effect` was delivered as `full`. */
   delivery_fallback?:
     | "held_prompt_changed"
     | "action_surface_changed"
     | "state_file_unavailable";
-  /** The full state hash of the prompt this response describes. */
-  stateHash?: string;
-  /** The held attempt the dream belongs to. */
-  attempt?: number;
 }
 
 /** v4.1.4: a dream that passed every read-only check and will change Loop
@@ -530,6 +525,8 @@ export interface AdvanceResult {
   pauseReason?: "manual" | "operator_assistance";
   /** v4.1.5: the open operator request a paused session is waiting on. */
   pendingOperatorRequest?: PendingOperatorRequestView;
+  /** A duplicate answer already present on this held version. */
+  answeredRequestId?: string;
   /** v2.0.1: Human-readable context for why the loop stopped.
    *  Provides facts the agent can use to decide its next action,
    *  without LoopForge prescribing a specific behavior. */
@@ -583,6 +580,9 @@ export interface AdvanceResult {
   /** v4.1.4: the outcome of one `loopforge_dream` call. `applied` is true only
    *  when the held snapshot was recompiled, saved and a new handle returned. */
   dream?: DreamOutcome;
+  /** A Dream receipt identifies the held state even without a prompt. */
+  stateHash?: string;
+  attempt?: number;
   /** v3.8.1: set when the RUNTIME refused the submission before touching any
    *  state — the same `ToolErrorCode` as `stopReason`, plus the structured
    *  details a transport maps onto its error envelope. Produced by
@@ -1263,7 +1263,7 @@ export class RoundLifecycle {
     }
     const warning =
       "state_file_unavailable: the derived state file could not be published; " +
-      "this prompt carries the state inline.";
+      "use loopforge_status(loopId, view=current) for work and select=task for requirements.";
     const held = prepared.snapshot;
     if (held.phase !== "prompted" || !held.promptArtifact) {
       throw new Error("State file unavailable without a held prompt. Call loopforge_resume.");
@@ -1454,13 +1454,10 @@ export class RoundLifecycle {
    *  the ONE path that re-delivers a prompt without compiling. It fails closed
    *  unless the full held predicate holds (phase, round, attempt, rendered
    *  prompt), so a committed/terminated/retrying snapshot can never masquerade
-   *  as held. The warning is appended without mutating the artifact. Public so
-   *  SessionManager can use it on its pre-queue stale-handle path. */
+   *  as held.
+   *  Explicit resumption can also recover a missed submission receipt. */
   heldPromptResult(
     session: McpSession,
-    warning?: string,
-    /** v4.1.0: when absent (the pre-queue stale-handle path), the redelivery
-     *  carries the prompt/handle only — no history read, no receipt. */
     context?: HistoryContext,
   ): AdvanceResult | null {
     const snapshot = heldPromptSnapshot(session);
@@ -1469,7 +1466,6 @@ export class RoundLifecycle {
     const handle = makeSubmissionHandle(session);
     if (!handle) return null;
     const warnings = [...(artifact.warnings ?? [])];
-    if (warning && !warnings.includes(warning)) warnings.push(warning);
     // v4.0.3: a held-prompt redelivery carries the most recent committed
     // receipt, so the response it missed is recoverable from history.
     const history = context?.history;
@@ -1783,7 +1779,7 @@ export class RoundLifecycle {
             replay.artifact.stateFileDigest === artifact.stateFileDigest &&
             replay.stateFileContent) {
           writeStateFile(session.loopId, replay.stateFileContent);
-          return this.heldPromptResult(session, undefined, context);
+          return this.heldPromptResult(session, context);
         }
       } catch (error) {
         if (error instanceof OperationInterruptedError ||
@@ -1818,7 +1814,7 @@ export class RoundLifecycle {
     if (instruction === undefined) {
       const repaired = await this.ensureHeldStateFile(
         session, held, operation, context);
-      return repaired ?? this.heldPromptResult(session, undefined, context);
+      return repaired ?? this.heldPromptResult(session, context);
     }
     return this.recompileHeldWithInstruction(session, instruction, operation, context);
   }
@@ -2212,16 +2208,13 @@ export class RoundLifecycle {
           round: session.currentRound,
           ...this.heldHandle(session),
           prompt: null,
+          stateHash: held.promptArtifact?.stateHash,
+          attempt: held.attempt,
           dream: {
             applied: false,
             reason: "no_effect",
             memory: null,
             dreams_this_round: held.dreams.length,
-            delivery: "full",
-            ...(held.promptArtifact?.stateHash !== undefined
-              ? { stateHash: held.promptArtifact.stateHash }
-              : {}),
-            attempt: held.attempt,
           },
         },
       };
@@ -2238,9 +2231,9 @@ export class RoundLifecycle {
     session: McpSession,
     held: RoundTransactionSnapshot,
     plan: DreamPlan,
+    delivery: DreamDelivery,
     operation?: OperationContext,
     context?: HistoryContext,
-    delivery: DreamDelivery = "full",
   ): Promise<AdvanceResult> {
     const history = context?.history ??
       loadCommittedHistory(this.store, session.loopId);
@@ -2334,10 +2327,18 @@ export class RoundLifecycle {
       sessionId: session.sessionId,
       round: session.currentRound,
       ...this.heldHandle(session),
-      ...this.transactionFacts(session),
-      ...this.contextFacts(effective.snapshot.promptArtifact),
-      prompt: effective.prompt,
-      level: effective.level,
+      stateHash: effective.snapshot.promptArtifact?.stateHash,
+      attempt: effective.snapshot.attempt,
+      ...(deliveryFacts.delivery === "effect" ? {
+        prompt: null,
+        guidanceId: effective.snapshot.promptArtifact?.guidanceId,
+        deliveryRef: effective.snapshot.promptArtifact?.delivery?.deliveryRef,
+      } : {
+        ...this.transactionFacts(session),
+        ...this.contextFacts(effective.snapshot.promptArtifact),
+        prompt: effective.prompt,
+        level: effective.level,
+      }),
       warnings: [
         ...this.resumeWarnings(session, effective.warnings),
         ...(publication.warning ? [publication.warning] : []),
@@ -2347,15 +2348,7 @@ export class RoundLifecycle {
         reason: "applied",
         memory: effect,
         dreams_this_round: effective.snapshot.dreams.length,
-        delivery: deliveryFacts.delivery,
-        ...(deliveryFacts.delivery === "full" &&
-            "delivery_fallback" in deliveryFacts
-          ? { delivery_fallback: deliveryFacts.delivery_fallback }
-          : {}),
-        ...(effective.snapshot.promptArtifact?.stateHash !== undefined
-          ? { stateHash: effective.snapshot.promptArtifact.stateHash }
-          : {}),
-        attempt: effective.snapshot.attempt,
+        ...deliveryFacts,
       },
     };
   }
@@ -2418,7 +2411,6 @@ export class RoundLifecycle {
       same("guidanceId") &&
       same("inputDigest") &&
       sameDeliverySurface(candidateArtifact, reproducedArtifact) &&
-      same("sections") &&
       same("droppedSections") &&
       same("protectedOverflow") &&
       same("coverage") &&

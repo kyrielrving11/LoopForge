@@ -41,7 +41,7 @@ const receive = async (value: TrustedInput) => {
   return result.incoming!.localRef!;
 };
 const dream = async (patch: LoopMemoryPatch) => {
-  const result = await manager.dream(handle(), patch);
+  const result = await manager.dream(handle(), patch, "full");
   assert.equal(result.dream?.applied, true, JSON.stringify(result.submissionError));
   return result;
 };

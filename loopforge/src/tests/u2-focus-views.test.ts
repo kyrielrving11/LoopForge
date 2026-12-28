@@ -144,6 +144,31 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
     assert.deepEqual(store.listEntries(loopId), before);
   });
 
+  it("keeps one body when a trusted initial request is exactly the task", async () => {
+    const id = "shared-initial", text = "Exact initial request";
+    const result = await manager.create({ loopId: id, task: text }, {
+      sourceKey: { source: "local", messageId: "a", revision: "1" },
+      requestId: "first", original: text, relation: { kind: "new" },
+    });
+    assert.equal(result.prompt!.split(text).length, 2);
+    assert.ok(result.prompt!.includes(result.incoming!.localRef!));
+    assert.equal(one<{ task: string }>(manager.getSourceView(id, "inputs", { select: "initial" })).task, text);
+  });
+
+  it("pins follow-up reads to the inspected work and refuses cross-version details", async () => {
+    const snapshotRef = String(manager.getSourceView(loopId, "current").snapshotRef);
+    const selectors = ["task", "focus", "handoff", "restore", "draft"] as const;
+    for (const select of selectors)
+      assert.equal(manager.getSourceView(loopId, "current", { snapshotRef, select }).snapshotRef, snapshotRef);
+    await receive("B");
+    for (const select of selectors) {
+      const stale = manager.getSourceView(loopId, "current", { snapshotRef, select });
+      assert.equal(stale.error, "cursor_expired");
+      assert.equal(stale.items, undefined);
+    }
+    assert.equal(location({ snapshotRef: "bad" }).error, "invalid_argument");
+  });
+
   it("pins a body-free compact index to the current held delivery through Dream and withdrawal", async () => {
     const inspect = async () => {
       const h = await TOOL_HANDLERS.loopforge_status(manager, { loopId, view: "handle" });

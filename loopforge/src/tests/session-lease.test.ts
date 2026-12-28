@@ -58,7 +58,8 @@ describe("cross-process session lease", () => {
       const dream = await b.dream(resumed!.submissionHandle, {
         upsert: [{ id: "format", text: "Keep newlines" }],
       });
-      assert.ok(dream.prompt);
+      assert.equal(dream.dream?.delivery, "effect");
+      assert.equal(dream.prompt, null);
       b.close();
       const back = await a.resume(loopId);
       assert.deepEqual(back?.submissionHandle, dream.submissionHandle);

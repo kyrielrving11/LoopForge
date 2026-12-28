@@ -50,6 +50,9 @@ export declare function boundaryChanges(held?: RoundSources, previous?: Evidence
         files: string;
     };
 };
+/** These events refresh the current attempt. The original context mode
+ * describes how the attempt began, not how often to repeat its opening. */
+export declare function isHeldUpdate(event: DeliveryEvent): boolean;
 export interface DeliveryContext {
     changes?: ReturnType<typeof boundaryChanges>;
     event: DeliveryEvent;

@@ -40,7 +40,7 @@ const changes = (watchId: string) => rows<{ through: string; ref: string; change
 
 async function write(patch: LoopMemoryPatch) {
   const before = handle();
-  const result = await manager.dream(before, patch);
+  const result = await manager.dream(before, patch, "full");
   assert.ok(result.dream?.applied, JSON.stringify(result.submissionError));
   assert.notDeepEqual(result.submissionHandle, before);
   return result;
@@ -238,6 +238,10 @@ describe("B2 / versioned memory and visible sources", () => {
     await refuse({ watch: [{ ...bind("revision"), on: "addition" }] });
     const revised = await receive(input("trace", "2"));
     assert.equal(rows({ section: "matches" }).length, 1);
+    const index = manager.getSourceView(loopId, "current");
+    assert.match(JSON.stringify(index), /"markedForReview":1/);
+    assert.match(JSON.stringify(index), /"objectMatches":1/);
+    assert.doesNotMatch(JSON.stringify(index), /Unresolved timing|Maybe a late reply/);
     const [review] = rows<{ matches: string[]; watches: { id: string; changes: { ref: string }[] }[] }>({ section: "revisit" });
     assert.deepEqual(review!.matches, ["object"]);
     assert.deepEqual(review!.watches.find(w => w.id === "revision")!.changes.map(c => c.ref), [revised]);

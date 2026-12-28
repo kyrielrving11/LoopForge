@@ -278,8 +278,8 @@ describe("v4.1.0 — history read budget", () => {
         { ...handle, transactionId: "tx-stale" },
         CONTINUE_EVALUATION,
       );
-      assert.equal(typeof result.prompt, "string",
-        "the current held prompt is re-delivered");
+      assert.equal(result.prompt, null);
+      assert.equal(result.submissionError?.code, "submission_handle_mismatch");
       assert.equal(store.countListEntries("read-stale"), 0);
       assert.equal(store.readRound("read-stale", 1), null);
     } finally {

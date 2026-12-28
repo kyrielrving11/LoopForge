@@ -5,7 +5,6 @@ import {
   heldPromptSnapshot,
   makeSubmissionHandle,
   parseSubmissionHandle,
-  staleHandleWarning,
   validateSubmissionHandle,
   type HeldSessionView,
 } from "../mcp/submission-handle.js";
@@ -211,8 +210,4 @@ describe("v4.0.0 submission handle", () => {
     assert.ok(!before.includes("submissionHandle"));
   });
 
-  it("uses one deterministic stale warning", () => {
-    assert.equal(staleHandleWarning(), staleHandleWarning());
-    assert.match(staleHandleWarning(), /submissionHandle/);
-  });
 });

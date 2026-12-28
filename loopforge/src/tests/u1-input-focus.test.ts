@@ -113,6 +113,62 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
     assert.equal(checkLookup(b), "work-B");
   });
 
+  it("keeps earlier whole originals indexed on a same-family supplement until explicitly selected", async () => {
+    const base = { ...input("A"), original: "Historical text".repeat(500) };
+    const ref = await add(base);
+    await advance();
+    const supplement = await add({ ...input("add", "host", "A"),
+      relation: { kind: "supplement", target: base.sourceKey } });
+    const prompt = artifact().renderedPrompt;
+    assert.doesNotMatch(prompt, /Historical text/);
+    assert.equal(checkLookup(ref), base.original);
+    assert.match(sourceLine(supplement).line, /work-add/);
+    const focus = manager.getSourceView(loopId, "current", { select: "focus" });
+    assert.doesNotMatch(JSON.stringify(focus), /Historical text/);
+    assert.match(JSON.stringify(focus), /work-add/);
+    await add({ ...input("B"), focusRequestIds: ["A"] });
+    assert.ok(sourceLine(ref).line.includes(base.original));
+    assert.ok(sourceLine(supplement).reasons.includes("input_focus"));
+  });
+
+  it("does not reopen a report or the original task on held updates, including an effect Dream", async () => {
+    assert.doesNotMatch(artifact().renderedPrompt, /relay present/);
+    assert.deepEqual(held().compiled?.planConstraints, []);
+    const relay = await manager.recompileHeld(handle(), "New relay");
+    assert.doesNotMatch(relay.prompt!, /Initial task|New conversation|How to Complete/);
+    assert.match(relay.prompt!, /New relay/);
+    const report = "Check pending output";
+    const fresh = await manager.advance(handle(), { decision: "continue", next_context: "fresh_invocation",
+      memory_patch: {}, output_summary: report });
+    assert.match(fresh.prompt!, /New conversation/);
+    assert.match(fresh.prompt!, /Check pending output/);
+    const saved = await manager.dream(handle(), { upsert: [{ id: "note", text: "Uncertain" }] });
+    assert.equal(saved.dream?.delivery, "effect");
+    assert.equal(saved.prompt, null);
+    assert.equal(saved.contextMode, undefined);
+    assert.equal(saved.stateHash, artifact().stateHash);
+    for (const prompt of [artifact().renderedPrompt, (await manager.recompileHeld(handle(), "Recheck")).prompt!]) {
+      assert.doesNotMatch(prompt, /Check pending output|New conversation|How to Complete/);
+      assert.match(prompt, /select=handoff/);
+      assert.match(prompt, /select=task/);
+      assert.ok(prompt.includes(limit));
+    }
+    assert.match(JSON.stringify(manager.getSourceView(loopId, "current", { select: "handoff" })), /Check pending output/);
+  });
+
+  it("keeps rejected work separate from the last accepted author report", async () => {
+    manager.close();
+    await setup(true);
+    await manager.advance(handle(), { decision: "continue", next_context: "fresh_invocation",
+      memory_patch: {}, output_summary: "Previous work" });
+    const submitted = await manager.advance(handle(), { decision: "complete", memory_patch: {} });
+    assert.equal(submitted.contextMode, "same_round_retry");
+    assert.doesNotMatch(submitted.prompt!, /Previous work|select=handoff/);
+    assert.match(JSON.stringify(manager.getSourceView(loopId, "current")), /"handoff":false/);
+    assert.match(JSON.stringify(manager.getSourceView(loopId, "current", { select: "handoff" })), /"handoff":null/);
+    assert.match(JSON.stringify(manager.getSourceView(loopId, "history", { round: 1 })), /Previous work/);
+  });
+
   it("refuses unknown, foreign and duplicate request choices before a write", async () => {
     await add(input("remote", "other"));
     const before = capture(), h = handle();

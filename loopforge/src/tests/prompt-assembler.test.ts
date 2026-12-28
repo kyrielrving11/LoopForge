@@ -393,6 +393,13 @@ describe("assemblePromptArtifact — metadata", () => {
     assert.ok(tight.renderedPrompt.includes("Current Task"));
   });
 
+  it("keeps standing host instructions out of the opening", () => {
+    const { renderedPrompt } = assemblePromptArtifact(input({ level: "l2" }));
+    const duplicates = renderedPrompt.split("\n").filter(line =>
+      line.trim().length >= 40 && SERVER_INSTRUCTIONS.includes(line.trim()));
+    assert.deepEqual(duplicates, []);
+  });
+
   it("carries one guidance id in the header and the artifact", () => {
     const artifact = assemblePromptArtifact(input({ level: "l2" }));
     assert.ok(artifact.renderedPrompt.includes(`Guidance: ${GUIDANCE_ID}`));

@@ -61,8 +61,7 @@ export type GuidanceDensity = "prompt" | "server";
  *  - `prompt` renders the boundary principle, sizing, submission and
  *    non-boundary rules. Only a fresh-conversation (L2) prompt carries them;
  *    a continuing invocation already holds them.
- *  - `server` renders the same rules plus the host context-continuity
- *    contract. */
+ *  - `server` supplies the host continuity and recovery contract. */
 export declare function renderRoundGuidance(density: GuidanceDensity): string;
 /** Human-readable strategy label for one context boundary. JSON/artifacts keep
  *  the enum values; every human surface uses this ONE mapping.

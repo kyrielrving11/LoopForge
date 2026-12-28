@@ -119,6 +119,7 @@ export function isPromptContextReason(value) {
 /** Schema 24 distinguishes bodies from lookup-only ids in prompt coverage.
  * The transaction decoder and renderer must agree on this artifact shape. */
 export const PROMPT_ARTIFACT_SCHEMA_VERSION = 24;
+export const DEFAULT_DREAM_DELIVERY = "effect";
 export function makeLoopCompileResponse(overrides = {}) {
     return {
         status: AgentStatus.OK,

@@ -298,6 +298,7 @@ describe("loopforge_dream — apply without advancing", () => {
       assert.equal(dreamBlock(empty).applied, false);
       assert.equal(dreamBlock(empty).reason, "no_effect");
       assert.equal(empty.prompt, null);
+      assert.equal((empty.dream as { delivery?: string }).delivery, undefined);
       assert.deepEqual(empty.submissionHandle, handle);
       assert.equal(counter.saves, 0, "a no-op dream saves nothing");
       assert.equal(mgr.get(sessionId)!.roundSnapshot?.transactionId, transactionId);
@@ -503,7 +504,8 @@ describe("loopforge_dream — the round's memory and read surfaces", () => {
       assert.deepEqual(after.operatorAcceptance, before.operatorAcceptance);
       assert.deepEqual(after.compiled, before.compiled);
       const prompt = String(result.prompt);
-      assert.match(prompt, /Keep the operator surface/);
+      assert.doesNotMatch(prompt, /Keep the operator surface|New conversation/);
+      assert.match(prompt, /select=task/);
       assert.doesNotMatch(prompt, /parser handles empty input/);
       assert.match(JSON.stringify(mgr.getSourceView("dream-operator-surface", "current", { select: "task" })),
         /parser handles empty input/);

@@ -24,7 +24,7 @@ import type {
   PromptContextReason,
 } from "./protocol.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "./protocol.js";
-import { inputKey, memoryDisplay, planDelivery, type DeliveryContext, type InputChoices, type RenderedInput } from "./context-delivery.js";
+import { inputKey, isHeldUpdate, memoryDisplay, planDelivery, type DeliveryContext, type InputChoices, type RenderedInput } from "./context-delivery.js";
 import { inputHeadings, renderInputLine, type InputPlan } from "./input-plan.js";
 import {
   GUIDANCE_ID,
@@ -342,8 +342,15 @@ function commonMandatorySections(
   const task = state.currentTask?.trim();
   if (first) {
     const original = state.operatorTask?.trim() !== state.objective.trim() ? state.operatorTask : undefined;
-    sections.push({ id: "objective", text: section("Initial operator task",
-      original ? state.objective + "\n" + original : state.objective), mandatory: true, coverageIds: [] });
+    // A trusted first request may also be the exact initial task. Keep
+    // both identities, but quote the complete foreground body only once.
+    const groups = state.inputPlan?.groups;
+    const shared = !original && [...(groups?.input_focus ?? []), ...(groups?.input_arrivals ?? [])]
+      .find(line => line.received && line.reason === "active" && !line.part.partId &&
+        !line.part.span && line.part.text === state.objective);
+    const body = shared ? "Same text as " + shared.ref + " above. Initial acceptance stays fixed."
+      : original ? state.objective + "\n" + original : state.objective;
+    sections.push({ id: "objective", text: section("Initial operator task", body), mandatory: true, coverageIds: [] });
   }
   if (task && task !== state.objective.trim() && (!first || task !== state.operatorTask?.trim())) {
     sections.push({
@@ -448,9 +455,9 @@ function optionalSections(state: CanonicalLoopState): Section[] {
 /** Every level renders the same section set; the level and the context
  *  boundary select governance density and whether a
  *  rejected attempt is stated. */
-function selectSections(input: PromptAssemblyInput): Section[] {
+function selectSections(input: PromptAssemblyInput, first: boolean): Section[] {
   return [
-    ...commonMandatorySections(input.state, input.level, input.contextReason === "first_round", input.recoveryBrief),
+    ...commonMandatorySections(input.state, input.level, first, input.recoveryBrief),
     ...optionalSections(input.state),
   ];
 }
@@ -621,6 +628,12 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
       `under ${contextMode}`,
     );
   }
+  const context: DeliveryContext = input.delivery ?? {
+    event: input.level === "l0" ? "retry" : input.state.round === 1 ? "first" : "continue",
+    scope: input.state.loopId, head: stateHash, independent: false,
+  };
+  const update = isHeldUpdate(context.event);
+  const opening = input.level === "l2" && !update;
   const recoveryBoundary =
     (input.state.recoveryBrief?.length ?? 0) > 0 ||
     (input.recoveryBrief?.length ?? 0) > 0;
@@ -636,14 +649,14 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   // sentence, so it gets the path alone.
   const stateFileRef = !stateFilePath
     ? ""
-    : input.level === "l2"
+    : opening
       ? `📄 State file: \`${stateFilePath}\` — derived, not an independent ` +
         "ledger. If its hash does not match, treat it as stale; use " +
         "`loopforge_status(loopId, view=current)`."
       : `📄 State file: \`${stateFilePath}\``;
   // Fresh context carries 2–3 principles. A continuing invocation already
   // has the conversation and gets no LoopForge prose beyond the position.
-  const authorityBoundary = input.level !== "l2"
+  const authorityBoundary = !opening
     ? ""
     : [
         "## New conversation",
@@ -661,7 +674,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   const header = [
     `## LoopForge Round ${input.state.round}`,
     `State: ${stateHash.slice(0, 12)} | Level: ${input.level.toUpperCase()} | ` +
-      `Attempt: ${attempt} | Context: ${contextLabel} | Guidance: ${GUIDANCE_ID}`,
+      `Attempt: ${attempt} | ${update ? "Held update: " + context.event : "Context: " + contextLabel} | Guidance: ${GUIDANCE_ID}`,
     // v4.1.7: the invocation span and the in-context loss check are ONE line.
     // A fresh invocation has no earlier prompt to expect.
     [
@@ -676,13 +689,10 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     "",
   ].join("\n");
 
-  // The footer is the submission contract. A fresh conversation (L2) gets the
-  // completion steps, the full contract and the round-boundary rules once; a
-  // continuing invocation (L1/L0) already holds them in this conversation —
-  // and the MCP instructions carry the same rules — so it gets one submit
-  // line. The footer is excluded from `sectionBudget` either way.
+  // A fresh conversation gets work boundaries once. Same-round updates
+  // and continuing invocations retain only the call shape.
   let footer: string;
-  if (input.level === "l2") {
+  if (opening) {
     const howToRespond = [
       "## How to Complete This Round",
       "",
@@ -707,7 +717,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     footer = section("Submit", renderSubmitLine());
   }
 
-  const sections = selectSections(input);
+  const sections = selectSections(input, context.event === "first" && contextReason === "first_round");
   const handoff = input.handoff;
   if (handoff && attempt === 1 && !recoveryBoundary) {
     const route = "loopforge_status(loopId, view=current, select=handoff)";
@@ -715,19 +725,14 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     const room = budget - header.length - footer.length -
       sections.reduce((sum, item) => sum + item.text.length, 0);
     // Never cut a report in the middle of a qualification or repeat the current transcript.
-    const inline = input.level === "l2" && quote.length <= Math.min(2048, room - 128);
+    const inline = opening && quote.length <= Math.min(2048, room - 128);
     sections.push({ id: "handoff", mandatory: true, coverageIds: [],
       text: section("R" + handoff.round + " handoff · author report", inline ? quote : route) });
   }
-  const context: DeliveryContext = input.delivery ?? {
-    event: input.level === "l0" ? "retry" : input.state.round === 1 ? "first" : "continue",
-    scope: input.state.loopId, head: stateHash, independent: false,
-  };
   const changes = context.changes;
-  if (changes && (changes.operator || changes.relayed)) {
-    const { operator, relayed } = changes;
+  if (changes?.operator) {
     sections.push({ id: "boundary_changes", mandatory: true, coverageIds: [],
-      text: operator + " operator inputs this round" + (relayed ? " · relay present" : "") + "\n\n" });
+      text: changes.operator + " operator inputs this round\n\n" });
   }
   const heading = "### Loop Memory — yours · loop `" + input.state.loopId + "` · current branch\n";
   const mandatory = sections.reduce((size, s) => size + (s.mandatory ? s.text.length : 0), 0);
@@ -815,11 +820,14 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     configurable: false,
     value: [...selected.truncated],
   });
-  // Prove reduced Dream delivery keeps every other selected byte and
-  // reminder intact. Compare the two fresh compilations, never a stored hash
-  // supplied by the caller. The new state hash travels on the receipt.
-  const surface = [header.replace(`State: ${stateHash.slice(0, 12)}`, "State:"), footer,
-    sections.filter(s => s.id !== "loop_memory" && selected.included.includes(s.id)),
+  // A receipt-only Dream can replace opening prose with links. Compare
+  // the underlying task and report, the boundary facts and every other
+  // visible section on freshly reproduced artifacts. Neither the receipt
+  // nor a stored hash alone can prove equivalence.
+  const surface = [input.state.loopId, stateFilePath, contextLabel, recoveryBoundary,
+    input.state.objective, input.state.operatorTask, input.handoff,
+    sections.filter(s => s.id !== "loop_memory" && s.id !== "objective" &&
+      s.id !== "handoff" && selected.included.includes(s.id)),
     input.state.loopMemory.matches, input.state.loopMemory.changes, display.openingSource,
     display.items.filter(i => i.gap).map(i => [i.role, i.ref, i.gap])];
   deliverySurfaces.set(artifact, createHash("sha256").update(JSON.stringify(surface)).digest("hex"));

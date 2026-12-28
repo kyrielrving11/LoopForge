@@ -22,7 +22,11 @@ type InputContent = Active | {
     reason: "revision";
     target: Omit<InputPart, "text">;
 } | {
-    reason: "withdrawal" | "unresolved";
+    reason: "withdrawal";
+    original: string;
+    indexed?: true;
+} | {
+    reason: "unresolved";
     original: string;
 };
 type InputLine = InputContent & {

@@ -299,7 +299,7 @@ function operatorSections(plan: InputPlan, choices?: InputChoices): Section[] {
       const expand = choice === "expand";
       text += renderInputLine(line, expand);
       const sharedWith = !expand && line.reason === "active" && line.sharedWith;
-      const indexed = !expand && line.reason === "active" && line.indexed;
+      const indexed = !expand && "indexed" in line && line.indexed;
       const reasons = line.reason !== "active" ? [line.reason]
         : part?.inactiveBy ? ["inactive_request", "by:" + part.inactiveBy]
         : part?.scope === "reference" ? ["reference"] : ["active", ...(part?.scope ? [part.scope] : [])];

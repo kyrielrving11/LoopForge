@@ -554,16 +554,19 @@ describe("MCP — crash windows fail closed and recover", () => {
     }
   });
 
-  for (const override of [false, true]) {
-    it(`recovers a durable answer and lost invocation together on the first resume (${override ? "new" : "held"} instruction)`, async (t) => {
-      const loopId = `assist-lost-${override}`;
+  for (const [nextContext, override] of [
+    ["same_invocation", false], ["same_invocation", true], ["fresh_invocation", false],
+  ] as const) {
+    it(`recovers a durable answer and lost invocation together (${nextContext}, ${override ? "new" : "held"} instruction)`, async (t) => {
+      const loopId = `assist-lost-${nextContext}-${override}`;
       const store = new MemoryLoopStore();
       const first = new SessionManager(store);
       const restarted = new SessionManager(store);
       try {
         const started = await first.create({ loopId, task: "Select a release" });
-        const r2 = await first.advance(started.submissionHandle, evaluationFor({ decision: "continue" }), { currentUserInstruction: "Keep the format" });
-        assert.equal(r2.contextMode, "same_invocation");
+        const r2 = await first.advance(started.submissionHandle, evaluationFor({ nextContext }),
+          { currentUserInstruction: "Keep the format" });
+        assert.equal(r2.contextMode, nextContext);
         const requested = await TOOL_HANDLERS.loopforge_operator_assist(first, {
           ...requestPayload(), submissionHandle: r2.submissionHandle,
         });
@@ -586,9 +589,11 @@ describe("MCP — crash windows fail closed and recover", () => {
           ...(override ? { currentUserInstruction: "Check the format" } : {}),
         });
         assert.equal(resumed.contextMode, "fresh_invocation");
-        assert.equal(resumed.contextReason, "invocation_recovery");
+        assert.equal(resumed.contextReason, nextContext === "same_invocation" ? "invocation_recovery" : r2.contextReason);
         assert.equal(resumed.level, "l2");
         const now = restarted.getByLoopId(loopId)!.roundSnapshot!;
+        assert.equal(now.promptArtifact?.delivery?.event, "lost");
+        assert.match(now.promptArtifact!.renderedPrompt, /New conversation/);
         assert.equal(now.round, 2);
         assert.equal(now.attempt, 1);
         assert.deepEqual(now.beforeEvidence, held.beforeEvidence);

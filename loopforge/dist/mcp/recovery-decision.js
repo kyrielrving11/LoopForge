@@ -1,3 +1,6 @@
+/** Pure recovery routing. The caller owns leases, I/O and all transitions.
+ *  Only a committed directive can require a workspace restore. */
+import { isHeldUpdate } from "../context-delivery.js";
 /** The snapshot decoder already binds a restore marker to its branch and round. */
 export function needsRestore(pending, snapshot) {
     return !!pending && (snapshot?.restore?.directiveTransactionId !== pending.transaction_id ||
@@ -23,7 +26,10 @@ export function decideResume(facts) {
     }
     if (!facts.heldContext)
         return { kind: "prepare" };
-    if (facts.invocationLost && facts.heldContext !== "fresh_invocation") {
+    // L2 describes how the attempt began. An in-place update still depends
+    // on the lost conversation, as would an ordinary instruction refresh.
+    if (facts.invocationLost && (facts.heldContext !== "fresh_invocation" ||
+        facts.hasInstruction || (facts.heldEvent && isHeldUpdate(facts.heldEvent)))) {
         return { kind: "recover_invocation" };
     }
     return { kind: "redeliver" };

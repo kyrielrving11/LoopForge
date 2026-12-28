@@ -181,6 +181,43 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
     assert.match(JSON.stringify(manager.getSourceView(loopId, "current", { select: "handoff" })), /Check pending output/);
   });
 
+  for (const update of ["dream", "input", "relay"]) {
+    it("restores a standalone L2 opening after loss with " + update + " on the same attempt", async () => {
+      await manager.advance(handle(), { decision: "continue", next_context: "fresh_invocation",
+        memory_patch: {}, output_summary: "Check pending output" });
+      if (update === "dream") await manager.dream(handle(), { upsert: [{ id: "note", text: "Uncertain" }] });
+      if (update === "input") await add(input("update"));
+      const old = structuredClone(held());
+      const relay = update === "relay" ? { currentUserInstruction: "Recheck this" } : {};
+      manager.close();
+      manager = new SessionManager(store);
+      const restored = await manager.resume(loopId, { invocationLost: true, ...relay });
+      assert.ok(restored?.prompt);
+      session = restored.sessionId;
+      assert.equal(artifact().delivery?.event, "lost");
+      assert.equal(restored.contextMode, "fresh_invocation");
+      assert.match(restored.prompt, /New conversation/);
+      assert.match(restored.prompt, /How to Complete This Round/);
+      assert.match(restored.prompt, /Check pending output/);
+      assert.ok(restored.prompt.includes(limit));
+      assert.ok(!restored.prompt.includes(task));
+      assert.equal(held().round, old.round);
+      assert.equal(held().attempt, old.attempt);
+      assert.equal(held().sources.heldId, old.sources.heldId);
+      assert.deepEqual(held().dreams, old.dreams);
+      assert.deepEqual(held().beforeEvidence, old.beforeEvidence);
+      if (update === "relay") {
+        assert.equal(restored.incoming?.status, "stored");
+        assert.equal(restored.incoming?.localRef, held().sources.inputs.at(-1)?.localRef);
+        assert.match(restored.prompt, /Recheck this/);
+      } else assert.deepEqual(held().sources.inputs, old.sources.inputs);
+      const again = await manager.resume(loopId, { invocationLost: true });
+      assert.deepEqual(again?.submissionHandle, restored.submissionHandle);
+      assert.equal(again?.prompt, restored.prompt);
+      assert.equal(held().sources.inputs.length, update === "dream" ? 0 : 1);
+    });
+  }
+
   it("keeps rejected work separate from the last accepted author report", async () => {
     manager.close();
     await setup(true);
@@ -218,6 +255,57 @@ describe("U1 / operator focus is a presentation of surviving inputs", () => {
     assert.ok(sourceLine(w).reasons.includes("withdrawal"));
     assert.ok(sourceLine(u).reasons.includes("unresolved"));
     assert.doesNotMatch(artifact().renderedPrompt, /DROP/);
+  });
+
+  it("keeps a withdrawal visible on arrival, then leaves room for selected memory and an exact read", async () => {
+    const a = input("retire");
+    const target = await add(a);
+    const original = "NOTICE_ONLY_".repeat(4600);
+    const ref = await add({ ...input("cancel", "host", a.requestId), original,
+      relation: { kind: "withdraw", target: a.sourceKey, range: { whole: true } } });
+    await manager.dream(handle(), { upsert: [{ id: "probe", text: "Verify the pending observation" }] });
+    assert.ok(sourceLine(ref).line.includes(original));
+    for (const next_context of ["fresh_invocation", "same_invocation", "same_invocation"] as const) {
+      const result = await manager.advance(handle(), { decision: "continue", next_context,
+        memory_patch: { show_next: ["probe"] } });
+      assert.ok(result.submissionHandle, JSON.stringify(result.submissionError));
+      const { renderedPrompt: prompt, delivery } = artifact();
+      assert.ok(!prompt.includes("NOTICE_ONLY_") && !prompt.includes(a.original));
+      assert.ok(prompt.includes("Revision " + ref + " withdraw of " + target));
+      const notice = delivery!.items.find(i => i.ref === ref && i.reasons.includes("withdrawal"));
+      assert.equal(notice?.form, "pointer");
+      assert.ok(notice.reasons.includes("read_on_demand"));
+      assert.ok(prompt.slice(...notice.range!).includes("view=inputs select=read refs=" + JSON.stringify([ref])));
+      const memory = delivery!.items.find(i => i.ref === "probe");
+      assert.equal(memory?.form, "body");
+      assert.ok(prompt.slice(...memory.range!).includes("Verify the pending observation"));
+      assert.equal(delivery!.softOverflow, 0);
+    }
+    const read = manager.getSourceView(loopId, "inputs", { select: "read", refs: [ref] });
+    assert.equal((read.items as TrustedInput[])[0]!.original, original);
+  });
+
+  it("keeps the exact withdrawn range, surviving limits and ambiguous or structured notices in view", async () => {
+    const a = { ...input("A"), original: "KEEP DROP", parts: [
+      { id: "limit", start: 0, end: 4, scope: "persistent" as const }, { id: "old", start: 5, end: 9 },
+    ] };
+    const target = await add(a);
+    const notice: TrustedInput = { ...input("cancel", "host", "A"), original: "Explanation ".repeat(30),
+      relation: { kind: "withdraw", target: a.sourceKey, range: { partIds: ["old"] } } };
+    const resolved = await add(notice);
+    const ambiguous = await add({ ...notice, sourceKey: input("again").sourceKey });
+    const b = input("B");
+    await add(b);
+    const structured = await add({ ...input("mixed", "host", "B"), original: "Further detail ".repeat(30),
+      parts: [{ id: "detail", start: 0, end: 7 }],
+      relation: { kind: "withdraw", target: b.sourceKey, range: { whole: true } } });
+    await advance();
+    const prompt = artifact().renderedPrompt;
+    assert.ok(prompt.includes("Revision " + resolved + " withdraw of " + target + '#"old"'));
+    assert.ok(!prompt.includes("DROP") && prompt.includes("KEEP"));
+    assert.ok(artifact().delivery!.items.some(i => i.ref === resolved && i.form === "pointer"));
+    assert.ok(sourceLine(ambiguous).reasons.includes("unresolved"));
+    assert.ok(sourceLine(structured).line.includes("Further detail"));
   });
 
   it("never transfers a withdrawn selection to a reused request ID", async () => {

@@ -36,6 +36,17 @@ describe("pure resume decisions", () => {
     assert.equal(decideResume(base).kind, "prepare");
   });
 
+  it("only redelivers a complete, unchanged opening after loss", () => {
+    const fresh = { ...base, heldContext: "fresh_invocation" as const };
+    for (const heldEvent of ["input", "dream", "assistance", "tool_observation"] as const) {
+      assert.equal(decideResume({ ...fresh, heldEvent }).kind, "redeliver");
+      assert.equal(decideResume({ ...fresh, heldEvent, invocationLost: true }).kind, "recover_invocation");
+    }
+    const lost = { ...fresh, heldEvent: "lost" as const, invocationLost: true };
+    assert.equal(decideResume(lost).kind, "redeliver");
+    assert.equal(decideResume({ ...lost, hasInstruction: true }).kind, "recover_invocation");
+  });
+
   it("requires an explicit loss signal for any cold retry", () => {
     for (const [rejectedAttempt, hasInstruction, invocationLost, invocationRecovery] of [
       [1, false, false, false], [1, true, false, false],

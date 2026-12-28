@@ -88,8 +88,13 @@ describe("B5 host ownership is separate from a held prompt", () => {
     const result = await manager.dream(handle(), { upsert: [{ id: "memo", text: "One opening only." }],
       opening: { scope: "held", items: [{ kind: "memory", memoryId: "memo" }] } });
     assert.ok(result.dream?.applied, JSON.stringify(result.submissionError));
-    await manager.resume(loopId, { invocationLost: true });
+    const resumed = await manager.resume(loopId, { invocationLost: true });
+    const opening = held().promptArtifact!.delivery!;
+    assert.equal(opening.event, "lost");
+    assert.ok(opening.openingSource);
     const pending = await prepare("pending");
+    assert.equal(pending.deliveryRef, opening.deliveryRef);
+    assert.deepEqual(handle(), resumed?.submissionHandle);
     assert.match(held().promptArtifact!.renderedPrompt, /One opening only/);
     assert.equal(held().sources.openingAcks?.length ?? 0, 0);
     const restart = async () => {

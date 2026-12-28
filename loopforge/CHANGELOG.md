@@ -2,6 +2,10 @@
 
 ## 4.2.0
 
+- After conversation loss, the core restores a standalone opening even
+  when the last L2 delivery was an in-place update. Historical withdrawal
+  notices can link to their original while keeping the affected positions
+  visible.
 - Resolved supplements link to the exact original. Literal memory directory
   searches accept `includeMatches=true` for a bounded excerpt per hit.
   Invalid citations identify the affected `sources` element.

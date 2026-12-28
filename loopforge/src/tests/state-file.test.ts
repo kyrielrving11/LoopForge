@@ -226,6 +226,8 @@ describe("v4.1.7 — the state file is published after the save and repaired on 
       getPolicy().state_file.directory = ".moved-state";
       const resumed = await mgr.resume("state-moved");
       assert.ok(resumed?.prompt, "a non-reproducible held prompt is recompiled");
+      assert.match(resumed.prompt, /New conversation/);
+      assert.match(resumed.prompt, /Initial operator task/);
       assert.notDeepEqual(resumed?.submissionHandle, started.submissionHandle,
         "the recompiled prompt carries a new handle");
       const target = join(process.cwd(), ".moved-state", "state-moved-state.md");

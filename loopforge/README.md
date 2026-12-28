@@ -115,6 +115,10 @@ write without replaying the prompt or an earlier submission receipt.
 An opening declares the context strategy. A `Held update` header identifies
 an in-place edit. It can retain L2 density metadata from the opening without
 repeating the opening instructions, initial task or previous report.
+If the conversation disappears after an update, `invocationLost: true`
+restores a standalone opening for the same round and attempt. A new relay
+supplied on that call is included once. An unchanged, complete opening
+can be delivered again with its existing handle.
 `fresh_invocation` is clean context: the host starts a new model conversation,
 so the previous model transcript, tool outputs and uncommitted reasoning are
 not carried. It is not a host-runtime restart requirement and not a workspace
@@ -204,8 +208,15 @@ A resolved supplement in focus or new arrivals links to the exact original.
 Use `view="inputs"`, `select="read"` and `refs=[supplementOf]` from the
 focus view. Check the returned positions for later edits or withdrawals.
 Earlier whole messages stay on demand. Explicit focus still brings a request
-forward. Named parts, surviving spans and withdrawal notices preserve their
-scope. Arrival order never cancels a request. A trusted application
+forward. Named parts and surviving spans preserve their scope.
+
+A resolved withdrawal keeps its target and affected positions visible.
+The notice stays in full throughout its arrival round. Later prompts can
+replace a plain notice with a shorter `view=inputs select=read refs=[…]`
+link to its original. Notices with named parts or a focus selection, prior
+branch notices and unresolved relations keep their text.
+
+Arrival order never cancels a request. A trusted application
 can include `focusRequestIds` in an input to select known requests from the
 same issuer, including the incoming request. Omit the field to leave selection
 alone or send `[]` to clear it for that issuer. A selection lasts only while

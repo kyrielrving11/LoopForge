@@ -1200,7 +1200,9 @@ export class RoundLifecycle {
             };
         }
         const candidate = { ...held, sources: appendInput(held.sources, instruction) };
-        const result = await this.recompileHeldPrompt(session, candidate, typeof instruction === "string" ? { currentUserInstruction: instruction } : {}, operation, context);
+        const result = await this.recompileHeldPrompt(session, candidate, {
+            event: "input", currentUserInstruction: typeof instruction === "string" ? instruction : undefined,
+        }, operation, context);
         return intakeResult(result, session, candidate.sources.inputs.at(-1));
     }
     /** v4.1.5: publish an operator answer into the SAME held round/attempt. The
@@ -1210,11 +1212,7 @@ export class RoundLifecycle {
     async recompileHeldForOperatorResponse(session, held, requestId, operation, context, inputs) {
         const instruction = inputs?.currentUserInstruction ??
             held.promptArtifact?.currentUserInstruction;
-        return this.recompileHeldPrompt(session, withRelay(held, inputs), {
-            ...(instruction !== undefined ? { currentUserInstruction: instruction } : {}),
-            invocationRecovery: inputs?.invocationLost === true &&
-                held.promptArtifact?.contextMode !== "fresh_invocation",
-        }, operation, context, {
+        return this.recompileHeldPrompt(session, withRelay(held, inputs), { currentUserInstruction: instruction, event: inputs?.invocationLost ? "lost" : "assistance" }, operation, context, {
             requestIds: [...(held.operatorAssistanceRequestIds ?? [])],
             pendingRequestId: requestId,
             keepPausedOnCompileFailure: true,
@@ -1279,15 +1277,17 @@ export class RoundLifecycle {
         const guard = this.heldRecompileGuard(session, held, history);
         if (guard)
             return guard;
-        if (inputs.invocationRecovery) {
+        const recoverContext = inputs.event === "lost" && held.promptArtifact?.contextMode !== "fresh_invocation";
+        if (recoverContext) {
             const issue = invocationRecoveryIssue(held.promptArtifact?.contextMode, held.attempt, held.retryContext);
             if (issue)
                 return this.invocationRecoveryUnavailable(session, issue);
             session.lostContextReason = held.promptArtifact.contextReason;
         }
         const request = buildLoopRequest(session, inputs);
-        request.delivery_event = inputs.event ?? (inputs.invocationRecovery ? "lost" : assistance ? "assistance" : "input");
-        if (inputs.invocationRecovery)
+        // A state-file repair has no new event. The driver reuses the original delivery.
+        request.delivery_event = inputs.event;
+        if (recoverContext)
             request.invocation_recovery = true;
         if (assistance) {
             request.operator_assistance_request_ids = [
@@ -1800,6 +1800,7 @@ export class RoundLifecycle {
             operatorRequest: session.pauseReason === "operator_assistance" && !!session.pendingOperatorRequestId,
             rejectedAttempt: rejected?.attempt,
             heldContext: held?.promptArtifact?.contextMode,
+            heldEvent: held?.promptArtifact?.delivery?.event,
             invocationLost: inputs?.invocationLost === true,
             hasInstruction: inputs?.currentUserInstruction !== undefined,
         });
@@ -1824,7 +1825,7 @@ export class RoundLifecycle {
                 });
             case "recover_invocation":
                 return this.recompileHeldPrompt(session, withRelay(held, inputs), {
-                    currentUserInstruction: instruction, invocationRecovery: true,
+                    currentUserInstruction: instruction, event: "lost",
                 }, operation, context);
             case "redeliver":
                 result = await this.heldPromptWithInputs(session, inputs, operation, context);

@@ -41,9 +41,11 @@ export function renderInputLine(line, expand = false) {
         case "revision":
             return "Revision " + line.ref + " " + line.relation + " of " + address(line.target);
         case "withdrawal":
+            return "Withdrawal " + line.ref + " " + (!expand && line.indexed
+                ? "[view=inputs select=read refs=" + JSON.stringify([line.ref]) + "]"
+                : JSON.stringify(line.original));
         case "unresolved":
-            return (line.reason === "withdrawal" ? "Withdrawal " : "Unresolved ") +
-                line.ref + " " + JSON.stringify(line.original);
+            return "Unresolved " + line.ref + " " + JSON.stringify(line.original);
     }
 }
 function smaller(original, pointer) {
@@ -53,7 +55,18 @@ function smaller(original, pointer) {
  * A trusted template role is only a candidate. Require one unambiguous
  * foreground body and exact equality across the whole candidate group.
  * Never use the latest arrival, a textual heading or a past delivery as a key. */
-function selectDisplay(groups, byRef) {
+function selectDisplay(groups, byRef, prior) {
+    // Only resolved withdrawals have a separate revision line for every
+    // affected position. Keep that scope visible, even when the notice folds.
+    for (const line of groups.input_changes ?? []) {
+        if (line.reason !== "withdrawal" || line.received || prior.has(line.ref))
+            continue;
+        const input = byRef.get(line.ref);
+        if (input.parts || input.focusRequestIds)
+            continue;
+        if (smaller(renderInputLine(line), renderInputLine({ ...line, indexed: true })))
+            line.indexed = true;
+    }
     if (groups.input_unresolved || groups.input_prior)
         return;
     const templates = new Map();
@@ -167,7 +180,7 @@ export function planInputs(inputs, prior, held) {
     for (const ref of unresolved)
         append("input_unresolved", ref, { reason: "unresolved", original: byRef.get(ref).original });
     if (held)
-        selectDisplay(groups, byRef);
+        selectDisplay(groups, byRef, prior);
     const plan = Object.keys(groups).length ? {
         groups, earlierRetiredParts: current.earlierRetiredParts ?? 0,
         retired: retired.map(p => ({ ref: p.localRef, by: p.changedBy,

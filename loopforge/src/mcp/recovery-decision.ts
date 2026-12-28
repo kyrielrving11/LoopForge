@@ -1,6 +1,7 @@
 /** Pure recovery routing. The caller owns leases, I/O and all transitions.
  *  Only a committed directive can require a workspace restore. */
-import type { PromptContextMode, RecoveryDirective, RecoveryTarget } from "../protocol.js";
+import { isHeldUpdate } from "../context-delivery.js";
+import type { DeliveryEvent, PromptContextMode, RecoveryDirective, RecoveryTarget } from "../protocol.js";
 import type { RoundTransactionSnapshot } from "../round-transaction.js";
 
 type Pending = Pick<RecoveryDirective, "transaction_id"> & { target: Pick<RecoveryTarget, "redo_round"> };
@@ -19,6 +20,7 @@ interface ResumeFacts {
   operatorRequest: boolean;
   rejectedAttempt?: number;
   heldContext?: PromptContextMode;
+  heldEvent?: DeliveryEvent;
   invocationLost: boolean;
   hasInstruction: boolean;
 }
@@ -43,7 +45,10 @@ export function decideResume(facts: ResumeFacts): ResumeAction {
     };
   }
   if (!facts.heldContext) return { kind: "prepare" };
-  if (facts.invocationLost && facts.heldContext !== "fresh_invocation") {
+  // L2 describes how the attempt began. An in-place update still depends
+  // on the lost conversation, as would an ordinary instruction refresh.
+  if (facts.invocationLost && (facts.heldContext !== "fresh_invocation" ||
+      facts.hasInstruction || (facts.heldEvent && isHeldUpdate(facts.heldEvent)))) {
     return { kind: "recover_invocation" };
   }
   return { kind: "redeliver" };

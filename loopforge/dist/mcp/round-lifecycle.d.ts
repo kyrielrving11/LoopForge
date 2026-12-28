@@ -505,8 +505,7 @@ export declare class RoundLifecycle {
     /** v4.0.5: compile a held prompt again without collecting evidence, writing
      *  the Vault, changing attempt/round or touching retry counters. */
     recompileHeldPrompt(session: McpSession, held: RoundTransactionSnapshot, inputs: InvocationInputs & {
-        invocationRecovery?: boolean;
-        event?: "lost" | "takeover" | "tool_observation";
+        event?: "input" | "assistance" | "lost" | "takeover" | "tool_observation";
     }, operation?: OperationContext, context?: HistoryContext, assistance?: {
         requestIds?: string[];
         pendingRequestId?: string;

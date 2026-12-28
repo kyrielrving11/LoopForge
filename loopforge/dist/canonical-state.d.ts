@@ -9,19 +9,9 @@ import type { CriterionVerificationBinding } from "./protocol.js";
 import type { ConfiguredCapability } from "./protocol.js";
 import type { LoopMemoryView } from "./protocol.js";
 import { type OperatorAssistanceFact } from "./operator-assistance.js";
-/** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
- *  reported progress/issues/warnings, compile context and Working Memory
- *  source counts. v4.0.4: schema 8 records the renamed context vocabulary
- *  (`fresh_invocation`) in the derived declaration and stateHash. v4.0.5:
- *  schema 9 adds the optional `currentUserInstruction` projection; schema 10
- *  (v4.0.6) makes the objective the WORKING objective, falls back to it for
- *  the Current Task, and removes the Agent-reported test counts.
- *  v4.1.4: schema 12 replaces the aggregated machine status with the last
- *  observed workspace-change round and renders Loop Memory source rounds.
- *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
- *  projection. The state file is regenerated every round; an older file is a
- *  stale view, not a legacy document to decode. */
-export declare const CANONICAL_STATE_SCHEMA_VERSION: 21;
+/** Schema 22 keeps the derived task projection and retry findings. Detailed
+ * retry observations live only in the held transaction and its explicit read. */
+export declare const CANONICAL_STATE_SCHEMA_VERSION: 22;
 /** v4.1.4: one committed governance rejection, as the state file's finding
  *  history lists it. Projected from the event; never re-derived. */
 export interface RejectionFact {
@@ -83,8 +73,8 @@ export interface CanonicalLoopState {
     loopMemory: LoopMemoryView;
     /** v4.1.5: the current round's ANSWERED Operator Assistance exchanges, in
      *  reference order. Derived from committed Vault records; the state file
-     *  renders the full bodies and provenance, the prompt renders a section
-     *  reference (or the bodies when the state file is disabled). Never Loop
+     *  renders the full bodies and provenance. Current answers also appear
+     *  directly in the work prompt. Never Loop
      *  Memory, never machine evidence, never carried to a later round. */
     operatorAssistance: OperatorAssistanceFact[];
     /** Current retry's enforcement notice. A protected protocol fact for the
@@ -93,15 +83,9 @@ export interface CanonicalLoopState {
     /** Committed rollback recovery brief, present only in a recovery window.
      *  Derived from the pending directive; prompt and state file share it. */
     recoveryBrief?: string[];
-    /** v4.0.3: the previous committed evaluation's evidence posture. The prompt
-     *  and state file render it as Machine Evidence; it is never re-derived. */
+    /** Committed posture for the derived file when the history window is absent. */
     previousEvidencePosture?: EvidencePosture;
-    /** v4.0.3: a fresh retry's transient posture (not committed). Rendered only
-     *  as "rejected attempt (not committed)". */
-    retryEvidencePosture?: EvidencePosture;
-    /** The last committed postures (oldest → newest), at most 5.
-     *  The state file's Evidence reference snapshot; the prompt carries only the
-     *  previous round. */
+    /** Up to five recent committed observations for the derived state file. */
     evidenceHistory?: EvidencePosture[];
     /** Committed rollback directives on the current branch. */
     recoveryHistory?: Array<{

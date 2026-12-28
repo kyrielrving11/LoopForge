@@ -1,16 +1,5 @@
-/** v4.1.4: the ONE renderer of a persisted evidence posture.
- *
- *  The prompt's Machine Evidence section and the state file's Machine Evidence
- *  section read the same formatter, so a committed round cannot be described
- *  two different ways. `compact` only shortens the displayed arrays; it never
- *  changes the posture or its counts. The renderer states observations only:
- *  command statuses and exit codes, entrypoint changes, the workspace delta
- *  and the last round that observably changed the workspace.
- */
-const COMPACT_CAPS = {
-    providers: 8,
-    commands: 8,
-};
+/** Persisted observations for derived state and explicit result reads. */
+const COMPACT_COMMANDS = 8;
 function moreLine(hidden) {
     return hidden > 0 ? ` (+${hidden} more)` : "";
 }
@@ -73,18 +62,16 @@ function commandText(command) {
     return `${command.commandId}=${command.status}` +
         (details.length > 0 ? ` (${details.join(", ")})` : "");
 }
-/** Render the body lines of a Machine Evidence section. The caller owns the
- *  heading and the authority sentence. */
+/** Render existing observations without running checks or deriving a verdict. */
 export function formatEvidencePostureLines(posture, options = {}) {
     const compact = options.compact === true;
     const lines = [];
     if (posture.commands.length === 0) {
-        if (!options.omitEmptyCollections)
-            lines.push("- commands: none");
+        lines.push("- commands: none");
     }
     else {
         const shown = compact
-            ? posture.commands.slice(0, COMPACT_CAPS.commands)
+            ? posture.commands.slice(0, COMPACT_COMMANDS)
             : posture.commands;
         lines.push("- commands: " +
             shown.map(commandText).join(", ") +
@@ -106,18 +93,4 @@ export function formatEvidencePostureLines(posture, options = {}) {
     }
     return lines;
 }
-/** ONE line for an in-context continuation or a rejected attempt. The full
- *  posture stays pullable through explain/state. */
-export function formatEvidencePostureSummary(posture, options = {}) {
-    const commands = posture.commands.length === 0
-        ? (options.omitEmptyCollections ? "" : "no commands")
-        : posture.commands.map(commandText).join(", ");
-    const commandPart = commands.length > 0 ? `${commands}; ` : "";
-    return `R${posture.round}: ${commandPart}workspace ${workspaceText(posture)}`;
-}
-/** The fixed sentence that keeps Machine Evidence distinct from a judgment of
- *  the Agent's work. */
-export const MACHINE_EVIDENCE_AUTHORITY = "Machine Evidence records what the machine observed; it is not a judgment " +
-    "of the Agent's work. Full observations (argv, exit codes, output excerpts): " +
-    "`loopforge_status view=explain`.";
 //# sourceMappingURL=evidence-posture-view.js.map

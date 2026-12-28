@@ -153,7 +153,7 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
     ...(notice && revisit ? [revisit + " marked for review · view=memory section=revisit"] : []),
     ...(view.pendingChanges || matched.size ? ["Watch details: section=changes or matches"] : []),
     ...(matched.size ? [matched.size + " object matches"] : []),
-    ...(opening ? ["Independent opening · recorded facts and author selections. Read current or history for observation refs."] : []),
+    ...(opening ? ["Independent opening · recorded facts and author selections. Read view=current select=restore or view=history for observation refs."] : []),
     ...(selectedInputs ? [selectedInputs + " input selections in place · " + deferred +
       " deferred by budget. Read pointers via view=inputs."] : []),
   ].join("\n");

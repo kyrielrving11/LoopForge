@@ -144,6 +144,38 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
     assert.deepEqual(store.listEntries(loopId), before);
   });
 
+  it("pins a body-free compact index to the current held delivery through Dream and withdrawal", async () => {
+    const inspect = async () => {
+      const h = await TOOL_HANDLERS.loopforge_status(manager, { loopId, view: "handle" });
+      const page = manager.getSourceView(loopId, "current");
+      const { heldId, work } = one<{ heldId: string; work: Record<string, unknown> }>(page);
+      assert.ok(h.workDeliveryRef);
+      assert.equal(heldId, h.heldId);
+      assert.equal(page.branchId, h.branchId);
+      assert.equal(work.deliveryRef, h.workDeliveryRef);
+      assert.equal(work.hardConstraints, 1);
+      assert.doesNotMatch(JSON.stringify(page), /INITIAL|No release|DO_NOT_INJECT|SECRET_NOTE|submissionHandle/);
+      return work;
+    };
+    await receive("A", { original: "DO_NOT_INJECT".repeat(1400) });
+    const initial = await inspect();
+    assert.equal(initial.updated, 1);
+    const saved = await manager.dream(handle(), { upsert: [{ id: "note", text: "SECRET_NOTE" }] }, "effect");
+    assert.equal(saved.dream?.applied, true);
+    const revised = await inspect();
+    assert.notEqual(revised.deliveryRef, initial.deliveryRef);
+    assert.equal(revised.memoryEntries, 1);
+    assert.equal(revised.heldDreams, 1);
+    await receive("revoke", { requestId: "A", relation: { kind: "withdraw",
+      target: { source: "local", messageId: "A", revision: "1" }, range: { whole: true } } });
+    const before = structuredClone(store.listEntries(loopId));
+    const withdrawn = await inspect();
+    assert.equal(withdrawn.withdrawals, 1);
+    assert.notEqual(withdrawn.deliveryRef, revised.deliveryRef);
+    assert.deepEqual(await inspect(), withdrawn);
+    assert.deepEqual(store.listEntries(loopId), before);
+  });
+
   it("shows the change location, never a withdrawn body or an unresolved instruction as active", async () => {
     await receive("A");
     await next();

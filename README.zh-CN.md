@@ -68,7 +68,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 每个继续中的轮次都会声明下一次模型对话使用 `same_invocation` 还是 `fresh_invocation`。LoopForge 根据这个边界生成相应密度的 prompt：延续对话使用 L1，新对话使用 L2，同一上下文内的修复重试使用 L0。上下文边界是已提交的事实，不会根据 token 数量、prompt 长度、压缩事件、provider 摘要或缓存状态推断。
 
-新会话沿用 loop 身份和工作区。普通拒收只增加尝试次数。模型提交 `continue` 并选择 `next_context="fresh_invocation"` 后，下一轮才会主动更换会话。原对话确实丢失时由宿主使用 `loopforge_resume` 并声明 `invocationLost`。每次确认压缩后，适配器重新读取 `view="current"`，在读取前后核对当前工作版本。
+新会话沿用 loop 身份和工作区。普通拒收只增加尝试次数。模型提交 `continue` 并选择 `next_context="fresh_invocation"` 后，下一轮才会主动更换会话。原对话确实丢失时由宿主使用 `loopforge_resume` 并声明 `invocationLost`。每次确认压缩后，适配器重新读取 `view="current"`，在读取前后核对分支、工作版本和执行者。恢复提示只带工作位置、必要提醒和查阅入口。
 
 ### 恢复由 Agent 发起，并经过验证
 
@@ -94,13 +94,15 @@ MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词�
 
 ## 原始任务与恢复保护
 
+首轮展示原始任务，后续工作提示保留硬约束、当前变化和任务声明入口。未被选中、也没有本轮更新的历史整条请求按数量提示，原文仍可按引用读取。明确分段的长期约束和未分类片段继续保留。普通开场省略上轮机器证据。拒收时给出原因和修复提示，完整记录可按需读取。
+
 作者报告不能改写原始任务、验收标准、命令绑定和硬约束。阶段性判断可写入 Loop Memory。模型可以留在原轮继续工作，也可随时 Dream 或提交阶段成果。运行时不再设置轮数上限。
 
 4.2.0 策略文件中的 `version` 必须为字符串 `"18"`。配置类型错误、命令名称重复或有效验收标准超过上限（默认 12 条）时，启动会失败并给出诊断。4.2.0 使用 Loop Store 格式 3，格式 1 和 2 的任务请继续使用对应旧版本。旧格式目录会报告 `legacy_store`，不会迁移或覆盖，请为新任务使用新的 loopId。
 
 [独立开场与投递解释](loopforge/README.md#independent-openings-and-delivery)支持按顺序选取记忆、原文片段、已有观察和待核变化。用 `view="current"` 原地补读，用 `view="explain", section="delivery", deliveryRef` 核对具体展示依据。预览和补读均不消耗开场选择。
 
-同一会话续轮或同轮重试时，宿主能核实上一次投递且上下文连续，LoopForge 才可能将未变的可选背景缩为带地址的 `unchanged` 提示。使用 `view="inputs", select="read"`，传入 `refs` 和 `partId` 即可查原文。硬约束、拒收原因和明确要求展示的内容仍会保留。压缩、换会话或回执不完整时使用常规完整提示，恢复始终读取当前持有版本。详见[续轮投递规则](loopforge/README.md#verified-continuations)。
+同一会话续轮或同轮重试时，宿主能核实上一次投递且上下文连续，LoopForge 才可能将未变的可选背景缩为带地址的 `unchanged` 提示。使用 `view="inputs", select="read"`，传入 `refs` 和 `partId` 即可查原文。硬约束、拒收原因和明确要求展示的内容仍会保留。压缩会使旧投递回执失效。压缩后先恢复定位索引，下一次工作提示按常规规则重新编译。详见[续轮投递规则](loopforge/README.md#verified-continuations)。
 
 使用 `loopforge_status(loopId, view="current", select="focus")` 快速定位明确选定的请求和本轮更新。轻量结果可能省略仍生效的旧要求。`view="current"` 默认只给定位索引。加 `select="task"` 查任务声明与变更，加 `select="restore"` 按需读取完整工作快照。用 `view="inputs", select="initial"` 单独读取初始委托与验收。`view="inputs", select="directory"` 只列来源、适用范围与编译时的展示方式。用返回的 `initialRef` 和原文 UTF-16 范围按需读取初始任务片段。
 

@@ -601,8 +601,8 @@ export interface SubmissionReceipt extends SubmissionReceiptBase {
  *  The model reads it beside the next prompt every round, so it keeps only
  *  what the submission did that the prompt does not already show: the
  *  disposition, the reports that were not simply saved, and the derived state
- *  it changed. Machine evidence and findings are in the next prompt (or a
- *  terminal `stopDetail`); the Agent's own report is not echoed back. The full
+ *  it changed. Rejection findings appear in the retry prompt. Detailed
+ *  observations are available through explicit reads. The full
  *  receipt stays available through `loopforge_status` (`last_submission`) and
  *  explain/replay. Optional keys are present only when they carry something. */
 export interface SubmissionReceiptSummary extends SubmissionReceiptBase {
@@ -711,11 +711,6 @@ export interface LoopCompileRequest {
     attempt: number;
     /** Structured enforcement feedback rendered into retry prompts. */
     rejection_notice: string;
-    /** v4.0.3: the rejected attempt's transient evidence posture. Rendered only
-     *  for a clean-context retry (`attempt > 1`,
-     *  `contextMode === "fresh_invocation"`); it is never committed history,
-     *  never Loop Memory and never a gate input. */
-    retry_evidence_posture?: EvidencePosture;
     /** v4.0.3: compile-context fact — this prompt was compiled after a verified
      *  restore of the pending directive. Never Agent input, never persisted. */
     restore_verified?: boolean;
@@ -749,8 +744,8 @@ export declare function makeLoopCompileRequest(overrides?: Partial<LoopCompileRe
  *  disjoint. Neither implies the model understood a fact. `complete` is false only
  *  when a normative ID was lost; prompt preparation then fails closed.
  *
- *  Ordering is deterministic: `active` by (kind rank, id), `rendered` sorted
- *  unique, `omitted` by id. */
+ *  Sort active ids by kind rank and id. Both rendered and onDemand are
+ *  sorted unique arrays. Sort omitted entries by id. */
 export interface PromptCoverage {
     active: Array<{
         id: string;
@@ -1128,8 +1123,7 @@ export interface PromptArtifact {
      *  rendered sections — everything except the footer. NOT the full prompt
      *  length; `renderedPrompt` adds the footer on top. */
     renderedChars: number;
-    /** v3.9.4: ID-level proof that every active normative object was rendered.
-     *  Required: a schema-4 artifact without it is a hard break. */
+    /** Every active id must be either displayed or reachable by the task route. */
     coverage: PromptCoverage;
     /** v3.9.6: compile diagnostics delivered with this exact prompt. Replaces
      *  the session-only `currentWarnings` mirror, so a held prompt remains

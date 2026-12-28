@@ -248,10 +248,8 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   const identity = { status: terminal ? "stopped" : lineage?.status ?? "unknown",
     heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
     attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
-  if (select === "handoff") {
-    const handoff = held && !held.restore && !history.pendingDirective ? directHandoff(last, held.round) : null;
-    return page([{ ...identity, handoff }]);
-  }
+  const handoff = () => held && !held.restore && !history.pendingDirective ? directHandoff(last, held.round) : null;
+  if (select === "handoff") return page([{ ...identity, handoff: handoff() }]);
   if (select === "draft") {
     // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
     if (!held) return page([{ ...identity, draft: null }]);
@@ -304,16 +302,27 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   }
   const focus = operatorFocus(plan);
   const restore = { loopId, view: "current", select: "restore" };
+  const memory = held && select !== "focus"
+    ? replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held }) : null;
   if (!select) {
-    // A status check is an index. Reading it must never replay a whole transcript.
-    return page([{ ...identity, work: held && {
+    // Ordinarily returned to both the model and the compact hook. No source
+    // text, memory bodies, observation payloads or unbounded ref lists.
+    if (!held || !memory) return page([{ ...identity, work: null }]);
+    return page([{ ...identity, work: {
       forOrientationOnly: true,
       deliveryRef: held.promptArtifact?.delivery?.deliveryRef,
       selected: focus.selected.length, updated: focus.updated.length, continuingParts: focus.continuingParts,
       revalidationParts: focus.revalidationParts, unresolved: resolved.unresolved.length,
-      retired: plan?.retired.length ?? 0, heldDreams: held.dreams.length,
+      retired: plan?.retired.length ?? 0,
+      withdrawals: plan?.groups.input_changes?.filter(line => line.reason === "withdrawal").length ?? 0,
+      scoped: resolved.active.some(p => p.request || p.inactiveBy || p.scope === "reference"),
+      hardConstraints: held.operatorAcceptance?.hard_constraints.length ?? 0,
+      relay: !!held.promptArtifact?.currentUserInstruction &&
+        held.promptArtifact.currentUserInstruction !== held.operatorAcceptance?.task.trim(),
+      answers: held.operatorAssistanceRequestIds?.length ?? 0,
+      heldDreams: held.dreams.length, memoryEntries: memory.entries.length, pendingChanges: memory.pendingChanges,
       retryPending: !!held.retryContext, restored: !!held.restore,
-      handoff: !!(!held.restore && !history.pendingDirective && directHandoff(last, held.round)),
+      handoff: !!handoff(),
       read: { restore, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },
     } }]);
   }
@@ -348,7 +357,6 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     } }]);
   }
   const before = held ? observations(held.sources, held.beforeEvidence) : [];
-  const memory = held && replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
   const work = held && memory ? {
     ...location, restore: held.restore, acceptance: held.operatorAcceptance,
     retry: held.retryContext,

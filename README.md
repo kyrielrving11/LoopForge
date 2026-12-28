@@ -123,7 +123,7 @@ A fresh invocation keeps the loop identity and current workspace, but does not
 carry the previous transcript, tool output, or uncommitted reasoning. A retry
 keeps the logical round and uses a new attempt. Choose a fresh conversation by submitting
 `continue` with `next_context="fresh_invocation"`. True loss uses `loopforge_resume` with
-`invocationLost`. Each confirmed compaction reads the current work through
+`invocationLost`. Each confirmed compaction reads the work index through
 `loopforge_status(view="current")` and checks the live handle before and
 after. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).
 
@@ -207,6 +207,13 @@ stale handle has zero side effects; it cannot submit, save, capture a
 checkpoint, or advance the round.
 
 ## Keeping the original task and recovering work
+
+The first work prompt delivers the original task. Later prompts retain
+hard constraints, current changes and a task lookup. Earlier whole requests
+outside the current focus and updates remain active behind a directory link.
+Read the task declaration and applicable inputs before claiming completion.
+Command observations stay available by explicit read. Retries show rejection
+findings and the work needed to resolve them.
 
 The operator task, success criteria, bindings and hard constraints remain
 stable. Use Loop Memory to revise a working hypothesis. The agent can work

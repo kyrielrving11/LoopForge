@@ -374,17 +374,11 @@ const SECTION_PRIORITY = {
     hard_constraints: 3,
     task_route: 5,
     recovery: 6,
-    verification: 7,
-    // A retry prompt's rejected attempt takes the findings' slot: the two never
-    // render together.
     rejected_attempt: 7,
     boundary_changes: 8,
     handoff: 10,
-    // v4.1.1: Loop Memory is the LAST protected section: the Agent's own
-    // cognition sits immediately beside the submission contract, after every
-    // governance/evidence projection. It declares no normative ids.
+    // Keep the author's selected notes beside the submission contract.
     loop_memory: 12,
-    // ── optional machine/anchor sections ────────────────────────────────────
     compile_warnings: 15,
 };
 const DEFAULT_SECTION_PRIORITY = 50;

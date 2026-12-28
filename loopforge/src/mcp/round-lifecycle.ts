@@ -741,7 +741,6 @@ export function buildLoopRequest(
     verification_flags: retry ? [...retry.verificationFlags] : [],
     attempt: heldAttempt,
     rejection_notice: retry?.rejectionNotice ?? "",
-    ...(retry ? { retry_evidence_posture: retry.evidencePosture } : {}),
     // v4.1.5: the held round's answered operator exchanges ride every compile
     // of that round. A respond/recovery compile adds the pending request id
     // explicitly; the compiler appends it to this array.

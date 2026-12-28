@@ -112,7 +112,6 @@ describe("Machine evidence stays out of automatic prompts", () => {
       attempt: 3,
       invocation_recovery: true,
       rejection_notice: "redo this round",
-      retry_evidence_posture: richPosture(3),
     });
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.doesNotMatch(response.prompt, /Machine Evidence|verify=passed/);
@@ -127,7 +126,6 @@ describe("Machine evidence stays out of automatic prompts", () => {
       attempt: 2,
       invocation_start_round: 2,
       rejection_notice: "redo this round",
-      retry_evidence_posture: richPosture(2),
     });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.ok(!response.prompt.includes("### Machine Evidence"));

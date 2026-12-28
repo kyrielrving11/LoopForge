@@ -106,7 +106,7 @@ an instruction-only recompile can occur without a submission.
 | Situation | Action |
 | --- | --- |
 | Missing handle | Read `loopforge_status(loopId, view="handle")`. |
-| Compressed conversation | Recover current work with `view="current"` and fetch the live handle. |
+| Compressed conversation | Locate the work with `view="current"`. Check applicable requirements and fetch the live handle. |
 | Stale handle | Read current work for changed inputs and fetch the new handle before deciding whether the intended write still applies. |
 | No live session | The lifecycle owner resumes by durable loop ID. Only declare `invocationLost` if the original conversation is gone. |
 | Missing reply after submission | Read `view="session"` and compare `last_submission` to the attempted round. Check `history` before repeating work. |
@@ -132,10 +132,13 @@ the failure lessons injected. If that invocation is gone, the lifecycle owner ca
 round and attempt as `fresh_invocation` / `invocation_recovery` at L2, with
 any rejection guidance, selected Loop Memory and a task lookup route. After each
 confirmed compaction the adapter reads `loopforge_status(view="current")`
-between two matching handle reads. It retains the same execution owner. The context
+between two matching handle reads. It validates the branch, held ID, delivery,
+round, attempt and execution owner. Only position, counts, relevant notices and
+lookup routes are added. Task text, summaries, memory and evidence remain
+available by explicit read. A concurrent revision blocks a stale reply. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
 Use the returned `contextMode` and `contextReason`. Only recovery restores a
-checkpoint. After a rollback, `current` and `inputs` distinguish earlier
+checkpoint. After a rollback, `current` with `select="restore"` and `inputs` distinguish earlier
 branch material (`priorBranch`, `requiresRevalidation`) from live input.
 Keep limits in force and check external permissions and prior effects before
 acting. The same numeric round on the restored branch gets no abandoned
@@ -504,8 +507,8 @@ in Explain. For a shortened prompt, `continuation` gives the preceding
 in the prompt. Ranges describe the specific rendition selected by the ref.
 The shortened rendition is available only while that work and owner are
 live. On expiry, refresh `view="current"` for the durable work and its ref.
-For recovery, compare the round, attempt and `work.deliveryRef` with
-`round`, `attempt` and `workDeliveryRef` in the live `view="handle"`
+For recovery, match the branch, held ID, round and attempt. Compare
+`work.deliveryRef` with `workDeliveryRef` in the live `view="handle"`
 responses before and after reading all pages. A transient shortened
 delivery has its own ref and cannot serve as that recovery anchor.
 
@@ -532,13 +535,13 @@ evidence** (the round's `evidencePosture`). Explain, a terminal `stopDetail` and
 `resume` of a stopped loop render the same blocks. `completed` records
 the author's completion request after the required command check.
 
-Prompts carry compact Machine Evidence (the previous committed round's evidence
-posture: workspace/change counts, provider and command facts, entrypoint-change
-facts) and selected Loop Memory and its lookup route. The state file is a derived pull reference:
-governance text and provenance, criteria, recent evidence, recovery
-lineage, invocation facts, capability facts, finding history, and the current
-round's answered Operator Assistance with the full question/response bodies and
-their provenance; it carries only a Loop Memory summary line. Each Loop Memory
+Read machine observations through `view="history"` or the derived state
+file. During a rejected attempt, use `view="current", select="restore"`
+for its transient observations. The prompt keeps actionable findings.
+The state file contains the task declaration, recent evidence, recovery
+lineage, invocation and capability facts, prior findings and the current
+round's answered Operator Assistance with provenance. It records a summary
+of Loop Memory. Each Loop Memory
 entry names the round that last changed its text (`(rN)`). Between evaluations,
 `loopforge_dream` rewrites Loop Memory inside the held round against the
 committed record. A Dream adds no round, runs no command and changes no
@@ -594,8 +597,8 @@ use a Replay page to locate a round, then request Explain with that round.
 In a source checkout, run `npm run measure:history` to
 compare MCP response text sizes on 10, 100 and 1,000 synthetic rounds.
 
-The per-round prompt is deliberately compact: position and invocation duration,
-what changed, hard constraints, active id coverage, selected Loop Memory and its lookup route, and
+The work prompt carries position and invocation duration, current changes,
+hard constraints, task and memory lookups, selected notes, direct handoff and
 the submission contract. A fresh (L2) prompt adds the once-per-conversation
 principles, the completion steps and a Round Boundary footer; a continuing
 invocation (L1/L0) already holds those, so it ends with one submit line. Field meaning, real ids, legal shapes and
@@ -629,9 +632,9 @@ The model reads the response JSON beside the prompt every round, so
 prompt does not already carry: identities, the handle, the context boundary in
 structured form, decision facts, checkpoint ids and a `submission_receipt`
 summary (disposition, the reports that were not simply saved, and the derived
-state the submission changed). They never echo the Agent's report or repeat
-the evidence posture; `loopforge_status` returns the full posture and the full
-receipt (`last_submission`), and explain/replay keep the committed history.
+state the submission changed). The direct handoff travels in the work
+prompt. Read the full observation posture and receipt through
+`loopforge_status` (`last_submission`), and explain/replay keep the committed history.
 
 The server also provides dream, status, stop, pause, resume, and replay tools.
 `loopforge_operator_assist` is always available: `operation="request"` records a
@@ -734,9 +737,8 @@ compiled from committed facts. Prompts, status views, replay, audit, explain,
 and the optional state file are read or derived views. The state file is
 regenerable and is not a second source of truth.
 
-The prompt contains the round's action surface: position, changed facts, hard
-constraints, active ids and pointers, selected Loop Memory and its lookup route, and a minimal
-evaluation template. Field details stay in the `tools/list` schema, tagged by
+The prompt contains the current position, changed facts, hard constraints,
+a task route, direct handoff, selected Loop Memory and a submission contract. Field details stay in the `tools/list` schema, tagged by
 `guidanceId`. It is not a replay of host memory or an unbounded conversation
 summary, and the state file is a derived reference rather than a second fact
 source. LoopForge does not execute the coding task, automatically plan or

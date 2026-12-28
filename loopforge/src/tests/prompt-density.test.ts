@@ -26,7 +26,6 @@ import {
   committedFeedbackRound,
   fixtureEvidencePosture,
 } from "./_helpers.js";
-import { MACHINE_EVIDENCE_AUTHORITY } from "../evidence-posture-view.js";
 import { renderInvocationLostCheck } from "../round-guidance.js";
 
 const FIRST_ROUND_BASELINE = 7_225;
@@ -313,7 +312,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.equal(occurrences(artifact.renderedPrompt, "→ Fix:"), 1);
   });
 
-  it("keeps both postures and their authority text out of the prompt", () => {
+  it("keeps machine observations out of the fresh retry prompt", () => {
     const state = minimalState({
       round: 3,
       context: {
@@ -324,7 +323,6 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
         invocationStartRound: 3,
       },
       previousEvidencePosture: fixtureEvidencePosture(2),
-      retryEvidencePosture: fixtureEvidencePosture(3),
     });
     const artifact = assemble(state, {
       level: "l2",
@@ -332,7 +330,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       contextMode: "fresh_invocation",
       contextReason: "invocation_recovery",
     });
-    assert.equal(occurrences(artifact.renderedPrompt, MACHINE_EVIDENCE_AUTHORITY), 0);
+    assert.doesNotMatch(artifact.renderedPrompt, /Machine Evidence|commands: none/);
   });
 
   it("does not repeat criteria excerpts in the evaluation block", () => {

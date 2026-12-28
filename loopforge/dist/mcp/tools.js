@@ -780,6 +780,7 @@ export const TOOL_OUTPUT_SCHEMAS = {
             topic: { type: "string" }, guide: { type: "object", additionalProperties: true },
             view: { type: "string" }, viewRef: { type: "string" },
             heldId: { type: ["string", "null"] },
+            branchId: { type: "string", description: "Visible branch for matching a work index with the live handle." },
             workDeliveryRef: { type: "string", description: "Canonical held delivery for verifying a current restore." },
             inputs: { type: "array", items: { type: "object", additionalProperties: true } },
             linkedVersions: { type: "array", items: { type: "object", additionalProperties: true } },
@@ -1524,7 +1525,8 @@ export const TOOL_HANDLERS = {
                     : {}),
                 submissionHandle: state.handle,
                 ...(state.handle && held?.promptArtifact?.delivery
-                    ? { workDeliveryRef: held.promptArtifact.delivery.deliveryRef } : {}),
+                    ? { heldId: held.sources.heldId, branchId: held.branchId,
+                        workDeliveryRef: held.promptArtifact.delivery.deliveryRef } : {}),
                 ...(state.reason ? { reason: state.reason } : {}),
                 next: state.next,
             };

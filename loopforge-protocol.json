@@ -2158,7 +2158,7 @@
           }
         }
       ],
-      "description": "v4.1.1: the model-facing summary of a `SubmissionReceipt`, returned by\n`loopforge_start` / `loopforge_next` / `loopforge_resume`.\n\nThe model reads it beside the next prompt every round, so it keeps only\nwhat the submission did that the prompt does not already show: the\ndisposition, the reports that were not simply saved, and the derived state\nit changed. Machine evidence and findings are in the next prompt (or a\nterminal `stopDetail`); the Agent's own report is not echoed back. The full\nreceipt stays available through `loopforge_status` (`last_submission`) and\nexplain/replay. Optional keys are present only when they carry something."
+      "description": "v4.1.1: the model-facing summary of a `SubmissionReceipt`, returned by\n`loopforge_start` / `loopforge_next` / `loopforge_resume`.\n\nThe model reads it beside the next prompt every round, so it keeps only\nwhat the submission did that the prompt does not already show: the\ndisposition, the reports that were not simply saved, and the derived state\nit changed. Rejection findings appear in the retry prompt. Detailed\nobservations are available through explicit reads. The full\nreceipt stays available through `loopforge_status` (`last_submission`) and\nexplain/replay. Optional keys are present only when they carry something."
     },
     "WorkerResult": {
       "type": "object",
@@ -2380,9 +2380,6 @@
         "rejection_notice": {
           "type": "string"
         },
-        "retry_evidence_posture": {
-          "$ref": "#/$defs/EvidencePosture"
-        },
         "restore_verified": {
           "type": "boolean"
         },
@@ -2520,7 +2517,7 @@
         "omitted",
         "complete"
       ],
-      "description": "ID-level proof that the current prompt rendered or linked each active\nnormative object. This is an OUTPUT fact about one render — never an\ninstruction for a later prompt and never an input to fact derivation.\n\n`active` is the required set derived from the same `CanonicalLoopState`\nthe renderer consumed. Rendered bodies and explicit lookup routes are\ndisjoint. Neither implies the model understood a fact. `complete` is false only\nwhen a normative ID was lost; prompt preparation then fails closed.\n\nOrdering is deterministic: `active` by (kind rank, id), `rendered` sorted\nunique, `omitted` by id."
+      "description": "ID-level proof that the current prompt rendered or linked each active\nnormative object. This is an OUTPUT fact about one render — never an\ninstruction for a later prompt and never an input to fact derivation.\n\n`active` is the required set derived from the same `CanonicalLoopState`\nthe renderer consumed. Rendered bodies and explicit lookup routes are\ndisjoint. Neither implies the model understood a fact. `complete` is false only\nwhen a normative ID was lost; prompt preparation then fails closed.\n\nSort active ids by kind rank and id. Both rendered and onDemand are\nsorted unique arrays. Sort omitted entries by id."
     },
     "PromptContextMode": {
       "type": "string",

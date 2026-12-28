@@ -13,19 +13,9 @@ import { emptyLoopMemoryView, formatLoopMemorySummary, } from "./loop-memory.js"
 import { renderOperatorAssistanceState, } from "./operator-assistance.js";
 import { formatEvidencePostureLines, formatLastWorkspaceChangeLine, } from "./evidence-posture-view.js";
 import { formatContextBoundaryLabel, renderInvocationSpan, } from "./round-guidance.js";
-/** v4.0.3: schema 7 adds the previous/retry evidence posture, explicitly split
- *  reported progress/issues/warnings, compile context and Working Memory
- *  source counts. v4.0.4: schema 8 records the renamed context vocabulary
- *  (`fresh_invocation`) in the derived declaration and stateHash. v4.0.5:
- *  schema 9 adds the optional `currentUserInstruction` projection; schema 10
- *  (v4.0.6) makes the objective the WORKING objective, falls back to it for
- *  the Current Task, and removes the Agent-reported test counts.
- *  v4.1.4: schema 12 replaces the aggregated machine status with the last
- *  observed workspace-change round and renders Loop Memory source rounds.
- *  v4.1.5: schema 13 adds the current round's answered Operator Assistance
- *  projection. The state file is regenerated every round; an older file is a
- *  stale view, not a legacy document to decode. */
-export const CANONICAL_STATE_SCHEMA_VERSION = 21;
+/** Schema 22 keeps the derived task projection and retry findings. Detailed
+ * retry observations live only in the held transaction and its explicit read. */
+export const CANONICAL_STATE_SCHEMA_VERSION = 22;
 /** The state file lists at most this many recent rejections; explain carries
  *  every governance event. */
 const FINDING_HISTORY_CAP = 10;
@@ -273,7 +263,6 @@ derived) {
     const committed = derived?.previousRound?.committed === true;
     const warnings = unique(response.warnings);
     const committedPosture = committed ? derived?.previousRound?.view?.evidencePosture ?? null : null;
-    const retryPosture = request.retry_evidence_posture ?? null;
     // A distinct invocation relay is explicitly labelled when rendered.
     // Operator bindings never rename the task.
     const capability = deriveConfiguredCapability(getPolicy());
@@ -317,7 +306,6 @@ derived) {
         rejectionNotice: request.rejection_notice.trim() ? request.rejection_notice : null,
         // v4.0.3: conditional presence keeps hashes stable for a first round.
         ...(committedPosture ? { previousEvidencePosture: committedPosture } : {}),
-        ...(retryPosture ? { retryEvidencePosture: retryPosture } : {}),
         ...(derived?.evidenceHistory && derived.evidenceHistory.length > 0
             ? { evidenceHistory: derived.evidenceHistory }
             : {}),

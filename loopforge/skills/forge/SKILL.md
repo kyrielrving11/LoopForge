@@ -20,14 +20,14 @@ submissions and observations in the workspace Vault.
 
 For syntax on demand, use `loopforge_status(view="help")` or include
 `topic` for one of `memory`, `opening`, `inputs`, `history` or `compare`.
-For earlier rounds use `loopforge_status(loopId, view="history")`. Add
+For earlier rounds use `loopforge_status(view="history")`. Add
 `select="timeline"` to include rollbacks.
 
-Keep the `loopId`. Hosted `loopforge_dream` takes `memory_patch` and optional
-`delivery`. The host supplies its handle. For standalone Dream, `loopforge_next`,
-`loopforge_checkpoint` and `loopforge_operator_assist`, copy the latest
-`submissionHandle` unchanged. If missing, fetch it with
-`loopforge_status(loopId, view="handle")`. A stale handle cannot submit work.
+With a controlled host, use the current loop directly. The host binds status,
+writes and answers to the active work. Call `loopforge_checkpoint` with `{}`.
+Only standalone clients supply `loopId` for status, the latest `submissionHandle`
+for writes and the pending `requestId` for answers. Standalone clients can
+retrieve a lost handle with `loopforge_status(loopId, view="handle")`.
 Check for revised instructions before retrying.
 
 ## Round Boundary
@@ -36,7 +36,7 @@ Stay in the round while its work continues. Choose a boundary when there is a
 coherent result to assess. A test run, a message or a compact event alone
 does not require a submission. Check the workspace and observations.
 
-Use `loopforge_next` with the handle and an `evaluation` containing one decision.
+Use `loopforge_next` with an `evaluation` containing one decision.
 Omit `memory_patch` when nothing changed.
 
 | Decision | When to use it | Additional field |
@@ -55,7 +55,7 @@ Use `loopforge_checkpoint` to save a mid-round restore point. For rollback, read
 before requesting `recovery` in place of an evaluation.
 
 Read `submission_receipt` for what actually committed. Repair a rejection
-in the same round with the returned handle. If a reply is missing or delivery
+in the same round. If a reply is missing or delivery
 failed, inspect the latest session receipt and history before retrying.
 Check an external action at its destination before repeating it.
 

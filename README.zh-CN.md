@@ -88,11 +88,11 @@ Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。没有记�
 
 需要日后复核时可在同一补丁中加入 `revisit: [{memoryId: "sample", op: "mark"}]`，用 `view="memory", section="revisit"` 查看。修改正文后，`earlierText` 表示标记仍指向旧版，`inheritedSources` 列出沿用自旧正文的引用。重新选择依据和重新标记是两个独立动作。`clear` 撤下标记。交接前可用 `view="current", select="draft"` 只读查看实际生效的修改与待复核项。可选的 `output_summary` 总结工作、失败尝试和未决问题。下一轮新会话收到短摘要或链接，可用 `view="current", select="handoff"` 查阅直接上轮报告。
 
-MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词时显式请求 `delivery: "full"`。若无法确认其他行动信息保持一致，LoopForge 会返回完整提示词并解释原因。只丢失句柄时使用 `loopforge_status(view="handle")`。丢失整个对话时使用 `loopforge_resume` 并声明 `invocationLost: true`。
+MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词时显式请求 `delivery: "full"`。若无法确认其他行动信息保持一致，LoopForge 会返回完整提示词并解释原因。独立客户端只丢失句柄时使用 `loopforge_status(view="handle")`。丢失整个对话时使用 `loopforge_resume` 并声明 `invocationLost: true`。
 
 ### Handle 用来保护当前持有轮次
 
-持有轮次的响应会返回持久的 `loopId` 和精确的 `submissionHandle`。调用 `loopforge_next`、`loopforge_checkpoint`、`loopforge_operator_assist` 和独立 MCP 的 `loopforge_dream` 时，必须原样传回该 handle。受控会话的 Dream 只传 `memory_patch` 和可选的 `delivery`，由宿主绑定调用获准时的版本。过期 handle 不会产生副作用，不能提交结果、保存状态、创建检查点或推进轮次。
+在受控会话中，宿主自动定位当前 Loop，写入绑定到调用获准时的工作版本，答复绑定到待答问题。保存检查点只需调用 `loopforge_checkpoint({})`。过期请求不能写入。独立 MCP 客户端查询时提供 `loopId`，写入时原样传回最新的 `submissionHandle`，答复时另附 `requestId`。
 
 ## 原始任务与恢复保护
 
@@ -133,7 +133,7 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
 1. 适配器已提供当前工作提示时，直接接手。自行管理 MCP 生命周期时，先用 `loopforge_status(view="all")` 查找并恢复已有任务，只有新目标才新建 loop。
 2. 按返回的 prompt 工作，在工作区完成一个连贯的改动。
 3. 检查实际工作区和已配置命令的观察结果。
-4. 用当前句柄提交评估，或明确请求恢复。评估必须包含 `decision`，需要更新记忆时再加 `memory_patch`。继续时选择 `continue` 并填写 `next_context`，整体完成选 `complete`，受阻选 `blocked` 并说明 `blocker`。只有继续时可以指定 `memory_patch.show_next`。
+4. 提交评估，或明确请求恢复。评估必须包含 `decision`，需要更新记忆时再加 `memory_patch`。继续时选择 `continue` 并填写 `next_context`，整体完成选 `complete`，受阻选 `blocked` 并说明 `blocker`。只有继续时可以指定 `memory_patch.show_next`。
 5. 按返回的 prompt 继续。被拒绝的提交保留原逻辑轮次并进入修复尝试；通过的继续提交会准备下一轮；成功停止则在通过 round gate 后返回 `completed`。
 
 MCP schema 是字段接口的准确信息来源。可选字段按具体事件使用，`guidanceId` 用来标识 schema、prompt 和响应共同使用的字段说明表。

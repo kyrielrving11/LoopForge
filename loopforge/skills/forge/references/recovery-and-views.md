@@ -7,7 +7,7 @@ is not a second rule set.
 
 ## Current work and originals
 
-Use `loopforge_status` with a durable `loopId`. Select the smallest view
+Use `loopforge_status` for the active loop. Supply the durable `loopId` only in standalone mode. Select the smallest view
 that answers your question. An ordinary read cannot submit work.
 
 | Question | Read |
@@ -232,9 +232,9 @@ republish the held state. Status is read-only.
 ## Operator assistance and delegation
 
 If a missing decision can be supplied now and the tool is available, call `loopforge_operator_assist`
-with `operation="request"`, `submissionHandle`, `question` and `blocker`.
+with `operation="request"`, `question` and `blocker`.
 This pauses the held attempt. Ask the operator and relay the actual answer
-using `operation="respond"`, the current handle, `requestId` and `response`.
+using `operation="respond"` and `response`. Standalone clients also supply the current handle on both calls and `requestId` on the answer.
 Follow the newly compiled prompt and handle. The exchange is recorded as
 relayed guidance for this round. It cannot grant permission, change
 acceptance or establish a machine observation.

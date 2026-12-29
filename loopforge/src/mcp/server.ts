@@ -92,7 +92,6 @@ const LATEST_PROTOCOL_VERSION = "2025-06-18";
 const WORK_INSTRUCTIONS = [
   "loopforge_dream revises held memory and never ends the round. ",
   "loopforge_checkpoint saves a restore point.\n",
-  "When required by the tool, copy submissionHandle from the latest result or loopforge_status(view=handle). ",
   "Recovery needs a checkpoint ID (ck-...), never a round number. ",
   "Follow the `loopforge_next` tool schema for field meanings and legal shape. ",
   "Use supplied IDs for existing references.",
@@ -106,7 +105,7 @@ const WORK_INSTRUCTIONS = [
 export const SERVER_INSTRUCTIONS =
   "If you manage startup, check loopforge_status(view=all) then use " +
   "loopforge_resume for an existing objective or loopforge_start for a new one. " +
-  "Keep loopId. Use sessionId for live controls. For a lost invocation use " +
+  "Keep loopId. Use sessionId for live controls. Copy submissionHandle unchanged from the latest result or loopforge_status(view=handle). For a lost invocation use " +
   "loopforge_resume(loopId, invocationLost: true).\n" + WORK_INSTRUCTIONS;
 
 interface JsonRpcRequest {
@@ -391,7 +390,7 @@ export class McpServer {
               history: HISTORY_SELECTORS },
             initialExcerpt: "utf16_end_exclusive",
             opening: ["held", "successor", "request"],
-            confirmation: this.channel ? "host_control_v2" : "trusted_library_only",
+            confirmation: this.channel ? "host_control_v3" : "trusted_library_only",
             ...(this.channel ? { continuation: "native_receipt_v1", trustedStart: true } : { explainSection: "delivery" }),
             ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),
           },
@@ -403,7 +402,7 @@ export class McpServer {
           },
         } },
         serverInfo: SERVER_INFO,
-        instructions: this.channel ? WORK_INSTRUCTIONS : SERVER_INSTRUCTIONS,
+        instructions: this.channel ? "Tools are bound to this loop and held work. Supply only the listed arguments. " + WORK_INSTRUCTIONS : SERVER_INSTRUCTIONS,
       };
     }
     if (req.method === "tools/list") {

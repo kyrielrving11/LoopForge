@@ -488,6 +488,23 @@ describe("MCP schema ↔ protocol schema sync", () => {
     }
   });
 
+  it("hosted tools expose only choices while private dispatch retains exact identity", () => {
+    const inputs = (name: string) => HOSTED_TOOL_SCHEMAS.find(t => t.name === "loopforge_" + name)!.inputSchema;
+    for (const name of ["next", "checkpoint", "dream", "operator_assist", "status"]) {
+      const fields = inputs(name).properties as SchemaNode;
+      for (const key of ["loopId", "sessionId", "submissionHandle", "requestId"]) assert.ok(!(key in fields), key);
+      assert.equal(inputs(name).additionalProperties, false);
+      assert.ok((inputs(name).required as string[]).every(key => key in fields));
+    }
+    assert.deepEqual(inputs("checkpoint").properties, {});
+    assert.deepEqual(inputs("operator_assist").required, ["operation"]);
+    const views = ((inputs("status").properties as SchemaNode).view as SchemaNode).enum as string[];
+    assert.ok(!views.includes("all") && !views.includes("handle") && views.includes("current"));
+    for (const name of ["next", "dream", "checkpoint", "operator_assist"]) {
+      assert.ok((TOOL_SCHEMAS.find(t => t.name === "loopforge_" + name)!.inputSchema.required as string[]).includes("submissionHandle"));
+    }
+  });
+
   it("hosted Dream hides only its input handle and leaves standalone dispatch strict", () => {
     const hosted = HOSTED_TOOL_SCHEMAS.find(tool => tool.name === "loopforge_dream")!;
     const original = TOOL_SCHEMAS.find(tool => tool.name === hosted.name)!;

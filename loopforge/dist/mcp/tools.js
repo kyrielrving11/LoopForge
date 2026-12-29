@@ -67,9 +67,9 @@ export const HISTORY_SELECTORS = ["timeline", "compare"];
 export const DIAGNOSTIC_VIEWS = ["audit", "explain"];
 function statusViews(hosted) {
     return {
-        view: { type: "string", enum: ["session", "loop", "all", "handle", "current", "inputs", "memory", "history", "help",
-                ...(hosted ? [] : DIAGNOSTIC_VIEWS)],
-            description: "loop for counts, all for saved loops." + (hosted ? "" : " audit for integrity, explain for committed facts.") },
+        view: { type: "string", enum: ["session", "loop", "current", "inputs", "memory", "history", "help",
+                ...(hosted ? [] : ["all", "handle", ...DIAGNOSTIC_VIEWS])],
+            description: hosted ? "Read the current loop. Use loop for counts." : "loop for counts, all for saved loops. audit for integrity, explain for committed facts." },
         section: { type: "string", enum: ["all", "revisions", "links", "changes", "revisit", ...(hosted ? [] : ["delivery"])],
             description: "Omit for the memory directory. all reads every body. revisit lists marks. changes takes an input sourceRef." +
                 (hosted ? "" : " delivery is for explain.") },
@@ -895,19 +895,29 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
         additionalProperties: true,
     },
 }));
+// The host binds the active loop and pins each write before queueing. The
+// private call still uses the strict standalone dispatch and lease checks.
+const hostedDescriptions = {
+    loopforge_status: "Read this loop. Use current for orientation, memory for a directory or search, inputs for originals and history for reports. Use help for examples.",
+    loopforge_next: "Submit evaluation or recovery, never both. With currentUserInstruction alone, update the held prompt without advancing. A rejection retries this round.",
+    loopforge_checkpoint: "Save the workspace for optional recovery. No arguments. This does not submit work.",
+    loopforge_dream: HOSTED_DREAM_GUIDANCE + DREAM_TOOL_DESCRIPTION,
+    loopforge_operator_assist: OPERATOR_ASSISTANCE_GUIDANCE +
+        " Request one question, ask it in conversation and respond with the operator's actual answer. " +
+        "The host binds the pending question. Answers are guidance only. Stored verbatim, omit secrets.",
+};
 export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
-    const schema = tool.inputSchema;
-    if (tool.name === "loopforge_dream") {
-        // Only the agent surface changes. The private call still passes the
-        // admission-time version through the same strict dispatch as standalone.
-        const { submissionHandle: _held, ...properties } = schema.properties;
-        return { ...tool, description: HOSTED_DREAM_GUIDANCE + tool.description, inputSchema: {
-                ...schema, properties, required: schema.required.filter(key => key !== "submissionHandle"),
-            } };
-    }
-    if (tool.name !== "loopforge_status")
+    const description = hostedDescriptions[tool.name];
+    if (!description)
         return tool;
-    return { ...tool, inputSchema: { ...schema, properties: { ...schema.properties, ...statusViews(true) } } };
+    const schema = tool.inputSchema;
+    const properties = { ...schema.properties };
+    for (const key of ["submissionHandle", "sessionId", "loopId", "requestId"])
+        delete properties[key];
+    if (tool.name === "loopforge_status")
+        Object.assign(properties, statusViews(true));
+    const required = schema.required.filter(key => Object.hasOwn(properties, key));
+    return { ...tool, description, inputSchema: { ...schema, properties, required } };
 });
 const TOOL_DISPATCH_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
     name: schema.name,

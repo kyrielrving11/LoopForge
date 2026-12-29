@@ -205,12 +205,11 @@ expires when the live work changes. Recovery still uses the complete current wor
 
 ### The handle protects the held round
 
-Responses that hold a round return a durable `loopId` and an exact
-`submissionHandle`. Pass the handle unchanged to `loopforge_next`,
-`loopforge_checkpoint`, `loopforge_operator_assist` and standalone `loopforge_dream`.
-Hosted Dream only takes `memory_patch` and optional `delivery`. The supervisor binds
-the version held at admission. A stale handle cannot submit, save, capture a
-checkpoint, or advance the round.
+In controlled sessions the host binds status to the current loop, pins writes to
+the version held at admission and answers to the pending question. Use
+`loopforge_checkpoint({})` to save the workspace. Stale requests cannot write.
+Standalone clients pass `loopId` for status, the latest `submissionHandle`
+for writes and the exact `requestId` when answering an operator question.
 
 ## Keeping the original task and recovering work
 

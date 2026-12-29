@@ -103,20 +103,18 @@ For direct MCP, use `loopforge_status(view="all")` to locate an existing loop.
 Resume it by durable `loopId` or use `loopforge_start` for a new objective.
 A standalone client pauses or stops by live `sessionId`. A manual stop
 cancels the loop. To interrupt and resume later, use `loopforge_pause`.
-With a supervisor, start from the supplied prompt. The host may deliver
-the prompt without a submission handle.
-
-Use the latest `submissionHandle` unchanged for `loopforge_next`,
-`loopforge_dream`, `loopforge_checkpoint` and `loopforge_operator_assist`.
+With a controlled supervisor, start from the supplied prompt. The host binds
+the loop, work version and pending question. Standalone clients supply
+`loopId` for status, `submissionHandle` for writes and `requestId` for replies.
 Supply exactly one evaluation or recovery for a submission. An instruction
 alone updates the held work. A `submission_handle_mismatch` refuses the
 write without replaying the prompt or an earlier submission receipt.
 
 | Situation | Action |
 | --- | --- |
-| Missing handle | Read `loopforge_status(loopId, view="handle")`. |
-| Compressed conversation | Locate the work with `view="current"`. Check applicable requirements and fetch the live handle. |
-| Stale handle | Read current work for changed inputs and fetch the new handle before deciding whether the intended write still applies. |
+| Missing standalone handle | Read `loopforge_status(loopId, view="handle")`. |
+| Compressed conversation | Locate the work with `view="current"`. Check applicable requirements as needed. |
+| Stale handle | Read current work for changed inputs before deciding whether the intended write still applies. |
 | No live session | The lifecycle owner resumes by durable loop ID. Only declare `invocationLost` if the original conversation is gone. |
 | Missing reply after submission | Read `view="session"` and compare `last_submission` to the attempted round. Check `history` before repeating work. |
 

@@ -126,9 +126,9 @@ A fresh invocation keeps the loop identity and current workspace, but does not
 carry the previous transcript, tool output, or uncommitted reasoning. A retry
 keeps the logical round and uses a new attempt. Choose a fresh conversation by submitting
 `continue` with `next_context="fresh_invocation"`. True loss uses `loopforge_resume` with
-`invocationLost`. Each confirmed compaction reads the work index through
-`loopforge_status(view="current")` and checks the live handle before and
-after. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).
+`invocationLost`. After compaction the host requests one private read. LoopForge verifies the
+active owner and exact held version, then builds a short notice from the
+same index as `loopforge_status(view="current")`. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).
 
 Use `loopforge_status(loopId, view="current", select="focus")` to locate
 selected requests and other updates. This can omit continuing obligations.

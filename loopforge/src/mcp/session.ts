@@ -15,6 +15,7 @@
 
 import type { HostControl } from "../protocol.js";
 import { parseHostControl, type HostTransition } from "./host-control.js";
+import { compactNotice } from "../current-work.js";
 import { isHeldUpdate, verifiedDelivery } from "../context-delivery.js";
 import { readSourceView, type SourceQuery, type SourceView } from "../source-views.js";
 import { requestSelectionIssue, priorInput, validTrustedInput, visibleInputs } from "../round-sources.js";
@@ -2626,6 +2627,30 @@ export class SessionManager implements SessionRegistry {
         ? cause.event.round
         : 1;
     return this.lifecycle.stoppedLoopResult(loopId, currentRound, resolved);
+  }
+
+  /** One read of the committed history. No lease acquisition, resume or prompt replay. */
+  compactWork(loopId: string, generation: unknown, instance: unknown, version: unknown): string | undefined {
+    validateLoopId(loopId);
+    const session = this.getByLoopId(loopId);
+    const owner = session?.hostControl;
+    const held = heldPromptSnapshot(session);
+    if (!session || session.status !== "running" || !owner?.instance || owner.phase !== "active" ||
+        generation !== owner.generation || !isDeepStrictEqual(instance, owner.instance) ||
+        !held || verifiedDelivery(held.promptArtifact)?.scope !== held.sources.heldId) return;
+    const context = this.historyContext(loopId);
+    const { history } = context;
+    if (history.loopId !== loopId || history.legacyRounds.length || resolveTerminalCause(history) ||
+        (history.branch.branchId || rootBranchId(loopId)) !== held.branchId ||
+        (history.rounds.at(-1)?.round ?? 0) >= held.round) return;
+    const current = this.getHeldHandleState(session, context).handle;
+    const lineage = history.entries.find(e => e.task_type === "session_state" && e.loop_id === loopId)?.loop_lineage;
+    if (!current || !isDeepStrictEqual(current, version) || !isRecord(lineage) || lineage.status !== "running" ||
+        lineage.session_id !== session.sessionId || lineage.current_round !== held.round ||
+        !isDeepStrictEqual(lineage.host_control, owner) ||
+        !isDeepStrictEqual(snapshotDocument(lineage.round_snapshot),
+          snapshotDocument(encodeRoundTransactionSnapshot(held, workspaceBoundaryHash)))) return;
+    return compactNotice(history, held);
   }
 
   /** The persisted generation is independent of the held prompt. A tool

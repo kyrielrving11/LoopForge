@@ -1115,6 +1115,8 @@ export interface HostInstance {
   pid: number;
 }
 export interface HostControl {
+  // host_control_v2 binds Dream at admission. A private compact read needs
+  // the active owner and held version, and never confirms a delivery.
   operationId: string;
   generation: number;
   phase: "freezing" | "prepared" | "active" | "released";

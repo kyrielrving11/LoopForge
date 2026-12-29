@@ -18,7 +18,7 @@ import { inputDirectory, inputReader } from "./input-directory.js";
 import { compareSources, validComparison, type ComparisonQuery } from "./compare-sources.js";
 import { toolLookup, toolView, toolRef } from "./tool-observations.js";
 import { uniqueNormalized } from "./token-utils.js";
-import { directHandoff } from "./committed-round.js";
+import { currentHandoff, currentWorkIndex } from "./current-work.js";
 import { pageBytes, readPage } from "./read-page.js";
 import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, MemoryDirectoryHint, RoundSources } from "./protocol.js";
 
@@ -249,9 +249,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   const identity = { status: terminal ? "stopped" : lineage?.status ?? "unknown",
     heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
     attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
-  const handoff = () => held?.attempt === 1 && !held.restore && !history.pendingDirective
-    ? directHandoff(last, held.round) : null;
-  if (select === "handoff") return page([{ ...identity, handoff: handoff() }]);
+  if (select === "handoff") return page([{ ...identity, handoff: held ? currentHandoff(history, held) : null }]);
   if (select === "draft") {
     // This is a projection of saved work only. No draft, delivery acknowledgement or new lease.
     if (!held) return page([{ ...identity, draft: null }]);
@@ -287,6 +285,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     } }]);
   }
   if (select === "focus" && !held) return page([{ ...identity, work: null }]);
+  if (!select) return page([{ ...identity, work: held ? currentWorkIndex(history, held, inputs, prior) : null }]);
   const { current: resolved, plan } = planInputs(inputs, prior, held?.sources);
   if (select === "task") {
     const compiled = (sealed ? pending : held)?.compiled ?? last?.compiled;
@@ -297,29 +296,6 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
   const restore = { loopId, view: "current", select: "restore" };
   const memory = held && select !== "focus"
     ? replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held }) : null;
-  if (!select) {
-    // Ordinarily returned to both the model and the compact hook. No source
-    // text, memory bodies, observation payloads or unbounded ref lists.
-    if (!held || !memory) return page([{ ...identity, work: null }]);
-    return page([{ ...identity, work: {
-      forOrientationOnly: true,
-      deliveryRef: held.promptArtifact?.delivery?.deliveryRef,
-      selected: focus.selected.length, updated: focus.updated.length, continuingParts: focus.continuingParts,
-      revalidationParts: focus.revalidationParts, unresolved: resolved.unresolved.length,
-      retired: plan?.retired.length ?? 0,
-      withdrawals: plan?.groups.input_changes?.filter(line => line.reason === "withdrawal").length ?? 0,
-      scoped: resolved.active.some(p => p.request || p.inactiveBy || p.scope === "reference"),
-      hardConstraints: uniqueNormalized(held.operatorAcceptance?.hard_constraints ?? []).length,
-      relay: !!held.promptArtifact?.currentUserInstruction &&
-        held.promptArtifact.currentUserInstruction !== held.operatorAcceptance?.task.trim(),
-      answers: held.operatorAssistanceRequestIds?.length ?? 0,
-      heldDreams: held.dreams.length, memoryEntries: memory.entries.length,
-      markedForReview: memory.versions.filter(v => v.revisit).length,
-      retryPending: !!held.retryContext, restored: !!held.restore,
-      handoff: !!handoff(),
-      read: { restore, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },
-    } }]);
-  }
   const unresolved = new Set(resolved.unresolved);
   const instruction = held?.promptArtifact?.currentUserInstruction;
   const constraints = new Set(uniqueNormalized(held?.operatorAcceptance?.hard_constraints ?? []));

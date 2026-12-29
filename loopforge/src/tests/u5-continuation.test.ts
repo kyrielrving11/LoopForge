@@ -311,6 +311,37 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     }
   });
 
+  it("compiles a private compact notice from the exact live work without consuming or revealing it", async () => {
+    await add(named());
+    await activate();
+    const compact = async (args = {}) => peer.dispatch({ method: "loopforge/host", params: {
+      channel, loopId, action: "compact", generation: owner.generation, instance: owner.instance,
+      submissionHandle: handle(), ...args,
+    } }) as unknown as Promise<{ notice: string }>;
+    const initial = handle();
+    const before = await compact();
+    assert.deepEqual(Object.keys(before), ["notice"]);
+    assert.match(before.notice, /round 1 .*attempt 1/);
+    assert.match(before.notice, /1 hard constraint/);
+    assert.doesNotMatch(before.notice, /READ_ONLY|Do not deploy|Initial 🔎/);
+    await manager.dream(initial, { upsert: [{ id: "secret", text: "Private finding" }],
+      revisit: [{ op: "mark", memoryId: "secret" }] });
+    const saved = capture();
+    for (const bad of [{ submissionHandle: initial }, { generation: 0 }, { instance: {} }, { channel: "wrong" }])
+      await assert.rejects(compact(bad), /compact recovery|Host control unavailable/);
+    const revised = await compact();
+    assert.match(revised.notice, /1 entry.*select=draft.*section=revisit/);
+    assert.doesNotMatch(revised.notice, /secret|Private finding|READ_ONLY|transactionId/);
+    assert.deepEqual(await compact(), revised);
+    assert.deepEqual(capture(), saved);
+    const persisted = store.sessions.get(loopId)!.entry.loop_lineage as Record<string, unknown>;
+    const snapshot = persisted.round_snapshot;
+    try {
+      persisted.round_snapshot = null;
+      await assert.rejects(compact(), /compact recovery/);
+    } finally { persisted.round_snapshot = snapshot; }
+  });
+
   it("an unknown handle has a recovery route and cannot write to a hosted round", async () => {
     await activate();
     const before = capture();

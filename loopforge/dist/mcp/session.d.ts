@@ -272,6 +272,8 @@ export declare class SessionManager implements SessionRegistry {
      *  "already stopped". It never claims a lease, saves a session or writes
      *  history; the committed view supplies every field. */
     getStoppedLoopSummary(loopId: string, context?: HistoryContext): AdvanceResult | null;
+    /** One read of the committed history. No lease acquisition, resume or prompt replay. */
+    compactWork(loopId: string, generation: unknown, instance: unknown, version: unknown): string | undefined;
     /** The persisted generation is independent of the held prompt. A tool
      * handle can be recovered by reading status, but cannot mint an executor. */
     hostState(loopId: string): HostControl | undefined;

@@ -333,6 +333,12 @@ export class McpServer {
         throw new JsonRpcError(-32602, "Invalid host start");
       return { ...await this.executeTool("loopforge_start", p.args, undefined, p.input) };
     }
+    if (p.action === "compact") {
+      const notice = this.mgr.compactWork(p.loopId, p.generation, p.instance, p.submissionHandle);
+      if (!notice || Buffer.byteLength(JSON.stringify({ notice })) > this.maxToolResultBytes)
+        throw new JsonRpcError(-32602, "Cannot confirm current held work for compact recovery");
+      return { notice };
+    }
     const state = this.mgr.hostState(p.loopId);
     if (p.action === "inspect") return { control: state };
     if (p.action === "answer") {
@@ -385,7 +391,7 @@ export class McpServer {
               history: HISTORY_SELECTORS },
             initialExcerpt: "utf16_end_exclusive",
             opening: ["held", "successor", "request"],
-            confirmation: this.channel ? "host_control_v1" : "trusted_library_only",
+            confirmation: this.channel ? "host_control_v2" : "trusted_library_only",
             ...(this.channel ? { continuation: "native_receipt_v1", trustedStart: true } : { explainSection: "delivery" }),
             ...(Number.isFinite(this.maxToolResultBytes) ? { maxToolResultBytes: this.maxToolResultBytes } : {}),
           },

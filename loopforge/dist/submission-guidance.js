@@ -79,6 +79,7 @@ export const MEMORY_PATCH_GUIDANCE = {
  *  what to save: an applied dream is already persisted, so a retry, a restart
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
+export const HOSTED_DREAM_GUIDANCE = "Send memory_patch and optionally delivery. The host binds this call to the held work. Omit submissionHandle. ";
 export const DREAM_TOOL_DESCRIPTION = "Save Loop Memory during work without advancing or running checks. An applied dream returns a new handle, " +
     "is durable at once, survives compression, a retry and a restart, and commits with the round. " +
     "A recovery discards it. On no_effect keep the same handle. No prompt or delivery mode is returned for a no-op.";
@@ -304,6 +305,7 @@ export function guidanceIdFacts() {
         help: TOOL_HELP,
         dream: {
             toolDescription: DREAM_TOOL_DESCRIPTION,
+            hosted: HOSTED_DREAM_GUIDANCE,
             delivery: DREAM_DELIVERY_GUIDANCE,
         },
         // v4.1.7: the lost-handle route is part of tool semantics now that the

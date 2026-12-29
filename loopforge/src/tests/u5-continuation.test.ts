@@ -311,6 +311,15 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     }
   });
 
+  it("an unknown handle has a recovery route and cannot write to a hosted round", async () => {
+    await activate();
+    const before = capture();
+    const submissionHandle = { ...handle(), sessionId: "not-a-session" };
+    await assert.rejects(call("loopforge_dream", { submissionHandle, memory_patch: {} }),
+      /Unknown submissionHandle.*loopforge_status.*handle/);
+    assert.deepEqual(capture(), before);
+  });
+
   it("cannot apply a submission's old receipt across a concurrently accepted Dream", async () => {
     await add(named());
     const digest = await activate();

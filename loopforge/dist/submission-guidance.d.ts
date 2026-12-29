@@ -103,6 +103,7 @@ export declare const MEMORY_PATCH_GUIDANCE: {
  *  what to save: an applied dream is already persisted, so a retry, a restart
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
+export declare const HOSTED_DREAM_GUIDANCE = "Send memory_patch and optionally delivery. The host binds this call to the held work. Omit submissionHandle. ";
 export declare const DREAM_TOOL_DESCRIPTION: string;
 /** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
  *  describes a capability and its cost — never a frequency rule. The

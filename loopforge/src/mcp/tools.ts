@@ -40,7 +40,7 @@ import {
   INITIAL_EXCERPT_SCHEMA,
   TOOL_HELP,
   DREAM_DELIVERY_GUIDANCE,
-  DREAM_TOOL_DESCRIPTION,
+  DREAM_TOOL_DESCRIPTION, HOSTED_DREAM_GUIDANCE,
   NEXT_ACTIONS,
   fieldGuideDescription,
   memoryPatchSchemaHint,
@@ -72,13 +72,6 @@ const SUBMISSION_HANDLE_SCHEMA = {
   },
   required: ["sessionId", "roundId", "transactionId"],
   additionalProperties: false,
-};
-
-/** Other tools share the closed shape without duplicating recovery routing. */
-const SUBMISSION_HANDLE_SCHEMA_COMPACT = {
-  ...SUBMISSION_HANDLE_SCHEMA,
-  description:
-    "Copy the current held handle verbatim. A stale handle never submits work.",
 };
 
 /** Output form: absent/null on terminal or non-held results, exact shape when
@@ -298,7 +291,7 @@ const TOOL_BASE_SCHEMAS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
         memory_patch: {
           // The advertised schema replaces this with the shared
           // memoryPatchSchemaHint("dream"); the dispatch schema stubs it so
@@ -325,7 +318,7 @@ const TOOL_BASE_SCHEMAS = [
     inputSchema: {
       type: "object" as const,
       properties: {
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
       },
       required: ["submissionHandle"],
       additionalProperties: false,
@@ -406,7 +399,7 @@ const TOOL_BASE_SCHEMAS = [
           description: "Session ID to pause.",
         },
         submissionHandle: {
-          ...SUBMISSION_HANDLE_SCHEMA_COMPACT,
+          ...SUBMISSION_HANDLE_SCHEMA,
           description: "Optional failed-delivery guard. Pause only this live, idle held transaction. Omit for an explicit interrupt.",
         },
       },
@@ -487,7 +480,7 @@ const TOOL_BASE_SCHEMAS = [
           description:
             "request opens a durable question; respond delivers the operator's answer.",
         },
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
         question: {
           type: "string" as const,
           maxLength: 1000,
@@ -660,7 +653,7 @@ const CHECKPOINT_OUTPUT_SCHEMA: JsonSchema = {
     ok: { type: "boolean" },
     error: { type: "object", additionalProperties: true },
     sessionId: { type: "string" },
-    submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+    submissionHandle: SUBMISSION_HANDLE_SCHEMA,
     checkpointId: { type: "string" },
     round: { type: "number" },
     role: { const: "mid" },
@@ -984,8 +977,16 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
 }));
 
 export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
-  if (tool.name !== "loopforge_status") return tool;
   const schema = tool.inputSchema;
+  if (tool.name === "loopforge_dream") {
+    // Only the agent surface changes. The private call still passes the
+    // admission-time version through the same strict dispatch as standalone.
+    const { submissionHandle: _held, ...properties } = schema.properties as JsonSchema;
+    return { ...tool, description: HOSTED_DREAM_GUIDANCE + tool.description, inputSchema: {
+      ...schema, properties, required: (schema.required as string[]).filter(key => key !== "submissionHandle"),
+    } };
+  }
+  if (tool.name !== "loopforge_status") return tool;
   return { ...tool, inputSchema: { ...schema, properties: { ...schema.properties as JsonSchema, ...statusViews(true) } } };
 });
 

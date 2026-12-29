@@ -17,7 +17,7 @@ import { resolve } from "node:path";
 import {
   START_INPUT_KEYS,
   TOOL_OUTPUT_SCHEMAS,
-  TOOL_SCHEMAS,
+  TOOL_SCHEMAS, HOSTED_TOOL_SCHEMAS,
   validateToolDispatchInput,
 } from "../mcp/tools.js";
 import { TOOL_HELP } from "../submission-guidance.js";
@@ -471,7 +471,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     }
   });
 
-  it("v4.1.7: status publishes the handle view and the compact handle schema has one route home", () => {
+  it("every explicit submission handle points to the same read-only lookup", () => {
     const status = TOOL_SCHEMAS.find((tool) => tool.name === "loopforge_status")!;
     const view = ((status.inputSchema as SchemaNode).properties as SchemaNode)
       .view as SchemaNode;
@@ -484,8 +484,18 @@ describe("MCP schema ↔ protocol schema sync", () => {
       const tool = TOOL_SCHEMAS.find((item) => item.name === name)!;
       const handle = ((tool.inputSchema as SchemaNode).properties as SchemaNode)
         .submissionHandle as SchemaNode;
-      assert.doesNotMatch(String(handle.description), /loopforge_status view="handle"/,
-        `${name} does not repeat the lost-handle route`);
+      assert.match(String(handle.description), /loopforge_status view="handle"/, name);
     }
+  });
+
+  it("hosted Dream hides only its input handle and leaves standalone dispatch strict", () => {
+    const hosted = HOSTED_TOOL_SCHEMAS.find(tool => tool.name === "loopforge_dream")!;
+    const original = TOOL_SCHEMAS.find(tool => tool.name === hosted.name)!;
+    assert.deepEqual(Object.keys(hosted.inputSchema.properties as SchemaNode).sort(), ["delivery", "memory_patch"]);
+    assert.deepEqual(hosted.inputSchema.required, ["memory_patch"]);
+    assert.equal(hosted.inputSchema.additionalProperties, false);
+    assert.match(hosted.description, /Omit submissionHandle/);
+    assert.deepEqual(original.inputSchema.required, ["submissionHandle", "memory_patch"]);
+    assert.deepEqual(hosted.outputSchema, original.outputSchema);
   });
 });

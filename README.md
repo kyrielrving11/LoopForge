@@ -207,8 +207,9 @@ expires when the live work changes. Recovery still uses the complete current wor
 
 Responses that hold a round return a durable `loopId` and an exact
 `submissionHandle`. Pass the handle unchanged to `loopforge_next`,
-`loopforge_dream`, `loopforge_checkpoint`, and `loopforge_operator_assist`. A
-stale handle has zero side effects; it cannot submit, save, capture a
+`loopforge_checkpoint`, `loopforge_operator_assist` and standalone `loopforge_dream`.
+Hosted Dream only takes `memory_patch` and optional `delivery`. The supervisor binds
+the version held at admission. A stale handle cannot submit, save, capture a
 checkpoint, or advance the round.
 
 ## Keeping the original task and recovering work

@@ -14,7 +14,7 @@ import { isRecord } from "../token-utils.js";
 import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
-import { CORE_SELF_EVALUATION_FIELDS, INITIAL_EXCERPT_SCHEMA, TOOL_HELP, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
+import { CORE_SELF_EVALUATION_FIELDS, INITIAL_EXCERPT_SCHEMA, TOOL_HELP, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, HOSTED_DREAM_GUIDANCE, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, } from "../submission-guidance.js";
 import { COMPRESSED_PROMPT_ROUTING, CONTEXT_MODE_DESCRIPTION, OPERATOR_ASSISTANCE_GUIDANCE, ROUND_BOUNDARY_INVOCATION_LOST, } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
@@ -35,11 +35,6 @@ const SUBMISSION_HANDLE_SCHEMA = {
     },
     required: ["sessionId", "roundId", "transactionId"],
     additionalProperties: false,
-};
-/** Other tools share the closed shape without duplicating recovery routing. */
-const SUBMISSION_HANDLE_SCHEMA_COMPACT = {
-    ...SUBMISSION_HANDLE_SCHEMA,
-    description: "Copy the current held handle verbatim. A stale handle never submits work.",
 };
 /** Output form: absent/null on terminal or non-held results, exact shape when
  *  present. */
@@ -245,7 +240,7 @@ const TOOL_BASE_SCHEMAS = [
         inputSchema: {
             type: "object",
             properties: {
-                submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+                submissionHandle: SUBMISSION_HANDLE_SCHEMA,
                 memory_patch: {
                     // The advertised schema replaces this with the shared
                     // memoryPatchSchemaHint("dream"); the dispatch schema stubs it so
@@ -271,7 +266,7 @@ const TOOL_BASE_SCHEMAS = [
         inputSchema: {
             type: "object",
             properties: {
-                submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+                submissionHandle: SUBMISSION_HANDLE_SCHEMA,
             },
             required: ["submissionHandle"],
             additionalProperties: false,
@@ -349,7 +344,7 @@ const TOOL_BASE_SCHEMAS = [
                     description: "Session ID to pause.",
                 },
                 submissionHandle: {
-                    ...SUBMISSION_HANDLE_SCHEMA_COMPACT,
+                    ...SUBMISSION_HANDLE_SCHEMA,
                     description: "Optional failed-delivery guard. Pause only this live, idle held transaction. Omit for an explicit interrupt.",
                 },
             },
@@ -425,7 +420,7 @@ const TOOL_BASE_SCHEMAS = [
                     enum: ["request", "respond"],
                     description: "request opens a durable question; respond delivers the operator's answer.",
                 },
-                submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+                submissionHandle: SUBMISSION_HANDLE_SCHEMA,
                 question: {
                     type: "string",
                     maxLength: 1000,
@@ -588,7 +583,7 @@ const CHECKPOINT_OUTPUT_SCHEMA = {
         ok: { type: "boolean" },
         error: { type: "object", additionalProperties: true },
         sessionId: { type: "string" },
-        submissionHandle: SUBMISSION_HANDLE_SCHEMA_COMPACT,
+        submissionHandle: SUBMISSION_HANDLE_SCHEMA,
         checkpointId: { type: "string" },
         round: { type: "number" },
         role: { const: "mid" },
@@ -901,9 +896,17 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
     },
 }));
 export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
+    const schema = tool.inputSchema;
+    if (tool.name === "loopforge_dream") {
+        // Only the agent surface changes. The private call still passes the
+        // admission-time version through the same strict dispatch as standalone.
+        const { submissionHandle: _held, ...properties } = schema.properties;
+        return { ...tool, description: HOSTED_DREAM_GUIDANCE + tool.description, inputSchema: {
+                ...schema, properties, required: schema.required.filter(key => key !== "submissionHandle"),
+            } };
+    }
     if (tool.name !== "loopforge_status")
         return tool;
-    const schema = tool.inputSchema;
     return { ...tool, inputSchema: { ...schema, properties: { ...schema.properties, ...statusViews(true) } } };
 });
 const TOOL_DISPATCH_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({

@@ -92,7 +92,7 @@ MCP Dream 生效后优先返回变更回执和新句柄。需要完整提示词�
 
 ### Handle 用来保护当前持有轮次
 
-持有轮次的响应会返回持久的 `loopId` 和精确的 `submissionHandle`。调用 `loopforge_next`、`loopforge_dream`、`loopforge_checkpoint` 和 `loopforge_operator_assist` 时，必须原样传回该 handle。过期 handle 不会产生副作用，不能提交结果、保存状态、创建检查点或推进轮次。
+持有轮次的响应会返回持久的 `loopId` 和精确的 `submissionHandle`。调用 `loopforge_next`、`loopforge_checkpoint`、`loopforge_operator_assist` 和独立 MCP 的 `loopforge_dream` 时，必须原样传回该 handle。受控会话的 Dream 只传 `memory_patch` 和可选的 `delivery`，由宿主绑定调用获准时的版本。过期 handle 不会产生副作用，不能提交结果、保存状态、创建检查点或推进轮次。
 
 ## 原始任务与恢复保护
 

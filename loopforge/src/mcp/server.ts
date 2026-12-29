@@ -92,7 +92,7 @@ const LATEST_PROTOCOL_VERSION = "2025-06-18";
 const WORK_INSTRUCTIONS = [
   "loopforge_dream revises held memory and never ends the round. ",
   "loopforge_checkpoint saves a restore point.\n",
-  "Use the latest returned submissionHandle unchanged. A stale handle submits nothing. ",
+  "When required by the tool, copy submissionHandle from the latest result or loopforge_status(view=handle). ",
   "Recovery needs a checkpoint ID (ck-...), never a round number. ",
   "Follow the `loopforge_next` tool schema for field meanings and legal shape. ",
   "Use supplied IDs for existing references.",
@@ -441,6 +441,8 @@ export class McpServer {
         ? controlled && !start && params.generation === owner.generation &&
           (resume || (owner.phase === "active" && owner.instance?.instanceId === params.instanceId))
         : !this.channel || start || resume;
+      if (!allowed && controlled && !loopId && args.submissionHandle !== undefined)
+        throw new JsonRpcError(-32602, 'Unknown submissionHandle. Read loopforge_status(loopId, view="handle") and review current work before retrying.');
       if (!allowed) throw new JsonRpcError(-32602, "Inactive host generation");
       if (controlled && owner && typeof loopId === "string" && params.name === "loopforge_next" &&
           args.evaluation && args.currentUserInstruction === undefined && args.recovery === undefined) {

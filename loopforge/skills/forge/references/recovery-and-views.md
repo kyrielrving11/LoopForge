@@ -124,8 +124,8 @@ version, or `section="revisions"` for history. Use `section="all"` alone
 for all current bodies. Compare a claim to its cited input or
 observation. The round on an entry dates the edit, not the event described.
 
-Use `loopforge_dream` with the current handle to save a provisional finding
-during a long attempt. For example, the following `memory_patch` records
+Use `loopforge_dream` to save a provisional finding during a long attempt.
+Only standalone Dream takes an explicit `submissionHandle`. For example, the following `memory_patch` records
 a question and selects it for an independent start in this attempt.
 
 ```json

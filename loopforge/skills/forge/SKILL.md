@@ -23,10 +23,10 @@ For syntax on demand, use `loopforge_status(view="help")` or include
 For earlier rounds use `loopforge_status(loopId, view="history")`. Add
 `select="timeline"` to include rollbacks.
 
-Keep the `loopId`. Pass the latest `submissionHandle` unchanged to
-`loopforge_next`, `loopforge_dream`, `loopforge_checkpoint` and
-`loopforge_operator_assist` when available. Lifecycle controls use their own IDs.
-A prompt can arrive without it. Fetch it with
+Keep the `loopId`. Hosted `loopforge_dream` takes `memory_patch` and optional
+`delivery`. The host supplies its handle. For standalone Dream, `loopforge_next`,
+`loopforge_checkpoint` and `loopforge_operator_assist`, copy the latest
+`submissionHandle` unchanged. If missing, fetch it with
 `loopforge_status(loopId, view="handle")`. A stale handle cannot submit work.
 Check for revised instructions before retrying.
 

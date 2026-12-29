@@ -270,7 +270,9 @@ export interface CheckpointRef {
  *  through `loopforge_resume`. When supplied to `loopforge_pause` alongside
  *  sessionId, it limits the pause to this idle, live, leased attempt. This
  *  allows a host to withdraw a failed delivery without cancelling later work.
- *  An explicit operator pause without a handle can still interrupt work. */
+ *  An explicit operator pause without a handle can still interrupt work.
+ *  In hosted Dream the supervisor supplies the version held at admission.
+ *  Standalone clients supply it explicitly. The core never guesses a version. */
 export interface SubmissionHandle {
     sessionId: string;
     roundId: string;

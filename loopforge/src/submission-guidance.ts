@@ -71,7 +71,7 @@ export const NEXT_ACTIONS =
   "without submitting or advancing.";
 
 export const MEMORY_ID_GUIDANCE =
-  "Choose a stable ID for a new Loop Memory entry; reuse the exact ID to revise it.";
+  "Omit id to add a new note. Reuse the exact id to edit. Name a note to reference it in the same patch.";
 
 export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE =
   "Keep judgments or unresolved alternatives later rounds cannot readily recover. Old tool outputs may be unavailable. " +
@@ -115,10 +115,8 @@ export const MEMORY_PATCH_GUIDANCE = {
   },
   example: {
     upsert: [{
-      id: "plan",
       text: "<what later rounds cannot re-read>",
     }],
-    remove: [],
   },
   evaluationDescription: memoryPatchDescription("evaluation"),
   recoveryDescription: memoryPatchDescription("recovery"),
@@ -147,7 +145,7 @@ function memoryPatchDescription(variant: "evaluation" | "recovery" | "dream"): s
   const purpose = variant === "recovery" ? "Recovery is upsert-only." :
     (variant === "dream" ? "Dream updates held memory." : "Commits with the round. No need to copy saved Dreams.") +
     " " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE;
-  const usage = variant === "evaluation" ? "Omit when unchanged." : "Required. {} leaves memory unchanged.";
+  const usage = variant === "dream" ? "Required. {} leaves memory unchanged." : "Omit when unchanged.";
   return `${usage} ${purpose} New entries are shelved. ` +
     `Use each ID once per array. ID ${idPattern.source}. Max ${patchBytes} UTF-8 bytes.`;
 }
@@ -156,10 +154,10 @@ function memoryPatchDescription(variant: "evaluation" | "recovery" | "dream"): s
  * Values in angle brackets stand for caller-selected references. */
 export const TOOL_HELP = {
   memory: {
-    read: "Use loopId and view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
-    write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
+    read: "Use view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
+    write: "In memory_patch use upsert with text. Omit id for a new note or reuse an exact id to edit. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
     display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.",
-    review: "Use revisit with an array of {memoryId,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.",
+    review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.",
     changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.",
     example: { loopId: "<loopId>", view: "memory", memoryIds: ["plan"] },
   },
@@ -169,12 +167,12 @@ export const TOOL_HELP = {
     example: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
   },
   inputs: {
-    read: "Use loopId and view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.",
+    read: "Use view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.",
     excerpt: "For select=initial use the exact initialRef as excerpt.ref with UTF-16 offsets, end exclusive. For select=read with a partId provide one localRef.",
     example: { view: "inputs", loopId: "<loopId>", select: "read", refs: ["<localRef>"], partId: "<partId>" },
   },
   history: {
-    read: "Use loopId and view=history for reports. Pass round or exact refs for a record. Select timeline for an ordered index including rollbacks, with optional inclusive start/end and detail=true for retained evidence.",
+    read: "Use view=history for reports. Pass round or exact refs for a record. Select timeline for an ordered index including rollbacks, with optional inclusive start/end and detail=true for retained evidence.",
     example: { loopId: "<loopId>", view: "history", select: "timeline", start: 2, end: 5 },
   },
   compare: {
@@ -244,7 +242,7 @@ const GUIDES: FieldGuide[] = [
     nature: "report",
     downstream: "Audit report; never auto-promoted.",
     toolDescription:
-      "Only for delegated work. Entries without valid outcomes are dropped with a diagnostic.",
+      "Only for delegated work. Include agentId only if known. Entries without valid outcomes are dropped.",
     reportOnly: true,
   },
   {
@@ -305,12 +303,12 @@ export function memoryPatchSchemaHint(
     properties: {
       upsert: {
         description:
-          "Array of {id,text,title?,sources?}. " + MEMORY_ID_GUIDANCE,
+          "Array of {text,id?,title?,sources?}. " + MEMORY_ID_GUIDANCE,
         items: {
           properties: {
             id: {
               description:
-                "Stable ID matching the patch limits.",
+                "Optional for new notes.",
             },
             text: {
               description:
@@ -333,8 +331,8 @@ export function memoryPatchSchemaHint(
         revisit: {
           description: "Bookmark a text version without expanding it. Read via section=revisit.",
           type: "array", items: { type: "object", properties: {
-            memoryId: { type: "string" }, op: { enum: ["mark", "clear"] },
-          }, required: ["memoryId", "op"], additionalProperties: false },
+            id: { type: "string" }, op: { enum: ["mark", "clear"] },
+          }, required: ["id", "op"], additionalProperties: false },
         },
         opening: {
           type: ["object", "null"],

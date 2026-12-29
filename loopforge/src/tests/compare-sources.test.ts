@@ -55,7 +55,7 @@ describe("exact comparisons and opt-in provider observations", () => {
     assert.deepEqual(handle(), current);
     assert.deepEqual(durable(), before);
     const patch = { upsert: [{ id: "difference", text: "test a late posting", sources: [ref, original] }],
-      revisit: [{ memoryId: "difference", op: "mark" as const }] };
+      revisit: [{ id: "difference", op: "mark" as const }] };
     assert.ok((await manager.dream(handle(), patch)).dream?.applied);
     const history = loadCommittedHistory(store, loopId);
     const invalid = structuredClone(held());

@@ -1334,7 +1334,7 @@ export class RoundTransactionCoordinator {
       return existing;
     }
 
-    // v4.1.2: a recovery patch is required, upsert-only, and must compose
+    // The stored recovery patch is required, upsert-only, and must compose
     // with the base visible at its fork point. Direct/library callers bypass
     // the MCP boundary; the Vault must never receive a directive that the
     // next fold would reject.

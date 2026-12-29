@@ -64,7 +64,7 @@ export interface ExplainRound {
     report: {
         output_summary: string;
         worker_results: Array<{
-            agent_id: string;
+            agent_id?: string;
             sub_task: string;
             result_summary: string;
             outcome: string;

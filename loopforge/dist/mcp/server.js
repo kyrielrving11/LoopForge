@@ -74,8 +74,8 @@ export function applyToolEnvelope(output) {
  * envelope fields, never rewrite source text, human IDs or memory references. */
 function agentReceipt(result) {
     const { prompt, loopId, sessionId, submissionHandle, guidanceId, stateHash, deliveryRef, contextReason, contextMode, level, requestId, answeredRequestId, lease, ...visible } = result;
-    if (visible.view === "current" && !visible.select && Array.isArray(visible.items)) {
-        // This index is a single location, never a paginated source read.
+    if (visible.view === "current" && !visible.select && visible.coverage === "complete" && Array.isArray(visible.items)) {
+        // Strip private position keys only on a complete index. Preserve paging on fragments.
         return JSON.stringify({ ok: visible.ok, view: visible.view, items: visible.items.map(item => {
                 if (!isRecord(item))
                     return item;
@@ -406,9 +406,11 @@ export class McpServer {
         }
         // Ownership comes from the private peer, never the tool payload. The
         // ordinary MCP path retains per-loop scheduling and immediate control.
-        const args = params.arguments ?? {};
+        let args = params.arguments ?? {};
         let turn;
         if (params.name === "loopforge_status") {
+            if (this.channel && args.view === undefined)
+                args = { ...args, view: "current" };
             if (this.channel && typeof args.view === "string" && DIAGNOSTIC_VIEWS.includes(args.view))
                 throw new JsonRpcError(-32602, "Use standalone LoopForge for diagnostics. Work history is available via view=history.");
         }
@@ -472,6 +474,20 @@ export class McpServer {
             throw error;
         }
         const isError = wrapped.ok === false;
+        if (this.channel && name === "loopforge_status" && !isError) {
+            // Generated lookup examples must be callable verbatim. Never transform
+            // arbitrary source bodies or IDs inside user-provided material.
+            const unbind = (example) => { if (isRecord(example))
+                delete example.loopId; };
+            if (isRecord(wrapped.guide))
+                unbind(wrapped.guide.example);
+            unbind(wrapped.readCurrentExample);
+            if (wrapped.view === "current" && (!args.select || args.select === "focus") && Array.isArray(wrapped.items))
+                for (const item of wrapped.items) {
+                    if (isRecord(item) && isRecord(item.work) && isRecord(item.work.read))
+                        Object.values(item.work.read).forEach(unbind);
+                }
+        }
         // Extract the compiled prompt (present in start/next/resume responses).
         // MCP content annotations signal priority to the host so it can
         // preserve critical assistant-facing content during compaction.
@@ -517,7 +533,7 @@ export class McpServer {
         const result = isError ? { content, isError: true } : { content };
         if (this.channel && (name === "loopforge_next" || name === "loopforge_dream" ||
             name === "loopforge_operator_assist" || name === "loopforge_checkpoint" ||
-            (name === "loopforge_status" && (!args.view || args.view === "session" || (args.view === "current" && !args.select))))) {
+            (name === "loopforge_status" && (args.view === "session" || (args.view === "current" && !args.select))))) {
             result.agentText = agentReceipt(wrapped);
         }
         const bytes = this.maxToolResultBytes === Infinity ? 0 : Buffer.byteLength(JSON.stringify(result));

@@ -227,7 +227,7 @@ const TOOL_BASE_SCHEMAS = [
               additionalProperties: true,
             },
           },
-          required: ["target_checkpoint_id", "reason", "memory_patch"],
+          required: ["target_checkpoint_id", "reason"],
           additionalProperties: false,
         },
         evaluation: {
@@ -250,7 +250,7 @@ const TOOL_BASE_SCHEMAS = [
               items: {
                 type: "object" as const,
                 properties: {
-                  agentId: { type: "string" as const },
+                  agentId: { type: "string" as const, description: "Only if supplied by the worker host." },
                   subTask: { type: "string" as const },
                   resultSummary: { type: "string" as const },
                   outcome: {
@@ -258,7 +258,7 @@ const TOOL_BASE_SCHEMAS = [
                     enum: ["success", "partial", "failed"],
                   },
                 },
-                required: ["agentId", "subTask", "resultSummary", "outcome"],
+                required: ["subTask", "resultSummary", "outcome"],
               },
             },
             blocker: {
@@ -979,7 +979,7 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
 // The host binds the active loop and pins each write before queueing. The
 // private call still uses the strict standalone dispatch and lease checks.
 const hostedDescriptions: Record<string, string> = {
-  loopforge_status: "Read this loop. Use current for orientation, memory for a directory or search, inputs for originals and history for reports. Use help for examples.",
+  loopforge_status: "Call with {} for orientation. Use view=memory for a directory, add search for excerpts or memoryIds for text. Use inputs for originals, history for reports, session for checkpoints and help for examples.",
   loopforge_next: "Submit evaluation or recovery, never both. With currentUserInstruction alone, update the held prompt without advancing. A rejection retries this round.",
   loopforge_checkpoint: "Save the workspace for optional recovery. No arguments. This does not submit work.",
   loopforge_dream: HOSTED_DREAM_GUIDANCE + DREAM_TOOL_DESCRIPTION,

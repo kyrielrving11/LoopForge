@@ -47,7 +47,7 @@ Omit `memory_patch` when nothing changed.
 
 If the host offers `loopforge_operator_assist` and an answer can unblock the
 round, request assistance and relay the actual answer. On reconnect, respect
-a pending request and its ID. Leave hosted recovery to the supervisor.
+a pending request. Leave hosted recovery to the supervisor.
 Without an answer channel, continue independent work or submit `blocked`
 when no progress is possible.
 Use `loopforge_checkpoint` to save a mid-round restore point. For rollback, read the
@@ -62,10 +62,11 @@ Check an external action at its destination before repeating it.
 ## Keep the next conversation useful
 
 - **During work**, use `loopforge_dream` for a judgment worth keeping now.
-  An effective change saves the draft without ending the round. New memory
-  starts shelved. List `view="memory"` and pass `memoryIds` for text or `search` for excerpts.
+  Use `{"memory_patch":{"upsert":[{"text":"…"}]}}` to add a shelved note.
+  The receipt returns its ID. Reuse the exact `id` to edit. Give a new note
+  an ID when referring to it in the same patch. List `view="memory"` and pass `memoryIds` for text or `search` for excerpts.
 - **For a doubt worth revisiting**, preserve the counterexample or missing
-  distinction in memory. Optionally add `revisit: [{memoryId: "sample", op: "mark"}]`.
+  distinction in memory. Optionally add `revisit: [{id: "sample", op: "mark"}]`.
   Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to
   withdraw a mark. In the optional `output_summary` summarize work done, failed
   attempts, obstacles and open questions for the direct successor. A fresh

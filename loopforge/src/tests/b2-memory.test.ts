@@ -68,6 +68,45 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B2 / versioned memory and visible sources", () => {
+  it("allocates distinct IDs once, preserves raw text and never creates identities on replay", async () => {
+    const payload = { upsert: [{ text: memo.text }, { text: memo.text }] };
+    const before = handle();
+    const result = await manager.dream(before, payload);
+    const ids = result.dream?.memory?.upserted;
+    assert.ok(ids && ids.length === 2);
+    assert.equal(new Set(ids).size, 2);
+    assert.ok(ids.every(id => LOOP_MEMORY_LIMITS.idPattern.test(id)));
+    assert.ok(payload.upsert.every(item => !("id" in item)));
+    assert.equal(current(ids[0]).entry.text, memo.text);
+    const snapshot = durable();
+    assert.equal((await manager.dream(before, payload)).submissionError?.code, "submission_handle_mismatch");
+    assert.deepEqual(durable(), snapshot);
+    assert.ok(validateLoopMemoryPatch(payload, emptyLoopMemoryView(), { allowRemove: true }).issues.length);
+    await write({ upsert: [{ id: ids[0]!, text: "edited" }], revisit: [{ id: ids[0]!, op: "mark" }] });
+    assert.equal(current(ids[0]).entry.text, "edited");
+    assert.equal(current(ids[1]).entry.text, memo.text);
+    const work = { subTask: "check", resultSummary: "checked", outcome: "partial" };
+    const submitted = await manager.advance(handle(), { decision: "continue", next_context: "fresh_invocation",
+      memory_patch: { upsert: [{ text: "next" }] }, worker_results: [work] });
+    assert.ok(submitted.prompt);
+    const saved = loadCommittedHistory(store, loopId).rounds[0]!.evaluation!;
+    assert.deepEqual(saved.worker_results, [work]);
+    const added = saved.memory_patch.upsert![0]!.id;
+    assert.ok(added && !ids.includes(added));
+    assert.equal(current(added).entry.text, "next");
+    assert.deepEqual(loadCommittedHistory(store, loopId).rounds[0]!.evaluation, saved);
+  });
+
+  it("rejects malformed IDs and mixed patches without saving the unnamed portion", async () => {
+    for (const change of [{ upsert: [{ text: "new" }, { id: "", text: "bad" }] },
+      { upsert: [{ text: "new" }], revisit: [{ memoryId: "missing", op: "mark" }] },
+      { upsert: [{ id: null, text: "new" }] }]) {
+      const before = durable();
+      assert.equal((await manager.dream(handle(), change)).submissionError?.code, "dream_invalid");
+      assert.deepEqual(durable(), before);
+    }
+  });
+
   it("locates invalid source elements without echoing them or discarding valid citations on retry", async () => {
     const ref = await receive(input("message", "1"));
     const before = durable(), token = handle();
@@ -99,7 +138,7 @@ describe("B2 / versioned memory and visible sources", () => {
   });
 
   it("preserves a voluntary review mark across handoff, restarts and edits without exposing bodies", async () => {
-    const mark = { memoryId: memo.id, op: "mark" } as const;
+    const mark = { id: memo.id, op: "mark" } as const;
     const clear = { ...mark, op: "clear" } as const;
     const list = () => rows<{ id: string; earlierText: boolean; mark: { textRef: string } }>({ section: "revisit" });
     await refuse({ revisit: [mark] });
@@ -143,7 +182,7 @@ describe("B2 / versioned memory and visible sources", () => {
 
   it("a bare text edit on submission reports a review of earlier text in live and reconstructed receipts", async () => {
     const ref = await receive(input("sample", "1"));
-    await write({ upsert: [{ ...memo, sources: [ref] }], revisit: [{ memoryId: memo.id, op: "mark" }] });
+    await write({ upsert: [{ ...memo, sources: [ref] }], revisit: [{ id: memo.id, op: "mark" }] });
     const old = current().version.textRef;
     const next = await manager.advance(handle(), evaluationFor({ memoryPatch: {
       upsert: [{ id: memo.id, text: "Revised interpretation" }],

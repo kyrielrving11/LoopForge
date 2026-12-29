@@ -87,7 +87,7 @@ describe("v4.1.7 — dream delivery modes", () => {
     try {
       const saved = await TOOL_HANDLERS.loopforge_dream(mgr, {
         submissionHandle: mgr.getSubmissionHandle(sessionId),
-        memory_patch: { upsert: [{ id: "x", text: "private doubt" }], revisit: [{ memoryId: "x", op: "mark" }] },
+        memory_patch: { upsert: [{ id: "x", text: "private doubt" }], revisit: [{ id: "x", op: "mark" }] },
       });
       assert.equal((saved.dream as { delivery: string }).delivery, "effect");
       assert.doesNotMatch(JSON.stringify(saved), /private doubt/);

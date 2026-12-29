@@ -83,7 +83,7 @@ export interface ExplainRound {
   report: {
     output_summary: string;
     worker_results: Array<{
-      agent_id: string;
+      agent_id?: string;
       sub_task: string;
       result_summary: string;
       outcome: string;
@@ -236,7 +236,7 @@ export function buildExplain(
     });
 
     const workerResults = (view.evaluation?.worker_results ?? []).map(worker => ({
-      agent_id: worker.agentId,
+      ...(worker.agentId && { agent_id: worker.agentId }),
       sub_task: worker.subTask,
       result_summary: worker.resultSummary,
       outcome: worker.outcome,
@@ -505,7 +505,7 @@ export function renderExplain(result: ExplainResult): string {
         `${summary.text}${summary.truncated ? " [truncated]" : ""}`,
       );
       for (const worker of round.report.worker_results) {
-        lines.push(`    worker ${worker.agent_id} (${worker.outcome}): ${worker.result_summary.slice(0, 160)}`);
+        lines.push(`    worker${worker.agent_id ? " " + worker.agent_id : ""} (${worker.outcome}): ${worker.result_summary.slice(0, 160)}`);
       }
     }
     // v4.1.4: dreams are printed before the evaluation patch, in the order

@@ -635,7 +635,7 @@ export declare class RoundLifecycle {
      *  method only validates it against committed facts, records the rollback
      *  directive and compiles the redo. It never runs ordinary verification or
      *  enforcement on the abandoned work. */
-    recover(sessionId: string, recovery: RecoveryRequest, inputs?: InvocationInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
+    recover(sessionId: string, recovery: Required<RecoveryRequest>, inputs?: InvocationInputs, operation?: OperationContext, context?: HistoryContext): Promise<AdvanceResult>;
     /** Execute the committed directive's restore and return the redo prompt. */
     private restoreAndPrepareRedo;
     /** Core cycle entry used by SessionManager.advance after the queue + lease

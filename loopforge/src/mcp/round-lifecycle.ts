@@ -3954,7 +3954,7 @@ export class RoundLifecycle {
    *  enforcement on the abandoned work. */
   async recover(
     sessionId: string,
-    recovery: RecoveryRequest,
+    recovery: Required<RecoveryRequest>,
     inputs?: InvocationInputs,
     operation?: OperationContext,
     context?: HistoryContext,

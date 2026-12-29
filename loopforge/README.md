@@ -409,6 +409,9 @@ writing. This release has no remote identity service.
 ### Memory controls in 4.2.0
 
 New entries start shelved. Empty memory shows just the lookup route.
+Create one with `{"upsert":[{"text":"…"}]}` in `memory_patch`. Each unnamed
+entry receives its own ID in the receipt. Use that ID to edit. Pick an ID
+yourself when referencing a new entry in the same patch.
 Use `display: [{id: "plan", expanded: true}]` to keep a body visible, `false` to shelve it,
 and `remove` to retire a current ID. A continuing evaluation can use
 `show_next` for a shelved entry in the direct successor only. Explicit edits
@@ -417,7 +420,7 @@ or shelving cancel a temporary appearance. Recovery accepts only upserts.
 ```json
 {
   "upsert": [{"id":"import","text":"Cache or delayed reply. Unresolved.","sources":["<localRef>"]}],
-  "revisit": [{"op":"mark","memoryId":"import"}]
+  "revisit": [{"op":"mark","id":"import"}]
 }
 ```
 
@@ -575,7 +578,7 @@ for a change receipt and the new handle. Request `full` to obtain the
 recompiled working prompt. Standalone clients can verify the derived state
 file against the private `stateHash`. LoopForge returns the full prompt and a fallback reason if
 other action information could have changed.
-Use `revisit: [{memoryId: "sample", op: "mark"}]` on an existing or newly upserted
+Use `revisit: [{id: "sample", op: "mark"}]` on an existing or newly upserted
 memory. Read `view=memory section=revisit` for marked versions. Edits retain
 the previous mark until re-marked, cleared or removed. Preview saved changes
 with `view=current select=draft`. These reads leave the held work unchanged.
@@ -649,7 +652,7 @@ The committed record always carries a patch. Omitting it produces `{}` without a
 Only `continue` takes `next_context` (also `fresh_invocation`) and may set
 `memory_patch.show_next` or `memory_patch.opening`. Only `blocked` takes `blocker` (1–500 UTF-16 code
 units after trimming). Omit forbidden keys entirely. Optional `output_summary`
-and `worker_results` are author reports. Summarize progress, failed work and open
+and `worker_results` are author reports. Omit `agentId` if unknown. Summarize progress, failed work and open
 questions for the direct successor, who can read the committed summary with
 `view=current select=handoff`. A fresh successor receives the short summary or a link. Worker outcomes are local to workers.
 Consult `loopforge_next` for the full field descriptions.
@@ -721,8 +724,7 @@ restore leaves the directive pending and the session resumable. LoopForge does
 not choose the target, restore the workspace on its own, or interpret the
 Agent's reason: only an explicit Agent recovery request executes a restore.
 Redo uses a child branch and is excluded from the active branch history. A
-recovery request must carry an upsert-only `memory_patch` (`{}` means no new
-recovery cognition), committed atomically with the directive and visible only
+recovery request can include an upsert-only `memory_patch`, committed atomically with the directive and visible only
 on the new child branch. The directive
 records the Agent's reason, the target, machine-observed skipped files,
 abandoned rounds, the carried memory entries and the transaction binding; it

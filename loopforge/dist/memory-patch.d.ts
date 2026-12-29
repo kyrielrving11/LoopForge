@@ -16,6 +16,9 @@ export interface LoopMemoryValidation {
     patch?: LoopMemoryPatch;
     issues: LoopMemoryIssue[];
 }
+/** Assign once at the live submission boundary. Validation and replay
+ * require persisted IDs and must never allocate or merge entries. */
+export declare function identifyNewEntries(raw: unknown): unknown;
 export declare function parseMemoryPatch(raw: unknown): LoopMemoryValidation;
 export declare function isLoopMemoryPatchStructure(raw: unknown): raw is LoopMemoryPatch;
 export declare function isDreamPatch(raw: unknown): raw is LoopMemoryPatch;

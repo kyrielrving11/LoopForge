@@ -1,4 +1,3 @@
-/** Validate before attempting lease acquisition, observation or advancement. */
 import type { LoopStore } from "../loop-store.js";
 import type { LoopMemoryPatch } from "../protocol.js";
 import type { CommittedHistory } from "../history.js";

@@ -181,7 +181,7 @@ LoopForge returns the full prompt and explains why. Use
 `loopforge_status(view="handle")` for a lost handle. For a lost conversation,
 use `loopforge_resume` with `invocationLost: true`.
 
-Bookmark an open question with `revisit: [{memoryId: "sample", op: "mark"}]`
+Bookmark an open question with `revisit: [{id: "sample", op: "mark"}]`
 in the patch. Use `view="memory", section="revisit"` to find marked entries
 and `view="current", select="draft"` for a read-only preview of saved work.
 Use `output_summary` for progress, failed attempts and open questions. Only the direct
@@ -190,7 +190,9 @@ Check `earlierText` for a mark on an older version and `inheritedSources`
 for citations carried forward from earlier text. Only an explicit clear
 or removal retires the mark. A report stays in history.
 
-Choose a stable ID for a new judgment and reuse it to revise that judgment.
+Add a note with `{"upsert":[{"text":"…"}]}` in `memory_patch`. LoopForge
+returns a new ID for each unnamed entry. Reuse its exact ID to edit, or name a
+new entry to select it in the same patch.
 Detailed Replay and Explain list memory operations by ID. To read an actual revision,
 use `loopforge_status(loopId, view="memory", memoryIds=["plan"], section="revisions")`.
 An [independent opening](loopforge/README.md#independent-openings-and-delivery)

@@ -340,7 +340,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.match(before.notice, /1 hard constraint/);
     assert.doesNotMatch(before.notice, /READ_ONLY|Do not deploy|Initial 🔎/);
     await manager.dream(initial, { upsert: [{ id: "secret", text: "Private finding" }],
-      revisit: [{ op: "mark", memoryId: "secret" }] });
+      revisit: [{ op: "mark", id: "secret" }] });
     const saved = capture();
     for (const bad of [{ submissionHandle: initial }, { generation: 0 }, { instance: {} }, { channel: "wrong" }])
       await assert.rejects(compact(bad), /compact recovery|Host control unavailable/);

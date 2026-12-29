@@ -216,7 +216,7 @@ export class ReplayBackend {
           complete: delta.progress!.complete,
         }));
       const workerResults = (view.evaluation?.worker_results ?? []).map(worker => ({
-        agent_id: worker.agentId,
+        ...(worker.agentId && { agent_id: worker.agentId }),
         sub_task: worker.subTask,
         result_summary: worker.resultSummary,
         outcome: worker.outcome,

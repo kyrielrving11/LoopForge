@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { excerptShape } from "./initial-input.js";
 /** Independent budgets. The patch budget is for serialized UTF-8 JSON,
  * including escaping and metadata. There is no entry or Dream quota. */
@@ -15,6 +16,16 @@ function nonempty(v) {
 }
 function id(v) {
     return typeof v === "string" && LOOP_MEMORY_LIMITS.idPattern.test(v);
+}
+/** Assign once at the live submission boundary. Validation and replay
+ * require persisted IDs and must never allocate or merge entries. */
+export function identifyNewEntries(raw) {
+    if (!object(raw) || !Array.isArray(raw.upsert))
+        return raw;
+    const unnamed = (item) => object(item) && !Object.hasOwn(item, "id");
+    if (!raw.upsert.some(unnamed))
+        return raw;
+    return { ...raw, upsert: raw.upsert.map(item => unnamed(item) ? { ...item, id: "m-" + randomBytes(10).toString("hex") } : item) };
 }
 export function parseMemoryPatch(raw) {
     const issues = [];
@@ -85,14 +96,14 @@ export function parseMemoryPatch(raw) {
         for (const [i, item] of items.entries()) {
             const path = `.${field}[${i}]`;
             if (field === "revisit") {
-                if (!object(item) || Object.keys(item).length !== 2 || !id(item.memoryId) ||
+                if (!object(item) || Object.keys(item).length !== 2 || !id(item.id) ||
                     (item.op !== "mark" && item.op !== "clear"))
-                    issue(path, "invalid_relation", "expected { memoryId, op: mark or clear }");
-                else if (seen.has(item.memoryId))
-                    issue(path, "duplicate_id", "duplicate revisit " + item.memoryId);
+                    issue(path, "invalid_relation", "expected { id, op: mark or clear }");
+                else if (seen.has(item.id))
+                    issue(path, "duplicate_id", "duplicate revisit " + item.id);
                 else {
-                    seen.add(item.memoryId);
-                    ids.add(item.memoryId);
+                    seen.add(item.id);
+                    ids.add(item.id);
                 }
                 continue;
             }

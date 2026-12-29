@@ -53,7 +53,7 @@ function matchesIds(view: CommittedRoundView, filter: HistoryFilter): boolean {
   if (memoryId && ![...view.dreams, view.evaluation?.memory_patch, view.recovery?.memory_patch]
       .some(patch => patch?.upsert?.some(item => item.id === memoryId) ||
         patch?.remove?.includes(memoryId) || patch?.display?.some(d => d.id === memoryId) ||
-        patch?.revisit?.some(m => m.memoryId === memoryId) ||
+        patch?.revisit?.some(m => m.id === memoryId) ||
         patch?.opening?.items.some(i => i.kind === "memory" && i.memoryId === memoryId) ||
         patch?.show_next?.includes(memoryId))) return false;
   return true;

@@ -156,8 +156,8 @@ export class MemoryState {
             this.next.delete(id);
         }
         const cleared = new Set();
-        for (const [i, { memoryId, op }] of (patch.revisit ?? []).entries()) {
-            const entry = this.versions.get(memoryId);
+        for (const [i, { id, op }] of (patch.revisit ?? []).entries()) {
+            const entry = this.versions.get(id);
             if (!entry) {
                 issue("revisit[" + i + "]", "unavailable", "mark or clear an existing entry");
                 continue;
@@ -165,9 +165,9 @@ export class MemoryState {
             const { revisit, ...rest } = entry;
             if (op === "clear" ? !revisit : revisit?.textRef === rest.textRef)
                 continue;
-            const versionRef = position(memoryId);
+            const versionRef = position(id);
             if (op === "clear")
-                cleared.add(memoryId);
+                cleared.add(id);
             save({ ...rest, versionRef, ...(op === "mark" && {
                     revisit: { markedAt: versionRef, textRef: rest.textRef },
                 }) });

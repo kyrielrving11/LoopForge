@@ -47,7 +47,7 @@ export function parseWorkerResults(raw, sink) {
         if (typeof v !== "object" || v === null || Array.isArray(v))
             return false;
         const w = v;
-        return typeof w.agentId === "string" &&
+        return (w.agentId === undefined || typeof w.agentId === "string") &&
             typeof w.subTask === "string" &&
             typeof w.resultSummary === "string" &&
             (w.outcome === "success" || w.outcome === "partial" || w.outcome === "failed");
@@ -56,7 +56,7 @@ export function parseWorkerResults(raw, sink) {
     if (invalid > 0) {
         sink?.push("worker_results", valid.length === 0 ? DIAG_ALL_ENTRIES_DROPPED : "invalid_entry", "dropped", valid.length === 0
             ? `all ${invalid} reports were malformed; the value was dropped`
-            : `${invalid} report${invalid === 1 ? "" : "s"} missing a string agentId/subTask/resultSummary or a valid outcome dropped`);
+            : `${invalid} report${invalid === 1 ? "" : "s"} with invalid task, summary, outcome or supplied agentId dropped`);
     }
     if (valid.length > 20) {
         sink?.push("worker_results", "too_many", "truncated", "only the first 20 worker reports are kept");
@@ -77,7 +77,7 @@ export function parseWorkerResults(raw, sink) {
             }
         }
         return {
-            agentId: (w.agentId.slice(0, 200)),
+            ...(typeof w.agentId === "string" && w.agentId.trim() ? { agentId: w.agentId.slice(0, 200) } : {}),
             subTask: (w.subTask.slice(0, 500)),
             resultSummary: (w.resultSummary.slice(0, 1000)),
             outcome: w.outcome,

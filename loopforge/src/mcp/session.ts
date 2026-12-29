@@ -13,6 +13,7 @@
  * SessionManager → RoundDriver → RoundCoordinator path.
  */
 
+import { identifyNewEntries } from "../memory-patch.js";
 import type { HostControl } from "../protocol.js";
 import { parseHostControl, type HostTransition } from "./host-control.js";
 import { compactNotice } from "../current-work.js";
@@ -3421,6 +3422,7 @@ export class SessionManager implements SessionRegistry {
     if (!check.ok) return this.dreamMismatchResult(check, session);
     // A malformed or over-ceiling patch is refused BEFORE the queue and the
     // lease heartbeat: zero side effects, and the same handle stays valid.
+    memoryPatch = identifyNewEntries(memoryPatch);
     const malformed = this.lifecycle.dreamStructureRefusal(
       session, check.snapshot, memoryPatch);
     if (malformed) return malformed;
@@ -3600,29 +3602,11 @@ export class SessionManager implements SessionRegistry {
         recovery.reason.length > 500) {
       return invalid("reason must be a non-empty string of at most 500 characters");
     }
-    // v4.1.2: the recovery patch is part of the required contract. It is
-    // structurally validated before the queue/lease; the base-dependent
-    // checks (remove policy, produced entry/char ceilings) run once the
-    // committed target is known. `{}` is a legal no-op.
-    if (!("memory_patch" in recovery) || recovery.memory_patch === undefined) {
-      return {
-        sessionId: session.sessionId,
-        round: session.currentRound,
-        submissionHandle: parsed,
-        prompt: null,
-        submissionError: {
-          code: "recovery_invalid",
-          details: {
-            reason_code: "memory_patch_required",
-            detail:
-              "memory_patch is required; {} means no new recovery cognition.",
-          },
-        },
-      };
-    }
-    const requestedPatch = normalizeLoopMemoryPatch(recovery.memory_patch);
+    // An omitted patch becomes an explicit no-op before validating the directive.
+    const rawPatch = Object.hasOwn(recovery, "memory_patch") ? identifyNewEntries(recovery.memory_patch) : {};
+    const requestedPatch = normalizeLoopMemoryPatch(rawPatch);
     if (!requestedPatch || Object.keys(requestedPatch).some(k => k !== "upsert")) {
-      const issues = loopMemoryStructureIssues(recovery.memory_patch);
+      const issues = loopMemoryStructureIssues(rawPatch);
       if (!issues.length) issues.push({ path: "memory_patch", code: "remove_not_allowed",
         detail: "a recovery patch may only upsert" });
       return {

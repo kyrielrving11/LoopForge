@@ -102,7 +102,7 @@ async function replay(prefixes: Prefix[], mode: "original" | "note" | "marked") 
       if (mode !== "original" && i === 6) {
         const saved = await TOOL_HANDLERS.loopforge_dream(manager, { submissionHandle: handle(),
           memory_patch: { upsert: [{ id: marker, text: body }],
-            ...(mode === "marked" && { revisit: [{ memoryId: marker, op: "mark" }] }) } });
+            ...(mode === "marked" && { revisit: [{ id: marker, op: "mark" }] }) } });
         assert.equal(saved.prompt, undefined);
         assert.equal(marked().length, mode === "marked" ? 1 : 0);
       }

@@ -42,7 +42,7 @@ export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare const FIELD_ORDER: readonly ["decision", "output_summary", "memory_patch", "next_context", "worker_results", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 export declare const NEXT_ACTIONS: string;
-export declare const MEMORY_ID_GUIDANCE = "Choose a stable ID for a new Loop Memory entry; reuse the exact ID to revise it.";
+export declare const MEMORY_ID_GUIDANCE = "Omit id to add a new note. Reuse the exact id to edit. Name a note to reference it in the same patch.";
 export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
 export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
 export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";
@@ -88,10 +88,8 @@ export declare const MEMORY_PATCH_GUIDANCE: {
     };
     readonly example: {
         readonly upsert: readonly [{
-            readonly id: "plan";
             readonly text: "<what later rounds cannot re-read>";
         }];
-        readonly remove: readonly [];
     };
     readonly evaluationDescription: string;
     readonly recoveryDescription: string;
@@ -110,10 +108,10 @@ export declare const DREAM_DELIVERY_GUIDANCE: string;
  * Values in angle brackets stand for caller-selected references. */
 export declare const TOOL_HELP: {
     readonly memory: {
-        readonly read: "Use loopId and view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.";
-        readonly write: "In memory_patch use upsert with id and text. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
+        readonly read: "Use view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.";
+        readonly write: "In memory_patch use upsert with text. Omit id for a new note or reuse an exact id to edit. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
         readonly display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.";
-        readonly review: "Use revisit with an array of {memoryId,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.";
+        readonly review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.";
         readonly changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.";
         readonly example: {
             readonly loopId: "<loopId>";
@@ -135,7 +133,7 @@ export declare const TOOL_HELP: {
         };
     };
     readonly inputs: {
-        readonly read: "Use loopId and view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.";
+        readonly read: "Use view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.";
         readonly excerpt: "For select=initial use the exact initialRef as excerpt.ref with UTF-16 offsets, end exclusive. For select=read with a partId provide one localRef.";
         readonly example: {
             readonly view: "inputs";
@@ -146,7 +144,7 @@ export declare const TOOL_HELP: {
         };
     };
     readonly history: {
-        readonly read: "Use loopId and view=history for reports. Pass round or exact refs for a record. Select timeline for an ordered index including rollbacks, with optional inclusive start/end and detail=true for retained evidence.";
+        readonly read: "Use view=history for reports. Pass round or exact refs for a record. Select timeline for an ordered index including rollbacks, with optional inclusive start/end and detail=true for retained evidence.";
         readonly example: {
             readonly loopId: "<loopId>";
             readonly view: "history";

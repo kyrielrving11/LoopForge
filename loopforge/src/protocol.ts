@@ -48,6 +48,8 @@ export function isNextContext(value: unknown): value is NextContext {
 /** Author text stays verbatim. Missing title/sources inherit. Null clears
  * the title and [] clears citations. A ref never asserts support or truth. */
 export interface LoopMemoryEntry {
+  /** Stored entries always have an ID. At submission, omitting it creates a
+   * separate note. Supplying an existing ID selects the entry to revise. */
   id: string;
   text: string;
   title?: string | null;
@@ -59,7 +61,7 @@ export interface LoopMemoryEntry {
 export interface MemoryChanges {
   /** Author's reading preference, independent of visibility and completion.
    * Mark the resulting text version. Clearing it makes no claim about resolution. */
-  revisit?: { memoryId: string; op: "mark" | "clear" }[];
+  revisit?: { id: string; op: "mark" | "clear" }[];
   upsert?: LoopMemoryEntry[];
   remove?: string[];
   /** Persistent display preference. Omit to inherit. False also cancels temporary display. */
@@ -339,12 +341,8 @@ export interface WorkspaceCheckpointManifest {
 export interface RecoveryRequest {
   target_checkpoint_id: string;
   reason: string;
-  /** v4.1.2: REQUIRED upsert-only Loop Memory patch, committed atomically with
-   *  the directive and visible only on the child branch. `{}` is a legal
-   *  no-op ("no new recovery cognition"). `remove` is rejected as
-   *  `recovery_invalid`: the Agent sees the entries already rendered in the
-   *  redo prompt and can remove them in the redo round. */
-  memory_patch: LoopMemoryPatch;
+  /** Omit for no changes. The normalized directive always stores the patch. */
+  memory_patch?: LoopMemoryPatch;
 }
 
 /** v4.1.1 / v4.1.4: Operator-declared metadata relating one success criterion
@@ -427,7 +425,7 @@ export interface RecoveryDirective {
   skipped_files: string[];
   /** Every committed round abandoned by the directive. */
   abandoned_rounds: number[];
-  /** v4.1.2: the Agent's REQUIRED upsert-only Loop Memory patch, applied
+  /** Normalized upsert-only Loop Memory patch, applied
    *  atomically with the directive and visible only on the child branch
    *  (position `(redo_round, 0)`). `{}` is a legal no-op. */
   memory_patch: LoopMemoryPatch;
@@ -591,7 +589,8 @@ export interface SubmissionReceiptSummary extends SubmissionReceiptBase {
  *  machine verdict and an absent/empty array (no delegation this round)
  *  is always accepted. */
 export interface WorkerResult {
-  agentId: string;
+  /** Optional identity from the actual delegation, never inferred. */
+  agentId?: string;
   subTask: string;
   resultSummary: string;
   outcome: "success" | "partial" | "failed";

@@ -56,8 +56,8 @@ leaves the directive pending and the session stalled; `resume` retries the same
 directive. A restore is not round progress and never counts as command
 evidence.
 
-A recovery request must carry an upsert-only `memory_patch` (`{}` means no new
-recovery cognition). It commits atomically with the directive and is visible
+A recovery request may include an upsert-only `memory_patch`. Omit it for no changes.
+It commits atomically with the directive and is visible
 only on the new child branch; a `remove` operation is rejected. The directive
 records the Agent's reason, the
 target, machine-observed skipped files, abandoned rounds, the carried memory
@@ -114,7 +114,7 @@ ended, the lifecycle owner must resume by durable `loopId`.
 
 ## Memory selection
 
-New entries start shelved. Use `loopforge_status` with `view="memory"`.
+New entries start shelved. Omit `id` to create one and use the returned ID to edit. Use `loopforge_status` with `view="memory"`.
 Read the directory or use `search` for a short excerpt per literal hit.
 Pass `memoryIds` as an array for one or more current texts in order. The
 first page can include `readCurrentExample`. Start a fresh query without
@@ -235,6 +235,6 @@ acceptance or establish a machine observation.
 
 Delegation does not create another LoopForge mode. Give each worker a
 self-contained subtask and hard constraints, then place the result in the
-evaluation's `worker_results` field. The result is saved with the committed
+evaluation's `worker_results` field. Omit `agentId` unless known. The result is saved with the committed
 transaction as an audit report. Record durable findings in Loop Memory.
 Worker outcomes cannot edit the global requirements.

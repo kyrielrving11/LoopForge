@@ -295,7 +295,6 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       const redo = await mgr.recover(started.submissionHandle, {
         target_checkpoint_id: String(mid.checkpointId),
         reason: "return to the mid checkpoint",
-        memory_patch: {},
       });
       assert.ok(redo.prompt, JSON.stringify(redo.submissionError ?? redo.stopDetail));
       assert.equal(readFileSync("a.ts", "utf8"), "checkpoint content");
@@ -613,20 +612,20 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         "an invalid recovery patch writes nothing");
       assert.equal(readOnlyRollbacks(readEntries()).length, 0);
 
-      const missing = await mgr.recover(handle, {
+      const malformed = await mgr.recover(handle, {
         target_checkpoint_id: round2Before.checkpointId,
-        reason: "no recovery cognition declared",
+        reason: "malformed recovery patch", memory_patch: null,
       });
-      assert.equal(missing.submissionError?.code, "recovery_invalid");
+      assert.equal(malformed.submissionError?.code, "recovery_invalid");
       assert.equal(
-        (missing.submissionError?.details as { reason_code?: string }).reason_code,
-        "memory_patch_required",
+        (malformed.submissionError?.details as { reason_code?: string }).reason_code,
+        "memory_patch_invalid",
       );
-      assert.equal(missing.prompt, null);
+      assert.equal(malformed.prompt, null);
       assert.equal(mgr.get(sessionId)?.currentRound, 2);
       assert.deepEqual(mgr.getSubmissionHandle(sessionId), handle);
       assert.equal(readEntries().length, entriesBefore,
-        "a missing required recovery patch writes nothing");
+        "a malformed recovery patch writes nothing");
       assert.equal(readOnlyRollbacks(readEntries()).length, 0);
 
       // v4.1.4: a dream recorded in the held round is abandoned by the
@@ -641,7 +640,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         submissionHandle: mgr.getSubmissionHandle(sessionId),
         memory_patch: {
           upsert: [{ id: "dream-only", text: "DISCARDED_DREAM_MARKER", sources: [ref] }],
-          revisit: [{ memoryId: "dream-only", op: "mark" }],
+          revisit: [{ id: "dream-only", op: "mark" }],
           opening: { scope: "held", items: [{ kind: "memory", memoryId: "dream-only" }] },
         },
       });
@@ -656,7 +655,7 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
         target_checkpoint_id: round2Before.checkpointId,
         reason: "keep this lesson",
         memory_patch: {
-          upsert: [{ id: "lesson", text: "the flaky test needs a clean HOME" }],
+          upsert: [{ text: "the flaky test needs a clean HOME" }],
         },
       });
       assert.ok(redo.prompt, "the valid recovery returns a redo prompt");
@@ -666,20 +665,22 @@ describe("v3.9.7 — SessionManager checkpoint recovery E2E", () => {
       assert.deepEqual(mgr.getSourceView(loopId, "memory", { section: "revisit" }).items, []);
       assert.doesNotMatch(String(redo.prompt), /ABANDONED_OBSERVATION|marked for review/);
       assert.doesNotMatch(String(redo.prompt), /the flaky test needs a clean HOME/);
-      assert.match(JSON.stringify(mgr.getSourceView(loopId, "memory", { memoryIds: ["lesson"] })),
+      const savedId = mgr.getLastSubmissionReceiptByLoopId(loopId)?.effects.memory?.upserted[0];
+      assert.ok(savedId);
+      assert.match(JSON.stringify(mgr.getSourceView(loopId, "memory", { memoryIds: [savedId] })),
         /the flaky test needs a clean HOME/);
       // The committed directive view (`loopforge_status.last_submission`)
       // reports the patch's real memory change, measured against the
       // recovery base — not a no-op against a base that already contains it.
       assert.deepEqual(mgr.getLastSubmissionReceiptByLoopId(loopId)?.effects.memory, {
-        upserted: ["lesson"],
+        upserted: [savedId],
         removed: [],
         entries_after: 1,
         chars_after: "the flaky test needs a clean HOME".length,
       });
       const directive = readOnlyRollbacks(readEntries())[0]!;
       assert.deepEqual(directive.recovery?.memory_patch?.upsert, [
-        { id: "lesson", text: "the flaky test needs a clean HOME" },
+        { id: savedId, text: "the flaky test needs a clean HOME" },
       ]);
       assert.deepEqual(directive.recovery?.memory_patch?.remove ?? [], []);
       assert.equal(directive.sources?.openingAcks, undefined);

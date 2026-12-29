@@ -138,7 +138,7 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.match(String(nextEvaluation().description), /Omit for recovery or instruction-only/);
   });
 
-  it("existing references use supplied IDs but the Agent names new memory in all three patches", () => {
+  it("all three patches create unnamed entries and require an explicit target for edits", () => {
     assert.doesNotMatch(SERVER_INSTRUCTIONS, /use only IDs rendered/);
     assert.match(SERVER_INSTRUCTIONS, /supplied IDs for existing references/);
     const next = TOOL_SCHEMAS.find(t => t.name === "loopforge_next")!;
@@ -146,7 +146,7 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     const recovery = (next.inputSchema.properties as SchemaNode).recovery as SchemaNode;
     for (const parent of [nextEvaluation(), recovery, dream.inputSchema]) {
       const upsert = (memoryNode(parent).properties as SchemaNode).upsert as SchemaNode;
-      assert.match(String(upsert.description), /Choose a stable ID .*reuse the exact ID/);
+      assert.match(String(upsert.description), /Omit id .*Reuse the exact id/);
     }
   });
 

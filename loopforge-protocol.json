@@ -57,7 +57,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "memoryId": {
+              "id": {
                 "type": "string"
               },
               "op": {
@@ -78,7 +78,7 @@
               }
             },
             "required": [
-              "memoryId",
+              "id",
               "op"
             ]
           }
@@ -1236,8 +1236,7 @@
       },
       "required": [
         "target_checkpoint_id",
-        "reason",
-        "memory_patch"
+        "reason"
       ],
       "description": "v3.9.7: The Agent's request to abandon the current branch and restore a\ncheckpoint it selected. This is an ACTION, not an evaluation: it never\ncarries an author decision or report and never fabricates a\nSelfEvaluation. The checkpoint must be visible in the\ncurrent held transaction or a committed evaluation transaction on the\ncurrent branch. LoopForge records the directive, executes and verifies the\nrestore, and only then issues the redo prompt. The reason is the Agent's\njudgment, recorded verbatim and never judged."
     },
@@ -1941,7 +1940,6 @@
         }
       },
       "required": [
-        "agentId",
         "subTask",
         "resultSummary",
         "outcome"

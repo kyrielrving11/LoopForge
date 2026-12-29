@@ -1,4 +1,5 @@
 /** Validate before attempting lease acquisition, observation or advancement. */
+import { identifyNewEntries } from "../memory-patch.js";
 import type { LoopStore } from "../loop-store.js";
 import type { LoopMemoryPatch } from "../protocol.js";
 import type { CommittedHistory } from "../history.js";
@@ -85,7 +86,9 @@ export function validateSubmission(
       },
     };
   }
-  const contractIssues = evaluationContractIssues(submission);
+  const input = Object.hasOwn(submission, "memory_patch")
+    ? { ...submission, memory_patch: identifyNewEntries(submission.memory_patch) } : submission;
+  const contractIssues = evaluationContractIssues(input);
   if (contractIssues.length > 0) {
     const memoryContractIssues = contractIssues.filter((issue) =>
       issue.path === "memory_patch" || issue.path.startsWith("memory_patch."));
@@ -116,7 +119,7 @@ export function validateSubmission(
     };
   }
   // Preserve the raw field manifest. No edit means no targets to resolve.
-  const normalized = normalizeSelfEvaluation(submission);
+  const normalized = normalizeSelfEvaluation(input);
   const patch = normalized.evaluation.memory_patch;
   if (!Object.keys(patch).length) return { ok: true, ...normalized };
 

@@ -26,7 +26,7 @@ import {
   committedFeedbackRound,
   fixtureEvidencePosture,
 } from "./_helpers.js";
-import { renderInvocationLostCheck } from "../round-guidance.js";
+import { INVOCATION_LOST_CHECK } from "../round-guidance.js";
 
 const FIRST_ROUND_BASELINE = 7_225;
 const SECOND_ROUND_BASELINE = 7_203;
@@ -259,7 +259,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.ok(!prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
     assert.ok(prompt.includes("1 shelved"));
     assert.ok(artifact.coverage.onDemand.includes(deriveCriterionId("all tests pass")));
-    assert.ok(prompt.includes("New context"));
+    assert.ok(prompt.includes("## New conversation"));
     assert.doesNotMatch(prompt, /submissionHandle/);
     for (const path of [
       "output_summary",
@@ -280,7 +280,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.equal(
       occurrences(
         artifact.renderedPrompt,
-        renderInvocationLostCheck(artifact.invocationStartRound),
+        INVOCATION_LOST_CHECK,
       ),
       1,
       "the loss check appears once, in the header",
@@ -360,7 +360,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       } else {
         assert.match(prompt, /decision · next_context only for continue · blocker only for blocked/);
         assert.match(prompt, /→ tools\/list/);
-        assert.doesNotMatch(prompt, /loopforge_next\(evaluation\).*memory_patch/);
+        assert.doesNotMatch(prompt, /loopforge_next.*memory_patch/);
         assert.doesNotMatch(prompt, /[Oo]ptional: /);
         assert.doesNotMatch(prompt, /Loop Memory carries into every later round/);
       }

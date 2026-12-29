@@ -152,7 +152,7 @@ review marks when present. The model can continue without a status call.
 Task text, summaries, memory and evidence stay available by explicit read.
 A concurrent revision blocks a stale reply. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
-Use the returned `contextMode` and `contextReason`. Only recovery restores a
+The host routes by `contextMode` and `contextReason`. Only recovery restores a
 checkpoint. After a rollback, `current` with `select="restore"` and `inputs` distinguish earlier
 branch material (`priorBranch`, `requiresRevalidation`) from live input.
 Keep limits in force and check external permissions and prior effects before
@@ -302,14 +302,16 @@ Use `loopforge_status(view="help")` to list syntax topics. Add `topic` equal
 to `memory`, `opening`, `inputs`, `history` or `compare` for one example and the relevant
 rules. Help is static, needs no session and never returns task content.
 
-With a durable loop ID, use `loopforge_status` and these views.
+In a hosted session, `loopforge_status({})` returns the current work index.
+Use the views below for details. Standalone callers include the durable
+`loopId` in these examples. Hosted callers omit it.
 
 - `current` with `select="focus"` gives a read-only orientation. It includes
   explicitly selected and other updated parts, counts of remaining parts,
   hard constraints, direct edits this round and read routes. A quiet round
   can have no selected parts while earlier requirements remain in force.
   Recheck permissions before relying on them.
-- `current` without a selector gives a small index with the held identity and read routes.
+- `current` without a selector gives a small index with the round, attempt, counts and read routes.
 - `current` with `select="restore"` gives active parts and before-observation references.
   Nonblank text outside named input parts remains active in its original
   position. Only a whole edit can address those unnamed spans.
@@ -337,8 +339,8 @@ With a durable loop ID, use `loopforge_status` and these views.
   Add `partId` with one reference for the named text, bounds and status.
   Cancellation seals originals for reference. It leaves abandoned Dreams
   and uncommitted observations out of comparison results.
-  Optionally pin inputs to the top-level `snapshotRef` from a source read
-  and/or `work.deliveryRef` from current. Refresh current on expiry.
+  To pin an input read, use `snapshotRef` or `work.deliveryRef` from
+  `view="current", select="focus"`. Refresh that read on expiry.
   Working views show the
   direct edits behind surviving parts, retain all withdrawals and count
   earlier superseded parts in `earlierRetiredParts`. Omit the selector for
@@ -346,9 +348,9 @@ With a durable loop ID, use `loopforge_status` and these views.
 - `memory` lists visible IDs and optional titles. When space permits, the
   first directory page includes `readCurrentExample` with ready-to-use
   `loopforge_status` arguments for its first complete ID. For example,
-  `{"loopId":"demo","view":"memory","memoryIds":["import"]}` reads one
+  `{"view":"memory","memoryIds":["import"]}` reads one
   current entry. Pass several IDs in the same array for an ordered batch.
-  Use `search` alone for a literal match in ID, title or text. Each hit has
+  Use `search` alone for a case-sensitive match in ID, title or text. Each hit has
   an excerpt of up to 160 UTF-16 code units and a half-open range. Omit
   search and cursors on a new read. Add `versionRef` to one ID for full
   provenance at that version. Use `section="all"` for all current bodies.
@@ -370,7 +372,7 @@ With a durable loop ID, use `loopforge_status` and these views.
 
 ```json
 {
-  "loopId": "example", "view": "history", "select": "compare",
+  "view": "history", "select": "compare",
   "basis": { "kind": "initial" },
   "previous": "<previous observation ref>", "current": "<current observation ref>"
 }
@@ -524,7 +526,7 @@ reference and part ID. A previous read route alone cannot replace a body.
 Unknown scope, unresolved edits, required constraints, rejection details and
 explicitly selected material retain their normal display rules.
 
-To retrieve the exact original, call `loopforge_status` with `loopId`,
+To retrieve the exact original, call `loopforge_status` with
 `view="inputs"`, `select="read"`, `refs=[localRef]` and `partId`. Pass the
 returned `deliveryRef` to pin the read or to inspect `section="delivery"`
 in standalone Explain. For a shortened prompt, `continuation` gives the preceding
@@ -587,7 +589,7 @@ file disabled, the prompt falls back to inline text — including the operator
 answer. The default prompt ceilings are 20,000 / 50,000 / 100,000 characters
 for L0 / L1 / L2; the memory section has its own display budget. Loop Memory is derived from committed facts on the current branch, never
 a second history, and does not feed the round gate. Older history is
-available through `loopforge_status(loopId, view="history")`. Use `round` or
+available through `loopforge_status(view="history")`. Use `round` or
 `refs` for a specific lookup. Add `select="timeline"` for Replay with optional
 inclusive `start` and `end`, or `select="compare"` for evidence comparison.
 Both Replay and the standalone `view="explain"` accept an exact `filter` on
@@ -619,32 +621,37 @@ terminal state remain loop-wide.
 
 Explain pages through all matches when `round` is omitted. For common command IDs,
 use a Replay page to locate a round, then request Explain with that round.
-In a source checkout, run `npm run measure:history` to
-compare MCP response text sizes on 10, 100 and 1,000 synthetic rounds.
+In a source checkout, `npm run measure:history` compares response text sizes
+on 10, 100 and 1,000 synthetic rounds. Run `npm run measure:context` for an
+offline standalone MCP profile. It measures prompt, metadata, explicit reads
+and the state file separately in UTF-8 bytes. The state file stays on disk
+unless a client reads it. Hosted sessions expose a different tool catalog
+and shorter receipts.
 
-The work prompt carries position and invocation duration, current changes,
-hard constraints, task and memory lookups, selected notes, direct handoff and
-the submission contract. A fresh (L2) prompt adds the once-per-conversation
-principles, the completion steps and a Round Boundary footer; a continuing
-invocation (L1/L0) already holds those, so it ends with one submit line. Field meaning, real ids, legal shapes and
-usable commands stay in the stable `initialize`/`tools/list` surface, tagged by
-`guidanceId`; they are not repeated every round.
+The work prompt identifies the round and any retry, current changes, hard
+constraints, task and memory lookups, selected notes and direct handoff. A
+fresh conversation gets completion steps and round guidance once. Later
+rounds in that conversation get a one-line submission reminder. Use the
+live tool schemas for field meanings. The state file records invocation duration.
 
-Keep working in the same round without a call. Use Dream to save a question.
-Submit an evaluation to close a useful piece of work. There is no fixed cadence or round cap.
-Minimal evaluations have three shapes. Omit `memory_patch` when nothing changed.
+Keep related changes and checks together. Save a judgment mid-round with
+`loopforge_dream`. Use `loopforge_next` when a coherent result is ready.
+There is no fixed cadence or round cap. These are minimal hosted calls.
+Standalone clients add the current `submissionHandle` at the top level.
 
 ```json
-{"decision":"continue","next_context":"same_invocation"}
+{"evaluation":{"decision":"continue","next_context":"same_invocation"}}
 ```
 ```json
-{"decision":"complete"}
+{"evaluation":{"decision":"complete"}}
 ```
 ```json
-{"decision":"blocked","blocker":"Need the missing trace"}
+{"evaluation":{"decision":"blocked","blocker":"Need the missing trace"}}
 ```
 
-The committed record always carries a patch. Omitting it produces `{}` without adding a field to the submission manifest. Dream and recovery still require an explicit patch.
+Omit `memory_patch` from an evaluation or recovery when nothing changed.
+LoopForge records an empty patch in that case. Recovery only accepts upserts.
+Dream requires a patch.
 
 Only `continue` takes `next_context` (also `fresh_invocation`) and may set
 `memory_patch.show_next` or `memory_patch.opening`. Only `blocked` takes `blocker` (1–500 UTF-16 code
@@ -654,12 +661,12 @@ questions for the direct successor, who can read the committed summary with
 `view=current select=handoff`. A fresh successor receives the short summary or a link. Worker outcomes are local to workers.
 Consult `loopforge_next` for the full field descriptions.
 
-The response metadata identifies the work, handle and context boundary.
+The supervisor retains work identifiers and the context boundary in hosted mode.
 After an evaluation, `submission_receipt` summarizes the disposition,
 exceptional report handling and derived changes. An explicit checkpoint
 recovery reports the verified target and redo round under `recovery`.
 Read the full observation posture and latest receipt through
-`loopforge_status` (`last_submission`). Explain and replay retain committed history.
+`loopforge_status(view="session")` (`last_submission`). For aggregate counts use `view="loop"`.
 
 Use standalone MCP for `audit` and `explain`. When available,
 `loopforge_operator_assist` with `operation="request"` records a

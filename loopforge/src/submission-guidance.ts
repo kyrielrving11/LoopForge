@@ -49,11 +49,6 @@ export interface FieldGuide {
   required?: true;
 }
 
-/** Only decision is required on every agent submission. */
-export const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string> = new Set([
-  "decision",
-]);
-
 export const FIELD_ORDER = [
   "decision",
   "output_summary",
@@ -82,16 +77,14 @@ export const LOOP_MEMORY_PROMPT_GUIDANCE =
   "Loop Memory carries cognition to every later round.";
 
 export const NEXT_CONTEXT_DECISION_GUIDANCE = {
-  same: "same_invocation keeps useful context with a compact L1 prompt.",
-  fresh: "fresh_invocation keeps the workspace and opens L2 with hard constraints, handoff and links to task and sources. " +
-    "The old transcript is unavailable. A major implementation phase, a long or noisy thread, repeating searches or tool calls, " +
-    "or a need for a clean plan can favor fresh. This is not a timer or requirement.",
-  prepare: "Save irreplaceable judgments in memory_patch before switching.",
-  compression: "Host compression can lose detail even in the same session. Check sources when unsure and rerun checks for current behavior.",
+  same: "same_invocation keeps useful conversation context.",
+  fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Choose it when a clean start helps.",
+  prepare: "Use memory_patch for judgments worth keeping.",
+  compression: "After compression, check sources for missing details.",
 } as const;
 export const NEXT_CONTEXT_PROMPT_GUIDANCE =
   "same_invocation reuses context subject to host compression. fresh_invocation resets the transcript. " +
-  "Save needed insight in memory_patch first.";
+  "Use memory_patch for insights worth keeping.";
 
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
@@ -154,7 +147,7 @@ function memoryPatchDescription(variant: "evaluation" | "recovery" | "dream"): s
  * Values in angle brackets stand for caller-selected references. */
 export const TOOL_HELP = {
   memory: {
-    read: "Use view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
+    read: "Use view=memory. Omit filters for a directory, search for case-sensitive excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
     write: "In memory_patch use upsert with text. Omit id for a new note or reuse an exact id to edit. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
     display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.",
     review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.",
@@ -265,9 +258,9 @@ export const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string> = new Set(
 
 /** Minimal continuing and completed submissions. */
 export const SUBMISSION_CONTINUE_BASE =
-  '{"decision":"continue","next_context":"same_invocation"}';
+  '{"evaluation":{"decision":"continue","next_context":"same_invocation"}}';
 export const SUBMISSION_STOP_BASE =
-  '{"decision":"complete"}';
+  '{"evaluation":{"decision":"complete"}}';
 
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
@@ -285,9 +278,8 @@ export function fieldGuideDescription(path: string): string {
 }
 
 
-/** The model-facing memory_patch tree. The root is typed only so the field is
- *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
- *  no nested assertion here can become a transport rejection. */
+/** One model-facing patch shape. Only the text of a new note is required.
+ * Dispatch keeps runtime validation and its actionable error messages. */
 export function memoryPatchSchemaHint(
   variant: "evaluation" | "recovery" | "dream",
 ): Record<string, unknown> {
@@ -302,26 +294,22 @@ export function memoryPatchSchemaHint(
     description,
     properties: {
       upsert: {
-        description:
-          "Array of {text,id?,title?,sources?}. " + MEMORY_ID_GUIDANCE,
+        type: "array",
+        description: MEMORY_ID_GUIDANCE,
         items: {
+          type: "object",
+          required: ["text"],
           properties: {
-            id: {
-              description:
-                "Optional for new notes.",
-            },
-            text: {
-              description:
-                "Nonempty verbatim author text.",
-            },
-            title: { description: "Optional title. Null clears." },
-            sources: { description: "Exact visible input, observation or memory version refs. Omit to inherit, [] clears." },
+            id: { type: "string" },
+            text: { type: "string", description: "Nonempty verbatim author text." },
+            title: { type: ["string", "null"], description: "Helps find a shelved note in the directory. Null clears." },
+            sources: { type: "array", items: { type: "string" },
+              description: "Exact visible input, observation or memory version refs. Omit to inherit, [] clears." },
           },
         },
       },
       ...(variant === "recovery" ? {} : {
-        remove: { description: "Array of current IDs to remove.",
-          items: { description: "An existing entry id." } },
+        remove: { type: "array", items: { type: "string" }, description: "Current IDs to remove." },
         display: {
           description: "Persistent preference. New entries stay shelved by default.",
           type: "array", items: { type: "object", properties: {
@@ -338,7 +326,9 @@ export function memoryPatchSchemaHint(
           type: ["object", "null"],
           description: "For an independent start only. See view=help topic=opening for scopes and items. Null cancels.",
         },
-        ...(variant === "evaluation" ? { show_next: { description: "Continuing only. Array of shelved IDs to show for the next round only." } } : {}),
+        ...(variant === "evaluation" ? { show_next: {
+          type: "array", items: { type: "string" }, description: "On continue, show these shelved IDs for one round.",
+        } } : {}),
       }),
     },
     examples: [structuredClone(variant === "recovery"
@@ -423,10 +413,10 @@ export function renderSelfEvalBlock(): string {
     "",
     `Continuing: ${SUBMISSION_CONTINUE_BASE}`,
     `Complete: ${SUBMISSION_STOP_BASE}`,
-    'Blocked: {"decision":"blocked","blocker":"<specific reason>"}',
+    'Blocked: {"evaluation":{"decision":"blocked","blocker":"<specific reason>"}}',
     "Optional: " + promptedFieldPaths().join(", ") +
       " → `loopforge_next` tool schema (tools/list)",
-    "Use the summary to hand off current work to your direct successor.",
+    "Use output_summary for the next round.",
     "Omit `memory_patch` when unchanged. " + LOOP_MEMORY_PROMPT_GUIDANCE,
     "`next_context` appears only while continuing. " +
       NEXT_CONTEXT_PROMPT_GUIDANCE,
@@ -437,7 +427,7 @@ export function renderSelfEvalBlock(): string {
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
 export function renderSubmitLine(): string {
-  return "`loopforge_next(evaluation)` · decision · " +
+  return "`loopforge_next` · evaluation.decision · " +
     "next_context only for continue · blocker only for blocked · → tools/list";
 }
 

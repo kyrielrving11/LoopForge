@@ -21,7 +21,7 @@ import {
   validateToolOutput,
 } from "./tools.js";
 import { isRecord } from "../token-utils.js";
-import { renderRoundGuidance } from "../round-guidance.js";
+import { COMPRESSED_PROMPT_ROUTING, ROUND_WORK_LOGIC, renderRoundGuidance } from "../round-guidance.js";
 import { VERSION } from "../version.js";
 import { DELIVERY_RULES } from "../context-delivery.js";
 import { DEFAULT_DREAM_DELIVERY, type ToolErrorCode, type TrustedInput } from "../protocol.js";
@@ -86,26 +86,20 @@ export function applyToolEnvelope(output: Record<string, unknown>): Record<strin
  * envelope fields, never rewrite source text, human IDs or memory references. */
 function agentReceipt(result: Record<string, unknown>): string {
   const { prompt, loopId, sessionId, submissionHandle, guidanceId, stateHash, deliveryRef,
-    contextReason, contextMode, level, requestId, answeredRequestId, lease, ...visible } = result;
-  if (visible.view === "current" && !visible.select && visible.coverage === "complete" && Array.isArray(visible.items)) {
-    // Strip private position keys only on a complete index. Preserve paging on fragments.
-    return JSON.stringify({ ok: visible.ok, view: visible.view, items: visible.items.map(item => {
-      if (!isRecord(item)) return item;
-      const { heldId, work, ...location } = item;
-      if (!isRecord(work)) return { ...location, work };
-      const { deliveryRef, ...index } = work;
-      return { ...location, work: index };
-    }) });
-  }
+    contextReason, contextMode, level, requestId, answeredRequestId, lease, metrics, ...visible } = result;
   if (isRecord(visible.pendingOperatorRequest)) {
     const { requestId, ...question } = visible.pendingOperatorRequest;
     visible.pendingOperatorRequest = question;
   }
   if (isRecord(visible.error)) {
     const { code, message, retryable, details } = visible.error;
-    visible.error = code === "submission_handle_mismatch" || code === "submission_handle_required"
-      ? { code, message: "Work changed. Review loopforge_status(view=current) before deciding whether to retry.", retryable }
-      : { code, message, retryable, details };
+    if (code === "submission_handle_mismatch" || code === "submission_handle_required") {
+      visible.error = { code, message: "Work changed. Review loopforge_status(view=current) before deciding whether to retry.", retryable };
+    } else if (code === "session_not_found") {
+      visible.error = { code, message: "The host must restore the session. Check history before repeating any action.", retryable };
+    } else {
+      visible.error = { code, message, retryable, details };
+    }
   }
   if (isRecord(visible.submission_receipt)) {
     const { transaction_id, round_id, ...receipt } = visible.submission_receipt;
@@ -114,12 +108,45 @@ function agentReceipt(result: Record<string, unknown>): string {
   return JSON.stringify(visible);
 }
 
+/** A hosted read needs no private delivery receipt. Project the page once,
+ * after validation and pagination. Never traverse source bodies or fragments. */
+function hostedRead(page: Record<string, unknown>): Record<string, unknown> {
+  const unbind = (example: unknown) => { if (isRecord(example)) delete example.loopId; };
+  if (page.view === "help" && isRecord(page.guide)) unbind(page.guide.example);
+  if (page.scope !== "visible_branch" || !Array.isArray(page.items)) return page;
+  const { loopId, branchId, version, rules, scope, event, purpose, snapshotRef, gaps, ...read } = page;
+  if (Array.isArray(gaps) && gaps.length) read.gaps = gaps;
+  // Only selected work, input and comparison reads support follow-up pinning.
+  if (read.view === "inputs" || (read.view === "current" && read.select) || read.select === "compare")
+    read.snapshotRef = snapshotRef;
+  unbind(read.readCurrentExample);
+  if (read.view === "current") {
+    read.items = page.items.map(item => {
+      if (!isRecord(item) || item.fragment) return item;
+      const { heldId, ...row } = item;
+      if ((!read.select || read.select === "focus") && isRecord(row.work) && isRecord(row.work.read)) {
+        Object.values(row.work.read).forEach(unbind);
+        if (!read.select) delete row.work.deliveryRef;
+      }
+      return row;
+    });
+  }
+  return read;
+}
+
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([
   "2024-11-05",
   "2025-03-26",
   "2025-06-18",
 ]);
 const LATEST_PROTOCOL_VERSION = "2025-06-18";
+// The supervisor owns startup, leases and conversation recovery in hosted mode.
+const HOSTED_INSTRUCTIONS = [
+  "Tools are bound to this loop and held work. Supply only the listed arguments.",
+  ROUND_WORK_LOGIC,
+  "Use loopforge_dream to save a judgment mid-round. Check submission_receipt for what took effect.",
+  COMPRESSED_PROMPT_ROUTING,
+].join("\n");
 const WORK_INSTRUCTIONS = [
   "loopforge_dream revises held memory and never ends the round. ",
   "loopforge_checkpoint saves a restore point.\n",
@@ -434,7 +461,7 @@ export class McpServer {
           },
         } },
         serverInfo: SERVER_INFO,
-        instructions: this.channel ? "Tools are bound to this loop and held work. Supply only the listed arguments. " + WORK_INSTRUCTIONS : SERVER_INSTRUCTIONS,
+        instructions: this.channel ? HOSTED_INSTRUCTIONS : SERVER_INSTRUCTIONS,
       };
     }
     if (req.method === "tools/list") {
@@ -513,7 +540,7 @@ export class McpServer {
     // { ok: true, ...payload } or { ok: false, error: ToolError }. Handlers
     // keep returning their in-band error string; this boundary is the single
     // place that turns it into the wire contract.
-    const wrapped = applyToolEnvelope(output);
+    let wrapped = applyToolEnvelope(output);
     // v2.14: enforce the declared output contracts — a handler output that
     // violates its outputSchema is a contract bug, surfaced as a clean
     // JSON-RPC error instead of silently shipping a schema-violating result.
@@ -526,18 +553,7 @@ export class McpServer {
       throw error;
     }
     const isError = wrapped.ok === false;
-    if (this.channel && name === "loopforge_status" && !isError) {
-      // Generated lookup examples must be callable verbatim. Never transform
-      // arbitrary source bodies or IDs inside user-provided material.
-      const unbind = (example: unknown) => { if (isRecord(example)) delete example.loopId; };
-      if (isRecord(wrapped.guide)) unbind(wrapped.guide.example);
-      unbind(wrapped.readCurrentExample);
-      if (wrapped.view === "current" && (!args.select || args.select === "focus") && Array.isArray(wrapped.items))
-        for (const item of wrapped.items) {
-          if (isRecord(item) && isRecord(item.work) && isRecord(item.work.read))
-            Object.values(item.work.read).forEach(unbind);
-        }
-    }
+    if (this.channel && name === "loopforge_status" && !isError) wrapped = hostedRead(wrapped);
 
     // Extract the compiled prompt (present in start/next/resume responses).
     // MCP content annotations signal priority to the host so it can
@@ -586,7 +602,7 @@ export class McpServer {
     const result: McpToolResult = isError ? { content, isError: true } : { content };
     if (this.channel && (name === "loopforge_next" || name === "loopforge_dream" ||
         name === "loopforge_operator_assist" || name === "loopforge_checkpoint" ||
-        (name === "loopforge_status" && (args.view === "session" || (args.view === "current" && !args.select))))) {
+        (name === "loopforge_status" && args.view === "session"))) {
       result.agentText = agentReceipt(wrapped);
     }
     const bytes = this.maxToolResultBytes === Infinity ? 0 : Buffer.byteLength(JSON.stringify(result));

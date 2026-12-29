@@ -75,7 +75,8 @@ checkpoint discards work the target boundary did not already carry.
 ## Reading a submission
 
 Use the returned `submission_receipt` and the full `last_submission` from
-`loopforge_status(loopId, view="session")`. Check `record`, `disposition` and
+`loopforge_status(view="session")`. Standalone clients include `loopId`.
+Check `record`, `disposition` and
 `entered_history`. A rollback directive has its own record. If a successor
 could not be prepared, check whether the previous evaluation already committed
 before asking the lifecycle owner to resume. Never repeat an external effect

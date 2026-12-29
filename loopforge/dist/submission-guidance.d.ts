@@ -37,8 +37,6 @@ export interface FieldGuide {
      *  conditionally required). Excluded from the optional-field name list. */
     required?: true;
 }
-/** Only decision is required on every agent submission. */
-export declare const CORE_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare const FIELD_ORDER: readonly ["decision", "output_summary", "memory_patch", "next_context", "worker_results", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 export declare const NEXT_ACTIONS: string;
@@ -47,10 +45,10 @@ export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
 export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
 export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";
 export declare const NEXT_CONTEXT_DECISION_GUIDANCE: {
-    readonly same: "same_invocation keeps useful context with a compact L1 prompt.";
-    readonly fresh: string;
-    readonly prepare: "Save irreplaceable judgments in memory_patch before switching.";
-    readonly compression: "Host compression can lose detail even in the same session. Check sources when unsure and rerun checks for current behavior.";
+    readonly same: "same_invocation keeps useful conversation context.";
+    readonly fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Choose it when a clean start helps.";
+    readonly prepare: "Use memory_patch for judgments worth keeping.";
+    readonly compression: "After compression, check sources for missing details.";
 };
 export declare const NEXT_CONTEXT_PROMPT_GUIDANCE: string;
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
@@ -108,7 +106,7 @@ export declare const DREAM_DELIVERY_GUIDANCE: string;
  * Values in angle brackets stand for caller-selected references. */
 export declare const TOOL_HELP: {
     readonly memory: {
-        readonly read: "Use view=memory. Omit filters for a directory, search for excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.";
+        readonly read: "Use view=memory. Omit filters for a directory, search for case-sensitive excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.";
         readonly write: "In memory_patch use upsert with text. Omit id for a new note or reuse an exact id to edit. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
         readonly display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.";
         readonly review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.";
@@ -173,17 +171,16 @@ export declare const SUMMARY_GUIDANCE: string;
 /** Includes decision-dependent requirements (next_context and blocker). */
 export declare const REQUIRED_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 /** Minimal continuing and completed submissions. */
-export declare const SUBMISSION_CONTINUE_BASE = "{\"decision\":\"continue\",\"next_context\":\"same_invocation\"}";
-export declare const SUBMISSION_STOP_BASE = "{\"decision\":\"complete\"}";
+export declare const SUBMISSION_CONTINUE_BASE = "{\"evaluation\":{\"decision\":\"continue\",\"next_context\":\"same_invocation\"}}";
+export declare const SUBMISSION_STOP_BASE = "{\"evaluation\":{\"decision\":\"complete\"}}";
 /** v4.0.3: array-valued evaluation paths, derived from the SAME field
  *  metadata the prompt, MCP schema and receipts read. Field accounting uses
  *  this set instead of a second hardcoded list. */
 export declare const ARRAY_SELF_EVALUATION_FIELDS: ReadonlySet<string>;
 export declare function fieldGuide(path: string): FieldGuide | undefined;
 export declare function fieldGuideDescription(path: string): string;
-/** The model-facing memory_patch tree. The root is typed only so the field is
- *  visibly an object; the MCP dispatch schema stubs evaluation/recovery, so
- *  no nested assertion here can become a transport rejection. */
+/** One model-facing patch shape. Only the text of a new note is required.
+ * Dispatch keeps runtime validation and its actionable error messages. */
 export declare function memoryPatchSchemaHint(variant: "evaluation" | "recovery" | "dream"): Record<string, unknown>;
 /** Hash the exact stable field-meaning facts. Kept pure so a test can prove
  *  that a hint/limit change moves GUIDANCE_ID. */

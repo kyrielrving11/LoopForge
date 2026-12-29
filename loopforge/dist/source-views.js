@@ -35,6 +35,8 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         !query || typeof query !== "object" || Array.isArray(query))
         return invalid;
     const { select, refs, round, filter, pageSize } = query;
+    if (view === "current" && memorySelectors.some(key => Object.hasOwn(query, key)))
+        return { error: "invalid_argument", errorMessage: "Use view=memory with memory selectors. Omit filters for the directory." };
     const keys = view === "delivery" ? ["round", "memoryIds", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
         : view === "inputs" ? ["select", "refs", "partId", "excerpt", "snapshotRef", "deliveryRef"]
             : view === "history" && select === "compare" ? ["select", "basis", "previous", "current", "snapshotRef"]

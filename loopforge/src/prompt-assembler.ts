@@ -44,7 +44,7 @@ import {
 } from "./context-boundary.js";
 import {
   formatContextBoundaryLabel,
-  renderInvocationLostCheck,
+  INVOCATION_LOST_CHECK,
   renderRoundGuidance,
 } from "./round-guidance.js";
 import { renderOperatorAssistancePrompt } from "./operator-assistance.js";
@@ -655,9 +655,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     : [
         "## New conversation",
         "",
-        "- Clean context is a new model conversation, not a workspace reset: " +
-          "the transcript and uncommitted reasoning are gone; the loop, " +
-          "workspace and committed history continue.",
+        "- The loop, workspace and committed history continue. The previous transcript and uncommitted reasoning are gone.",
         "- Reports and Loop Memory are author claims. Check relevant sources before acting.",
         ...(contextReason === "invocation_recovery"
           ? ["- The previous invocation is gone; this is its cold-context replacement. Inspect the workspace before acting."]
@@ -665,12 +663,12 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
         "",
       ].join("\n");
 
+  const label = update ? "Held update: " + context.event.replaceAll("_", " ")
+    : opening ? "" : contextMode === "same_round_retry" ? "Retry" : "Continuing";
   const header = [
-    `## LoopForge Round ${input.state.round}`,
-    (update ? "Held update: " + context.event.replaceAll("_", " ")
-      : opening ? "New context" : contextMode === "same_round_retry" ? "Retry" : "Continuing") +
-      (attempt > 1 ? " · Attempt: " + attempt : ""),
-    ...(contextMode === "fresh_invocation" ? [] : [renderInvocationLostCheck(invocationStartRound)]),
+    `## LoopForge Round ${input.state.round}` + (attempt > 1 ? " · Attempt: " + attempt : ""),
+    ...(label ? [label] : []),
+    ...(contextMode === "fresh_invocation" ? [] : [INVOCATION_LOST_CHECK]),
     "",
     ...(authorityBoundary ? [authorityBoundary] : []),
     stateFileRef,

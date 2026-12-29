@@ -42,6 +42,7 @@
     "check": "node scripts/sync-version.mjs && tsc --noEmit",
     "verify:artifacts": "node scripts/verify-artifacts.mjs",
     "measure:boundary": "node scripts/measure-boundary.mjs",
+    "measure:context": "npm run build:dev && node dist/tests/profile-context.js",
     "measure:history": "npm run build:dev && node dist/tests/measure-history-query.js",
     "prepack": "npm run verify:artifacts && npm run build"
   },

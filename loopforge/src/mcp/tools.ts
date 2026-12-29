@@ -36,7 +36,6 @@ import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
 import {
-  CORE_SELF_EVALUATION_FIELDS,
   INITIAL_EXCERPT_SCHEMA,
   TOOL_HELP,
   DREAM_DELIVERY_GUIDANCE,
@@ -277,7 +276,7 @@ const TOOL_BASE_SCHEMAS = [
               type: "string" as const,
               description: fieldGuideDescription("blocker"),
             },
-            // v4.1.2: the ONE cognitive channel, required every round. The
+            // v4.1.2: the optional cross-round memory channel. The
             // advertised schema replaces this base with the shared
             // memoryPatchSchemaHint(); the dispatch schema stubs evaluation,
             // so every inner defect reaches the runtime's retryable
@@ -367,9 +366,9 @@ const TOOL_BASE_SCHEMAS = [
         previous: { type: "string", description: "Exact prior observation ref. Omit if unavailable." },
         current: { type: "string", description: "Exact observation ref for comparison. No command will run." },
         partId: { type: "string", description: "inputs select=read with one ref. Return the named original fragment and its current status." },
-        snapshotRef: { type: "string", description: "current, inputs or history compare. Pin to the top-level snapshotRef of a current or inputs read. On expiry refresh current." },
+        snapshotRef: { type: "string", description: "current, inputs or history compare. Pin to snapshotRef from current select=focus or inputs. On expiry refresh the source." },
         memoryIds: { type: "array", minItems: 1, items: { type: "string" }, description: "One or more current entries in order. For one ID add versionRef for details or section=revisions for history." },
-        search: { type: "string", description: "Literal memory search in IDs, titles and text. Returns a short excerpt per hit." },
+        search: { type: "string", description: "Case-sensitive literal memory search in IDs, titles and text. Returns a short excerpt per hit." },
         deliveryRef: { type: "string", description: "Pin an input read to a delivery." },
         versionRef: { type: "string" }, textRef: { type: "string" },
         sourceRef: { type: "string" },
@@ -891,12 +890,8 @@ function closeObjectSchemas(schema: JsonSchema): JsonSchema {
   return result;
 }
 
-/** The advertised schema: exactly what `tools/list` publishes to the model.
- *  Core decision fields stay strict so their contract is visible; every other
- *  evaluation field remains description-only (optional reports are normalized,
- *  never rejected by the client), except the two shared structure hints.
- *  `additionalProperties: true` keeps unknown evaluation keys diagnosable by
- *  the runtime instead of turning them into a JSON-RPC argument error. */
+/** Show the actual report shapes to callers. Dispatch below still lets
+ * the runtime handle malformed reports and explain retryable errors. */
 function advertisedInputSchema(name: string, schema: JsonSchema): JsonSchema {
   const result = closeObjectSchemas(schema);
   if (name === "loopforge_dream" && isRecord(result.properties)) {
@@ -906,17 +901,7 @@ function advertisedInputSchema(name: string, schema: JsonSchema): JsonSchema {
   if (name !== "loopforge_next" || !isRecord(result.properties)) return result;
   const evaluation = result.properties.evaluation;
   if (!isRecord(evaluation) || !isRecord(evaluation.properties)) return result;
-  evaluation.properties = Object.fromEntries(
-    Object.entries(evaluation.properties).map(([field, value]) => {
-      if (CORE_SELF_EVALUATION_FIELDS.has(field)) return [field, value];
-      if (field === "memory_patch") {
-        return [field, memoryPatchSchemaHint("evaluation")];
-      }
-      return [field, isRecord(value) && typeof value.description === "string"
-        ? { description: value.description }
-        : {}];
-    }),
-  );
+  evaluation.properties.memory_patch = memoryPatchSchemaHint("evaluation");
   evaluation.additionalProperties = true;
   const recovery = result.properties.recovery;
   if (isRecord(recovery) && isRecord(recovery.properties)) {
@@ -964,8 +949,8 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
 // The host binds the active loop and pins each write before queueing. The
 // private call still uses the strict standalone dispatch and lease checks.
 const hostedDescriptions: Record<string, string> = {
-  loopforge_status: "Call with {} for orientation. Use view=memory for a directory, add search for excerpts or memoryIds for text. Use inputs for originals, history for reports, session for checkpoints and help for examples.",
-  loopforge_next: "Submit evaluation or recovery, never both. With currentUserInstruction alone, update the held prompt without advancing. A rejection retries this round.",
+  loopforge_status: "Call with {} for the work index. Use view=memory for a directory, add search for case-sensitive excerpts or memoryIds for text. Use inputs for originals, history for reports, session for receipts and checkpoints, help for examples.",
+  loopforge_next: "Submit evaluation for progress (continue), the whole task (complete) or a blocker (blocked). For rollback submit recovery alone. With currentUserInstruction alone, update this round without advancing. A rejection retries this round.",
   loopforge_checkpoint: "Save the workspace for optional recovery. No arguments. This does not submit work.",
   loopforge_dream: HOSTED_DREAM_GUIDANCE + DREAM_TOOL_DESCRIPTION,
   loopforge_operator_assist: OPERATOR_ASSISTANCE_GUIDANCE +
@@ -1092,6 +1077,8 @@ export function validateToolDispatchInput(
 ): void {
   const contract = TOOL_DISPATCH_SCHEMAS.find((schema) => schema.name === name);
   if (!contract) throw new ToolInputValidationError(`Unknown tool: ${name}`);
+  if (name === "loopforge_next" && Object.hasOwn(input, "decision"))
+    throw new ToolInputValidationError("Put decision and its related fields inside evaluation.");
   validateSchema(input, contract.inputSchema, "arguments");
 }
 

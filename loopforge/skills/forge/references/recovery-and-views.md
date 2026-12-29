@@ -115,7 +115,7 @@ ended, the lifecycle owner must resume by durable `loopId`.
 ## Memory selection
 
 New entries start shelved. Omit `id` to create one and use the returned ID to edit. Use `loopforge_status` with `view="memory"`.
-Read the directory or use `search` for a short excerpt per literal hit.
+Read the directory or use `search` for a short excerpt per case-sensitive literal hit.
 Pass `memoryIds` as an array for one or more current texts in order. The
 first page can include `readCurrentExample`. Start a fresh query without
 the previous cursor or search. With one ID add `versionRef` to inspect that
@@ -188,7 +188,7 @@ Use these to inspect, never to advance:
   session status, current handle (or the reason it cannot be used) and the next
   step; it computes no metrics, receipts, workspace observation or history
   narrative and never writes.
-- `loopforge_status` with `loopId` and `view="history"` reads round reports.
+- `loopforge_status` with `view="history"` reads round reports. Supply `loopId` only in standalone mode.
   Use `round` or exact `refs` for specific records. Add `select="timeline"`
   for compact positions including rollbacks, optional inclusive `start` and
   `end`, and `detail=true` for retained reports, observations and memory IDs.
@@ -224,7 +224,7 @@ If a missing decision can be supplied now and the tool is available, call `loopf
 with `operation="request"`, `question` and `blocker`.
 This pauses the held attempt. Ask the operator and relay the actual answer
 using `operation="respond"` and `response`. Standalone clients also supply the current handle on both calls and `requestId` on the answer.
-Follow the newly compiled prompt and handle. The exchange is recorded as
+Follow the updated prompt. The host binds the new work version. The exchange is recorded as
 relayed guidance for this round. It cannot grant permission, change
 acceptance or establish a machine observation.
 

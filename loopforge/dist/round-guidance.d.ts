@@ -25,19 +25,15 @@ export declare const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoi
  *  exposes the durable collaboration route; it never parses or opens one. */
 export declare const OPERATOR_ASSISTANCE_GUIDANCE = "Use loopforge_operator_assist when an operator answer can unblock progress.";
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
- *  (`renderInvocationLostCheck`) and the server-density continuity rules
+ *  (`INVOCATION_LOST_CHECK`) and the server-density continuity rules
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
 export declare const ROUND_BOUNDARY_INVOCATION_LOST = "ask the host to resume (invocationLost: true)";
 /** Reorient on demand without changing the live invocation. */
 export declare const COMPRESSED_PROMPT_ROUTING: string;
-/** The per-prompt self check rendered in a continuing invocation (L1/L0).
- *  A stateless host that starts a new conversation must declare the loss;
- *  this prompt is the only place it can notice. The check names a NEW
- *  conversation: a compressed one is the same invocation and follows
- *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
-export declare function renderInvocationLostCheck(invocationStartRound: number): string;
+/** Missing details after compression do not indicate a lost conversation. */
+export declare const INVOCATION_LOST_CHECK: string;
 /** The one rendering of the invocation-duration fact. Used in the derived state file. */
 export declare function renderInvocationSpan(round: number, invocationStartRound: number): string;
 /** v4.0.7: the ONE host invocation contract. It separates the cleared model

@@ -18,18 +18,16 @@ export const ROUND_BOUNDARY_SIZING = "Keep coupled changes/checks together. Subm
 /** Work-logic guidance delivered with the MCP server instructions. It expands
  *  the compact prompt boundary rules without increasing the protected L2/L1/L0
  *  prompt surface or introducing a progress ledger. */
-export const ROUND_WORK_LOGIC = "Stay in this round without a call while work is connected. Use Dream anytime to save doubts. " +
-    "You may submit progress with continue at a useful boundary or finish in one round. " +
-    "Choose the next conversation separately. A user reply or external delivery does not submit work. " +
-    "Re-read the current instructions and held memory in place if needed.";
-export const ROUND_BOUNDARY_SUBMISSION = "Use continue with next_context, complete, or blocked with blocker. " +
-    "Only complete checks required commands for a conflict.";
+export const ROUND_WORK_LOGIC = "Keep working while changes belong together. Use loopforge_next to finish in one round or submit progress with continue. " +
+    "Choose the next conversation separately. A user reply or external delivery does not submit work.";
+export const ROUND_BOUNDARY_SUBMISSION = "Use continue with next_context, complete for the whole task, or blocked with blocker. " +
+    "Only complete can be rejected by a failing required check.";
 export const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
 /** The Agent decides whether a blocker needs external input. LoopForge only
  *  exposes the durable collaboration route; it never parses or opens one. */
 export const OPERATOR_ASSISTANCE_GUIDANCE = "Use loopforge_operator_assist when an operator answer can unblock progress.";
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
- *  (`renderInvocationLostCheck`) and the server-density continuity rules
+ *  (`INVOCATION_LOST_CHECK`) and the server-density continuity rules
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
@@ -37,15 +35,9 @@ export const ROUND_BOUNDARY_INVOCATION_LOST = "ask the host to resume (invocatio
 /** Reorient on demand without changing the live invocation. */
 export const COMPRESSED_PROMPT_ROUTING = "Compression keeps the same invocation. If needed, use loopforge_status(view=current) for the work index, " +
     "select=task for requirements or select=restore for full details.";
-/** The per-prompt self check rendered in a continuing invocation (L1/L0).
- *  A stateless host that starts a new conversation must declare the loss;
- *  this prompt is the only place it can notice. The check names a NEW
- *  conversation: a compressed one is the same invocation and follows
- *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
-export function renderInvocationLostCheck(invocationStartRound) {
-    return `round-${invocationStartRound} prompt not in this conversation? ` +
-        `A new conversation without it: ${ROUND_BOUNDARY_INVOCATION_LOST}.`;
-}
+/** Missing details after compression do not indicate a lost conversation. */
+export const INVOCATION_LOST_CHECK = "Continue here after compression. Only if the host started a new conversation, " +
+    ROUND_BOUNDARY_INVOCATION_LOST + ".";
 /** The one rendering of the invocation-duration fact. Used in the derived state file. */
 export function renderInvocationSpan(round, invocationStartRound) {
     return `started round ${invocationStartRound}; ` +

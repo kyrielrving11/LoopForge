@@ -20,7 +20,7 @@ import {
   ROUND_WORK_LOGIC,
   OPERATOR_ASSISTANCE_GUIDANCE,
   formatContextBoundaryLabel,
-  renderInvocationLostCheck,
+  INVOCATION_LOST_CHECK,
   renderInvocationSpan,
   renderRoundGuidance,
 } from "../round-guidance.js";
@@ -55,7 +55,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.doesNotMatch(prompt, /loopforge_operator_assist/);
     assert.match(OPERATOR_ASSISTANCE_GUIDANCE, /loopforge_operator_assist/);
     for (const phrase of [
-      "Stay in this round without a call", "Dream anytime", "submit progress",
+      "Keep working while changes belong together", "submit progress",
       "finish in one round", "user reply or external delivery",
     ]) {
       assert.ok(ROUND_WORK_LOGIC.includes(phrase),
@@ -168,8 +168,8 @@ describe("v4.0.4 — runtime round guidance", () => {
   });
 
   it("routes a lost invocation through ONE sentence in the prompt check and the server rules", () => {
-    const check = renderInvocationLostCheck(3);
-    assert.ok(check.includes("round-3 prompt"));
+    const check = INVOCATION_LOST_CHECK;
+    assert.match(check, /Continue here after compression/);
     assert.ok(check.includes(ROUND_BOUNDARY_INVOCATION_LOST),
       "the L1/L0 self check uses the shared route");
     assert.ok(!check.includes("\n"), "the per-round check stays one line");
@@ -211,16 +211,16 @@ describe("v4.0.4 — runtime round guidance", () => {
 
     // The per-round check names a NEW conversation, so a compressed one is
     // not sent to an invocation recovery by the L1/L0 prompt itself.
-    const check = renderInvocationLostCheck(3);
-    assert.match(check, /A new conversation without it: ask the host to resume/);
-    assert.doesNotMatch(check, /if it does not/);
+    const check = INVOCATION_LOST_CHECK;
+    assert.match(check, /Only if the host started a new conversation, ask the host to resume/);
+    assert.doesNotMatch(check, /prompt not in|without it/);
 
     // It is server-density guidance: no prompt level renders it.
     assert.ok(!renderRoundGuidance("prompt").includes(COMPRESSED_PROMPT_ROUTING),
       "the compressed-prompt route is never per-round prompt prose");
   });
 
-  it("renders the invocation span from one function for prompt and state file", () => {
+  it("renders the invocation span for the state file", () => {
     assert.equal(renderInvocationSpan(4, 4), "started round 4; 1 round(s) so far");
     assert.equal(renderInvocationSpan(5, 3), "started round 3; 3 round(s) so far");
   });

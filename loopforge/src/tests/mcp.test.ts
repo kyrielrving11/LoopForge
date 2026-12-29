@@ -534,7 +534,7 @@ describe("MCP — multi-round lifecycle", async () => {
     assert.equal(continued.contextReason, "agent_requested");
     assert.equal(continued.level, "l2");
     assert.match(String(continued.prompt),
-      /New context/);
+      /## New conversation/);
   });
 
   it("v4.1.2: next_context on a stopping or invalid evaluation is refused", async () => {

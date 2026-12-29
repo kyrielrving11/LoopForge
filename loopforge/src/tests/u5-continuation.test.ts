@@ -226,6 +226,47 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.equal(held().attempt, 3);
   });
 
+  it("keeps hosted reads actionable without private page metadata or duplicate text", async () => {
+    await activate();
+    const read = async (args = {}) => {
+      const result = await call("loopforge_status", { loopId, ...args });
+      assert.equal(result.agentText, undefined);
+      return JSON.parse(body(result));
+    };
+    const sessionRead = await call("loopforge_status", { loopId, view: "session" });
+    assert.ok(JSON.parse(body(sessionRead)).metrics);
+    const visible = JSON.parse(sessionRead.agentText!);
+    assert.ok("last_submission" in visible && "checkpoints" in visible);
+    assert.ok(!("metrics" in visible) && !("submissionHandle" in visible));
+    const memory = { view: "memory" };
+    assert.deepEqual(await read(memory), { ok: true, ...memory, items: [], coverage: "complete" });
+    const before = capture();
+    assert.match((await read({ search: "x" })).error.message, /view=memory/);
+    await assert.rejects(call("loopforge_next", { submissionHandle: handle(), decision: "complete" }), /inside evaluation/);
+    assert.deepEqual(capture(), before);
+    const current = await read();
+    assert.doesNotMatch(JSON.stringify(current), /heldId|deliveryRef|loopId|branchId|snapshotRef/);
+    const focus = await read({ view: "current", select: "focus" });
+    const { snapshotRef } = focus;
+    assert.ok(snapshotRef);
+    assert.equal(focus.items[0].work.read.initial.loopId, undefined);
+    const initial = await read({ ...focus.items[0].work.read.initial, snapshotRef });
+    assert.equal(initial.snapshotRef, snapshotRef);
+    assert.match(JSON.stringify(initial), /Initial 🔎/);
+    const text = '{"loopId":"verbatim","heldId":"inner","rules":"source"}';
+    await call("loopforge_dream", { submissionHandle: handle(), memory_patch: {
+      upsert: [{ id: "a", text }, { id: "b", text: "Another" }],
+    } });
+    const first = await read({ ...memory, pageSize: 1 });
+    assert.equal(first.coverage, "partial");
+    assert.ok(first.nextCursor);
+    assert.equal(first.items.length, 1);
+    assert.equal((await read({ ...memory, pageSize: 1, cursor: first.nextCursor })).coverage, "complete");
+    assert.ok(JSON.stringify(await read({ ...memory, memoryIds: ["a"] })).includes(JSON.stringify(text)));
+    assert.equal((await read({ ...memory, cursor: first.nextCursor })).error.code, "cursor_expired");
+    assert.equal((await read({ view: "current", snapshotRef })).ok, false);
+  });
+
   it("never crosses a held version after a Dream, a new message or a stale call", async () => {
     const a = await add(named());
     const digest = await activate();

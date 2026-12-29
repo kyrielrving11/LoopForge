@@ -133,7 +133,7 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     const instruction = fieldGuideDescription("output_summary");
     assert.equal(report.description, instruction);
     assert.match(instruction, /failed attempts.*open questions.*direct successor/);
-    assert.match(renderSelfEvalBlock(), /hand off current work to your direct successor/);
+    assert.match(renderSelfEvalBlock(), /output_summary for the next round/);
     assert.ok(!renderSelfEvalBlock().includes(instruction));
     assert.match(String(nextEvaluation().description), /Omit for recovery or instruction-only/);
   });
@@ -166,10 +166,11 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
           ...(parent === evaluation ? ["show_next"] : []), "upsert"],
       );
       const upsert = (node.properties as SchemaNode).upsert as SchemaNode;
-      assert.equal(upsert.type, undefined);
+      assert.equal(upsert.type, "array");
       assert.equal(upsert.required, undefined);
       const entry = upsert.items as SchemaNode;
-      assert.equal(entry.required, undefined);
+      assert.equal(entry.type, "object");
+      assert.deepEqual(entry.required, ["text"]);
       assert.deepEqual(
         Object.keys(entry.properties as SchemaNode).sort(),
         ["id", "sources", "text", "title"],
@@ -180,7 +181,8 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
         assert.doesNotMatch(JSON.stringify(node.examples), /"remove"/);
       } else {
         const remove = (node.properties as SchemaNode).remove as SchemaNode;
-        assert.equal((remove.items as SchemaNode).type, undefined);
+        assert.equal(remove.type, "array");
+        assert.equal((remove.items as SchemaNode).type, "string");
       }
     }
   });
@@ -264,19 +266,18 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       "L1 keeps the decision reminder compact");
   });
 
-  it("gives a soft fresh-context trigger without making it a schedule", () => {
-    const nextContext = fieldGuideDescription("next_context");
-    for (const signal of [
-      "major implementation phase",
-      "long or noisy",
-      "compression",
-      "repeating searches or tool calls",
-      "clean plan",
-    ]) {
-      assert.ok(nextContext.includes(signal),
-        `next_context guidance should mention ${signal}`);
-    }
-    assert.match(nextContext, /not a timer or requirement/);
+  it("shows the context choices and optional worker report without requiring a worker ID", () => {
+    const fields = nextEvaluation().properties as SchemaNode;
+    const choices = fields.next_context as SchemaNode;
+    assert.deepEqual(choices.enum, ["same_invocation", "fresh_invocation"]);
+    assert.match(String(choices.description), /keeps useful conversation context/);
+    assert.match(String(choices.description), /drops the transcript but keeps the workspace/);
+    assert.doesNotMatch(String(choices.description), /L[012]|every [0-9]/);
+    const reports = fields.worker_results as SchemaNode;
+    assert.equal(reports.type, "array");
+    const item = reports.items as SchemaNode;
+    assert.deepEqual(item.required, ["subTask", "resultSummary", "outcome"]);
+    assert.deepEqual(((item.properties as SchemaNode).outcome as SchemaNode).enum, ["success", "partial", "failed"]);
   });
 });
 
@@ -349,6 +350,12 @@ describe("v3.9.2 — compact trigger guidance", () => {
     assert.match(block,
       /Complete: .*"decision":"complete"/);
     assert.match(block, /Blocked: .*"decision":"blocked"/);
+    const examples = block.split("\n").filter(line => /^(Continuing|Complete|Blocked):/.test(line));
+    assert.deepEqual(examples.map(line => JSON.parse(line.slice(line.indexOf("{")))), [
+      { evaluation: { decision: "continue", next_context: "same_invocation" } },
+      { evaluation: { decision: "complete" } },
+      { evaluation: { decision: "blocked", blocker: "<specific reason>" } },
+    ]);
     assert.doesNotMatch(block, /"memory_patch":/);
     assert.match(block, /Omit `memory_patch` when unchanged/);
     assert.match(block, /next_context` appears only while continuing/);

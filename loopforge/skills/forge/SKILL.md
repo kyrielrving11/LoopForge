@@ -65,7 +65,9 @@ Check an external action at its destination before repeating it.
 - **During work**, use `loopforge_dream` for a judgment worth keeping now.
   Use `{"memory_patch":{"upsert":[{"text":"…"}]}}` to add a shelved note.
   The receipt returns its ID. Reuse the exact `id` to edit. Give a new note
-  an ID when referring to it in the same patch. List `view="memory"` and pass `memoryIds` for text or `search` for excerpts.
+  an ID when referring to it in the same patch. An optional `title` helps you
+  recognize the note in the directory. Use `view="memory"` with `memoryIds`
+  for text or `search` for case-sensitive excerpts.
 - **For a doubt worth revisiting**, preserve the counterexample or missing
   distinction in memory. Optionally add `revisit: [{id: "sample", op: "mark"}]`.
   Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to
@@ -86,7 +88,7 @@ Check an external action at its destination before repeating it.
   directly. Use `select="restore"` only for the full snapshot.
   Trace requirements back to `view="inputs"`. A `currentUserInstruction`
   relay cannot grant permission or change acceptance.
-- **For a fresh start**, follow `contextMode` and `contextReason`. A fresh
+- **For a fresh start**, work from the new prompt. A fresh
   model conversation keeps the workspace and has no host-runtime restart requirement.
   To choose a new conversation, commit progress with `continue` and `next_context="fresh_invocation"`.
   Report a genuinely lost conversation to the lifecycle owner.

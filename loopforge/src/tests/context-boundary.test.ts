@@ -175,7 +175,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     const response = compile(null);
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.equal(response.prompt_artifact?.contextReason, "first_round");
-    assert.match(response.prompt, /New context/);
+    assert.match(response.prompt, /## New conversation/);
   });
 
   it("a committed prior round makes the next round same_invocation", () => {

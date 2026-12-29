@@ -223,7 +223,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
     );
   });
 
-  it("v4.1.3: the memory hint mirrors the protocol shape without assertions", () => {
+  it("memory shows its input types while persistence owns generated IDs", () => {
     const evaluation = evaluationSchema();
     const memory = (evaluation.properties as SchemaNode).memory_patch as SchemaNode;
     const defs = schema.$defs as SchemaNode;
@@ -242,22 +242,14 @@ describe("MCP schema ↔ protocol schema sync", () => {
       Object.keys(upsertEntry.properties as SchemaNode).sort(),
       Object.keys(entry.properties as SchemaNode).sort(),
     );
-    const nodes = [
-      upsert,
-      upsertEntry,
-      (upsertEntry.properties as SchemaNode).id as SchemaNode,
-      (upsertEntry.properties as SchemaNode).text as SchemaNode,
-      remove,
-      remove.items as SchemaNode,
-    ];
-    for (const node of nodes) {
-      for (const key of [
-        "type", "required", "enum", "pattern", "minLength", "maxLength",
-        "minItems", "maxItems", "additionalProperties",
-      ]) {
-        assert.equal(key in node, false,
-          `nested memory hint must not carry ${key}`);
-      }
+    assert.equal(upsert.type, "array");
+    assert.equal(upsertEntry.type, entry.type);
+    assert.deepEqual(upsertEntry.required, (entry.required as string[]).filter(k => k !== "id"));
+    assert.equal(remove.type, "array");
+    assert.equal((remove.items as SchemaNode).type, "string");
+    for (const key of ["id", "text", "sources"]) {
+      const field = (upsertEntry.properties as SchemaNode)[key] as SchemaNode;
+      assert.equal(field.type, ((entry.properties as SchemaNode)[key] as SchemaNode).type);
     }
     assert.equal(Array.isArray(memory.examples), true);
   });

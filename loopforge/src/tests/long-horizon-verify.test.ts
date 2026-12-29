@@ -178,7 +178,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "first_round");
     const p = String(r.prompt ?? "");
-    assert.match(p, /New context/);
+    assert.match(p, /## New conversation/);
     assert.match(p, /view=memory/);
     sessionId = String(r.sessionId);
     submissionHandle = r.submissionHandle;
@@ -224,8 +224,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "agent_requested");
     const p = String(r.prompt ?? "");
-    assert.match(p, /New context/);
-    assert.match(p, /New context/);
+    assert.equal(p.split("## New conversation").length, 2);
     assert.doesNotMatch(p, /Machine Evidence/);
     assert.ok(p.includes("- [plan] (r2) 1) DONE core"), "Loop Memory carries into the new conversation");
     assert.ok(p.includes("- [decision-esm]"), "untouched entries survive the boundary");

@@ -75,9 +75,8 @@ progress. Replay, Audit, Metrics and Explain are read-only views: they must not
 write history or derive an independent rule.
 
 The ONE cognitive source is the Agent's committed `memory_patch`. Every stored
-evaluation and rollback directive carries it. An omitted evaluation patch
-normalizes to `{}` without adding a submitted field. Dream edits the held round
-and requires an explicit patch, as does recovery.
+evaluation and rollback directive carries it. Omitted evaluation and recovery patches
+normalize to `{}`. Only Dream requires an explicit patch to edit the held round.
 The dream patch lives in the held transaction snapshot and commits atomically with
 the round; a rollback directive discards it and commits `dreams: []`.
 `LoopMemoryView` is the deterministic replay projection over the current branch,
@@ -163,14 +162,14 @@ requirements. Author hypotheses and revisions belong in Loop Memory.
 ### 7. Each fact has one home; the prompt is this round's action surface
 
 The prompt is the round's action surface, pushed per round: position
-(round/attempt/context mode/invocation duration), what changed since the last
+(round/attempt/context mode), what changed since the last
 action, hard constraints, the task route, selected portions of Loop
 Memory, a submission contract and pointers. It carries no field semantics, no
 historical narrative and, in a continuing invocation, no unchanged governance
 prose. A fresh (L2) prompt states the completion steps, the full submission
 contract and the round-boundary rules once per conversation; a continuing
-invocation (L1/L0) already holds them — and the MCP instructions carry the
-same rules — so it gets a one-line submit contract, a one-line lost-invocation
+invocation (L1/L0) already holds them. The MCP instructions preserve the work
+and recovery routes. Continuations get a one-line submit contract, a lost-invocation
 check and the bare state-file path. The state file is a derived pull reference, never
 authority. It contains governance text and provenance, criteria, recent
 evidence, recovery lineage, invocation facts, capability facts, finding

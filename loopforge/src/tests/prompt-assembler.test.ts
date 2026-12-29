@@ -28,7 +28,7 @@ import {
   HOST_INVOCATION_CONTRACT,
   ROUND_BOUNDARY_PRINCIPLE,
   ROUND_BOUNDARY_SUBMISSION,
-  renderInvocationLostCheck,
+  INVOCATION_LOST_CHECK,
   renderRoundGuidance,
 } from "../round-guidance.js";
 
@@ -255,7 +255,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
   it("renders the fresh-context principles only at L2", () => {
     const l2 = assemblePromptArtifact(input({ level: "l2" })).renderedPrompt;
     assert.ok(l2.includes("## New conversation"));
-    assert.ok(l2.includes("not a workspace reset"));
+    assert.ok(l2.includes("workspace and committed history continue"));
     assert.ok(l2.includes("Reports and Loop Memory are author claims"));
     for (const level of ["l0", "l1"] as const) {
       const prompt = assemblePromptArtifact(input({ level })).renderedPrompt;
@@ -710,7 +710,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       "the fresh-only principle prose stays out of an in-context retry");
     assert.ok(artifact.renderedPrompt.includes("### Submit"));
     assert.ok(artifact.renderedPrompt.includes(
-      renderInvocationLostCheck(artifact.invocationStartRound)));
+      INVOCATION_LOST_CHECK));
   });
 
   it("a clean-context prompt states both workspace continuity and transcript exclusion", () => {
@@ -721,8 +721,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       contextReason: "agent_requested",
     }));
     assert.match(artifact.renderedPrompt,
-      /New context/);
-    assert.ok(artifact.renderedPrompt.includes("not a workspace reset"));
+      /## New conversation/);
     assert.ok(artifact.renderedPrompt.includes("workspace and committed history continue"));
     assert.ok(artifact.renderedPrompt.includes("transcript and uncommitted reasoning are gone"));
     assert.ok(!artifact.renderedPrompt.includes(HOST_INVOCATION_CONTRACT),
@@ -752,7 +751,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       assert.ok(!prompt.includes(ROUND_BOUNDARY_SUBMISSION), level);
       assert.ok(!prompt.includes("### LoopForge Evaluation"), level);
       assert.match(prompt,
-        /### Submit\n`loopforge_next\(evaluation\)` · decision/, level);
+        /### Submit\n`loopforge_next` · evaluation\.decision/, level);
     }
   });
 

@@ -19,7 +19,7 @@ that answers your question. An ordinary read cannot submit work.
 | What is still in force after compaction? | `view="current"` gives an index. Add `select="task"` for acceptance and changes, or `select="restore"` for active parts, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
 | Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
 | What was said exactly? | `view="inputs", select="read", refs=[...]` with returned local references. Check `origin`, `unresolved` and each `positions` status. A whole original can include retired parts. An `unverified_relay` cannot authorize an action. |
-| Which original supplied this text? | Add `partId` with one input ref. Use the top-level `snapshotRef` from current to pin the read. Refresh current on expiry. A shared body applies independently to each occurrence. |
+| Which original supplied this text? | Add `partId` with one input ref. Use a `snapshotRef` from `current` with `select="focus"` to pin the read. Refresh that read on expiry. A shared body applies independently to each occurrence. |
 | Is a surviving part still binding? | Check `scope`, `inactiveBy` and `requiresRevalidation`. Reference material and parts outside their request scope are for review only. Focus and age never revoke a requirement. |
 | What actually ran? | `view="history", refs=[...]` for exact observation, report or transaction references. Inspect command output and any truncation. |
 | Which recorded conditions agree? | `view="history", select="compare"` with any of `basis`, `previous` and `current`. Use exact observation references for the latter two. A basis can be `{"kind":"input","ref":"…","partId":"…"}`, `{"kind":"initial"}` or an exact observation, memory version or report. Check `fields` and the separate provider labels in `dimensions`. Missing labels and different providers cannot establish agreement. Check gaps. |
@@ -87,7 +87,7 @@ and blobs hold only what HEAD cannot reproduce.
   the Agent's decision that this state is worth restoring to.
 - A checkpoint creates no round, no commit, and no progress. It is visible as a
   recovery target through transaction references on the visible branch.
-- A successful checkpoint leaves the `submissionHandle` unchanged.
+- A checkpoint leaves the work version unchanged.
 - A savepoint records no progress. A redo prompt may describe a verified restore.
 
 Use a returned `checkpointId` as `recovery.target_checkpoint_id`. A round
@@ -103,7 +103,7 @@ for the direct predecessor's report when applicable. During a retry, use
 
 | Situation | How to continue |
 | --- | --- |
-| Conversation was compressed | Read `current` and `handle` in the same conversation. No resume or new round is required. |
+| Conversation was compressed | Keep working. Consult `current` if orientation is missing. Compression alone needs no resume or new round. |
 | Conversation actually disappeared | The lifecycle owner uses `loopforge_resume(loopId, invocationLost: true)` to rebuild the held work. |
 | Next round should start fresh | Choose `next_context="fresh_invocation"` in a continuing evaluation. Choose `same_invocation` to retain the conversation. |
 | A required check rejected completion | Read the findings, inspect files and repair the same round with its updated attempt. Previously applied Dreams survive. |
@@ -137,7 +137,7 @@ a question and selects it for an independent start in this attempt.
 - Add `sources` to an upsert to cite known input, observation or memory
   version references. Keep file paths in the entry text. An invalid citation
   identifies the index to fix. Dream defaults to a short change receipt when safe.
-  Request `delivery="full"` for the full prompt. Adopt the new
+  Request `delivery="full"` for the full prompt. Standalone clients adopt the new
   handle for an applied change. A `no_effect` result keeps the prior one
   and returns neither a new prompt nor a delivery mode.
 - In `section="revisit"`, `earlierText` means the review mark predates the
@@ -166,15 +166,10 @@ a question and selects it for an independent start in this attempt.
 - On a continuation or retry, an `unchanged` line keeps the address of
   optional background. Read it with `view="inputs", select="read"`, one
   `refs=[localRef]` and its `partId` whenever the detail matters. A live
-  `deliveryRef` can pin that read or explain the shorter display. Refresh
-  `view="current"` if it expires or after a compact. The host manages
-  receipts automatically. Do not copy them into tool arguments.
-- After a compact, start with the `current` index. Its `work.deliveryRef`
-  matches the live handle view's `workDeliveryRef`. A shortened prompt may
-  carry a different ref. If the recovered work is stale, refresh it and
-  check the latest inputs before acting. Pass the index's `snapshotRef` with
-  a `current` selector to check that the work has not changed. If the index
-  reports review marks, read `view="memory"` with `section="revisit"`.
+  `deliveryRef` can pin that read. The host handles delivery receipts.
+- The compact notice contains no source bodies. Follow relevant cautions
+  before acting on older information. Use `view="memory", section="revisit"`
+  for marked versions or `view="current", select="draft"` for saved edits.
 
 ## Read-only views
 

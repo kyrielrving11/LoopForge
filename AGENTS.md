@@ -195,14 +195,13 @@ round clean (`fresh_invocation / agent_requested`). A stopping round omits it.
 The first round, a committed recovery redo and real invocation loss enter
 fresh context. Rejections keep the conversation regardless of attempt count.
 The model chooses a new conversation only on a committed continuation. Real loss is a host event.
-Compaction preserves the current invocation, round and attempt. The host reads a
-bounded current index between matching handle reads. The full working snapshot
+Compaction preserves the current invocation, round and attempt. The host makes one
+private read for a verified position and relevant cautions. Full working data
 requires explicit `select=restore`. Never inject a cached prompt on read failure.
-It must confirm native identity and prompt delivery before admitting tools.
-The artifact records
-`invocationStartRound`; the header states when the invocation started and how
-many rounds it has lasted. LoopForge does not read token counts, compression
-events, provider summaries or cache state.
+The host must confirm native identity and prompt delivery before admitting tools.
+The artifact records `invocationStartRound`. The header identifies the work
+round and any retry. LoopForge does not infer a boundary from token counts,
+compression events, provider summaries or cache state.
 
 The initial prompt gives the task. Every level retains the hard constraints
 and a working task lookup via loopforge_status with view=current, select=task,

@@ -336,7 +336,8 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const initial = handle();
     const before = await compact();
     assert.deepEqual(Object.keys(before), ["notice"]);
-    assert.match(before.notice, /round 1 .*attempt 1/);
+    assert.match(before.notice, /round 1 continues/);
+    assert.doesNotMatch(before.notice, /attempt 1|view=handle|submissionHandle|loopId/);
     assert.match(before.notice, /1 hard constraint/);
     assert.doesNotMatch(before.notice, /READ_ONLY|Do not deploy|Initial 🔎/);
     await manager.dream(initial, { upsert: [{ id: "secret", text: "Private finding" }],
@@ -345,7 +346,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     for (const bad of [{ submissionHandle: initial }, { generation: 0 }, { instance: {} }, { channel: "wrong" }])
       await assert.rejects(compact(bad), /compact recovery|Host control unavailable/);
     const revised = await compact();
-    assert.match(revised.notice, /1 entry.*select=draft.*section=revisit/);
+    assert.match(revised.notice, /select=draft[\s\S]*section=revisit/);
     assert.doesNotMatch(revised.notice, /secret|Private finding|READ_ONLY|transactionId/);
     assert.deepEqual(await compact(), revised);
     assert.deepEqual(capture(), saved);

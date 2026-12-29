@@ -17,7 +17,7 @@ is not a second rule set.
   and selects opening material. Omit it when nothing
   changed. It applies atomically only when the
   round commits. `loopforge_dream` rewrites the same channel inside the held
-  round without advancing it. Only an applied dream returns a new handle. See
+  round without advancing it. Only an applied dream changes the work version. See
   the tool schema for delivery and limits. Recovery discards held dreams.
 - **Context:** `next_context` — `same_invocation` continues this conversation;
   `fresh_invocation` starts the next one clean. Required while continuing,

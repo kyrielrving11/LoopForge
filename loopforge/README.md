@@ -113,7 +113,7 @@ write without replaying the prompt or an earlier submission receipt.
 | Situation | Action |
 | --- | --- |
 | Missing standalone handle | Read `loopforge_status(loopId, view="handle")`. |
-| Compressed conversation | Locate the work with `view="current"`. Check applicable requirements as needed. |
+| Compressed conversation | Continue in place. Use `view="current"` if orientation is missing. |
 | Stale handle | Read current work for changed inputs before deciding whether the intended write still applies. |
 | No live session | The lifecycle owner resumes by durable loop ID. Only declare `invocationLost` if the original conversation is gone. |
 | Missing reply after submission | Read `view="session"` and compare `last_submission` to the attempted round. Check `history` before repeating work. |
@@ -143,14 +143,14 @@ Ordinary rejections never force a conversation reset.
 the failure lessons injected. If that invocation is gone, the lifecycle owner calls
 `loopforge_resume` with `invocationLost: true`: LoopForge recompiles the SAME
 round and attempt as `fresh_invocation` / `invocation_recovery` at L2, with
-any rejection guidance, selected Loop Memory and a task lookup route. After each
-confirmed compaction the adapter reads `loopforge_status(view="current")`
-between two matching handle reads. It validates the branch, held ID, delivery,
-round, attempt and execution owner. Only position, counts, relevant notices and
-lookup routes are added. Review marks lead to
-`view="memory"` with `section="revisit"`.
-Task text, summaries, memory and evidence remain
-available by explicit read. A concurrent revision blocks a stale reply. The context
+any rejection guidance, selected Loop Memory and a task lookup route. On a confirmed
+compaction the host requests a single private read. LoopForge checks the
+execution owner, live version, branch and saved snapshot. Ordinary work gets
+one line with the round and an optional lookup. Additional cautions identify
+constraints, changes, retry or restore conditions, answers, saved edits and
+review marks when present. The model can continue without a status call.
+Task text, summaries, memory and evidence stay available by explicit read.
+A concurrent revision blocks a stale reply. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
 Use the returned `contextMode` and `contextReason`. Only recovery restores a
 checkpoint. After a rollback, `current` with `select="restore"` and `inputs` distinguish earlier
@@ -494,8 +494,7 @@ Use `show_next` for display throughout the direct successor, including an
 ordinary continuation. Work prompts rank it ahead of independent openings,
 then persistent expansions. A shared memory appears once with all matching
 reasons. The compiler protects requirements before optional bodies. Look up
-an omitted entry explicitly. Read `view="current"` after compression to locate
-the work. Add `select="restore"` for the full snapshot if needed.
+an omitted entry explicitly. Use `view="current"` for orientation if needed. Add `select="restore"` for the full snapshot if needed.
 Reading neither delivers an opening nor changes the handle.
 
 In standalone MCP use `loopforge_status(loopId, view="explain", section="delivery", deliveryRef)`
@@ -532,11 +531,9 @@ in standalone Explain. For a shortened prompt, `continuation` gives the precedin
 `baseDeliveryRef`, the current `fullDeliveryRef` and the UTF-8 `savedBytes`
 in the prompt. Ranges describe the specific rendition selected by the ref.
 The shortened rendition is available only while that work and owner are
-live. On expiry, refresh `view="current"` for the durable work and its ref.
-For recovery, match the branch, held ID, round and attempt. Compare
-`work.deliveryRef` with `workDeliveryRef` in the live `view="handle"`
-responses before and after reading all pages. A transient shortened
-delivery has its own ref and cannot serve as that recovery anchor.
+live. If the ref expires, read the current source again. A standalone client
+can inspect `work.deliveryRef` alongside the live handle. In a controlled
+session the host verifies these bindings privately.
 
 A private MCP peer with `continuation="native_receipt_v1"` can supply
 `retainedPrompt` beside `arguments` on the next submission. For the initial
@@ -574,7 +571,7 @@ committed record. A Dream adds no round, runs no command and changes no
 workspace. An effective Dream recompiles the held prompt with a new handle.
 An unchanged patch returns `no_effect` with the same handle and no delivery
 mode or prompt text. Both MCP and `SessionManager.dream` default to `effect`
-for a change receipt and the new handle. Request `full` to obtain the
+for a change receipt. The host keeps the new handle in controlled sessions. Request `full` to obtain the
 recompiled working prompt. Standalone clients can verify the derived state
 file against the private `stateHash`. LoopForge returns the full prompt and a fallback reason if
 other action information could have changed.
@@ -668,12 +665,13 @@ Use standalone MCP for `audit` and `explain`. When available,
 `loopforge_operator_assist` with `operation="request"` records a
 durable question and pauses the held round. `operation="respond"`
 delivers the operator's actual answer, recompiles the SAME round/attempt with an
-`Operator Assistance` section containing the answer, and returns a new handle. The answer is
+`Operator Assistance` section containing the answer, and changes the work version. The answer is
 operator-provided guidance (relayed by the Agent; not machine-verified), never a
 permission or Machine Evidence, and the Agent decides whether to use it. See the
-MCP tool schemas for exact input and output shapes. When retrying a request,
-keep the question and context unchanged. Repeating an identical response
-with the live handle returns an acknowledgement with `answeredRequestId`.
+MCP tool schemas for exact input shapes. A controlled host binds requests and replies.
+When retrying a request,
+keep the question and context unchanged. A standalone client repeating an identical response
+with the live handle receives an acknowledgement with `answeredRequestId`.
 A repeated answer leaves the handle unchanged. A standalone client can
 recover the question with `loopforge_resume`. When `pauseReason` is
 `operator_assistance`, use `pendingOperatorRequest.requestId` and the

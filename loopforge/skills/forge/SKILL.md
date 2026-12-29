@@ -6,7 +6,7 @@ description: "Use LoopForge MCP to run or resume multi-round coding tasks, prese
 # Forge
 
 Use the MCP server instructions from `initialize`, the current work prompt and
-the live `tools/list` schemas. Refresh the schemas if `guidanceId` changes.
+the live `tools/list` schemas. Standalone clients refresh on a `guidanceId` change.
 You choose the work, run the tools and judge the result. LoopForge records
 submissions and observations in the workspace Vault.
 
@@ -24,7 +24,8 @@ For earlier rounds use `loopforge_status(view="history")`. Add
 `select="timeline"` to include rollbacks.
 
 With a controlled host, use the current loop directly. The host binds status,
-writes and answers to the active work. Call `loopforge_checkpoint` with `{}`.
+writes and answers to the active work. Use `loopforge_status({})` for orientation
+and `loopforge_checkpoint({})` to save the workspace.
 Only standalone clients supply `loopId` for status, the latest `submissionHandle`
 for writes and the pending `requestId` for answers. Standalone clients can
 retrieve a lost handle with `loopforge_status(loopId, view="handle")`.
@@ -80,9 +81,9 @@ Check an external action at its destination before repeating it.
   `opening` for selected material at an independent start. Read the
   [selection and source changes guide](references/recovery-and-views.md#memory-selection)
   when choosing scope, checking source revisions or checking omissions.
-- **After compression**, keep the same conversation. Read
-  `loopforge_status(loopId, view="current")`, then `view="handle"`.
-  The index omits bodies. Use `select="restore"` only when a full snapshot is needed.
+- **After compression**, continue the same work. If something is missing,
+  use `loopforge_status(view="current")` for an index or read the relevant source
+  directly. Use `select="restore"` only for the full snapshot.
   Trace requirements back to `view="inputs"`. A `currentUserInstruction`
   relay cannot grant permission or change acceptance.
 - **For a fresh start**, follow `contextMode` and `contextReason`. A fresh

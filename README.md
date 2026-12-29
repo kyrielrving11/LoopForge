@@ -128,7 +128,8 @@ keeps the logical round and uses a new attempt. Choose a fresh conversation by s
 `continue` with `next_context="fresh_invocation"`. True loss uses `loopforge_resume` with
 `invocationLost`. After compaction the host requests one private read. LoopForge verifies the
 active owner and exact held version, then builds a short notice from the
-same index as `loopforge_status(view="current")`. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).
+same index as `loopforge_status(view="current")`. The model can continue directly
+or read more if needed. See [host handoff and verification](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/ARCHITECTURE.md#controlled-handoff).
 
 Use `loopforge_status(loopId, view="current", select="focus")` to locate
 selected requests and other updates. This can omit continuing obligations.
@@ -177,7 +178,7 @@ These reads return static examples without accessing loop state.
 
 An applied Dream defaults to a short receipt. The host tracks the new handle.
 Request `delivery: "full"` to see the entire updated prompt. If the rest of the action surface may have changed,
-LoopForge returns the full prompt and explains why. Use
+LoopForge returns the full prompt and explains why. Standalone clients use
 `loopforge_status(view="handle")` for a lost handle. For a lost conversation,
 use `loopforge_resume` with `invocationLost: true`.
 

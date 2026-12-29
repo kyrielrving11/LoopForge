@@ -31,45 +31,43 @@ export function currentWorkIndex(history, held, inputs = visibleInputs(history, 
         read: { restore, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },
     };
 }
-/** Position, counts and read routes only. Never copy source text or memory contents. */
+/** Compression does not create a new round. Give the model one lookup,
+ * plus specific cautions from live work. Full bodies stay behind reads. */
 export function compactNotice(history, held) {
-    const { loopId, round, attempt } = held;
     const work = currentWorkIndex(history, held);
+    const retry = held.attempt > 1 ? " · attempt " + held.attempt : "";
     const lines = [
-        "LoopForge compact recovery. Use loopforge_status(loopId, view=handle) when a tool requires submissionHandle.",
-        "Loop " + JSON.stringify(loopId) + " · round " + round + " · attempt " + attempt + ". Continue this work.",
-        "Use loopforge_status(loopId, view=current) with select=task for task and acceptance" +
-            (work.hardConstraints ? " (" + work.hardConstraints + " hard " +
-                (work.hardConstraints === 1 ? "constraint applies)" : "constraints apply)") : "") +
-            ", select=focus for current inputs or select=restore for full work.",
+        `LoopForge round ${held.round}${retry} continues. Use loopforge_status({}) if needed.`,
     ];
     if (work.retryPending)
-        lines.push("Retry pending. Read select=restore for the rejection before resubmitting.");
+        lines.push("Retry pending. See view=current select=restore for the rejection.");
     if (work.restored || work.revalidationParts)
-        lines.push("Keep prior limits. Recheck prior-branch permissions and effects before acting.");
+        lines.push("Keep prior limits. Recheck prior-branch permissions and external effects before acting.");
+    if (work.hardConstraints)
+        lines.push(work.hardConstraints + " hard constraint" + (work.hardConstraints === 1 ? "" : "s") +
+            " in view=current select=task.");
+    if (work.withdrawals || work.retired || work.unresolved || work.scoped) {
+        const changes = [
+            work.withdrawals && "withdrawals (" + work.withdrawals + ")",
+            work.retired && "retired parts",
+            work.unresolved && "unresolved edits",
+            work.scoped && "scope limits",
+        ].filter(Boolean);
+        lines.push("Check " + changes.join(", ") + " in view=inputs select=active before relying on prior instructions.");
+        if (work.scoped)
+            lines.push("Inactive and reference parts are for review only.");
+    }
+    else if (work.updated) {
+        lines.push("Updated inputs in view=current select=focus.");
+    }
     if (work.relay)
-        lines.push("A relay is available in select=focus. It cannot grant permission.");
+        lines.push("Relay in view=current select=focus. It cannot grant permission.");
     if (work.answers)
-        lines.push("Operator answers available in select=restore.");
-    const inputs = [work.selected && work.selected + " selected", work.updated && work.updated + " updated",
-        work.continuingParts && work.continuingParts + " continuing"].filter(Boolean);
-    if (inputs.length)
-        lines.push("Use view=inputs select=directory for sources (" + inputs.join(", ") + ").");
-    if (work.withdrawals || work.retired || work.unresolved || work.scoped)
-        lines.push("Check view=inputs select=active before relying on old instructions." +
-            (work.withdrawals ? " Check withdrawals (" + work.withdrawals + ")." : "") +
-            (work.retired ? " Retired parts no longer apply." : "") +
-            (work.unresolved ? " Verify unresolved inputs." : "") +
-            (work.scoped ? " Respect request scope. Inactive and reference parts are for review only." : ""));
-    if (work.handoff)
-        lines.push("Use select=handoff for the previous author report.");
-    if (work.memoryEntries)
-        lines.push("Use view=memory for Loop Memory (" + work.memoryEntries +
-            (work.memoryEntries === 1 ? " entry)." : " entries).") +
-            (work.heldDreams ? " See select=draft for saved work." : "") +
-            (work.markedForReview ? " Marked for review (" + work.markedForReview + ") section=revisit." : ""));
-    else if (work.heldDreams)
-        lines.push("Use select=draft for saved work.");
+        lines.push("Operator answers in view=current select=restore.");
+    if (work.heldDreams)
+        lines.push("Saved edits in view=current select=draft.");
+    if (work.markedForReview)
+        lines.push("Marked for review (" + work.markedForReview + ") in view=memory section=revisit.");
     return lines.join("\n");
 }
 //# sourceMappingURL=current-work.js.map

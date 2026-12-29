@@ -117,6 +117,18 @@ function statusViews(hosted: boolean) {
   };
 }
 
+function operatorBranches(hosted: boolean) {
+  const shared = hosted ? ["operation"] : ["operation", "submissionHandle"];
+  const answer = hosted ? ["response"] : ["requestId", "response"];
+  const exclude = (...keys: string[]) => ({ anyOf: keys.map(key => ({ required: [key] })) });
+  return [
+    { properties: { operation: { const: "request" } },
+      required: [...shared, "question", "blocker"], not: exclude(...answer) },
+    { properties: { operation: { const: "respond" } },
+      required: [...shared, ...answer], not: exclude("question", "blocker", "context", "attempted") },
+  ];
+}
+
 const TOOL_BASE_SCHEMAS = [
   {
     name: "loopforge_start",
@@ -516,34 +528,7 @@ const TOOL_BASE_SCHEMAS = [
             "respond only. The operator's actual answer, relayed verbatim.",
         },
       },
-      oneOf: [
-        {
-          properties: {
-            operation: { const: "request" },
-          },
-          required: ["operation", "submissionHandle", "question", "blocker"],
-          not: {
-            anyOf: [
-              { required: ["requestId"] },
-              { required: ["response"] },
-            ],
-          },
-        },
-        {
-          properties: {
-            operation: { const: "respond" },
-          },
-          required: ["operation", "submissionHandle", "requestId", "response"],
-          not: {
-            anyOf: [
-              { required: ["question"] },
-              { required: ["blocker"] },
-              { required: ["context"] },
-              { required: ["attempted"] },
-            ],
-          },
-        },
-      ],
+      oneOf: operatorBranches(false),
       required: ["operation", "submissionHandle"],
     },
   },
@@ -996,7 +981,9 @@ export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
   for (const key of ["submissionHandle", "sessionId", "loopId", "requestId"]) delete properties[key];
   if (tool.name === "loopforge_status") Object.assign(properties, statusViews(true));
   const required = (schema.required as string[]).filter(key => Object.hasOwn(properties, key));
-  return { name: tool.name, description, inputSchema: { ...schema, properties, required } as JsonSchema };
+  const inputSchema: JsonSchema = { ...schema, properties, required };
+  if (tool.name === "loopforge_operator_assist") inputSchema.oneOf = operatorBranches(true);
+  return { name: tool.name, description, inputSchema };
 });
 
 const TOOL_DISPATCH_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({

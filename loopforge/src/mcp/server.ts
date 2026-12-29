@@ -97,6 +97,10 @@ function agentReceipt(result: Record<string, unknown>): string {
       return { ...location, work: index };
     }) });
   }
+  if (isRecord(visible.pendingOperatorRequest)) {
+    const { requestId, ...question } = visible.pendingOperatorRequest;
+    visible.pendingOperatorRequest = question;
+  }
   if (isRecord(visible.error)) {
     const { code, message, retryable, details } = visible.error;
     visible.error = code === "submission_handle_mismatch" || code === "submission_handle_required"

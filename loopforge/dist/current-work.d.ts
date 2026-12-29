@@ -38,7 +38,8 @@ export declare function currentWorkIndex(history: History, held: RoundTransactio
         views: string[];
     };
 };
-/** Position, counts and read routes only. Never copy source text or memory contents. */
+/** Compression does not create a new round. Give the model one lookup,
+ * plus specific cautions from live work. Full bodies stay behind reads. */
 export declare function compactNotice(history: History, held: RoundTransactionSnapshot): string;
 export {};
 //# sourceMappingURL=current-work.d.ts.map

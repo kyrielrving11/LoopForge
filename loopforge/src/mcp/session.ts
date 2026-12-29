@@ -1268,9 +1268,7 @@ export class SessionManager implements SessionRegistry {
       stopDetail: response
         ? "The operator answered; call loopforge_resume to publish the answer " +
           "into this held round."
-        : "Ask the operator this question in conversation now. After they reply, " +
-          "call loopforge_operator_assist(operation=\"respond\", submissionHandle, " +
-          "requestId, response) with their actual answer.",
+        : 'Ask the operator this question now. Then relay their actual answer with loopforge_operator_assist using operation="respond".',
     };
   }
 

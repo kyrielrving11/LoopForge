@@ -48,9 +48,9 @@ function occurrences(text: string, marker: string): number {
 }
 
 /** v4.1.7: the prompt portion that is NOT the Loop Memory section. */
-function nonMemoryChars(prompt: string, loopId: string): number {
+function nonMemoryChars(prompt: string): number {
   const section =
-    `### Loop Memory — yours · loop \`${loopId}\` · current branch\n` +
+    "### Loop Memory · current branch\n" +
     formatLoopMemoryPrompt(emptyLoopMemoryView()) + "\n\n";
   assert.ok(prompt.includes(section), "the Loop Memory section is present");
   return prompt.length - section.length;
@@ -172,7 +172,7 @@ describe("v4.1.1 — prompt density budgets", () => {
       `second-round prompt was ${response.prompt.length} chars`);
     assert.ok(reduction(SECOND_ROUND_BASELINE, response.prompt.length) >= 0.75,
       `second-round reduction was ${reduction(SECOND_ROUND_BASELINE, response.prompt.length)}`);
-    const l1NonMemory = nonMemoryChars(response.prompt, loopId);
+    const l1NonMemory = nonMemoryChars(response.prompt);
     assert.ok(l1NonMemory <= V416_L1_NON_MEMORY * 0.85,
       `L1 non-memory portion ${l1NonMemory} vs 4.1.6 ${V416_L1_NON_MEMORY} ` +
       "(target >= 15% reduction)");
@@ -196,7 +196,7 @@ describe("v4.1.1 — prompt density budgets", () => {
       `L0 retry prompt was ${response.prompt.length} chars`);
     assert.ok(reduction(L0_RETRY_BASELINE, response.prompt.length) >= 0.70,
       `L0 retry reduction was ${reduction(L0_RETRY_BASELINE, response.prompt.length)}`);
-    const l0NonMemory = nonMemoryChars(response.prompt, loopId);
+    const l0NonMemory = nonMemoryChars(response.prompt);
     assert.ok(l0NonMemory <= V416_L0_NON_MEMORY * 0.85,
       `L0 non-memory portion ${l0NonMemory} vs 4.1.6 ${V416_L0_NON_MEMORY} ` +
       "(target >= 15% reduction)");
@@ -259,8 +259,8 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
     assert.ok(!prompt.includes("UNIQUE_WORKING_MEMORY_MARKER"));
     assert.ok(prompt.includes("1 shelved"));
     assert.ok(artifact.coverage.onDemand.includes(deriveCriterionId("all tests pass")));
-    assert.ok(prompt.includes("clean context — agent chose fresh"));
-    assert.ok(prompt.includes("`submissionHandle`"));
+    assert.ok(prompt.includes("New context"));
+    assert.doesNotMatch(prompt, /submissionHandle/);
     for (const path of [
       "output_summary",
       "worker_results",
@@ -360,7 +360,7 @@ describe("v4.0.8 — same-fact deduplication and fact preservation", () => {
       } else {
         assert.match(prompt, /decision · next_context only for continue · blocker only for blocked/);
         assert.match(prompt, /→ tools\/list/);
-        assert.doesNotMatch(prompt, /loopforge_next\(submissionHandle, evaluation\).*memory_patch/);
+        assert.doesNotMatch(prompt, /loopforge_next\(evaluation\).*memory_patch/);
         assert.doesNotMatch(prompt, /[Oo]ptional: /);
         assert.doesNotMatch(prompt, /Loop Memory carries into every later round/);
       }

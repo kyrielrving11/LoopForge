@@ -1903,7 +1903,7 @@
           }
         }
       ],
-      "description": "v4.1.1: the model-facing summary of a `SubmissionReceipt`, returned by\n`loopforge_start` / `loopforge_next` / `loopforge_resume`.\n\nThe model reads it beside the next prompt every round, so it keeps only\nwhat the submission did that the prompt does not already show: the\ndisposition, the reports that were not simply saved, and the derived state\nit changed. Rejection findings appear in the retry prompt. Detailed\nobservations are available through explicit reads. The full\nreceipt stays available through `loopforge_status` (`last_submission`) and\nexplain/replay. Optional keys are present only when they carry something."
+      "description": "Compact private receipt. Hosted tools expose the action and effects without\nthe internal transaction binding. Standalone clients receive this summary from\n`loopforge_start` / `loopforge_next` / `loopforge_resume`.\n\nThe model reads it beside the next prompt every round, so it keeps only\nwhat the submission did that the prompt does not already show: the\ndisposition, the reports that were not simply saved, and the derived state\nit changed. Rejection findings appear in the retry prompt. Detailed\nobservations are available through explicit reads. The full\nreceipt stays available through `loopforge_status` (`last_submission`) and\nexplain/replay. Optional keys are present only when they carry something."
     },
     "WorkerResult": {
       "type": "object",

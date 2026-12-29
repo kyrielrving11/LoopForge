@@ -505,14 +505,14 @@ describe("MCP schema ↔ protocol schema sync", () => {
     }
   });
 
-  it("hosted Dream hides only its input handle and leaves standalone dispatch strict", () => {
+  it("hosted Dream hides internal fields and leaves standalone dispatch strict", () => {
     const hosted = HOSTED_TOOL_SCHEMAS.find(tool => tool.name === "loopforge_dream")!;
     const original = TOOL_SCHEMAS.find(tool => tool.name === hosted.name)!;
     assert.deepEqual(Object.keys(hosted.inputSchema.properties as SchemaNode).sort(), ["delivery", "memory_patch"]);
     assert.deepEqual(hosted.inputSchema.required, ["memory_patch"]);
     assert.equal(hosted.inputSchema.additionalProperties, false);
-    assert.match(hosted.description, /Omit submissionHandle/);
+    assert.doesNotMatch(hosted.description, /submissionHandle/);
     assert.deepEqual(original.inputSchema.required, ["submissionHandle", "memory_patch"]);
-    assert.deepEqual(hosted.outputSchema, original.outputSchema);
+    assert.ok(!("outputSchema" in hosted));
   });
 });

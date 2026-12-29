@@ -56,8 +56,7 @@ function rejectedDiagnostic(
 }
 
 const EVALUATION_REQUIRED =
-  "A structured evaluation object is required. Resubmit the same submissionHandle " +
-  "with decision and memory_patch (plus next_context for continue or blocker for blocked).";
+  "Supply an evaluation object with decision. Include next_context for continue or blocker for blocked.";
 
 /** Check the decision and the entire patch against committed and held memory
  * before any write. Optional reporting defects are returned as diagnostics. */
@@ -99,7 +98,7 @@ export function validateSubmission(
     return {
       ok: false,
       stopDetail: "Correct the evaluation fields in details.diagnostics and " +
-        "resubmit the same submissionHandle.",
+        "retry in this round.",
       submissionError: {
         code: "evaluation_invalid",
         details: {
@@ -140,7 +139,7 @@ export function validateSubmission(
       ok: false,
       stopDetail:
         "memory_patch is malformed or over its limits. Fix the entries and " +
-        "resubmit the same submissionHandle.",
+        "retry in this round.",
       submissionError: {
         code: "evaluation_invalid",
         details: {

@@ -917,7 +917,7 @@ export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
     if (tool.name === "loopforge_status")
         Object.assign(properties, statusViews(true));
     const required = schema.required.filter(key => Object.hasOwn(properties, key));
-    return { ...tool, description, inputSchema: { ...schema, properties, required } };
+    return { name: tool.name, description, inputSchema: { ...schema, properties, required } };
 });
 const TOOL_DISPATCH_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
     name: schema.name,

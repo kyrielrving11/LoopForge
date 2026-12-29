@@ -154,11 +154,11 @@ describe("v4.0.5 — invocation recovery across a restart", () => {
       assert.equal(resumed!.contextMode, "fresh_invocation");
       assert.equal(resumed!.contextReason, "invocation_recovery");
       assert.equal(resumed!.level, "l2");
-      assert.match(resumed!.prompt!, /Loop Memory — yours/);
+      assert.match(resumed!.prompt!, /Loop Memory/);
       assert.doesNotMatch(resumed!.prompt!, /Machine Evidence|previous committed round/);
       assert.match(resumed!.prompt!, /Rejected attempt/);
       assert.match(resumed!.prompt!, /Inspect the workspace before acting/);
-      assert.match(resumed!.prompt!, /clean context repair \+ invocation recovery/);
+      assert.match(resumed!.prompt!, /previous invocation is gone/);
 
       const heldNow = restarted.getByLoopId(loopId)!.roundSnapshot!;
       assert.equal(heldNow.round, 2);
@@ -528,7 +528,7 @@ describe("v4.0.5 — current user instruction is invocation input", () => {
     assert.equal(withInstruction.operatorAcceptance?.task, "Original task text");
     // The instruction never feeds Loop Memory, findings or a gate input.
     const memorySection = (prompt: string): string => {
-      const start = prompt.indexOf("Loop Memory — yours");
+      const start = prompt.indexOf("### Loop Memory");
       const end = prompt.indexOf("## How to Complete This Round", start);
       return prompt.slice(start, end);
     };
@@ -986,7 +986,7 @@ describe("v4.0.5 — loopforge_next instruction recompile mode", () => {
       assert.equal(recompiled.contextReason, "invocation_recovery");
       assert.equal(recompiled.level, "l2");
       assert.match(String(recompiled.prompt), /Keep the cold context, add this/);
-      assert.match(String(recompiled.prompt), /Loop Memory — yours/);
+      assert.match(String(recompiled.prompt), /Loop Memory/);
     } finally {
       mgr.close();
       restarted.close();

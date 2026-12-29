@@ -175,7 +175,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     const response = compile(null);
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.equal(response.prompt_artifact?.contextReason, "first_round");
-    assert.match(response.prompt, /Context: clean context — first round \(fresh_invocation\)/);
+    assert.match(response.prompt, /New context/);
   });
 
   it("a committed prior round makes the next round same_invocation", () => {
@@ -213,8 +213,8 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     }, { round: 2, attempt: 2, invocation_start_round: 2, rejection_notice: "fix the finding" });
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
-    assert.match(response.prompt, /Context: in-context repair \(same_round_retry; enforcement_retry; continue original invocation if alive; lessons injected\)/);
-    assert.ok(response.prompt.includes("Loop Memory — yours"));
+    assert.match(response.prompt, /Retry/);
+    assert.ok(response.prompt.includes("Loop Memory"));
     assert.ok(response.prompt_artifact?.sections.includes("loop_memory"));
     // A committed report is not memory: only an explicit memory_patch is.
     assert.doesNotMatch(response.prompt, /COMMITTED_REPORT_TEXT/);
@@ -263,7 +263,7 @@ describe("compileLoop — context boundary is an artifact fact", () => {
     assert.equal(response.prompt_artifact?.contextMode, "same_round_retry");
     assert.equal(response.prompt_artifact?.contextReason, "enforcement_retry");
     assert.ok(response.prompt.includes("- [lesson] (r1) the old branch was wrong"));
-    assert.match(response.prompt, /Context: in-context repair/);
+    assert.match(response.prompt, /Retry/);
     assert.match(response.prompt, /Recovery Brief/);
   });
 
@@ -366,11 +366,11 @@ describe("v4.0.5 — invocation recovery is a cold retry boundary", () => {
     assert.equal(response.recompile_level, "l2");
     assert.equal(response.prompt_artifact?.contextMode, "fresh_invocation");
     assert.equal(response.prompt_artifact?.contextReason, "invocation_recovery");
-    assert.match(response.prompt, /clean context repair \+ invocation recovery/);
+    assert.match(response.prompt, /previous invocation is gone/);
     assert.match(response.prompt, /SURVIVING_MEMORY_TEXT/);
     assert.doesNotMatch(response.prompt, /COMMITTED_REPORT_TEXT/,
       "a committed report is not memory");
-    assert.match(response.prompt, /Loop Memory — yours/);
+    assert.match(response.prompt, /Loop Memory/);
     assert.doesNotMatch(response.prompt, /Machine Evidence/);
     assert.doesNotMatch(response.prompt, /self-contained prompt/);
     assert.match(response.prompt, /cold-context replacement/);

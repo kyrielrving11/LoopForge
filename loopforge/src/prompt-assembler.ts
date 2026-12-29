@@ -39,14 +39,12 @@ import {
   normalizeText,
 } from "./token-utils.js";
 import { roundGateActionFor } from "./round-gate.js";
-import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import {
   promptContextPairIssue,
 } from "./context-boundary.js";
 import {
   formatContextBoundaryLabel,
   renderInvocationLostCheck,
-  renderInvocationSpan,
   renderRoundGuidance,
 } from "./round-guidance.js";
 import { renderOperatorAssistancePrompt } from "./operator-assistance.js";
@@ -400,7 +398,7 @@ function commonMandatorySections(
   const lookupIds = [...partition.criteria, ...other].map(text => identityForText(state, text));
   const pointer = state.stateFilePath ? "see #task-declaration" : null;
   sections.push({ id: "task_route", text:
-    "Task and acceptance: loopforge_status(loopId, view=current, select=task)" +
+    "Task and acceptance: loopforge_status(view=current, select=task)" +
     (pointer ? " " + pointer : "") + "\n\n", mandatory: true, coverageIds: [], lookupIds });
 
   const brief = state.recoveryBrief ?? recoveryBrief;
@@ -649,19 +647,9 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     { recoveryBoundary, attempt },
   );
   const stateFilePath = input.state.stateFilePath;
-  // The header owns the ONE state-file pointer. It is a derived view, never a
-  // second ledger. A fresh conversation states what the file is and the
-  // hash-mismatch route once; a continuing invocation already holds that
-  // sentence, so it gets the path alone.
-  const stateFileRef = !stateFilePath
-    ? ""
-    : opening
-      ? `📄 State file: \`${stateFilePath}\` — derived, not an independent ` +
-        "ledger. If its hash does not match, treat it as stale; use " +
-        "`loopforge_status(loopId, view=current)`."
-      : `📄 State file: \`${stateFilePath}\``;
-  // Fresh context carries 2–3 principles. A continuing invocation already
-  // has the conversation and gets no LoopForge prose beyond the position.
+  const stateFileRef = stateFilePath
+    ? `📄 State file: \`${stateFilePath}\`` + (opening ? " · derived. Check loopforge_status(view=current) if stale." : "")
+    : "";
   const authorityBoundary = !opening
     ? ""
     : [
@@ -679,16 +667,10 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
 
   const header = [
     `## LoopForge Round ${input.state.round}`,
-    `State: ${stateHash.slice(0, 12)} | Level: ${input.level.toUpperCase()} | ` +
-      `Attempt: ${attempt} | ${update ? "Held update: " + context.event : "Context: " + contextLabel} | Guidance: ${GUIDANCE_ID}`,
-    // v4.1.7: the invocation span and the in-context loss check are ONE line.
-    // A fresh invocation has no earlier prompt to expect.
-    [
-      `Invocation: ${renderInvocationSpan(input.state.round, invocationStartRound)}`,
-      ...(contextMode === "fresh_invocation"
-        ? []
-        : [renderInvocationLostCheck(invocationStartRound)]),
-    ].join(" · "),
+    (update ? "Held update: " + context.event.replaceAll("_", " ")
+      : opening ? "New context" : contextMode === "same_round_retry" ? "Retry" : "Continuing") +
+      (attempt > 1 ? " · Attempt: " + attempt : ""),
+    ...(contextMode === "fresh_invocation" ? [] : [renderInvocationLostCheck(invocationStartRound)]),
     "",
     ...(authorityBoundary ? [authorityBoundary] : []),
     stateFileRef,
@@ -703,12 +685,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
       "## How to Complete This Round",
       "",
       "1. Check the task declaration and verify your work before requesting completion.",
-      "2. Call **`loopforge_next`** with the current `submissionHandle`; never " +
-        "edit or reconstruct it. A rejection returns a new handle; an invalid " +
-        "payload keeps the same one.",
-      "3. Submit `evaluation` (below) or request `recovery`, never both. " +
-        "See the `loopforge_next` tool schema.",
-      `   ${LOST_HANDLE_ROUTING}`,
+      "2. Call **`loopforge_next`** with `evaluation` or `recovery`, never both. Follow the live tool schema.",
       "",
       `${renderSelfEvalBlock()}\n`,
     ].join("\n");
@@ -726,7 +703,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
   const sections = selectSections(input, context.event === "first" && contextReason === "first_round");
   const handoff = input.handoff;
   if (handoff && attempt === 1 && !recoveryBoundary) {
-    const route = "loopforge_status(loopId, view=current, select=handoff)";
+    const route = "loopforge_status(view=current, select=handoff)";
     const quote = JSON.stringify(handoff.report);
     const room = budget - header.length - footer.length -
       sections.reduce((sum, item) => sum + item.text.length, 0);
@@ -740,7 +717,7 @@ export function assemblePromptArtifact(input: PromptAssemblyInput): PromptArtifa
     sections.push({ id: "boundary_changes", mandatory: true, coverageIds: [],
       text: changes.operator + " operator inputs this round\n\n" });
   }
-  const heading = "### Loop Memory — yours · loop `" + input.state.loopId + "` · current branch\n";
+  const heading = "### Loop Memory · current branch\n";
   const mandatory = sections.reduce((size, s) => size + (s.mandatory ? s.text.length : 0), 0);
   const room = budget - header.length - footer.length - mandatory - heading.length - 2;
   const costs = context.independent && input.state.loopMemory.opening?.items.some(i => i.kind === "input")

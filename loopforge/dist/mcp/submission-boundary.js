@@ -7,8 +7,7 @@ import { isRecord } from "../token-utils.js";
 function rejectedDiagnostic(path, code, detail) {
     return { path, code, handling: "rejected", detail };
 }
-const EVALUATION_REQUIRED = "A structured evaluation object is required. Resubmit the same submissionHandle " +
-    "with decision and memory_patch (plus next_context for continue or blocker for blocked).";
+const EVALUATION_REQUIRED = "Supply an evaluation object with decision. Include next_context for continue or blocker for blocked.";
 /** Check the decision and the entire patch against committed and held memory
  * before any write. Optional reporting defects are returned as diagnostics. */
 export function validateSubmission(store, session, submission,
@@ -43,7 +42,7 @@ history) {
         return {
             ok: false,
             stopDetail: "Correct the evaluation fields in details.diagnostics and " +
-                "resubmit the same submissionHandle.",
+                "retry in this round.",
             submissionError: {
                 code: "evaluation_invalid",
                 details: {
@@ -78,7 +77,7 @@ history) {
         return {
             ok: false,
             stopDetail: "memory_patch is malformed or over its limits. Fix the entries and " +
-                "resubmit the same submissionHandle.",
+                "retry in this round.",
             submissionError: {
                 code: "evaluation_invalid",
                 details: {

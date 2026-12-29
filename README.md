@@ -175,7 +175,7 @@ For advanced syntax, `loopforge_status(view="help")` lists the available topics.
 Request one with `topic="memory"`, `"opening"`, `"inputs"`, `"history"` or `"compare"`.
 These reads return static examples without accessing loop state.
 
-A successful MCP Dream defaults to a short receipt and a new handle.
+An applied Dream defaults to a short receipt. The host tracks the new handle.
 Request `delivery: "full"` to see the entire updated prompt. If the rest of the action surface may have changed,
 LoopForge returns the full prompt and explains why. Use
 `loopforge_status(view="handle")` for a lost handle. For a lost conversation,
@@ -251,11 +251,11 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
    new objective.
 2. Execute the returned prompt and make one coherent change in the workspace.
 3. Inspect the actual workspace and configured command observations.
-4. Submit one evaluation with the current handle, or submit one explicit
+4. Submit one evaluation, or submit one explicit
    recovery request. Every evaluation needs `decision`. Include `memory_patch` only for changes.
    Choose `continue` with `next_context`, `complete`, or `blocked` with
    a concrete `blocker`. Only `continue` can request `show_next`.
-5. Check the receipt and use the next handle only if one was issued.
+5. Check the receipt before continuing.
    A stalled successor can be resumed without submitting the same work twice.
 
 The MCP schema is the authoritative field interface. Optional fields are

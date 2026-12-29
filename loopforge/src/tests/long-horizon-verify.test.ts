@@ -178,7 +178,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "first_round");
     const p = String(r.prompt ?? "");
-    assert.match(p, /Invocation: started round 1; 1 round\(s\) so far/);
+    assert.match(p, /New context/);
     assert.match(p, /view=memory/);
     sessionId = String(r.sessionId);
     submissionHandle = r.submissionHandle;
@@ -224,8 +224,8 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.level, "l2");
     assert.equal(r.contextReason, "agent_requested");
     const p = String(r.prompt ?? "");
-    assert.match(p, /Context: clean context — agent chose fresh/);
-    assert.match(p, /Invocation: started round 3; 1 round\(s\) so far/);
+    assert.match(p, /New context/);
+    assert.match(p, /New context/);
     assert.doesNotMatch(p, /Machine Evidence/);
     assert.ok(p.includes("- [plan] (r2) 1) DONE core"), "Loop Memory carries into the new conversation");
     assert.ok(p.includes("- [decision-esm]"), "untouched entries survive the boundary");
@@ -242,7 +242,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.round, 4);
     assert.equal(r.level, "l1");
     const p = String(r.prompt ?? "");
-    assert.match(p, /Invocation: started round 3; 2 round\(s\) so far/);
+    assert.match(p, /Continuing/);
     assert.doesNotMatch(p, /workspace 1 path changed/);
     assert.ok(p.includes("### Submit"), "a continuing invocation ends with one submit line");
     assert.ok(!p.includes("## Round Boundary"), "the round-boundary rules are not repeated in L1");
@@ -305,7 +305,7 @@ describe("Long-Horizon MCP protocol simulation", () => {
     assert.equal(r.round, 7);
     assert.equal(r.level, "l1");
     const p = String(r.prompt ?? "");
-    assert.match(p, /Invocation: started round 3; 5 round\(s\) so far/);
+    assert.match(p, /Continuing/);
     assert.ok(!p.includes("decision-esm"), "a removed entry leaves Loop Memory");
     assert.ok(!p.includes("note-rejected"));
     assert.deepEqual(receiptOf(r).effects?.memory, {

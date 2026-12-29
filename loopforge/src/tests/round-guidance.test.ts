@@ -184,7 +184,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.ok(SERVER_INSTRUCTIONS.includes("loopforge_resume(loopId, invocationLost: true)"));
   });
 
-  it("routes compression to current work and handle reads", () => {
+  it("offers a current work lookup after compression", () => {
     // Compression is not a boundary LoopForge can observe. The route lives in
     // the two channels that outlive a compressed transcript — the server
     // instructions and the resume tool description — as ONE shared sentence.
@@ -198,10 +198,10 @@ describe("v4.0.4 — runtime round guidance", () => {
       "the resume tool description reuses the same sentence");
     assert.doesNotMatch(resume.description, /lost or compressed out of context/);
 
-    assert.match(COMPRESSED_PROMPT_ROUTING, /still the same invocation/);
-    assert.match(COMPRESSED_PROMPT_ROUTING, /loopforge_status.*view=current.*view=handle/);
+    assert.match(COMPRESSED_PROMPT_ROUTING, /keeps the same invocation/);
+    assert.match(COMPRESSED_PROMPT_ROUTING, /loopforge_status.*view=current.*select=restore/);
     assert.doesNotMatch(COMPRESSED_PROMPT_ROUTING, /loopforge_resume/);
-    assert.match(COMPRESSED_PROMPT_ROUTING, /adds no round, attempt or boundary/);
+    assert.doesNotMatch(COMPRESSED_PROMPT_ROUTING, /view=handle/);
     assert.ok(!COMPRESSED_PROMPT_ROUTING.includes("invocationLost"),
       "a compressed transcript never declares the invocation lost");
     const invocationLost = (resume.inputSchema.properties as Record<
@@ -364,7 +364,7 @@ describe("v4.0.4 — the skill points at the runtime rules", () => {
     const reference = skillFile("references/recovery-and-views.md");
     assert.ok(reference.includes("contextMode"));
     assert.doesNotMatch(reference, /same-check rejection/);
-    assert.match(reference, /`stateHash` instead of the old header/);
+    assert.doesNotMatch(reference, /instead of the old header/);
     assert.ok(!reference.includes("fresh_round"));
     assert.ok(!reference.includes("L0 is a same-round retry"));
     for (const number of [

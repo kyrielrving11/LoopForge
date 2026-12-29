@@ -54,13 +54,10 @@ export const OPERATOR_ASSISTANCE_GUIDANCE =
 export const ROUND_BOUNDARY_INVOCATION_LOST =
   "ask the host to resume (invocationLost: true)";
 
-/** Read the current view after compaction. Host recovery and the Agent's
- * self-service path use the same snapshot without a lifecycle mutation. */
+/** Reorient on demand without changing the live invocation. */
 export const COMPRESSED_PROMPT_ROUTING =
-  "A compressed transcript is still the same invocation. Read " +
-  "loopforge_status(loopId, view=current) for the work index and view=handle " +
-  "for the live handle. Use select=task for requirements or select=restore for full details. " +
-  "Reading adds no round, attempt or boundary.";
+  "Compression keeps the same invocation. If needed, use loopforge_status(view=current) for the work index, " +
+  "select=task for requirements or select=restore for full details.";
 
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss;
@@ -72,9 +69,7 @@ export function renderInvocationLostCheck(invocationStartRound: number): string 
     `A new conversation without it: ${ROUND_BOUNDARY_INVOCATION_LOST}.`;
 }
 
-/** The one rendering of the invocation-duration fact. The prompt header
- *  and the state file both call it, so the two surfaces cannot count the same
- *  invocation differently. */
+/** The one rendering of the invocation-duration fact. Used in the derived state file. */
 export function renderInvocationSpan(
   round: number,
   invocationStartRound: number,
@@ -89,7 +84,7 @@ export function renderInvocationSpan(
  *  does not repeat it. */
 export const HOST_INVOCATION_CONTRACT =
   "Clean context starts a new model conversation, not a new host or tool runtime. " +
-  "Keep loopId, logical session and workspace. Drop the previous model transcript, " +
+  "Keep the loop, logical session and workspace. Drop the previous model transcript, " +
   "tool outputs and uncommitted reasoning. The MCP connection, tool processes and " +
   "installed skill files may stay. A warm runtime is not model memory. LoopForge " +
   "never accesses host memory. It neither manages nor relies on provider prompt/KV caches " +

@@ -13,13 +13,13 @@ import type { DeliveryItem, DeliveryPlan, HostControl, TrustedInput } from "../p
 import { MemoryLoopStore, installFailingRequiredCommand } from "./_helpers.js";
 import { tail, template } from "./_input-fixture.js";
 
-type Response = { content: { text: string }[]; isError?: boolean };
+type Response = { agentText?: string; content: { text: string }[]; isError?: boolean };
 type Peer = { mgr: SessionManager; dispatch(req: unknown): Promise<Response> };
 const channel = "local-u5", loopId = "controlled";
 const note = '🧭 READ_ONLY\\\"\r\n Keep this reference. '.repeat(80);
 const limit = "Do not deploy.";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-const receipt = (r: Response) => hash(JSON.stringify(r.content.map(c => c.text)));
+const receipt = (r: Response) => hash(JSON.stringify([body(r), r.agentText ?? r.content[1]!.text]));
 const body = (r: Response) => r.content[0]!.text;
 const meta = (r: Response) => JSON.parse(r.content[1]!.text);
 const evaluation = { decision: "continue", next_context: "same_invocation", memory_patch: {} };
@@ -187,7 +187,12 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     await activate();
     const first = await next();
     assertFull(first);
-    const bad = await next(hash(body(first)));
+    assert.ok(first.agentText);
+    assert.doesNotMatch(first.agentText, /submissionHandle|sessionId|transaction_id|deliveryRef|stateHash|guidanceId/);
+    assert.equal(JSON.parse(first.agentText).submission_receipt.record, "committed");
+    const privateOnly = await next(hash(JSON.stringify(first.content.map(c => c.text))));
+    assertFull(privateOnly);
+    const bad = await next(hash(body(privateOnly)));
     assertFull(bad);
     const wrong = await next(hash(JSON.stringify([body(bad), meta(bad).deliveryRef])));
     assertFull(wrong);
@@ -225,12 +230,22 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const a = await add(named());
     const digest = await activate();
     const stale = handle();
+    const invalid = await call("loopforge_next", { submissionHandle: stale, evaluation: {} });
+    assert.equal(invalid.isError, true);
+    assert.doesNotMatch(invalid.agentText!, /submissionHandle|stateHash|sessionId|guidanceId/);
+    assert.match(invalid.agentText!, /decision/);
+    assert.deepEqual(stale, handle());
     const dream = await call("loopforge_dream", { submissionHandle: stale, delivery: "effect",
       memory_patch: { upsert: [{ id: "x", text: "ISSUE" }] } });
     assert.equal(dream.isError, undefined);
+    assert.equal(JSON.parse(dream.agentText!).dream.applied, true);
+    assert.doesNotMatch(dream.agentText!, /submissionHandle|stateHash|sessionId|guidanceId/);
+    assert.ok(dream.agentText!.length < body(dream).length);
     const before = capture();
     const refused = await call("loopforge_next", { submissionHandle: stale, evaluation }, digest);
     assertStale(refused);
+    assert.match(refused.agentText!, /view=current/);
+    assert.doesNotMatch(refused.agentText!, /view=handle|submissionHandle/);
     assert.deepEqual(capture(), before);
     const changed = await next(digest);
     assertFull(changed);
@@ -347,7 +362,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const before = capture();
     const submissionHandle = { ...handle(), sessionId: "not-a-session" };
     await assert.rejects(call("loopforge_dream", { submissionHandle, memory_patch: {} }),
-      /Unknown submissionHandle.*loopforge_status.*handle/);
+      /Work version unavailable.*loopforge_status.*view=current/);
     assert.deepEqual(capture(), before);
   });
 

@@ -235,15 +235,15 @@ describe("assemblePromptArtifact — L2", () => {
     assert.ok(!artifact.renderedPrompt.includes("Full Rehydrated State"));
   });
 
-  it("names the state file once with its derived-view and stale-hash rule", () => {
+  it("names the state file once with its derived-view and current-work lookup", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
     }));
     const path = ".loopforge/state/test.md";
     assert.equal(artifact.renderedPrompt.split(path).length - 1, 1,
       "the state-file path appears exactly once");
-    assert.ok(artifact.renderedPrompt.includes("not an independent ledger"));
-    assert.ok(artifact.renderedPrompt.includes("treat it as stale"));
+    assert.ok(artifact.renderedPrompt.includes("derived."));
+    assert.ok(artifact.renderedPrompt.includes("if stale"));
   });
 });
 
@@ -274,7 +274,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
     const artifact = assemblePromptArtifact(input({
       level: "l2",
     }));
-    assert.ok(artifact.renderedPrompt.includes("derived, not an independent ledger"));
+    assert.ok(artifact.renderedPrompt.includes("derived. Check loopforge_status"));
     assert.ok(!artifact.renderedPrompt.includes("the state file is the source of truth"));
   });
 
@@ -290,11 +290,11 @@ describe("assemblePromptArtifact — memory boundary", () => {
         }),
       }));
       assert.ok(artifact.renderedPrompt.includes(
-        "Loop Memory — yours · loop `test-loop` · current branch"),
+        "Loop Memory · current branch"),
         `${level} renders the Loop Memory title`);
       assert.ok(artifact.renderedPrompt.includes("2 entries · "),
         `${level} states the entry count`);
-      assert.match(artifact.renderedPrompt, /loopforge_status\(loopId, view=memory/);
+      assert.match(artifact.renderedPrompt, /loopforge_status\(view=memory/);
       assert.doesNotMatch(artifact.renderedPrompt, /old belief|never touch the migration/);
       assert.ok(artifact.sections.includes("loop_memory"),
         `${level} records the section`);
@@ -314,7 +314,7 @@ describe("assemblePromptArtifact — memory boundary", () => {
       state: minimalState({ loopMemory: memory() }),
     }));
     assert.ok(!artifact.renderedPrompt.includes("Recurring Findings"));
-    assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours"));
+    assert.ok(artifact.renderedPrompt.includes("Loop Memory"));
   });
 
   it("keeps the last observed workspace change out of the L2 prompt", () => {
@@ -401,22 +401,15 @@ describe("assemblePromptArtifact — metadata", () => {
     assert.deepEqual(duplicates, []);
   });
 
-  it("carries one guidance id in the header and the artifact", () => {
+  it("keeps control identity on the artifact and presents only the work", () => {
     const artifact = assemblePromptArtifact(input({ level: "l2" }));
-    assert.ok(artifact.renderedPrompt.includes(`Guidance: ${GUIDANCE_ID}`));
     assert.equal(artifact.guidanceId, GUIDANCE_ID);
-    assert.ok(SERVER_INSTRUCTIONS.includes(GUIDANCE_ID),
-      "tools/list instructions publish the same field-meaning id");
-  });
-
-  it("includes the minimal how-to-complete footer", () => {
-    const artifact = assemblePromptArtifact(input());
-    assert.ok(artifact.renderedPrompt.includes("How to Complete This Round"));
-    assert.ok(artifact.renderedPrompt.includes("current `submissionHandle`"));
-    assert.ok(artifact.renderedPrompt.includes(LOST_HANDLE_ROUTING),
-      "the footer carries the shared lost-handle routing rule");
-    assert.match(LOST_HANDLE_ROUTING, /loopId from Loop Memory's heading/);
-    assert.ok(artifact.renderedPrompt.includes("Loop Memory — yours · loop `" + input().state.loopId + "`"));
+    assert.ok(!SERVER_INSTRUCTIONS.includes(GUIDANCE_ID));
+    assert.match(artifact.renderedPrompt, /How to Complete This Round/);
+    assert.match(artifact.renderedPrompt, /Loop Memory · current branch/);
+    assert.doesNotMatch(artifact.renderedPrompt, /submissionHandle|Guidance:|State:|Level:|Invocation:|Attempt: 1/);
+    assert.ok(!artifact.renderedPrompt.includes(LOST_HANDLE_ROUTING));
+    assert.ok(!artifact.renderedPrompt.includes(artifact.stateHash.slice(0, 12)));
     assert.ok(!artifact.renderedPrompt.includes("progress_estimate`"));
     assert.ok(!artifact.renderedPrompt.includes("Evaluation Rules"));
   });
@@ -707,7 +700,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
     const artifact = assemblePromptArtifact(input({ level: "l0" }));
     assert.equal(artifact.contextMode, "same_round_retry");
     assert.equal(artifact.contextReason, "enforcement_retry");
-    assert.match(artifact.renderedPrompt, /Context: in-context repair/);
+    assert.match(artifact.renderedPrompt, /Retry/);
     // A continuing invocation already holds the fresh prompt's rules (and the
     // MCP instructions carry them): no completion steps, no round-boundary
     // footer — one submit line.
@@ -728,7 +721,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       contextReason: "agent_requested",
     }));
     assert.match(artifact.renderedPrompt,
-      /Context: clean context — agent chose fresh/);
+      /New context/);
     assert.ok(artifact.renderedPrompt.includes("not a workspace reset"));
     assert.ok(artifact.renderedPrompt.includes("workspace and committed history continue"));
     assert.ok(artifact.renderedPrompt.includes("transcript and uncommitted reasoning are gone"));
@@ -745,7 +738,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
     })).renderedPrompt;
     assert.ok(fresh.includes("## How to Complete This Round"));
     assert.ok(fresh.includes(renderRoundGuidance("prompt")));
-    assert.match(fresh, /`evaluation` .* or request `recovery`, never both/);
+    assert.match(fresh, /`evaluation` or `recovery`, never both/);
     assert.ok(fresh.includes("### LoopForge Evaluation\n"));
     assert.ok(!fresh.includes("### LoopForge Evaluation (Required)"));
     for (const level of ["l0", "l1"] as const) {
@@ -759,7 +752,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       assert.ok(!prompt.includes(ROUND_BOUNDARY_SUBMISSION), level);
       assert.ok(!prompt.includes("### LoopForge Evaluation"), level);
       assert.match(prompt,
-        /### Submit\n`loopforge_next\(submissionHandle, evaluation\)` · decision/, level);
+        /### Submit\n`loopforge_next\(evaluation\)` · decision/, level);
     }
   });
 

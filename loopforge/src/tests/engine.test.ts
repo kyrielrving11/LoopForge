@@ -79,7 +79,7 @@ describe("Engine — Loop Compile mode", () => {
     });
     const result = engine.invokeLoopCompile(req);
     assert.equal(result.status, AgentStatus.OK);
-    assert.ok(result.prompt.includes("Level: L2"));
+    assert.match(result.prompt, /## New conversation/);
     assert.equal(result.prompt_artifact?.level, "l2");
   });
 

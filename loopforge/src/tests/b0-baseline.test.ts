@@ -105,7 +105,8 @@ describe("B1 / intake, submission and delivery", () => {
       for (const [result, level] of [
         [saved, "L2"], [nextRound, "L1"], [retry, "L0"], [resumed, "L2"],
       ] as const) {
-        assert.ok(result.prompt?.includes("Level: " + level));
+        assert.equal(result.level, level.toLowerCase());
+        assert.doesNotMatch(result.prompt!, /Level:/);
         assert.ok(result.prompt?.includes(note));
       }
       assert.ok(resumed.prompt?.includes(pending));

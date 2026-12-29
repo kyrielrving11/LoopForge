@@ -996,7 +996,7 @@ export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
   for (const key of ["submissionHandle", "sessionId", "loopId", "requestId"]) delete properties[key];
   if (tool.name === "loopforge_status") Object.assign(properties, statusViews(true));
   const required = (schema.required as string[]).filter(key => Object.hasOwn(properties, key));
-  return { ...tool, description, inputSchema: { ...schema, properties, required } };
+  return { name: tool.name, description, inputSchema: { ...schema, properties, required } as JsonSchema };
 });
 
 const TOOL_DISPATCH_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({

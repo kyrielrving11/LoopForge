@@ -510,7 +510,7 @@ describe("3.9.3 — committed-fact prompt level", () => {
       round: 3,
       task: "Continue",
     }), context);
-    assert.ok(response.prompt.includes("Loop Memory — yours · loop `committed-reports`"));
+    assert.ok(response.prompt.includes("Loop Memory · current branch"));
     assert.match(response.prompt, /- \[lesson\] \(r2\) the flaky test needs a clean HOME/);
     assert.doesNotMatch(response.prompt, /a prior summary in the bounded report window/,
       "a committed report is not memory; only memory_patch is");

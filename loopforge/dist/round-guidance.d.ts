@@ -30,8 +30,7 @@ export declare const OPERATOR_ASSISTANCE_GUIDANCE = "Use loopforge_operator_assi
  *  the prompt and the server instructions. Only the server rules explain what
  *  LoopForge then does; the per-round check stays one line. */
 export declare const ROUND_BOUNDARY_INVOCATION_LOST = "ask the host to resume (invocationLost: true)";
-/** Read the current view after compaction. Host recovery and the Agent's
- * self-service path use the same snapshot without a lifecycle mutation. */
+/** Reorient on demand without changing the live invocation. */
 export declare const COMPRESSED_PROMPT_ROUTING: string;
 /** The per-prompt self check rendered in a continuing invocation (L1/L0).
  *  A stateless host that starts a new conversation must declare the loss;
@@ -39,9 +38,7 @@ export declare const COMPRESSED_PROMPT_ROUTING: string;
  *  conversation: a compressed one is the same invocation and follows
  *  `COMPRESSED_PROMPT_ROUTING`, never an invocation recovery. */
 export declare function renderInvocationLostCheck(invocationStartRound: number): string;
-/** The one rendering of the invocation-duration fact. The prompt header
- *  and the state file both call it, so the two surfaces cannot count the same
- *  invocation differently. */
+/** The one rendering of the invocation-duration fact. Used in the derived state file. */
 export declare function renderInvocationSpan(round: number, invocationStartRound: number): string;
 /** v4.0.7: the ONE host invocation contract. It separates the cleared model
  *  conversation from the warm host runtime and states what LoopForge does not

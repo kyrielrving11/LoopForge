@@ -173,13 +173,9 @@ survive belongs to explicit host configuration.
 
 ### Stable environment vs per-round payload
 
-An adapter can treat the MCP `initialize` result's `instructions`, the
-`tools/list` schemas (tagged by `guidanceId`) and the installed skill files as
-the stable environment, and each `loopforge_start` / `loopforge_next` /
-`loopforge_resume` prompt plus `submissionHandle` as the per-round payload.
-Reuse the stable environment while the LoopForge version, tool list and policy
-are unchanged; refresh `tools/list` when a prompt header or response reports a
-different `guidanceId`, and refresh the rest when the version changes. A kept-warm runtime must not carry
+Use the MCP instructions, live tool schemas and installed skill as the stable
+environment. The host verifies each work version privately. Refresh the tool
+catalog on changes to the package, policy or private `guidanceId`. A kept-warm runtime must not carry
 execution-affecting mutable state (for example shell variables or REPL values)
 into a new round; the adapter isolates or resets that state. A cache miss must
 never change round governance.
@@ -576,9 +572,8 @@ workspace. An effective Dream recompiles the held prompt with a new handle.
 An unchanged patch returns `no_effect` with the same handle and no delivery
 mode or prompt text. Both MCP and `SessionManager.dream` default to `effect`
 for a change receipt and the new handle. Request `full` to obtain the
-recompiled working prompt. Use the top-level `stateHash` to
-check the state file after an applied effect. The prior prompt header is
-out of date. LoopForge returns the full prompt and a fallback reason if
+recompiled working prompt. Standalone clients can verify the derived state
+file against the private `stateHash`. LoopForge returns the full prompt and a fallback reason if
 other action information could have changed.
 Use `revisit: [{memoryId: "sample", op: "mark"}]` on an existing or newly upserted
 memory. Read `view=memory section=revisit` for marked versions. Edits retain

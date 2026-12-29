@@ -143,7 +143,7 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
     ].filter(Boolean).join(" · ");
     return [
       counts,
-      "loopforge_status(loopId, view=memory)" + (view.entries.length ? " · memoryIds for text · search for excerpts" : ""),
+      "loopforge_status(view=memory)" + (view.entries.length ? " · memoryIds for text · search for excerpts" : ""),
       notice && revisit && revisit + " marked for review · view=memory section=revisit",
       opening && "Independent opening · recorded facts and author selections. Read view=current select=restore or view=history for observation refs.",
       selectedInputs && selectedInputs + (selectedInputs === 1 ? " input selected" : " inputs selected") +

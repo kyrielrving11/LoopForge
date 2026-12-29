@@ -473,7 +473,7 @@ export interface DreamPlan {
 /** The ONE retry sentence for a malformed or over-limit dream patch. */
 const DREAM_INVALID_PATCH_DETAIL =
   "The dream's memory_patch is malformed or over its limits. Fix the " +
-  "entries and retry the same submissionHandle.";
+  "entries and retry in this round.";
 
 /** v4.1.4: the ONE statement of the exits from an attempt whose rejection is
  *  committed but whose retry state was never saved. Both exits are real
@@ -483,7 +483,7 @@ function governanceRecoveryExits(hasHandle: boolean): string {
   return "Its retry state was not saved before the process stopped, so the " +
     "attempt cannot be resubmitted. To continue, " +
     (hasHandle
-      ? "submit a recovery directive with this submissionHandle " +
+      ? "submit a recovery directive " +
         "(loopforge_next with recovery), or "
       : "") +
     "end the loop with loopforge_stop.";

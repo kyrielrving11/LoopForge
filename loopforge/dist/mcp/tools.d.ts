@@ -66,12 +66,16 @@ export declare const TOOL_SCHEMAS: ({
     name: string;
     description: string;
 })[];
-export declare const HOSTED_TOOL_SCHEMAS: {
+export declare const HOSTED_TOOL_SCHEMAS: ({
     inputSchema: JsonSchema;
     outputSchema: JsonSchema;
     name: string;
     description: string;
-}[];
+} | {
+    name: string;
+    description: string;
+    inputSchema: JsonSchema;
+})[];
 export declare class ToolInputValidationError extends Error {
     constructor(message: string);
 }

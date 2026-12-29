@@ -132,21 +132,15 @@ export const MEMORY_PATCH_GUIDANCE = {
  *  or a host-compressed transcript LoopForge cannot observe does not lose it.
  *  It still commits only with the round, and a recovery discards it. */
 export const HOSTED_DREAM_GUIDANCE =
-  "Send memory_patch and optionally delivery. The host binds this call to the held work. Omit submissionHandle. ";
+  "Send memory_patch and optionally delivery. ";
 
 export const DREAM_TOOL_DESCRIPTION =
-  "Save Loop Memory during work without advancing or running checks. An applied dream returns a new handle, " +
-  "is durable at once, survives compression, a retry and a restart, and commits with the round. " +
-  "A recovery discards it. On no_effect keep the same handle. No prompt or delivery mode is returned for a no-op.";
+  "Save memory without advancing or running checks. A change is durable at once, survives compression, a retry and a restart, " +
+  "and commits with the round. A recovery discards it. no_effect returns no prompt.";
 
-/** v4.1.7: the ONE model-facing statement of the dream delivery choice. It
- *  describes a capability and its cost — never a frequency rule. The
- *  `effect` stateHash is authoritative for the derived state file from that
- *  response onward; the old prompt header's `State:` line is stale by
- *  construction (the dream changed the cognition). */
 export const DREAM_DELIVERY_GUIDANCE =
-  DEFAULT_DREAM_DELIVERY + " (default) returns edits, a new handle and the authoritative stateHash without bodies. " +
-  "full returns the recompiled prompt and handle. Changes outside memory force full.";
+  DEFAULT_DREAM_DELIVERY + " (default) returns edits without bodies. " +
+  "full returns the recompiled prompt. Changes outside memory force full.";
 
 function memoryPatchDescription(variant: "evaluation" | "recovery" | "dream"): string {
   const { idPattern, patchBytes } = LOOP_MEMORY_LIMITS;
@@ -445,7 +439,7 @@ export function renderSelfEvalBlock(): string {
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
 export function renderSubmitLine(): string {
-  return "`loopforge_next(submissionHandle, evaluation)` · decision · " +
+  return "`loopforge_next(evaluation)` · decision · " +
     "next_context only for continue · blocker only for blocked · → tools/list";
 }
 

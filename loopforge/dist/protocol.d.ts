@@ -559,7 +559,8 @@ export interface SubmissionReceipt extends SubmissionReceiptBase {
     } | null;
     diagnostics: SubmissionDiagnostic[];
 }
-/** v4.1.1: the model-facing summary of a `SubmissionReceipt`, returned by
+/** Compact private receipt. Hosted tools expose the action and effects without
+ *  the internal transaction binding. Standalone clients receive this summary from
  *  `loopforge_start` / `loopforge_next` / `loopforge_resume`.
  *
  *  The model reads it beside the next prompt every round, so it keeps only

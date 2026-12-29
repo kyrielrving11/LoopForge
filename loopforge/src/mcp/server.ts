@@ -22,7 +22,6 @@ import {
 } from "./tools.js";
 import { isRecord } from "../token-utils.js";
 import { renderRoundGuidance } from "../round-guidance.js";
-import { GUIDANCE_ID } from "../submission-guidance.js";
 import { VERSION } from "../version.js";
 import { DELIVERY_RULES } from "../context-delivery.js";
 import { DEFAULT_DREAM_DELIVERY, type ToolErrorCode, type TrustedInput } from "../protocol.js";
@@ -83,6 +82,34 @@ export function applyToolEnvelope(output: Record<string, unknown>): Record<strin
     ...rest,
   };
 }
+/** Keep verification material on the supervisor side. Only project known
+ * envelope fields, never rewrite source text, human IDs or memory references. */
+function agentReceipt(result: Record<string, unknown>): string {
+  const { prompt, loopId, sessionId, submissionHandle, guidanceId, stateHash, deliveryRef,
+    contextReason, contextMode, level, requestId, answeredRequestId, lease, ...visible } = result;
+  if (visible.view === "current" && !visible.select && Array.isArray(visible.items)) {
+    // This index is a single location, never a paginated source read.
+    return JSON.stringify({ ok: visible.ok, view: visible.view, items: visible.items.map(item => {
+      if (!isRecord(item)) return item;
+      const { heldId, work, ...location } = item;
+      if (!isRecord(work)) return { ...location, work };
+      const { deliveryRef, ...index } = work;
+      return { ...location, work: index };
+    }) });
+  }
+  if (isRecord(visible.error)) {
+    const { code, message, retryable, details } = visible.error;
+    visible.error = code === "submission_handle_mismatch" || code === "submission_handle_required"
+      ? { code, message: "Work changed. Review loopforge_status(view=current) before deciding whether to retry.", retryable }
+      : { code, message, retryable, details };
+  }
+  if (isRecord(visible.submission_receipt)) {
+    const { transaction_id, round_id, ...receipt } = visible.submission_receipt;
+    visible.submission_receipt = receipt;
+  }
+  return JSON.stringify(visible);
+}
+
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([
   "2024-11-05",
   "2025-03-26",
@@ -94,8 +121,7 @@ const WORK_INSTRUCTIONS = [
   "loopforge_checkpoint saves a restore point.\n",
   "Recovery needs a checkpoint ID (ck-...), never a round number. ",
   "Follow the `loopforge_next` tool schema for field meanings and legal shape. ",
-  "Use supplied IDs for existing references.",
-  ` guidanceId: ${GUIDANCE_ID}. Refresh tools/list on mismatch.\n`,
+  "Use supplied IDs for existing references.\n",
   // The opening carries work boundaries. Tool schemas own argument semantics.
   renderRoundGuidance("server"), " ",
   "Read submission_receipt for effects and loopforge_status for details. Reports are claims. ",
@@ -128,6 +154,8 @@ interface McpContentItem {
 
 interface McpToolResult {
   content: McpContentItem[];
+  /** Private channel only. Replaces the final metadata block at the agent boundary. */
+  agentText?: string;
   isError?: true;
 }
 
@@ -447,7 +475,7 @@ export class McpServer {
           (resume || (owner.phase === "active" && owner.instance?.instanceId === params.instanceId))
         : !this.channel || start || resume;
       if (!allowed && controlled && !loopId && args.submissionHandle !== undefined)
-        throw new JsonRpcError(-32602, 'Unknown submissionHandle. Read loopforge_status(loopId, view="handle") and review current work before retrying.');
+        throw new JsonRpcError(-32602, 'Work version unavailable. Check loopforge_status(view=current) before retrying.');
       if (!allowed) throw new JsonRpcError(-32602, "Inactive host generation");
       if (controlled && owner && typeof loopId === "string" && params.name === "loopforge_next" &&
           args.evaluation && args.currentUserInstruction === undefined && args.recovery === undefined) {
@@ -539,9 +567,14 @@ export class McpServer {
     // isError. Newer structuredContent fields make strict older clients reject
     // otherwise valid success responses as an unknown result variant.
     const result: McpToolResult = isError ? { content, isError: true } : { content };
+    if (this.channel && (name === "loopforge_next" || name === "loopforge_dream" ||
+        name === "loopforge_operator_assist" || name === "loopforge_checkpoint" ||
+        (name === "loopforge_status" && (!args.view || args.view === "session" || (args.view === "current" && !args.select))))) {
+      result.agentText = agentReceipt(wrapped);
+    }
     const bytes = this.maxToolResultBytes === Infinity ? 0 : Buffer.byteLength(JSON.stringify(result));
     if (bytes <= this.maxToolResultBytes) {
-      if (prompt && !isError) turn?.offered(prompt, content[1]!.text);
+      if (prompt && !isError) turn?.offered(prompt, result.agentText ?? content[1]!.text);
       return result;
     }
 

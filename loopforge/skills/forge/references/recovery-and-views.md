@@ -44,8 +44,7 @@ in `view="session"` or the `loopforge_checkpoint` receipt before choosing a targ
 backup. See the package manual under “Recovery backup and limits”.
 
 The Agent may deliberately abandon the current branch by submitting a
-top-level `recovery` instead of an `evaluation`, using the current
-`submissionHandle`. The live tool schema states the required fields. LoopForge
+top-level `recovery` instead of an `evaluation`. The live tool schema states the required fields. LoopForge
 never selects a target or restores the workspace on its own: only this explicit
 request starts a restore.
 
@@ -70,7 +69,7 @@ When a recovery occurs, read the protected Recovery Brief and the current
 prompt. Do not restore the workspace yourself: LoopForge already did, and
 running git reset/stash/checkout would move outside the verified target. The
 redo prompt is compiled from the verified post-restore baseline; submit its
-work and evidence with the new `submissionHandle` returned with it. Do not
+work after checking the new baseline. Do not
 repeat a failed approach without addressing its cause. If a lesson from the
 abandoned branch still matters, write it into Loop Memory with `memory_patch`
 in the redo round. Operator requirements and criterion bindings remain
@@ -125,7 +124,7 @@ for all current bodies. Compare a claim to its cited input or
 observation. The round on an entry dates the edit, not the event described.
 
 Use `loopforge_dream` to save a provisional finding during a long attempt.
-Only standalone Dream takes an explicit `submissionHandle`. For example, the following `memory_patch` records
+For example, the following `memory_patch` records
 a question and selects it for an independent start in this attempt.
 
 ```json
@@ -181,17 +180,15 @@ a question and selects it for an independent start in this attempt.
 
 Use these to inspect, never to advance:
 
-- `loopforge_status` `view: "session"`: live session status, current round, the
-  current held `submissionHandle`, evidence posture, checkpoints, capability,
-  the current `guidanceId`, and the latest committed receipt. Accepts the live
+- `loopforge_status` `view: "session"`: live session status, current round, evidence posture, checkpoints and the latest committed receipt. Standalone clients also receive the current `submissionHandle` and `guidanceId` and can supply the live
   `sessionId` or durable `loopId`. A persisted STOPPED loop is readable by
   `loopId` without resuming. A running/paused/stalled loop without a live
   session requires the lifecycle owner to resume. Status never returns the held prompt.
 - `loopforge_status` `view: "loop"`: committed health counts.
-- `loopforge_status` `view: "all"`: every persisted loop summary, plus
+- Standalone `loopforge_status` `view: "all"`: every persisted loop summary, plus
   `unreadableLoops` (legacy or corrupt directories, reported but never
   migrated or hidden).
-- `loopforge_status` `view: "handle"`: the minimal re-anchor for an agent that
+- Standalone `loopforge_status` `view: "handle"`: the minimal re-anchor for an agent that
   still holds the prompt but lost the `submissionHandle`. Returns the identity,
   session status, current handle (or the reason it cannot be used) and the next
   step; it computes no metrics, receipts, workspace observation or history
@@ -222,11 +219,8 @@ For a targeted read, see the `filter` fields in the status schema for timeline
 and explain. Both query the same committed branch before paging.
 
 The optional `.loopforge/state/<loopId>-state.md` is derived and regenerable.
-Read it when the prompt points to it, but never treat it as a second source of
-truth. Agent reports remain claims. The prompt header shows a prefix of the
-file's state hash. After an applied Dream delivered as `effect`, use the
-returned `stateHash` instead of the old header. On a mismatch read
-`loopforge_status(loopId, view="current")`. Only the lifecycle owner can
+Consult it when useful. Agent reports remain claims. If it may be stale, use
+`loopforge_status(view="current")`. Only the lifecycle owner can
 republish the held state. Status is read-only.
 
 ## Operator assistance and delegation

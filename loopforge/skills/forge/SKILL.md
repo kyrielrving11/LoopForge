@@ -62,7 +62,7 @@ Check an external action at its destination before repeating it.
 ## Keep the next conversation useful
 
 - **During work**, use `loopforge_dream` for a judgment worth keeping now.
-  An effective change renews the handle without ending the round. New memory
+  An effective change saves the draft without ending the round. New memory
   starts shelved. List `view="memory"` and pass `memoryIds` for text or `search` for excerpts.
 - **For a doubt worth revisiting**, preserve the counterexample or missing
   distinction in memory. Optionally add `revisit: [{memoryId: "sample", op: "mark"}]`.

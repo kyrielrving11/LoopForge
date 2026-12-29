@@ -234,8 +234,7 @@ Changing Operator Acceptance requires a new loop. Keep action guidance in
 
 The `tools/list` schema, the prompt's minimal submission contract and the
 receipt all read it. Fields are delivered through the tool schema, with
-`GUIDANCE_ID` carried in the MCP instructions, the prompt header,
-`PromptArtifact.guidanceId` and every prompt-bearing response — never as a
+`GUIDANCE_ID` kept in `PromptArtifact.guidanceId` and private metadata, never as a
 per-round guidance payload. Never keep a second copy of field semantics. The
 full legal shape stays in guidance; optional fields are opportunities, not a
 coverage checklist.

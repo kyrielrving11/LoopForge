@@ -4863,6 +4863,9 @@
       "type": "string",
       "enum": [
         "delivery_unavailable",
+        "cursor_expired",
+        "source_unavailable",
+        "view_unavailable",
         "evaluation_invalid",
         "policy_invalid",
         "projection_incomplete",

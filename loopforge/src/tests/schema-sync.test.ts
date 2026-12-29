@@ -45,6 +45,12 @@ const schema = JSON.parse(
 
 type SchemaNode = Record<string, unknown>;
 
+it("the error vocabulary includes paged reads as well as writes", () => {
+  const codes = (schema.$defs as Record<string, SchemaNode>).ToolErrorCode.enum as string[];
+  for (const code of ["source_unavailable", "view_unavailable", "cursor_expired", "restore_failed", "assistance_invalid"])
+    assert.ok(codes.includes(code), code);
+});
+
 it("published guides use live MCP names and cover the help catalog", () => {
   const names = new Set<string>(TOOL_SCHEMAS.map(tool => tool.name));
   const status = TOOL_SCHEMAS.find(tool => tool.name === "loopforge_status")!;
@@ -412,6 +418,7 @@ describe("MCP schema ↔ protocol schema sync", () => {
       .inputSchema as SchemaNode;
     const resumeProps = resumeInput.properties as SchemaNode;
     assert.ok("currentUserInstruction" in resumeProps);
+    assert.deepEqual(resumeProps.currentUserInstruction, (nextInput.properties as SchemaNode).currentUserInstruction);
     assert.ok("invocationLost" in resumeProps);
     const outputProps =
       (TOOL_OUTPUT_SCHEMAS.loopforge_next as SchemaNode).properties as SchemaNode;

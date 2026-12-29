@@ -54,7 +54,7 @@ import {
   validateToolDispatchInput,
   validateToolOutput,
 } from "../mcp/tools.js";
-import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
+import { applyToolEnvelope, SERVER_INSTRUCTIONS } from "../mcp/server.js";
 import { LOST_HANDLE_ROUTING } from "../recovery-guidance.js";
 import { resetPolicy, getPolicy } from "../policy.js";
 import type { SelfEvaluation } from "../protocol.js";
@@ -67,6 +67,25 @@ import { SessionLeaseConflictError } from "../storage.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // Tests
 // ═══════════════════════════════════════════════════════════════════════════
+
+it("preserves a post-commit stall on the wire and distinguishes a correctable assistance payload", async () => {
+  const manager = new SessionManager(new MemoryLoopStore());
+  try {
+    manager.recover = async () => ({
+      sessionId: "session", round: 2, prompt: null, stopReason: "stalled", discardedDreams: 1,
+      submissionError: { code: "restore_failed", details: { directive_transaction_id: "directive" } },
+      stopDetail: "Inspect the restore before resuming.",
+    });
+    const result = await TOOL_HANDLERS.loopforge_next(manager, { recovery: {} });
+    const wire = applyToolEnvelope(result);
+    validateToolOutput("loopforge_next", wire);
+    assert.equal(wire.ok, false);
+    assert.equal(wire.sessionStatus, "stalled");
+    assert.equal(wire.discardedDreams, 1);
+    assert.equal((wire.error as { retryable: boolean }).retryable, false);
+    assert.equal((applyToolEnvelope({ error: "assistance_invalid" }).error as { retryable: boolean }).retryable, true);
+  } finally { manager.close(); }
+});
 
 describe("MCP — loopforge_start", async () => {
   let store: MemoryLoopStore;

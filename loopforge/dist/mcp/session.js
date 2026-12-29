@@ -84,6 +84,7 @@ function dreamRefusalReason(result) {
 // ── SessionManager ─────────────────────────────────────────────────────────
 export class SessionManager {
     maxToolResultBytes;
+    readAudience;
     continuity = new WorkContinuity();
     sessions = new Map();
     /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
@@ -110,8 +111,9 @@ export class SessionManager {
     lifecycle;
     terminalSinks = new Set();
     checkpointStoreFor;
-    constructor(store, sessionStore, checkpointStoreFor, maxToolResultBytes) {
+    constructor(store, sessionStore, checkpointStoreFor, maxToolResultBytes, readAudience = "standalone") {
         this.maxToolResultBytes = maxToolResultBytes;
+        this.readAudience = readAudience;
         this.loopStore = store ?? new FileLoopStore(getPolicy().backend.root_dir);
         const fileStore = this.loopStore instanceof FileLoopStore ? this.loopStore : undefined;
         let stateDir;
@@ -2275,7 +2277,7 @@ export class SessionManager {
         const session = query?.deliveryRef ? this.getByLoopId(loopId) : undefined;
         const plan = this.continuity.projection(session);
         const live = plan && session?.hostControl ? { plan, owner: session.hostControl, sessionId: session.sessionId } : undefined;
-        return readSourceView(this.loopStore, loopId, view, query, this.maxToolResultBytes, live);
+        return readSourceView(this.loopStore, loopId, view, query, this.maxToolResultBytes, live, this.readAudience);
     }
     /** v3.8: Read-only per-round "why" view over committed facts. Never
      *  rebuilds history and never writes. */

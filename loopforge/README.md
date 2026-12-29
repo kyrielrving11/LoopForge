@@ -50,8 +50,8 @@ loopforge init --client claude|codex|generic [--target DIR] [--workspace DIR] [-
 loopforge doctor [--json] [--repeat-command NAME]
 loopforge recovery export --loop ID --transaction ID --output DIR [--json]
 loopforge inspect LOOP_ID [--round N] [--prompt] [--json]
-loopforge explain LOOP_ID [--round N] [--memory-id ID] [--command-id ID]
-    [--criterion-id ID] [--checkpoint-id ID] [--transaction-id ID] [--file-path PATH] [--json]
+loopforge explain LOOP_ID [--round N] [--json]
+    [--transaction-id ID] [--checkpoint-id ID] [--memory-id ID] [--command-id ID] [--file-path PATH]
 ```
 
 `mcp` serves JSON-RPC over stdio. By default, `doctor`
@@ -104,8 +104,13 @@ Resume it by durable `loopId` or use `loopforge_start` for a new objective.
 A standalone client pauses or stops by live `sessionId`. A manual stop
 cancels the loop. To interrupt and resume later, use `loopforge_pause`.
 With a controlled supervisor, start from the supplied prompt. The host binds
-the loop, work version and pending question. Standalone clients supply
-`loopId` for status, `submissionHandle` for writes and `requestId` for replies.
+the loop, work version and pending question. Omit those identities in hosted
+calls. Hosted `loopforge_status({})` opens the current work index.
+
+For standalone MCP, add `loopId` to loop-specific reads. `all` and `help`
+need no ID. With an ID and no view the default is `session`. Supply the
+latest `submissionHandle` to next, dream, checkpoint and operator assistance,
+and add `requestId` to an answer.
 Supply exactly one evaluation or recovery for a submission. An instruction
 alone updates the held work. A `submission_handle_mismatch` refuses the
 write without replaying the prompt or an earlier submission receipt.
@@ -175,15 +180,16 @@ survive belongs to explicit host configuration.
 
 Use the MCP instructions, live tool schemas and installed skill as the stable
 environment. The host verifies each work version privately. Refresh the tool
-catalog on changes to the package, policy or private `guidanceId`. A kept-warm runtime must not carry
-execution-affecting mutable state (for example shell variables or REPL values)
-into a new round; the adapter isolates or resets that state. A cache miss must
-never change round governance.
+catalog on changes to the package, policy or private `guidanceId`. A reused
+external MCP service can keep mutable state, including REPL values. If later
+work relies on a clean service, isolate or reset it explicitly and verify the
+result. A cache miss must never change round governance.
 
 `loopforge_next` and `loopforge_resume` accept an optional
 `currentUserInstruction`. The runtime retains the exact text in the receiving
-round as an unverified relay. A distinct relay appears quoted in the prompt
-and as `work.instruction` with `origin` and `text` in current focus and restore reads.
+round as an unverified relay. Read the original in `view="inputs"`. Display
+text in the prompt and `work.instruction` in focus and restore reads can omit
+outer whitespace.
 A matching task is displayed once. Each explicit
 relay is an independent event. Omit the parameter for ordinary redelivery.
 The initial task and acceptance remain immutable.
@@ -225,9 +231,10 @@ alone or send `[]` to clear it for that issuer. A selection lasts only while
 at least one of its original parts survives on the current branch. Unresolved
 inputs cannot change focus. This affects presentation only.
 
-To follow a read from a specific work index, pass that index's `snapshotRef`
-with another `current` selector or an `inputs` read. On `cursor_expired`,
-read the current index again before using its routes.
+To pin a follow-up read, start with `view="current", select="focus"` and
+pass its `snapshotRef` with another `current` selector or an `inputs` read.
+The hosted index alone omits this reference. On `cursor_expired`, discard
+partial fragments and refresh the focus before following its routes.
 
 A supplement needs an earlier resolved target from the same issuer and
 request with surviving text at arrival. Unnamed spans count. A supplement
@@ -443,7 +450,7 @@ This query reads the visible history without registering a subscription.
 MCP initialization advertises UTF-8 budgets under
 `capabilities.experimental["loopforge/memory"]`. The serialized patch is
 limited to 256 KiB. The memory body has 8 KiB for complete entries and
-notices. Each serialized MCP read result has 64 KiB including its cursor.
+notices. Paged reads have a default 64 KiB budget per page including its cursor.
 An oversized patch is refused atomically. Display omissions preserve stored
 text and preference. A storage uncertainty requires resume and inspection
 before retrying.
@@ -582,13 +589,13 @@ memory. Read `view=memory section=revisit` for marked versions. Edits retain
 the previous mark until re-marked, cleared or removed. Preview saved changes
 with `view=current select=draft`. These reads leave the held work unchanged.
 
-A continuing invocation renders active
-governance as a complete id list plus a pointer into the state file, while hard
-constraints stay inline; L2 inlines the governance body once. With the state
-file disabled, the prompt falls back to inline text — including the operator
-answer. The default prompt ceilings are 20,000 / 50,000 / 100,000 characters
-for L0 / L1 / L2; the memory section has its own display budget. Loop Memory is derived from committed facts on the current branch, never
-a second history, and does not feed the round gate. Older history is
+Use `view="current", select="task"` to check the full declaration at any
+prompt level, including when the state file is disabled. Hard constraints
+and the applicable operator answer stay inline. The prompt can link to
+criteria and earlier material. The default budgets are 20,000 / 50,000 /
+100,000 characters for L0 / L1 / L2. Protected content can exceed the budget.
+The memory section has a separate display budget. Loop Memory is derived
+from the current branch and held Dreams. It does not feed the round gate. Older history is
 available through `loopforge_status(view="history")`. Use `round` or
 `refs` for a specific lookup. Add `select="timeline"` for Replay with optional
 inclusive `start` and `end`, or `select="compare"` for evidence comparison.
@@ -606,7 +613,8 @@ compact positions in `items` by default. Set `detail=true` for retained reports,
 observations and memory operation IDs. The row kind identifies an evaluation,
 a rollback or a legacy envelope. A legacy envelope cannot satisfy a filter.
 Explain includes an additional `loop` item with the loop-wide facts.
-Both views return `snapshotRef` and allow `pageSize`. Keep the selectors and
+Both support `pageSize`. Standalone Replay and Explain return `snapshotRef`.
+Hosted Replay leaves it out. Keep the selectors and
 repeat with `cursor=nextCursor` until there is no next cursor. Join ordered
 `fragment.json` strings through `final=true` before parsing an oversized row.
 Restart an expired query and check `gaps` for missing evidence.
@@ -665,8 +673,11 @@ The supervisor retains work identifiers and the context boundary in hosted mode.
 After an evaluation, `submission_receipt` summarizes the disposition,
 exceptional report handling and derived changes. An explicit checkpoint
 recovery reports the verified target and redo round under `recovery`.
-Read the full observation posture and latest receipt through
-`loopforge_status(view="session")` (`last_submission`). For aggregate counts use `view="loop"`.
+For a live loop, `loopforge_status(view="session")` shows the observation
+posture and latest committed `last_submission`. A rejection leaves that
+receipt pointing to an earlier commit or null. Use the live rejection receipt
+and `view="current", select="restore"` for this attempt. For aggregate counts
+use `view="loop"`.
 
 Use standalone MCP for `audit` and `explain`. When available,
 `loopforge_operator_assist` with `operation="request"` records a
@@ -680,7 +691,9 @@ When retrying a request,
 keep the question and context unchanged. A standalone client repeating an identical response
 with the live handle receives an acknowledgement with `answeredRequestId`.
 A repeated answer leaves the handle unchanged. A standalone client can
-recover the question with `loopforge_resume`. When `pauseReason` is
+recover the question with `loopforge_resume`. The controlled host clears
+its pending question after publication. Inspect the session if an answer
+reply is lost. When `pauseReason` is
 `operator_assistance`, use `pendingOperatorRequest.requestId` and the
 returned handle to relay the actual answer. For a disconnected hosted loop,
 use the [adapter recovery steps](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.md#answer-a-saved-question).
@@ -721,14 +734,18 @@ decision.
 
 The Agent may request recovery to a workspace checkpoint: the automatic
 before-image of a prepared round or an explicit mid-round savepoint created with
-`loopforge_checkpoint`. LoopForge resolves the checkpoint through the current
+`loopforge_checkpoint`. Take `checkpointId` from the live session or checkpoint
+receipt. For earlier visible rounds, use `view="history", select="timeline",
+detail=true` and copy `checkpoints[].checkpoint_id` into `recovery.target_checkpoint_id`.
+LoopForge resolves the checkpoint through the current
 branch's transaction refs, records a rollback directive, then executes and
 verifies the restore itself against the manifest's complete Git boundary and
-recorded HEAD. Only after verification does it issue the redo prompt; a failed
-restore leaves the directive pending and the session resumable. LoopForge does
-not choose the target, restore the workspace on its own, or interpret the
-Agent's reason: only an explicit Agent recovery request executes a restore.
-Redo uses a child branch and is excluded from the active branch history. A
+recorded HEAD. Only after verification does it issue the redo prompt. If a
+restore fails after commit, the directive stays pending and the session is
+`stalled`. Inspect the workspace and preserve new changes, then have the
+lifecycle owner resume the same directive. Do not resubmit recovery.
+Redo continues on the active child branch. Abandoned evaluations are excluded
+from its visible history. A
 recovery request can include an upsert-only `memory_patch`, committed atomically with the directive and visible only
 on the new child branch. The directive
 records the Agent's reason, the target, machine-observed skipped files,

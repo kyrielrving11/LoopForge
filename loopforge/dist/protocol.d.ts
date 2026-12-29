@@ -1575,7 +1575,12 @@ export interface EvidenceCapability {
  *    `assistance_unavailable` — operator-assistance state conditions. They are
  *    never retryable with the same payload; the detail routes the Agent to
  *    `loopforge_resume`, `loopforge_operator_assist`, or `loopforge_stop`. */
-export type ToolErrorCode = "delivery_unavailable" | "evaluation_invalid" | "policy_invalid" | "projection_incomplete" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "state_unavailable" | "invalid_argument" | "assistance_invalid" | "assistance_pending" | "assistance_request_mismatch" | "assistance_not_pending" | "assistance_already_answered" | "assistance_response_conflict" | "assistance_limit" | "assistance_unavailable" | "loop_already_running" | "lease_conflict" | "start_failed" | "loop_exists" | "legacy_history" | "operator_acceptance_conflict" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit" | "restore_failed" | "restore_pending"
+export type ToolErrorCode = "delivery_unavailable"
+/** Read failures do not change the held attempt. Restart a stale read
+ * without its cursor or snapshot pin. Missing material is not an empty result. */
+ | "cursor_expired" | "source_unavailable" | "view_unavailable" | "evaluation_invalid" | "policy_invalid" | "projection_incomplete" | "session_not_found" | "submission_handle_required" | "submission_handle_mismatch" | "state_unavailable" | "invalid_argument" | "assistance_invalid" | "assistance_pending" | "assistance_request_mismatch" | "assistance_not_pending" | "assistance_already_answered" | "assistance_response_conflict" | "assistance_limit" | "assistance_unavailable" | "loop_already_running" | "lease_conflict" | "start_failed" | "loop_exists" | "legacy_history" | "operator_acceptance_conflict" | "recovery_invalid" | "recovery_disabled" | "recovery_unavailable" | "checkpoint_invalid" | "checkpoint_unavailable" | "checkpoint_failed" | "checkpoint_limit"
+/** A committed directive awaits recovery by the lifecycle owner. Do not resubmit it. */
+ | "restore_failed" | "restore_pending"
 /** Invalid memory patch, recompile failure or unsuccessful save. */
  | "dream_invalid"
 /** These state conditions were already produced by `AdvanceResult`; they were missing

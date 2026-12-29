@@ -225,6 +225,25 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
     assert.equal(one<Row>(location()).work, null);
   });
 
+  it("routes bad reads to actionable selectors without advancing held work", () => {
+    const before = handle();
+    for (const [view, query, hint] of [
+      ["inputs", { refs: ["one"] }, /select=read/],
+      ["inputs", { select: "focus" }, /initial, directory/],
+      ["current", { select: "initial" }, /focus, handoff/],
+      ["inputs", { select: "read", refs: ["a", "b"], partId: "one" }, /exactly one/],
+      ["inputs", { select: "initial", excerpt: { ref: "x", start: 5, end: 4 } }, /UTF-16/],
+      ["history", { select: "compare" }, /topic=compare/],
+      ["history", { refs: ["one"], round: 1 }, /Omit refs/],
+    ] as const) {
+      const result = manager.getSourceView(loopId, view, { ...query, cursor: "stale" } as SourceQuery);
+      assert.equal(result.error, "invalid_argument");
+      assert.match(String(result.errorMessage), hint);
+      assert.match(String(result.errorMessage), /Drop cursor/);
+    }
+    assert.deepEqual(handle(), before);
+  });
+
   it("bounds and binds the orientation cursor and refuses cross-view selectors", async () => {
     const text = '🧭"\n'.repeat(2200);
     await receive("huge", { original: text });
@@ -241,7 +260,27 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
       if (!page.nextCursor) break;
       page = read({ cursor: String(page.nextCursor) });
     }
-    assert.equal(JSON.parse(json).work.active[0].text, text);
+    const standalone = JSON.parse(json);
+    assert.equal(standalone.work.active[0].text, text);
+    assert.equal(standalone.work.read.initial.loopId, loopId);
+    assert.ok(standalone.heldId);
+    const hosted = (q: SourceQuery) => readSourceView(store, loopId, "current",
+      { select: "focus", ...q }, 1700, undefined, "hosted");
+    assert.equal(hosted({ cursor }).error, "cursor_expired");
+    page = hosted({});
+    assert.ok(page.nextCursor);
+    assert.equal(read({ cursor: String(page.nextCursor) }).error, "cursor_expired");
+    let bound = "";
+    for (;;) {
+      assert.ok(pageBytes(page) <= 1700);
+      const [{ fragment }] = page.items as { fragment: { json: string } }[];
+      bound += fragment.json;
+      if (!page.nextCursor) break;
+      page = hosted({ cursor: String(page.nextCursor) });
+    }
+    delete standalone.heldId;
+    for (const route of Object.values(standalone.work.read) as {loopId?: string}[]) delete route.loopId;
+    assert.deepEqual(JSON.parse(bound), standalone);
     await receive("new");
     assert.equal(read({ cursor }).error, "cursor_expired");
     for (const bad of [location({ select: "initial" }), initial({ select: "focus" }),

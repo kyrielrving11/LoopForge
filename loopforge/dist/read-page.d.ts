@@ -12,5 +12,5 @@ export declare function readPage(common: {
     pageSize?: number;
 }, rows: unknown[], gaps?: {
     reason: string;
-}[], maxToolResultBytes?: number): Record<string, unknown>;
+}[], maxToolResultBytes?: number, cursorScope?: string): Record<string, unknown>;
 //# sourceMappingURL=read-page.d.ts.map

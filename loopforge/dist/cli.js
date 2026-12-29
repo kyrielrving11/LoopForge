@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Unified LoopForge command line. */
-import { accessSync, constants, existsSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { containInWorkspace } from "./workspace.js";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,8 @@ import { resolveCommandLaunch } from "./command-launch.js";
 import { probeRepeatability } from "./command-repeatability.js";
 import { McpServer } from "./mcp/server.js";
 import { VERSION } from "./version.js";
+const explainFlags = new Map(Object.keys(HISTORY_FIELDS).map(key => ["--" + key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase()), key]));
+const explainOptions = [...explainFlags.keys()].map(flag => `[${flag} ${flag === "--file-path" ? "PATH" : "ID"}]`).join(" ");
 const HELP = `LoopForge ${VERSION}
 
 Usage:
@@ -26,8 +28,8 @@ Usage:
       --repeat-command executes one enabled verification command twice in this workspace
   loopforge recovery export --loop ID --transaction ID --output DIR [--json]
   loopforge inspect LOOP_ID [--round N] [--prompt] [--json]
-  loopforge explain LOOP_ID [--round N] [--memory-id ID] [--command-id ID]
-      [--criterion-id ID] [--checkpoint-id ID] [--transaction-id ID] [--file-path PATH] [--json]
+  loopforge explain LOOP_ID [--round N] [--json]
+      ${explainOptions}
 
   --target    where the Forge skill directory is installed
   --force     refresh the skill tree only, preserving any existing loop_policy.json
@@ -360,7 +362,6 @@ async function doctor(json, repeat) {
 }
 /** v3.8: `loopforge explain` — the read-only "why" view over committed rounds. */
 function explain(args) {
-    const flags = new Map(Object.keys(HISTORY_FIELDS).map(key => ["--" + key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase()), key]));
     const fields = {};
     let loopId;
     let round;
@@ -374,8 +375,8 @@ function explain(args) {
             round = Number(option(args, arg));
             i++;
         }
-        else if (flags.has(arg)) {
-            const key = flags.get(arg);
+        else if (explainFlags.has(arg)) {
+            const key = explainFlags.get(arg);
             if (key in fields)
                 throw new Error(`duplicate ${arg}`);
             fields[key] = option(args, arg);
@@ -412,26 +413,33 @@ function explain(args) {
     return 0;
 }
 function inspect(args) {
-    // v3.3.1: option VALUES (e.g. "--round 2") are not positional arguments.
-    // Previously `inspect --round 2 my-loop` took "2" as the LOOP_ID and
-    // reported "round not found: 2#2" while never reading my-loop.
-    const optionValues = new Set();
+    let loopId;
+    let roundText;
     for (let i = 0; i < args.length; i++) {
-        if (args[i] === "--round" && i + 1 < args.length) {
-            optionValues.add(args[i + 1]);
+        const arg = args[i];
+        if (arg === "--json" || arg === "--prompt")
+            continue;
+        if (arg === "--round") {
+            if (roundText !== undefined)
+                throw new Error("duplicate --round");
+            roundText = option(args, arg);
+            i++;
         }
+        else if (arg.startsWith("-") || loopId !== undefined) {
+            throw new Error(`unexpected inspect argument ${arg}`);
+        }
+        else
+            loopId = arg;
     }
-    const loopId = args.find((arg) => !arg.startsWith("-") && !optionValues.has(arg));
     if (!loopId)
         throw new Error("inspect requires LOOP_ID");
     validateLoopId(loopId);
-    const roundText = option(args, "--round");
     const includePrompt = has(args, "--prompt");
     const json = has(args, "--json");
     const store = new FileLoopStore(getPolicy().backend.root_dir);
     if (roundText !== undefined) {
         const round = Number(roundText);
-        if (!Number.isInteger(round) || round < 1)
+        if (!Number.isSafeInteger(round) || round < 1)
             throw new Error("--round must be a positive integer");
         const document = store.readRound(loopId, round);
         if (!document)
@@ -558,7 +566,8 @@ export async function main(argv = process.argv.slice(2)) {
 }
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : "";
 const modulePath = fileURLToPath(import.meta.url);
-if (invokedPath === modulePath) {
+// npm bin links and Windows junctions can leave argv[1] pointing at an alias.
+if (invokedPath === modulePath || (existsSync(invokedPath) && realpathSync(invokedPath) === modulePath)) {
     try {
         await main();
     }

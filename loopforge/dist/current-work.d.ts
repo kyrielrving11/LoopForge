@@ -8,9 +8,7 @@ export declare function currentHandoff(history: History, held: RoundTransactionS
     round: number;
     report: string;
 } | null;
-export declare function currentWorkIndex(history: History, held: RoundTransactionSnapshot, inputs?: import("./protocol.js").ReceivedInput[], prior?: ReadonlySet<string>): {
-    forOrientationOnly: boolean;
-    deliveryRef: string | undefined;
+export declare function currentWorkIndex(history: History, held: RoundTransactionSnapshot, inputs?: import("./protocol.js").ReceivedInput[], prior?: ReadonlySet<string>, audience?: "standalone" | "hosted"): {
     selected: number;
     updated: number;
     continuingParts: number;
@@ -30,13 +28,15 @@ export declare function currentWorkIndex(history: History, held: RoundTransactio
     handoff: boolean;
     read: {
         restore: {
-            loopId: string;
             view: string;
             select: string;
+            loopId?: string | undefined;
         };
         select: string[];
         views: string[];
     };
+    deliveryRef?: string | undefined;
+    forOrientationOnly: boolean;
 };
 /** Compression does not create a new round. Give the model one lookup,
  * plus specific cautions from live work. Full bodies stay behind reads. */

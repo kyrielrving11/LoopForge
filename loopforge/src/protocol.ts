@@ -1779,6 +1779,11 @@ export interface EvidenceCapability {
  *    `loopforge_resume`, `loopforge_operator_assist`, or `loopforge_stop`. */
 export type ToolErrorCode =
   | "delivery_unavailable"
+  /** Read failures do not change the held attempt. Restart a stale read
+   * without its cursor or snapshot pin. Missing material is not an empty result. */
+  | "cursor_expired"
+  | "source_unavailable"
+  | "view_unavailable"
   | "evaluation_invalid"
   | "policy_invalid"
   | "projection_incomplete"
@@ -1808,6 +1813,7 @@ export type ToolErrorCode =
   | "checkpoint_unavailable"
   | "checkpoint_failed"
   | "checkpoint_limit"
+  /** A committed directive awaits recovery by the lifecycle owner. Do not resubmit it. */
   | "restore_failed"
   | "restore_pending"
   /** Invalid memory patch, recompile failure or unsuccessful save. */

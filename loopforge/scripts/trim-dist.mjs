@@ -37,4 +37,5 @@ function walk(current) {
 
 if (!existsSync(root)) process.exit(0);
 walk(root);
-console.log(`trim-dist ✓ ${changed} file(s) trimmed under ${root}`);
+// prepack inherits stdout from npm pack --json. Keep progress off that stream.
+console.error(`trim-dist ✓ ${changed} file(s) trimmed under ${root}`);

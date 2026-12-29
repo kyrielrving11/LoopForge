@@ -1,9 +1,8 @@
 # Evidence and Acceptance
 
-This reference explains concepts. The live prompt, its `guidanceId`, the
-`tools/list` schema, and the MCP server instructions are authoritative for
-applicability, legal shapes, real ids, limits, and usable commands. This file
-is not a second rule set.
+Use the live prompt, `tools/list` and MCP server instructions for current
+fields, limits and commands. Standalone clients can detect changed guidance
+from the `guidanceId` in result metadata.
 
 ## Evaluation field groups (conceptual)
 
@@ -35,11 +34,10 @@ The stored acceptance uses `criterion_bindings`. Each
 binding names one success criterion and configured, enabled, after-capable
 command ids. The Agent cannot add, change or remove a binding.
 
-Bindings are declaration metadata. The runtime renders each one beside its
-criterion as `verify_with` and never labels the criterion, evaluates bindings
-per round, freezes command hashes or derives a stop reason from them.
-Only a required after-command with a non-passing result can cause a
-`complete` request to be rejected. A retry retains earlier Dreams.
+Bindings are declaration metadata. Look for `criterion_bindings` in the task
+declaration and `verify_with` in the optional state file. Binding a command
+leaves its `required` setting unchanged. A non-passing required after-command
+can veto `complete` even without a binding. A retry retains earlier Dreams.
 Neither reporting progress nor sending a reply requires any change to
 the operator criteria or initial requirements.
 
@@ -50,9 +48,9 @@ stop passed the round gate; it is not a proof of correctness.
 
 ## Evidence commands
 
-Bound criteria are backed by commands the **operator** configures in
-`loop_policy.json`. The Agent never declares one and does not discover project
-scripts to invent one.
+The **operator** configures evidence commands in `loop_policy.json`. Run
+appropriate project tests as needed. A manual run does not register an
+evidence command or replace the configured after-check.
 
 The live policy and tool schema own the executable/argument form, workspace
 confinement, phase, timeout, output cap, success exit codes, and configuration
@@ -74,8 +72,10 @@ checkpoint discards work the target boundary did not already carry.
 
 ## Reading a submission
 
-Use the returned `submission_receipt` and the full `last_submission` from
-`loopforge_status(view="session")`. Standalone clients include `loopId`.
+Use the live `submission_receipt` for the attempted action. A rejection
+has `entered_history=false`. Read `view="current", select="restore"` for
+its details. `loopforge_status(view="session")` reports the latest committed
+`last_submission` when available. Standalone clients include `loopId`.
 Check `record`, `disposition` and
 `entered_history`. A rollback directive has its own record. If a successor
 could not be prepared, check whether the previous evaluation already committed
@@ -84,10 +84,11 @@ solely because a reply was lost.
 
 ## IDs and Agent judgment
 
-Prompts render stable IDs beside criteria (`cr-*`) and constraints (`c-*`). Use
-those ids where a field asks for a reference. Never invent one; when an id is
-absent, omit the field rather than guessing. New Loop Memory IDs, by contrast,
-are yours to choose.
+Read `view="current", select="task"` for `task.initial.success_criteria` and
+the current requirement references. The prompt may show only a link to the
+criteria. Copy IDs from the relevant read or the optional state file. New
+Loop Memory entries get an ID automatically. Supply one when another part
+of the same patch needs to reference it.
 
 LoopForge validates structure, command bindings, and references. It does not
 judge whether a criterion is phrased well, whether a command semantically

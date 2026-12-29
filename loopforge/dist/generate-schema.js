@@ -516,7 +516,7 @@ function generateSchema() {
         ? resolve(process.argv[outArgIndex + 1])
         : resolve(process.cwd(), "..", "loopforge-protocol.json");
     writeFileSync(outputPath, JSON.stringify(schema, null, 2) + "\n");
-    console.log(`Generated JSON Schema → ${outputPath} (${Object.keys(defs).length} $defs)`);
+    console.error(`Generated JSON Schema → ${outputPath} (${Object.keys(defs).length} $defs)`);
 }
 generateSchema();
 //# sourceMappingURL=generate-schema.js.map

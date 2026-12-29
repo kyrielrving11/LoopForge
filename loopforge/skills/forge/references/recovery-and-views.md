@@ -1,9 +1,8 @@
 # Recovery, Context, and Read-Only Views
 
-This reference explains concepts and flows. The live prompt, its `guidanceId`,
-the `tools/list` schema, and the MCP server instructions are authoritative for
-applicability, legal shapes, real ids, limits, and usable commands. This file
-is not a second rule set.
+Use the live prompt, `tools/list` and MCP server instructions for current
+fields, limits and commands. Standalone clients can check `guidanceId` in
+result metadata. A controlled host manages the work version.
 
 ## Current work and originals
 
@@ -18,7 +17,7 @@ that answers your question. An ordinary read cannot submit work.
 | Which originals are available? | `view="inputs", select="directory"` for identities, scope, positions and render choices without bodies. A pointer never revokes a rule. |
 | What is still in force after compaction? | `view="current"` gives an index. Add `select="task"` for acceptance and changes, or `select="restore"` for active parts, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
 | Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
-| What was said exactly? | `view="inputs", select="read", refs=[...]` with returned local references. Check `origin`, `unresolved` and each `positions` status. A whole original can include retired parts. An `unverified_relay` cannot authorize an action. |
+| What was said exactly? | `view="inputs", select="read", refs=[...]` with `incoming.localRef` from the receipt or an exact directory reference. Several inputs can share an `origin`. Check `unresolved` and each `positions` status. A whole original can include retired parts. An `unverified_relay` cannot authorize an action. |
 | Which original supplied this text? | Add `partId` with one input ref. Use a `snapshotRef` from `current` with `select="focus"` to pin the read. Refresh that read on expiry. A shared body applies independently to each occurrence. |
 | Is a surviving part still binding? | Check `scope`, `inactiveBy` and `requiresRevalidation`. Reference material and parts outside their request scope are for review only. Focus and age never revoke a requirement. |
 | What actually ran? | `view="history", refs=[...]` for exact observation, report or transaction references. Inspect command output and any truncation. |
@@ -40,8 +39,10 @@ A pointer can require a new workspace or a fresh provider check.
 Recovery changes files. For a missing transcript or handle, use the
 [context routes](#context-boundary-and-prompt-density) instead.
 Check acceptance in `view="current", select="task"`. Inspect checkpoint IDs
-in `view="session"` or the `loopforge_checkpoint` receipt before choosing a target. A recovery directive identifies a pre-restore
-backup. See the package manual under “Recovery backup and limits”.
+in `view="session"` or the `loopforge_checkpoint` receipt. For older visible
+rounds, read `view="history", select="timeline", detail=true`. Choose a
+`before` or `mid` record and copy `checkpoints[].checkpoint_id`. A directive's
+`backupCheckpointId` is for lookup and export only.
 
 The Agent may deliberately abandon the current branch by submitting a
 top-level `recovery` instead of an `evaluation`. The live tool schema states the required fields. LoopForge
@@ -51,10 +52,12 @@ request starts a restore.
 Recovery is an action, not an evaluation. It is not a success claim, and the
 target is recovery material rather than proof of progress. LoopForge commits
 the rollback directive, executes the restore itself, verifies the complete Git
-boundary, branch, index and recorded HEAD, then compiles the redo prompt. A failed restore
-leaves the directive pending and the session stalled; `resume` retries the same
-directive. A restore is not round progress and never counts as command
-evidence.
+boundary, branch, index and recorded HEAD, then compiles the redo prompt.
+If preflight rejects the target, inspect the available checkpoints. If the
+session is `stalled` with a pending directive, preserve any intervening work
+and have the lifecycle owner inspect the workspace and resume the same
+directive. Do not submit another recovery. A restore never counts as command
+evidence or round progress.
 
 A recovery request may include an upsert-only `memory_patch`. Omit it for no changes.
 It commits atomically with the directive and is visible
@@ -146,7 +149,7 @@ a question and selects it for an independent start in this attempt.
   flags those links with `selectedForEarlierText`. Repeating `mark` moves
   only the mark. To reselect sources, supply them with the upsert.
 - In `view="current", select="draft"`, `editedHere` reflects actual changes.
-- Use `memory_patch.show_next` in a continuing evaluation for the direct successor even
+- Use `memory_patch.show_next` for shelved IDs in a continuing evaluation for the direct successor even
   when the conversation continues. Use `display: [{id: "plan", expanded: true}]`
   for persistent display, `false` to shelve and `remove` for intentional removal.
 - To review an initial task excerpt, select `{kind:"initial", excerpt:{ref,start,end}}` in `opening.items`. This adds visibility only.
@@ -224,7 +227,11 @@ If a missing decision can be supplied now and the tool is available, call `loopf
 with `operation="request"`, `question` and `blocker`.
 This pauses the held attempt. Ask the operator and relay the actual answer
 using `operation="respond"` and `response`. Standalone clients also supply the current handle on both calls and `requestId` on the answer.
-Follow the updated prompt. The host binds the new work version. The exchange is recorded as
+Follow the updated prompt. The host binds the new work version and clears
+the answered request. If the answer reply was lost, inspect the session
+before sending anything else. Only a standalone client with the same request
+ID and current handle can acknowledge a repeated published answer.
+The exchange is recorded as
 relayed guidance for this round. It cannot grant permission, change
 acceptance or establish a machine observation.
 

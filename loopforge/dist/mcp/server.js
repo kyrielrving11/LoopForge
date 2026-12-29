@@ -21,6 +21,7 @@ const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
 const RETRYABLE_ERROR_CODES = new Set([
     "evaluation_invalid",
     "dream_invalid",
+    "assistance_invalid",
     "recovery_invalid",
     "policy_invalid",
     "start_failed",
@@ -28,7 +29,6 @@ const RETRYABLE_ERROR_CODES = new Set([
     "submission_handle_mismatch",
     "invalid_argument",
     "checkpoint_failed",
-    "restore_failed",
 ]);
 /** v3.8: The uniform tool result envelope. A handler returns the stable code in
  *  `error` and the human sentence in `errorMessage` (absent → the code is also
@@ -62,7 +62,8 @@ export function applyToolEnvelope(output) {
         error: {
             code,
             message: typeof errorMessage === "string" && errorMessage.length > 0 ? errorMessage : code,
-            retryable: RETRYABLE_ERROR_CODES.has(code),
+            retryable: output.sessionStatus !== "stalled" && output.stopReason !== "stalled" &&
+                RETRYABLE_ERROR_CODES.has(code),
             ...(typeof sessionId === "string" ? { sessionId } : {}),
             ...(isRecord(submissionHandle) ? { submissionHandle } : {}),
             ...(details !== undefined ? { details } : {}),
@@ -112,19 +113,6 @@ function hostedRead(page) {
     if (read.view === "inputs" || (read.view === "current" && read.select) || read.select === "compare")
         read.snapshotRef = snapshotRef;
     unbind(read.readCurrentExample);
-    if (read.view === "current") {
-        read.items = page.items.map(item => {
-            if (!isRecord(item) || item.fragment)
-                return item;
-            const { heldId, ...row } = item;
-            if ((!read.select || read.select === "focus") && isRecord(row.work) && isRecord(row.work.read)) {
-                Object.values(row.work.read).forEach(unbind);
-                if (!read.select)
-                    delete row.work.deliveryRef;
-            }
-            return row;
-        });
-    }
     return read;
 }
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([
@@ -240,7 +228,7 @@ export class McpServer {
             throw new RangeError("Expected a positive transport size in UTF-8 bytes");
         // A private stdio endpoint, never inherited by workspace commands.
         delete process.env.LOOPFORGE_HOST_CHANNEL;
-        this.mgr = new SessionManager(store, undefined, undefined, maxToolResultBytes);
+        this.mgr = new SessionManager(store, undefined, undefined, maxToolResultBytes, this.channel ? "hosted" : "standalone");
     }
     start() {
         const resumed = this.channel ? 0 : this.mgr.autoResumeAll();

@@ -3,9 +3,11 @@ import { type MemoryQuery } from "./memory-query.js";
 import { type ComparisonQuery } from "./compare-sources.js";
 import type { DeliveryPlan, HostControl, HistoryFilter } from "./protocol.js";
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
+export declare const INPUT_SELECTORS: readonly ["active", "read", "initial", "directory"];
+export declare const CURRENT_SELECTORS: readonly ["focus", "handoff", "draft", "task", "restore"];
 export interface SourceQuery extends MemoryQuery, ComparisonQuery {
     deliveryRef?: string;
-    select?: "active" | "read" | "initial" | "directory" | "focus" | "handoff" | "draft" | "task" | "restore" | "compare";
+    select?: typeof INPUT_SELECTORS[number] | typeof CURRENT_SELECTORS[number] | "compare";
     excerpt?: import("./protocol.js").InitialExcerpt;
     refs?: string[];
     partId?: string;
@@ -19,5 +21,5 @@ export declare function readSourceView(store: LoopStore, loopId: string, view: S
     plan: DeliveryPlan;
     owner: HostControl;
     sessionId: string;
-}): Record<string, unknown>;
+}, audience?: "standalone" | "hosted"): Record<string, unknown>;
 //# sourceMappingURL=source-views.d.ts.map

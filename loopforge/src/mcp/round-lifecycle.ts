@@ -3193,7 +3193,7 @@ export class RoundLifecycle {
       stopReason: "stalled",
       stopDetail:
         `Workspace restore failed (${reasonCode}). The rollback directive remains pending; ` +
-        "call loopforge_resume to retry the same restore.",
+        "the lifecycle owner must inspect the workspace and resume the same directive. Do not resubmit recovery.",
       submissionError: {
         code: reasonCode === "restore_workspace_drift" ? "recovery_unavailable" : "restore_failed",
         details: {

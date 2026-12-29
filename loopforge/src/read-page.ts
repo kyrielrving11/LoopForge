@@ -19,9 +19,12 @@ const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)
  * JSON fragments, split only between Unicode code points. */
 export function readPage(common: { snapshotRef: string; view: string }, query: {
   cursor?: string; pageSize?: number;
-}, rows: unknown[], gaps: { reason: string }[] = [], maxToolResultBytes = Infinity): Record<string, unknown> {
+}, rows: unknown[], gaps: { reason: string }[] = [], maxToolResultBytes = Infinity,
+    cursorScope?: string): Record<string, unknown> {
   const { cursor, ...selectors } = query;
-  const binding = hash([common, maxToolResultBytes, Object.entries(selectors).sort()]);
+  // A byte offset in one projection cannot resume a different rendering.
+  const binding = hash([common, maxToolResultBytes, Object.entries(selectors).sort(),
+    ...(cursorScope ? [cursorScope] : [])]);
   const token = (index: number, offset: number) =>
     [index, offset, hash([binding, index, offset])].join(".");
   let index = 0, offset = 0;

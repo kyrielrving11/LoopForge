@@ -7,14 +7,15 @@ export function currentHandoff(history, held) {
     return held.attempt === 1 && !held.restore && !history.pendingDirective
         ? directHandoff(history.rounds.at(-1), held.round) : null;
 }
-export function currentWorkIndex(history, held, inputs = visibleInputs(history, held.sources), prior = priorBranchRefs(history)) {
+export function currentWorkIndex(history, held, inputs = visibleInputs(history, held.sources), prior = priorBranchRefs(history), audience = "standalone") {
     const { current: resolved, plan } = planInputs(inputs, prior, held.sources);
     const focus = operatorFocus(plan);
     const memory = replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
-    const restore = { loopId: held.loopId, view: "current", select: "restore" };
+    const standalone = audience === "standalone";
+    const restore = { ...(standalone ? { loopId: held.loopId } : {}), view: "current", select: "restore" };
     return {
         forOrientationOnly: true,
-        deliveryRef: held.promptArtifact?.delivery?.deliveryRef,
+        ...(standalone ? { deliveryRef: held.promptArtifact?.delivery?.deliveryRef } : {}),
         selected: focus.selected.length, updated: focus.updated.length, continuingParts: focus.continuingParts,
         revalidationParts: focus.revalidationParts, unresolved: resolved.unresolved.length,
         retired: plan?.retired.length ?? 0,

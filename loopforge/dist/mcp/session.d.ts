@@ -38,6 +38,7 @@ export declare class SessionClosedError extends Error {
 }
 export declare class SessionManager implements SessionRegistry {
     private readonly maxToolResultBytes?;
+    private readonly readAudience;
     readonly continuity: WorkContinuity;
     private sessions;
     /** v4.1.0: one FIFO tail per durable loop identity. A restart may change the
@@ -64,7 +65,7 @@ export declare class SessionManager implements SessionRegistry {
     private readonly lifecycle;
     private readonly terminalSinks;
     private readonly checkpointStoreFor;
-    constructor(store?: LoopStore, sessionStore?: SessionStateStore, checkpointStoreFor?: (loopId: string) => FileWorkspaceCheckpointStore | undefined, maxToolResultBytes?: number | undefined);
+    constructor(store?: LoopStore, sessionStore?: SessionStateStore, checkpointStoreFor?: (loopId: string) => FileWorkspaceCheckpointStore | undefined, maxToolResultBytes?: number | undefined, readAudience?: "standalone" | "hosted");
     /** Stable process-local owner token used for cross-process session leases. */
     getOwnerId(): string;
     addTerminalSink(sink: LoopTerminalSink): () => void;

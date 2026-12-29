@@ -6,7 +6,7 @@ LoopForge 是一个本地 TypeScript runtime 和 MCP server，用来管理跨越
 
 任务仍由编码 Agent 负责：理解目标、规划、编辑文件、运行工具，并决定继续还是恢复。LoopForge 管理工作过程中的类型化历史、观察记录、提交校验、上下文切换和经过验证的恢复。
 
-[English](./README.md) · [安装与集成手册](./loopforge/README.md)
+[English](./README.md) · [安装与集成手册](./loopforge/README.md) · [核心与适配器架构审查](./ARCHITECTURE-REVIEW.zh-CN.md)
 
 ## 4.2.0 使用入口
 
@@ -48,9 +48,11 @@ Vault 中的类型化轮次文档和治理事件是事实来源。prompt、recei
 
 因此，重启后可以从 LoopForge 已提交的内容继续准备下一轮，而不必依赖上一段对话中的非正式摘要。
 
-用 `loopforge_status(loopId, view="history")` 查轮次报告，加上 `select="timeline"` 查包含回滚的时间线（Replay）。独立 MCP 还提供 `audit` 和 `explain` 诊断视图。Replay 和 `view="explain"` 支持按 `transactionId`、`checkpointId`、`memoryId`、`commandId` 或 `filePath` 精确查询。所有条件必须同时匹配当前分支上的同一条已提交记录。Replay 先筛选再分页，回滚指令单独列出。路径查询保留 Git 观察中覆盖范围未知的情况。旧格式记录仍会单独报告。
+用 `loopforge_status(view="history")` 查轮次报告，独立 MCP 客户端同时传入 `loopId`。加上 `select="timeline"` 查包含回滚的时间线（Replay）。独立 MCP 还提供 `audit` 和 `explain` 诊断视图。Replay 和 `view="explain"` 支持按 `transactionId`、`checkpointId`、`memoryId`、`commandId` 或 `filePath` 精确查询。所有条件必须同时匹配当前分支上的同一条已提交记录。Replay 先筛选再分页，回滚指令单独列出。路径查询保留 Git 观察中覆盖范围未知的情况。旧格式记录仍会单独报告。
 
-提供 `filter` 时至少指定一个已知字段，值必须是非空白字符串。匹配保留原始空格。`checkpointId` 也可以反查保存恢复备份的已提交指令。Replay 详情用 `backupCheckpointId` 标明备份，用 `targetCheckpointId` 标明实际恢复目标。查询不会赋予备份恢复权限。命中较多时，可先分页读取 Replay，再用 `round` 获取单轮 Explain。Replay 默认返回紧凑索引，用 `detail=true` 获取完整留存报告。两者都返回 `items` 和 `snapshotRef`。有 `nextCursor` 时保留原查询参数，用它作为 `cursor` 续读。遇到超长记录，按顺序拼接 `fragment.json` 至 `final=true` 后解析。
+提供 `filter` 时至少指定一个已知字段，值必须是非空白字符串。匹配保留原始空格。`checkpointId` 也可以反查保存恢复备份的已提交指令。Replay 详情用 `backupCheckpointId` 标明备份，用 `targetCheckpointId` 标明实际恢复目标。查询不会赋予备份恢复权限。命中较多时，可先分页读取 Replay，再用 `round` 获取单轮 Explain。Replay 默认返回紧凑索引，用 `detail=true` 获取完整留存报告。
+
+两者都返回 `items`，独立 MCP 还会返回 `snapshotRef`。受控会话要固定后续原件查询的版本，请从 `view="current", select="focus"` 获取 `snapshotRef`。有 `nextCursor` 时保留原查询参数，用它作为 `cursor` 续读。遇到超长记录，按顺序拼接 `fragment.json` 至 `final=true` 后解析。若收到 `cursor_expired`，丢弃已收集的片段并重新查询。
 
 ### Agent 声明与机器观察分开
 
@@ -76,7 +78,7 @@ Agent 决定是否继续、完成或受阻，可选填摘要和协作者报告�
 
 ### Loop Memory 属于当前 loop
 
-Agent 为新判断选择稳定 ID，修订同一判断时沿用原 ID。`loopforge_status(loopId, view="history", select="timeline", detail=true)` 和普通 Explain 按 ID 列出记忆操作。用 `loopforge_status(loopId, view="memory", memoryIds=["plan"], section="revisions")` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
+新增记忆可自动分配 ID，修订同一判断时沿用原 ID。`view="history", select="timeline", detail=true` 和普通 Explain 按 ID 列出记忆操作。用 `view="memory", memoryIds=["plan"], section="revisions"` 查历次正文。需要确认旧结论是否仍然成立时，应检查当前工作区。
 
 Loop Memory 是 Agent 在当前分支上唯一持久的认知通道。没有记忆变更时可省略 `memory_patch`。在 `memory_patch` 中填写 `{"upsert":[{"text":"…"}]}` 即可新增，每条未命名记忆会独立编号。修改时使用回执或目录中的 `id`。同一补丁内需要引用时可以主动命名。新记忆默认收起，提示词只展示非零计数和读取入口。用 `loopforge_status(view="memory")` 查目录。独立客户端还需传入 `loopId`。首屏空间足够时，`readCurrentExample` 会给出第一条的读取参数。读取一条或多条当前正文时传入 `memoryIds` 数组，省略 `section`、筛选条件和目录游标。用 `section="all"` 列出全部当前正文。用 `display: [{id: "plan", expanded: true}]` 常显，`false` 收起，继续任务的评估可用 `show_next` 只交给下一轮。记忆受轮次和恢复边界约束，不会被当作指令或机器证据。
 
@@ -92,7 +94,15 @@ Dream 生效后优先返回变更回执，受控会话由宿主管理句柄。�
 
 ### Handle 用来保护当前持有轮次
 
-在受控会话中，宿主自动定位当前 Loop，写入绑定到调用获准时的工作版本，答复绑定到待答问题。保存检查点只需调用 `loopforge_checkpoint({})`。过期请求不能写入。独立 MCP 客户端查询时提供 `loopId`，写入时原样传回最新的 `submissionHandle`，答复时另附 `requestId`。
+在受控会话中，宿主自动定位当前 Loop，写入绑定到调用获准时的工作版本，答复绑定到待答问题。保存检查点只需调用 `loopforge_checkpoint({})`。过期请求不能写入。
+
+| 操作 | 受控会话 | 独立 MCP |
+| --- | --- | --- |
+| 定位工作 | `loopforge_status({})` | `loopforge_status(loopId, view="current")` |
+| 找到会话或查看帮助 | 宿主选定会话，帮助用 `view="help"` | `view="all"` 和 `view="help"` 都无需 ID |
+| 提交、Dream、保存检查点、发起求助 | 只填业务参数 | 原样传回最新 `submissionHandle` |
+| 答复待处理的问题 | 只传 `operation="respond"` 和 `response` | 另附 `submissionHandle` 和 `requestId` |
+| 暂停或停止 | 由宿主负责 | 使用当前 `sessionId` |
 
 ## 原始任务与恢复保护
 
@@ -134,9 +144,9 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
 2. 按返回的 prompt 工作，在工作区完成一个连贯的改动。
 3. 检查实际工作区和已配置命令的观察结果。
 4. 提交评估，或明确请求恢复。评估必须包含 `decision`，需要更新记忆时再加 `memory_patch`。继续时选择 `continue` 并填写 `next_context`，整体完成选 `complete`，受阻选 `blocked` 并说明 `blocker`。只有继续时可以指定 `memory_patch.show_next`。
-5. 按返回的 prompt 继续。被拒绝的提交保留原逻辑轮次并进入修复尝试；通过的继续提交会准备下一轮；成功停止则在通过 round gate 后返回 `completed`。
+5. 查看 `submission_receipt`。必需的后置命令未通过时，留在同一轮修复。先前保存的 Dream 仍在，本次被拒绝的评估和记忆补丁没有进入历史。若未收到回包，先核对 `view="session"` 和 `view="history"`。`last_submission` 可能仍指向更早的提交。对外操作还需核对目标系统的回执。
 
-MCP schema 是字段接口的准确信息来源。可选字段按具体事件使用，`guidanceId` 用来标识 schema、prompt 和响应共同使用的字段说明表。
+以实时 MCP schema 为准。独立客户端可从回包元数据读取 `guidanceId`，受控会话由宿主管理。每次明确传入 `currentUserInstruction` 都会作为一条独立转述处理，仅恢复原工作时请省略。
 
 ## 安装
 

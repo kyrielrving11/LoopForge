@@ -1,11 +1,12 @@
 import { newSources } from "../round-sources.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { FileLoopStore } from "../loop-store.js";
+import { HISTORY_FIELDS } from "../history-query.js";
 import { PROMPT_ARTIFACT_SCHEMA_VERSION } from "../protocol.js";
 import { POLICY_SCHEMA_VERSION } from "../policy.js";
 import { ROUND_TRANSACTION_SCHEMA_VERSION } from "../round-transaction.js";
@@ -49,6 +50,31 @@ describe("loopforge CLI", () => {
   it("keeps package.json and package-lock.json versions in sync", () => {
     assert.equal(lockVersion.version, pkgVersion);
     assert.equal(lockVersion.packages?.[""]?.version, pkgVersion);
+  });
+
+  it("runs the CLI through linked installations", () => {
+    const root = temporaryDirectory();
+    const link = join(root, "linked dist");
+    try {
+      symlinkSync(resolve("dist"), link, "junction");
+      const result = spawnSync(process.execPath, [join(link, "cli.js"), "--version"], {
+        encoding: "utf8", windowsHide: true,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), pkgVersion);
+    } finally {
+      if (existsSync(link)) unlinkSync(link);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("advertises only the supported explain filters in help and the package manual", () => {
+    const flags = Object.keys(HISTORY_FIELDS).map(key => "--" + key.replace(/[A-Z]/g, c => "-" + c.toLowerCase()));
+    const expected = new Set(["--json", "--round", ...flags]);
+    for (const text of [run(["--help"]).stdout, readFileSync("README.md", "utf8")]) {
+      const usage = text.match(/loopforge explain LOOP_ID[^\n]*\n[^\n]*/)?.[0] ?? "";
+      assert.deepEqual(new Set(usage.match(/--[a-z-]+/g)), expected, usage);
+    }
   });
 
   it("returns machine-readable doctor results", () => {
@@ -195,6 +221,20 @@ describe("loopforge CLI", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("inspect distinguishes a numeric loop ID from an identical round and refuses ambiguous reads", () => {
+    const root = temporaryDirectory();
+    try {
+      const store = new FileLoopStore(join(root, ".loopforge"));
+      store.appendEntry(committedFeedbackRound(1, { loopId: "1" }));
+      const result = run(["inspect", "--round", "1", "1", "--json"], root);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).round, 1);
+      for (const args of [["--roun", "2"], ["--round", "1", "--round", "2"], ["wrong-loop"]]) {
+        assert.equal(run(["inspect", "1", ...args], root).status, 1);
+      }
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   it("inspect hides prompt TEXT even when the round carries a prompt artifact", () => {

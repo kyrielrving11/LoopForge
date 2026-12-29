@@ -65,13 +65,14 @@ This gives a restart a precise starting point: the next prompt is compiled
 from what LoopForge committed, not from an informal summary of the previous
 conversation.
 
-Read reports with `loopforge_status(loopId, view="history")`. Add
+Read reports with `loopforge_status(view="history")`. Add `loopId` in standalone MCP. Add
 `select="timeline"` for compact positions including rollbacks (Replay).
 The standalone MCP also offers `view="audit"` and `view="explain"` for diagnostics.
 Replay and Explain accept an exact `filter` on `transactionId`,
 `checkpointId`, `memoryId`, `commandId`, or `filePath`. All
 fields must match the same committed record on the active branch. Replay
-filters before paging. Replay and Explain return `items` and a `snapshotRef`.
+filters before paging. Both return `items`. Standalone MCP also includes
+`snapshotRef`. For a pinned hosted input read, get it from `view="current", select="focus"`.
 Repeat the query with `cursor=nextCursor` while present. Path queries
 preserve unknown Git coverage. Replay defaults to compact positions.
 Set `detail=true` for full retained reports and rollback details.
@@ -162,7 +163,7 @@ and `view="memory"`. Use `search` for short matching excerpts. Pass `memoryIds`
 as an array of one or more IDs for current texts in order. The directory may
 include `readCurrentExample`. For one ID, add `versionRef` for full details.
 Reserve `section="all"` for listings across IDs. Use `display: [{id: "plan", expanded: true}]` for
-persistent display or `show_next` in a continuing evaluation for one handoff.
+persistent display or `show_next` for shelved notes in one continuing evaluation.
 [Memory controls](loopforge/README.md#memory-controls-in-420) explain exact
 citations, version history, input changes and snapshot pages. Author statements
 never become instructions or machine evidence.
@@ -211,8 +212,9 @@ expires when the live work changes. Recovery still uses the complete current wor
 In controlled sessions the host binds status to the current loop, pins writes to
 the version held at admission and answers to the pending question. Use
 `loopforge_checkpoint({})` to save the workspace. Stale requests cannot write.
-Standalone clients pass `loopId` for status, the latest `submissionHandle`
-for writes and the exact `requestId` when answering an operator question.
+Standalone clients pass `loopId` for loop-specific reads. `all` and `help` need
+no ID. Use the latest `submissionHandle` for next, dream, checkpoint and
+operator assistance. Supply `requestId` on an answer and `sessionId` for pause or stop.
 
 ## Keeping the original task and recovering work
 
@@ -258,12 +260,15 @@ loopforge recovery export --loop LOOP_ID --transaction TRANSACTION_ID --output .
    recovery request. Every evaluation needs `decision`. Include `memory_patch` only for changes.
    Choose `continue` with `next_context`, `complete`, or `blocked` with
    a concrete `blocker`. Only `continue` can request `show_next`.
-5. Check the receipt before continuing.
-   A stalled successor can be resumed without submitting the same work twice.
+5. Check the receipt before continuing. A rejection stays in this round.
+   If the reply is lost, check `view="session"` and `view="history"`. The
+   latest committed `last_submission` may predate this attempt. Resume a
+   stalled successor without resubmitting the same work.
 
-The MCP schema is the authoritative field interface. Optional fields are
-event-driven, and `guidanceId` identifies the shared field-meaning table used
-by the schema, prompt, and responses.
+Follow the current MCP schema. Standalone clients can check `guidanceId`
+in result metadata. In a hosted conversation the supervisor manages this
+metadata. Each explicit `currentUserInstruction` is a separate relay, so
+omit it on a plain resume.
 
 ## Install
 

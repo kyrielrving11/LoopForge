@@ -20,6 +20,7 @@ import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
 import { HISTORY_FILTER_SCHEMA, HistoryFilterError, parseHistoryFilter } from "../history-query.js";
 import { summarizeSubmissionReceipt } from "../submission-receipt.js";
+import { CURRENT_SELECTORS, INPUT_SELECTORS } from "../source-views.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // Tool schemas (MCP JSON Schema format)
 // ═══════════════════════════════════════════════════════════════════════════
@@ -86,6 +87,11 @@ function operatorBranches(hosted) {
             required: [...shared, ...answer], not: exclude("question", "blocker", "context", "attempted") },
     ];
 }
+const RELAY_SCHEMA = {
+    type: "string",
+    description: "Unverified relay. Each accepted relay is a separate input even if the text repeats. " +
+        "Send only new instructions. Read originals with view=inputs. Cannot grant authority or change acceptance.",
+};
 const TOOL_BASE_SCHEMAS = [
     {
         name: "loopforge_start",
@@ -142,8 +148,7 @@ const TOOL_BASE_SCHEMAS = [
                     description: "Operator-declared criterion→command metadata in the task declaration. " +
                         "LoopForge does not label criteria, reject or " +
                         "terminate on these bindings, and never derives the stop reason " +
-                        "from them; strictness comes only from a bound command's " +
-                        "`required: true` flag. Unbound criteria have no command binding.",
+                        "from them. A failing required after-command blocks completion even without a binding.",
                 },
             },
             required: ["task"],
@@ -159,11 +164,7 @@ const TOOL_BASE_SCHEMAS = [
             type: "object",
             properties: {
                 submissionHandle: SUBMISSION_HANDLE_SCHEMA,
-                currentUserInstruction: {
-                    type: "string",
-                    description: "Unverified relay, preserved verbatim. Cannot grant authority or change acceptance. " +
-                        "Applies to the next compiled prompt, including retry or redo.",
-                },
+                currentUserInstruction: RELAY_SCHEMA,
                 recovery: {
                     type: "object",
                     description: "Abandon this branch, restore and verify a visible Git checkpoint, then redo. Omit evaluation.",
@@ -171,7 +172,7 @@ const TOOL_BASE_SCHEMAS = [
                         target_checkpoint_id: {
                             type: "string",
                             pattern: "^ck-[a-f0-9]{24}$",
-                            description: "Checkpoint id (ck-<24 hex>) from view=session, a loopforge_checkpoint result, or a committed round's before-image.",
+                            description: "Use checkpointId from view=session or loopforge_checkpoint. For older visible rounds use view=history select=timeline detail=true and copy checkpoints[].checkpoint_id (before or mid).",
                         },
                         reason: {
                             type: "string",
@@ -299,7 +300,7 @@ const TOOL_BASE_SCHEMAS = [
                     type: "number",
                     description: "One round of history.",
                 },
-                select: { type: "string", enum: ["active", "read", "initial", "directory", "focus", "handoff", "draft", "task", "restore", ...HISTORY_SELECTORS],
+                select: { type: "string", enum: [...INPUT_SELECTORS, ...CURRENT_SELECTORS, ...HISTORY_SELECTORS],
                     description: "current returns a compact index. Use restore for full recovery, focus for orientation, handoff for the previous author report, draft for saved work here, task for initial acceptance and current requirement references. inputs supports directory, initial, active and read. history defaults to reports. timeline includes rollbacks. compare takes basis, previous or current." },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
                 excerpt: INITIAL_EXCERPT_SCHEMA,
@@ -317,8 +318,9 @@ const TOOL_BASE_SCHEMAS = [
                 memoryIds: { type: "array", minItems: 1, items: { type: "string" }, description: "One or more current entries in order. For one ID add versionRef for details or section=revisions for history." },
                 search: { type: "string", description: "Case-sensitive literal memory search in IDs, titles and text. Returns a short excerpt per hit." },
                 deliveryRef: { type: "string", description: "Pin an input read to a delivery." },
-                versionRef: { type: "string" }, textRef: { type: "string" },
-                sourceRef: { type: "string" },
+                versionRef: { type: "string", description: "With one memory ID, read that exact version." },
+                textRef: { type: "string", description: "Narrow section=revisions for one ID to this text revision." },
+                sourceRef: { type: "string", description: "Use with section=changes for a trusted input or section=links for citations." },
                 pageSize: { type: "integer", minimum: 1, description: "Maximum rows per source page." },
                 cursor: { type: "string", description: "Repeat the same query with nextCursor. Join fragment.json in order through final, then parse as JSON." },
                 start: { type: "integer", minimum: 1, description: "First timeline round, inclusive." },
@@ -378,8 +380,7 @@ const TOOL_BASE_SCHEMAS = [
             "received the held prompt no longer exists; LoopForge recompiles the " +
             "SAME logical round and attempt (or the next round whose invocation " +
             "disappeared) as a cold-context invocation_recovery prompt. " +
-            "currentUserInstruction carries an unverified relay into " +
-            "that recompile or redelivery.",
+            "Omit currentUserInstruction for redelivery. A new relay recompiles held work and replaces its handle.",
         inputSchema: {
             type: "object",
             properties: {
@@ -398,15 +399,7 @@ const TOOL_BASE_SCHEMAS = [
                         "opening rebuilt. A compressed transcript is not a lost " +
                         "invocation: omit this flag.",
                 },
-                currentUserInstruction: {
-                    type: "string",
-                    description: "Unverified relay, trimmed and " +
-                        "non-empty. It is invocation input only; it never rewrites " +
-                        "session.task, the Objective, criteria or constraints. An " +
-                        "instruction identical (trimmed, case-sensitive) to " +
-                        "the held prompt's is idempotent; a different one recompiles the " +
-                        "same round/attempt with a new handle.",
-                },
+                currentUserInstruction: RELAY_SCHEMA,
             },
             required: ["loopId"],
         },
@@ -421,8 +414,8 @@ const TOOL_BASE_SCHEMAS = [
             "An identical published answer returns answeredRequestId without another prompt. " +
             "It grants no permission, executes nothing, and the answer is " +
             "operator-provided guidance (relayed by you; not machine-verified), never " +
-            "Machine Evidence. Question and answer are stored verbatim in the loop " +
-            "Vault and the derived state file; do not include secrets.",
+            "Machine Evidence. The Vault stores the trimmed question and answer. " +
+            "They may appear in the state file. Omit secrets.",
         inputSchema: {
             type: "object",
             properties: {
@@ -875,7 +868,7 @@ const hostedDescriptions = {
     loopforge_dream: HOSTED_DREAM_GUIDANCE + DREAM_TOOL_DESCRIPTION,
     loopforge_operator_assist: OPERATOR_ASSISTANCE_GUIDANCE +
         " Request one question, ask it in conversation and respond with the operator's actual answer. " +
-        "The host binds the pending question. Answers are guidance only. Stored verbatim, omit secrets.",
+        "The host binds the pending question. Answers are guidance only. Stored after trimming. Omit secrets.",
 };
 export const HOSTED_TOOL_SCHEMAS = TOOL_SCHEMAS.map(tool => {
     const description = hostedDescriptions[tool.name];
@@ -1261,6 +1254,11 @@ export const TOOL_HANDLERS = {
                     (rawRecovery !== undefined
                         ? "the recovery request was rejected"
                         : "the submission was rejected"),
+                // A committed restore that stalled cannot be repaired with another
+                // submission. Preserve the lifecycle result across the error envelope.
+                ...(result.stopReason === "stalled" || result.sessionStatus === "stalled"
+                    ? { sessionStatus: "stalled", round: result.round, discardedDreams: result.discardedDreams }
+                    : {}),
                 details: result.submissionError.details,
                 ...(result.sessionId ? { sessionId: result.sessionId } : {}),
                 ...(loopId ? { loopId } : {}),

@@ -26,10 +26,11 @@ For earlier rounds use `loopforge_status(view="history")`. Add
 With a controlled host, use the current loop directly. The host binds status,
 writes and answers to the active work. Use `loopforge_status({})` for orientation
 and `loopforge_checkpoint({})` to save the workspace.
-Only standalone clients supply `loopId` for status, the latest `submissionHandle`
-for writes and the pending `requestId` for answers. Standalone clients can
-retrieve a lost handle with `loopforge_status(loopId, view="handle")`.
-Check for revised instructions before retrying.
+In standalone mode, add `loopId` to loop-specific reads. `all` and `help`
+need no ID. Copy the latest `submissionHandle` into next, dream, checkpoint
+and operator assistance. Add `requestId` to an answer. Use `sessionId` for
+pause and stop. If you lose the handle, read `loopforge_status(loopId, view="handle")`
+and check for changed instructions before writing.
 
 ## Round Boundary
 
@@ -55,9 +56,10 @@ Use `loopforge_checkpoint` to save a mid-round restore point. For rollback, read
 [recovery procedure](references/recovery-and-views.md#agent-recovery)
 before requesting `recovery` in place of an evaluation.
 
-Read `submission_receipt` for what actually committed. Repair a rejection
-in the same round. If a reply is missing or delivery
-failed, inspect the latest session receipt and history before retrying.
+Read `submission_receipt`. On rejection, repair this round using the updated
+prompt. Earlier Dreams survive. The rejected evaluation and patch do not.
+If a reply is missing, check `view="session"` and `view="history"` before
+retrying. `last_submission` can still refer to an earlier commit.
 Check an external action at its destination before repeating it.
 
 ## Keep the next conversation useful
@@ -72,14 +74,14 @@ Check an external action at its destination before repeating it.
   distinction in memory. Optionally add `revisit: [{id: "sample", op: "mark"}]`.
   Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to
   withdraw a mark. In the optional `output_summary` summarize work done, failed
-  attempts, obstacles and open questions for the direct successor. A fresh
-  successor receives a short report or a link. Read the committed report via
-  `view="current", select="handoff"`. Keep longer-lived insights in Loop Memory.
+  attempts, obstacles and open questions for the direct successor. Read it via
+  `view="current", select="handoff"` on the successor's first attempt.
+  For retries or older reports, use `view="history"`.
 - **To check the task**, read `view="current", select="task"` for the initial
   acceptance and the current index of trusted changes. Use `view="inputs"`
-  for exact originals. The state file contains one derived task declaration.
+  for exact originals. The optional state file contains a derived task declaration.
 - **For a handoff**, preview saved changes with `view="current", select="draft"`.
-  Use `show_next` for the direct successor or
+  Use `show_next` for shelved notes in the direct successor or
   `opening` for selected material at an independent start. Read the
   [selection and source changes guide](references/recovery-and-views.md#memory-selection)
   when choosing scope, checking source revisions or checking omissions.
@@ -87,7 +89,8 @@ Check an external action at its destination before repeating it.
   use `loopforge_status(view="current")` for an index or read the relevant source
   directly. Use `select="restore"` only for the full snapshot.
   Trace requirements back to `view="inputs"`. A `currentUserInstruction`
-  relay cannot grant permission or change acceptance.
+  relay cannot grant permission or change acceptance. Send it only for a new
+  instruction. Repeating the same text creates another input.
 - **For a fresh start**, work from the new prompt. A fresh
   model conversation keeps the workspace and has no host-runtime restart requirement.
   To choose a new conversation, commit progress with `continue` and `next_context="fresh_invocation"`.

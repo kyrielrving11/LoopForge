@@ -33,4 +33,4 @@ try {
   // Missing file — write below.
 }
 writeFileSync(target, content, "utf8");
-console.log(`sync-version ✓ src/version.ts -> ${pkg.version}`);
+console.error(`sync-version ✓ src/version.ts -> ${pkg.version}`);

@@ -7,7 +7,7 @@ import { loadCommittedHistory, resolveTerminalCause } from "./history.js";
 import { parseRoundTransactionSnapshot, rootBranchId } from "./round-transaction.js";
 import { beforeRef, priorBranchRefs, resolveInputs, visibleInputs, workingInputs } from "./round-sources.js";
 import { taskDeclaration, operatorFocus, orientation, planInputs } from "./input-plan.js";
-import { parseHistoryFilter, selectHistory } from "./history-query.js";
+import { HistoryFilterError, parseHistoryFilter, selectHistory } from "./history-query.js";
 import { inheritedLinks, memoryQueryIssue, memorySelectors, queryMemory } from "./memory-query.js";
 import { gitRoundFacts } from "./git-facts.js";
 import { DELIVERY_RULES, boundaryChanges, observation, observationLookup, verifiedDelivery, memoryDisplay } from "./context-delivery.js";
@@ -20,6 +20,8 @@ import { toolLookup, toolView, toolRef } from "./tool-observations.js";
 import { uniqueNormalized } from "./token-utils.js";
 import { currentHandoff, currentWorkIndex } from "./current-work.js";
 import { pageBytes, readPage } from "./read-page.js";
+export const INPUT_SELECTORS = ["active", "read", "initial", "directory"];
+export const CURRENT_SELECTORS = ["focus", "handoff", "draft", "task", "restore"];
 function observations(s, before, after = [], detail = false) {
     return [
         ...before.map((o, i) => observation(beforeRef(s, i), o, detail)),
@@ -28,15 +30,40 @@ function observations(s, before, after = [], detail = false) {
     ];
 }
 const invalid = { error: "invalid_argument", errorMessage: "Invalid source query for this view." };
+function correctQuery(message, query) {
+    return { error: "invalid_argument",
+        errorMessage: message + (query.cursor !== undefined ? " Drop cursor when changing selectors." : ""),
+        details: { retry: "change_parameters" } };
+}
 const unavailable = { error: "source_unavailable", errorMessage: "Requested material is unavailable." };
 const isDigest = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
-export function readSourceView(store, loopId, view, query = {}, maxToolResultBytes, live) {
+export function readSourceView(store, loopId, view, query = {}, maxToolResultBytes, live, audience = "standalone") {
     if (!loopId || !["current", "inputs", "memory", "history", "delivery"].includes(view) ||
         !query || typeof query !== "object" || Array.isArray(query))
         return invalid;
     const { select, refs, round, filter, pageSize } = query;
+    if (select !== undefined) {
+        // The timeline has its own handler and never enters this source reader.
+        const allowed = view === "current" ? CURRENT_SELECTORS :
+            view === "inputs" ? INPUT_SELECTORS : view === "history" ? ["compare"] : [];
+        if (!allowed.includes(select))
+            return correctQuery(`Omit select for view=${view}.` +
+                (allowed.length ? ` For a narrower read choose one of ${allowed.join(", ")}.` : ""), query);
+    }
     if (view === "current" && memorySelectors.some(key => Object.hasOwn(query, key)))
-        return { error: "invalid_argument", errorMessage: "Use view=memory with memory selectors. Omit filters for the directory." };
+        return correctQuery("Use view=memory with memory selectors. Omit filters for the directory.", query);
+    if (view === "inputs" && ((select === "read") !== !!refs || ("partId" in query &&
+        (select !== "read" || refs?.length !== 1 || typeof query.partId !== "string" || !query.partId.trim()))))
+        return correctQuery("Use view=inputs select=read with refs=[localRef]. A partId needs exactly one original. Find localRef values with select=directory.", query);
+    if (view === "history" && select === "compare" && !validComparison(query))
+        return correctQuery("Provide basis, previous or current for compare. Use exact observation refs for previous and current. See view=help topic=compare.", query);
+    if (view === "history" && !select && refs && (filter || round !== undefined))
+        return correctQuery("Use refs alone for exact history reads. Omit refs to query by round or filter.", query);
+    if (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
+        !refs.every(r => typeof r === "string" && r.length)))
+        return correctQuery("Use a non-empty array of exact reference strings for refs.", query);
+    if (view === "inputs" && "excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt)))
+        return correctQuery("Use select=initial and excerpt={ref,start,end} with initialRef and UTF-16 offsets, end exclusive.", query);
     const keys = view === "delivery" ? ["round", "memoryIds", "deliveryRef", "sourceRef"] : view === "memory" ? memorySelectors
         : view === "inputs" ? ["select", "refs", "partId", "excerpt", "snapshotRef", "deliveryRef"]
             : view === "history" && select === "compare" ? ["select", "basis", "previous", "current", "snapshotRef"]
@@ -49,31 +76,19 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             ["deliveryRef", "sourceRef"].some(k => k in query &&
                 (typeof query[k] !== "string" || !query[k])))) ||
         ("snapshotRef" in query && !isDigest(query.snapshotRef)) ||
-        (select === "compare" && !validComparison(query)) ||
-        (select !== undefined && (view === "history" ? select !== "compare" : view === "current" ? !["focus", "handoff", "draft", "task", "restore"].includes(select) :
-            view !== "inputs" || !["active", "read", "initial", "directory"].includes(select))) ||
-        ("excerpt" in query && (select !== "initial" || !excerptShape(query.excerpt))) ||
-        (refs !== undefined && (!Array.isArray(refs) || !refs.length ||
-            !refs.every(r => typeof r === "string" && r.length))) ||
-        (view === "inputs" && (select === "read") !== !!refs) ||
         (view === "inputs" && "deliveryRef" in query && !isDigest(query.deliveryRef)) ||
-        ("partId" in query && (select !== "read" || refs?.length !== 1 ||
-            typeof query.partId !== "string" || !query.partId.trim())) ||
-        (view === "history" && refs && (filter || round !== undefined)) ||
         (round !== undefined && (!Number.isSafeInteger(round) || round < 1)))
-        return invalid;
+        return correctQuery(`Check view=${view} parameters (${keys.join(", ")}), pageSize and cursor. See view=help for examples.`, query);
     if (view === "memory") {
         const issue = memoryQueryIssue(query);
         if (issue)
-            return { error: "invalid_argument",
-                errorMessage: issue + (query.cursor !== undefined ? " Drop cursor when changing selectors." : ""),
-                details: { retry: "change_parameters" } };
+            return correctQuery(issue, query);
     }
     try {
         parseHistoryFilter(filter);
     }
-    catch {
-        return invalid;
+    catch (error) {
+        return error instanceof HistoryFilterError ? correctQuery(error.message, query) : invalid;
     }
     const history = loadCommittedHistory(store, loopId);
     if (history.legacyRounds.length)
@@ -129,7 +144,10 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         ...(select ? { select } : {}),
         ...(initial && { initialRef: initial.ref, taskLength: initial.text.length }),
         purpose: view === "current" && select === "restore" ? "restore" : "read", event: "read" };
-    const page = (rows, gaps) => readPage(common, query, rows, gaps, maxToolResultBytes);
+    // Render bound examples and work identity before pagination. Fragment JSON
+    // is opaque on the wire and must never be edited after slicing.
+    const bound = view === "current" && audience === "hosted";
+    const page = (rows, gaps) => readPage(common, query, rows, gaps, maxToolResultBytes, bound ? "hosted-current" : undefined);
     if (view === "delivery") {
         const all = [...history.rounds, ...(held ? [held] : [])];
         const candidates = round ? all.filter(r => r.round === round) : all;
@@ -234,7 +252,9 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
             return page([acceptance]);
         const text = excerptText(initial, query.excerpt);
         if (text === undefined)
-            return initial.ref === query.excerpt.ref ? invalid : unavailable;
+            return initial.ref === query.excerpt.ref
+                ? correctQuery("Check taskLength and UTF-16 start/end. Keep whole characters and exclude the end offset.", query)
+                : unavailable;
         return page([{ ...query.excerpt, text }]);
     }
     const inputs = visibleInputs(history, (sealed ? pending : held)?.sources);
@@ -255,7 +275,8 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         return page([{ ...resolveInputs(inputs, prior), sealed: !!sealed, inputs }]);
     }
     const identity = { status: terminal ? "stopped" : lineage?.status ?? "unknown",
-        heldId: held?.sources.heldId ?? null, round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
+        ...(bound ? {} : { heldId: held?.sources.heldId ?? null }),
+        round: held?.round ?? last?.round ?? lineage?.current_round ?? 1,
         attempt: held?.attempt ?? null, committedThrough: last?.round ?? 0, inputCount: inputs.length };
     if (select === "handoff")
         return page([{ ...identity, handoff: held ? currentHandoff(history, held) : null }]);
@@ -302,7 +323,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
     if (select === "focus" && !held)
         return page([{ ...identity, work: null }]);
     if (!select)
-        return page([{ ...identity, work: held ? currentWorkIndex(history, held, inputs, prior) : null }]);
+        return page([{ ...identity, work: held ? currentWorkIndex(history, held, inputs, prior, audience) : null }]);
     const { current: resolved, plan } = planInputs(inputs, prior, held?.sources);
     if (select === "task") {
         const compiled = (sealed ? pending : held)?.compiled ?? last?.compiled;
@@ -310,7 +331,7 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                 task: taskDeclaration(acceptance, plan, compiled?.planConstraints) }]) : unavailable;
     }
     const focus = operatorFocus(plan);
-    const restore = { loopId, view: "current", select: "restore" };
+    const address = bound ? {} : { loopId };
     const memory = held && select !== "focus"
         ? replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held }) : null;
     const unresolved = new Set(resolved.unresolved);
@@ -336,10 +357,10 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
                     retryPending: !!held.retryContext,
                     restored: !!held.restore,
                     read: {
-                        restore,
-                        initial: { loopId, view: "inputs", select: "initial" },
-                        directory: { loopId, view: "inputs", select: "directory" },
-                        active: { loopId, view: "inputs", select: "active" },
+                        restore: { ...address, view: "current", select: "restore" },
+                        initial: { ...address, view: "inputs", select: "initial" },
+                        directory: { ...address, view: "inputs", select: "directory" },
+                        active: { ...address, view: "inputs", select: "active" },
                     },
                 } }]);
     }

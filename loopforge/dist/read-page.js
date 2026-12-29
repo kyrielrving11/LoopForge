@@ -14,9 +14,11 @@ const hash = (data) => createHash("sha256").update(JSON.stringify(data)).digest(
 /** Stateless, exact-query pagination. Authorization and branch selection must
  * run on every read before locating a cursor. Oversized rows are lossless
  * JSON fragments, split only between Unicode code points. */
-export function readPage(common, query, rows, gaps = [], maxToolResultBytes = Infinity) {
+export function readPage(common, query, rows, gaps = [], maxToolResultBytes = Infinity, cursorScope) {
     const { cursor, ...selectors } = query;
-    const binding = hash([common, maxToolResultBytes, Object.entries(selectors).sort()]);
+    // A byte offset in one projection cannot resume a different rendering.
+    const binding = hash([common, maxToolResultBytes, Object.entries(selectors).sort(),
+        ...(cursorScope ? [cursorScope] : [])]);
     const token = (index, offset) => [index, offset, hash([binding, index, offset])].join(".");
     let index = 0, offset = 0;
     if (cursor !== undefined) {

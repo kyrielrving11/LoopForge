@@ -176,4 +176,4 @@ try {
 if (!ok) {
   process.exit(1);
 }
-console.log("verify:artifacts ✓ dist/ and loopforge-protocol.json match a clean build from src");
+console.error("verify:artifacts ✓ dist/ and loopforge-protocol.json match a clean build from src");

@@ -252,7 +252,7 @@ describe("v4.0.3 — RetryContext survives resume", () => {
     const index = mgr.getSourceView("retry-l2", "current");
     assert.match(JSON.stringify(index), /"retryPending":true/);
     assert.doesNotMatch(JSON.stringify(index), /evidencePosture/);
-    const full = mgr.getSourceView("retry-l2", "current", { select: "restore" });
+    const full = mgr.getSourceView("retry-l2", "current", { select: "details" });
     const record = (full.items as { work: { retry: { evidencePosture: unknown } } }[])[0];
     const retry = mgr.get(started.sessionId)?.roundSnapshot?.retryContext;
     assert.ok(retry?.evidencePosture);

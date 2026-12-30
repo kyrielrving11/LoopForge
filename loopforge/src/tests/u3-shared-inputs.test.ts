@@ -39,8 +39,8 @@ describe("U3 / verbatim display in a single prompt", () => {
     const changed = structuredClone(artifact);
     changed.delivery!.items.find(i => i.sharedWith)!.bodyRange![0]!++;
     assert.equal(verifiedDelivery(changed), undefined);
-    const restored = f.manager.getSourceView(f.loopId, "current", { select: "restore" });
-    const row = (restored.items as { active: { text: string }[] }[])[0]!;
+    const details = f.manager.getSourceView(f.loopId, "current", { select: "details" });
+    const row = (details.items as { active: { text: string }[] }[])[0]!;
     assert.equal(row.active.filter(p => p.text === tail).length, 3);
     await f.next({}, fresh);
     assert.equal(f.artifact().renderedPrompt.split(JSON.stringify(tail)).length, 4);

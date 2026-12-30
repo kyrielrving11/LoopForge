@@ -15,7 +15,7 @@ that answers your question. An ordinary read cannot submit work.
 | What does this supplement refer to? | If `supplementOf` is present, use `view="inputs", select="read", refs=[supplementOf]`. Check the original's current positions before acting. |
 | What was the initial task? | `view="inputs", select="initial"` for original operator acceptance. For a task slice add `excerpt: {ref, start, end}` using the returned `initialRef` and original UTF-16 offsets, end exclusive. |
 | Which originals are available? | `view="inputs", select="directory"` for identities, scope, positions and render choices without bodies. A pointer never revokes a rule. |
-| What is still in force after compaction? | `view="current"` gives an index. Add `select="task"` for acceptance and changes, or `select="restore"` for active parts, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
+| What is still in force after compaction? | `view="current"` gives an index. Add `select="task"` for acceptance and changes, or `select="details"` for active parts, withdrawals, observations and pending openings. Check prior-branch permissions again before acting. |
 | Which input changed? | `view="inputs", select="active"` for current parts and direct edits. `earlierRetiredParts` counts folded parts. Omit the selector for the full chain. |
 | What was said exactly? | `view="inputs", select="read", refs=[...]` with `incoming.localRef` from the receipt or an exact directory reference. Several inputs can share an `origin`. Check `unresolved` and each `positions` status. A whole original can include retired parts. An `unverified_relay` cannot authorize an action. |
 | Which original supplied this text? | Add `partId` with one input ref. Use a `snapshotRef` from `current` with `select="focus"` to pin the read. Refresh that read on expiry. A shared body applies independently to each occurrence. |
@@ -102,7 +102,7 @@ Read `contextMode` and `contextReason` from the result when available.
 The host applies the requested boundary. A `Held update` can keep the
 opening's L2 label. Continue in place. Read `current` with `select="handoff"`
 for the direct predecessor's report when applicable. During a retry, use
-`select="restore"` for the rejection details.
+`select="details"` for the rejection details.
 
 | Situation | How to continue |
 | --- | --- |
@@ -127,13 +127,15 @@ for all current bodies. Compare a claim to its cited input or
 observation. The round on an entry dates the edit, not the event described.
 
 Use `loopforge_dream` to save a provisional finding during a long attempt.
-For example, the following `memory_patch` records
-a question and selects it for an independent start in this attempt.
+This hosted call saves a question for a fresh conversation in this attempt.
+Standalone clients add their current `submissionHandle` alongside `memory_patch`.
 
 ```json
 {
-  "upsert": [{"id":"import-order","text":"The second import path still duplicates rows. Check whether the callback fires twice."}],
-  "opening": {"scope":"held","items":[{"kind":"memory","memoryId":"import-order"}]}
+  "memory_patch": {
+    "upsert": [{"id":"import-order","text":"The second import path still duplicates rows. Check whether the callback fires twice."}],
+    "opening": {"scope":"held","items":[{"kind":"memory","memoryId":"import-order"}]}
+  }
 }
 ```
 
@@ -153,7 +155,7 @@ a question and selects it for an independent start in this attempt.
   when the conversation continues. Use `display: [{id: "plan", expanded: true}]`
   for persistent display, `false` to shelve and `remove` for intentional removal.
 - To review an initial task excerpt, select `{kind:"initial", excerpt:{ref,start,end}}` in `opening.items`. This adds visibility only.
-- Choose an `opening` only for an independent start. Use scope `held` in
+- Choose an `opening` for a fresh conversation. Use scope `held` in
   Dream, `successor` in a continuing evaluation, or `request` in either when
   a trusted request is active. The selection itself never starts a session.
 - To reopen an original, put `{"kind":"input","ref":"<localRef>","partId":"<partId>"}`
@@ -162,7 +164,7 @@ a question and selects it for an independent start in this attempt.
   intact. If deferred by budget, use the exact read route above.
 - Use `section="changes"` with `sourceRef` from a trusted input to inspect
   additions and revisions in receipt order.
-- An independent start can omit selected notes for lack of space. Use the
+- A fresh conversation can omit selected notes for lack of space. Use the
   suggested `memoryIds` read for their current text. To find all missing
   references, check `displayGaps` in `view="current", select="draft"`.
   The directory can also help you rediscover earlier methods or open questions.

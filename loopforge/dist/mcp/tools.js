@@ -69,7 +69,7 @@ function statusViews(hosted) {
     return {
         view: { type: "string", enum: ["session", "loop", "current", "inputs", "memory", "history", "help",
                 ...(hosted ? [] : ["all", "handle", ...DIAGNOSTIC_VIEWS])],
-            description: "Optional with select, memoryIds or search. " + (hosted ? "Use loop for counts." :
+            description: "Optional with select, topic, section, memoryIds or search. " + (hosted ? "Use loop for counts." :
                 "loop for counts, all for saved loops. audit for integrity, explain for committed facts.") },
         section: { type: "string", enum: ["all", "revisions", "links", "changes", "revisit", ...(hosted ? [] : ["delivery"])],
             description: "Omit for the memory directory. all reads every body. revisit lists marks. changes takes an input sourceRef." +
@@ -295,13 +295,13 @@ const TOOL_BASE_SCHEMAS = [
                 sessionId: { type: "string", description: "Live session only." },
                 loopId: { type: "string", description: "Durable ID, including after restart." },
                 ...statusViews(false),
-                topic: { type: "string", enum: Object.keys(TOOL_HELP), description: "Only for help. No loop needed." },
+                topic: { type: "string", enum: Object.keys(TOOL_HELP), description: "Pass a topic alone for usage and an example. No loop needed." },
                 round: {
                     type: "number",
                     description: "One round of history.",
                 },
                 select: { type: "string", enum: Object.values(STATUS_SELECTORS).flat(),
-                    description: "Use task for requirements, focus for orientation, handoff for the previous report, draft for saved work and omissions, restore for full details. Use active for current input parts, initial for the original task, directory for an index or read with refs. timeline includes rollbacks. compare takes basis, previous or current." },
+                    description: "task for requirements, focus for orientation, handoff for the previous report, draft for saved edits and omissions, details for a read-only work snapshot. active for current input parts, initial for the original task, directory for the input index, read with refs for originals. timeline includes rollbacks. compare takes basis, previous or current." },
                 refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
                 excerpt: INITIAL_EXCERPT_SCHEMA,
                 basis: { type: "object", required: ["kind"], additionalProperties: false,

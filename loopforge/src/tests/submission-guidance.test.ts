@@ -284,6 +284,25 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     }
   });
 
+  it("offers only the opening scopes and reference shapes usable in each tool", () => {
+    const dream = TOOL_SCHEMAS.find(t => t.name === "loopforge_dream")!;
+    for (const [parent, scope] of [[dream.inputSchema, "held"], [nextEvaluation(), "successor"]] as const) {
+      const patch = memoryNode(parent).properties as Record<string, SchemaNode>;
+      const opening = patch.opening.properties as Record<string, SchemaNode>;
+      assert.deepEqual(patch.opening.required, ["scope", "items"]);
+      assert.deepEqual(opening.scope.enum, [scope, "request"]);
+      assert.equal(opening.items.minItems, 1);
+      const choices = (opening.items.items as SchemaNode).oneOf as SchemaNode[];
+      const byKind = Object.fromEntries(choices.map(item => [
+        (item.properties as Record<string, SchemaNode>).kind.const, item.required,
+      ]));
+      assert.deepEqual(byKind, {
+        memory: ["kind", "memoryId"], input: ["kind", "ref", "partId"],
+        observation: ["kind", "ref"], initial: ["kind", "excerpt"],
+      });
+    }
+  });
+
   it("teaches that Loop Memory spans rounds independently of conversation choice", () => {
     const memory = fieldGuideDescription("memory_patch");
     const nextContext = fieldGuideDescription("next_context");

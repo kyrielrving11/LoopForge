@@ -34,7 +34,7 @@ export const OPERATOR_ASSISTANCE_GUIDANCE = "Use loopforge_operator_assist when 
 export const ROUND_BOUNDARY_INVOCATION_LOST = "ask the host to resume (invocationLost: true)";
 /** Reorient on demand without changing the live invocation. */
 export const COMPRESSED_PROMPT_ROUTING = "Compression keeps the same invocation. If needed, use loopforge_status(view=current) for the work index, " +
-    "select=task for requirements or select=restore for full details.";
+    "select=task for requirements or select=details for full details.";
 /** Missing details after compression do not indicate a lost conversation. */
 export const INVOCATION_LOST_CHECK = "Continue here after compression. Only if the host started a new conversation, " +
     ROUND_BOUNDARY_INVOCATION_LOST + ".";

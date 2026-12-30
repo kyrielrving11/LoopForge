@@ -148,7 +148,7 @@ export function memoryDisplay(view: LoopMemoryView, context?: DeliveryContext, c
       counts,
       route,
       notice && revisit && revisit + " marked for review · view=memory section=revisit",
-      opening && "Independent opening · recorded facts and author selections. Read view=current select=restore or view=history for observation refs.",
+      opening && "Fresh conversation · recorded facts and author selections. Read view=current select=details or view=history for observation refs.",
       selectedInputs && selectedInputs + (selectedInputs === 1 ? " input selected" : " inputs selected") +
         (deferred ? " · " + deferred + " deferred by budget" : "") + ". Read pointers via view=inputs.",
     ].filter(Boolean).join("\n");

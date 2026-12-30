@@ -123,7 +123,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     const staged = await dream({ upsert: [entry], opening: choice("held") });
     assert.doesNotMatch(staged.prompt!, /SHELVED|SECRET_TITLE/);
     const anchor = handle(), before = structuredClone(store.listEntries(loopId));
-    const current = await status("current", { select: "restore" });
+    const current = await status("current", { select: "details" });
     assert.match(JSON.stringify(current), /Never publish/);
     assert.doesNotMatch(JSON.stringify(current), /SHELVED|SECRET_TITLE|submissionHandle/);
     const [reason] = await inspect({ memoryIds: [entry.id] });
@@ -343,7 +343,7 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       assert.doesNotMatch(start.content[0].text, /submissionHandle|禁止发送/);
       let cursor, text = "";
       do {
-        const page = await execute("loopforge_status", { loopId: "wire", view: "current", select: "restore", ...(cursor ? { cursor } : {}) });
+        const page = await execute("loopforge_status", { loopId: "wire", view: "current", select: "details", ...(cursor ? { cursor } : {}) });
         assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 1700);
         const response = JSON.parse(page.content[0].text);
         assert.equal(response.view, "current");

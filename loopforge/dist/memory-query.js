@@ -33,6 +33,8 @@ export function memoryQueryIssue(q) {
                 return;
             return "Use section=changes with sourceRef from a trusted input.";
         case undefined:
+            if (q.sourceRef)
+                return "Use sourceRef with section=links for citations or section=changes for trusted input changes.";
             if (q.versionRef)
                 return single && only("memoryIds", "versionRef") ? undefined :
                     "Use versionRef with one ID in memoryIds and no other selectors.";

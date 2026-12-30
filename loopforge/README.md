@@ -127,7 +127,7 @@ An opening declares the context strategy. A `Held update` header identifies
 an in-place edit. It can retain L2 density metadata from the opening without
 repeating the opening instructions, initial task or previous report.
 If the conversation disappears after an update, `invocationLost: true`
-restores a standalone opening for the same round and attempt. A new relay
+rebuilds the opening for a fresh conversation in the same round and attempt. A new relay
 supplied on that call is included once. An unchanged, complete opening
 can be delivered again with its existing handle.
 `fresh_invocation` is clean context: the host starts a new model conversation,
@@ -158,7 +158,7 @@ Task text, summaries, memory and evidence stay available by explicit read.
 A concurrent revision blocks a stale reply. The context
 boundary decides density (L2 / L1 / L0); density never decides the boundary.
 The host routes by `contextMode` and `contextReason`. Only recovery restores a
-checkpoint. After a rollback, `current` with `select="restore"` and `inputs` distinguish earlier
+checkpoint. After a rollback, `current` with `select="details"` and `inputs` distinguish earlier
 branch material (`priorBranch`, `requiresRevalidation`) from live input.
 Keep limits in force and check external permissions and prior effects before
 acting. The same numeric round on the restored branch gets no abandoned
@@ -188,7 +188,7 @@ result. A cache miss must never change round governance.
 `loopforge_next` and `loopforge_resume` accept an optional
 `currentUserInstruction`. The runtime retains the exact text in the receiving
 round as an unverified relay. Read the original in `view="inputs"`. Display
-text in the prompt and `work.instruction` in focus and restore reads can omit
+text in the prompt and `work.instruction` in focus and details reads can omit
 outer whitespace.
 A matching task is displayed once. Each explicit
 relay is an independent event. Omit the parameter for ordinary redelivery.
@@ -310,9 +310,10 @@ to `memory`, `opening`, `inputs`, `history` or `compare` for one example and the
 rules. Help is static, needs no session and never returns task content.
 
 In a hosted session, `loopforge_status({})` returns the current work index.
-You can omit `view` when using `select`, `memoryIds` or `search`. For example,
-`{"select":"active"}` reads current input parts and `{"search":"import"}`
-searches memory. Standalone callers also include the durable `loopId`.
+You can omit `view` with `select`, `section`, `topic`, `memoryIds` or `search`.
+For example, `{"section":"revisit"}` lists review marks and `{"search":"import"}`
+searches memory. Standalone callers include `loopId` for loop-specific reads.
+Use `{"topic":"opening"}` without a loop for a continuing evaluation example.
 
 - `current` with `select="focus"` gives a read-only orientation. It includes
   explicitly selected and other updated parts, counts of remaining parts,
@@ -320,7 +321,8 @@ searches memory. Standalone callers also include the durable `loopId`.
   can have no selected parts while earlier requirements remain in force.
   Recheck permissions before relying on them.
 - `current` without a selector gives a small index with the round, attempt, counts and read routes.
-- `current` with `select="restore"` gives active parts and before-observation references.
+- `current` with `select="details"` reads active parts and before-observation references.
+  This read leaves the workspace unchanged. Checkpoint rollback requires `loopforge_next` with `recovery`.
   Nonblank text outside named input parts remains active in its original
   position. Only a whole edit can address those unnamed spans.
 - `inputs` with `select="initial"` reads the immutable initial acceptance,
@@ -456,7 +458,7 @@ An oversized patch is refused atomically. Display omissions preserve stored
 text and preference. A storage uncertainty requires resume and inspection
 before retrying.
 
-### Independent openings and delivery
+### Fresh conversations and delivery
 
 The optional review count yields to explicit selections
 when display space is tight. A missing reminder does not clear the mark.
@@ -471,16 +473,19 @@ Use `view=current select=task` to read initial acceptance, the declaration revis
 The draft preview reports effective edits, removals and
 known gaps for provider pointers and results without retained text.
 
-A Dream may prepare an ordered selection for the next independent start in
-the held round. In a continuing evaluation, use `scope="successor"` for the
+A Dream may prepare an ordered selection for a fresh conversation in
+the current attempt. In a continuing evaluation, use `scope="successor"` for the
 direct next round. Both accept `scope="request"` with a trusted, still
-active request. Neither operation requests a new conversation. For example,
-this Dream patch creates a shelved entry and selects it at once.
+active request. Choosing material never starts a conversation.
+This hosted `loopforge_dream` call saves and selects a note. Standalone clients
+add the current `submissionHandle` alongside `memory_patch`.
 
 ```json
 {
-  "upsert": [{"id": "order", "text": "The receipt may be older than the shipment. Check the original."}],
-  "opening": {"scope": "held", "items": [{"kind": "memory", "memoryId": "order"}]}
+  "memory_patch": {
+    "upsert": [{"id": "order", "text": "The receipt may be older than the shipment. Check the original."}],
+    "opening": {"scope": "held", "items": [{"kind": "memory", "memoryId": "order"}]}
+  }
 }
 ```
 
@@ -501,10 +506,10 @@ selection. Ordinary continuation keeps a request selection across rounds.
 A request switch, unresolved relation or full withdrawal ends that scope.
 
 Use `show_next` for display throughout the direct successor, including an
-ordinary continuation. Work prompts rank it ahead of independent openings,
+ordinary continuation. Work prompts rank it ahead of fresh conversation selections,
 then persistent expansions. A shared memory appears once with all matching
 reasons. The compiler protects requirements before optional bodies. Look up
-an omitted entry explicitly. Use `view="current"` for orientation if needed. Add `select="restore"` for the full snapshot if needed.
+an omitted entry explicitly. Use `view="current"` for orientation or `select="details"` for the full snapshot.
 Reading neither delivers an opening nor changes the handle.
 
 In standalone MCP use `loopforge_status(loopId, view="explain", section="delivery", deliveryRef)`
@@ -569,7 +574,7 @@ evidence** (the round's `evidencePosture`). Explain, a terminal `stopDetail` and
 the author's completion request after the required command check.
 
 Read machine observations through `view="history"` or the derived state
-file. During a rejected attempt, use `view="current", select="restore"`
+file. During a rejected attempt, use `view="current", select="details"`
 for its transient observations. The prompt keeps actionable findings.
 The state file contains the task declaration, recent evidence, recovery
 lineage, invocation and capability facts, prior findings and the current
@@ -682,7 +687,7 @@ recovery reports the verified target and redo round under `recovery`.
 For a live loop, `loopforge_status(view="session")` shows the observation
 posture and latest committed `last_submission`. A rejection leaves that
 receipt pointing to an earlier commit or null. Use the live rejection receipt
-and `view="current", select="restore"` for this attempt. For aggregate counts
+and `view="current", select="details"` for this attempt. For aggregate counts
 use `view="loop"`.
 
 Use standalone MCP for `audit` and `explain`. When available,

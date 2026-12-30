@@ -141,6 +141,9 @@ commands, file locations and recovery are covered in the
 
 For examples, call `loopforge_status(view="help")` with an optional `topic`
 of `memory`, `opening`, `inputs`, `history` or `compare`.
+You can also pass a topic alone. In a hosted session, `{"section":"revisit"}`
+lists review marks and `{"select":"details"}` reads the current work snapshot.
+Standalone clients include `loopId` for these two reads.
 Field shapes come from the live MCP schema. Standalone clients can check
 `guidanceId` in result metadata.
 

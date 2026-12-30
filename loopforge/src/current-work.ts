@@ -22,7 +22,7 @@ export function currentWorkIndex(history: History, held: RoundTransactionSnapsho
   const focus = operatorFocus(plan);
   const memory = replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held });
   const standalone = audience === "standalone";
-  const restore = { ...(standalone ? { loopId: held.loopId } : {}), view: "current", select: "restore" };
+  const details = { ...(standalone ? { loopId: held.loopId } : {}), view: "current", select: "details" };
   return {
     forOrientationOnly: true,
     ...(standalone ? { deliveryRef: held.promptArtifact?.delivery?.deliveryRef } : {}),
@@ -39,7 +39,7 @@ export function currentWorkIndex(history: History, held: RoundTransactionSnapsho
     markedForReview: memory.versions.filter(v => v.revisit).length,
     retryPending: !!held.retryContext, restored: !!held.restore,
     handoff: !!currentHandoff(history, held),
-    read: { restore, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },
+    read: { details, select: ["task", "focus", "handoff", "draft"], views: ["inputs", "memory", "history"] },
   };
 }
 
@@ -51,7 +51,7 @@ export function compactNotice(history: History, held: RoundTransactionSnapshot):
   const lines = [
     `LoopForge round ${held.round}${retry} continues. Use loopforge_status({}) if needed.`,
   ];
-  if (work.retryPending) lines.push("Retry pending. See view=current select=restore for the rejection.");
+  if (work.retryPending) lines.push("Retry pending. See view=current select=details for the rejection.");
   if (work.restored || work.revalidationParts)
     lines.push("Keep prior limits. Recheck prior-branch permissions and external effects before acting.");
   if (work.hardConstraints)
@@ -70,7 +70,7 @@ export function compactNotice(history: History, held: RoundTransactionSnapshot):
     lines.push("Updated inputs in view=current select=focus.");
   }
   if (work.relay) lines.push("Relay in view=current select=focus. It cannot grant permission.");
-  if (work.answers) lines.push("Operator answers in view=current select=restore.");
+  if (work.answers) lines.push("Operator answers in view=current select=details.");
   if (work.heldDreams) lines.push("Saved edits in view=current select=draft.");
   if (work.markedForReview)
     lines.push("Marked for review (" + work.markedForReview + ") in view=memory section=revisit.");

@@ -21,6 +21,7 @@ import {
   validateToolDispatchInput,
 } from "../mcp/tools.js";
 import { TOOL_HELP } from "../submission-guidance.js";
+import { evaluationContractIssues } from "../self-eval.js";
 import { parseHistoryFilter } from "../history-query.js";
 import {
   PROMPT_ARTIFACT_SCHEMA_VERSION,
@@ -59,7 +60,13 @@ it("published guides use live MCP names and cover the help catalog", () => {
   assert.deepEqual([...(fields.topic.enum as string[])].sort(), topics.sort());
   for (const [topic, help] of Object.entries(TOOL_HELP)) {
     validateToolDispatchInput("loopforge_status", { view: "help", topic });
-    if (topic !== "opening") validateToolDispatchInput("loopforge_status", help.example);
+    if ("tool" in help) {
+      validateToolDispatchInput(help.tool, {
+        submissionHandle: { sessionId: "session", roundId: "round", transactionId: "transaction" },
+        ...help.example,
+      });
+      assert.deepEqual(evaluationContractIssues(help.example.evaluation), []);
+    } else validateToolDispatchInput("loopforge_status", help.example);
   }
   for (const file of ["../README.md", "../README.zh-CN.md", "README.md", "skills/forge/SKILL.md",
     "skills/forge/references/evidence-and-acceptance.md", "skills/forge/references/recovery-and-views.md"]) {
@@ -68,7 +75,7 @@ it("published guides use live MCP names and cover the help catalog", () => {
     if (file === "README.md") assert.deepEqual(documented, names, "package guide should cover every MCP tool");
     for (const name of documented)
       assert.ok(names.has(name), file + " names unavailable tool " + name);
-    for (const [, field, option] of text.matchAll(/\b(view|select|section)\s*[:=]\s*"?([a-z_]+)\b/g))
+    for (const [, field, option] of text.matchAll(/\b(view|select|section|topic)"?\s*[:=]\s*"?([a-z_]+)\b/g))
       assert.ok((fields[field].enum as string[]).includes(option), file + " names unknown " + field + " " + option);
     if (file.includes("/references/")) continue;
     const help = text.split(/\r?\n\s*\r?\n/).find(p => p.includes('loopforge_status(view="help")'));

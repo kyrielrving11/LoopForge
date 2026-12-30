@@ -196,7 +196,7 @@ fresh context. Rejections keep the conversation regardless of attempt count.
 The model chooses a new conversation only on a committed continuation. Real loss is a host event.
 Compaction preserves the current invocation, round and attempt. The host makes one
 private read for a verified position and relevant cautions. Full working data
-requires explicit `select=restore`. Never inject a cached prompt on read failure.
+requires explicit `select=details`. Never inject a cached prompt on read failure.
 The host must confirm native identity and prompt delivery before admitting tools.
 The artifact records `invocationStartRound`. The header identifies the work
 round and any retry. LoopForge does not infer a boundary from token counts,

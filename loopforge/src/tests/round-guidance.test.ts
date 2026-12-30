@@ -199,7 +199,7 @@ describe("v4.0.4 — runtime round guidance", () => {
     assert.doesNotMatch(resume.description, /lost or compressed out of context/);
 
     assert.match(COMPRESSED_PROMPT_ROUTING, /keeps the same invocation/);
-    assert.match(COMPRESSED_PROMPT_ROUTING, /loopforge_status.*view=current.*select=restore/);
+    assert.match(COMPRESSED_PROMPT_ROUTING, /loopforge_status.*view=current.*select=details/);
     assert.doesNotMatch(COMPRESSED_PROMPT_ROUTING, /loopforge_resume/);
     assert.doesNotMatch(COMPRESSED_PROMPT_ROUTING, /view=handle/);
     assert.ok(!COMPRESSED_PROMPT_ROUTING.includes("invocationLost"),

@@ -174,7 +174,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const items = why.items as (DeliveryPlan & { item: DeliveryItem })[];
     assert.ok(items.some(i => i.item.reasons.includes("unchanged_background")));
     assert.equal(items[0]!.continuation!.baseDeliveryRef, ref);
-    for (let i = 0; i < 2; i++) assert.match(JSON.stringify(manager.getSourceView(loopId, "current", { select: "restore" })), /READ_ONLY/);
+    for (let i = 0; i < 2; i++) assert.match(JSON.stringify(manager.getSourceView(loopId, "current", { select: "details" })), /READ_ONLY/);
     assert.deepEqual(capture(), before);
     const second = await next(receipt(first));
     assertDelta(second, plan.deliveryRef);
@@ -271,6 +271,23 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.equal(held().round, 2);
   });
 
+  it("reads opening help without side effects and accepts its complete hosted example", async () => {
+    await activate();
+    await call("loopforge_dream", { submissionHandle: handle(), memory_patch: {
+      upsert: [{ id: "plan", text: "CHECK_SEED" }],
+    } });
+    const before = capture(), anchor = handle();
+    const { guide } = JSON.parse(body(await call("loopforge_status", { loopId, topic: "opening" })));
+    assert.equal(guide.tool, "loopforge_next");
+    assert.doesNotMatch(JSON.stringify(guide), /loopId|submissionHandle|CHECK_SEED/);
+    assert.deepEqual(capture(), before);
+    assert.deepEqual(handle(), anchor);
+    const opened = await call(guide.tool, { submissionHandle: anchor, ...guide.example });
+    assertFull(opened);
+    assert.match(body(opened), /CHECK_SEED/);
+    assert.equal(held().round, 2);
+  });
+
   it("keeps hosted reads actionable without private page metadata or duplicate text", async () => {
     await activate();
     const read = async (args = {}) => {
@@ -287,6 +304,14 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.deepEqual(await read(memory), { ok: true, ...memory, items: [], coverage: "complete" });
     const before = capture();
     assert.match((await read({ view: "current", search: "x" })).error.message, /view=memory/);
+    assert.deepEqual(await read({ section: "revisit" }), await read({ ...memory, section: "revisit" }));
+    assert.deepEqual(await read({ topic: "memory" }), await read({ view: "help", topic: "memory" }));
+    assert.match((await read({ section: "changes" })).error.message, /sourceRef/);
+    assert.match((await read({ sourceRef: "x" })).error.message, /section=links.*section=changes/);
+    assert.equal((await read({ topic: "memory", search: "x" })).ok, false);
+    assert.equal((await read({ view: "current", section: "revisit" })).ok, false);
+    await assert.rejects(read({ section: "delivery" }), /standalone/);
+    await assert.rejects(read({ select: "restore" }), /details/);
     assert.deepEqual(await read({ select: "active" }), await read({ view: "inputs", select: "active" }));
     const wrong = await read({ view: "current", select: "active", cursor: "stale" });
     assert.match(wrong.error.message, /view=inputs.*select=active.*Drop cursor/);
@@ -294,6 +319,8 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.deepEqual(capture(), before);
     const current = await read();
     assert.doesNotMatch(JSON.stringify(current), /heldId|deliveryRef|loopId|branchId|snapshotRef/);
+    assert.deepEqual(await read(current.items[0].work.read.details), await read({ select: "details" }));
+    assert.deepEqual(capture(), before);
     const focus = await read({ view: "current", select: "focus" });
     const { snapshotRef } = focus;
     assert.ok(snapshotRef);

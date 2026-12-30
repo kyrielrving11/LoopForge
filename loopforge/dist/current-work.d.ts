@@ -27,7 +27,7 @@ export declare function currentWorkIndex(history: History, held: RoundTransactio
     restored: boolean;
     handoff: boolean;
     read: {
-        restore: {
+        details: {
             view: string;
             select: string;
             loopId?: string | undefined;

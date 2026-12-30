@@ -121,13 +121,21 @@ export declare const TOOL_HELP: {
     readonly opening: {
         readonly scope: "Choose material for a fresh conversation. Use held in Dream for this attempt, successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.";
         readonly items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.";
+        readonly tool: "loopforge_next";
+        readonly usage: "Replace plan with a visible memory ID. The example requests a fresh next round.";
         readonly example: {
-            readonly opening: {
-                readonly scope: "successor";
-                readonly items: readonly [{
-                    readonly kind: "memory";
-                    readonly memoryId: "plan";
-                }];
+            readonly evaluation: {
+                readonly decision: "continue";
+                readonly next_context: "fresh_invocation";
+                readonly memory_patch: {
+                    readonly opening: {
+                        readonly scope: "successor";
+                        readonly items: readonly [{
+                            readonly kind: "memory";
+                            readonly memoryId: "plan";
+                        }];
+                    };
+                };
             };
         };
     };
@@ -153,7 +161,7 @@ export declare const TOOL_HELP: {
         };
     };
     readonly compare: {
-        readonly read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from view=current select=restore or view=history. A read never runs a command.";
+        readonly read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from view=current select=details or view=history. A read never runs a command.";
         readonly basis: "Use initial with optional excerpt, input with ref and optional partId, report or observation with ref, or memory with memoryId and versionRef. Author accounts remain author accounts.";
         readonly interpretation: "fields compares recorded facts. dimensions compares provider labels. Missing or incomparable values are unknown. Absent labels say nothing. No verdict is inferred.";
         readonly example: {

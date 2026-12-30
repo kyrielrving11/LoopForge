@@ -18,10 +18,11 @@ submissions and observations in the workspace Vault.
   target workspace. Use `loopforge_resume` with the durable `loopId` for an
   existing resumable objective. Use `loopforge_start` for a new objective.
 
-In `loopforge_status` you can omit `view` with `select`, `memoryIds` or
-`search`. For example, `{"select":"active"}` reads current input parts and
-`{"memoryIds":["plan"]}` reads one note. For syntax, use `loopforge_status(view="help")` or include
-`topic` for one of `memory`, `opening`, `inputs`, `history` or `compare`.
+In `loopforge_status`, omit `view` with `select`, `section`, `topic`, `memoryIds`
+or `search`. Use `{"select":"active"}` for active input parts and `{"memoryIds":["plan"]}`
+for a note. Use `loopforge_status(view="help")` to list topics or pass
+`{"topic":"opening"}` for one example. Topics include `memory`, `opening`,
+`inputs`, `history` and `compare`.
 For earlier rounds use `loopforge_status(view="history")`. Add
 `select="timeline"` to include rollbacks.
 
@@ -88,13 +89,13 @@ Check an external action at its destination before repeating it.
   a fresh conversation starts. See [memory selection](references/recovery-and-views.md#memory-selection).
 - **Keep a doubt for review** with `revisit: [{id: "sample", op: "mark"}]`.
   It marks this version without expanding the note. Read marks with
-  `view="memory", section="revisit"`. Use `op: "clear"` to withdraw one.
+  `{"section":"revisit"}`. Use `op: "clear"` to withdraw one.
 - **To check the task**, read `view="current", select="task"` for the initial
   acceptance and the current index of trusted changes. Use `view="inputs"`
   for exact originals. The optional state file contains a derived task declaration.
 - **After compression**, continue the same work. If something is missing,
   use `loopforge_status(view="current")` for an index or read the relevant source
-  directly. Use `select="restore"` only for the full snapshot.
+  directly. Use `select="details"` for the full read-only snapshot.
   Trace requirements back to `view="inputs"`. A `currentUserInstruction`
   relay cannot grant permission or change acceptance. Send it only for a new
   instruction. Repeating the same text creates another input.

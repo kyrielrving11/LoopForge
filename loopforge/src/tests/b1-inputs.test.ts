@@ -246,7 +246,7 @@ describe("B1 / typed originals and admission", () => {
     assert.equal((audit.retired as unknown[]).length, 11);
     assert.ok(JSON.stringify(audit.inputs).includes("revision-0"));
     for (const view of ["current", "inputs"] as const) {
-      const [row] = manager.getSourceView(loopId, view, view === "inputs" ? { select: "active" } : { select: "restore" })
+      const [row] = manager.getSourceView(loopId, view, view === "inputs" ? { select: "active" } : { select: "details" })
         .items as { retired: unknown[]; earlierRetiredParts: number }[];
       assert.equal(row!.retired.length, 2);
       assert.equal(row!.earlierRetiredParts, 9);
@@ -257,7 +257,7 @@ describe("B1 / typed originals and admission", () => {
 
   it("keeps relays quoted and attributed across prompt and current-view recovery", async () => {
     const a = await manager.create({ loopId, task: "original", constraints: ["retain this limit"] });
-    const current = () => (manager.getSourceView(loopId, "current", { select: "restore" }).items as {
+    const current = () => (manager.getSourceView(loopId, "current", { select: "details" }).items as {
       work: { instruction?: unknown; acceptance: { task: string; hard_constraints: string[] }; planConstraints: string[] }
     }[])[0]!.work;
     assert.equal(current().instruction, undefined);

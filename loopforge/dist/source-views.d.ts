@@ -5,7 +5,7 @@ import type { DeliveryPlan, HostControl, HistoryFilter } from "./protocol.js";
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 /** Each status selector has one owner. The MCP catalog and dispatch share it. */
 export declare const STATUS_SELECTORS: {
-    readonly current: readonly ["focus", "handoff", "draft", "task", "restore"];
+    readonly current: readonly ["focus", "handoff", "draft", "task", "details"];
     readonly inputs: readonly ["active", "read", "initial", "directory"];
     readonly history: readonly ["timeline", "compare"];
 };

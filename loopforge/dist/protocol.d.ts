@@ -998,12 +998,12 @@ export interface DeliveryItem {
 export interface DeliveryPlan {
     rules: string;
     /** The canonical plan's ref is exposed as workDeliveryRef on a live
-     * handle read and work.deliveryRef on the matching restore row. It
+     * handle read and work.deliveryRef on the matching current details row. It
      * stays independent of any shorter, transient continuation display. */
     deliveryRef: string;
     snapshotRef: string;
     event: DeliveryEvent;
-    purpose: "work" | "restore" | "read" | "receipt";
+    purpose: "work" | "read" | "receipt";
     scope: string;
     capabilityRef: string;
     openingSource?: string;

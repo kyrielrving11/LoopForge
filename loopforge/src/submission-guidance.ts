@@ -11,7 +11,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { DEFAULT_DREAM_DELIVERY } from "./protocol.js";
+import { DEFAULT_DREAM_DELIVERY, type OpeningItem } from "./protocol.js";
 import { LOST_HANDLE_ROUTING } from "./recovery-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "./loop-memory.js";
 
@@ -158,7 +158,12 @@ export const TOOL_HELP = {
   opening: {
     scope: "Choose material for a fresh conversation. Use held in Dream for this attempt, successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
     items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
-    example: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
+    tool: "loopforge_next",
+    usage: "Replace plan with a visible memory ID. The example requests a fresh next round.",
+    example: { evaluation: {
+      decision: "continue", next_context: "fresh_invocation",
+      memory_patch: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
+    } },
   },
   inputs: {
     read: "Use view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.",
@@ -170,7 +175,7 @@ export const TOOL_HELP = {
     example: { loopId: "<loopId>", view: "history", select: "timeline", start: 2, end: 5 },
   },
   compare: {
-    read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from view=current select=restore or view=history. A read never runs a command.",
+    read: "Use view=history and select=compare with any of basis, previous or current. Use exact observation refs from view=current select=details or view=history. A read never runs a command.",
     basis: "Use initial with optional excerpt, input with ref and optional partId, report or observation with ref, or memory with memoryId and versionRef. Author accounts remain author accounts.",
     interpretation: "fields compares recorded facts. dimensions compares provider labels. Missing or incomparable values are unknown. Absent labels say nothing. No verdict is inferred.",
     example: { view: "history", loopId: "<loopId>", select: "compare", basis: { kind: "initial" }, previous: "<observationRef>", current: "<observationRef>" },
@@ -279,6 +284,13 @@ export function fieldGuideDescription(path: string): string {
 }
 
 
+function openingItem(kind: OpeningItem["kind"], fields: Record<string, unknown>) {
+  return {
+    type: "object", additionalProperties: false, required: ["kind", ...Object.keys(fields)],
+    properties: { kind: { const: kind }, ...fields },
+  };
+}
+
 /** One model-facing patch shape. Only the text of a new note is required.
  * Dispatch keeps runtime validation and its actionable error messages. */
 export function memoryPatchSchemaHint(
@@ -324,8 +336,24 @@ export function memoryPatchSchemaHint(
           }, required: ["id", "op"], additionalProperties: false },
         },
         opening: {
-          type: ["object", "null"],
-          description: "Select material only if a fresh conversation starts. This does not switch context. See view=help topic=opening. Null cancels.",
+          type: ["object", "null"], additionalProperties: false, required: ["scope", "items"],
+          description: "Select material for a fresh conversation. This does not switch context. Null cancels. Example via topic=opening.",
+          properties: {
+            scope: {
+              enum: [variant === "dream" ? "held" : "successor", "request"],
+              description: (variant === "dream" ? "held for this attempt." : "successor for the next round on continue.") +
+                " request requires the current trusted request.",
+            },
+            items: {
+              type: "array", minItems: 1, uniqueItems: true, description: "Choose distinct references in priority order.",
+              items: { oneOf: [
+                openingItem("memory", { memoryId: { type: "string" } }),
+                openingItem("input", { ref: { type: "string", description: "localRef from select=active." }, partId: { type: "string" } }),
+                openingItem("observation", { ref: { type: "string" } }),
+                openingItem("initial", { excerpt: INITIAL_EXCERPT_SCHEMA }),
+              ] },
+            },
+          },
         },
         ...(variant === "evaluation" ? { show_next: {
           type: "array", items: { type: "string" }, description: "On continue, request these shelved IDs for the next round only, in either context mode.",

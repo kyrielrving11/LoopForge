@@ -88,6 +88,7 @@ claude mcp add loopforge -- node "$Core" mcp --workspace "$Project"
 5. 收到回执时检查结果。托管模式下，成功切换新会话或结束任务时，旧会话不会收到工具回复。被拒绝的尝试留在同一轮。若结果仍不确定，先核对 `view="session"` 和 `view="history"`，再决定是否重复工作。
 
 需要调用示例时，使用 `loopforge_status(view="help")`。可用 `topic` 指定 `memory`、`opening`、`inputs`、`history` 或 `compare`。
+也可以只传 `{"topic":"opening"}` 查看新会话开场示例。托管模式下，`{"section":"revisit"}` 列出待复核标记，`{"select":"details"}` 只读查看当前工作详情。独立客户端在后两种查询中还要带上 `loopId`。
 字段格式以实时 MCP schema 为准。独立客户端可以查看结果元数据里的 `guidanceId`。
 
 ## 版本说明

@@ -25,6 +25,7 @@ import { COMPRESSED_PROMPT_ROUTING, ROUND_WORK_LOGIC, renderRoundGuidance } from
 import { VERSION } from "../version.js";
 import { DELIVERY_RULES } from "../context-delivery.js";
 import { selectorView, STATUS_SELECTORS } from "../source-views.js";
+import { memorySelectors } from "../memory-query.js";
 import { DEFAULT_DREAM_DELIVERY, type ToolErrorCode, type TrustedInput } from "../protocol.js";
 
 const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
@@ -123,6 +124,14 @@ function hostedRead(page: Record<string, unknown>): Record<string, unknown> {
     read.snapshotRef = snapshotRef;
   unbind(read.readCurrentExample);
   return read;
+}
+
+// Infer only when view is omitted. The selected handler still checks every argument.
+function implicitStatusView(args: Record<string, unknown>) {
+  if (args.topic !== undefined) return "help";
+  if (args.section === "delivery") return "explain";
+  return selectorView(args.select) ??
+    (memorySelectors.some(key => Object.hasOwn(args, key)) ? "memory" : undefined);
 }
 
 const SUPPORTED_PROTOCOL_VERSIONS = new Set([
@@ -483,8 +492,7 @@ export class McpServer {
     let turn: LiveTurn | undefined;
     if (params.name === "loopforge_status") {
       if (args.view === undefined) {
-        const view = selectorView(args.select) ??
-          (args.memoryIds !== undefined || args.search !== undefined ? "memory" : this.channel ? "current" : undefined);
+        const view = implicitStatusView(args) ?? (this.channel ? "current" : undefined);
         if (view) args = { ...args, view };
       }
       if (this.channel && typeof args.view === "string" && DIAGNOSTIC_VIEWS.includes(args.view))

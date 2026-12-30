@@ -73,7 +73,7 @@ checkpoint discards work the target boundary did not already carry.
 ## Reading a submission
 
 Use the live `submission_receipt` for the attempted action. A rejection
-has `entered_history=false`. Read `view="current", select="restore"` for
+has `entered_history=false`. Read `view="current", select="details"` for
 its details. `loopforge_status(view="session")` reports the latest committed
 `last_submission` when available. Standalone clients include `loopId`.
 Check `record`, `disposition` and

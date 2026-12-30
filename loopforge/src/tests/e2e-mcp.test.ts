@@ -199,7 +199,7 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
       original, sourceKey, requestId, parts, relation: { kind: "new" },
     });
     assert.equal(a.incoming?.status, "stored");
-    const before = (manager.getSourceView(loopId, "current", { select: "restore" }).items as Record<string, unknown>[])[0]!;
+    const before = (manager.getSourceView(loopId, "current", { select: "details" }).items as Record<string, unknown>[])[0]!;
     const obs = (before.observations as { ref: string; commandId: string; exitCode: number }[])[0]!;
     assert.equal(obs.commandId, command.name);
     assert.equal(obs.exitCode, 0);
@@ -236,6 +236,7 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.deepEqual(help.topics, ["memory", "opening", "inputs", "history", "compare"]);
     for (const topic of help.topics as string[]) {
       const result = await client.tool("loopforge_status", { view: "help", topic });
+      assert.deepEqual(await client.tool("loopforge_status", { topic }), result);
       assert.equal(result.ok, true);
       assert.equal(result.topic, topic);
       assert.ok((result.guide as Record<string, unknown>).example);
@@ -259,8 +260,11 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.equal(initial.snapshotRef, currentPage.snapshotRef);
     assert.equal(currentPage.purpose, "read");
     assert.doesNotMatch(JSON.stringify(currentPage), /校验两组记录|acceptance|observations/);
-    const full = await read("current", { select: "restore" });
-    assert.equal(full.purpose, "restore");
+    const full = await read("current", { select: "details" });
+    assert.equal(full.purpose, "read");
+    assert.deepEqual(await client.tool("loopforge_status", { loopId, select: "details" }), full);
+    assert.deepEqual(await client.tool("loopforge_status", { loopId, section: "revisit" }),
+      await read("memory", { section: "revisit" }));
     assert.equal(full.snapshotRef, currentPage.snapshotRef);
     assert.match(JSON.stringify(full), /校验两组记录/);
     const inputsPage = await read("inputs");

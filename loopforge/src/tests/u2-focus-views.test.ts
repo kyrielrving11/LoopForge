@@ -22,7 +22,7 @@ const one = <T>(page: Record<string, unknown>) => {
 };
 type Row = { work: { active: InputPart[]; focus: OperatorFocus;
   editsThisRound: { changedBy: string; kind: string }[]; unresolved: string[];
-  read: { restore: object }; hardConstraints: string[] } };
+  read: { details: object }; hardConstraints: string[] } };
 
 async function receive(id: string, options: Partial<TrustedInput> = {}) {
   const r = await manager.receiveInput(handle(), { sourceKey: { source: "local", messageId: id, revision: "1" },
@@ -47,7 +47,7 @@ beforeEach(async () => {
 });
 afterEach(() => { manager.close(); resetPolicy(); });
 
-describe("U2 / orientation, full restore and initial acceptance", () => {
+describe("U2 / orientation, full details and initial acceptance", () => {
   it("locates the immutable task, validates UTF-16 boundaries and reopens only the chosen excerpt", async () => {
     const ref = String(initial().initialRef), start = task.indexOf("🧭");
     const excerpt = { ref, start, end: start + 2 };
@@ -108,7 +108,7 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
       refs: [r.incoming!.localRef!], partId: "rule" })).text, original);
   });
 
-  it("uses one placement for prompt, focus and restore without repeating old text, consuming openings or writing", async () => {
+  it("uses one placement for prompt, focus and details without repeating old text, consuming openings or writing", async () => {
     const acceptance = structuredClone(held().operatorAcceptance);
     const earlier = await receive("early");
     await receive("other", { original: "LONG_OLD".repeat(3500) });
@@ -118,7 +118,7 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
       opening: { scope: "held", items: [{ kind: "memory", memoryId: "secret" }] } });
     assert.equal(d.dream?.applied, true);
     const token = handle(), before = structuredClone(store.listEntries(loopId));
-    const current = manager.getSourceView(loopId, "current", { select: "restore" });
+    const current = manager.getSourceView(loopId, "current", { select: "details" });
     const short = location();
     const { work } = one<Row>(short);
     assert.equal(short.snapshotRef, current.snapshotRef);
@@ -126,7 +126,7 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
     assert.deepEqual(work.focus, { selected: [earlier], updated: [arrival], continuingParts: 1, revalidationParts: 0 });
     assert.deepEqual(work.active.map(p => p.localRef), [earlier, arrival]);
     assert.deepEqual(work.hardConstraints, ["No release."]);
-    assert.deepEqual(work.read.restore, { loopId, view: "current", select: "restore" });
+    assert.deepEqual(work.read.details, { loopId, view: "current", select: "details" });
     const index = manager.getSourceView(loopId, "current");
     assert.equal(index.snapshotRef, current.snapshotRef);
     assert.equal(index.purpose, "read");
@@ -157,7 +157,7 @@ describe("U2 / orientation, full restore and initial acceptance", () => {
 
   it("pins follow-up reads to the inspected work and refuses cross-version details", async () => {
     const snapshotRef = String(manager.getSourceView(loopId, "current").snapshotRef);
-    const selectors = ["task", "focus", "handoff", "restore", "draft"] as const;
+    const selectors = ["task", "focus", "handoff", "details", "draft"] as const;
     for (const select of selectors)
       assert.equal(manager.getSourceView(loopId, "current", { snapshotRef, select }).snapshotRef, snapshotRef);
     await receive("B");

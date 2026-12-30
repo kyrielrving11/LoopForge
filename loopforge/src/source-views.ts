@@ -25,7 +25,7 @@ import type { DeliveryPlan, HostControl, MachineObservation, HistoryFilter, Memo
 export type SourceView = "current" | "inputs" | "memory" | "history" | "delivery";
 /** Each status selector has one owner. The MCP catalog and dispatch share it. */
 export const STATUS_SELECTORS = {
-  current: ["focus", "handoff", "draft", "task", "restore"],
+  current: ["focus", "handoff", "draft", "task", "details"],
   inputs: ["active", "read", "initial", "directory"],
   history: ["timeline", "compare"],
 } as const;
@@ -166,7 +166,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     loopId, branchId, snapshotRef, version: 3, scope: "visible_branch", rules: DELIVERY_RULES,
     ...(select ? { select } : {}),
     ...(initial && { initialRef: initial.ref, taskLength: initial.text.length }),
-    purpose: view === "current" && select === "restore" ? "restore" : "read", event: "read" };
+    purpose: "read", event: "read" };
   // Render bound examples and work identity before pagination. Fragment JSON
   // is opaque on the wire and must never be edited after slicing.
   const bound = view === "current" && audience === "hosted";
@@ -358,7 +358,7 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
       retryPending: !!held.retryContext,
       restored: !!held.restore,
       read: {
-        restore: { ...address, view: "current", select: "restore" },
+        details: { ...address, view: "current", select: "details" },
         initial: { ...address, view: "inputs", select: "initial" },
         directory: { ...address, view: "inputs", select: "directory" },
         active: { ...address, view: "inputs", select: "active" },

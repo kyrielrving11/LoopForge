@@ -431,9 +431,11 @@ describe("MCP stdio input boundary", () => {
       const rpc = spawnRpcServer(process.cwd(), { ...process.env, LOOPFORGE_HOST_CHANNEL: hosted ? "test" : "" });
       try {
         const init = await rpc.request("initialize");
-        const result = init.result as { capabilities: { experimental: Record<string, {
+        const result = init.result as { instructions: string; capabilities: { experimental: Record<string, {
           selectors: { history: string[] }; explainSection?: string;
         }> } };
+        assert.match(result.instructions, /dream\.applied/);
+        assert.equal(result.instructions.includes("without a reply"), hosted);
         const context = result.capabilities.experimental["loopforge/context"]!;
         assert.deepEqual(context.selectors.history, ["timeline", "compare"]);
         assert.equal(context.explainSection, hosted ? undefined : "delivery");

@@ -670,7 +670,12 @@ questions for the direct successor, who can read the committed summary with
 `view=current select=handoff`. A fresh successor receives the short summary or a link. Worker outcomes are local to workers.
 Consult `loopforge_next` for the full field descriptions.
 
-The supervisor retains work identifiers and the context boundary in hosted mode.
+Keep memory operations inside `evaluation.memory_patch` when submitting a round.
+Misplaced operations are rejected before the round advances. For mid-round
+edits, send `memory_patch` directly to `loopforge_dream` and check `dream.applied`.
+
+In hosted mode a successful fresh handoff or stop ends the old conversation
+without returning a tool reply to it. The supervisor receives the result.
 After an evaluation, `submission_receipt` summarizes the disposition,
 exceptional report handling and derived changes. An explicit checkpoint
 recovery reports the verified target and redo round under `recovery`.

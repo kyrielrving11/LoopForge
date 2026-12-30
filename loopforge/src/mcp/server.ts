@@ -135,7 +135,8 @@ const LATEST_PROTOCOL_VERSION = "2025-06-18";
 const HOSTED_INSTRUCTIONS = [
   "Tools are bound to this loop and held work. Supply only the listed arguments.",
   ROUND_WORK_LOGIC,
-  "Use loopforge_dream to save a method or judgment mid-round. Check submission_receipt for what took effect.",
+  "Save a method or judgment mid-round with loopforge_dream. Check dream.applied for edits.",
+  "Read submission_receipt when returned. A successful fresh handoff or stop ends this conversation without a reply.",
   COMPRESSED_PROMPT_ROUTING,
 ].join("\n");
 const WORK_INSTRUCTIONS = [
@@ -146,7 +147,7 @@ const WORK_INSTRUCTIONS = [
   "Use supplied IDs for existing references.\n",
   // The opening carries work boundaries. Tool schemas own argument semantics.
   renderRoundGuidance("server"), " ",
-  "Read submission_receipt for effects and loopforge_status for details. Reports are claims. ",
+  "Check submission_receipt after evaluation and dream.applied after Dream. Reports are claims. ",
   "Observations are facts, never verdicts. Use MCP directly.",
 ].join("");
 

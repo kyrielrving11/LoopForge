@@ -59,10 +59,12 @@ Use `loopforge_checkpoint` to save a mid-round restore point. For rollback, read
 [recovery procedure](references/recovery-and-views.md#agent-recovery)
 before requesting `recovery` in place of an evaluation.
 
-Read `submission_receipt`. On rejection, repair this round using the updated
-prompt. Earlier Dreams survive. The rejected evaluation and patch do not.
-If a reply is missing, check `view="session"` and `view="history"` before
-retrying. `last_submission` can still refer to an earlier commit.
+Read `submission_receipt` when returned. A successful hosted handoff to a
+fresh conversation or a stop ends the old conversation without a tool reply.
+On rejection, retry this round using the updated prompt. Earlier Dreams
+survive. The rejected evaluation and patch do not. If the outcome is unknown,
+check `view="session"` and `view="history"` before retrying.
+`last_submission` can still refer to an earlier commit.
 Check an external action at its destination before repeating it.
 
 ## Keep the next conversation useful
@@ -71,7 +73,7 @@ Check an external action at its destination before repeating it.
   would take effort. Include how to check it when useful. For example,
   `{"memory_patch":{"upsert":[{"text":"To isolate the flaky test, replay the failing seed twice with one worker."}]}}`
   adds a shelved note.
-  The receipt returns its ID. Reuse the exact `id` to edit. Give a new note
+  Check `dream.applied` and use the returned ID to edit. Give a new note
   an ID when referring to it in the same patch. An optional `title` helps you
   recognize the note in the directory. Use `view="memory"` with `memoryIds`
   for text or `search` for case-sensitive excerpts.

@@ -16,6 +16,7 @@ import {
 } from "./loop-memory.js";
 import { EvaluationContractError } from "./errors.js";
 import {
+  MEMORY_PATCH_GUIDANCE,
   submittedFieldPaths,
   unknownTopLevelFields,
 } from "./submission-guidance.js";
@@ -157,6 +158,13 @@ export function evaluationContractIssues(
     push("decision", "required", "decision is required");
   } else if (decision !== "continue" && decision !== "complete" && decision !== "blocked") {
     push("decision", "invalid_value", "continue | complete | blocked");
+  }
+  // Dropping an edit as an unknown report could commit the round and retire its author.
+  for (const key of MEMORY_PATCH_GUIDANCE.shape.rootFields) {
+    if (!Object.hasOwn(raw, key)) continue;
+    push(key, "invalid_relation", (key === "show_next" || key === "opening") && decision !== "continue"
+      ? `Omit ${key} when stopping. Only continue accepts evaluation.memory_patch.${key}.`
+      : `Move ${key} to evaluation.memory_patch.${key}. The round has not advanced.`);
   }
   if (Object.hasOwn(raw, "memory_patch")) {
     for (const issue of loopMemoryStructureIssues(raw.memory_patch)) {

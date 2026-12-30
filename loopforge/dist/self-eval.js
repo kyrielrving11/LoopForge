@@ -4,7 +4,7 @@
 import { isNextContext, } from "./protocol.js";
 import { loopMemoryStructureIssues, normalizeLoopMemoryPatch, } from "./loop-memory.js";
 import { EvaluationContractError } from "./errors.js";
-import { submittedFieldPaths, unknownTopLevelFields, } from "./submission-guidance.js";
+import { MEMORY_PATCH_GUIDANCE, submittedFieldPaths, unknownTopLevelFields, } from "./submission-guidance.js";
 import { DIAG_ALL_ENTRIES_DROPPED, } from "./submission-diagnostics.js";
 import { isRecord } from "./token-utils.js";
 import { isDeepStrictEqual } from "node:util";
@@ -100,6 +100,14 @@ export function evaluationContractIssues(raw) {
     }
     else if (decision !== "continue" && decision !== "complete" && decision !== "blocked") {
         push("decision", "invalid_value", "continue | complete | blocked");
+    }
+    // Dropping an edit as an unknown report could commit the round and retire its author.
+    for (const key of MEMORY_PATCH_GUIDANCE.shape.rootFields) {
+        if (!Object.hasOwn(raw, key))
+            continue;
+        push(key, "invalid_relation", (key === "show_next" || key === "opening") && decision !== "continue"
+            ? `Omit ${key} when stopping. Only continue accepts evaluation.memory_patch.${key}.`
+            : `Move ${key} to evaluation.memory_patch.${key}. The round has not advanced.`);
     }
     if (Object.hasOwn(raw, "memory_patch")) {
         for (const issue of loopMemoryStructureIssues(raw.memory_patch)) {

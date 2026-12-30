@@ -235,6 +235,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       [{ evaluation, memory_patch: { upsert: [{ text: "PRIVATE" }] } }, /memory_patch inside evaluation/],
       [{ evaluation, output_summary: "PRIVATE", blocker: "PRIVATE" }, /output_summary, blocker inside evaluation/],
       [{ recovery: {}, memory_patch: {} }, /memory_patch inside recovery/],
+      [{ evaluation, show_next: ["private"] }, /evaluation\.memory_patch\.show_next/],
     ] as const) {
       await assert.rejects(call("loopforge_next", { submissionHandle: anchor, ...args }), (err: Error) => {
         assert.match(err.message, correction);
@@ -244,6 +245,30 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       assert.deepEqual(capture(), before);
       assert.deepEqual(handle(), anchor);
     }
+  });
+
+  it("rejects misplaced memory operations as a whole and accepts a correction on the same held round", async () => {
+    await activate();
+    const anchor = handle(), before = capture();
+    const note = { id: "method", text: "PRIVATE_METHOD" };
+    const patch = { upsert: [note] };
+    await assert.rejects(call("loopforge_dream", { submissionHandle: anchor, ...patch }), /memory_patch\.upsert/);
+    await assert.rejects(call("loopforge_dream", { submissionHandle: anchor, show_next: [note.id] }), /only loopforge_next/i);
+    for (const key of ["upsert", "remove", "display", "revisit", "opening", "show_next"]) {
+      const reply = await next(undefined, { ...evaluation, next_context: "fresh_invocation",
+        memory_patch: patch, [key]: ["PRIVATE_INPUT"] });
+      assert.equal(reply.isError, true, key);
+      const { error } = JSON.parse(reply.agentText!);
+      assert.equal(error.code, "evaluation_invalid");
+      assert.equal(error.retryable, true);
+      assert.ok(error.details.diagnostics[0].detail.includes("evaluation.memory_patch." + key));
+      assert.doesNotMatch(reply.agentText!, /PRIVATE|submissionHandle/);
+      assert.deepEqual(capture(), before);
+      assert.deepEqual(handle(), anchor);
+    }
+    const corrected = await next(undefined, { ...evaluation, memory_patch: { ...patch, show_next: [note.id] } });
+    assert.match(body(corrected), /PRIVATE_METHOD/);
+    assert.equal(held().round, 2);
   });
 
   it("keeps hosted reads actionable without private page metadata or duplicate text", async () => {

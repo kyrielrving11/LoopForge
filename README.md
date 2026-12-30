@@ -134,8 +134,10 @@ commands, file locations and recovery are covered in the
 4. Submit one evaluation, or one explicit recovery request. Every evaluation
    needs a `decision`: `continue` with `next_context`, `complete`, or
    `blocked` with a `blocker`. Include `memory_patch` only when memory changes.
-5. Read the receipt. A rejected attempt stays in the same round. If the reply
-   was lost, check `view="session"` and `view="history"` before repeating work.
+5. Read the receipt when returned. A successful hosted switch or stop ends the
+   old conversation without a tool reply. A rejected attempt stays in the same
+   round. If the outcome is unknown, check `view="session"` and `view="history"`
+   before repeating work.
 
 For examples, call `loopforge_status(view="help")` with an optional `topic`
 of `memory`, `opening`, `inputs`, `history` or `compare`.

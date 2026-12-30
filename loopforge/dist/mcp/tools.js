@@ -14,7 +14,7 @@ import { isRecord } from "../token-utils.js";
 import { isOperatorAssistanceRequestId } from "../operator-assistance.js";
 import { getPolicy, validateLoopId } from "../policy.js";
 import { deriveEvidenceCapability } from "../evidence-provider.js";
-import { INITIAL_EXCERPT_SCHEMA, TOOL_HELP, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, HOSTED_DREAM_GUIDANCE, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, submittedFieldPaths, } from "../submission-guidance.js";
+import { INITIAL_EXCERPT_SCHEMA, MEMORY_PATCH_GUIDANCE, TOOL_HELP, DREAM_DELIVERY_GUIDANCE, DREAM_TOOL_DESCRIPTION, HOSTED_DREAM_GUIDANCE, NEXT_ACTIONS, fieldGuideDescription, memoryPatchSchemaHint, submittedFieldPaths, } from "../submission-guidance.js";
 import { COMPRESSED_PROMPT_ROUTING, CONTEXT_MODE_DESCRIPTION, OPERATOR_ASSISTANCE_GUIDANCE, ROUND_BOUNDARY_INVOCATION_LOST, } from "../round-guidance.js";
 import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
@@ -988,6 +988,14 @@ export function validateToolDispatchInput(name, input) {
             const target = fields.length === 1 && fields[0] === "memory_patch" && Object.hasOwn(input, "recovery")
                 ? "recovery" : "evaluation";
             throw new ToolInputValidationError(`Put ${fields.join(", ")} inside ${target}.`);
+        }
+    }
+    if (name === "loopforge_dream" || (name === "loopforge_next" && !Object.hasOwn(input, "recovery"))) {
+        const key = MEMORY_PATCH_GUIDANCE.shape.rootFields.find(field => Object.hasOwn(input, field));
+        if (key) {
+            const target = name === "loopforge_dream" && key !== "show_next" ? "memory_patch" : "evaluation.memory_patch";
+            throw new ToolInputValidationError(`Use ${target}.${key}.` +
+                (key === "show_next" ? " Only loopforge_next with continue accepts show_next." : ""));
         }
     }
     validateSchema(input, contract.inputSchema, "arguments");

@@ -113,7 +113,10 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
     const selectedInputs = candidates.filter(c => c.item.role === "input").length;
     const revisit = view.versions.filter(v => v.revisit).length;
     const shelved = view.entries.length - bodies.length;
-    const header = (remaining, deferred, notice = false) => {
+    const lookup = "loopforge_status(view=memory)";
+    const directory = lookup + (!view.entries.length ? "" : context?.independent && shelved
+        ? " · directory · methods or open questions?" : " · memoryIds for text · search for excerpts");
+    const header = (remaining, deferred, notice = false, route = directory) => {
         const counts = [
             view.entries.length && view.entries.length + (view.entries.length === 1 ? " entry" : " entries"),
             shelved && shelved + " shelved",
@@ -121,7 +124,7 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
         ].filter(Boolean).join(" · ");
         return [
             counts,
-            "loopforge_status(view=memory)" + (view.entries.length ? " · memoryIds for text · search for excerpts" : ""),
+            route,
             notice && revisit && revisit + " marked for review · view=memory section=revisit",
             opening && "Independent opening · recorded facts and author selections. Read view=current select=restore or view=history for observation refs.",
             selectedInputs && selectedInputs + (selectedInputs === 1 ? " input selected" : " inputs selected") +
@@ -194,14 +197,24 @@ export function memoryDisplay(view, context, chars = Infinity, inputCosts) {
         }
         items.push(item);
     }
-    // The hint cannot displace a body or a selected input. With
-    // nothing competing, keep the route even in an oversized mandatory prompt.
+    // Choose hints after bodies and input reservations. Keep the review route
+    // even in an oversized mandatory prompt when nothing competes with it.
     const gaps = items.filter(i => i.gap).length;
-    let top = header(gaps, deferredInputs, true);
-    if (revisit && (lines.length || selectedInputs > deferredInputs) &&
-        (length + top.length - base.length > chars ||
-            bytes + Buffer.byteLength(top) - Buffer.byteLength(base) > LOOP_MEMORY_LIMITS.displayBytes))
-        top = header(gaps, deferredInputs);
+    const fitsHeader = (text) => length + text.length - base.length <= chars &&
+        bytes + Buffer.byteLength(text) - Buffer.byteLength(base) <= LOOP_MEMORY_LIMITS.displayBytes;
+    const review = revisit > 0 && ((!lines.length && selectedInputs === deferredInputs) ||
+        fitsHeader(header(gaps, deferredInputs, true)));
+    let top = header(gaps, deferredInputs, review);
+    if (context?.independent && omitted.length) {
+        // Bound the example, not the selection. Draft retains the full gap list.
+        const memoryIds = omitted.slice(0, 3);
+        const more = omitted.length > memoryIds.length ? " · more IDs via view=current select=draft" : "";
+        const read = "loopforge_status(" + JSON.stringify({ view: "memory", memoryIds }) + ")" + more;
+        const routes = shelved ? [directory + "\nOmitted notes · " + read, read] : [read];
+        // Even the fallback fits in the existing mandatory directory line.
+        top = routes.map(route => header(gaps, deferredInputs, review, route)).find(fitsHeader)
+            ?? header(gaps, deferredInputs, review, lookup + " · IDs via view=current select=draft");
+    }
     for (const item of items)
         if (item.range)
             item.range = item.range.map(n => n + top.length - base.length);

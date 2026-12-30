@@ -58,6 +58,20 @@ beforeEach(async () => {
 afterEach(() => { manager.close(); resetPolicy(); });
 
 describe("B4 / one visible snapshot, multiple delivery events", () => {
+  it("points an independent successor to prior methods without revealing or selecting shelved notes", async () => {
+    const same = await next({ upsert: [entry] });
+    const fresh = await next({}, true);
+    assert.match(fresh.prompt!, /1 shelved\nloopforge_status\(view=memory\).*methods or open questions/);
+    assert.doesNotMatch(fresh.prompt!, /SHELVED|SECRET_TITLE|uncertain/);
+    assert.doesNotMatch(same.prompt!, /methods or open questions/);
+    assert.doesNotMatch((await next()).prompt!, /methods or open questions/);
+    assert.match((await lost())!.prompt!, /methods or open questions/);
+    const list = await status("memory");
+    assert.deepEqual(list.readCurrentExample, { view: "memory", loopId, memoryIds: [entry.id] });
+    const read = await TOOL_HANDLERS.loopforge_status(manager, list.readCurrentExample as Record<string, unknown>);
+    assert.equal((read.items as { text: string }[])[0]!.text, secret);
+  });
+
   it("keeps the title and body out of generic views while point reads remain available", async () => {
     await dream({ upsert: [entry] });
     await next();
@@ -295,6 +309,13 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
     const open = await lost();
     const deliveryRef = open!.deliveryRef!;
     assert.doesNotMatch(open!.prompt!, /SHELVED|later-body/);
+    const lookup = /loopforge_status\((\{"view":"memory","memoryIds":\[.*?\]\})\)/.exec(open!.prompt!);
+    assert.ok(lookup);
+    const query = JSON.parse(lookup[1]!);
+    assert.deepEqual(query, { view: "memory", memoryIds: [entry.id, "tiny"] });
+    const read = await TOOL_HANDLERS.loopforge_status(manager, { loopId, ...query });
+    assert.deepEqual((read.items as { text: string }[]).map(row => row.text), [text, "later-body"]);
+    assert.equal(held().sources.openingAcks?.length ?? 0, 0);
     const anchor = handle();
     const replies = await Promise.all(["one", "two"].map(host =>
       manager.confirmOpening(anchor, deliveryRef, host)));
@@ -305,8 +326,6 @@ describe("B4 / one visible snapshot, multiple delivery events", () => {
       assert.equal(why.stage, "confirmed");
       assert.equal(why.item.gap, "display_budget");
     }
-    const [read] = (await status("memory", { memoryIds: [entry.id] })).items as { text: string }[];
-    assert.equal(read.text, text);
     assert.equal((await lost())!.deliveryRef, artifact().delivery!.deliveryRef);
     assert.equal(artifact().delivery!.openingSource, undefined);
   });

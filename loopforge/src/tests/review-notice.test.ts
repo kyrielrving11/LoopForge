@@ -59,3 +59,42 @@ test("independent input expansion keeps its reservation, and a shelved note stay
   assert.ok(!quiet.text.includes(note));
   assert.doesNotMatch(memoryDisplay(plain).text, /marked for review/);
 });
+
+test("an independent opening names only omitted selections and preserves body offsets and input space", () => {
+  const ctx: DeliveryContext = { scope: "held", event: "lost", independent: true, head: "head" };
+  const ids = ["first", "second", "third", "fourth"];
+  const view = loopMemoryView([entry, { ...entry, id: "private" },
+    ...ids.map(id => ({ ...entry, id, text: "文".repeat(3000) }))]);
+  view.showNext = [entry.id, ...ids];
+  view.opening = { source: "input", scope: "held", round: 1,
+    items: [{ kind: "input", ref: "ref", partId: "body", version: "ref" }] };
+  const key = inputKey("ref", "body");
+  const costs = new Map([[key, 200]]);
+  const wide = memoryDisplay(view, ctx, Infinity, costs);
+  assert.match(wide.text, /"memoryIds":\["first","second","third"\].*more IDs via view=current select=draft/);
+  assert.doesNotMatch(wide.text, /private|fourth|文/);
+  const budget = wide.text.length + 200 - 1;
+  const tight = memoryDisplay(view, ctx, budget, costs);
+  assert.ok(tight.text.length + 200 <= budget);
+  for (const result of [wide, tight]) {
+    assert.ok(Buffer.byteLength(result.text) <= LOOP_MEMORY_LIMITS.displayBytes);
+    assert.equal(result.inputChoices.get(key), "expand");
+    assert.deepEqual(result.shown, [entry.id]);
+    assert.deepEqual(result.omitted, ids);
+    assert.equal(result.text.slice(...result.items[0]!.range!), "- [sample] (r1) " + note);
+    assert.ok(result.items.slice(1).every(item => item.gap === "display_budget" && !item.range));
+  }
+});
+
+test("even at zero room a missed selection has a lookup path without growing the mandatory notice", () => {
+  const view = marked();
+  view.showNext = [entry.id];
+  const ctx: DeliveryContext = { scope: "held", event: "takeover", independent: true, head: "head" };
+  const mandatory = memoryDisplay(view, undefined, 0);
+  const tight = memoryDisplay(view, ctx, 0);
+  assert.ok(tight.text.length <= mandatory.text.length);
+  assert.match(tight.text, /1 omitted\nloopforge_status\(view=memory\).*view=current select=draft/);
+  assert.match(tight.text, /1 marked for review/);
+  assert.ok(!tight.text.includes(note));
+  assert.deepEqual(tight.items, mandatory.items);
+});

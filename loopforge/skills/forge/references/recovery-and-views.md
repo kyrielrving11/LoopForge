@@ -162,7 +162,11 @@ a question and selects it for an independent start in this attempt.
   intact. If deferred by budget, use the exact read route above.
 - Use `section="changes"` with `sourceRef` from a trusted input to inspect
   additions and revisions in receipt order.
-- An opening can omit a selected body for lack of space. In standalone MCP check
+- An independent start can omit selected notes for lack of space. Use the
+  suggested `memoryIds` read for their current text. To find all missing
+  references, check `displayGaps` in `view="current", select="draft"`.
+  The directory can also help you rediscover earlier methods or open questions.
+  In standalone MCP check
   `view="explain", section="delivery"` with the returned `deliveryRef` and
   one ID in `memoryIds` or `sourceRef`. A compiled plan records what was
   rendered. Only a trusted host can confirm the opening.

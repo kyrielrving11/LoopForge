@@ -67,41 +67,42 @@ check `view="session"` and `view="history"` before retrying.
 `last_submission` can still refer to an earlier commit.
 Check an external action at its destination before repeating it.
 
-## Keep the next conversation useful
+## What will help later?
 
-- **During work**, use `loopforge_dream` if rediscovering a method or finding
-  would take effort. Include how to check it when useful. For example,
+- **Save during work** with `loopforge_dream` if a method or finding could be
+  lost before handoff. Include how to check it when useful. For example,
   `{"memory_patch":{"upsert":[{"text":"To isolate the flaky test, replay the failing seed twice with one worker."}]}}`
   adds a shelved note.
   Check `dream.applied` and use the returned ID to edit. Give a new note
   an ID when referring to it in the same patch. An optional `title` helps you
   recognize the note in the directory. Use `view="memory"` with `memoryIds`
   for text or `search` for case-sensitive excerpts.
-- **For a doubt worth revisiting**, preserve the counterexample or missing
-  distinction in memory. Optionally add `revisit: [{id: "sample", op: "mark"}]`.
-  Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to
-  withdraw a mark.
+- **At handoff**, use `evaluation.output_summary` for results or failed attempts
+  the next round would otherwise repeat. Use `evaluation.memory_patch` for
+  changes worth keeping across rounds. Skip edits already saved by Dream.
+  Check saved edits with `select="draft"`. Read the direct handoff with
+  `select="handoff"` on the successor's first attempt, or use `view="history"` for older reports.
+- **Choose visibility** only when the default shelf is insufficient. In
+  `memory_patch`, use `show_next` on continue for one round in either context,
+  `display` for repeated display, or `opening` for material needed only if
+  a fresh conversation starts. See [memory selection](references/recovery-and-views.md#memory-selection).
+- **Keep a doubt for review** with `revisit: [{id: "sample", op: "mark"}]`.
+  It marks this version without expanding the note. Read marks with
+  `view="memory", section="revisit"`. Use `op: "clear"` to withdraw one.
 - **To check the task**, read `view="current", select="task"` for the initial
   acceptance and the current index of trusted changes. Use `view="inputs"`
   for exact originals. The optional state file contains a derived task declaration.
-- **For a handoff**, use `output_summary` if a short report would save the next
-  round repeated work. Read it via `view="current", select="handoff"` on the
-  successor's first attempt. For retries or older reports, use `view="history"`.
-  If a useful note would be easy to miss, use `memory_patch.show_next` for
-  the direct successor or `opening` for an independent start. Preview saved
-  changes with `view="current", select="draft"`. Read the
-  [selection and source changes guide](references/recovery-and-views.md#memory-selection)
-  when choosing scope, checking source revisions or checking omissions.
 - **After compression**, continue the same work. If something is missing,
   use `loopforge_status(view="current")` for an index or read the relevant source
   directly. Use `select="restore"` only for the full snapshot.
   Trace requirements back to `view="inputs"`. A `currentUserInstruction`
   relay cannot grant permission or change acceptance. Send it only for a new
   instruction. Repeating the same text creates another input.
-- **For a fresh start**, work from the new prompt. A fresh
-  model conversation keeps the workspace and has no host-runtime restart requirement.
-  To choose a new conversation, commit progress with `continue` and `next_context="fresh_invocation"`.
-  Report a genuinely lost conversation to the lifecycle owner.
+- **When continuing**, choose `same_invocation` while the discussion helps.
+  Choose `fresh_invocation` when old discussion distracts. It starts a new
+  model conversation with no host-runtime restart requirement. The workspace,
+  handoff and Loop Memory survive. Report an unexpectedly lost conversation
+  to the lifecycle owner.
 
 Operator criterion bindings are immutable declaration metadata. Keep
 author reports separate from machine observations. See

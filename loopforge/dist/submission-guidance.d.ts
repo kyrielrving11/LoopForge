@@ -40,14 +40,14 @@ export interface FieldGuide {
 export declare const FIELD_ORDER: readonly ["decision", "output_summary", "memory_patch", "next_context", "worker_results", "blocker"];
 export type FieldPath = (typeof FIELD_ORDER)[number];
 export declare const NEXT_ACTIONS: string;
-export declare const MEMORY_ID_GUIDANCE = "Omit id to add a new note. Reuse the exact id to edit. Name a note to reference it in the same patch.";
+export declare const MEMORY_ID_GUIDANCE = "Omit id to add a note. Reuse the exact id to edit. Supply id to reference a new note in this patch.";
 export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
 export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory survives a fresh start. Shelved notes are available on demand.";
 export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Save hard-to-rediscover methods or judgments in Loop Memory.";
 export declare const NEXT_CONTEXT_DECISION_GUIDANCE: {
     readonly same: "same_invocation keeps useful conversation context.";
-    readonly fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Choose it when a clean start helps.";
-    readonly prepare: "If a shelved note would be hard to find again, use memory_patch.show_next to surface it next round.";
+    readonly fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Use it when old discussion gets in the way.";
+    readonly prepare: "To highlight a shelved note next round in either mode, use memory_patch.show_next.";
     readonly compression: "After compression, check sources for missing details.";
 };
 export declare const NEXT_CONTEXT_PROMPT_GUIDANCE = "same_invocation reuses context subject to host compression. fresh_invocation resets the transcript.";
@@ -107,8 +107,9 @@ export declare const DREAM_DELIVERY_GUIDANCE: string;
 export declare const TOOL_HELP: {
     readonly memory: {
         readonly read: "Use view=memory. Omit filters for a directory, search for case-sensitive excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.";
-        readonly write: "In memory_patch use upsert with text. Omit id for a new note or reuse an exact id to edit. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
-        readonly display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.";
+        readonly write: string;
+        readonly sources: "Use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
+        readonly display: "On continue, show_next lists shelved IDs for the next round only. For repeated display use display=[{id,expanded:true}]. Set false to shelve. Read omitted text by ID.";
         readonly review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.";
         readonly changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.";
         readonly example: {
@@ -118,7 +119,7 @@ export declare const TOOL_HELP: {
         };
     };
     readonly opening: {
-        readonly scope: "held for Dream or successor for continue picks one independent opening. request applies to the same trusted request until confirmed. Null cancels. Choosing items never switches context.";
+        readonly scope: "Choose material for a fresh conversation. Use held in Dream for this attempt, successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.";
         readonly items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.";
         readonly example: {
             readonly opening: {

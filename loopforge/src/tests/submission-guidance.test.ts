@@ -263,6 +263,27 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
     assert.doesNotMatch(renderSubmitLine(), /methods or judgments/);
   });
 
+  it("distinguishes saving, surfacing and marking a note in both live tool catalogs", () => {
+    for (const tools of [TOOL_SCHEMAS, HOSTED_TOOL_SCHEMAS]) {
+      const next = tools.find(tool => tool.name === "loopforge_next")!;
+      const dream = tools.find(tool => tool.name === "loopforge_dream")!;
+      const fields = (next.inputSchema.properties as Record<string, SchemaNode>).evaluation.properties as Record<string, SchemaNode>;
+      const edits = fields.memory_patch.properties as Record<string, SchemaNode>;
+      const now = memoryNode(dream.inputSchema);
+      assert.match(String(fields.decision.description), /blocked.*ends the loop/);
+      assert.match(String(fields.memory_patch.description), /handoff.*rejection.*Dream/);
+      assert.match(String(now.description), /saves now.*shelved.*view=memory/);
+      assert.match(String(edits.show_next.description), /shelved.*next round only.*either context/);
+      assert.ok(!("show_next" in (now.properties as SchemaNode)));
+      for (const patch of [fields.memory_patch, now]) {
+        const ops = patch.properties as Record<string, SchemaNode>;
+        assert.match(String(ops.display.description), /true.*repeated display.*false.*shelve/);
+        assert.match(String(ops.revisit.description), /text version.*without expanding.*section=revisit/);
+        assert.match(String(ops.opening.description), /fresh conversation.*does not switch context/);
+      }
+    }
+  });
+
   it("teaches that Loop Memory spans rounds independently of conversation choice", () => {
     const memory = fieldGuideDescription("memory_patch");
     const nextContext = fieldGuideDescription("next_context");

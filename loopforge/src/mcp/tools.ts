@@ -944,7 +944,7 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
 // private call still uses the strict standalone dispatch and lease checks.
 const hostedDescriptions: Record<string, string> = {
   loopforge_status: "Call with {} for the work index. Use view=memory for a directory, add search for case-sensitive excerpts or memoryIds for text. Use inputs for originals, history for reports, session for receipts and checkpoints, help for examples.",
-  loopforge_next: "Submit evaluation for progress (continue), the whole task (complete) or a blocker (blocked). For rollback submit recovery alone. With currentUserInstruction alone, update this round without advancing. A rejection retries this round.",
+  loopforge_next: "Submit evaluation to continue work or end the loop (complete or blocked). For rollback submit recovery alone. With currentUserInstruction alone, update this round without advancing. A rejection retries this round.",
   loopforge_checkpoint: "Save the workspace for optional recovery. No arguments. This does not submit work.",
   loopforge_dream: HOSTED_DREAM_GUIDANCE + DREAM_TOOL_DESCRIPTION,
   loopforge_operator_assist: OPERATOR_ASSISTANCE_GUIDANCE +

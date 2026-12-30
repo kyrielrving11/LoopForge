@@ -66,7 +66,7 @@ export const NEXT_ACTIONS =
   "without submitting or advancing.";
 
 export const MEMORY_ID_GUIDANCE =
-  "Omit id to add a new note. Reuse the exact id to edit. Name a note to reference it in the same patch.";
+  "Omit id to add a note. Reuse the exact id to edit. Supply id to reference a new note in this patch.";
 
 export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE =
   "Keep reusable methods, judgments or open questions that would be hard to rediscover. " +
@@ -79,8 +79,8 @@ export const LOOP_MEMORY_PROMPT_GUIDANCE =
 
 export const NEXT_CONTEXT_DECISION_GUIDANCE = {
   same: "same_invocation keeps useful conversation context.",
-  fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Choose it when a clean start helps.",
-  prepare: "If a shelved note would be hard to find again, use memory_patch.show_next to surface it next round.",
+  fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Use it when old discussion gets in the way.",
+  prepare: "To highlight a shelved note next round in either mode, use memory_patch.show_next.",
   compression: "After compression, check sources for missing details.",
 } as const;
 export const NEXT_CONTEXT_PROMPT_GUIDANCE =
@@ -126,7 +126,7 @@ export const HOSTED_DREAM_GUIDANCE =
   "Send memory_patch and optionally delivery. ";
 
 export const DREAM_TOOL_DESCRIPTION =
-  "Save a useful method or finding mid-round without advancing or running checks. A change is durable at once, survives compression, a retry and a restart, " +
+  "Save a method or finding now if it could be lost before handoff. Stays in this round and runs no checks. A change is durable at once, survives compression, a retry and a restart, " +
   "and commits with the round. A recovery discards it. no_effect returns no prompt.";
 
 export const DREAM_DELIVERY_GUIDANCE =
@@ -136,10 +136,10 @@ export const DREAM_DELIVERY_GUIDANCE =
 function memoryPatchDescription(variant: "evaluation" | "recovery" | "dream"): string {
   const { idPattern, patchBytes } = LOOP_MEMORY_LIMITS;
   const purpose = variant === "recovery" ? "Recovery is upsert-only." :
-    (variant === "dream" ? "Dream updates held memory." : "Commits with the round. No need to copy saved Dreams.") +
+    (variant === "dream" ? "Dream saves now." : "Save at handoff. A rejection discards this patch. Skip edits already saved by Dream.") +
     " " + LOOP_MEMORY_CROSS_ROUND_GUIDANCE;
   const usage = variant === "dream" ? "Required. {} leaves memory unchanged." : "Omit when unchanged.";
-  return `${usage} ${purpose} New entries are shelved. ` +
+  return `${usage} ${purpose} New notes stay shelved, readable via view=memory. ` +
     `Use each ID once per array. ID ${idPattern.source}. Max ${patchBytes} UTF-8 bytes.`;
 }
 
@@ -148,14 +148,15 @@ function memoryPatchDescription(variant: "evaluation" | "recovery" | "dream"): s
 export const TOOL_HELP = {
   memory: {
     read: "Use view=memory. Omit filters for a directory, search for case-sensitive excerpts, or pass memoryIds for current texts. For one ID add versionRef for details or section=revisions for history.",
-    write: "In memory_patch use upsert with text. Omit id for a new note or reuse an exact id to edit. Optional sources use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
-    display: "New entries are shelved. Set display to an array of {id,expanded} for a persistent choice. On continue, show_next lists shelved IDs for the next round only.",
+    write: "Save now with loopforge_dream.memory_patch or at handoff with loopforge_next.evaluation.memory_patch. Use upsert with text. " + MEMORY_ID_GUIDANCE,
+    sources: "Use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
+    display: "On continue, show_next lists shelved IDs for the next round only. For repeated display use display=[{id,expanded:true}]. Set false to shelve. Read omitted text by ID.",
     review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.",
     changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.",
     example: { loopId: "<loopId>", view: "memory", memoryIds: ["plan"] },
   },
   opening: {
-    scope: "held for Dream or successor for continue picks one independent opening. request applies to the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
+    scope: "Choose material for a fresh conversation. Use held in Dream for this attempt, successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
     items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
     example: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
   },
@@ -177,8 +178,8 @@ export const TOOL_HELP = {
 } as const;
 
 export const SUMMARY_GUIDANCE =
-  "Optional. Include results, failed attempts or open questions that spare your direct successor repeated exploration. " +
-  "A fresh next round sees the short report or a link. Keep reusable methods in Loop Memory.";
+  "Optional handoff. Summarize results, failed attempts or open questions that spare your direct successor repeated exploration. " +
+  "A fresh conversation sees the report or a link. Save reusable methods in Loop Memory.";
 
 const GUIDES: FieldGuide[] = [
   {
@@ -189,7 +190,7 @@ const GUIDES: FieldGuide[] = [
     downstream: "Continue work or request a terminal disposition.",
     toolDescription:
       "Required. continue records progress with next_context. complete requests an overall stop. " +
-      "blocked requires blocker. Omit next_context, show_next and opening on either stop. " +
+      "blocked requires blocker and ends the loop. Omit next_context, show_next and opening on either stop. " +
       "A non-passing required after-command rejects only complete.",
     core: true,
     required: true,
@@ -224,7 +225,7 @@ const GUIDES: FieldGuide[] = [
       "The next compile derives same_invocation / agent_continuation (L1) or " +
       "fresh_invocation / agent_requested (L2).",
     toolDescription:
-      "Only and always for continue. " + Object.values(NEXT_CONTEXT_DECISION_GUIDANCE).join(" "),
+      "Required only for continue. " + Object.values(NEXT_CONTEXT_DECISION_GUIDANCE).join(" "),
     required: true,
   },
   {
@@ -311,23 +312,23 @@ export function memoryPatchSchemaHint(
       ...(variant === "recovery" ? {} : {
         remove: { type: "array", items: { type: "string" }, description: "Current IDs to remove." },
         display: {
-          description: "Persistent preference. New entries stay shelved by default.",
+          description: "Set expanded=true to request repeated display as space permits. Set false to shelve without deleting.",
           type: "array", items: { type: "object", properties: {
             id: { type: "string" }, expanded: { type: "boolean" },
           }, required: ["id", "expanded"], additionalProperties: false },
         },
         revisit: {
-          description: "Bookmark a text version without expanding it. Read via section=revisit.",
+          description: "Mark this text version for later review without expanding it. Reading section=revisit leaves marks in place.",
           type: "array", items: { type: "object", properties: {
             id: { type: "string" }, op: { enum: ["mark", "clear"] },
           }, required: ["id", "op"], additionalProperties: false },
         },
         opening: {
           type: ["object", "null"],
-          description: "For an independent start only. See view=help topic=opening for scopes and items. Null cancels.",
+          description: "Select material only if a fresh conversation starts. This does not switch context. See view=help topic=opening. Null cancels.",
         },
         ...(variant === "evaluation" ? { show_next: {
-          type: "array", items: { type: "string" }, description: "On continue, show these shelved IDs for one round.",
+          type: "array", items: { type: "string" }, description: "On continue, request these shelved IDs for the next round only, in either context mode.",
         } } : {}),
       }),
     },

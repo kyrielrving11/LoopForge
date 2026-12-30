@@ -61,10 +61,8 @@ it("published guides use live MCP names and cover the help catalog", () => {
   for (const [topic, help] of Object.entries(TOOL_HELP)) {
     validateToolDispatchInput("loopforge_status", { view: "help", topic });
     if ("tool" in help) {
-      validateToolDispatchInput(help.tool, {
-        submissionHandle: { sessionId: "session", roundId: "round", transactionId: "transaction" },
-        ...help.example,
-      });
+      validateToolDispatchInput(help.tool, help.example);
+      assert.match(help.binding, /submissionHandle.*view=handle/);
       assert.deepEqual(evaluationContractIssues(help.example.evaluation), []);
     } else validateToolDispatchInput("loopforge_status", help.example);
   }
@@ -81,6 +79,13 @@ it("published guides use live MCP names and cover the help catalog", () => {
     const help = text.split(/\r?\n\s*\r?\n/).find(p => p.includes('loopforge_status(view="help")'));
     for (const topic of topics) assert.ok(help?.includes(topic), file + " omits help topic " + topic);
   }
+});
+
+it("keeps the standalone relay receipt path and requires positive history round numbers", () => {
+  validateToolDispatchInput("loopforge_next", { currentUserInstruction: "new input",
+    submissionHandle: { sessionId: "s", roundId: "r", transactionId: "t" }, evaluation: { decision: "complete" } });
+  for (const round of [-1, 0, 1.5]) assert.throws(() =>
+    validateToolDispatchInput("loopforge_status", { loopId: "l", view: "history", round }));
 });
 
 it("HistoryFilter has the same closed nonblank contract in JSON Schema, both status views and dispatch", () => {

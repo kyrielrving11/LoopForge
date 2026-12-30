@@ -231,6 +231,8 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const before = capture(), anchor = handle();
     for (const [args, correction] of [
       [{ decision: "complete" }, /decision inside evaluation/],
+      [{ evaluation: { decision: "complete" }, currentUserInstruction: "PRIVATE" }, /currentUserInstruction alone/],
+      [{ evaluation: { decision: "blocked", blocker: "PRIVATE" }, currentUserInstruction: "PRIVATE" }, /currentUserInstruction alone/],
       [{ evaluation: { decision: "continue" }, next_context: "fresh_invocation" }, /next_context inside evaluation/],
       [{ evaluation, memory_patch: { upsert: [{ text: "PRIVATE" }] } }, /memory_patch inside evaluation/],
       [{ evaluation, output_summary: "PRIVATE", blocker: "PRIVATE" }, /output_summary, blocker inside evaluation/],
@@ -245,6 +247,27 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
       assert.deepEqual(capture(), before);
       assert.deepEqual(handle(), anchor);
     }
+  });
+
+  it("never commits nested write paths as discarded reports", async () => {
+    await activate();
+    const anchor = handle(), before = capture();
+    for (const [key, correction] of [
+      ["recovery", /top-level recovery/], ["target_checkpoint_id", /top-level recovery/],
+      ["currentUserInstruction", /currentUserInstruction alone/], ["evaluation", /one evaluation/],
+    ] as const) {
+      const reply = await next(undefined, { decision: "complete", [key]: "PRIVATE_INPUT" });
+      assert.equal(reply.isError, true, key);
+      const { error } = JSON.parse(reply.agentText!);
+      assert.equal(error.code, "evaluation_invalid");
+      assert.equal(error.retryable, true);
+      assert.match(error.details.diagnostics[0].detail, correction);
+      assert.doesNotMatch(reply.agentText!, /PRIVATE_INPUT/);
+      assert.deepEqual(capture(), before);
+      assert.deepEqual(handle(), anchor);
+    }
+    await next(undefined, evaluation);
+    assert.equal(held().round, 2);
   });
 
   it("rejects misplaced memory operations as a whole and accepts a correction on the same held round", async () => {
@@ -304,6 +327,31 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.equal(held().round, 2);
   });
 
+  it("executes the inline status examples in both introductions, the package guide and Forge", async () => {
+    await activate();
+    await call("loopforge_dream", { submissionHandle: handle(), memory_patch: {
+      upsert: [{ id: "plan", text: "Plan" }, { id: "import", text: "Import" }],
+    } });
+    const before = capture(), anchor = handle();
+    for (const file of ["../README.md", "../README.zh-CN.md", "README.md", "skills/forge/SKILL.md"]) {
+      const examples = readFileSync(file, "utf8").matchAll(/\x60(\{"(?:view|select|topic|section|memoryIds|search)"[^\x60\n]*\})\x60/g);
+      let checked = 0;
+      for (const [, example] of examples) {
+        const args = JSON.parse(example!);
+        assert.ok(!("loopId" in args), file);
+        const response = await call("loopforge_status", { ...args, loopId });
+        const result = JSON.parse(body(response));
+        assert.equal(result.ok, true, file + " " + example);
+        if (args.select) assert.equal(result.select, args.select);
+        if (args.topic) assert.equal(result.topic, args.topic);
+        checked++;
+      }
+      assert.ok(checked, file + " needs a working status example");
+    }
+    assert.deepEqual(capture(), before);
+    assert.deepEqual(handle(), anchor);
+  });
+
   it("keeps hosted reads actionable without private page metadata or duplicate text", async () => {
     await activate();
     const read = async (args = {}) => {
@@ -316,6 +364,10 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const visible = JSON.parse(sessionRead.agentText!);
     assert.ok("last_submission" in visible && "checkpoints" in visible);
     assert.ok(!("metrics" in visible) && !("submissionHandle" in visible));
+    const counts = await read({ view: "loop" });
+    assert.equal(counts.committed_rounds, 0);
+    assert.equal(counts.policy_metrics.committedRounds, 0);
+    assert.ok(!("loopId" in counts) && !("loopId" in counts.policy_metrics));
     const memory = { view: "memory" };
     assert.deepEqual(await read(memory), { ok: true, ...memory, items: [], coverage: "complete" });
     const before = capture();

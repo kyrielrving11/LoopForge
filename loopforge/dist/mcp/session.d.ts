@@ -393,6 +393,7 @@ export declare class SessionManager implements SessionRegistry {
      *  queue/lease, and the exact handle is re-checked before lease renewal. */
     recover(handle: unknown, recovery: unknown, inputs?: InvocationInputs): Promise<AdvanceResult>;
     private recoveryDisabledResult;
+    private inactiveCheckpoint;
     /** v3.9.7: Agent-created mid-round savepoint. v4.0.0: handle identity is
      *  checked before the queue and again before lease renewal; capture/save
      *  happen only after both. A checkpoint never changes the handle. */

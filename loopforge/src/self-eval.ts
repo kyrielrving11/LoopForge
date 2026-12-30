@@ -159,6 +159,17 @@ export function evaluationContractIssues(
   } else if (decision !== "continue" && decision !== "complete" && decision !== "blocked") {
     push("decision", "invalid_value", "continue | complete | blocked");
   }
+  // Never downgrade another write path to an optional report. Accepting
+  // this evaluation could retire the only attempt able to perform it.
+  for (const key of ["recovery", "target_checkpoint_id", "currentUserInstruction", "evaluation"]) {
+    if (!Object.hasOwn(raw, key)) continue;
+    const correction = key === "currentUserInstruction"
+      ? "Send currentUserInstruction alone at the top level. Review the refreshed work before evaluating."
+      : key === "evaluation"
+        ? "Use one evaluation object at the top level."
+        : "Use top-level recovery with target_checkpoint_id and reason instead of evaluation.";
+    push(key, "invalid_relation", `${correction} The round has not advanced.`);
+  }
   // Dropping an edit as an unknown report could commit the round and retire its author.
   for (const key of MEMORY_PATCH_GUIDANCE.shape.rootFields) {
     if (!Object.hasOwn(raw, key)) continue;

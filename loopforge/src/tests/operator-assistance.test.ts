@@ -239,13 +239,14 @@ describe("MCP — operator assistance request/respond", () => {
       assert.equal(persistedLineage.pause_reason, "operator_assistance");
       assert.equal(persistedLineage.pending_operator_request, requestId);
 
-      // Every write path refuses silently (no entry, no handle rotation).
+      // Blocked writes give an explicit refusal without retiring the question.
       const entriesBefore = store.entries.length;
       const next = await TOOL_HANDLERS.loopforge_next(mgr, {
         submissionHandle: handle,
         evaluation: evaluationFor({ decision: "continue" }),
       });
       assert.equal(next.prompt, null);
+      assert.equal(next.error, "assistance_pending");
       assert.equal(next.sessionStatus, "paused");
       assert.match(String(next.stopDetail), /operator assistance/i);
       assert.equal(store.entries.length, entriesBefore);
@@ -256,7 +257,11 @@ describe("MCP — operator assistance request/respond", () => {
         memory_patch: { upsert: [{ id: "plan", text: "should not apply" }] },
       });
       assert.equal(dream.prompt, null);
+      assert.equal(dream.error, "assistance_pending");
       assert.equal(dream.sessionStatus, "paused");
+      const checkpoint = await TOOL_HANDLERS.loopforge_checkpoint(mgr, { submissionHandle: handle });
+      assert.equal(checkpoint.error, "assistance_pending");
+      assert.deepEqual(checkpoint.submissionHandle, handle);
       assert.equal(store.entries.length, entriesBefore);
       assert.equal(mgr.getByLoopId(loopId)?.roundSnapshot?.dreams.length, 0);
 

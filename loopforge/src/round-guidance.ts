@@ -42,7 +42,8 @@ export const ROUND_BOUNDARY_NON_BOUNDARIES =
 /** The Agent decides whether a blocker needs external input. LoopForge only
  *  exposes the durable collaboration route; it never parses or opens one. */
 export const OPERATOR_ASSISTANCE_GUIDANCE =
-  "Use loopforge_operator_assist when an operator answer can unblock progress.";
+  "Use loopforge_operator_assist when an operator answer can unblock progress. " +
+  "While waiting, check view=session and defer other writes until the answer is applied.";
 
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`INVOCATION_LOST_CHECK`) and the server-density continuity rules

@@ -240,7 +240,16 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
       assert.equal(result.ok, true);
       assert.equal(result.topic, topic);
       assert.ok((result.guide as Record<string, unknown>).example);
-      assert.doesNotMatch(JSON.stringify(result), /submissionHandle|revision-11/);
+      // Standalone syntax uses placeholders, never the live work or its identifiers.
+      const text = JSON.stringify(result);
+      assert.doesNotMatch(text, /revision-11/);
+      const currentHandle = resumed.submissionHandle as Record<string, string>;
+      for (const value of Object.values(currentHandle)) assert.ok(!text.includes(value));
+      if (topic === "opening") {
+        const guide = result.guide as { example: { submissionHandle: unknown } };
+        assert.deepEqual(guide.example.submissionHandle,
+          { sessionId: "<sessionId>", roundId: "<roundId>", transactionId: "<transactionId>" });
+      } else assert.doesNotMatch(text, /submissionHandle/);
     }
     const currentPage = await read("current");
     const current = (currentPage.items as Record<string, unknown>[])[0]!;

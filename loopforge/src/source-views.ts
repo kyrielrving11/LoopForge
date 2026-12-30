@@ -337,12 +337,13 @@ export function readSourceView(store: LoopStore, loopId: string, view: SourceVie
     ? replayLoopMemory(history, { until: held.round, heldDreams: held.dreams, held }) : null;
   const unresolved = new Set(resolved.unresolved);
   const instruction = held?.promptArtifact?.currentUserInstruction;
+  const { heldId, ...changes } = boundaryChanges(held?.sources, last?.evidencePosture);
   const constraints = new Set(uniqueNormalized(held?.operatorAcceptance?.hard_constraints ?? []));
   const location = held && {
     focus,
     context: { mode: held.promptArtifact?.contextMode, reason: held.promptArtifact?.contextReason,
       invocationStartRound: held.promptArtifact?.invocationStartRound },
-    changes: boundaryChanges(held.sources, last?.evidencePosture),
+    changes: bound ? changes : { heldId, ...changes },
     planConstraints: held.compiled?.planConstraints.filter(c => !constraints.has(c)) ?? [],
     ...(instruction && instruction !== held.operatorAcceptance?.task.trim()
       ? { instruction: { origin: "unverified_relay", text: instruction } } : {}),

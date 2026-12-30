@@ -44,6 +44,9 @@ does not require a submission. Check the workspace and observations.
 Use `loopforge_next` with one decision. Put all round fields inside
 `evaluation`, including `next_context` and `memory_patch` when used.
 Omit `memory_patch` when nothing changed.
+Keep `recovery` and `currentUserInstruction` outside `evaluation`.
+To consider a new instruction before stopping, send `currentUserInstruction`
+alone to `loopforge_next`, review the updated work, then decide.
 
 | Decision | When to use it | Additional field |
 | --- | --- | --- |
@@ -52,8 +55,10 @@ Omit `memory_patch` when nothing changed.
 | `blocked` | You intend to end the loop with an unresolved obstacle | `blocker` describing the obstacle |
 
 If the host offers `loopforge_operator_assist` and an answer can unblock the
-round, request assistance and relay the actual answer. On reconnect, respect
-a pending request. Leave hosted recovery to the supervisor.
+round, request assistance and relay the actual answer. On `assistance_pending`,
+read `pendingOperatorRequest` in `loopforge_status(view="session")`. Resolve
+the [pending question](references/recovery-and-views.md#operator-assistance-and-delegation)
+before any other write. Leave hosted recovery to the supervisor.
 Without an answer channel, continue independent work or submit `blocked`
 when no progress is possible.
 Use `loopforge_checkpoint` to save a mid-round restore point. For rollback, read the

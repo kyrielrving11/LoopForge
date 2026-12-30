@@ -11,7 +11,7 @@ Node.js 18 or newer and has zero runtime dependencies. The version in
 `package.json` is the package version source.
 
 For the product rationale and responsibility boundary, see the
-[project README](https://github.com/kyrielrving11/LoopForge#readme) or [Chinese overview](https://github.com/kyrielrving11/LoopForge/blob/main/README.zh-CN.md).
+[project README](https://github.com/kyrielrving11/LoopForge/blob/main/README.md) or [Chinese overview](https://github.com/kyrielrving11/LoopForge/blob/main/README.zh-CN.md).
 
 ## Install and connect
 
@@ -193,6 +193,13 @@ outer whitespace.
 A matching task is displayed once. Each explicit
 relay is an independent event. Omit the parameter for ordinary redelivery.
 The initial task and acceptance remain immutable.
+
+To act on new information before judging the work, send `currentUserInstruction`
+alone to `loopforge_next` and review the refreshed prompt. Keep it outside
+`evaluation`. Hosted calls combining it with `complete` or `blocked` are
+refused before submission because the old conversation cannot receive the
+stop receipt. Standalone callers that submit work with a relay must check
+`incoming.status` separately. A committed stop leaves the relay `not_received`.
 
 ### Received inputs and current work in 4.2.0
 
@@ -677,7 +684,9 @@ questions for the direct successor, who can read the committed summary with
 Consult `loopforge_next` for the full field descriptions.
 
 Keep memory operations inside `evaluation.memory_patch` when submitting a round.
-Misplaced operations are rejected before the round advances. For mid-round
+For rollback, put `target_checkpoint_id` and `reason` inside top-level
+`recovery`. Nesting a rollback or a relay inside `evaluation` returns
+`evaluation_invalid` and leaves the round open for correction. For mid-round
 edits, send `memory_patch` directly to `loopforge_dream` and check `dream.applied`.
 
 In hosted mode a successful fresh handoff or stop ends the old conversation
@@ -699,15 +708,18 @@ delivers the operator's actual answer, recompiles the SAME round/attempt with an
 operator-provided guidance (relayed by the Agent; not machine-verified), never a
 permission or Machine Evidence, and the Agent decides whether to use it. See the
 MCP tool schemas for exact input shapes. A controlled host binds requests and replies.
-When retrying a request,
-keep the question and context unchanged. A standalone client repeating an identical response
+While waiting, `loopforge_next`, `loopforge_dream`, `loopforge_checkpoint` and
+a different question return `assistance_pending`. Check `pendingOperatorRequest`
+in `loopforge_status(view="session")`. For `awaiting_operator`, ask the recorded
+question and relay the actual answer. For `answered_prompt_pending`, have the
+lifecycle owner resume to publish the saved answer. Keep the full payload
+unchanged when repeating a request. A standalone client repeating an identical response
 with the live handle receives an acknowledgement with `answeredRequestId`.
 A repeated answer leaves the handle unchanged. A standalone client can
 recover the question with `loopforge_resume`. The controlled host clears
 its pending question after publication. Inspect the session if an answer
-reply is lost. When `pauseReason` is
-`operator_assistance`, use `pendingOperatorRequest.requestId` and the
-returned handle to relay the actual answer. For a disconnected hosted loop,
+reply is lost. Only standalone clients supply `pendingOperatorRequest.requestId`
+and the returned handle to relay the answer. For a disconnected hosted loop,
 use the [adapter recovery steps](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.md#answer-a-saved-question).
 A paused or stalled session can resume. Only `completed`, `blocked` and
 `cancelled` reach terminal listeners.

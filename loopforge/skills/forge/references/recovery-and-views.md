@@ -234,8 +234,17 @@ republish the held state. Status is read-only.
 
 If a missing decision can be supplied now and the tool is available, call `loopforge_operator_assist`
 with `operation="request"`, `question` and `blocker`.
-This pauses the held attempt. Ask the operator and relay the actual answer
-using `operation="respond"` and `response`. Standalone clients also supply the current handle on both calls and `requestId` on the answer.
+This pauses the held attempt. On `assistance_pending`, inspect
+`pendingOperatorRequest.status` in `loopforge_status(view="session")`.
+
+- `awaiting_operator` means ask the recorded question and relay the actual
+  answer using `operation="respond"` and `response`. Standalone clients also
+  supply the current handle on both calls and `requestId` on the answer.
+- `answered_prompt_pending` means the answer was recorded. Have the lifecycle
+  owner resume to publish it. Do not answer again.
+- If the question is unavailable, ask the lifecycle owner to inspect the
+  saved round. Do not invent a replacement.
+
 Follow the updated prompt. The host binds the new work version and clears
 the answered request. If the answer reply was lost, inspect the session
 before sending anything else. Only a standalone client with the same request

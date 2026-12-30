@@ -23,7 +23,7 @@ export declare const ROUND_BOUNDARY_SUBMISSION: string;
 export declare const ROUND_BOUNDARY_NON_BOUNDARIES = "Time, redelivery, checkpoints, restores, dreams and resume do not end a round.";
 /** The Agent decides whether a blocker needs external input. LoopForge only
  *  exposes the durable collaboration route; it never parses or opens one. */
-export declare const OPERATOR_ASSISTANCE_GUIDANCE = "Use loopforge_operator_assist when an operator answer can unblock progress.";
+export declare const OPERATOR_ASSISTANCE_GUIDANCE: string;
 /** The ONE routing instruction for a lost invocation. The L1/L0 self check
  *  (`INVOCATION_LOST_CHECK`) and the server-density continuity rules
  *  (`CONTEXT_CONTINUITY_RULES`) both use it, so the route cannot drift between

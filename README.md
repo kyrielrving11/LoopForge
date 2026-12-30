@@ -26,24 +26,16 @@ The [package guide](./loopforge/README.md) documents the full 4.2.0 interface.
 
 ## How it works
 
-A long coding task is a series of work slices. Conversation history can hold
-unfinished edits, rejected attempts or abandoned changes, so LoopForge makes
-the boundary between slices explicit:
+A long coding task is a series of work slices. The Agent starts from the
+current prompt, works in the repository and chooses how to proceed.
 
 ```text
-compile a prompt from committed state
-              |
-              v
-agent performs one coherent work slice
-              |
-              v
-agent submits an evaluation or requests recovery
-              |
-              v
-LoopForge captures observations, then commits or rejects
-              |
-              v
-compile the next prompt from the new committed state
+Held round
+├─ evaluation → collect observations
+│  ├─ accepted → commit the round, then continue or stop
+│  └─ rejected → repair the same round in the same conversation
+├─ recovery → record the directive → restore and verify → redo in fresh context
+└─ operator question → wait for an answer → refresh the same attempt
 ```
 
 A **round** is one coherent work slice. An **attempt** is one submission for
@@ -80,10 +72,11 @@ progress.
   call to the current loop, work version and pending question. A standalone
   client passes the latest `submissionHandle`, plus `loopId`, `requestId` or
   `sessionId` where a tool asks for them. A stale request cannot write.
-- When blocked, the Agent can ask the operator through
-  `loopforge_operator_assist`. The Vault records the question and the actual
-  answer, which guides the same attempt but grants no permission and is not
-  machine evidence.
+- If `loopforge_operator_assist` is available, the Agent can pause for an
+  answer. On `assistance_pending`, read `loopforge_status(view="session")`
+  and resolve the pending question before writing again. The Vault records
+  the exchange as guidance for this round. It grants no permission and
+  supplies no machine evidence.
 
 The operator's task, success criteria, criterion bindings and hard
 constraints stay fixed for the whole loop. Working hypotheses belong in Loop
@@ -131,9 +124,11 @@ commands, file locations and recovery are covered in the
    one.
 2. Make one coherent change in the workspace.
 3. Inspect the workspace and the observations from configured commands.
-4. Submit one evaluation, or one explicit recovery request. Every evaluation
-   needs a `decision`: `continue` with `next_context`, `complete`, or
-   `blocked` with a `blocker`. Include `memory_patch` only when memory changes.
+4. Call `loopforge_next` with a top-level `evaluation` or `recovery`.
+   Inside `evaluation`, set `decision` to `continue` with `next_context`,
+   `complete`, or `blocked` with a `blocker`. Include `memory_patch` only
+   when memory changes. To review a new instruction before deciding,
+   send `currentUserInstruction` alone first.
 5. Read the receipt when returned. A successful hosted switch or stop ends the
    old conversation without a tool reply. A rejected attempt stays in the same
    round. If the outcome is unknown, check `view="session"` and `view="history"`

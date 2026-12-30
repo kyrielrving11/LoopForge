@@ -158,13 +158,17 @@ export const TOOL_HELP = {
   },
   opening: {
     tool: "loopforge_next",
+    binding: "Replace the entire submissionHandle with the latest one from the held work or view=handle.",
     usage: 'For a shelved note next round, evaluation.memory_patch.show_next=["plan"] works even with fresh_invocation. Use opening when display depends on a fresh start or you need inputs or observations. Replace plan with your note ID.',
     scope: "Use held in Dream for a fresh conversation in this round, including after a retry. Use successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
     items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
-    example: { evaluation: {
-      decision: "continue", next_context: "fresh_invocation",
-      memory_patch: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
-    } },
+    example: {
+      submissionHandle: { sessionId: "<sessionId>", roundId: "<roundId>", transactionId: "<transactionId>" },
+      evaluation: {
+        decision: "continue", next_context: "fresh_invocation",
+        memory_patch: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
+      },
+    },
   },
   inputs: {
     read: "Use view=inputs. Omit select for history. directory lists positions and display choices without bodies. active shows surviving parts and edits. read retrieves originals, including retired parts. Check unresolved scope.",
@@ -297,6 +301,7 @@ function openingItem(kind: OpeningItem["kind"], fields: Record<string, unknown>)
 export function memoryPatchSchemaHint(
   variant: "evaluation" | "recovery" | "dream",
 ): Record<string, unknown> {
+  const memoryId = { type: "string", pattern: LOOP_MEMORY_LIMITS.idPattern.source };
   const description = variant === "recovery"
     ? MEMORY_PATCH_GUIDANCE.recoveryDescription
     : variant === "dream"
@@ -313,27 +318,28 @@ export function memoryPatchSchemaHint(
         items: {
           type: "object",
           required: ["text"],
+          additionalProperties: false,
           properties: {
-            id: { type: "string" },
-            text: { type: "string", description: "Nonempty verbatim author text." },
-            title: { type: ["string", "null"], description: "Helps find a shelved note in the directory. Null clears." },
-            sources: { type: "array", items: { type: "string" },
+            id: memoryId,
+            text: { type: "string", pattern: "\\S", description: "Nonempty verbatim author text." },
+            title: { type: ["string", "null"], pattern: "\\S", description: "Helps find a shelved note in the directory. Null clears." },
+            sources: { type: "array", uniqueItems: true, items: { type: "string", pattern: "\\S" },
               description: "Exact visible input, observation or memory version refs. Omit to inherit, [] clears." },
           },
         },
       },
       ...(variant === "recovery" ? {} : {
-        remove: { type: "array", items: { type: "string" }, description: "Current IDs to remove." },
+        remove: { type: "array", uniqueItems: true, items: memoryId, description: "Current IDs to remove." },
         display: {
           description: "Set expanded=true to request repeated display as space permits. Set false to shelve without deleting.",
           type: "array", items: { type: "object", properties: {
-            id: { type: "string" }, expanded: { type: "boolean" },
+            id: memoryId, expanded: { type: "boolean" },
           }, required: ["id", "expanded"], additionalProperties: false },
         },
         revisit: {
           description: "When a judgment needs rechecking, mark this text version for later review without expanding it. Reading section=revisit leaves marks in place. If earlierText is true, use mark.markedAt as versionRef to read the marked text.",
           type: "array", items: { type: "object", properties: {
-            id: { type: "string" }, op: { enum: ["mark", "clear"] },
+            id: memoryId, op: { enum: ["mark", "clear"] },
           }, required: ["id", "op"], additionalProperties: false },
         },
         opening: {
@@ -350,7 +356,7 @@ export function memoryPatchSchemaHint(
             items: {
               type: "array", minItems: 1, uniqueItems: true, description: "Choose distinct references in priority order.",
               items: { oneOf: [
-                openingItem("memory", { memoryId: { type: "string" } }),
+                openingItem("memory", { memoryId }),
                 openingItem("input", { ref: { type: "string", description: "localRef from select=active." }, partId: { type: "string" } }),
                 openingItem("observation", { ref: { type: "string" } }),
                 openingItem("initial", { excerpt: INITIAL_EXCERPT_SCHEMA }),
@@ -359,7 +365,7 @@ export function memoryPatchSchemaHint(
           },
         },
         ...(variant === "evaluation" ? { show_next: {
-          type: "array", items: { type: "string" }, description: "On continue, request these shelved IDs for the next round only, in either context mode.",
+          type: "array", uniqueItems: true, items: memoryId, description: "On continue, request these shelved IDs for the next round only, in either context mode.",
         } } : {}),
       }),
     },

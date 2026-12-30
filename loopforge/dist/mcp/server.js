@@ -76,7 +76,7 @@ export function applyToolEnvelope(output) {
 /** Keep verification material on the supervisor side. Only project known
  * envelope fields, never rewrite source text, human IDs or memory references. */
 function agentReceipt(result) {
-    const { prompt, loopId, sessionId, submissionHandle, guidanceId, stateHash, deliveryRef, contextReason, contextMode, level, requestId, answeredRequestId, lease, metrics, ...visible } = result;
+    const { prompt, loopId, sessionId, submissionHandle, guidanceId, stateHash, deliveryRef, contextReason, contextMode, level, requestId, answeredRequestId, pendingOperatorRequestId, lease, metrics, ...visible } = result;
     if (isRecord(visible.pendingOperatorRequest)) {
         const { requestId, ...question } = visible.pendingOperatorRequest;
         visible.pendingOperatorRequest = question;
@@ -85,6 +85,12 @@ function agentReceipt(result) {
         const { code, message, retryable, details } = visible.error;
         if (code === "submission_handle_mismatch" || code === "submission_handle_required") {
             visible.error = { code, message: "Work changed. Review loopforge_status(view=current) before deciding whether to retry.", retryable };
+        }
+        else if (code === "assistance_pending") {
+            delete visible.stopDetail;
+            visible.error = { code, retryable, message: 'Check pendingOperatorRequest in loopforge_status(view="session"). If awaiting_operator, ' +
+                    'ask that question and relay the actual answer with loopforge_operator_assist(operation="respond"). ' +
+                    'Otherwise ask the host to resume.' };
         }
         else if (code === "session_not_found") {
             visible.error = { code, message: "The host must restore the session. Check history before repeating any action.", retryable };
@@ -101,11 +107,23 @@ function agentReceipt(result) {
 }
 /** A hosted read needs no private delivery receipt. Project the page once,
  * after validation and pagination. Never traverse source bodies or fragments. */
-function hostedRead(page) {
+function hostedRead(page, view) {
+    if (view === "loop") {
+        const { loopId, ...counts } = page;
+        if (isRecord(counts.policy_metrics)) {
+            const { loopId, ...metrics } = counts.policy_metrics;
+            counts.policy_metrics = metrics;
+        }
+        return counts;
+    }
     const unbind = (example) => { if (isRecord(example))
         delete example.loopId; };
-    if (page.view === "help" && isRecord(page.guide))
+    if (page.view === "help" && isRecord(page.guide)) {
+        delete page.guide.binding;
         unbind(page.guide.example);
+        if (isRecord(page.guide.example))
+            delete page.guide.example.submissionHandle;
+    }
     if (page.scope !== "visible_branch" || !Array.isArray(page.items))
         return page;
     const { loopId, branchId, version, rules, scope, event, purpose, snapshotRef, gaps, ...read } = page;
@@ -487,7 +505,7 @@ export class McpServer {
         if (!handler)
             throw new JsonRpcError(-32602, `Unknown tool: ${name}`);
         try {
-            validateToolDispatchInput(name, args);
+            validateToolDispatchInput(name, args, this.channel ? "hosted" : "standalone");
         }
         catch (error) {
             if (error instanceof ToolInputValidationError) {
@@ -516,7 +534,7 @@ export class McpServer {
         }
         const isError = wrapped.ok === false;
         if (this.channel && name === "loopforge_status" && !isError)
-            wrapped = hostedRead(wrapped);
+            wrapped = hostedRead(wrapped, args.view);
         // Extract the compiled prompt (present in start/next/resume responses).
         // MCP content annotations signal priority to the host so it can
         // preserve critical assistant-facing content during compaction.

@@ -3835,6 +3835,18 @@ export class SessionManager implements SessionRegistry {
     };
   }
 
+  private inactiveCheckpoint(session: McpSession): Record<string, unknown> {
+    const { submissionHandle, pauseReason, stopDetail } = this.sessionStateResult(session);
+    const waiting = session.status === "paused" && pauseReason === "operator_assistance";
+    return {
+      error: waiting ? "assistance_pending" : "checkpoint_invalid",
+      errorMessage: waiting ? stopDetail : `Session is ${session.status}. A checkpoint requires a running held evaluation.`,
+      sessionId: session.sessionId,
+      ...(submissionHandle ? { submissionHandle } : {}),
+      details: { reason_code: waiting ? "assistance_pending" : "session_not_running" },
+    };
+  }
+
   /** v3.9.7: Agent-created mid-round savepoint. v4.0.0: handle identity is
    *  checked before the queue and again before lease renewal; capture/save
    *  happen only after both. A checkpoint never changes the handle. */
@@ -3858,16 +3870,7 @@ export class SessionManager implements SessionRegistry {
         sessionId: parsed.sessionId,
       };
     }
-    if (session.status !== "running") {
-      const current = makeSubmissionHandle(session);
-      return {
-        error: "checkpoint_invalid",
-        errorMessage: `Session is ${session.status}; a checkpoint requires a running held evaluation.`,
-        sessionId: session.sessionId,
-        ...(current ? { submissionHandle: current } : {}),
-        details: { reason_code: "session_not_running" },
-      };
-    }
+    if (session.status !== "running") return this.inactiveCheckpoint(session);
     const check = validateSubmissionHandle(parsed, session);
     if (!check.ok) return this.checkpointMismatchResult(check, session);
 
@@ -3880,16 +3883,7 @@ export class SessionManager implements SessionRegistry {
           sessionId: session.sessionId,
         };
       }
-      if (current.status !== "running") {
-        const currentHandle = makeSubmissionHandle(current);
-        return {
-          error: "checkpoint_invalid",
-          errorMessage: `Session is ${current.status}; a checkpoint requires a running held evaluation.`,
-          sessionId: current.sessionId,
-          ...(currentHandle ? { submissionHandle: currentHandle } : {}),
-          details: { reason_code: "session_not_running" },
-        };
-      }
+      if (current.status !== "running") return this.inactiveCheckpoint(current);
 
       // Authoritative re-check: after the queue is acquired, before the lease
       // heartbeat. A checkpoint must never capture or save for a stale handle.

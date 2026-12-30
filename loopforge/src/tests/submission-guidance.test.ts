@@ -170,6 +170,12 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       assert.equal(upsert.required, undefined);
       const entry = upsert.items as SchemaNode;
       assert.equal(entry.type, "object");
+      assert.equal(entry.additionalProperties, false);
+      const fields = entry.properties as Record<string, SchemaNode>;
+      assert.equal(fields.id.pattern, LOOP_MEMORY_LIMITS.idPattern.source);
+      assert.equal(fields.text.pattern, "\\S");
+      assert.equal(fields.title.pattern, "\\S");
+      assert.equal(fields.sources.uniqueItems, true);
       assert.deepEqual(entry.required, ["text"]);
       assert.deepEqual(
         Object.keys(entry.properties as SchemaNode).sort(),
@@ -182,6 +188,13 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       } else {
         const remove = (node.properties as SchemaNode).remove as SchemaNode;
         assert.equal(remove.type, "array");
+        assert.equal(remove.uniqueItems, true);
+        assert.deepEqual(remove.items, fields.id);
+        if (parent === evaluation) {
+          const show = (node.properties as SchemaNode).show_next as SchemaNode;
+          assert.equal(show.uniqueItems, true);
+          assert.deepEqual(show.items, fields.id);
+        }
         assert.equal((remove.items as SchemaNode).type, "string");
       }
     }

@@ -279,6 +279,8 @@ describe("U2 / orientation, full details and initial acceptance", () => {
       page = hosted({ cursor: String(page.nextCursor) });
     }
     delete standalone.heldId;
+    assert.ok(standalone.work.changes.heldId);
+    delete standalone.work.changes.heldId;
     for (const route of Object.values(standalone.work.read) as {loopId?: string}[]) delete route.loopId;
     assert.deepEqual(JSON.parse(bound), standalone);
     await receive("new");

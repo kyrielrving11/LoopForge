@@ -20,22 +20,15 @@ LoopForge 是一个本地 TypeScript runtime 和 MCP server，用来承接跨越
 
 ## 一次循环如何运作
 
-长期编码任务由一段段工作组成。对话历史里可能留有未完成的修改、被拒绝的尝试或被放弃的改动，所以 LoopForge 把每段工作之间的边界明确记录下来：
+长期编码任务由一段段工作组成。Agent 根据当前提示词在仓库里工作，随后选择下一步。
 
 ```text
-根据已提交状态编译提示词
-              |
-              v
-Agent 完成一个连贯的工作切片
-              |
-              v
-Agent 提交评估，或请求恢复
-              |
-              v
-LoopForge 采集观察，然后提交或拒绝
-              |
-              v
-根据新的已提交状态编译下一次提示词
+当前轮次
+├─ 提交评估 → 采集观察
+│  ├─ 接受 → 提交本轮，然后继续或结束
+│  └─ 拒绝 → 在原会话、原轮次内修复
+├─ 请求回滚 → 记录恢复指令 → 还原并核验 → 在新会话中重做
+└─ 请求人工协助 → 等待答复 → 刷新本轮的同一次尝试
 ```
 
 **轮次（round）** 是一段有明确边界的工作。**尝试（attempt）** 是针对同一轮的一次提交。被拒绝的尝试可以在原轮修复，不会进入轮次历史。**检查点（checkpoint）** 是恢复用的材料，不算工作进展。
@@ -48,7 +41,7 @@ LoopForge 采集观察，然后提交或拒绝
 - 恢复由 Agent 发起并经过验证。只有 Agent 可以请求恢复并选择检查点。LoopForge 记录回滚指令，还原工作区和 Git 状态，验证恢复完成后再发出重做提示词。恢复失败时保持待处理，可以继续恢复。
 - Loop Memory 属于当前 loop。它是 Agent 在当前分支上唯一持久的认知通道，通过 `memory_patch` 更新，不会作为证据或完成校验的依据。`loopforge_dream` 可以在不新增轮次、不改动工作区的情况下改写当前轮次的 Loop Memory。LoopForge 不读取也不写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
 - 提交句柄保护当前轮次。受控宿主会把每次调用绑定到当前 loop、工作版本和待答问题。独立客户端需要传入最新的 `submissionHandle`，并在工具要求时附上 `loopId`、`requestId` 或 `sessionId`。过期请求无法写入。
-- Agent 受阻时，可以通过 `loopforge_operator_assist` 向操作者提问。Vault 会记录问题和实际答复；答复只用于当前尝试，不授予权限，也不是机器证据。
+- 有 `loopforge_operator_assist` 工具时，Agent 可以暂停并向操作者提问。收到 `assistance_pending` 后，先用 `loopforge_status(view="session")` 查看并处理待答问题，再继续写入。Vault 会记录问答，供本轮参考。答复不能授予权限或充当机器证据。
 
 操作者在 loop 开始时设定的任务、验收标准及其命令绑定（`criterionBindings`）和硬约束，在整个 loop 中保持不变。工作假设写在 Loop Memory 里。
 
@@ -84,7 +77,7 @@ claude mcp add loopforge -- node "$Core" mcp --workspace "$Project"
 1. 从宿主给出的提示词开始；直接使用 MCP 时，先调用 `loopforge_status(view="all")`，再恢复已有 loop 或新建一个。
 2. 在工作区完成一个连贯的改动。
 3. 检查工作区，以及配置命令产生的观察结果。
-4. 提交一次评估，或一次明确的恢复请求。每次评估都需要 `decision`：继续用 `continue` 加 `next_context`，完成用 `complete`，受阻用 `blocked` 加 `blocker`。只有记忆发生变化时才带 `memory_patch`。
+4. 调用 `loopforge_next`，在顶层传 `evaluation` 或 `recovery`。在 `evaluation` 内设置 `decision`，继续用 `continue` 加 `next_context`，完成用 `complete`，受阻用 `blocked` 加 `blocker`。只有记忆发生变化时才带 `memory_patch`。有新指令需要先核对时，先单独传 `currentUserInstruction`，再根据新提示决定如何交轮。
 5. 收到回执时检查结果。托管模式下，成功切换新会话或结束任务时，旧会话不会收到工具回复。被拒绝的尝试留在同一轮。若结果仍不确定，先核对 `view="session"` 和 `view="history"`，再决定是否重复工作。
 
 需要调用示例时，使用 `loopforge_status(view="help")`。可用 `topic` 指定 `memory`、`opening`、`inputs`、`history` 或 `compare`。

@@ -352,7 +352,7 @@ const TOOL_BASE_SCHEMAS = [
         ...statusViews(false),
         topic: { type: "string", enum: Object.keys(TOOL_HELP), description: "Pass a topic alone for usage and an example. No loop needed." },
         round: {
-          type: "number" as const,
+          type: "integer" as const, minimum: 1,
           description: "One round of history.",
         },
         select: { type: "string", enum: Object.values(STATUS_SELECTORS).flat(),
@@ -944,7 +944,7 @@ export const TOOL_SCHEMAS = TOOL_BASE_SCHEMAS.map((schema) => ({
 // private call still uses the strict standalone dispatch and lease checks.
 const hostedDescriptions: Record<string, string> = {
   loopforge_status: "Call with {} for the work index. Use view=memory for a directory, add search for case-sensitive excerpts or memoryIds for text. Use inputs for originals, history for reports, session for receipts and checkpoints, help for examples.",
-  loopforge_next: "Submit evaluation to continue work or end the loop (complete or blocked). For rollback submit recovery alone. With currentUserInstruction alone, update this round without advancing. A rejection retries this round.",
+  loopforge_next: "Submit evaluation to continue work or end the loop (complete or blocked). For rollback submit recovery alone. Send currentUserInstruction alone to refresh this round before evaluating. Never combine it with complete or blocked. A rejection retries this round.",
   loopforge_checkpoint: "Save the workspace for optional recovery. No arguments. This does not submit work.",
   loopforge_dream: HOSTED_DREAM_GUIDANCE + DREAM_TOOL_DESCRIPTION,
   loopforge_operator_assist: OPERATOR_ASSISTANCE_GUIDANCE +
@@ -1068,10 +1068,18 @@ function validateSchema(value: unknown, schema: JsonSchema, path: string): void 
 export function validateToolDispatchInput(
   name: string,
   input: Record<string, unknown>,
+  audience: "standalone" | "hosted" = "standalone",
 ): void {
   const contract = TOOL_DISPATCH_SCHEMAS.find((schema) => schema.name === name);
   if (!contract) throw new ToolInputValidationError(`Unknown tool: ${name}`);
   if (name === "loopforge_next") {
+    // A host retires the caller on a stop. The model would never receive
+    // the not_received receipt for a relay that has no successor.
+    if (audience === "hosted" && input.currentUserInstruction !== undefined && isRecord(input.evaluation) &&
+        (input.evaluation.decision === "complete" || input.evaluation.decision === "blocked")) {
+      throw new ToolInputValidationError(
+        "Send currentUserInstruction alone and review the refreshed work before deciding whether to stop.");
+    }
     const fields = submittedFieldPaths(input);
     if (fields.length) {
       const target = fields.length === 1 && fields[0] === "memory_patch" && Object.hasOwn(input, "recovery")
@@ -1151,6 +1159,18 @@ function advanceOutput(result: AdvanceResult): Record<string, unknown> {
     ...(warnings && warnings.length > 0 ? { warnings: [...warnings] } : {}),
     ...(receipt ? { submission_receipt: summarizeSubmissionReceipt(receipt) } : {}),
   };
+}
+
+/** A pending question is a successful pause for request/resume, but a
+ * refused edit for next/Dream. An inactive success would retire the host
+ * conversation that must carry the answer. */
+function heldWriteOutput(result: AdvanceResult): Record<string, unknown> {
+  const output = advanceOutput(result);
+  if (result.sessionStatus === "paused" && result.pauseReason === "operator_assistance" &&
+      !result.prompt && !result.submission_receipt && !result.recovery) {
+    return { ...output, error: "assistance_pending", errorMessage: result.stopDetail };
+  }
+  return output;
 }
 
 /** v3.9.4: the stable envelope for a prompt-projection code defect. */
@@ -1412,7 +1432,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
     if (rawInstruction !== undefined && !result.incoming) {
       result = { ...result, incoming: { status: "not_received" }, inputDelivery: "none" };
     }
-    return advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
+    return heldWriteOutput({ ...result, ...(loopId ? { loopId } : {}) });
   },
 
   async loopforge_dream(mgr, input): Promise<Record<string, unknown>> {
@@ -1449,7 +1469,7 @@ export const TOOL_HANDLERS: Record<string, ToolHandler> = {
         ...(result.dream ? { dream: result.dream } : {}),
       };
     }
-    const output = advanceOutput({ ...result, ...(loopId ? { loopId } : {}) });
+    const output = heldWriteOutput({ ...result, ...(loopId ? { loopId } : {}) });
     if (result.dream?.delivery !== "effect") return output;
     const { prompt: _empty, ...receipt } = output;
     return receipt;

@@ -84,7 +84,7 @@ export declare class ToolInputValidationError extends Error {
  *  runtime and is answered with the retryable evaluation_invalid /
  *  recovery_invalid envelope. The outer call, handle and scalar arguments stay
  *  strict. */
-export declare function validateToolDispatchInput(name: string, input: Record<string, unknown>): void;
+export declare function validateToolDispatchInput(name: string, input: Record<string, unknown>, audience?: "standalone" | "hosted"): void;
 /** Validate a handler's output against the tool's declared output schema.
  *  v2.14: the schemas were advertised in tools/list but never enforced —
  *  a mismatched output silently violated the declared contract. Throws

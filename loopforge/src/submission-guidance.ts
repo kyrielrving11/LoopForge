@@ -414,8 +414,8 @@ export function renderSelfEvalBlock(): string {
     `Continuing: ${SUBMISSION_CONTINUE_BASE}`,
     `Complete: ${SUBMISSION_STOP_BASE}`,
     'Blocked: {"evaluation":{"decision":"blocked","blocker":"<specific reason>"}}',
-    "Optional: " + promptedFieldPaths().join(", ") +
-      " → `loopforge_next` tool schema (tools/list)",
+    "Optional: put " + promptedFieldPaths().join(", ") +
+      " inside evaluation → `loopforge_next` tool schema (tools/list)",
     "Use output_summary for the next round if it saves repeated work.",
     "Omit `memory_patch` when unchanged. " + LOOP_MEMORY_PROMPT_GUIDANCE,
     "`next_context` appears only while continuing. " +
@@ -427,7 +427,7 @@ export function renderSelfEvalBlock(): string {
  *  conversation already holds the fresh prompt's explanation, and the MCP
  *  instructions hold the routing rules, so only the call shape repeats. */
 export function renderSubmitLine(): string {
-  return "`loopforge_next` · evaluation.decision · " +
+  return "`loopforge_next` · inside evaluation use decision · " +
     "next_context only for continue · blocker only for blocked · → tools/list";
 }
 

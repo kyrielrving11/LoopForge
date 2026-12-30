@@ -310,8 +310,9 @@ to `memory`, `opening`, `inputs`, `history` or `compare` for one example and the
 rules. Help is static, needs no session and never returns task content.
 
 In a hosted session, `loopforge_status({})` returns the current work index.
-Use the views below for details. Standalone callers include the durable
-`loopId` in these examples. Hosted callers omit it.
+You can omit `view` when using `select`, `memoryIds` or `search`. For example,
+`{"select":"active"}` reads current input parts and `{"search":"import"}`
+searches memory. Standalone callers also include the durable `loopId`.
 
 - `current` with `select="focus"` gives a read-only orientation. It includes
   explicitly selected and other updated parts, counts of remaining parts,

@@ -20,8 +20,15 @@ import { toolLookup, toolView, toolRef } from "./tool-observations.js";
 import { uniqueNormalized } from "./token-utils.js";
 import { currentHandoff, currentWorkIndex } from "./current-work.js";
 import { pageBytes, readPage } from "./read-page.js";
-export const INPUT_SELECTORS = ["active", "read", "initial", "directory"];
-export const CURRENT_SELECTORS = ["focus", "handoff", "draft", "task", "restore"];
+/** Each status selector has one owner. The MCP catalog and dispatch share it. */
+export const STATUS_SELECTORS = {
+    current: ["focus", "handoff", "draft", "task", "restore"],
+    inputs: ["active", "read", "initial", "directory"],
+    history: ["timeline", "compare"],
+};
+export function selectorView(select) {
+    return Object.entries(STATUS_SELECTORS).find(([, keys]) => keys.some(key => key === select))?.[0];
+}
 function observations(s, before, after = [], detail = false) {
     return [
         ...before.map((o, i) => observation(beforeRef(s, i), o, detail)),
@@ -43,12 +50,15 @@ export function readSourceView(store, loopId, view, query = {}, maxToolResultByt
         return invalid;
     const { select, refs, round, filter, pageSize } = query;
     if (select !== undefined) {
+        const target = selectorView(select);
+        if (target !== view) {
+            const options = view === "memory" || view === "delivery" ? [] : STATUS_SELECTORS[view];
+            return correctQuery((target ? `Use view=${target} for select=${select}. ` : "") +
+                `For view=${view}, omit select` + (options.length ? " or choose " + options.join(", ") : "") + ".", query);
+        }
         // The timeline has its own handler and never enters this source reader.
-        const allowed = view === "current" ? CURRENT_SELECTORS :
-            view === "inputs" ? INPUT_SELECTORS : view === "history" ? ["compare"] : [];
-        if (!allowed.includes(select))
-            return correctQuery(`Omit select for view=${view}.` +
-                (allowed.length ? ` For a narrower read choose one of ${allowed.join(", ")}.` : ""), query);
+        if (view === "history" && select !== "compare")
+            return invalid;
     }
     if (view === "current" && memorySelectors.some(key => Object.hasOwn(query, key)))
         return correctQuery("Use view=memory with memory selectors. Omit filters for the directory.", query);

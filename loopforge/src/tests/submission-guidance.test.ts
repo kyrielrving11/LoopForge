@@ -375,6 +375,7 @@ describe("v3.9.2 — compact trigger guidance", () => {
       { evaluation: { decision: "blocked", blocker: "<specific reason>" } },
     ]);
     assert.doesNotMatch(block, /"memory_patch":/);
+    assert.match(block, /Optional: .*memory_patch.*inside evaluation/);
     assert.match(block, /Omit `memory_patch` when unchanged/);
     assert.match(block, /next_context` appears only while continuing/);
     assert.doesNotMatch(block, /partial\/failed may continue or stop/);

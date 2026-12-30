@@ -15,7 +15,7 @@ import { SessionManager } from "./session.js";
 import {
   TOOL_HANDLERS,
   startTool,
-  TOOL_SCHEMAS, HOSTED_TOOL_SCHEMAS, DIAGNOSTIC_VIEWS, HISTORY_SELECTORS,
+  TOOL_SCHEMAS, HOSTED_TOOL_SCHEMAS, DIAGNOSTIC_VIEWS,
   ToolInputValidationError,
   validateToolDispatchInput,
   validateToolOutput,
@@ -24,6 +24,7 @@ import { isRecord } from "../token-utils.js";
 import { COMPRESSED_PROMPT_ROUTING, ROUND_WORK_LOGIC, renderRoundGuidance } from "../round-guidance.js";
 import { VERSION } from "../version.js";
 import { DELIVERY_RULES } from "../context-delivery.js";
+import { selectorView, STATUS_SELECTORS } from "../source-views.js";
 import { DEFAULT_DREAM_DELIVERY, type ToolErrorCode, type TrustedInput } from "../protocol.js";
 
 const SERVER_INFO = { name: "loopforge-mcp", version: VERSION };
@@ -134,7 +135,7 @@ const LATEST_PROTOCOL_VERSION = "2025-06-18";
 const HOSTED_INSTRUCTIONS = [
   "Tools are bound to this loop and held work. Supply only the listed arguments.",
   ROUND_WORK_LOGIC,
-  "Use loopforge_dream to save a judgment mid-round. Check submission_receipt for what took effect.",
+  "Use loopforge_dream to save a method or judgment mid-round. Check submission_receipt for what took effect.",
   COMPRESSED_PROMPT_ROUTING,
 ].join("\n");
 const WORK_INSTRUCTIONS = [
@@ -436,8 +437,7 @@ export class McpServer {
         capabilities: { tools: { listChanged: false }, experimental: {
           "loopforge/context": {
             rules: DELIVERY_RULES, readViews: ["current", "inputs", "memory", "history"],
-            selectors: { current: ["focus", "handoff", "draft", "task", "restore"], inputs: ["initial", "active", "directory", "read"],
-              history: HISTORY_SELECTORS },
+            selectors: STATUS_SELECTORS,
             initialExcerpt: "utf16_end_exclusive",
             opening: ["held", "successor", "request"],
             confirmation: this.channel ? "host_control_v3" : "trusted_library_only",
@@ -481,7 +481,11 @@ export class McpServer {
     let args = (params.arguments as Record<string, unknown> | undefined) ?? {};
     let turn: LiveTurn | undefined;
     if (params.name === "loopforge_status") {
-      if (this.channel && args.view === undefined) args = { ...args, view: "current" };
+      if (args.view === undefined) {
+        const view = selectorView(args.select) ??
+          (args.memoryIds !== undefined || args.search !== undefined ? "memory" : this.channel ? "current" : undefined);
+        if (view) args = { ...args, view };
+      }
       if (this.channel && typeof args.view === "string" && DIAGNOSTIC_VIEWS.includes(args.view))
         throw new JsonRpcError(-32602, "Use standalone LoopForge for diagnostics. Work history is available via view=history.");
     } else {

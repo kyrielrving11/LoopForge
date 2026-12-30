@@ -226,6 +226,26 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.equal(held().attempt, 3);
   });
 
+  it("suggests the correct nesting for misplaced round fields without submitting or changing held work", async () => {
+    await activate();
+    const before = capture(), anchor = handle();
+    for (const [args, correction] of [
+      [{ decision: "complete" }, /decision inside evaluation/],
+      [{ evaluation: { decision: "continue" }, next_context: "fresh_invocation" }, /next_context inside evaluation/],
+      [{ evaluation, memory_patch: { upsert: [{ text: "PRIVATE" }] } }, /memory_patch inside evaluation/],
+      [{ evaluation, output_summary: "PRIVATE", blocker: "PRIVATE" }, /output_summary, blocker inside evaluation/],
+      [{ recovery: {}, memory_patch: {} }, /memory_patch inside recovery/],
+    ] as const) {
+      await assert.rejects(call("loopforge_next", { submissionHandle: anchor, ...args }), (err: Error) => {
+        assert.match(err.message, correction);
+        assert.doesNotMatch(err.message, /PRIVATE/);
+        return true;
+      });
+      assert.deepEqual(capture(), before);
+      assert.deepEqual(handle(), anchor);
+    }
+  });
+
   it("keeps hosted reads actionable without private page metadata or duplicate text", async () => {
     await activate();
     const read = async (args = {}) => {
@@ -241,8 +261,11 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const memory = { view: "memory" };
     assert.deepEqual(await read(memory), { ok: true, ...memory, items: [], coverage: "complete" });
     const before = capture();
-    assert.match((await read({ search: "x" })).error.message, /view=memory/);
-    await assert.rejects(call("loopforge_next", { submissionHandle: handle(), decision: "complete" }), /inside evaluation/);
+    assert.match((await read({ view: "current", search: "x" })).error.message, /view=memory/);
+    assert.deepEqual(await read({ select: "active" }), await read({ view: "inputs", select: "active" }));
+    const wrong = await read({ view: "current", select: "active", cursor: "stale" });
+    assert.match(wrong.error.message, /view=inputs.*select=active.*Drop cursor/);
+    assert.equal((await read({ select: "task", search: "x" })).ok, false);
     assert.deepEqual(capture(), before);
     const current = await read();
     assert.doesNotMatch(JSON.stringify(current), /heldId|deliveryRef|loopId|branchId|snapshotRef/);
@@ -261,6 +284,8 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.equal(first.coverage, "partial");
     assert.ok(first.nextCursor);
     assert.equal(first.items.length, 1);
+    assert.deepEqual(await read({ memoryIds: ["b", "a"] }), await read({ ...memory, memoryIds: ["b", "a"] }));
+    assert.deepEqual(await read({ search: "verbatim" }), await read({ ...memory, search: "verbatim" }));
     assert.equal((await read({ ...memory, pageSize: 1, cursor: first.nextCursor })).coverage, "complete");
     assert.ok(JSON.stringify(await read({ ...memory, memoryIds: ["a"] })).includes(JSON.stringify(text)));
     assert.equal((await read({ ...memory, cursor: first.nextCursor })).error.code, "cursor_expired");

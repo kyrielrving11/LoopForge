@@ -113,6 +113,40 @@ function spawnRpcServer(cwd = process.cwd(), env = process.env) {
 }
 
 describe("MCP stdio input boundary", () => {
+  it("resolves unambiguous read selectors in standalone calls while still requiring loop identity", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "loopforge-reads-"));
+    const rpc = spawnRpcServer(workspace);
+    try {
+      await rpc.request("initialize");
+      const { loopId, submissionHandle } = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_start", arguments: { task: "Review imports" },
+      }));
+      const read = async (args: object) => firstToolPayload(await rpc.request("tools/call", {
+        name: "loopforge_status", arguments: args,
+      }));
+      const empty = await read({ loopId, select: "timeline" });
+      assert.equal((empty.error as { code: string }).code, "state_unavailable");
+      const next = toolPayload(await rpc.request("tools/call", {
+        name: "loopforge_next", arguments: { submissionHandle,
+          evaluation: { decision: "continue", next_context: "same_invocation" } },
+      }));
+      assert.ok(next.submissionHandle);
+      for (const [view, query] of [
+        ["inputs", { select: "active" }], ["current", { select: "task" }],
+        ["history", { select: "timeline" }], ["memory", { search: "seed" }],
+        ["memory", { memoryIds: ["missing"] }],
+      ] as const) {
+        const expected = await read({ loopId, view, ...query });
+        assert.equal(expected.ok, true, view + " " + JSON.stringify(expected.error));
+        assert.deepEqual(await read({ loopId, ...query }), expected);
+      }
+      assert.equal((await read({ select: "task" })).ok, false);
+    } finally {
+      await rpc.close();
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
   it("only a private, matching answer can reconnect to a saved operator wait", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "loopforge-wait-"));
     let rpc = spawnRpcServer(workspace);
@@ -408,7 +442,9 @@ describe("MCP stdio input boundary", () => {
         } }[] };
         const fields = list.tools.find(t => t.name === "loopforge_status")!.inputSchema.properties;
         assert.ok(!list.tools.some(t => t.name === "loopforge_replay"));
-        assert.ok(context.selectors.history.every(k => fields.select!.enum.includes(k)));
+        const selectors = Object.values(context.selectors).flat();
+        assert.equal(new Set(selectors).size, selectors.length, "each selector has exactly one view");
+        assert.deepEqual([...fields.select!.enum].sort(), selectors.sort());
         assert.equal(fields.section!.enum.includes("delivery"), !hosted);
         for (const name of ["explain", "audit"]) assert.equal(fields.view!.enum.includes(name), !hosted);
       } finally { await rpc.close(); }

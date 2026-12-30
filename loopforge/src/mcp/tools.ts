@@ -43,6 +43,7 @@ import {
   NEXT_ACTIONS,
   fieldGuideDescription,
   memoryPatchSchemaHint,
+  submittedFieldPaths,
 } from "../submission-guidance.js";
 import {
   COMPRESSED_PROMPT_ROUTING,
@@ -54,7 +55,7 @@ import { SessionLeaseConflictError } from "../storage.js";
 import { ReplayWindowError } from "../replay.js";
 import { HISTORY_FILTER_SCHEMA, HistoryFilterError, parseHistoryFilter } from "../history-query.js";
 import { summarizeSubmissionReceipt } from "../submission-receipt.js";
-import { CURRENT_SELECTORS, INPUT_SELECTORS } from "../source-views.js";
+import { STATUS_SELECTORS } from "../source-views.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Tool schemas (MCP JSON Schema format)
@@ -104,13 +105,13 @@ const historyFilterSchema = {
 };
 
 // The hosted work surface leaves diagnostics to the standalone tools and CLI.
-export const HISTORY_SELECTORS = ["timeline", "compare"] as const;
 export const DIAGNOSTIC_VIEWS: readonly string[] = ["audit", "explain"];
 function statusViews(hosted: boolean) {
   return {
     view: { type: "string", enum: ["session", "loop", "current", "inputs", "memory", "history", "help",
       ...(hosted ? [] : ["all", "handle", ...DIAGNOSTIC_VIEWS])],
-      description: hosted ? "Read the current loop. Use loop for counts." : "loop for counts, all for saved loops. audit for integrity, explain for committed facts." },
+      description: "Optional with select, memoryIds or search. " + (hosted ? "Use loop for counts." :
+        "loop for counts, all for saved loops. audit for integrity, explain for committed facts.") },
     section: { type: "string", enum: ["all", "revisions", "links", "changes", "revisit", ...(hosted ? [] : ["delivery"])],
       description: "Omit for the memory directory. all reads every body. revisit lists marks. changes takes an input sourceRef." +
         (hosted ? "" : " delivery is for explain.") },
@@ -244,7 +245,7 @@ const TOOL_BASE_SCHEMAS = [
         },
         evaluation: {
           type: "object" as const,
-          description: "Structured round report. Omit for recovery or instruction-only recompilation. No embedded evaluation blocks.",
+          description: "Put all round fields here, including next_context and memory_patch. Omit for recovery or instruction-only recompilation.",
           required: ["decision"],
           properties: {
             decision: {
@@ -353,8 +354,8 @@ const TOOL_BASE_SCHEMAS = [
           type: "number" as const,
           description: "One round of history.",
         },
-        select: { type: "string", enum: [...INPUT_SELECTORS, ...CURRENT_SELECTORS, ...HISTORY_SELECTORS],
-          description: "current returns a compact index. Use restore for full recovery, focus for orientation, handoff for the previous author report, draft for saved work here, task for initial acceptance and current requirement references. inputs supports directory, initial, active and read. history defaults to reports. timeline includes rollbacks. compare takes basis, previous or current." },
+        select: { type: "string", enum: Object.values(STATUS_SELECTORS).flat(),
+          description: "Use task for requirements, focus for orientation, handoff for the previous report, draft for saved work and omissions, restore for full details. Use active for current input parts, initial for the original task, directory for an index or read with refs. timeline includes rollbacks. compare takes basis, previous or current." },
         refs: { type: "array", items: { type: "string" }, description: "Exact localRef values for inputs select=read, or visible report, transaction and observation refs for history." },
         excerpt: INITIAL_EXCERPT_SCHEMA,
         basis: { type: "object", required: ["kind"], additionalProperties: false,
@@ -1069,8 +1070,14 @@ export function validateToolDispatchInput(
 ): void {
   const contract = TOOL_DISPATCH_SCHEMAS.find((schema) => schema.name === name);
   if (!contract) throw new ToolInputValidationError(`Unknown tool: ${name}`);
-  if (name === "loopforge_next" && Object.hasOwn(input, "decision"))
-    throw new ToolInputValidationError("Put decision and its related fields inside evaluation.");
+  if (name === "loopforge_next") {
+    const fields = submittedFieldPaths(input);
+    if (fields.length) {
+      const target = fields.length === 1 && fields[0] === "memory_patch" && Object.hasOwn(input, "recovery")
+        ? "recovery" : "evaluation";
+      throw new ToolInputValidationError(`Put ${fields.join(", ")} inside ${target}.`);
+    }
+  }
   validateSchema(input, contract.inputSchema, "arguments");
 }
 

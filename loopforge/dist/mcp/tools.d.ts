@@ -14,7 +14,6 @@ import { type TrustedInput } from "../protocol.js";
  *  the guard makes a stale caller fail loudly instead of silently dropping
  *  the field. */
 export declare const START_INPUT_KEYS: readonly ["task", "loopId", "constraints", "criteria", "criterionBindings"];
-export declare const HISTORY_SELECTORS: readonly ["timeline", "compare"];
 export declare const DIAGNOSTIC_VIEWS: readonly string[];
 type JsonSchema = Record<string, unknown>;
 export declare const TOOL_OUTPUT_SCHEMAS: Record<string, JsonSchema>;

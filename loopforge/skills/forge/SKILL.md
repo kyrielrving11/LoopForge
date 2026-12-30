@@ -18,7 +18,9 @@ submissions and observations in the workspace Vault.
   target workspace. Use `loopforge_resume` with the durable `loopId` for an
   existing resumable objective. Use `loopforge_start` for a new objective.
 
-For syntax on demand, use `loopforge_status(view="help")` or include
+In `loopforge_status` you can omit `view` with `select`, `memoryIds` or
+`search`. For example, `{"select":"active"}` reads current input parts and
+`{"memoryIds":["plan"]}` reads one note. For syntax, use `loopforge_status(view="help")` or include
 `topic` for one of `memory`, `opening`, `inputs`, `history` or `compare`.
 For earlier rounds use `loopforge_status(view="history")`. Add
 `select="timeline"` to include rollbacks.
@@ -38,7 +40,8 @@ Stay in the round while its work continues. Choose a boundary when there is a
 coherent result to assess. A test run, a message or a compact event alone
 does not require a submission. Check the workspace and observations.
 
-Use `loopforge_next` with an `evaluation` containing one decision.
+Use `loopforge_next` with one decision. Put all round fields inside
+`evaluation`, including `next_context` and `memory_patch` when used.
 Omit `memory_patch` when nothing changed.
 
 | Decision | When to use it | Additional field |

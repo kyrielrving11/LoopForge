@@ -751,7 +751,7 @@ describe("v4.0.4 — round guidance in the fixed footer", () => {
       assert.ok(!prompt.includes(ROUND_BOUNDARY_SUBMISSION), level);
       assert.ok(!prompt.includes("### LoopForge Evaluation"), level);
       assert.match(prompt,
-        /### Submit\n`loopforge_next` · evaluation\.decision/, level);
+        /### Submit\n`loopforge_next` · inside evaluation use decision · next_context/, level);
     }
   });
 

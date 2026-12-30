@@ -18,8 +18,6 @@
 Task and acceptance: loopforge_status(view=current, select=task)
 ```
 
-脚本逐轮检查，确认每轮提示词都显示了 `Round trip`，也都能查到原始任务。模型在这么多轮工作中能否一直遵守要求，还需要用真实任务验证。
-
 ## 设计思想
 
 **任务进度和对话上下文分开管理。** 用户在任务开始时设定[目标、验收标准和硬约束](./loopforge/src/loop-compiler.ts#L139-L167)。Agent 自己规划、改代码、运行工具，把一段可以独立检查的工作作为**一轮**提交。一次对话可以推进多轮工作，轮数没有预设上限。切换对话时，LoopForge 根据本地保存的[任务历史](./loopforge/src/history.ts)和当前工作状态生成新的开场提示。

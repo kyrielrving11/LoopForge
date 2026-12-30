@@ -302,6 +302,7 @@ it("B2: trusted revisions, a long held fold and changes survive a cold MCP start
     assert.equal((denied.error as {code: string}).code, "source_unavailable");
     const changeQuery = { section: "changes", sourceRef: a.incoming!.localRef };
     const changes = await read("memory", changeQuery);
+    assert.deepEqual(await client.tool("loopforge_status", { loopId, ...changeQuery }), changes);
     const [row] = changes.items as { change: string; ref: string }[];
     assert.equal(row!.change, "withdraw");
     const page = await read("memory", { pageSize: 1 });

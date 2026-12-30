@@ -127,7 +127,8 @@ for all current bodies. Compare a claim to its cited input or
 observation. The round on an entry dates the edit, not the event described.
 
 Use `loopforge_dream` to save a provisional finding during a long attempt.
-This hosted call saves a question for a fresh conversation in this attempt.
+This hosted call saves a question for a fresh conversation in this round.
+A retry in the same conversation keeps the selection pending.
 Standalone clients add their current `submissionHandle` alongside `memory_patch`.
 
 ```json
@@ -145,8 +146,10 @@ Standalone clients add their current `submissionHandle` alongside `memory_patch`
   Request `delivery="full"` for the full prompt. Standalone clients adopt the new
   handle for an applied change. A `no_effect` result keeps the prior one
   and returns neither a new prompt nor a delivery mode.
-- In `section="revisit"`, `earlierText` means the review mark predates the
-  current text. `inheritedSources` lists citations chosen for earlier text.
+- In `section="revisit"`, `earlierText=true` means the review mark predates the
+  current text. Pass the row's `id` in `memoryIds` and its `mark.markedAt` as
+  `versionRef` to read what you marked. Omit `versionRef` for the current text.
+  `inheritedSources` lists citations chosen for earlier text.
   Check them before relying on the revised claim. An exact version read
   flags those links with `selectedForEarlierText`. Repeating `mark` moves
   only the mark. To reselect sources, supply them with the upsert.

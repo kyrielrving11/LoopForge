@@ -114,7 +114,7 @@ function statusViews(hosted: boolean) {
       description: "Optional with select, topic, section, memoryIds or search. " + (hosted ? "Use loop for counts." :
         "loop for counts, all for saved loops. audit for integrity, explain for committed facts.") },
     section: { type: "string", enum: ["all", "revisions", "links", "changes", "revisit", ...(hosted ? [] : ["delivery"])],
-      description: "Omit for the memory directory. all reads every body. revisit lists marks. changes takes an input sourceRef." +
+      description: "Use view=memory alone for the directory. all reads every body. revisit lists marks. changes takes an input sourceRef." +
         (hosted ? "" : " delivery is for explain.") },
   };
 }
@@ -373,7 +373,7 @@ const TOOL_BASE_SCHEMAS = [
         memoryIds: { type: "array", minItems: 1, items: { type: "string" }, description: "One or more current entries in order. For one ID add versionRef for details or section=revisions for history." },
         search: { type: "string", description: "Case-sensitive literal memory search in IDs, titles and text. Returns a short excerpt per hit." },
         deliveryRef: { type: "string", description: "Pin an input read to a delivery." },
-        versionRef: { type: "string", description: "With one memory ID, read that exact version." },
+        versionRef: { type: "string", description: "With one ID in memoryIds, read that exact version. Copy mark.markedAt from section=revisit to see the note as marked." },
         textRef: { type: "string", description: "Narrow section=revisions for one ID to this text revision." },
         sourceRef: { type: "string", description: "Use with section=changes for a trusted input or section=links for citations." },
         pageSize: { type: "integer", minimum: 1, description: "Maximum rows per source page." },

@@ -291,6 +291,7 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       const opening = patch.opening.properties as Record<string, SchemaNode>;
       assert.deepEqual(patch.opening.required, ["scope", "items"]);
       assert.deepEqual(opening.scope.enum, [scope, "request"]);
+      if (scope === "held") assert.match(String(opening.scope.description), /this round.*retries/);
       assert.equal(opening.items.minItems, 1);
       const choices = (opening.items.items as SchemaNode).oneOf as SchemaNode[];
       const byKind = Object.fromEntries(choices.map(item => [

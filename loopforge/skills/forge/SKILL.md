@@ -83,13 +83,16 @@ Check an external action at its destination before repeating it.
   changes worth keeping across rounds. Skip edits already saved by Dream.
   Check saved edits with `select="draft"`. Read the direct handoff with
   `select="handoff"` on the successor's first attempt, or use `view="history"` for older reports.
-- **Choose visibility** only when the default shelf is insufficient. In
-  `memory_patch`, use `show_next` on continue for one round in either context,
-  `display` for repeated display, or `opening` for material needed only if
-  a fresh conversation starts. See [memory selection](references/recovery-and-views.md#memory-selection).
+- **Show a shelved note next round** with `show_next`, even when starting fresh.
+  For example, if the saved ID is `plan`, a hosted `loopforge_next` call can use
+  `{"evaluation":{"decision":"continue","next_context":"fresh_invocation","memory_patch":{"show_next":["plan"]}}}`.
+  Use `display` for repeated display. Choose `opening` when display depends on
+  a fresh start or you need original inputs or observations. See [memory selection](references/recovery-and-views.md#memory-selection).
 - **Keep a doubt for review** with `revisit: [{id: "sample", op: "mark"}]`.
   It marks this version without expanding the note. Read marks with
-  `{"section":"revisit"}`. Use `op: "clear"` to withdraw one.
+  `{"section":"revisit"}`. If `earlierText` is true, compare the marked text
+  (`memoryIds=[id]`, `versionRef=mark.markedAt`) with the current text
+  (`memoryIds=[id]`). Mark again to move the bookmark or use `op: "clear"` to withdraw it.
 - **To check the task**, read `view="current", select="task"` for the initial
   acceptance and the current index of trusted changes. Use `view="inputs"`
   for exact originals. The optional state file contains a derived task declaration.

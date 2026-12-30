@@ -151,15 +151,16 @@ export const TOOL_HELP = {
     write: "Save now with loopforge_dream.memory_patch or at handoff with loopforge_next.evaluation.memory_patch. Use upsert with text. " + MEMORY_ID_GUIDANCE,
     sources: "Use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.",
     display: "On continue, show_next lists shelved IDs for the next round only. For repeated display use display=[{id,expanded:true}]. Set false to shelve. Read omitted text by ID.",
-    review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.",
+    review: 'Use revisit=[{"id":"plan","op":"mark"}] to bookmark the current text for your own review. Reading leaves the mark intact. Use op="clear" to remove it.',
+    compare: "In section=revisit, earlierText=true means the note has changed. Read the marked version with memoryIds=[id] and versionRef=mark.markedAt. Omit versionRef for the current text. Mark again to move the bookmark.",
     changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.",
     example: { loopId: "<loopId>", view: "memory", memoryIds: ["plan"] },
   },
   opening: {
-    scope: "Choose material for a fresh conversation. Use held in Dream for this attempt, successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
-    items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
     tool: "loopforge_next",
-    usage: "Replace plan with a visible memory ID. The example requests a fresh next round.",
+    usage: 'For a shelved note next round, evaluation.memory_patch.show_next=["plan"] works even with fresh_invocation. Use opening when display depends on a fresh start or you need inputs or observations. Replace plan with your note ID.',
+    scope: "Use held in Dream for a fresh conversation in this round, including after a retry. Use successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.",
+    items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.",
     example: { evaluation: {
       decision: "continue", next_context: "fresh_invocation",
       memory_patch: { opening: { scope: "successor", items: [{ kind: "memory", memoryId: "plan" }] } },
@@ -330,19 +331,21 @@ export function memoryPatchSchemaHint(
           }, required: ["id", "expanded"], additionalProperties: false },
         },
         revisit: {
-          description: "Mark this text version for later review without expanding it. Reading section=revisit leaves marks in place.",
+          description: "When a judgment needs rechecking, mark this text version for later review without expanding it. Reading section=revisit leaves marks in place. If earlierText is true, use mark.markedAt as versionRef to read the marked text.",
           type: "array", items: { type: "object", properties: {
             id: { type: "string" }, op: { enum: ["mark", "clear"] },
           }, required: ["id", "op"], additionalProperties: false },
         },
         opening: {
           type: ["object", "null"], additionalProperties: false, required: ["scope", "items"],
-          description: "Select material for a fresh conversation. This does not switch context. Null cancels. Example via topic=opening.",
+          description: "Select material for a fresh conversation. This does not switch context. " +
+            (variant === "evaluation" ? "For a shelved note needed next round regardless of context, use show_next. " : "") +
+            "Null cancels. Example via topic=opening.",
           properties: {
             scope: {
               enum: [variant === "dream" ? "held" : "successor", "request"],
-              description: (variant === "dream" ? "held for this attempt." : "successor for the next round on continue.") +
-                " request requires the current trusted request.",
+              description: (variant === "dream" ? "held covers this round, including retries." : "successor covers the next round on continue.") +
+                " request follows the same active trusted request until the opening is confirmed.",
             },
             items: {
               type: "array", minItems: 1, uniqueItems: true, description: "Choose distinct references in priority order.",

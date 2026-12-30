@@ -271,6 +271,21 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     assert.equal(held().round, 2);
   });
 
+  it("shows a shelved note on a fresh round using the Forge skill example alone", async () => {
+    await activate();
+    await call("loopforge_dream", { submissionHandle: handle(), memory_patch: {
+      upsert: [{ id: "plan", text: "CHECK_SEED" }],
+    } });
+    const skill = readFileSync("skills/forge/SKILL.md", "utf8");
+    const sample = skill.match(/`(\{"evaluation":[^`]*"show_next"[^`]*\})`/);
+    assert.ok(sample);
+    const opened = await call("loopforge_next", { submissionHandle: handle(), ...JSON.parse(sample[1]!) });
+    assertFull(opened);
+    assert.equal(full().contextMode, "fresh_invocation");
+    assert.match(body(opened), /CHECK_SEED/);
+    assert.deepEqual(full().delivery!.items.find(row => row.ref === "plan")?.reasons, ["show_next"]);
+  });
+
   it("reads opening help without side effects and accepts its complete hosted example", async () => {
     await activate();
     await call("loopforge_dream", { submissionHandle: handle(), memory_patch: {
@@ -279,6 +294,7 @@ describe("U5 / only exact host receipts enable a live continuation", () => {
     const before = capture(), anchor = handle();
     const { guide } = JSON.parse(body(await call("loopforge_status", { loopId, topic: "opening" })));
     assert.equal(guide.tool, "loopforge_next");
+    assert.match(guide.usage, /show_next.*fresh_invocation/);
     assert.doesNotMatch(JSON.stringify(guide), /loopId|submissionHandle|CHECK_SEED/);
     assert.deepEqual(capture(), before);
     assert.deepEqual(handle(), anchor);

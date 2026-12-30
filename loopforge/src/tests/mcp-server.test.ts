@@ -435,6 +435,7 @@ describe("MCP stdio input boundary", () => {
           selectors: { history: string[] }; explainSection?: string;
         }> } };
         assert.match(result.instructions, /dream\.applied/);
+        assert.match(result.instructions, /uncertain.*view=session.*view=history.*before retrying/);
         assert.equal(result.instructions.includes("without a reply"), hosted);
         const context = result.capabilities.experimental["loopforge/context"]!;
         assert.deepEqual(context.selectors.history, ["timeline", "compare"]);

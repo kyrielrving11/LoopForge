@@ -132,12 +132,14 @@ const SUPPORTED_PROTOCOL_VERSIONS = new Set([
     "2025-06-18",
 ]);
 const LATEST_PROTOCOL_VERSION = "2025-06-18";
+const UNCERTAIN_SUBMISSION = "If submission is uncertain, check view=session and view=history before retrying. Verify external effects at their destination.";
 // The supervisor owns startup, leases and conversation recovery in hosted mode.
 const HOSTED_INSTRUCTIONS = [
     "Tools are bound to this loop and held work. Supply only the listed arguments.",
     ROUND_WORK_LOGIC,
     "Save a method or judgment mid-round with loopforge_dream. Check dream.applied for edits.",
     "Read submission_receipt when returned. A successful fresh handoff or stop ends this conversation without a reply.",
+    UNCERTAIN_SUBMISSION,
     COMPRESSED_PROMPT_ROUTING,
 ].join("\n");
 const WORK_INSTRUCTIONS = [
@@ -148,7 +150,8 @@ const WORK_INSTRUCTIONS = [
     "Use supplied IDs for existing references.\n",
     // The opening carries work boundaries. Tool schemas own argument semantics.
     renderRoundGuidance("server"), " ",
-    "Check submission_receipt after evaluation and dream.applied after Dream. Reports are claims. ",
+    "Check submission_receipt after evaluation and dream.applied after Dream. ",
+    UNCERTAIN_SUBMISSION, " Reports are claims. ",
     "Observations are facts, never verdicts. Use MCP directly.",
 ].join("");
 export const SERVER_INSTRUCTIONS = "If you manage startup, check loopforge_status(view=all) then use " +

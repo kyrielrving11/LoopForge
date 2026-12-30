@@ -140,7 +140,7 @@ describe("B2 / versioned memory and visible sources", () => {
   it("preserves a voluntary review mark across handoff, restarts and edits without exposing bodies", async () => {
     const mark = { id: memo.id, op: "mark" } as const;
     const clear = { ...mark, op: "clear" } as const;
-    const list = () => rows<{ id: string; earlierText: boolean; mark: { textRef: string } }>({ section: "revisit" });
+    const list = () => rows<{ id: string; earlierText: boolean; mark: { textRef: string; markedAt: string } }>({ section: "revisit" });
     await refuse({ revisit: [mark] });
     await refuse({ upsert: [memo], revisit: [mark, clear] });
     const saved = await write({ upsert: [memo], revisit: [mark] });
@@ -168,6 +168,11 @@ describe("B2 / versioned memory and visible sources", () => {
     await write({ upsert: [{ ...memo, text: "Partly answered" }] });
     assert.equal(list()[0]!.earlierText, true);
     assert.equal(list()[0]!.mark.textRef, first.textRef);
+    const bookmarked = list()[0]!;
+    const memoryIds = [bookmarked.id];
+    assert.equal(rows({ memoryIds, versionRef: bookmarked.mark.markedAt })[0]!.entry.text, memo.text);
+    assert.equal(rows<{ text: string }>({ memoryIds })[0]!.text, "Partly answered");
+    assert.deepEqual(list(), [bookmarked]);
     const changed = await write({ revisit: [mark] });
     assert.equal(changed.dream!.memory?.changed?.[0]?.revisit, "marked");
     assert.equal(list()[0]!.earlierText, false);

@@ -110,7 +110,8 @@ export declare const TOOL_HELP: {
         readonly write: string;
         readonly sources: "Use visible localRef, observation ref or memory versionRef. Omit to inherit, [] to clear.";
         readonly display: "On continue, show_next lists shelved IDs for the next round only. For repeated display use display=[{id,expanded:true}]. Set false to shelve. Read omitted text by ID.";
-        readonly review: "Use revisit with an array of {id,op}, where op is mark or clear. Reading a version never clears its mark. Inspect marks with section=revisit.";
+        readonly review: "Use revisit=[{\"id\":\"plan\",\"op\":\"mark\"}] to bookmark the current text for your own review. Reading leaves the mark intact. Use op=\"clear\" to remove it.";
+        readonly compare: "In section=revisit, earlierText=true means the note has changed. Read the marked version with memoryIds=[id] and versionRef=mark.markedAt. Omit versionRef for the current text. Mark again to move the bookmark.";
         readonly changes: "For additions and revisions in receipt order use section=changes and sourceRef from a trusted input. Links by sourceRef or a single ID use section=links.";
         readonly example: {
             readonly loopId: "<loopId>";
@@ -119,10 +120,10 @@ export declare const TOOL_HELP: {
         };
     };
     readonly opening: {
-        readonly scope: "Choose material for a fresh conversation. Use held in Dream for this attempt, successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.";
-        readonly items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.";
         readonly tool: "loopforge_next";
-        readonly usage: "Replace plan with a visible memory ID. The example requests a fresh next round.";
+        readonly usage: "For a shelved note next round, evaluation.memory_patch.show_next=[\"plan\"] works even with fresh_invocation. Use opening when display depends on a fresh start or you need inputs or observations. Replace plan with your note ID.";
+        readonly scope: "Use held in Dream for a fresh conversation in this round, including after a retry. Use successor on continue for the next round, or request for the same trusted request until confirmed. Null cancels. Choosing items never switches context.";
+        readonly items: "Use memory + memoryId, observation + ref, initial + excerpt {ref,start,end}, or input + ref and partId from active inputs. Order matters. Display within budget leaves authority unchanged.";
         readonly example: {
             readonly evaluation: {
                 readonly decision: "continue";

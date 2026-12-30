@@ -474,7 +474,8 @@ The draft preview reports effective edits, removals and
 known gaps for provider pointers and results without retained text.
 
 A Dream may prepare an ordered selection for a fresh conversation in
-the current attempt. In a continuing evaluation, use `scope="successor"` for the
+the current round. A retry in the same conversation keeps this selection pending.
+In a continuing evaluation, use `scope="successor"` for the
 direct next round. Both accept `scope="request"` with a trusted, still
 active request. Choosing material never starts a conversation.
 This hosted `loopforge_dream` call saves and selects a note. Standalone clients

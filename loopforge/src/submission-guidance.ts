@@ -69,22 +69,22 @@ export const MEMORY_ID_GUIDANCE =
   "Omit id to add a new note. Reuse the exact id to edit. Name a note to reference it in the same patch.";
 
 export const LOOP_MEMORY_CROSS_ROUND_GUIDANCE =
-  "Keep judgments or unresolved alternatives later rounds cannot readily recover. Old tool outputs may be unavailable. " +
+  "Keep reusable methods, judgments or open questions that would be hard to rediscover. " +
+  "When useful, say how to verify them. Old tool outputs may be unavailable. " +
   "Revise superseded judgments. Memory is author text, never evidence or authority.";
 export const LOOP_MEMORY_CONTINUITY_REMINDER =
-  "Loop Memory carries into every later round, regardless of transcript continuity.";
+  "Loop Memory survives a fresh start. Shelved notes are available on demand.";
 export const LOOP_MEMORY_PROMPT_GUIDANCE =
-  "Loop Memory carries cognition to every later round.";
+  "Save hard-to-rediscover methods or judgments in Loop Memory.";
 
 export const NEXT_CONTEXT_DECISION_GUIDANCE = {
   same: "same_invocation keeps useful conversation context.",
   fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Choose it when a clean start helps.",
-  prepare: "Use memory_patch for judgments worth keeping.",
+  prepare: "If a shelved note would be hard to find again, use memory_patch.show_next to surface it next round.",
   compression: "After compression, check sources for missing details.",
 } as const;
 export const NEXT_CONTEXT_PROMPT_GUIDANCE =
-  "same_invocation reuses context subject to host compression. fresh_invocation resets the transcript. " +
-  "Use memory_patch for insights worth keeping.";
+  "same_invocation reuses context subject to host compression. fresh_invocation resets the transcript.";
 
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
@@ -108,7 +108,7 @@ export const MEMORY_PATCH_GUIDANCE = {
   },
   example: {
     upsert: [{
-      text: "<what later rounds cannot re-read>",
+      text: "<what later rounds would have to rediscover>",
     }],
   },
   evaluationDescription: memoryPatchDescription("evaluation"),
@@ -126,7 +126,7 @@ export const HOSTED_DREAM_GUIDANCE =
   "Send memory_patch and optionally delivery. ";
 
 export const DREAM_TOOL_DESCRIPTION =
-  "Save memory without advancing or running checks. A change is durable at once, survives compression, a retry and a restart, " +
+  "Save a useful method or finding mid-round without advancing or running checks. A change is durable at once, survives compression, a retry and a restart, " +
   "and commits with the round. A recovery discards it. no_effect returns no prompt.";
 
 export const DREAM_DELIVERY_GUIDANCE =
@@ -177,8 +177,8 @@ export const TOOL_HELP = {
 } as const;
 
 export const SUMMARY_GUIDANCE =
-  "Optional text. Summarize work done, failed attempts, obstacles and open questions for your direct successor. " +
-  "A fresh next round sees the short report or a link. Keep longer-lived insights in Loop Memory.";
+  "Optional. Include results, failed attempts or open questions that spare your direct successor repeated exploration. " +
+  "A fresh next round sees the short report or a link. Keep reusable methods in Loop Memory.";
 
 const GUIDES: FieldGuide[] = [
   {
@@ -416,7 +416,7 @@ export function renderSelfEvalBlock(): string {
     'Blocked: {"evaluation":{"decision":"blocked","blocker":"<specific reason>"}}',
     "Optional: " + promptedFieldPaths().join(", ") +
       " → `loopforge_next` tool schema (tools/list)",
-    "Use output_summary for the next round.",
+    "Use output_summary for the next round if it saves repeated work.",
     "Omit `memory_patch` when unchanged. " + LOOP_MEMORY_PROMPT_GUIDANCE,
     "`next_context` appears only while continuing. " +
       NEXT_CONTEXT_PROMPT_GUIDANCE,

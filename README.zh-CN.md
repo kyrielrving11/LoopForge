@@ -87,7 +87,8 @@ claude mcp add loopforge -- node "$Core" mcp --workspace "$Project"
 4. 提交一次评估，或一次明确的恢复请求。每次评估都需要 `decision`：继续用 `continue` 加 `next_context`，完成用 `complete`，受阻用 `blocked` 加 `blocker`。只有记忆发生变化时才带 `memory_patch`。
 5. 查看回执。被拒绝的尝试留在同一轮。如果没收到回复，先核对 `view="session"` 和 `view="history"`，再决定是否重复工作。
 
-字段格式以实时 MCP schema 为准；独立客户端可以查看结果元数据里的 `guidanceId`。
+需要调用示例时，使用 `loopforge_status(view="help")`。可用 `topic` 指定 `memory`、`opening`、`inputs`、`history` 或 `compare`。
+字段格式以实时 MCP schema 为准。独立客户端可以查看结果元数据里的 `guidanceId`。
 
 ## 版本说明
 

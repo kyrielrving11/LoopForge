@@ -21,7 +21,7 @@ import {
 } from "../submission-guidance.js";
 import { LOOP_MEMORY_LIMITS } from "../loop-memory.js";
 import { SERVER_INSTRUCTIONS } from "../mcp/server.js";
-import { TOOL_SCHEMAS } from "../mcp/tools.js";
+import { HOSTED_TOOL_SCHEMAS, TOOL_SCHEMAS } from "../mcp/tools.js";
 import { buildLoopRequest } from "../mcp/round-lifecycle.js";
 import type { McpSession } from "../mcp/round-lifecycle.js";
 import { resetPolicy } from "../policy.js";
@@ -243,6 +243,24 @@ describe("v4.1.3 — model-visible memory and execution-report structure", () =>
       assert.ok(String(context.description).includes(text));
       assert.ok(!SERVER_INSTRUCTIONS.includes(text));
     }
+  });
+
+  it("exposes optional method reuse and direct handoff in both tool catalogs without requiring the skill", () => {
+    for (const tools of [TOOL_SCHEMAS, HOSTED_TOOL_SCHEMAS]) {
+      const properties = (name: string) =>
+        tools.find(tool => tool.name === name)!.inputSchema.properties as Record<string, SchemaNode>;
+      const evaluation = properties("loopforge_next").evaluation;
+      const fields = evaluation.properties as Record<string, SchemaNode>;
+      assert.match(String(fields.output_summary.description), /direct successor.*repeated exploration/);
+      assert.match(String(fields.next_context.description), /shelved note.*memory_patch\.show_next/);
+      for (const patch of [fields.memory_patch, properties("loopforge_dream").memory_patch]) {
+        assert.match(String(patch.description), /reusable methods.*hard to rediscover/);
+        assert.match(String(patch.description), /how to verify.*never evidence or authority/);
+      }
+      assert.deepEqual(evaluation.required, ["decision"]);
+    }
+    assert.match(renderSelfEvalBlock(), /methods or judgments/);
+    assert.doesNotMatch(renderSubmitLine(), /methods or judgments/);
   });
 
   it("teaches that Loop Memory spans rounds independently of conversation choice", () => {

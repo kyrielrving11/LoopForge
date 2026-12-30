@@ -137,7 +137,9 @@ commands, file locations and recovery are covered in the
 5. Read the receipt. A rejected attempt stays in the same round. If the reply
    was lost, check `view="session"` and `view="history"` before repeating work.
 
-Field shapes come from the live MCP schema; standalone clients can check
+For examples, call `loopforge_status(view="help")` with an optional `topic`
+of `memory`, `opening`, `inputs`, `history` or `compare`.
+Field shapes come from the live MCP schema. Standalone clients can check
 `guidanceId` in result metadata.
 
 ## Version notes

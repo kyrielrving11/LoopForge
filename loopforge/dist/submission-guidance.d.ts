@@ -42,15 +42,15 @@ export type FieldPath = (typeof FIELD_ORDER)[number];
 export declare const NEXT_ACTIONS: string;
 export declare const MEMORY_ID_GUIDANCE = "Omit id to add a new note. Reuse the exact id to edit. Name a note to reference it in the same patch.";
 export declare const LOOP_MEMORY_CROSS_ROUND_GUIDANCE: string;
-export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory carries into every later round, regardless of transcript continuity.";
-export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Loop Memory carries cognition to every later round.";
+export declare const LOOP_MEMORY_CONTINUITY_REMINDER = "Loop Memory survives a fresh start. Shelved notes are available on demand.";
+export declare const LOOP_MEMORY_PROMPT_GUIDANCE = "Save hard-to-rediscover methods or judgments in Loop Memory.";
 export declare const NEXT_CONTEXT_DECISION_GUIDANCE: {
     readonly same: "same_invocation keeps useful conversation context.";
     readonly fresh: "fresh_invocation drops the transcript but keeps the workspace, handoff and Loop Memory. Choose it when a clean start helps.";
-    readonly prepare: "Use memory_patch for judgments worth keeping.";
+    readonly prepare: "If a shelved note would be hard to find again, use memory_patch.show_next to surface it next round.";
     readonly compression: "After compression, check sources for missing details.";
 };
-export declare const NEXT_CONTEXT_PROMPT_GUIDANCE: string;
+export declare const NEXT_CONTEXT_PROMPT_GUIDANCE = "same_invocation reuses context subject to host compression. fresh_invocation resets the transcript.";
 /** The ONE memory_patch shape descriptor. The guide text, the tools/list
  *  schema hint and GUIDANCE_ID all read this object plus LOOP_MEMORY_LIMITS;
  *  no other module restates the shape or the numeric limits. */
@@ -86,7 +86,7 @@ export declare const MEMORY_PATCH_GUIDANCE: {
     };
     readonly example: {
         readonly upsert: readonly [{
-            readonly text: "<what later rounds cannot re-read>";
+            readonly text: "<what later rounds would have to rediscover>";
         }];
     };
     readonly evaluationDescription: string;

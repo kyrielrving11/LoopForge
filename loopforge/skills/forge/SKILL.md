@@ -64,8 +64,10 @@ Check an external action at its destination before repeating it.
 
 ## Keep the next conversation useful
 
-- **During work**, use `loopforge_dream` for a judgment worth keeping now.
-  Use `{"memory_patch":{"upsert":[{"text":"…"}]}}` to add a shelved note.
+- **During work**, use `loopforge_dream` if rediscovering a method or finding
+  would take effort. Include how to check it when useful. For example,
+  `{"memory_patch":{"upsert":[{"text":"To isolate the flaky test, replay the failing seed twice with one worker."}]}}`
+  adds a shelved note.
   The receipt returns its ID. Reuse the exact `id` to edit. Give a new note
   an ID when referring to it in the same patch. An optional `title` helps you
   recognize the note in the directory. Use `view="memory"` with `memoryIds`
@@ -73,16 +75,16 @@ Check an external action at its destination before repeating it.
 - **For a doubt worth revisiting**, preserve the counterexample or missing
   distinction in memory. Optionally add `revisit: [{id: "sample", op: "mark"}]`.
   Find marks with `view="memory", section="revisit"`. Use `op: "clear"` to
-  withdraw a mark. In the optional `output_summary` summarize work done, failed
-  attempts, obstacles and open questions for the direct successor. Read it via
-  `view="current", select="handoff"` on the successor's first attempt.
-  For retries or older reports, use `view="history"`.
+  withdraw a mark.
 - **To check the task**, read `view="current", select="task"` for the initial
   acceptance and the current index of trusted changes. Use `view="inputs"`
   for exact originals. The optional state file contains a derived task declaration.
-- **For a handoff**, preview saved changes with `view="current", select="draft"`.
-  Use `show_next` for shelved notes in the direct successor or
-  `opening` for selected material at an independent start. Read the
+- **For a handoff**, use `output_summary` if a short report would save the next
+  round repeated work. Read it via `view="current", select="handoff"` on the
+  successor's first attempt. For retries or older reports, use `view="history"`.
+  If a useful note would be easy to miss, use `memory_patch.show_next` for
+  the direct successor or `opening` for an independent start. Preview saved
+  changes with `view="current", select="draft"`. Read the
   [selection and source changes guide](references/recovery-and-views.md#memory-selection)
   when choosing scope, checking source revisions or checking omissions.
 - **After compression**, continue the same work. If something is missing,

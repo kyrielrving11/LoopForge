@@ -1,101 +1,102 @@
 # LoopForge
 
-**为编码 Agent 提供持久的轮次边界。**
+[English](./README.md) · [设计思想](#设计思想) · [核心功能](#核心功能) · [复现实例](#复现实例) · [接入项目](#接入项目) · [集成手册](./loopforge/README.md)
 
-LoopForge 是一个本地 TypeScript runtime 和 MCP server，用来承接跨越多次模型对话的编码工作。它为每段工作划定持久边界，记录已提交的内容，把机器观察和 Agent 的声明分开，并根据已提交状态编译下一次提示词。
+**LoopForge 是面向长程编码任务的本地运行时。** 它让 Agent 跨多次对话推进同一个目标，根据新发现调整计划，并逐轮核对工作结果。你可以通过 MCP 或 TypeScript API 接入。
 
-编码 Agent 负责实际工作：理解目标、规划、修改文件、运行工具，并决定继续、完成还是恢复。LoopForge 负责围绕任务的过程：类型化历史、观察采集、提交校验、上下文切换和经过验证的恢复。
+## 到了第 201 轮，Agent 还能看到第 1 轮的要求吗？
 
-[English](./README.md) · [安装与集成手册](./loopforge/README.md)
+假设你让 Agent 改造一个 CSV 转换器，要求数据导出再导入后保持一致。接下来，它可能需要调整编码、重写解析逻辑、补齐测试。实现方案可以改，最初的验收要求仍然有效。
 
-## 从 4.2.0 开始
-
-| 使用方式 | 从哪里开始 |
-| --- | --- |
-| Claude Code 搭配适配器 | 先读[适配器中文说明书](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.zh-CN.md)。适配器负责连接和切换对话。 |
-| 自己管理 MCP 工具的客户端 | 按[安装与连接](#安装与连接)构建连接，再读 [Forge 技能](./loopforge/skills/forge/SKILL.md)。切换对话由客户端执行。 |
-| 嵌入 runtime 的应用 | 看 [TypeScript API](./loopforge/README.md#typescript-api) 和[可信输入规则](./loopforge/README.md#received-inputs-and-current-work-in-420)。 |
-
-4.2.0 的完整接口见[集成手册](./loopforge/README.md)。
-
-## 一次循环如何运作
-
-长期编码任务由一段段工作组成。Agent 根据当前提示词在仓库里工作，随后选择下一步。
+在仓库的 [201 轮测试](./loopforge/src/tests/objective-refinement.test.ts#L56-L113)中，脚本每 3 轮请求一次新对话。下面是第 201 轮提示词的节选。
 
 ```text
-当前轮次
-├─ 提交评估 → 采集观察
-│  ├─ 接受 → 提交本轮，然后继续或结束
-│  └─ 拒绝 → 在原会话、原轮次内修复
-├─ 请求回滚 → 记录恢复指令 → 还原并核验 → 在新会话中重做
-└─ 请求人工协助 → 等待答复 → 刷新本轮的同一次尝试
+## LoopForge Round 201
+…
+- [`cr-dcdd2222`] Round trip
+…
+Task and acceptance: loopforge_status(view=current, select=task)
 ```
 
-**轮次（round）** 是一段有明确边界的工作。**尝试（attempt）** 是针对同一轮的一次提交。被拒绝的尝试可以在原轮修复，不会进入轮次历史。**检查点（checkpoint）** 是恢复用的材料，不算工作进展。
+脚本逐轮检查，确认每轮提示词都显示了 `Round trip`，也都能查到原始任务。模型在这么多轮工作中能否一直遵守要求，还需要用真实任务验证。
 
-## 核心要点
+## 设计思想
 
-- 已提交历史是唯一事实来源。本地 Vault 中的类型化轮次文档和治理事件是事实来源，提示词、回执、状态文件、Replay 等视图都由它们派生，不会另设一套进度账本。
-- Agent 声明与机器观察分开。Agent 决定继续、完成还是带着阻塞停止；Git 和配置的命令提供观察结果，保存为 `EvidencePosture`。提交 `complete` 时，如果必需的后置命令未通过，同一轮会重试；被拒绝的评估和补丁不生效。`loopforge doctor` 默认不运行命令，加 `--repeat-command NAME` 才会检查某条命令能否重复执行。
-- 上下文边界由 Agent 声明。每个继续中的轮次都会声明 `same_invocation` 或 `fresh_invocation`，据此决定提示词密度（L1 或 L2，同上下文内的重试用 L0）。边界不会根据 token 数量、压缩事件或缓存状态推断。原对话丢失时，用 `loopforge_resume` 并传入 `invocationLost: true` 恢复。
-- 恢复由 Agent 发起并经过验证。只有 Agent 可以请求恢复并选择检查点。LoopForge 记录回滚指令，还原工作区和 Git 状态，验证恢复完成后再发出重做提示词。恢复失败时保持待处理，可以继续恢复。
-- Loop Memory 属于当前 loop。它是 Agent 在当前分支上唯一持久的认知通道，通过 `memory_patch` 更新，不会作为证据或完成校验的依据。`loopforge_dream` 可以在不新增轮次、不改动工作区的情况下改写当前轮次的 Loop Memory。LoopForge 不读取也不写入 `CLAUDE.md`、`AGENTS.md` 或 provider memory。
-- 提交句柄保护当前轮次。受控宿主会把每次调用绑定到当前 loop、工作版本和待答问题。独立客户端需要传入最新的 `submissionHandle`，并在工具要求时附上 `loopId`、`requestId` 或 `sessionId`。过期请求无法写入。
-- 有 `loopforge_operator_assist` 工具时，Agent 可以暂停并向操作者提问。收到 `assistance_pending` 后，先用 `loopforge_status(view="session")` 查看并处理待答问题，再继续写入。Vault 会记录问答，供本轮参考。答复不能授予权限或充当机器证据。
+**任务进度和对话上下文分开管理。** 用户在任务开始时设定[目标、验收标准和硬约束](./loopforge/src/loop-compiler.ts#L139-L167)。Agent 自己规划、改代码、运行工具，把一段可以独立检查的工作作为**一轮**提交。一次对话可以推进多轮工作，轮数没有预设上限。切换对话时，LoopForge 根据本地保存的[任务历史](./loopforge/src/history.ts)和当前工作状态生成新的开场提示。
 
-操作者在 loop 开始时设定的任务、验收标准及其命令绑定（`criterionBindings`）和硬约束，在整个 loop 中保持不变。工作假设写在 Loop Memory 里。
+LoopForge 区分**用户的要求、Agent 的判断和工具观察到的结果**。在 CSV 任务里，“数据往返后保持一致”是验收要求，“可能是编码问题”是待验证的判断，“测试命令退出码为 1”是一次观察。Agent 可以修正自己的判断，最初的要求和已经记录的测试结果仍然可查。
 
-## 安装与连接
+## 目标不变，计划如何更新？
 
-需要 Node.js 18 或更高版本。先从仓库构建一次核心，再在实际项目中初始化。下面的 PowerShell 命令直接使用构建出的入口文件。
+下面是另一个[八轮 MCP 模拟](./loopforge/src/tests/long-horizon-verify.test.ts#L170-L377)。任务是开发一个 TypeScript 字符串工具库，要求所有导出的函数都有测试。
+
+| 工作进展 | 哪些信息保留下来 |
+| --- | --- |
+| 第 1 轮，Agent 选定 ESM 配置，写下开发计划。 | 计划和技术决策分别存入工作记忆，各自保留来源轮次。 |
+| 第 2 轮，Agent 报告 `capitalize` 处理空输入时出错，改写计划并请求新对话。 | 第 3 轮同时看到第 1 轮的 ESM 决策、第 2 轮更新的计划，以及最初的测试要求。 |
+| 第 6 轮，完成请求未通过必需的检查。Agent 重试时选择继续工作，并移除 ESM 配置笔记。 | 第 7 轮仍有计划和测试要求。上次被拒的记忆更新没有生效，已经移除的笔记也不再出现。 |
+| 第 8 轮，脚本提交完成请求，检查通过，任务结束。 | 读者可以回看各轮的 Agent 报告、Git 变化和命令结果，核对每一步的依据。 |
+
+## 核心功能
+
+- **逐轮交接。** Agent 通过 [`loopforge_next`](./loopforge/README.md#round-results) 选择继续、请求完成或说明阻塞原因并停止。继续时，它用 `same_invocation` 或 `fresh_invocation` [选择是否换对话](./loopforge/src/context-boundary.ts)。LoopForge 将硬约束、交接信息和选定的记忆[编入下一轮提示词](./loopforge/src/prompt-assembler.ts)。
+- **主动管理记忆。** Agent 可以在一轮工作进行中用 `loopforge_dream` 修订[工作记忆](./loopforge/src/loop-memory.ts)。每条笔记可以只在下一轮展示、持续展示或留待查询。修订记录和引用来源可追溯。
+- **检查完成请求。** 默认只观察 Git 变化。配置[必需的后置命令](./loopforge/README.md#evidence-and-acceptance)后，命令未通过会阻止 `complete`，Agent 留在本轮重试。即使检查通过，代码是否满足需求仍需独立评估。
+- **回看工作过程。** [Replay](./loopforge/src/replay.ts) 和 [Explain](./loopforge/src/explain.ts) 读取同一份已提交历史。可以按文件路径、命令 ID 或记忆 ID 找到相关轮次，对照 Agent 的报告与当时的观察结果。
+- **人工协助与恢复。** 有[人工协助](./loopforge/src/operator-assistance.ts)渠道时，Agent 可以暂停提问，收到答复后继续本次尝试。需要重做时，由 Agent 选择[检查点](./loopforge/README.md#recovery-and-durable-history)，LoopForge 还原并核验工作区和 Git 状态。
+
+## 复现实例
+
+需要 Git、Node.js 18 或更高版本和 npm。下面的命令无需模型或 API 密钥。
+
+```sh
+git clone https://github.com/kyrielrving11/LoopForge.git
+cd LoopForge/loopforge
+npm ci
+npm run build:dev
+node --test dist/tests/objective-refinement.test.js
+node --test dist/tests/long-horizon-verify.test.js
+node dist/tests/measure-history-query.js
+```
+
+前两条测试命令分别运行目标与约束测试、八轮模拟。八轮模拟使用真实的 MCP 服务器和临时 Git 仓库。在输出的 `Context path` 中，`R2:L1 → R3:L2 → R4:L1` 表示第 3 轮开启新对话，第 4 轮继续使用这段对话。
+
+最后一条命令测试[历史查询](./loopforge/src/tests/measure-history-query.ts)。在 10、100、1,000 轮合成历史中，按记忆 ID `origin` 查找第 1 轮的决定，三次 `replaySparse` 响应均为 736 字节。这里测量的是 4.2.0 返回的 MCP 文本大小，查询耗时和模型的 token 消耗需要另测。
+
+### 一个开放问题
+
+**新证据推翻旧判断后，改写原有记忆和追加一条更正，哪种方式更能避免 Agent 在几十轮后重犯同一个错误？**
+
+假设 Agent 最初把 CSV 列错位归因于字符编码。后来，一个最小复现用例表明，解析器把引号内的逗号当成了分隔符。20 轮后，同一个用例再次失败，Agent 会先检查解析逻辑，还是又去改编码？
+
+[Loop Memory](./loopforge/README.md#memory-controls-in-420) 允许 Agent 标记待复核的判断、引用来源并修订条目。通过[版本记录](./loopforge/src/tests/b2-memory.test.ts#L140-L269)可以追溯每次修改及其依据。一个可行的实验是固定模型、任务和上下文预算，让两组 Agent 分别用上述两种方式记录同一条更正，再比较它们首先检查了什么，以及仍按旧判断修改代码的比例。
+
+## 接入项目
+
+| 使用方式 | 从这里开始 |
+| --- | --- |
+| Claude Code 搭配适配器 | [适配器中文说明书](https://github.com/kyrielrving11/LoopForgeAdapter/blob/main/docs/USER-GUIDE.zh-CN.md)。适配器管理连接和对话切换。 |
+| Claude Code、Codex 或其他 MCP 客户端直连 | 按[安装与连接](./loopforge/README.md#install-and-connect)初始化项目并注册 MCP，再读 [Forge 技能](./loopforge/skills/forge/SKILL.md)。客户端负责切换对话。 |
+| 在应用中嵌入运行时 | 查看 [TypeScript API](./loopforge/README.md#typescript-api) 和[可信输入规则](./loopforge/README.md#received-inputs-and-current-work-in-420)。 |
+
+<details>
+<summary>在 Windows 上连接 Claude Code 或 Codex</summary>
+
+在上面构建好的 `LoopForge/loopforge` 目录中打开 PowerShell。把示例路径改为实际项目目录。
 
 ```powershell
-git clone https://github.com/kyrielrving11/LoopForge.git
-Set-Location LoopForge/loopforge
-npm ci
-npm run build
 $Core = (Resolve-Path ./dist/cli.js).Path
-node $Core --version
 Set-Location 'C:\work\my-project'
 $Project = (Get-Location).Path
 node $Core init --client claude --workspace $Project
 node $Core doctor --json
-```
-
-直接连接 Claude MCP 时，在项目中注册一次：
-
-```powershell
 claude mcp add loopforge -- node "$Core" mcp --workspace "$Project"
 ```
 
-使用 Codex 时把参数换成 `--client codex`，注册命令换成 `codex mcp add`。使用适配器时跳过手动注册，把 `--loopforge-cli "$Core"` 传给适配器。
+Codex 用户将 `--client claude` 换成 `--client codex`，将 `claude mcp add` 换成 `codex mcp add`。使用适配器时，跳过最后的手动注册，向适配器传入 `--loopforge-cli "$Core"`。
 
-`init` 会保留已有的策略和技能。提示 `Stale:` 时，先备份对技能做的本地修改，再决定是否使用 `--force`；`loop_policy.json` 无论如何都会保留，升级前请按[当前模板](./loopforge/loop_policy.json)核对旧策略。CLI 命令、文件位置和恢复步骤见[集成手册](./loopforge/README.md#install-and-connect)。
+`init` 会保留已有策略和技能。遇到 `Stale:` 时，先备份本地技能改动，再考虑使用 `--force`。已有的 `loop_policy.json` 始终保留，升级时请对照[当前模板](./loopforge/loop_policy.json)。
 
-## 典型流程
+</details>
 
-1. 从宿主给出的提示词开始；直接使用 MCP 时，先调用 `loopforge_status(view="all")`，再恢复已有 loop 或新建一个。
-2. 在工作区完成一个连贯的改动。
-3. 检查工作区，以及配置命令产生的观察结果。
-4. 调用 `loopforge_next`，在顶层传 `evaluation` 或 `recovery`。在 `evaluation` 内设置 `decision`，继续用 `continue` 加 `next_context`，完成用 `complete`，受阻用 `blocked` 加 `blocker`。只有记忆发生变化时才带 `memory_patch`。有新指令需要先核对时，先单独传 `currentUserInstruction`，再根据新提示决定如何交轮。
-5. 收到回执时检查结果。托管模式下，成功切换新会话或结束任务时，旧会话不会收到工具回复。被拒绝的尝试留在同一轮。若结果仍不确定，先核对 `view="session"` 和 `view="history"`，再决定是否重复工作。
-
-需要调用示例时，使用 `loopforge_status(view="help")`。可用 `topic` 指定 `memory`、`opening`、`inputs`、`history` 或 `compare`。
-也可以只传 `{"topic":"opening"}` 查看新会话开场示例。托管模式下，`{"section":"revisit"}` 列出待复核标记，`{"select":"details"}` 只读查看当前工作详情。独立客户端在后两种查询中还要带上 `loopId`。
-字段格式以实时 MCP schema 为准。独立客户端可以查看结果元数据里的 `guidanceId`。
-
-## 版本说明
-
-新 loop 使用策略版本 `"18"` 和 Loop Store 格式 3。策略值无效，或不同的验收标准超过默认上限 12 条时，loop 会在启动前失败。早期事务格式属于旧版，永远不会迁移；格式 1 和 2 的存储目录会报告 `legacy_store` 并保持原样。新任务请使用新的 loop ID。
-
-## LoopForge 不负责什么
-
-- 它不理解编码任务，也不代替 Agent 规划。
-- 它不把声明、摘要或 Loop Memory 条目当作机器证据。
-- 它不从对话文本或宿主记忆中推断进度。
-- 它不选择恢复目标，也不会自行还原工作区。
-- 它不保证标记为 `completed` 的 loop 一定得到了正确结果。
-
-## 许可证
-
-MIT
+[工具调用与会话恢复](./loopforge/README.md#mcp-workflow) · [工作记忆](./loopforge/README.md#memory-controls-in-420) · [策略与存储版本](./loopforge/README.md#policy-and-storage) · [MIT 许可证](./LICENSE)
